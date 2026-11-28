@@ -127,10 +127,22 @@ describe('StepRail — wrapped rows on a phone (hearsay-tools/squawk#4383)', () 
     expect(name.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|line-clamp|overflow-hidden/)
     expect(row.className).toContain('flex-wrap')
     expect(row.className).not.toContain('truncate')
-    // The metadata and ×N mark keep their size, so only the title gives way.
-    expect(row.querySelector('[data-slot="step-meta"]')!.className).toContain('shrink-0')
+    // The ×N mark keeps its size; the metadata is capped at the row width (next test).
     expect(row.querySelector('[data-slot="step-meta"]')!.textContent).toBe('agent · step 1 of 1')
     expect(row.querySelector('[data-slot="step-iterations"]')!.className).toContain('shrink-0')
+  })
+
+  it('lets a 64-character unbroken pluginKind wrap inside the row instead of overflowing it', () => {
+    const pluginKind = 'k'.repeat(64) // the contract's longest valid pluginKind
+    render(<StepRail steps={[step('deploy', 'running', { name: LONG, kind: STEP_KIND.plugin, pluginKind })]} />)
+    const meta = document.querySelector('[data-slot="step-meta"]')!
+    expect(meta.textContent).toBe(`${pluginKind} · step 1 of 1`)
+    expect(meta.className).toContain('max-w-full')
+    expect(meta.className).toContain('min-w-0')
+    expect(meta.className).toContain('break-words')
+    expect(meta.className).toContain('text-right')
+    expect(meta.className).not.toContain('shrink-0')
+    expect(meta.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|overflow-hidden/)
   })
 
   it.each(['dark', 'light'])('keeps the glyph roles and ink tokens in the %s theme', (theme) => {

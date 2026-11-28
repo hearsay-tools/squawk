@@ -86,7 +86,7 @@ export function StepRail({ steps, runStatus = 'running' }: { steps: StepState[];
               ×{step.iterations}
             </span>
           ) : null}
-          <span data-slot="step-meta" className="ml-auto shrink-0 pl-2 text-xs leading-5 text-soft-foreground tabular-nums">
+          <span data-slot="step-meta" className="ml-auto max-w-full min-w-0 pl-2 text-right text-xs leading-5 break-words text-soft-foreground tabular-nums">
             {step.pluginKind ?? step.kind} · step {index + 1} of {steps.length}
           </span>
         </div>
