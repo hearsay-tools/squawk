@@ -24,6 +24,14 @@ describe('HtmlReportFrame', () => {
     expect(reportOf(frame()!.getAttribute('srcdoc')!).querySelector('script')!.textContent).toBe('tabs()')
   })
 
+  it('frames the report in a padded viewport with a bordered iframe', () => {
+    render(<HtmlReportFrame html="<p>x</p>" title="R" />)
+    const viewport = document.querySelector('[data-slot="html-report-viewport"]')!
+    expect(viewport.className).toMatch(/\bp-2\b.*md:p-4/)
+    expect(viewport.contains(frame())).toBe(true)
+    expect(frame()!.className).toMatch(/border/)
+  })
+
   it('waits for the library code, then puts it in place of the CDN tag', async () => {
     const { container } = render(<HtmlReportFrame html={'<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script><p class="p-4">x</p>'} title="R" />)
     expect(frame()).toBeNull()

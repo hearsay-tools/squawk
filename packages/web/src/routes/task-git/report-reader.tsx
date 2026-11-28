@@ -7,6 +7,7 @@ import { useArtifact, useFileLink } from '@/api/queries'
 import { ArrowLeftIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { CenteredState } from '@/components/centered-state'
 import { HtmlReportFrame } from '@/components/html-report-frame'
+import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { isHtmlPath } from '@/lib/html-report'
 import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from '../task-thread/preview/use-media-query'
@@ -152,7 +153,7 @@ function ReportBar({ runId, file, name, source, onSource, onBack, backLabel, hid
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-sm font-medium">{name}</h1>
         {file ? <p className="truncate text-xs text-soft-foreground">
-          {artifact ? `Published snapshot · ${new Date(artifact.createdAt).toLocaleString()}` : 'Live file'} · {formatFileSize(file.size)}
+          {artifact ? <>Published snapshot · <RelativeTime iso={artifact.createdAt} /></> : 'Live file'} · {formatFileSize(file.size)}
         </p> : null}
       </div>
       {file && !file.tooLarge && !file.binary ? <Button variant="ghost" className="min-h-11 px-3 text-accent-text" onClick={onSource}>{source ? 'Preview' : 'Source'}</Button> : null}

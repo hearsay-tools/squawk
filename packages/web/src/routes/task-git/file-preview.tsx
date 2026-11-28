@@ -1,6 +1,6 @@
 import { FileQuestionIcon, FileWarningIcon, FileXIcon } from 'lucide-react'
 import { FileSearchIcon, TriangleAlertIcon } from '@/components/design-icons'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { ApiError, runFileRawUrl } from '@/api/client'
@@ -135,7 +135,7 @@ export function FileEntryView({
   className?: string | undefined
   imageUrl?: string
   downloadUrl?: string
-  snapshot?: string
+  snapshot?: ReactNode
   /** Where "Open reader" goes for an HTML file (hearsay-tools/cezarion#2400). */
   readerHref?: string | undefined
   documentPreview?: boolean
@@ -193,7 +193,7 @@ function EntryBody({ runId, entry, kind, showImage, rendered, imageUrl, wrap }: 
 }
 
 function PreviewActions({ snapshot, downloadUrl, source, onSource, readerHref }: {
-  snapshot?: string | undefined
+  snapshot?: ReactNode | undefined
   downloadUrl?: string | undefined
   /** null: the file has no rendered view to toggle. */
   source: boolean | null

@@ -1,7 +1,7 @@
 import * as React from 'react'
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { CheckCheckIcon, MoreHorizontalIcon } from 'lucide-react'
+import { CheckCheckIcon, MoreHorizontalIcon, XIcon } from 'lucide-react'
 
 import type { ArchivedRunsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 
@@ -385,6 +385,7 @@ export function TaskControlStrip({
   onSetAllFolds: (labels: readonly BucketLabel[], folded: boolean) => void
   extraControls?: ReactNode
 }) {
+  const searchRef = useRef<HTMLInputElement>(null)
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">
       <div className="flex min-w-0 basis-full items-center gap-2 md:contents">
@@ -399,8 +400,26 @@ export function TaskControlStrip({
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder={searchPlaceholder}
             aria-label={searchLabel}
-            className="h-11 w-full rounded-md border border-input bg-card pr-3 pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]"
+            ref={searchRef}
+            className={cn(
+              'h-11 w-full rounded-md border border-input bg-card pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]',
+              query ? 'pr-11 md:pr-9' : 'pr-3',
+            )}
           />
+          {query ? (
+            <button
+              type="button"
+              data-slot="task-search-clear"
+              aria-label="Clear search"
+              onClick={() => {
+                onQueryChange('')
+                searchRef.current?.focus()
+              }}
+              className="absolute top-1/2 right-0 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-soft-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:size-9"
+            >
+              <XIcon className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
         {extraControls ? <div className="shrink-0 md:order-3">{extraControls}</div> : null}
       </div>
