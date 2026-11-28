@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CliCommandDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -14,13 +14,14 @@ async function fresh() {
   const cli = await import('../core/cli-registry.ts');
   const httpRoutes = await import('../core/http-route-registry.ts');
   const serverHooks = await import('../core/server-hook-registry.ts');
+  const capabilities = await import('../core/capability-registry.ts');
   const slots = await import('../runs/removal-slots.ts');
   const lifecycle = await import('../runs/lifecycle-registry.ts');
   const launch = await import('../core/launch-registry.ts');
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); serverHooks.sealServerHooks(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -29,12 +30,13 @@ async function fresh() {
       cli: cli.registeredCliCommands().map(command => command.name),
       httpRoutes: httpRoutes.registeredHttpRoutes().map(route => route.id),
       serverHooks: serverHooks.registeredServerHooks().map(hook => hook.id),
+      capabilities: capabilities.registeredCapabilities().map(cap => cap.name),
       gates: slots.deletionRefusal('run', 'history', '/data'),
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
       launch: launch.registeredLaunchParts().map(part => part.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, serverHooks, slots, lifecycle, launch, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, serverHooks, capabilities, slots, lifecycle, launch, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -44,6 +46,7 @@ const step = (kind: string): StepKindDefinition => ({ kind, requiresRunner: fals
 const command = (name: string) => ({ name }) as unknown as CliCommandDefinition;
 const httpRoute = (id: string, path = `/api/v1/${id}`): HttpRouteDefinition => ({ id, method: 'POST', path, handle: () => new Response('ok') });
 const serverHook = (id: string): ServerHookDefinition => ({ id, onAppCreated: () => {} });
+const capability = (name: string): CapabilityDefinition => ({ name, evaluate: () => true });
 const gate = { name: 'plugin-gate', refuse: () => 'held by the plugin' };
 const launchPart = (id: string, order?: unknown) => ({ id, order, contribute: () => undefined }) as unknown as LaunchPartDefinition;
 
@@ -57,6 +60,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerCliCommand(command('fixture-cmd'));
     api.registerHttpRoute(httpRoute('fixture-route'));
     api.registerServerHook(serverHook('fixture-hook'));
+    api.registerCapability(capability('fixture-cap'));
     api.registerRemovalSlots({ gates: [gate] });
     api.onRunLifecycle({ 'store.closed': () => {} });
     api.registerLaunchPart(launchPart('fixture-part'));
@@ -64,7 +68,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], serverHooks: [], gates: undefined, lifecycle: 0, launch: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], serverHooks: [], capabilities: [], gates: undefined, lifecycle: 0, launch: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -76,12 +80,13 @@ describe('runPluginSetup', () => {
       env.cli.checkCliCommandRegistration(command('fixture-cmd'));
       env.httpRoutes.checkHttpRouteRegistration(httpRoute('fixture-route'));
       env.serverHooks.checkServerHookRegistration(serverHook('fixture-hook'));
+      env.capabilities.checkCapabilityRegistration(capability('fixture-cap'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
     };
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], serverHooks: ['fixture-hook'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
     });
   });
 

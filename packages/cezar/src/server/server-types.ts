@@ -18,15 +18,17 @@ export function remoteAccountAdminRefusal(): { error: string } {
 
 export const UI_STATE_BODY_LIMIT = 128 * 1024; // 128 KiB
 
-/** Workspace-level event names carried ONLY on `GET /api/workspace/events`. */
-export type WorkspaceEventName =
+/** Core workspace-level event names carried on `GET /api/workspace/events`. */
+export type CoreWorkspaceEventName =
   | 'project-added'
   | 'project-removed'
   | 'checkout-progress'
   | 'health'
   | 'provider-status'
-  | 'automation-change'
   | 'project-ready';
+
+/** Workspace-level event names carried ONLY on `GET /api/workspace/events` (open to plugin events). */
+export type WorkspaceEventName = CoreWorkspaceEventName | (string & {});
 
 /**
  * The in-process bus for workspace-level SSE events.

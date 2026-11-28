@@ -7,6 +7,7 @@ export type { RunnerDefinition } from '../core/runner-definition.ts';
 export type { AgentToolDefinition, AgentToolResult } from '../ci-wait/tool-registry.ts';
 export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescriptor } from '../workflows/run/wait-kind-registry.ts';
 export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../workflows/step-kind-registry.ts';
+export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
 export type {
   HttpBundleRouteDefinition,

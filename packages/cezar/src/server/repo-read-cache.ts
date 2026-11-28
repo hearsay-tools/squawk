@@ -3,9 +3,9 @@ import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { RepoResponse, RepoInfo } from '@open-mercato/cezar-contract';
 import type { RunQueries } from '../runs/ports.ts';
-import { getBranches, getLogWithParents, getTracking } from './git.ts';
+import { getBranches, getLogWithParents, getTracking } from '../core/git.ts';
 import { attributeLog } from './repo-branches.ts';
-import { configFilesKey, readGitDirStamp } from './git-dir-stamp.ts';
+import { configFilesKey, readGitDirStamp } from '../core/git-dir-stamp.ts';
 import { boundedReadCache } from './bounded-read-cache.ts';
 
 const refs = boundedReadCache<Omit<RepoResponse, 'info' | 'status'>>(3_000, 64);

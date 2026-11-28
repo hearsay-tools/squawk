@@ -5,6 +5,7 @@
  * its live registry applies, all entries commit. Otherwise nothing commits and the error throws.
  */
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
+import { checkCapabilityRegistration, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
@@ -26,6 +27,7 @@ export interface SquawkPluginApi {
   registerCliCommand(command: CliCommandDefinition): void;
   registerHttpRoute(route: HttpRouteDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
+  registerCapability(capability: CapabilityDefinition): void;
   registerRemovalSlots(slots: Partial<RunSlots>): void;
   /** Add env entries and a system-prompt part to every agent launch. */
   registerLaunchPart(part: LaunchPartDefinition): void;
@@ -71,6 +73,9 @@ const httpRoutes: KeyedTable<HttpRouteDefinition> = {
 const serverHooks: KeyedTable<ServerHookDefinition> = {
   name: 'Server hooks', key: value => value.id, check: checkServerHookRegistration, commit: registerServerHook,
 };
+const capabilities: KeyedTable<CapabilityDefinition> = {
+  name: 'Capabilities', key: value => value.name, check: checkCapabilityRegistration, commit: registerCapability,
+};
 const launchParts: KeyedTable<LaunchPartDefinition> = {
   name: 'Launch parts', key: value => value.id, check: checkLaunchPartRegistration, commit: registerLaunchPart,
 };
@@ -84,6 +89,7 @@ interface StagedPlugin {
   cliCommands: CliCommandDefinition[];
   httpRoutes: HttpRouteDefinition[];
   serverHooks: ServerHookDefinition[];
+  capabilities: CapabilityDefinition[];
   launchParts: LaunchPartDefinition[];
   removalSlots: Array<Partial<RunSlots>>;
   lifecycle: RunLifecycleHandlers[];
@@ -142,6 +148,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(httpRoutes, staged.httpRoutes);
   checkStagedHttpPaths(staged.httpRoutes);
   checkKeyed(serverHooks, staged.serverHooks);
+  checkKeyed(capabilities, staged.capabilities);
   checkKeyed(launchParts, staged.launchParts);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
@@ -158,6 +165,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.cliCommands) cliCommands.commit(value);
   for (const value of staged.httpRoutes) httpRoutes.commit(value);
   for (const value of staged.serverHooks) serverHooks.commit(value);
+  for (const value of staged.capabilities) capabilities.commit(value);
   for (const value of staged.launchParts) launchParts.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
@@ -176,6 +184,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerCliCommand: stage(staged.cliCommands),
     registerHttpRoute: stage(staged.httpRoutes),
     registerServerHook: stage(staged.serverHooks),
+    registerCapability: stage(staged.capabilities),
     registerRemovalSlots: stage(staged.removalSlots),
     registerLaunchPart: stage(staged.launchParts),
     onRunLifecycle: stage(staged.lifecycle),
@@ -191,6 +200,7 @@ export interface PluginContributions {
   cliCommands: string[];
   httpRoutes: string[];
   serverHooks: string[];
+  capabilities: string[];
   removalSlots: number;
   runLifecycleListeners: number;
   launchParts: string[];
@@ -205,6 +215,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     cliCommands: staged.cliCommands.map(value => value.name),
     httpRoutes: staged.httpRoutes.map(value => value.id),
     serverHooks: staged.serverHooks.map(value => value.id),
+    capabilities: staged.capabilities.map(value => value.name),
     removalSlots: staged.removalSlots.length,
     runLifecycleListeners: staged.lifecycle.length,
     launchParts: staged.launchParts.map(value => value.id),
@@ -218,7 +229,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], launchParts: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], capabilities: [], launchParts: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

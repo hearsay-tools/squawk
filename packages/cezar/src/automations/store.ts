@@ -16,8 +16,8 @@ import {
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { collectSecretValues, redactDeep } from '../core/secret-redaction.ts';
-import { join, resolve, sep } from 'node:path';
-import { assertProjectWritable, projectWriteRefused } from '../project-fence.ts';
+import { join, resolve } from 'node:path';
+import { assertProjectWritable, holdProjectLease, projectWriteRefused } from '../project-fence.ts';
 import {
   automationDefinitionSchema,
   automationDefinitionsFileSchema,
@@ -868,22 +868,14 @@ function sameFile(left: { dev: number; ino: number }, right: { dev: number; ino:
   return left.dev === right.dev && left.ino === right.ino;
 }
 
-/** The lease files this process holds, so a project move never renames one from under its holder. */
-const heldLeases = new Set<string>();
-
-/** Whether this process holds an automation lease under `dataDir`. */
-export function automationLeaseHeld(dataDir: string): boolean {
-  const inside = resolve(dataDir) + sep;
-  return [...heldLeases].some(path => path.startsWith(inside));
-}
-
 export class AutomationLease {
   private released = false;
+  private readonly releaseProjectLease: () => void;
 
   constructor(
     private readonly path: string,
     private readonly fd: number,
-  ) { heldLeases.add(resolve(path)); }
+  ) { this.releaseProjectLease = holdProjectLease(path, 'an automation of this cockpit holds its lease'); }
 
   isCurrent(): boolean {
     try { return sameFile(fstatSync(this.fd), statSync(this.path)); }
@@ -893,7 +885,7 @@ export class AutomationLease {
   release(): void {
     if (this.released) return;
     this.released = true;
-    heldLeases.delete(resolve(this.path));
+    this.releaseProjectLease();
     try {
       if (this.isCurrent()) unlinkSync(this.path);
     } catch {

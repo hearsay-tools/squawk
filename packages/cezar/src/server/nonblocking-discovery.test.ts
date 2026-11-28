@@ -13,7 +13,7 @@ import { ProviderAuthService } from '../core/provider-auth.ts';
 import { createApp, WorkspaceEventBus, type ServerDeps } from './server.ts';
 import { BACKEND_MAX_AGE_MS } from './backend-checks.ts';
 
-import * as git from './git.ts';
+import * as git from '../core/git.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 

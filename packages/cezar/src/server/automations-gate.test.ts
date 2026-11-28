@@ -17,7 +17,7 @@ import { CompletionActionCoordinator } from './completion-actions.ts';
 import { startServer } from './start-server.ts';
 import { createApp, type ServerDeps } from './server.ts';
 
-import * as git from './git.ts';
+import * as git from '../core/git.ts';
 import { createWorkspaceProjects } from './workspace-projects.ts';
 
 // The post-listen chain reads the registry, then sweeps preview leftovers, then decides on the

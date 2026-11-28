@@ -1,4 +1,4 @@
-import { getRepoInfo } from '../server/git.ts';
+import { getRepoInfo } from '../core/git.ts';
 import { githubRepository } from './github-repository.ts';
 import { GithubPoller } from './github-poller.ts';
 

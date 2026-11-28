@@ -31,8 +31,8 @@ import type {
 } from '../core/server-hook-registry.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { retryAutomationLogReceipt } from './automation-log-retry.ts';
-import { withProjectAdmission } from './cockpit-ownership.ts';
-import { getRepoInfo } from './git.ts';
+import { withProjectAdmission } from '../project-fence.ts';
+import { getRepoInfo } from '../core/git.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, queryZodValidator } from './validators.ts';
 

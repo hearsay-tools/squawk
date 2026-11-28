@@ -1,5 +1,5 @@
+import { capabilitiesSealed, isBundledCapability, registeredCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
 import { productEnv, remoteEnvEnabled } from '../core/product-env.ts';
-import { automationsEnabled } from '../automations/enabled.ts';
 /**
  * Server capabilities reported by `/api/health` — the UI hides what the server
  * says isn't there, and the matching endpoints refuse as defense in depth.
@@ -135,6 +135,38 @@ export function isLoopbackHostHeader(host: string | null | undefined): boolean {
  *  Read per request. The automations flag is a boot-time setting: the workspace scheduler is
  *  started once, on the server's `listening` event, so flipping the flag on afterwards gates
  *  the routes open without ever starting the poller. Boot-time flag, same wording. */
+const warnedCapabilities = new Set<string>();
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  try { return String(error); } catch { return 'a thrown value with no string form'; }
+}
+
+function evaluatePluginCapabilities(ctx: CapabilityContext): Record<string, boolean> {
+  if (!capabilitiesSealed()) return {};
+  const extra: Record<string, boolean> = {};
+  for (const capability of registeredCapabilities()) {
+    try {
+      const value: unknown = capability.evaluate(ctx);
+      if ((typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(value).catch(() => undefined);
+        throw new Error(`Capability '${capability.name}' evaluate must be synchronous.`);
+      }
+      if (typeof value !== 'boolean') {
+        throw new Error(`Capability '${capability.name}' evaluate must return a boolean.`);
+      }
+      extra[capability.name] = value;
+    } catch (error) {
+      if (isBundledCapability(capability.name)) throw error;
+      if (!warnedCapabilities.has(capability.name)) {
+        warnedCapabilities.add(capability.name);
+        process.stderr.write(`[hsq] plugin capability "${capability.name}" failed: ${errorText(error)}\n`);
+      }
+    }
+  }
+  return extra;
+}
+
 export function resolveCapabilities(env?: NodeJS.ProcessEnv, bindHost?: string): Capabilities;
 export function resolveCapabilities(env: NodeJS.ProcessEnv | undefined, bindHost: string | undefined, port: number | undefined, home: Home): Capabilities;
 export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHost?: string, port?: number, home?: Home): Capabilities {
@@ -145,11 +177,13 @@ export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHo
   const hideAllUsage = productEnv('HIDE_TOKEN_METRICS', env) === '1';
   const tokenUsageMetrics = !hideAllUsage && productEnv('HIDE_TOKEN_USAGE', env) !== '1';
   const costMetrics = !hideAllUsage && productEnv('HIDE_COST', env) !== '1';
+  const { automations, ...otherPluginCapabilities } = evaluatePluginCapabilities({ env, bindHost, port, home });
   return {
+    ...otherPluginCapabilities,
     localHandoff,
     settingsAdmin: localHandoff || remoteSettingsAdmin,
     remoteSettingsAdmin,
-    automations: automationsEnabled(env),
+    ...(automations !== undefined ? { automations } : {}),
     preview: productEnv('PREVIEW', env) === '1',
     tokenMetrics: tokenUsageMetrics && costMetrics,
     tokenUsageMetrics,

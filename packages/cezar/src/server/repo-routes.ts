@@ -12,7 +12,7 @@ import { isReclaimable, reclaimWorktree, reclaimWorktrees, selectReclaimableWork
 import { COMMIT_FORMATS, negotiate } from './accept-negotiation.ts';
 import { memoizeRead } from './bounded-read-cache.ts';
 import type { ForgeFactory } from './forge/index.ts';
-import { getCommit, getDiff, getRepoInfo, getStatus } from './git.ts';
+import { getCommit, getDiff, getRepoInfo, getStatus } from '../core/git.ts';
 import { collectChanges, collectCommitChanges, createOrSwitchBranch } from './git-changes.ts';
 import { agentCliRunner, detectOpenTargets, type openInApp } from './open-in-app.ts';
 import { createGithubBranchForge } from './repo-branch-forge.ts';

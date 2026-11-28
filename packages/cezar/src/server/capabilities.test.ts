@@ -1,9 +1,11 @@
+import '../built-in-capabilities.testkit.ts';
 import { Home } from '../home/home.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync, } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { capabilitiesSchema } from '@open-mercato/cezar-contract/health';
 import { disableRemoteSettings, enableRemoteSettings } from '../remote-settings.ts';
 import { isLoopbackHost, isLoopbackHostHeader, normalizeHostname, resolveCapabilities } from './capabilities.ts';
 
@@ -220,10 +222,15 @@ describe('resolveCapabilities — automations', () => {
   // The capabilities are independent switches; turning one on must never
   // imply another, or a user enabling automations would silently get the inbox too.
   it('does not turn on any other opt-in capability', () => {
-    expect(resolveCapabilities({ CEZ_AUTOMATIONS: '1' })).toMatchObject({
+    const resolved = resolveCapabilities({ CEZ_AUTOMATIONS: '1' });
+    expect(resolved).toMatchObject({
       automations: true,
       preview: false,
     });
+    expect(Object.keys(resolved)).toEqual([
+      'localHandoff', 'settingsAdmin', 'remoteSettingsAdmin', 'automations',
+      'preview', 'tokenMetrics', 'tokenUsageMetrics', 'costMetrics',
+    ]);
   });
 });
 
@@ -286,4 +293,41 @@ it.each([undefined, '', '0', '1'])('keeps hosted mode fail-closed for HSQ_REMOTE
     expect(resolveCapabilities({HSQ_REMOTE: preferred, CEZ_REMOTE: legacy}, '127.0.0.1'))
       .toMatchObject({localHandoff: !hosted, settingsAdmin: !hosted});
   }
+});
+
+describe('resolveCapabilities — plugin capabilities (hearsay-tools/squawk#4443)', () => {
+  it('omits automations when no feature registered it, evaluates plugin flags, and isolates broken host evaluators', async () => {
+    vi.resetModules();
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const reg = await import('../core/capability-registry.ts');
+      const caps = await import('./capabilities.ts');
+      reg.registerCapability({ name: 'customFeature', evaluate: ({ env }) => env.CUSTOM_FLAG === '1' });
+      reg.registerCapability({ name: 'throwingHost', evaluate: () => { throw new Error('cap boom'); } });
+      reg.registerCapability({ name: 'thenableHost', evaluate: () => Promise.reject(new Error('cap reject')) as unknown as boolean });
+      reg.registerCapability({ name: 'nonBoolHost', evaluate: () => 'yes' as unknown as boolean });
+      reg.sealCapabilities();
+
+      const resolved = caps.resolveCapabilities({ CUSTOM_FLAG: '1' });
+      expect(resolved.automations).toBeUndefined();
+      expect((resolved as Record<string, unknown>).customFeature).toBe(true);
+      expect((resolved as Record<string, unknown>).throwingHost).toBeUndefined();
+      expect((resolved as Record<string, unknown>).thenableHost).toBeUndefined();
+      expect((resolved as Record<string, unknown>).nonBoolHost).toBeUndefined();
+      expect(capabilitiesSchema.parse(resolved)).toEqual(resolved);
+
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      const warnings = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+      expect(warnings).toContain('throwingHost');
+      expect(warnings).toContain('thenableHost');
+      expect(warnings).toContain('nonBoolHost');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      stderr.mockRestore();
+    }
+  });
 });

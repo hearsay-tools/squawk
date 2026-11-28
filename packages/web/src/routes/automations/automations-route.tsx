@@ -8,6 +8,7 @@ import { CenteredState } from '@/components/centered-state'
 import { TablePage } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { Link, useNavigate } from '@/lib/project-router'
+import { NotFoundRoute } from '@/routes/not-found'
 import { ArchivedAutomation } from './archived-view'
 import { AutomationEditor } from './editor'
 import { AutomationsList } from './automations-list'
@@ -43,7 +44,13 @@ export function AutomationsRoute({ mode = 'list' }: { mode?: 'list' | 'new' | 'e
   }
 
   // Before every mode branch, so all four `/automations*` routes degrade the same way.
-  if (availability === 'unavailable') {
+  // Absent feature (plugin not loaded) renders the cockpit's Not Found view; `HSQ_AUTOMATIONS=0`
+  // keeps the explicit `"Automations are off"` page.
+  if (availability === 'absent') {
+    return <NotFoundRoute />
+  }
+
+  if (availability === 'disabled') {
     return (
       <TablePage route="automations" density="empty">
         <CenteredState

@@ -1,7 +1,7 @@
 import { dataReadDirs, pathPresent } from './project-paths.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { recordedProcessLive } from './core/process-stat.ts';
 
@@ -146,5 +146,21 @@ export interface ProjectMigrationFence {
   lock: string;
   journal: string;
   release(): void;
+}
+
+/** In-process project leases that block automatic project moves while held. */
+const heldProjectLeases = new Set<{ path: string; reason: string }>();
+
+/** Record a lease file held by this process; call the returned release function when done. */
+export function holdProjectLease(path: string, reason: string): () => void {
+  const entry = { path: resolve(path), reason };
+  heldProjectLeases.add(entry);
+  return () => { heldProjectLeases.delete(entry); };
+}
+
+/** Distinct reasons for any in-process lease currently held under `dataDir`. */
+export function heldProjectLeaseReasons(dataDir: string): string[] {
+  const inside = resolve(dataDir) + sep;
+  return [...new Set([...heldProjectLeases].filter((entry) => entry.path.startsWith(inside)).map((entry) => entry.reason))];
 }
 

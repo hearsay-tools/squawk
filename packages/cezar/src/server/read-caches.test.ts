@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import * as gitReads from './git.ts';
+import * as gitReads from '../core/git.ts';
 import { commit, git } from './repo-branches.testkit.ts';
 import { readRepoRefs, forgetRepoRead } from './repo-read-cache.ts';
 import { cachedWorktreeSizeBytes, clearWorktreeSizeCacheForTests, forgetWorktreeSize } from './worktree-size-cache.ts';

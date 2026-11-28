@@ -25,7 +25,7 @@ import {
   type ScheduledTasksRequest,
 } from '@open-mercato/cezar-contract/scheduled-tasks';
 import { projectPaths } from '../project-paths.ts';
-import { withProjectAdmission } from '../server/cockpit-ownership.ts';
+import { withProjectAdmission } from '../project-fence.ts';
 import { onceStatus, type AutomationService, type AutomationServiceProject } from './service.ts';
 import { isGithubAutomation, isScheduleAutomation, isOnceSchedule, type AutomationDefinition, type GithubAutomationDefinition } from './types.ts';
 

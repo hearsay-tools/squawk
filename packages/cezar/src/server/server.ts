@@ -31,7 +31,7 @@ import { createModelsRoutes } from './models-routes.ts';
 import { createProviderSignInRoutes } from './provider-sign-in-routes.ts';
 import { allUsage, onUsage } from '../core/process-usage.ts';
 import type { RunStore } from '../runs/store.ts';
-import { getRepoInfo, type RepoInfo } from './git.ts';
+import { getRepoInfo, type RepoInfo } from '../core/git.ts';
 import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';

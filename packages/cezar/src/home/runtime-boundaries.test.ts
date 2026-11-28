@@ -12,7 +12,7 @@ import { noRunners } from '../core/runners-under-test.testkit.ts';
 vi.mock('../server/project-context.ts', async original => ({ ...await original<typeof import('../server/project-context.ts')>(),
   ProjectContexts: vi.fn(function (this: { deps: ProjectContextDeps }, deps: ProjectContextDeps) { this.deps = deps; }),
 }));
-vi.mock('../server/git.ts', () => ({ getRepoInfo: vi.fn(async (root: string) => ({ root, branch: 'main' })) }));
+vi.mock('../core/git.ts', () => ({ getRepoInfo: vi.fn(async (root: string) => ({ root, branch: 'main' })) }));
 
 it('passes the selected Home to boot retention and background branch sweeping', async () => {
   const { root, selected } = runtimeHomes();

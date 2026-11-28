@@ -24,7 +24,7 @@ import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { DelegationManager } from '../delegation/service.ts';
 import type { ToolActivityTracker } from '../activity/tool-activity.ts';
-import { getRepoInfo } from './git.ts';
+import { getRepoInfo } from '../core/git.ts';
 import { assertProjectAdmitted, ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission, CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject } from '../project-migration/auto.ts';
 

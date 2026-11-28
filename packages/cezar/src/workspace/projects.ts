@@ -9,7 +9,7 @@ import type { ProjectWebhook, WebhookTrigger } from '@open-mercato/cezar-contrac
 import { projectWebhooks, redactWebhook } from './webhooks.ts';
 import { forgeKindOfRemote, forgeWebRoot, type ForgeKind } from '../server/forge/index.ts';
 import { createRootProbeCache } from './root-probe-cache.ts';
-import { getRepoInfo } from '../server/git.ts';
+import { getRepoInfo } from '../core/git.ts';
 import {
   mergeWriteWorkspaceConfig,
   loadWorkspaceConfig,

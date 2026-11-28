@@ -4,7 +4,7 @@ const dispatch = vi.hoisted(() => ({
   projects: vi.fn(async (..._args: unknown[]) => 0),
 }));
 vi.mock('../subcommands.ts', () => ({runSubcommand: async () => undefined}));
-vi.mock('../server/git.ts', async original => ({...await original<typeof import('../server/git.ts')>(), getRepoInfo: async () => null}));
+vi.mock('./git.ts', async original => ({...await original<typeof import('./git.ts')>(), getRepoInfo: async () => null}));
 vi.mock('../workspace/migrations.ts', () => ({runMigrations: async () => {}}));
 vi.mock('../workspace/projects-cli.ts', () => ({runProjectsCommand: dispatch.projects}));
 

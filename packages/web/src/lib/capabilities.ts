@@ -18,8 +18,13 @@ export function automationsAvailable(
   return health?.capabilities?.automations === true
 }
 
-/** `unknown` until this component has seen a health payload; after that, the last one it saw. */
-export type AutomationsAvailability = 'unknown' | 'available' | 'unavailable'
+/**
+ * `unknown` until this component has seen a health payload; after that:
+ * - `available`: `capabilities.automations === true`
+ * - `disabled`: `capabilities.automations === false` (`HSQ_AUTOMATIONS=0`)
+ * - `absent`: `capabilities.automations === undefined` (automations feature not loaded)
+ */
+export type AutomationsAvailability = 'unknown' | 'available' | 'disabled' | 'absent'
 
 /**
  * The availability from the last health payload this component committed. A refetch that fails,
@@ -33,7 +38,10 @@ export function useAutomationsAvailability(): AutomationsAvailability {
   useEffect(() => { if (health) lastKnown.current = health }, [health])
   const known = health ?? lastKnown.current
   if (!known) return 'unknown'
-  return automationsAvailable(known) ? 'available' : 'unavailable'
+  const flag = known.capabilities?.automations
+  if (flag === true) return 'available'
+  if (flag === false) return 'disabled'
+  return 'absent'
 }
 
 /** `useAutomationsAvailability`, with `unknown` read as unavailable. */

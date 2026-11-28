@@ -2,7 +2,7 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 
 import { atTaskHead } from './launch-read-resolver.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import { getRepoInfo } from '../../server/git.ts';
+import { getRepoInfo } from '../../core/git.ts';
 import type { AccountHolds } from '../../workspace/semaphore.ts';
 import { nextLineEntry } from '../line-order.ts';
 import { executionBlockedByRootFinish, historyDeletionPending } from './run-guards.ts';

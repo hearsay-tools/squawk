@@ -49,6 +49,7 @@
       "plugin/managed-cli.ts",
       "plugin/pi-rpc.ts",
       "plugin/acp.ts",
+      "built-in-capabilities.ts",
       "built-in-http-routes.ts",
       "built-in-launch-parts.ts",
       "built-in-run-slots.ts",

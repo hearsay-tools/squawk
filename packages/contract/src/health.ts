@@ -41,13 +41,11 @@ export const capabilitiesSchema = z.object({
   /** `true` when `settingsAdmin` comes from the host switch on a remote cockpit, not from a local one. */
   remoteSettingsAdmin: z.boolean(),
   /**
-   * `true` by default; only `CEZ_AUTOMATIONS=0` disables automations. When disabled,
-   * the whole feature is absent: no `Automations` nav item anywhere it is rendered, the
-   * `/api/v1/…/automations*` family answers `409`, and the workspace scheduler never polls GitHub.
-   *
-   * REQUIRED for the same reason as `tokenMetrics` below: this server always sends it.
+   * Optional feature capability registered by the automations bundled feature: `true` by default,
+   * `false` when `HSQ_AUTOMATIONS=0` (`CEZ_AUTOMATIONS=0`), and omitted when the automations
+   * feature is absent.
    */
-  automations: z.boolean(),
+  automations: z.boolean().optional(),
   /**
    * `true` means `CEZ_PREVIEW=1` opted this server into live preview (#781): the `cezar_preview_serve`
    * tool is listed, its route answers, the preview WebSocket upgrades and the cockpit offers the
@@ -74,7 +72,7 @@ export const capabilitiesSchema = z.object({
   tokenUsageMetrics: z.boolean(),
   /** Current backend-reported-cost presentation policy. */
   costMetrics: z.boolean(),
-});
+}).catchall(z.boolean().optional());
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 
 /** One plugin the server loaded from a plugin folder. */
