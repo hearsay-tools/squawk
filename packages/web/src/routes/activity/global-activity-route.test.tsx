@@ -111,6 +111,41 @@ describe('GlobalActivityRoute', () => {
     expect(projectLink('alpha').getAttribute('href')).toBe('/p/alpha/activity')
   })
 
+  it('offers every registered project and navigates to each project scope', async () => {
+    serve()
+    renderRoute()
+    await waitFor(() => expect(projectLink('eps')).toBeTruthy())
+    const scope = screen.getByRole('navigation', { name: 'Activity scope' })
+    expect(within(scope).getAllByRole('link')).toHaveLength(6)
+    for (const id of ['alpha', 'beta', 'gamma', 'delta', 'eps']) {
+      expect(projectLink(id).getAttribute('href')).toBe(`/p/${id}/activity`)
+      fireEvent.click(projectLink(id))
+      expect(await screen.findByRole('heading', { level: 1, name: `Activity · ${id}` })).toBeTruthy()
+      fireEvent.click(screen.getByRole('link', { name: 'All projects' }))
+      await waitFor(() => expect(projectLink('eps')).toBeTruthy())
+    }
+    expect(within(screen.getByRole('navigation', { name: 'Activity scope' })).getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('keeps summary counters read-only and visually distinct from review navigation', async () => {
+    serve()
+    renderRoute()
+    await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
+    const summary = screen.getByRole('list', { name: 'Summary' })
+    expect(summary.getAttribute('aria-live')).toBe('polite')
+    expect(within(summary).getAllByRole('link')).toHaveLength(1)
+    for (const label of ['Needs you', 'Working', 'Waiting', 'Queued', 'Active workers', 'Open requests']) {
+      const counter = summary.querySelector(`[data-chip="${label}"]`)!
+      expect(counter.tagName).toBe('LI')
+      expect(counter.getAttribute('tabindex')).toBeNull()
+      expect(counter.className).not.toMatch(/rounded-full|shadow-card|border-card-edge|bg-card/)
+      expect(counter.querySelector('a, button, [role="button"]')).toBeNull()
+    }
+    const review = within(summary).getByRole('link', { name: /Needs review/ })
+    expect(review.className).toContain('rounded-full')
+    expect(review.getAttribute('href')).toBe('/tasks')
+  })
+
   it('shows unloaded and unavailable notice panels in rail order and groups active tasks when toggled', async () => {
     serve()
     renderRoute()
