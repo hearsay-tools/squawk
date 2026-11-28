@@ -138,6 +138,17 @@ describe('Diff facade', () => {
     expect(screen.queryByRole('button', { name: /2 unchanged lines/ })).toBeNull()
   })
 
+  it('gives every expander an explicit accessible name, not only its visible text', async () => {
+    await renderDiff(<Diff files={[MODIFIED]} loadFileText={vi.fn().mockResolvedValue('')} />)
+
+    const gaps = [...document.querySelectorAll<HTMLButtonElement>('button[data-slot="diff-gap"]')]
+    expect(gaps.length).toBeGreaterThan(0)
+    for (const gap of gaps) {
+      expect(gap.getAttribute('aria-label')).toMatch(/^Expand (\d+ unchanged lines?|unchanged lines to end of file)$/)
+    }
+    expect(gaps[0]!.getAttribute('aria-label')).toBe('Expand 2 unchanged lines')
+  })
+
   it('renders static gap separators when no loader is wired', async () => {
     await renderDiff(<Diff files={[MODIFIED]} />)
 

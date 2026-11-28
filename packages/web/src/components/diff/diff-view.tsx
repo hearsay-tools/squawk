@@ -608,6 +608,7 @@ function GapRow({ gap, onExpand }: { gap: ContextGap; onExpand?: ((gap: ContextG
     <button
       type="button"
       data-slot="diff-gap"
+      aria-label={gap.count === undefined ? 'Expand unchanged lines to end of file' : `Expand ${gap.count} unchanged ${gap.count === 1 ? 'line' : 'lines'}`}
       onClick={() => onExpand(gap)}
       className="block w-full border-y border-border/70 bg-muted/40 px-4 py-1 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
     >

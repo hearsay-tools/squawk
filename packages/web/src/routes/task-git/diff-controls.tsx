@@ -17,11 +17,14 @@ export function DiffViewToggles({
   wrap,
   onModeChange,
   onWrapChange,
+  disabled = false,
 }: {
   mode: DiffMode
   wrap: boolean
   onModeChange: (mode: DiffMode) => void
   onWrapChange: (wrap: boolean) => void
+  /** True while the full-document Markdown preview is on: these toggles shape the diff only. */
+  disabled?: boolean
 }) {
   return (
     <>
@@ -31,20 +34,33 @@ export function DiffViewToggles({
         aria-label="Diff layout"
         className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 max-md:hidden"
       >
-        <ModeButton current={mode} value="unified" onModeChange={onModeChange} />
-        <ModeButton current={mode} value="split" onModeChange={onModeChange} />
+        <ModeButton current={mode} value="unified" onModeChange={onModeChange} disabled={disabled} />
+        <ModeButton current={mode} value="split" onModeChange={onModeChange} disabled={disabled} />
       </span>
-      <WrapToggle wrap={wrap} onWrapChange={onWrapChange} />
+      <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={disabled} />
     </>
+  )
+}
+
+const PREVIEW_ON_TITLE = 'Unavailable while Markdown preview is on'
+
+/** The hint beside the Markdown preview switch while it is on: it says why the layout and wrap
+ *  toggles are disabled. Callers render it only while `preview` is true. */
+export function MarkdownPreviewHint() {
+  return (
+    <span data-slot="markdown-preview-hint" role="status" className="text-xs text-muted-foreground max-sm:sr-only">
+      Full-document preview — layout and wrap are off
+    </span>
   )
 }
 
 /** The wrap switch on its own: the diff toolbars and the Files viewer header share one button.
  *  `className` sizes it; the default is the toolbar's 44px square. */
-export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg' }: {
+export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg', disabled = false }: {
   wrap: boolean
   onWrapChange: (wrap: boolean) => void
   className?: string
+  disabled?: boolean
 }) {
   return (
     <Button
@@ -53,7 +69,8 @@ export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg
       data-slot="wrap-toggle"
       aria-pressed={wrap}
       aria-label="Wrap long lines"
-      title="Wrap long lines"
+      title={disabled ? PREVIEW_ON_TITLE : 'Wrap long lines'}
+      disabled={disabled}
       className={cn(
         className,
         wrap ? 'border-accent-text/40 bg-muted text-accent-text' : 'text-muted-foreground hover:text-foreground',
@@ -106,10 +123,12 @@ function ModeButton({
   current,
   value,
   onModeChange,
+  disabled,
 }: {
   current: DiffMode
   value: DiffMode
   onModeChange: (mode: DiffMode) => void
+  disabled: boolean
 }) {
   const active = current === value
   return (
@@ -117,9 +136,11 @@ function ModeButton({
       type="button"
       data-mode={value}
       aria-pressed={active}
+      disabled={disabled}
+      title={disabled ? PREVIEW_ON_TITLE : undefined}
       onClick={() => onModeChange(value)}
       className={cn(
-        'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium capitalize transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50',
+        'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium capitalize transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50',
         active
           ? 'bg-muted text-foreground'
           : 'text-muted-foreground pointer-hover:text-foreground',
