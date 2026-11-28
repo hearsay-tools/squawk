@@ -286,7 +286,7 @@ export const workspaceConfigSchema = z
     /** Checkout root for GUI-cloned projects. Stored as written (a literal
      *  `~` is expanded by the checkout flow, not here); validated writable
      *  when *changed*, never at load. */
-    projectsDir: workspacePathSchema(() => productEnv('PROJECTS_DIR'), '~/cezar/projects'),
+    projectsDir: workspacePathSchema(() => productEnv('PROJECTS_DIR'), '~/squawk/projects'),
     archiveOnMerge: z.boolean().optional().catch(undefined),
     /** Global opt-in model policy. The native coding-agent model becomes
      * authoritative while runner choice remains available. */

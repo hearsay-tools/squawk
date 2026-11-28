@@ -96,7 +96,7 @@ describe('the workspace settings API (step 2.7)', () => {
     const body = (await res.json()) as WorkspaceConfigResponse & Record<string, unknown>;
     expect(body).toEqual({
       browseRoot: '~/',
-      projectsDir: '~/cezar/projects',
+      projectsDir: '~/squawk/projects',
       archiveOnMerge: null,
       effectiveArchiveOnMerge: false,
       archiveOnMergeSource: 'default',
@@ -146,7 +146,7 @@ describe('the workspace settings API (step 2.7)', () => {
     expect(res.status).toBe(200);
     expect((await res.json()) as WorkspaceConfigResponse).toEqual({
       browseRoot: '~/',
-      projectsDir: '~/cezar/projects',
+      projectsDir: '~/squawk/projects',
       archiveOnMerge: null,
       effectiveArchiveOnMerge: false,
       archiveOnMergeSource: 'default',
@@ -303,7 +303,7 @@ describe('the workspace settings API (step 2.7)', () => {
     expect(rawConfig().browseRoot).toBe(browseRoot);
     expect(readdirSync(browseRoot)).toEqual([]);
     expect(((await (await getConfig()).json()) as WorkspaceConfigResponse).projectsDir).toBe(
-      '~/cezar/projects',
+      '~/squawk/projects',
     );
   });
 

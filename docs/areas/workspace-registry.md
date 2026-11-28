@@ -419,7 +419,7 @@ navigation drawer):
   (**Settings → Projects**, default `~/`) in a folder picker and
   registers the folder you pick.
 - ⬇️ **Clone from GitHub…** clones with your logged-in `gh` into the checkout
-  root (**Settings → Projects**, default `~/cezar/projects`) with live progress,
+  root (**Settings → Projects**, default `~/squawk/projects`) with live progress,
   then registers the clone. Close the dialog and the clone is killed and its
   partial directory removed. For a SAML-protected organization, follow **Authorize
   this GitHub organization**, authorize in GitHub, then return to retry once (or

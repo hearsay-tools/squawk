@@ -76,12 +76,12 @@ function serve(answers: Answers = {}) {
     // Copies, not the shared PROJECTS objects: the PATCH handler mutates entries.
     projects: PROJECTS.map((p) => ({ ...p })),
     bootProject: 'cezar',
-    projectsDir: '~/cezar/projects',
+    projectsDir: '~/squawk/projects',
   }
   const config: WorkspaceConfigResponse = {
     agentDefaults: {},
     browseRoot: '~/',
-    projectsDir: '~/cezar/projects',
+    projectsDir: '~/squawk/projects',
     archiveOnMerge: null,
     effectiveArchiveOnMerge: false,
     archiveOnMergeSource: 'default',
@@ -161,7 +161,7 @@ function gateSeededClient() {
   client.setQueryData(workspaceQueryKeys.projects, {
     projects: PROJECTS,
     bootProject: 'cezar',
-    projectsDir: '~/cezar/projects',
+    projectsDir: '~/squawk/projects',
   })
   return client
 }
@@ -313,7 +313,8 @@ describe('Global settings → Projects', () => {
         { method: 'PUT', url: '/api/v1/workspace/config', body: { browseRoot: '~/source' } },
       ]),
     )
-    expect(rootInput()!.value).toBe('~/cezar/projects')
+    expect(rootInput()!.value).toBe('~/squawk/projects')
+    expect(rootInput()!.placeholder).toBe('~/squawk/projects')
     expect(requests.filter((r) => r.method === 'GET' && r.url === '/api/v1/projects')).toHaveLength(0)
     await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.fsBrowse(null))?.isInvalidated).toBe(true))
   })
