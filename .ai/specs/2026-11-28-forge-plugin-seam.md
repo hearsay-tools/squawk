@@ -140,7 +140,7 @@ repository. PR waits use the definition level, because a wait may name a PR of a
 `resolveRepository`, `prMergeState`, `readyPR`, `mergePR`), and the branch ref status of
 `server/repo-branch-forge.ts`.
 
-**PR state without `refStatus`.** The cockpit reads task PR state from `GET /github/refs`
+**PR state without `refStatus`.** The cockpit reads task PR state from `GET /github/ref-status`
 (`server/github-routes.ts:141`), which calls `refStatus`. For a project client without
 `refStatus`, the route builds each PR's status from the definition's required
 `readPullRequest`, at most `GH_REF_STATUS_MAX` PRs per request, with the same cache as today.
@@ -264,7 +264,7 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | A family PR on a host with no forge | The family stays visible with today's missing-evidence reason |
 | Forge reports a rate limit | Pause; no failure backoff, as the GitHub gate does today |
 | Auto-merge PR on a forge without `mergePR` | Blocked: "forge `<id>` cannot merge pull requests"; the task stays visible |
-| Task PR state on a forge without `refStatus` | `GET /github/refs` builds PR statuses from `readPullRequest`, at most `GH_REF_STATUS_MAX` per request; issue statuses answer unknown |
+| Task PR state on a forge without `refStatus` | `GET /github/ref-status` builds PR statuses from `readPullRequest`, at most `GH_REF_STATUS_MAX` per request; issue statuses answer unknown |
 | Archive blocker for a PR on another host | The link comes from the forge of the PR's host; with no such forge, the stored URL; with neither, the `github.com` form |
 
 ## Plan
