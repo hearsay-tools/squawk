@@ -135,7 +135,7 @@ function ProjectsPane({
         value={config.projectsDir}
         title="Default checkout folder"
         hint="Where “Clone from GitHub” puts new projects: <folder>/<project name>."
-        placeholder="~/cezar/projects"
+        placeholder="~/squawk/projects"
         slot="checkout"
         savedLabel="Checkout folder"
         footer="Only affects new checkouts; projects already registered keep their location."

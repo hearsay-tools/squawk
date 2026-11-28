@@ -183,7 +183,7 @@ function AgentConfigView({
   )
 }
 
-/** The agent's files in pane order. A file two groups list appears twice; only the first counts. */
+/** The agent's files in pane order. */
 function agentFileList(agent: AgentDescriptor, listing: AgentConfigListing): AgentConfigFile[] {
   return agent.groups.flatMap((g) => listing.files.filter(g.files))
 }

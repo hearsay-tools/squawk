@@ -129,7 +129,7 @@ describe('workspace projects API', () => {
       // Unregistered boot repo (e.g. worktree/$HOME/unreadable workspace):
       // bootProject degrades to the repo's would-be slug, not an error.
       expect(body.bootProject).toBe(allocateProjectSlug(repoRoot, []));
-      expect(body.projectsDir).toBe('~/cezar/projects');
+      expect(body.projectsDir).toBe('~/squawk/projects');
     });
 
     it('lists registered projects with root + status and derives bootProject from the registry', async () => {
@@ -154,7 +154,7 @@ describe('workspace projects API', () => {
       });
       // Derived lazily by realpath lookup — the boot repo, not the other one.
       expect(body.bootProject).toBe(boot.id);
-      expect(body.projectsDir).toBe('~/cezar/projects');
+      expect(body.projectsDir).toBe('~/squawk/projects');
     });
 
     it('keeps an unregistered boot project distinct from a registered project with the same slug', async () => {

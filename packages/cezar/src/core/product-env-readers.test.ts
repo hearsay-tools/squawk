@@ -56,5 +56,5 @@ it('workspace path defaults use preferred aliases, keep empty fallback and honor
   expect(workspaceConfigSchema.parse({})).toMatchObject({browseRoot: '/new-browse', projectsDir: '/new-projects'});
   expect(workspaceConfigSchema.parse({browseRoot: '/saved', projectsDir: '/saved'})).toMatchObject({browseRoot: '/saved', projectsDir: '/saved'});
   vi.stubEnv('HSQ_BROWSE_ROOT', ''); vi.stubEnv('HSQ_PROJECTS_DIR', '');
-  expect(workspaceConfigSchema.parse({})).toMatchObject({browseRoot: '~/', projectsDir: '~/cezar/projects'});
+  expect(workspaceConfigSchema.parse({})).toMatchObject({browseRoot: '~/', projectsDir: '~/squawk/projects'});
 });

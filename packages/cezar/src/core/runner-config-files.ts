@@ -46,7 +46,7 @@ export interface RunnerConfigFile {
   tracked: ConfigTracked;
   /** True only for Claude's gitignored personal layer — the files seeded into a run's worktree. */
   seeded?: boolean;
-  /** True when this file holds MCP server definitions (drives the MCP section's filter). */
+  /** True when this file holds MCP server definitions (drives MCP warnings in the editor). */
   holdsMcp?: boolean;
   /** Top-level native setting that supplies the agent's new-session model, when present. */
   modelKey?: string;

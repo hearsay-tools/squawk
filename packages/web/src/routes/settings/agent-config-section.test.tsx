@@ -244,11 +244,12 @@ describe('AgentConfigSection', () => {
     expect(document.querySelector('[data-slot="agent-config-group"][data-group="mcp"][data-agent="claude"]')).toBeNull()
   })
 
-  it('shows only the selected agent’s files and swaps panes on switch', async () => {
+  it('shows only the selected agent’s files and lists Codex config.toml files once with a settings+MCP note', async () => {
     serve({
       editable: true,
       files: [
         fileOf({ id: 'claude.project.settings', label: '.claude/settings.json' }),
+        fileOf({ id: 'codex.user.config', label: '~/.codex/config.toml', runners: ['codex'], scope: 'user', format: 'toml', tracked: 'outside-repo', holdsMcp: true }),
         fileOf({ id: 'codex.project.config', label: '.codex/config.toml', runners: ['codex'], format: 'toml', holdsMcp: true }),
       ],
       userMcp: null,
@@ -258,15 +259,17 @@ describe('AgentConfigSection', () => {
     expect(nav().queryByText('.codex/config.toml')).toBeNull()
 
     fireEvent.click(agentTab('codex'))
-    await waitFor(() => expect(nav().getAllByText('.codex/config.toml').length).toBeGreaterThan(0))
+    await waitFor(() => expect(nav().getAllByText('.codex/config.toml')).toHaveLength(1))
+    expect(nav().getAllByText('~/.codex/config.toml')).toHaveLength(1)
     expect(nav().queryByText('.claude/settings.json')).toBeNull()
-    // the config.toml holds Codex's MCP servers — it must appear under Settings AND MCP
+    // Each config.toml appears once under Settings (not duplicated under MCP), with a clear settings+MCP note.
     const groups = [...document.querySelectorAll('[data-slot="agent-config-group"]')].map((el) =>
       el.getAttribute('data-group'),
     )
-    expect(groups).toContain('settings')
-    expect(groups).toContain('mcp')
-    expect(nav().getAllByText('.codex/config.toml').length).toBe(2)
+    expect(groups).toEqual(['settings'])
+    expect(document.querySelector('[data-slot="agent-config-group"][data-group="settings"]')?.textContent).toContain('MCP')
+    // Opening a holdsMcp config still keeps the MCP local-execution warning in the editor.
+    expect(screen.getByText('Review server commands before saving. MCP servers execute locally.')).toBeTruthy()
   })
 
   it('a file read by several agents appears under every one of them (runners[], not runners[0])', async () => {

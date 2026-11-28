@@ -68,4 +68,6 @@ it('sends each runner’s Agent config pane: three groups, the MCP note, and who
   expect([...panes].map(([id, pane]) => [id, pane.note])).toEqual(entries.map(({ id, paneNote }) => [id, paneNote]));
   expect([...panes].flatMap(([id, pane]) => pane.groups.filter((group) => group.showsUserMcp).map(() => id))).toEqual(entries.filter(({ showsUserMcp }) => showsUserMcp).map(({ id }) => id));
   expect([...panes].flatMap(([id, pane]) => pane.groups.filter((group) => group.empty !== undefined).map((group) => `${id}:${group.id}`))).toEqual(entries.flatMap(({ id, emptyGroups }) => emptyGroups.map((group) => `${id}:${group}`)));
+  expect(panes.get('codex')?.groups.find((group) => group.id === 'settings')?.note).toMatch(/MCP/);
+  expect(panes.get('opencode')?.groups.find((group) => group.id === 'settings')?.note).toMatch(/MCP/);
 });

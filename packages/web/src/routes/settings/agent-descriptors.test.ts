@@ -103,12 +103,22 @@ describe('agentDescriptors', () => {
     expect(descriptorFor('claude').groups.find((g) => g.id === 'memory')!.files(shared)).toBe(false)
   })
 
-  it('holdsMcp promotes a file into the MCP group without leaving its own kind', () => {
-    const codexConfig = fileOf({ id: 'codex.project.config', runners: ['codex'], kind: 'settings', holdsMcp: true })
+  it('lists settings files that also hold MCP servers once under Settings with a settings+MCP note', () => {
+    const codexUser = fileOf({ id: 'codex.user.config', runners: ['codex'], kind: 'settings', scope: 'user', holdsMcp: true })
+    const codexProject = fileOf({ id: 'codex.project.config', runners: ['codex'], kind: 'settings', holdsMcp: true })
     const codex = descriptorFor('codex')
-    expect(codex.groups.find((g) => g.id === 'settings')!.files(codexConfig)).toBe(true)
-    expect(codex.groups.find((g) => g.id === 'mcp')!.files(codexConfig)).toBe(true)
-    expect(codex.groups.find((g) => g.id === 'memory')!.files(codexConfig)).toBe(false)
+    for (const file of [codexUser, codexProject]) {
+      expect(codex.groups.find((g) => g.id === 'settings')!.files(file)).toBe(true)
+      expect(codex.groups.find((g) => g.id === 'mcp')!.files(file)).toBe(false)
+      expect(codex.groups.find((g) => g.id === 'memory')!.files(file)).toBe(false)
+    }
+    expect(codex.groups.find((g) => g.id === 'settings')!.note).toMatch(/MCP/i)
+
+    const opencodeProject = fileOf({ id: 'opencode.project.config', runners: ['opencode'], kind: 'settings', holdsMcp: true })
+    const opencode = descriptorFor('opencode')
+    expect(opencode.groups.find((g) => g.id === 'settings')!.files(opencodeProject)).toBe(true)
+    expect(opencode.groups.find((g) => g.id === 'mcp')!.files(opencodeProject)).toBe(false)
+    expect(opencode.groups.find((g) => g.id === 'settings')!.note).toMatch(/MCP/i)
   })
 
   it('a dedicated mcp-kind file lands in the MCP group only', () => {
