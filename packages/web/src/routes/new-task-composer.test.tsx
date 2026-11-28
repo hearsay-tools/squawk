@@ -94,10 +94,10 @@ describe('the hero surface', () => {
     serve()
     renderNewTask()
     await pillReady()
-    const worktree = screen.getByRole('checkbox', { name: 'Worktree' })
-    expect(worktree.textContent).toContain('Changes stay in a separate working copy.')
+    const worktree = screen.getByRole('switch', { name: 'Worktree' })
+    expect(worktree.closest('label')!.textContent).toContain('Changes stay in a separate working copy.')
     fireEvent.click(worktree)
-    expect(worktree.textContent).toContain('Changes are made in the current working directory.')
+    expect(worktree.closest('label')!.textContent).toContain('Changes are made in the current working directory.')
   })
 
   // hearsay-tools/cezarion#1605: Base branch sits above Autonomous. Inserting it when `/repo`
@@ -118,7 +118,7 @@ describe('the hero surface', () => {
     await pillReady()
     const rowsAboveAutonomous = () => {
       const rows: Element[] = []
-      for (let row = screen.getByRole('checkbox', { name: 'Autonomous' }).previousElementSibling; row; row = row.previousElementSibling) rows.push(row)
+      for (let row = screen.getByRole('switch', { name: 'Autonomous' }).closest('label')!.previousElementSibling; row; row = row.previousElementSibling) rows.push(row)
       return rows
     }
     const pending = rowsAboveAutonomous()
@@ -176,7 +176,7 @@ describe('the hero surface', () => {
     try {
       expect(textarea().disabled).toBe(true)
       expect(document.activeElement).toBe(anchor)
-      const other = screen.getByRole('checkbox', { name: 'Autonomous' })
+      const other = screen.getByRole('switch', { name: 'Autonomous' })
       if (moveFocus) other.focus()
       await act(async () => { providers.release(PROVIDERS_CONNECTED) })
       await waitFor(() => expect(textarea().disabled).toBe(false))
@@ -737,6 +737,14 @@ describe('clearing the picked skill or workflow', () => {
         ? `[data-slot="source-option"][data-source-kind="${kind}"]`
         : `[data-slot="source-option"][data-source-kind="${kind}"][data-source-ref="${ref}"]`,
     )
+
+  it('gives the ✕ the square mobile touch-target class', async () => {
+    draftSource({ source: 'skill', ref: 'om-fix' })
+    serve()
+    renderNewTask()
+    await pillReady('om-fix')
+    expect(clearButton()?.classList.contains('new-task-source-clear')).toBe(true)
+  })
 
   it('the ✕ clears in one click, without opening the menu', async () => {
     draftSource({ source: 'skill', ref: 'om-fix' })

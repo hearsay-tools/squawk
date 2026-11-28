@@ -20,7 +20,7 @@
 .new-task-agent-options button { width: 100%; justify-content: flex-start; min-height: 44px; }
 .new-task-run-settings { display: flex; flex-direction: column; gap: 0; }
 .new-task-run-settings > * { min-height: 48px; }
-.new-task-run-settings > button { width: 100%; border: 0; border-block-start: 1px solid var(--border); border-radius: 0; background: transparent; }
+.new-task-run-settings > label { width: 100%; border: 0; border-block-start: 1px solid var(--border); border-radius: 0; background: transparent; }
 .new-task-run-settings [data-slot='base-pill'] { border: 0; color: var(--accent-text); }
 .new-task-editor [data-slot='composer-footer-start'] { gap: 8px; padding-block: 8px 12px; padding-inline: 12px; }
 .new-task-editor [data-slot='composer-footer-start'] button { min-height: 44px; }
@@ -95,16 +95,16 @@
 .new-task-settings-description { display: none; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
 .new-task-base-branch { border-block-start: 1px solid var(--border); }
 [data-route='new'] [data-slot='execution-options'] summary { padding-inline: 16px; }
-[data-route='new'] .new-task-run-settings > button { min-block-size: 48px; padding-block: 8px; }
+[data-route='new'] .new-task-run-settings > label { min-block-size: 48px; padding-block: 8px; }
 [data-route='new'] .new-task-run-settings > div { min-block-size: 52px; }
-[data-route='new'] .new-task-run-settings > button > span:first-child > span:last-child { line-height: 1.6; }
+[data-route='new'] .new-task-run-settings > label > span:first-child > span:last-child { line-height: 1.6; }
 @container new-task-layout (min-width: 60rem) {
   [data-route='new'] [data-slot='execution-options'][open] { padding: 16px; }
   [data-route='new'] [data-slot='execution-options'][open] > summary { margin-block-end: 8px; padding: 0; }
   [data-route='new'] [data-slot='execution-options'] > div { padding: 0; }
   [data-route='new'] [data-slot='execution-options'] > div > * { margin-block: 0; }
   [data-route='new'] .new-task-settings-description { display: block; padding-block-end: 8px; }
-  [data-route='new'] .new-task-run-settings > button > span:first-child { display: flex; flex-direction: column; gap: 3px; }
+  [data-route='new'] .new-task-run-settings > label > span:first-child { display: flex; flex-direction: column; gap: 3px; }
 }
 @media (min-width: 768px) {
   [data-route='new'] [data-slot='composer-execution-panel'] > div { gap: 12px; }
@@ -149,4 +149,9 @@
   /* Phones: a slightly tighter stack keeps Execution settings above the bottom tab bar. */
   [data-route='new'] .new-task-composer { gap: 8px; }
   [data-route='new'] .new-task-editor textarea { min-block-size: 80px; }
+}
+
+/* The clear (✕) of the selected skill or workflow: a centered square touch target on phones. */
+@media (max-width: 767px) {
+  [data-route='new'] .new-task-source-clear { inline-size: 44px; block-size: 44px; padding: 0; }
 }
