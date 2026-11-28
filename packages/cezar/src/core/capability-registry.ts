@@ -35,6 +35,13 @@ const capabilities = createKeyedRegistry<string, CapabilityDefinition>({
   name: 'Capabilities',
   bootHint: 'register every capability, then call sealCapabilities() at the runtime boot boundary (boot.ts), or import a testkit that seals it.',
 });
+const bundled = new Set<string>();
+
+/** Record that a capability was contributed by a bundled plugin so evaluation fails closed. */
+export function markBundledCapability(name: string): void { bundled.add(name); }
+
+/** Whether `name` was contributed by a bundled plugin. */
+export function isBundledCapability(name: string): boolean { return bundled.has(name); }
 
 function checkShape(capability: CapabilityDefinition): void {
   if (typeof capability !== 'object' || capability === null) {

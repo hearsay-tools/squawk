@@ -2,6 +2,7 @@ import { readdirSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PluginHealthEntry, PluginsHealth } from '@open-mercato/cezar-contract';
+import { markBundledCapability } from '../core/capability-registry.ts';
 import { runPluginSetup, type PluginContributions, type SquawkPlugin } from './api.ts';
 import { bundledFeatureFolders, bundledFeaturesDir } from './bundled-features.ts';
 import { bundledRunnerFolders, bundledRunnersDir } from './bundled-runners.ts';
@@ -157,6 +158,10 @@ export async function loadPluginFolder({ dir, source, warn = line => { process.s
 }
 
 function addToReport(dir: string, loaded: readonly LoadedPlugin[], failed: readonly FailedPlugin[]): PluginLoadReport {
+  for (const plugin of loaded) {
+    if (plugin.source !== 'bundled') continue;
+    for (const name of plugin.contributions.capabilities) markBundledCapability(name);
+  }
   report = Object.freeze({
     folders: Object.freeze([...report.folders, dir]),
     loaded: Object.freeze([...report.loaded, ...loaded]),

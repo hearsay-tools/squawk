@@ -1,6 +1,5 @@
-import { capabilitiesSealed, registeredCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
+import { capabilitiesSealed, isBundledCapability, registeredCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
 import { productEnv, remoteEnvEnabled } from '../core/product-env.ts';
-import { pluginLoadReport } from '../plugin/loader.ts';
 /**
  * Server capabilities reported by `/api/health` — the UI hides what the server
  * says isn't there, and the matching endpoints refuse as defense in depth.
@@ -138,15 +137,6 @@ export function isLoopbackHostHeader(host: string | null | undefined): boolean {
  *  the routes open without ever starting the poller. Boot-time flag, same wording. */
 const warnedCapabilities = new Set<string>();
 
-function bundledCapabilityNames(): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const plugin of pluginLoadReport().loaded) {
-    if (plugin.source !== 'bundled') continue;
-    for (const name of plugin.contributions.capabilities) names.add(name);
-  }
-  return names;
-}
-
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   try { return String(error); } catch { return 'a thrown value with no string form'; }
@@ -154,7 +144,6 @@ function errorText(error: unknown): string {
 
 function evaluatePluginCapabilities(ctx: CapabilityContext): Record<string, boolean> {
   if (!capabilitiesSealed()) return {};
-  const bundled = bundledCapabilityNames();
   const extra: Record<string, boolean> = {};
   for (const capability of registeredCapabilities()) {
     try {
@@ -168,7 +157,7 @@ function evaluatePluginCapabilities(ctx: CapabilityContext): Record<string, bool
       }
       extra[capability.name] = value;
     } catch (error) {
-      if (bundled.has(capability.name)) throw error;
+      if (isBundledCapability(capability.name)) throw error;
       if (!warnedCapabilities.has(capability.name)) {
         warnedCapabilities.add(capability.name);
         process.stderr.write(`[hsq] plugin capability "${capability.name}" failed: ${errorText(error)}\n`);
