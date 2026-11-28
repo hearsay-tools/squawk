@@ -46,7 +46,7 @@ function bundledServerHookIds(): ReadonlySet<string> {
 
 function isReadonlyMap(value: unknown): value is ReadonlyMap<unknown, unknown> {
   if (value instanceof Map) return true;
-  if (typeof value !== 'object' || value === null) return false;
+  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
   const candidate = value as Record<PropertyKey, unknown>;
   return typeof candidate.size === 'number'
     && typeof candidate.get === 'function'

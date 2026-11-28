@@ -151,16 +151,18 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     let capturedBoot: unknown;
     let capturedResolve: ((id: string) => Promise<unknown>) | undefined;
     const facadeEntries: Array<[string, string]> = [['auto-facade', 'Nightly Facade']];
-    const readonlyMapFacade: ReadonlyMap<string, string> = {
+    const readonlyMapFacade: ReadonlyMap<string, string> = Object.assign(() => undefined, {
       size: facadeEntries.length,
-      get: (key) => facadeEntries.find(([k]) => k === key)?.[1],
-      has: (key) => facadeEntries.some(([k]) => k === key),
+      get: (key: string) => facadeEntries.find(([k]) => k === key)?.[1],
+      has: (key: string) => facadeEntries.some(([k]) => k === key),
       entries: () => facadeEntries[Symbol.iterator](),
       keys: () => facadeEntries.map(([k]) => k)[Symbol.iterator](),
       values: () => facadeEntries.map(([, v]) => v)[Symbol.iterator](),
-      forEach: (cb) => { for (const [k, v] of facadeEntries) cb(v, k, readonlyMapFacade); },
+      forEach: (cb: (value: string, key: string, map: ReadonlyMap<string, string>) => void) => {
+        for (const [k, v] of facadeEntries) cb(v, k, readonlyMapFacade);
+      },
       [Symbol.iterator]: () => facadeEntries[Symbol.iterator](),
-    };
+    });
     const now = new Date().toISOString();
     const record = store.createRun({
       title: 'Facade test',
