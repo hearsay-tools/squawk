@@ -283,6 +283,31 @@ describe('the Git view Uncommitted changes Markdown preview (hearsay-tools/cezar
     await waitFor(() => expect(document.querySelector('[data-slot="diff-markdown-preview"] h2')?.textContent).toBe('Usage'))
     expect(document.querySelector('[data-slot="diff-markdown-preview"]')?.textContent).toContain('Showing the changed sections only.')
   })
+
+  it('disables the layout and wrap toggles and says why while the preview is on', async () => {
+    stubFetch()
+    renderAt('/git/changes')
+    await waitFor(() => expect(document.querySelector('[data-slot="markdown-preview-toggle"]')).not.toBeNull())
+    const controls = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[data-slot="diff-mode-toggle"] button, [data-slot="wrap-toggle"]'),
+    ]
+    expect(controls().length).toBe(3)
+    expect(controls().every((control) => !control.disabled)).toBe(true)
+
+    fireEvent.click(document.querySelector('[data-slot="markdown-preview-toggle"]')!)
+    expect(controls().every((control) => control.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')?.textContent).toContain('Full-document preview')
+  })
+
+  it('parks file headers flush at the top, with no 16px sticky offset', async () => {
+    stubFetch()
+    renderAt('/git/changes')
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"]')).not.toBeNull())
+    const classes: string[] = []
+    for (let node = document.querySelector('[data-slot="diff-file"]'); node; node = node.parentElement) classes.push(node.className)
+    expect(classes.join(' ')).toContain('[--diff-sticky-top:0px]')
+    expect(classes.join(' ')).not.toMatch(/\[--diff-sticky-top:1rem\]/)
+  })
 })
 
 describe('the Git view Recently on main section', () => {
@@ -601,6 +626,42 @@ describe('the Git view All branches section', () => {
     })
     await waitFor(() => expect(document.body.textContent).toContain('Created and switched to fresh-idea'))
     await waitFor(() => expect(input.value).toBe(''))
+  })
+
+  it('validates the new name live: a hint and a disabled button until git would accept it', async () => {
+    const sent = stubFetch({
+      'POST /api/v1/repo/branch': () => jsonResponse({ branch: 'feature/ok', created: true }),
+    })
+    renderAt('/git/branches')
+    const input = (await screen.findByLabelText('New branch name')) as HTMLInputElement
+    const create = () => document.querySelector<HTMLButtonElement>('[data-action="create-branch"]')!
+    const hint = () => document.querySelector('[data-slot="branch-name-hint"]')
+
+    expect(hint()).toBeNull()
+    fireEvent.change(input, { target: { value: 'two words' } })
+    expect(hint()?.textContent).toContain('spaces')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBe(hint()?.id)
+    expect(create().disabled).toBe(true)
+    fireEvent.submit(input.closest('form')!)
+
+    for (const bad of ['a..b', 'a~1', 'a:b', 'trail/', 'name.lock', 'ends.']) {
+      fireEvent.change(input, { target: { value: bad } })
+      expect(hint()).not.toBeNull()
+      expect(create().disabled).toBe(true)
+    }
+
+    fireEvent.change(input, { target: { value: 'feature/ok' } })
+    expect(hint()).toBeNull()
+    expect(input.getAttribute('aria-invalid')).toBeNull()
+    expect(create().disabled).toBe(false)
+    expect(sent.some((request) => request.method === 'POST' && request.path === '/api/v1/repo/branch')).toBe(false)
+
+    fireEvent.click(create())
+    await waitFor(() => {
+      const post = sent.find((request) => request.method === 'POST' && request.path === '/api/v1/repo/branch')
+      expect(post?.body).toEqual({ name: 'feature/ok' })
+    })
   })
 
   it('forge available: the PR rows render with links and checks badges', async () => {

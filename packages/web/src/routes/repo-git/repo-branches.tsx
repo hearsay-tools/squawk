@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
 import { BranchKeptReason } from './branch-kept-reason'
 import { patchHealthRepoBranch } from './use-git-checkout'
+import { branchNameProblem } from '@/lib/git-branch-name'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /**
@@ -68,10 +69,12 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
   const filteredBranches = normalizedBranchQuery
     ? allBranches.filter((name) => name.toLowerCase().includes(normalizedBranchQuery))
     : allBranches
+  const trimmedNewName = newName.trim()
+  const nameProblem = branchNameProblem(trimmedNewName)
   const submitCreate = (event: FormEvent) => {
     event.preventDefault()
-    const name = newName.trim()
-    if (!name) return
+    const name = trimmedNewName
+    if (!name || nameProblem) return
     branchAction.mutate(name, { onSuccess: () => setNewName('') })
   }
 
@@ -156,15 +159,22 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
             placeholder="new-branch-name"
             className="h-11 bg-background placeholder:text-soft-foreground"
             value={newName}
+            aria-invalid={nameProblem ? true : undefined}
+            aria-describedby={nameProblem ? 'new-branch-name-hint' : undefined}
             onChange={(event) => setNewName(event.target.value)}
           />
+          {nameProblem ? (
+            <p id="new-branch-name-hint" data-slot="branch-name-hint" role="alert" className="-mt-1 text-xs text-danger">
+              {nameProblem}
+            </p>
+          ) : null}
           <Button
             type="submit"
             variant="primary"
             size="sm"
             className="min-h-11 self-start"
             data-action="create-branch"
-            disabled={!newName.trim() || branchAction.isPending}
+            disabled={!trimmedNewName || nameProblem !== null || branchAction.isPending}
           >
             <PlusIcon size={16} aria-hidden="true" />
             Create branch

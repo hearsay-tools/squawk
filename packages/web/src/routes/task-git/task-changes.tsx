@@ -246,13 +246,13 @@ function ChangesLayout({
 }) {
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false)
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-stretch gap-4 px-4 pb-9 pt-0 [--diff-sticky-top:0px] md:flex-row md:items-start md:gap-5 md:px-9 md:[--diff-sticky-top:1rem]">
+    <div className="flex min-h-0 flex-1 flex-col items-stretch gap-4 px-4 pb-9 pt-0 [--diff-sticky-top:0px] md:flex-row md:items-start md:gap-5 md:px-9">
       {/* The tree column: sticky under the header so long diffs scroll beside it, and its OWN
           scroller. On mobile (<md), collapses into a compact disclosure bar so the diff starts
           high on the screen. */}
       <aside
         data-slot="changes-tree-pane"
-        className="w-full shrink-0 rounded-xl border border-border bg-card md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:w-60 md:overflow-y-auto md:overscroll-contain md:p-3.5 lg:w-[288px]"
+        className="w-full shrink-0 rounded-xl border border-border bg-card md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)] md:w-60 md:overflow-y-auto md:overscroll-contain md:p-3.5 lg:w-[288px]"
       >
         <button
           type="button"

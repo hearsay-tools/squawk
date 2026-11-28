@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleDashedIcon, GitPullRequestArrowIcon, GitPullRequestCreateIcon, InfoIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { ApiError, createRunPr, deleteRepoBranches } from '@/api/client'
 import { queryKeys, useProjectRepoBase, useRepoBranches, useRuns } from '@/api/queries'
@@ -11,7 +11,7 @@ import { PageShellEmptyState, PageShellSparseFooter } from '@/components/page-sh
 import { Button } from '@/components/ui/button'
 import { ChangeCounts } from '@/components/diff/change-counts'
 import { BranchKeptReason } from './branch-kept-reason'
-import { CopyIcon, EllipsisIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { CheckIcon, CopyIcon, EllipsisIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceStatusProvider, useReferenceStatus } from '@/components/reference-status'
 import { referenceStatusPresentation } from '@/lib/reference-status'
@@ -240,9 +240,20 @@ function NotLandedActions({ entry, onDelete }: { entry: RepoBranchEntry; onDelet
     onError: (error: Error) =>
       toast(error instanceof ApiError && error.manual ? `${error.message} — ${error.manual}` : error.message, { tone: 'danger' }),
   })
+  const [copied, setCopied] = useState(false)
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+  }, [])
   const copyBranch = () =>
     void navigator.clipboard.writeText(entry.name).then(
-      () => toast(`Copied ${entry.name}`),
+      () => {
+        toast(`Copied ${entry.name}`)
+        // The button says so too, for a moment: a toast alone is easy to miss at the row's edge.
+        if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+        setCopied(true)
+        resetTimer.current = setTimeout(() => setCopied(false), 2000)
+      },
       () => toast('Could not copy the branch name', { tone: 'danger' }),
     )
 
@@ -261,9 +272,9 @@ function NotLandedActions({ entry, onDelete }: { entry: RepoBranchEntry; onDelet
         </button>
       ) : null}
       {orphan ? (
-        <button type="button" data-action="not-landed-copy" onClick={copyBranch} className={cn(button, 'hidden border border-border bg-card hover:bg-muted md:inline-flex')}>
-          <CopyIcon aria-hidden="true" />
-          Copy branch
+        <button type="button" data-action="not-landed-copy" data-copied={copied || undefined} aria-live="polite" onClick={copyBranch} className={cn(button, 'hidden border border-border bg-card hover:bg-muted md:inline-flex')}>
+          {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy branch'}
         </button>
       ) : null}
       <DropdownMenu>

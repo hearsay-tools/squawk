@@ -270,6 +270,41 @@ describe('not-landed branch decisions', () => {
     expect(copy).toHaveBeenCalledExactlyOnceWith(BRANCH.name)
   })
 
+  it('shows inline copied feedback on the button, then restores it', async () => {
+    vi.useFakeTimers()
+    try {
+      const copy = vi.fn(() => Promise.resolve())
+      vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
+      showSection([{ ...BRANCH, class: 'orphan', runId: null }])
+      const button = () => document.querySelector<HTMLButtonElement>('[data-action="not-landed-copy"]')!
+      expect(button().textContent).toBe('Copy branch')
+      expect(button().hasAttribute('data-copied')).toBe(false)
+
+      await act(async () => {
+        fireEvent.click(button())
+      })
+      expect(button().textContent).toBe('Copied')
+      expect(button().getAttribute('data-copied')).toBe('true')
+
+      act(() => {
+        vi.advanceTimersByTime(2000)
+      })
+      expect(button().textContent).toBe('Copy branch')
+      expect(button().hasAttribute('data-copied')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows no copied feedback when the clipboard refuses', async () => {
+    const copy = vi.fn(() => Promise.reject(new Error('Denied')))
+    vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
+    showSection([{ ...BRANCH, class: 'orphan', runId: null }])
+    fireEvent.click(screen.getByRole('button', { name: 'Copy branch' }))
+    await screen.findByText('Could not copy the branch name', { exact: true })
+    expect(document.querySelector('[data-action="not-landed-copy"]')?.textContent).toBe('Copy branch')
+  })
+
   it.each(['draft', 'closed', 'open'] as const)('shows the %s PR state and keeps open PRs from being recreated', async (state) => {
     showSection([{ ...BRANCH, title: null, pr: { number: 2, url: 'https://github.com/acme/repo/pull/2', state } }])
     expect(document.querySelector('[data-slot="not-landed-pr-state"]')?.textContent).toContain(state)
