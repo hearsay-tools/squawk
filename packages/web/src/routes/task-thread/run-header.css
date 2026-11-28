@@ -79,6 +79,9 @@
  * title, so keep the Activity button compact beside Preview/Webhook without repeating it visually. */
 [data-mobile-session-bar='true'] [data-slot='run-activity-trigger-mobile'] {
   border-block-start: 0;
+  flex: 1 0 auto;
+  max-inline-size: 100%;
+  overflow: clip;
 }
 [data-mobile-session-bar='true'] [data-slot='run-activity-trigger-mobile'] [data-slot='run-activity-status'] {
   position: absolute;

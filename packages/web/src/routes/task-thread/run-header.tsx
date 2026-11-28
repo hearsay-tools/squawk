@@ -268,7 +268,7 @@ function MobileSessionBar({
     >
       {mobileActivitySlot}
       {hasActions ? (
-        <span className="ms-auto flex shrink-0 items-center gap-2">
+        <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2">
           {previewToggle}
           <HandoffAction run={run} />
         </span>

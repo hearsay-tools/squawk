@@ -252,7 +252,7 @@ export function PreviewToolbar(props: PreviewToolbarProps) {
   const { agentListed } = agentEntry(props)
   const switcher = props.servers.length + (agentListed ? 1 : 0) >= 2
   const crowded = switcher || props.adopted
-  const more = <ToolbarMore props={props} compact={compact} crowded={crowded} />
+  const more = <ToolbarMore props={props} compact={compact} />
   const elements = { back, forward, reload, address, more, session, progress }
   return compact
     ? <MobileToolbar props={props} elements={elements} />
@@ -466,7 +466,7 @@ function ToolbarReadout({ stats, status, crowded }: Pick<PreviewToolbarProps, 's
   ) : null
 }
 
-function ToolbarMore({ props, compact, crowded }: { props: PreviewToolbarProps; compact: boolean; crowded: boolean }) {
+function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: boolean }) {
   const { stats, navEnabled, url, current, adopted } = props
   return (
     <DropdownMenu>
@@ -476,7 +476,7 @@ function ToolbarMore({ props, compact, crowded }: { props: PreviewToolbarProps; 
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-64">
-        {crowded && stats && !compact ? <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{statsText(stats)}</DropdownMenuLabel> : null}
+        {stats && !compact ? <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{statsText(stats)}</DropdownMenuLabel> : null}
         <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-0" disabled={!navEnabled} onSelect={() => props.onReload(true)}>
           <RefreshCwIcon aria-hidden="true" />
           Reload without cache
