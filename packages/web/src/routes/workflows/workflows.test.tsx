@@ -582,6 +582,18 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
   })
 
+  it('a name with no slug characters saves to the server’s fallback file, so only that rename promises a copy', async () => {
+    const CHAIN: WorkflowDef = { ...SHIP, name: 'chain', path: '.ai/cezar/workflows/chain.yaml' }
+    stubFetch({}, [CHAIN])
+    renderAt('/workflows')
+    await waitFor(() => expect(nameInput().value).toBe('chain'))
+    // 部署 has no slug characters: the server saves it as chain.yaml, over the loaded file.
+    fireEvent.change(nameInput(), { target: { value: '部署' } })
+    expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
+    fireEvent.change(nameInput(), { target: { value: 'chain-two' } })
+    expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeTruthy()
+  })
+
   it('a save makes the saved canvas the new starting point', async () => {
     stubFetch({ 'POST /api/v1/workflows': [() => jsonResponse({ path: '.ai/cezar/workflows/ship-it.yaml', name: 'ship-it' }, 201)] })
     renderAt('/workflows')
