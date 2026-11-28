@@ -288,6 +288,7 @@ describe('PreviewToolbar', () => {
   it('shows the status label in place of the stats outside a stream', () => {
     render(<PreviewToolbar {...props({ stats: undefined, status: { tone: 'danger', label: 'server exited' } })} />)
     expect(screen.getByText('server exited')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'server exited' }).getAttribute('title')).toBe('server exited')
   })
 
   it('disables the navigation controls until a page streams', () => {
