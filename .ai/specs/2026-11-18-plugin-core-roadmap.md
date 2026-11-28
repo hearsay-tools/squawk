@@ -44,14 +44,14 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 
 ## Steps
 
-| Step | What | State on 2026-11-27 |
+| Step | What | State on 2026-11-28 |
 | --- | --- | --- |
 | 0 | Draw the line: define the core, add the layer map and `cez/layer-import` | Done: hearsay-tools/squawk#3706, ADR 0065 |
 | 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic filed: hearsay-tools/squawk#4420, server slots and automations as the first bundled feature with routes that the cockpit calls. Later epics are not filed |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic filed: hearsay-tools/squawk#4420, server slots and automations as the first bundled feature with routes that the cockpit calls. Third epic filed: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md)), the forge registry and GitHub as a bundled forge plugin. Later epics are not filed |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -266,6 +266,15 @@ to the plugin API (`registerHttpRoute`): one handler on one path, outside the ty
 typed client is computed from a static chain of routes in `server/server.ts`, so the epic's
 spec decides how the client keeps a bundled feature's routes. The epic extends that
 registration and adds no second route registry.
+
+The third epic (hearsay-tools/squawk#4425, filed on 2026-11-27) puts the git forge behind the
+plugin API ([spec](2026-11-28-forge-plugin-seam.md)). `core/forge-registry.ts` and
+`registerForge` let a host plugin add a forge for a custom host, Squawk keeps autosave and
+`git push` and calls the matched forge to create the PR, and PR waits resolve through the
+matched forge. GitHub moves to `features/github/`. A measurement at `e1de2a71d` found 21
+production files outside `server/forge/` that import it and 6 `feature:forge` entries in
+`layer-import.baseline.json`; the epic's proof is that no outside file imports the GitHub
+folder and the baseline holds 70 entries.
 
 ### Step 6: cockpit slots
 
