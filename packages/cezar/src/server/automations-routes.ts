@@ -130,8 +130,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
       const project = automationProjects.get(projectId);
       if (!project) return undefined;
       const timeZone = localTimeZone();
-      const launchContext = async () =>
-        projectId === context.bootProjectId ? context.projects.boot : await context.projects.resolve(projectId);
+      const launchContext = () => context.projects.resolve(projectId);
       return {
         projectId,
         store,
@@ -242,7 +241,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
           await rememberAutomationProject(project.id, project.root);
           if (!start.isListening() || start.stopped()) return;
           const automationStore = coordinator.store(project.id, project.root);
-          const runStore = project.id === context.bootProjectId
+          const runStore = project.id === context.bootProjectId || project.root === context.projects.boot.root
             ? context.projects.boot.store
             : context.projects.peek(project.id)?.store;
           if (automationStore && runStore && !runStore.unavailable) reconcileAutomationReceipts(automationStore, runStore);

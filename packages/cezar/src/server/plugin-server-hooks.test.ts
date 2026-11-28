@@ -10,6 +10,7 @@ import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { RunStore } from '../runs/store.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
@@ -143,5 +144,57 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
+  });
+
+  it('resolves the registered boot project ID to the boot context when bootProjectId is omitted and accepts ReadonlyMap facades', async () => {
+    const boot = await registerProject(repoRoot, undefined, testHome());
+    let capturedBoot: unknown;
+    let capturedResolve: ((id: string) => Promise<unknown>) | undefined;
+    const facadeEntries: Array<[string, string]> = [['auto-facade', 'Nightly Facade']];
+    const readonlyMapFacade: ReadonlyMap<string, string> = {
+      size: facadeEntries.length,
+      get: (key) => facadeEntries.find(([k]) => k === key)?.[1],
+      has: (key) => facadeEntries.some(([k]) => k === key),
+      entries: () => facadeEntries[Symbol.iterator](),
+      keys: () => facadeEntries.map(([k]) => k)[Symbol.iterator](),
+      values: () => facadeEntries.map(([, v]) => v)[Symbol.iterator](),
+      forEach: (cb) => { for (const [k, v] of facadeEntries) cb(v, k, readonlyMapFacade); },
+      [Symbol.iterator]: () => facadeEntries[Symbol.iterator](),
+    };
+    const now = new Date().toISOString();
+    const record = store.createRun({
+      title: 'Facade test',
+      workflow: 'quick-task',
+      task: 'run nightly',
+      steps: [],
+      automationTrigger: { automationId: 'auto-facade', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: now },
+    });
+    setRunStatus(store, record.id, 'done');
+    store.updateRun(record.id, { archivedAt: now });
+
+    const app = createApp({
+      home: testHome(),
+      repoRoot,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      serverHooks: [{
+        id: 'facade-hook',
+        onAppCreated: (ctx) => {
+          capturedBoot = ctx.projects.boot;
+          capturedResolve = (id) => ctx.projects.resolve(id);
+        },
+        runSearchLabels: () => readonlyMapFacade,
+      }],
+    });
+
+    expect(capturedResolve).toBeDefined();
+    expect(await capturedResolve!(boot.id)).toBe(capturedBoot);
+    expect(await capturedResolve!('default')).toBe(capturedBoot);
+
+    const search = await apiRequest(app, '/api/v1/run-summaries/archived?q=Nightly%20Facade');
+    expect(search.status).toBe(200);
+    const body = await search.json() as { runs: Array<{ id: string }> };
+    expect(body.runs.map((run) => run.id)).toEqual([record.id]);
   });
 });

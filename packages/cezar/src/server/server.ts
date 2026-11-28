@@ -811,8 +811,7 @@ export function createApp(deps: ServerDeps) {
         list: () => workspaceProjects.listProjects(),
         peek: (projectId) => contexts.peek(projectId),
         ids: () => contexts.ids(),
-        resolve: async (projectId) =>
-          projectId === (deps.bootProjectId ?? 'default') || projectId === 'default' ? bootContext : contexts.context(projectId),
+        resolve: (projectId) => workspaceProjects.resolveProject(projectId),
       },
       ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
       ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
