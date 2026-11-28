@@ -446,12 +446,6 @@
       "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
     },
     {
-      "file": "packages/cezar/src/workspace/projects.ts",
-      "target": "packages/cezar/src/server/forge/index.ts",
-      "count": 1,
-      "reason": "feature:forge: the core reads the PR watcher or GitHub state directly. The pr wait kind and its watcher move to the forge feature"
-    },
-    {
       "file": "packages/cezar/src/worktree-setup.ts",
       "target": "packages/cezar/src/worker-scope/scope.ts",
       "count": 1,

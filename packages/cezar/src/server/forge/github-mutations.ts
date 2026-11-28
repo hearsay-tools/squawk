@@ -3,7 +3,8 @@ import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercat
 import { activeWorkflowRunsArgs, parseActiveWorkflowRuns } from '../../ci-wait/github.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../../merge-observations.ts';
-import { pullRequestKey } from '../../runs/pull-requests.ts';
+import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
+import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
 import { gh, githubContext } from './github-cli.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
@@ -296,7 +297,8 @@ export async function readyPullRequest(
 /** Strict archive authority: no partial GraphQL success, redirects, guessed identity or date. */
 export async function fetchMergedPullRequests(runGraphql: GraphqlRunner, identities: readonly ArchivePullRequestIdentity[]): Promise<MergedPullRequest[]> {
   const repositories = new Map<string, ArchivePullRequestIdentity[]>();
-  for (const identity of new Map(identities.map(pr => [pullRequestKey(pr), pr])).values()) {
+  // GitHub answers for github.com only; a PR of another host is never sent to it.
+  for (const identity of new Map(identities.filter(pr => pullRequestHost(pr) === DEFAULT_PULL_REQUEST_HOST).map(pr => [pullRequestKey(pr), pr])).values()) {
     const key = `${identity.owner}/${identity.repo}`;
     repositories.set(key, [...(repositories.get(key) ?? []), identity]);
   }

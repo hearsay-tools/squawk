@@ -3,6 +3,7 @@
  * between busy open attempts, the one-time import of a legacy `runs.json`, and the SQL that picks
  * the rows open repairs. `open` and `openOnce` stay on `RunStore` as its constructors.
  */
+import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
 import { join } from 'node:path';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { assertNoLegacyCockpit, assertNoLegacyWriter, backUpLegacyIndex, LEGACY_INDEX_FILE, readLegacyIndex } from './legacy-index.ts';
@@ -105,7 +106,12 @@ export function saveHealMeta(db: RunDatabase, meta: Record<string, string>): voi
   try { db.transaction({ upserts: [], deletes: [], meta }); } catch { /* Retry verification on the next read. */ }
 }
 
-/** A repository identity and row revision both invalidate a scope verification. */
-export function repoScopeStamp(handle: { owner: string; name: string }, revision: number): string {
-  return `${handle.owner.toLowerCase()}/${handle.name.toLowerCase()}@${revision}`;
+/**
+ * A repository identity, its host and the row revision all invalidate a scope verification. `v2`
+ * marks host-aware corroboration (hearsay-tools/squawk#4472): a stamp written under the older rule
+ * no longer matches, so each such row is verified once again. A handle without `host` names
+ * `github.com`.
+ */
+export function repoScopeStamp(handle: { owner: string; name: string; host?: string }, revision: number): string {
+  return `v2 ${(handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase()}/${handle.owner.toLowerCase()}/${handle.name.toLowerCase()}@${revision}`;
 }

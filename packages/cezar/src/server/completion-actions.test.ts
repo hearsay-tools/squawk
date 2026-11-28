@@ -11,7 +11,7 @@ import { type CompletionActionDeps, CompletionActionCoordinator } from './comple
 
 const cleanup: Array<() => void> = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
-function fixture(patch: Partial<RunRecord> = {}) {
+function fixture(patch: Partial<RunRecord> = {}, repository = 'https://github.com/o/r') {
   const root = mkdtempSync(join(tmpdir(), 'cez-complete-actions-')), dir = join(root, '.ai/cezar');
   const id = randomUUID(), token = randomUUID(), sha = 'a'.repeat(40), branch = 'cez/task';
   const record = { id, title: 'task', task: 'task', workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0,
@@ -29,7 +29,7 @@ function fixture(patch: Partial<RunRecord> = {}) {
   const merge = vi.fn(async (_number: number, _input: ForgeMergeInput) => ({ merged: true as const, number: 12, url: state.url, method: 'squash' as const }));
   const ready = vi.fn(async (): Promise<ForgePrMergeStateResult> => { state = { ...state, isDraft: false }; return { available: true, mergeState: state }; });
   const driver = { prMergeState: read, mergePR: merge, readyPR: ready } as unknown as ForgeDriver;
-  const forge = vi.fn(async () => ({ driver, repository: 'https://github.com/o/r' }));
+  const forge = vi.fn(async () => ({ driver, repository }));
   const head = vi.fn(async () => sha as string | undefined);
   const deps: CompletionActionDeps = { projects: async () => [{ id: 'p', root }], forge, head,
     withStore: async (_project, work) => work(store, () => true) };
@@ -67,9 +67,10 @@ it('requires GitHub reviews and branch rules even when CI passes', async () => {
   await f.coordinator().tick(); expect(f.merge).not.toHaveBeenCalled();
   expect(f.store().getRun(f.id)?.completionAction?.message).toBe('Review required');
 });
-it.each(['head', 'branch', 'repository', 'closed'] as const)('refuses changed %s identity', async change => {
+it.each(['head', 'branch', 'repository', 'host', 'closed'] as const)('refuses changed %s identity', async change => {
   const f = fixture();
-  f.state(change === 'head' ? { headSha: 'b'.repeat(40) } : change === 'branch' ? { headRef: 'other' } : change === 'repository' ? { url: 'https://github.com/foreign/r/pull/12' } : { state: 'closed' });
+  f.state(change === 'head' ? { headSha: 'b'.repeat(40) } : change === 'branch' ? { headRef: 'other' } : change === 'repository' ? { url: 'https://github.com/foreign/r/pull/12' }
+    : change === 'host' ? { url: 'https://git.example.com/o/r/pulls/12' } : { state: 'closed' });
   await f.coordinator().tick(); expect(f.merge).not.toHaveBeenCalled(); expect(f.store().getRun(f.id)?.archived).toBe(false);
 });
 it.each(['disable', 'continue', 'restore', 'stop', 'branch'] as const)('invalidates intent during an await after %s', async change => {
@@ -97,6 +98,12 @@ it('reconciles an already merged PR after response loss and restart without repe
   const f = fixture(); f.state({ state: 'merged' }); f.restart();
   await f.coordinator().tick(); expect(f.merge).not.toHaveBeenCalled(); expect(f.store().getRun(f.id)?.archived).toBe(true);
 });
+it('merges a legacy created /pulls/N link on the project host', async () => {
+  const f = fixture({ pullRequests: undefined, pullRequestUrl: 'https://git.example.com/o/r/pulls/12' }, 'https://git.example.com/o/r');
+  f.state({ url: 'https://git.example.com/o/r/pulls/12' });
+  await f.coordinator().tick();
+  expect(f.merge).toHaveBeenCalledOnce(); expect(f.store().getRun(f.id)?.archived).toBe(true);
+});
 it('archives no-PR completion without making a forge request', async () => {
   const f = fixture({ pullRequests: [] }); await f.coordinator().tick();
   expect(f.forge).not.toHaveBeenCalled(); expect(f.store().getRun(f.id)?.archived).toBe(true);
@@ -104,6 +111,7 @@ it('archives no-PR completion without making a forge request', async () => {
 it.each([
   { number: 12, source: 'declared' as const },
   { number: 12, url: 'https://github.com/foreign/r/pull/12', source: 'created' as const },
+  { number: 12, url: 'https://git.example.com/o/r/pulls/12', source: 'created' as const },
   { number: 12, source: 'created' as const },
 ])('does not merge an unverified PR %j', async pr => {
   const f = fixture({ pullRequests: [pr] }); await f.coordinator().tick();

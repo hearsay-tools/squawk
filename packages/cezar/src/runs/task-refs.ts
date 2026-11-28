@@ -1,3 +1,5 @@
+import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+
 /**
  * PR/issue-number extraction from a task prompt (spec 2026-07-17-task-auto-naming,
  * step 0): the always-available programmatic layer under the LLM namer. Pure and
@@ -27,8 +29,8 @@ export function extractTaskRefs(task: string): TaskRefs {
   const refs: TaskRefs = {};
   const text = task ?? '';
 
-  // 1. Explicit URLs — the strongest signal.
-  const prUrl = /github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/i.exec(text);
+  // 1. Explicit URLs — the strongest signal. A PR URL may name any forge host and `/pulls/N`.
+  const prUrl = /(?:github\.com|https:\/\/[\w.-]+(?::\d+)?)\/[\w.-]+\/[\w.-]+\/pulls?\/(\d+)/i.exec(text);
   if (prUrl) refs.prNumber = num(prUrl[1]);
   const issueUrl = /github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+)/i.exec(text);
   if (issueUrl) refs.issueNumber = num(issueUrl[1]);
@@ -89,25 +91,45 @@ export function refUrlRepo(url: string): string | undefined {
   return owner && name ? `${owner}/${name}`.toLowerCase() : undefined;
 }
 
+/** A project repository; a handle without `host` names `github.com`. */
+export interface RepoScope { owner: string; name: string; host?: string }
+
 /**
  * A foreign referenced URL needs task-prompt corroboration of its repository. Unknown project
- * handles preserve the degraded rule. This check vets the resolved winner, not the candidate
- * list.
+ * handles preserve the degraded rule. This check vets the resolved winner, not the candidate list.
  */
-export function isRepoScopedRef(url: string, task: string, handle?: { owner: string; name: string } | null): boolean {
+export function isRepoScopedRef(url: string, task: string, handle?: RepoScope | null): boolean {
   if (!handle) return true;
-  const repo = refUrlRepo(url);
-  if (!repo) return true;
-  if (repo === `${handle.owner}/${handle.name}`.toLowerCase()) return true;
+  if (!refUrlRepo(url) || isOwnRepoUrl(url, handle)) return true;
   return promptNamesRepo(url, task);
 }
 
-/** Positive scope evidence for permanent declarations; legacy discovery still fails open. */
+/** Whether a forge URL names `handle`'s repository: the same host, owner and name. */
+export function isOwnRepoUrl(url: string, handle: RepoScope): boolean {
+  const repo = refUrlRepo(url);
+  return repo !== undefined && repo === `${handle.owner}/${handle.name}`.toLowerCase() &&
+    refUrlHost(url) === (handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase();
+}
+
+/** A forge URL's host with its port, lowercase. */
+function refUrlHost(url: string): string | undefined {
+  try { return new URL(url).host.toLowerCase(); } catch { return undefined; }
+}
+
+/**
+ * Positive scope evidence for permanent declarations; legacy discovery still fails open. The
+ * prompt names the URL's repository on the URL's host: after `<host>/`, or bare for `github.com`.
+ */
 export function promptNamesRepo(url: string, task: string): boolean {
   const repo = refUrlRepo(url);
-  if (!repo) return false;
+  const host = refUrlHost(url);
+  if (!repo || !host) return false;
   // Match whole owner/repository segments: naming acme/service2 must not corroborate
   // acme/service. Slashes remain valid boundaries for full URLs and their /pull or /issues path.
   const escapedRepo = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![a-z0-9_.-])${escapedRepo}(?![a-z0-9_.-])`, 'i').test(task);
+  for (const match of task.matchAll(new RegExp(`(?<![a-z0-9_.-])${escapedRepo}(?![a-z0-9_.-])`, 'gi'))) {
+    const named = /(?:^|[^a-z0-9.:-])([a-z0-9.-]+(?::\d+)?)\/$/i.exec(task.slice(0, match.index))?.[1]?.toLowerCase();
+    if (named === host || (named === undefined && host === DEFAULT_PULL_REQUEST_HOST)) return true;
+  }
+  return false;
 }
