@@ -10,7 +10,6 @@ import {
   ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
-  EllipsisIcon,
   FileCodeIcon,
   GripVerticalIcon,
   PlusIcon,
@@ -33,7 +32,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { isProjectSkill, searchSkills } from '@/lib/skills'
@@ -584,6 +582,11 @@ function stepTitle(step: WorkflowStepDef): string {
   return step.name ?? step.skill ?? step.id
 }
 
+/** The bound skill id, shown under a skill step's title whenever the name hides it. */
+function stepSkillId(step: WorkflowStepDef): string | undefined {
+  return step.skill && step.name && step.name !== step.skill ? step.skill : undefined
+}
+
 /** The prompt the step really runs: the plain `{{task}}` placeholder is not worth showing. */
 function stepSpecificPrompt(step: WorkflowStepDef): string | undefined {
   return step.prompt?.trim() === '{{task}}' ? undefined : step.prompt?.trim()
@@ -666,18 +669,16 @@ function StepCardHeading({
         </span>
       ) : null}
       {onRemove ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button data-slot="wb-step-actions" variant="ghost" size="icon" className="size-[26px]" aria-label={`Step ${index + 1} actions: ${title}`}>
-              <EllipsisIcon aria-hidden="true" className="size-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem data-slot="wb-step-remove" aria-label={`Remove step ${index + 1}: ${title}`} onSelect={onRemove}>
-              <Trash2Icon aria-hidden="true" /> Remove step
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button
+          data-slot="wb-step-remove"
+          variant="ghost"
+          size="sm"
+          className="shrink-0"
+          aria-label={`Remove step ${index + 1}: ${title}`}
+          onClick={onRemove}
+        >
+          <Trash2Icon aria-hidden="true" /> Remove
+        </Button>
       ) : null}
     </div>
   )
@@ -774,6 +775,11 @@ export function StepCardBody({
       <p data-slot="wb-step-kind" className="mt-1.5 text-xs text-link-foreground">
         {stepKindLabel(step)}
       </p>
+      {stepSkillId(step) ? (
+        <p data-slot="wb-step-skill" className="mt-1 font-mono text-xs text-muted-foreground">
+          {stepSkillId(step)}
+        </p>
+      ) : null}
       {!overlay ? (
         <StepMoveButtons index={index} onMoveUp={onMoveUp} onMoveDown={onMoveDown} />
       ) : null}
@@ -828,7 +834,7 @@ function PaletteSkill({
   inFlow: boolean
   onAdd: (skill: string) => void
 }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+  const { listeners, setNodeRef, isDragging } = useDraggable({
     id: `palette:${JSON.stringify([skill.id, skill.path])}`,
     data: { type: 'palette', skill: skill.id } satisfies DragItem,
   })
@@ -843,7 +849,6 @@ function PaletteSkill({
         'flex min-h-11 cursor-grab items-center gap-2 rounded-md py-1 transition-colors hover:bg-muted',
         isDragging && 'opacity-40',
       )}
-      {...attributes}
       {...listeners}
     >
       <span

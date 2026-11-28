@@ -253,10 +253,26 @@ describe('palette add / remove / the 8-step limit', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
 
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Step 1 actions: om-fix' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove step 1: om-fix' }))
+    expect(screen.queryByRole('menuitem')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove step 1: om-fix' }))
     expect(stepIds()).toEqual(['om-review'])
     expect(screen.getByText('1 skill')).toBeTruthy()
+  })
+
+  it('keeps Available skills free of nested interactive controls and shows a renamed step skill', async () => {
+    stubFetch({}, [{ ...SHIP, steps: [{ ...SHIP.steps[0]!, name: 'Fix it' }, SHIP.steps[1]!] }])
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    const pills = document.querySelectorAll('[data-slot="wb-skill"]')
+    expect(pills.length).toBeGreaterThan(0)
+    for (const pill of pills) {
+      expect(pill.matches('[role], [tabindex]')).toBe(false)
+      expect(pill.querySelectorAll('button, [role="button"]')).toHaveLength(1)
+      expect(pill.querySelector('button')?.getAttribute('data-slot')).toBe('wb-skill-add')
+    }
+    const card = document.querySelector('[data-slot="wb-step"][data-id="om-fix"]')!
+    expect(card.querySelector('[data-slot="wb-step-skill"]')?.textContent).toBe('om-fix')
+    expect(card.querySelector('[data-slot="wb-step-heading"]')?.textContent).toContain('Fix it')
   })
 
   it('the 9th step is refused with the legacy message', async () => {
