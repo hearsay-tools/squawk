@@ -119,6 +119,10 @@ function TaskFields({ draft, patch, saving, automation }: {
   saving: boolean
   automation?: AutomationDefinition | undefined
 }) {
+  const allowed = draft.kind === 'schedule'
+    ? ['date', 'time', 'project', 'automation']
+    : ['github.kind', 'github.number', 'github.title', 'github.url', 'github.author', 'github.assignees', 'github.labels', 'github.event']
+  const unsupported = [...new Set([...draft.prompt.matchAll(/\{\{([^{}]+)\}\}/g)].map((match) => match[1]!))].filter((name) => !allowed.includes(name))
   return (
     <>
       <div className="grid gap-1.5">
@@ -137,6 +141,7 @@ function TaskFields({ draft, patch, saving, automation }: {
             : <>Available: {'{{github.number}}'} {'{{github.title}}'} {'{{github.url}}'} {'{{github.labels}}'}. GitHub content is appended as untrusted context.</>}
         </p>
       </div>
+      {unsupported.length ? <p role="alert" className="text-sm break-words text-destructive">{`Unavailable for this trigger: ${unsupported.map((name) => `{{${name}}}`).join(', ')}`}</p> : null}
       <EnginePills draft={draft} patch={patch} />
       <label className="flex min-h-11 items-center gap-3 text-sm">
         <Switch aria-label="Autonomous" checked={draft.autonomous} onCheckedChange={(autonomous) => patch({ autonomous })} />
@@ -340,11 +345,11 @@ function automationEditorHeader({
   return {
     title: automation ? 'Edit automation' : 'New automation',
     subtitle: 'Define when it runs and the ordinary task it launches.',
-    status: saveHint ? (
-      <p id={saveHintId} data-slot="automation-save-hint" className="text-xs text-muted-foreground">
+    status: (
+      <p id={saveHintId} data-slot="automation-save-hint" className="min-h-[1lh] text-xs text-muted-foreground">
         {saveHint}
       </p>
-    ) : undefined,
+    ),
     secondaryActions: (
       <PageShellActionButton type="button" variant="outline" asChild>
         <Link to="/automations">Cancel</Link>

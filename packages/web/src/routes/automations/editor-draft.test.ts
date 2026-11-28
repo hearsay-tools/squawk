@@ -32,7 +32,7 @@ describe('fromDefinition', () => {
       name: '',
       kind: 'schedule',
       schedule: { type: 'daily', hour: 4, minute: 0, day: 1, every: 6 },
-      events: ['issue.opened'],
+      events: ['pull_request.opened'],
       intervalSeconds: 300,
       filters: { lookbackDays: 7, maxRecords: 25 },
       workflow: 'quick-task',
@@ -109,7 +109,7 @@ describe('toUpdateBody', () => {
   it('omits `schedule` for a github draft', () => {
     const body = toUpdateBody({ ...fromDefinition(), kind: 'github', name: 'G', prompt: 'p' }, 1)
     expect(body).not.toHaveProperty('schedule')
-    expect(body).toMatchObject({ events: ['issue.opened'], intervalSeconds: 300 })
+    expect(body).toMatchObject({ events: ['pull_request.opened'], intervalSeconds: 300 })
   })
 })
 

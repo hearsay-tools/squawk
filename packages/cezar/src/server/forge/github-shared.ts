@@ -1,3 +1,4 @@
+import { probeGh } from '../../core/backend-detect.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { z } from 'zod';
 import { gh, githubContext, type GithubContext } from './github-cli.ts';
@@ -194,6 +195,8 @@ const detectInflight = new Map<string, Promise<ForgeAvailability>>();
 async function probeGithub(repoRoot: string, context: GithubContext): Promise<ForgeAvailability> {
   let result: ForgeAvailability;
   try {
+    const auth = await probeGh();
+    if (!auth.available) throw new Error('GitHub CLI is not signed in');
     await gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner'], 5_000, undefined, context);
     result = { available: true };
   } catch (err) {

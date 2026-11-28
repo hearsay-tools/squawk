@@ -758,10 +758,10 @@ describe('forge caches are scoped by GitHub context, not only by repository root
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
     expect(detectGithubCached(root)).toBeNull();
     // bound: as above.
-    await vi.waitFor(() => expect(detectGithubCached(root)).toEqual({ available: false, reason: 'HTTP 401: Bad credentials' }), { timeout: HANG_GUARD_MS });
+    await vi.waitFor(() => expect(detectGithubCached(root)).toEqual({ available: false, reason: 'GitHub CLI is not signed in' }), { timeout: HANG_GUARD_MS });
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
     expect(detectGithubCached(root)).toEqual({ available: true });
-    expect(execFileMock).toHaveBeenCalledTimes(2);
+    expect(execFileMock).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -791,17 +791,40 @@ describe('detectGithubCached', () => {
     vi.unstubAllEnvs();
   });
 
+  it('keeps the offline GitHub demo available without probing auth', () => {
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    expect(detectGithubCached('/repo/offline-demo')).toEqual({ available: true });
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['', '1'])('checks authentication before repo access with empty auth=%s', async (empty) => {
+    execFileMock.mockImplementation((...args: unknown[]) => {
+      const argv = args[1] as string[];
+      const cb = args.at(-1) as (e: unknown, r: unknown) => void;
+      if (argv[0] === 'auth') {
+        if (empty) cb(null, { stdout: '', stderr: '' });
+        else cb(new Error('no authentication token'), null);
+      } else cb(null, { stdout: '{"nameWithOwner":"o/r"}', stderr: '' });
+    });
+    const root = `/repo/detect-auth-${empty}`;
+    detectGithubCached(root);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(detectGithubCached(root)).toEqual({ available: false, reason: 'GitHub CLI is not signed in' });
+    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(execFileMock.mock.calls[0]?.[1]).toEqual(['auth', 'token']);
+  });
+
   it('serves the last-known availability instead of null once the cache goes stale', async () => {
     ghOk();
 
     // Cold start: nothing cached yet → null (contract-safe "unknown"), and it fires one probe.
     expect(detectGithubCached(repoRoot)).toBeNull();
     await vi.advanceTimersByTimeAsync(0); // let the fire-and-forget probe settle
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(execFileMock).toHaveBeenCalledTimes(2);
 
     // Warm: within the health TTL the cached result is served with no new probe.
     expect(detectGithubCached(repoRoot)).toEqual({ available: true });
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(execFileMock).toHaveBeenCalledTimes(2);
 
     // Cache expires. The bug returned null here (item vanishes); the fix returns the stale value.
     vi.setSystemTime(HEALTH_AVAILABILITY_TTL_MS + 1);
@@ -809,7 +832,7 @@ describe('detectGithubCached', () => {
 
     // …and a background revalidate was kicked off exactly once for the stale read.
     await vi.advanceTimersByTimeAsync(0);
-    expect(execFileMock).toHaveBeenCalledTimes(2);
+    expect(execFileMock).toHaveBeenCalledTimes(4);
   });
 
   // hearsay-tools/squawk#3658: health is read every 5 s and each `gh` start forks the server, so
@@ -824,11 +847,11 @@ describe('detectGithubCached', () => {
       expect(detectGithubCached(root)).toEqual({ available: true });
     }
     await vi.advanceTimersByTimeAsync(0);
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(execFileMock).toHaveBeenCalledTimes(2);
     vi.setSystemTime(HEALTH_AVAILABILITY_TTL_MS);
     detectGithubCached(root);
     await vi.advanceTimersByTimeAsync(0);
-    expect(execFileMock).toHaveBeenCalledTimes(2);
+    expect(execFileMock).toHaveBeenCalledTimes(4);
   });
 
   it('keeps one availability slot per repository, so projects do not evict each other', async () => {
@@ -842,7 +865,7 @@ describe('detectGithubCached', () => {
     // The single-slot cache held only B here, so A read back null (→ "still being checked").
     expect(detectGithubCached(a)).toEqual({ available: true });
     expect(detectGithubCached(b)).toEqual({ available: true });
-    expect(execFileMock).toHaveBeenCalledTimes(2); // both fresh: no extra probes
+    expect(execFileMock).toHaveBeenCalledTimes(4); // both fresh: no extra probes
   });
 
   it('dedupes concurrent cold reads of one repository into a single probe', async () => {
@@ -852,7 +875,7 @@ describe('detectGithubCached', () => {
     detectGithubCached(x);
     detectGithubCached(x);
     await vi.advanceTimersByTimeAsync(0);
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(execFileMock).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -3650,7 +3673,7 @@ describe('fetchGithubItem (#692)', () => {
       const argv = args[1] as string[];
       argvs.push(argv);
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
-      const out = answer(argv);
+      const out = argv[0] === 'auth' ? 'fixture-auth' : answer(argv);
       if (out instanceof Error) cb(out, null);
       else cb(null, { stdout: out, stderr: '' });
     });
@@ -3746,8 +3769,8 @@ describe('fetchGithubItem (#692)', () => {
     expect(refreshed).toMatchObject({ item: { labels: ['enhancement'] }, labelColors: { enhancement: 'a2eeef' } });
     expect(refreshed.available && refreshed.labelColors).toEqual({ enhancement: 'a2eeef' });
     expect(await fetchGithubItem(root, kind, 42)).toEqual(refreshed);
-    // One cached availability probe, plus a view and comment count call per lookup.
-    expect(argvs).toHaveLength(5);
+    // One cached auth and repository probe, plus a view and comment count call per lookup.
+    expect(argvs).toHaveLength(6);
     expect(views(argvs)).toBe(2);
   });
 

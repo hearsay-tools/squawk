@@ -126,7 +126,7 @@ export async function probeRunner(name: string, detection: RunnerDetection): Pro
   }
 }
 
-async function probeGh(): Promise<BackendCheck> {
+export async function probeGh(): Promise<BackendCheck> {
   try {
     const { stdout } = await exec('gh', ['auth', 'token'], { timeout: 10_000 });
     return { name: 'gh', available: stdout.trim().length > 0, version: 'authenticated' };

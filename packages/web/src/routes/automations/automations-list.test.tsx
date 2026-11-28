@@ -206,3 +206,22 @@ it('an archived card links to its read-only detail', () => {
   mount(response([launched]), '', undefined, { value: true, onChange: vi.fn() })
   expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toBe('/automations/o1')
 })
+
+it('formats Test filter auth errors with global setup and collapsed command details', async () => {
+  const raw = 'Command failed: gh api --method GET /search/issues\nTo get started with GitHub CLI, please run: gh auth login'
+  routed((path) => path.endsWith('/check') ? json({ checkId: 'check-1' }, 202)
+    : path.includes('/automation-checks/') ? json({ id: 'check-1', automationId: 'g1', mode: 'preview', status: 'error', createdAt: '2026-07-01T00:00:00Z', error: raw }) : undefined)
+  mount(response([github]))
+  fireEvent.click(screen.getByRole('button', { name: 'Test filter' }))
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('GitHub CLI is not signed in'))
+  expect(screen.getByRole('link', { name: 'Set up' }).getAttribute('href')).toBe('/settings/global/agents#agent-gh')
+  const details = screen.getByText('Command details').closest('details')!
+  expect(details.open).toBe(false)
+  expect(details.textContent).toContain(raw)
+})
+
+it('names the empty archived view', () => {
+  routed(() => undefined)
+  mount(response([]), '', vi.fn(async () => undefined), { value: true, onChange: vi.fn() })
+  expect(screen.getByText('No archived automations.')).not.toBeNull()
+})
