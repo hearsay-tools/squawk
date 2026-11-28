@@ -20,7 +20,7 @@ import { isHttpUrl } from '@/lib/utils'
 
 import { finishTitle } from './run-actions'
 import { useContinuationProvider } from './continuation-provider'
-import { useReviewNotesDraft } from './review-notes-drafts'
+import { reviewNotesDraft, useReviewNotesDraft } from './review-notes-drafts'
 import { useFinishRun } from './use-finish-run'
 
 /**
@@ -118,9 +118,11 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
     },
     // Capture the run's project at the start: navigation must not retarget the refresh.
     onMutate: () => runAddress(run.id, { projectId }),
-    onSuccess: (result, _text, address) => {
+    onSuccess: (result, text, address) => {
       if (result === null) return
-      clearDraft()
+      // Notes typed while the request ran are a new draft: only the notes that were sent clear.
+      // Read the store, not this render's notes: the panel may have unmounted meanwhile.
+      if (reviewNotesDraft(run.id).notes.trim() === text) clearDraft()
       void writer.invalidateAfter('continue', address)
       onResolved?.()
     },

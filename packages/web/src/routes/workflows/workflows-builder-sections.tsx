@@ -76,8 +76,10 @@ export function WbMetadata({
     // One metadata row: the workflow to load, its name and its description side by side once the
     // builder is wide enough, so the step cards start higher. Narrower, the description wraps
     // under the first two; a phone stacks all three.
+    // The canvas reports its own unsaved edits, so a saved name or description holds no reload.
     <section
       data-slot="wb-metadata"
+      data-reports-dirty=""
       className="grid min-w-0 grid-cols-1 gap-3 @xl:grid-cols-2 @4xl:grid-cols-[minmax(180px,240px)_minmax(200px,280px)_minmax(0,1fr)] @xl:items-start"
     >
       <div data-slot="wb-load" className="flex min-w-0 flex-col gap-1.5">

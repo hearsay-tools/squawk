@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { workflowSlug, workflowYaml } from '@/lib/workflow-builder'
 import { useUnsentDraft } from '@/lib/version-reload'
@@ -10,6 +10,12 @@ import type { Draft } from './workflows-builder-sections'
 export interface Baseline {
   yaml: string
   loadedName: string | undefined
+}
+
+/** The canvas a save sent, and which canvas it was. */
+interface SentCanvas {
+  baseline: Baseline
+  replacement: number
 }
 
 function baselineOf(draft: Draft, loadedName: string | undefined): Baseline {
@@ -24,12 +30,16 @@ export function useWorkflowDraft() {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [baseline, setBaseline] = useState<Baseline | null>(null)
   const [pending, setPending] = useState<{ draft: Draft; loadedName: string | undefined } | null>(null)
+  // Counts canvas replacements: a save that finishes after Load or New must not set the
+  // replaced canvas's starting point on the new one.
+  const replacements = useRef(0)
 
   const dirty = draft !== null && baseline !== null && baselineOf(draft, undefined).yaml !== baseline.yaml
   useUnsentDraft(dirty)
 
   /** Puts a loaded or new workflow on the canvas as its new starting point. */
   const replace = (next: Draft, loadedName: string | undefined) => {
+    replacements.current += 1
     setDraft(next)
     setBaseline(baselineOf(next, loadedName))
   }
@@ -45,9 +55,10 @@ export function useWorkflowDraft() {
       else replace(next, loadedName)
     },
     /** The canvas as a save sends it, so edits made while the save runs stay unsaved. */
-    sending: (): Baseline | null => (draft === null ? null : baselineOf(draft, draft.name.trim())),
-    saved: (sent: Baseline | null | undefined) => {
-      if (sent) setBaseline(sent)
+    sending: (): SentCanvas | null =>
+      draft === null ? null : { baseline: baselineOf(draft, draft.name.trim()), replacement: replacements.current },
+    saved: (sent: SentCanvas | null | undefined) => {
+      if (sent && sent.replacement === replacements.current) setBaseline(sent.baseline)
     },
     /** The loaded workflow's name while the name field names another file: Save then makes a new
      *  one. A name with the same slug, such as "Ship It" for "ship-it", saves over the same file. */

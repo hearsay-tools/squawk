@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { WorkflowDef, WorkflowsResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
-import { hasUnsentInput } from '@/lib/version-reload'
+import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 
 import { WorkflowsRoute } from './workflows'
 
@@ -592,6 +592,43 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
     fireEvent.change(nameInput(), { target: { value: 'chain-two' } })
     expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeTruthy()
+  })
+
+  it('a save that finishes after Load replaced the canvas leaves the new canvas clean', async () => {
+    let answer: (response: Response) => void = () => {}
+    stubFetch({ 'POST /api/v1/workflows': [() => new Promise<Response>((resolve) => { answer = resolve })] })
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    fireEvent.click(screen.getByLabelText('Move step 1 down'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save workflow' }))
+    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(nameInput().value).toBe('quick-task'))
+    answer(jsonResponse({ path: '.ai/cezar/workflows/ship-it.yaml', name: 'ship-it' }, 201))
+    await screen.findByText('Saved — ship-it.yaml')
+    expect(hasUnsentInput()).toBe(false)
+    expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
+    expect(dialog()).toBeNull()
+  })
+
+  it('a saved description no longer holds a reload', async () => {
+    const stop = trackTyping()
+    try {
+      stubFetch({ 'POST /api/v1/workflows': [() => jsonResponse({ path: '.ai/cezar/workflows/ship-it.yaml', name: 'ship-it' }, 201)] })
+      renderAt('/workflows')
+      await waitFor(() => expect(stepCards()).toHaveLength(2))
+      const description = screen.getByLabelText('Description') as HTMLTextAreaElement
+      description.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      fireEvent.change(description, { target: { value: 'Fix, then review.' } })
+      description.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(hasUnsentInput()).toBe(true)
+      fireEvent.click(screen.getByRole('button', { name: 'Save workflow' }))
+      await screen.findByText('Saved — ship-it.yaml')
+      expect(hasUnsentInput()).toBe(false)
+    } finally {
+      stop()
+    }
   })
 
   it('a save makes the saved canvas the new starting point', async () => {

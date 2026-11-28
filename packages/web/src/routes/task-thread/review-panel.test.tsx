@@ -528,6 +528,22 @@ describe('Send back notes across tab switches (hearsay-tools/squawk#4381)', () =
     expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
   })
 
+  it('notes typed while Send back is pending stay after it succeeds', async () => {
+    let answer: (response: Response) => void = () => {}
+    stubFetch({
+      'POST /api/v1/runs/r1/continue': (() => new Promise<Response>((resolve) => { answer = resolve })) as unknown as () => Response,
+    })
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes, sendBack } = await openNotes()
+    fireEvent.change(notes, { target: { value: 'first round' } })
+    fireEvent.click(sendBack)
+    await waitFor(() => expect(sendBack.disabled).toBe(true))
+    fireEvent.change(notes, { target: { value: 'second round' } })
+    answer(jsonResponse({ ok: true }))
+    await waitFor(() => expect(sendBack.disabled).toBe(false))
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toBe('second round')
+  })
+
   it('Accept clears the kept draft', async () => {
     stubFetch()
     renderWithProviders(<ReviewPanel run={run('review')} />)
