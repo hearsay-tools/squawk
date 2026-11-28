@@ -257,7 +257,7 @@ export function EditableRunTitle({
         <PinToggle
           pinned={pinned}
           onToggle={onTogglePin}
-          className="size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-45 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100"
+          className="size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100"
         />
       ) : null}
     </span>
@@ -312,8 +312,8 @@ function StaticTaskTitle({ model, scoped, showProject, onTogglePin, clamp }: {
           pinned={model.pinned}
           onToggle={(pinned) => onTogglePin(model, pinned)}
           className={clamp
-            ? '-mt-0.5 shrink-0 opacity-45 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100'
-            : 'size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-45 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100'}
+            ? '-mt-0.5 shrink-0 data-[pinned=true]:text-semantic-amber'
+            : 'size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100'}
         />
       ) : null}
     </span>

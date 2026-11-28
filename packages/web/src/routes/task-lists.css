@@ -117,6 +117,10 @@
   text-decoration: underline;
 }
 [data-task-table="true"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]) > svg {
+  margin-inline-end: 3px;
+}
+[data-task-table="true"] [data-slot="pr-chip"]:is([data-status], [data-conflicting="true"]) > svg,
+[data-task-table="true"] [data-slot="issue-chip"]:is([data-status="completed"], [data-status="not-planned"]) > svg {
   display: none;
 }
 [data-task-table="true"] [data-slot="pr-chip"] {
@@ -195,6 +199,13 @@
 }
 [data-task-table="true"] [data-slot="issue-chip"][data-status="completed"]::after {
   content: ' · Closed';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="issue-chip"][data-status="not-planned"] {
+  color: var(--muted-foreground);
+}
+[data-task-table="true"] [data-slot="issue-chip"][data-status="not-planned"]::after {
+  content: ' · Declined';
   white-space: pre;
 }
 
@@ -276,9 +287,12 @@
     font-size: 12px;
     font-weight: 400;
   }
-  /* Mobile card footers carry ref + diff + usage + age on one row: keep ref to `PR #N` / `Issue #N` and drop the usage chevron. */
+  /* Mobile card footers carry ref + diff + usage + age on one row: drop the text status suffix and keep the compact status glyph as the non-color channel. */
   [data-task-table="true"][data-density="card"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]):is([data-status], [data-conflicting])::after {
     content: none;
+  }
+  [data-task-table="true"][data-density="card"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]):is([data-status], [data-conflicting]) > svg {
+    display: inline-block;
   }
   [data-density="card"] [data-slot="task-usage-trigger"] > svg {
     display: none;
