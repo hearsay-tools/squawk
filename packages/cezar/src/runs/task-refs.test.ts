@@ -15,6 +15,9 @@ describe('extractTaskRefs', () => {
   it('URLs are the strongest signal and set the kind', () => {
     expect(extractTaskRefs('see https://github.com/open-mercato/cezar/pull/441 please')).toEqual({ prNumber: 441 });
     expect(extractTaskRefs('see https://github.com/o-m/repo.name/issues/12')).toEqual({ issueNumber: 12 });
+    expect(extractTaskRefs('see https://git.example.com/o/r/pulls/7 please')).toEqual({ prNumber: 7 });
+    expect(extractTaskRefs('see https://git.example.com:3000/o/r/pull/8')).toEqual({ prNumber: 8 });
+    expect(extractTaskRefs('see https://git.example.com/o/r/-/merge_requests/9')).toEqual({});
   });
 
   it('worded references: pr / pull request / issue, with or without #', () => {

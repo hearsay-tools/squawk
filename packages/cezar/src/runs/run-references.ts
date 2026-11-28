@@ -7,11 +7,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { RunEvent, RunPullRequest } from '@open-mercato/cezar-contract';
-import { mergePullRequests } from './pull-requests.ts';
+import { mergePullRequests, parsePullRequestUrl } from './pull-requests.ts';
 import { extractTaskRefs, isRepoScopedRef, MAX_REF, refUrlRepo } from './task-refs.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
-export const PR_URL_RE = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/;
+/** Finds PR URLs on any forge host in text; `parsePullRequestUrl` says what each one names. */
+export const PR_URL_RE = /https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[^/\s]+\/[^/\s]+\/pulls?\/\d+/;
 export const ISSUE_URL_RE = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/issues\/\d+/;
 
 // The transcript auto-link is convenience only (the cockpit's own `gh pr create` path sets the
@@ -239,7 +240,7 @@ export function trackReferencedPrs(run: RunRecord, haystack: string, handle?: Re
   const before = seen.size;
   for (const match of haystack.matchAll(new RegExp(PR_URL_RE.source, 'g'))) {
     if (seen.size >= MAX_PR_CANDIDATES) break;
-    seen.add(match[0]);
+    if (parsePullRequestUrl(match[0])) seen.add(match[0]);
   }
   if (seen.size === before) return false;
   run.referencedPrCandidates = [...seen];

@@ -154,6 +154,18 @@ describe('guarded automatic archive', () => {
     expect(readPersistedRuns(dir).every(run => run.archived)).toBe(true);
   });
 
+  it('links a PR on another host by its stored URL and keys it with its host (hearsay-tools/squawk#4472)', () => {
+    const url = 'https://git.example.com/o/r/pulls/7';
+    const { store, id } = setup({ pullRequests: [{ number: 7, url, source: 'created' }] });
+    const snapshot = store.archive.archiveOnMergeSnapshot(id, 'https://git.example.com/o/r')!;
+    expect(snapshot.pullRequests).toEqual([{ host: 'git.example.com', owner: 'o', repo: 'r', number: 7 }]);
+    store.archive.archiveMergeBlocker(snapshot, snapshot.pullRequests[0]!, 'https://git.example.com/o/r');
+    expect(store.getRun(id)?.archiveBlocker).toEqual({ runId: id, pullRequestUrl: url,
+      message: 'PR git.example.com/o/r#7 is not confirmed merged. Check the PR association or archive manually.' });
+    expect(store.archive.archiveAfterMerge(snapshot, [{ owner: 'o', repo: 'r', number: 7, mergedAt }], 'https://git.example.com/o/r')).toBe(false);
+    expect(store.archive.archiveAfterMerge(snapshot, observations(snapshot), 'https://git.example.com/o/r')).toBe(true);
+  });
+
   it('enumerates eligible roots in bounded pages', () => {
     const { store, id } = setup();
     expect(store.archive.listArchiveOnMergeCandidates(0, 1)).toEqual([{ id, seq: expect.any(Number) }]);

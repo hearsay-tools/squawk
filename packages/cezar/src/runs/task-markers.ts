@@ -32,7 +32,7 @@ const TITLE_MARKER_RE = /^CEZ:TITLE=(.+)$/gm;
 const REPORT_PR_RE = /^PR: #(\d+) \(link: \S+\)\s*$/gm;
 const REPORT_ISSUE_RE = /^Issue: #(\d+) \(link: \S+\)\s*$/gm;
 const LEGACY_PR_NUMBER_RE = /^PR_NUMBER=(\d+)\s*$/gm;
-const LEGACY_PR_URL_RE = /^PR_URL=\S*\/pull\/(\d+)\s*$/gm;
+const LEGACY_PR_URL_RE = /^PR_URL=\S*\/pulls?\/(\d+)\s*$/gm;
 const LEGACY_ISSUE_NUMBER_RE = /^ISSUE_NUMBER=(\d+)\s*$/gm;
 
 function lastNumber(text: string, re: RegExp): number | undefined {

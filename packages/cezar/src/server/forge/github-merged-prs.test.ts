@@ -10,6 +10,15 @@ it('checks identity, state and timestamp and deduplicates lookups', async () => 
     expect(await fetchMergedPullRequests(async () => answer(patch), [identity])).toEqual([]);
   }
 });
+it('never sends a PR of another host to GitHub (hearsay-tools/squawk#4472)', async () => {
+  const run = vi.fn(async () => answer());
+  expect(await fetchMergedPullRequests(run, [{ ...identity, host: 'git.example.com' }])).toEqual([]);
+  expect(run).not.toHaveBeenCalled();
+  const merged = await fetchMergedPullRequests(run, [{ ...identity, host: 'git.example.com' }, { ...identity, host: 'github.com' }]);
+  expect(merged).toMatchObject([identity]);
+  expect(merged).toEqual(await fetchMergedPullRequests(run, [identity]));
+  expect(run).toHaveBeenCalledTimes(2);
+});
 it('never trusts partial GraphQL errors or repository redirects', async () => {
   const redirected = JSON.parse(answer()); redirected.data.repository.nameWithOwner = 'foreign/r';
   expect(await fetchMergedPullRequests(async () => JSON.stringify(redirected), [identity])).toEqual([]);

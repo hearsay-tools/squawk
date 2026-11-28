@@ -27,8 +27,8 @@ export function extractTaskRefs(task: string): TaskRefs {
   const refs: TaskRefs = {};
   const text = task ?? '';
 
-  // 1. Explicit URLs — the strongest signal.
-  const prUrl = /github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/i.exec(text);
+  // 1. Explicit URLs — the strongest signal. A PR URL may name any forge host and `/pulls/N`.
+  const prUrl = /(?:github\.com|https:\/\/[\w.-]+(?::\d+)?)\/[\w.-]+\/[\w.-]+\/pulls?\/(\d+)/i.exec(text);
   if (prUrl) refs.prNumber = num(prUrl[1]);
   const issueUrl = /github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+)/i.exec(text);
   if (issueUrl) refs.issueNumber = num(issueUrl[1]);

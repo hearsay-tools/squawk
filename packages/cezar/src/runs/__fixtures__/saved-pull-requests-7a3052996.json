@@ -1,0 +1,289 @@
+{
+  "repo": "https://github.com/o/r",
+  "ids": {
+    "created": "11111111-1111-4111-8111-111111111111",
+    "legacy": "22222222-2222-4222-8222-222222222222",
+    "foreign": "33333333-3333-4333-8333-333333333333",
+    "receipt": "44444444-4444-4444-8444-444444444444"
+  },
+  "saved": [
+    {
+      "title": "task",
+      "task": "task",
+      "workflow": "quick-task",
+      "status": "done",
+      "createdAt": "2026-11-28T00:00:00.000Z",
+      "tokensUsed": 0,
+      "archived": false,
+      "steps": [],
+      "id": "11111111-1111-4111-8111-111111111111",
+      "pullRequestUrl": "https://github.com/O/R/pull/812",
+      "prNumber": 812,
+      "pullRequests": [
+        {
+          "number": 812,
+          "url": "https://github.com/O/R/pull/812",
+          "source": "created"
+        },
+        {
+          "number": 813,
+          "source": "declared"
+        },
+        {
+          "number": 99,
+          "url": "http://github.com/o/r/pull/99/?x=1#diff",
+          "source": "declared"
+        }
+      ]
+    },
+    {
+      "title": "task",
+      "task": "task",
+      "workflow": "quick-task",
+      "status": "done",
+      "createdAt": "2026-11-28T00:00:00.000Z",
+      "tokensUsed": 0,
+      "archived": false,
+      "steps": [],
+      "id": "22222222-2222-4222-8222-222222222222",
+      "pullRequestUrl": "https://github.com/o/r/pull/7",
+      "prNumber": 7
+    },
+    {
+      "title": "task",
+      "task": "task",
+      "workflow": "quick-task",
+      "status": "done",
+      "createdAt": "2026-11-28T00:00:00.000Z",
+      "tokensUsed": 0,
+      "archived": false,
+      "steps": [],
+      "id": "33333333-3333-4333-8333-333333333333",
+      "pullRequests": [
+        {
+          "number": 42,
+          "url": "https://github.com/foreign/Repo/pull/42",
+          "source": "created"
+        },
+        {
+          "number": 42,
+          "source": "declared"
+        }
+      ]
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "title": "task",
+      "workflow": "quick-task",
+      "task": "task",
+      "status": "done",
+      "createdAt": "2026-11-28T00:00:00.000Z",
+      "tokensUsed": 0,
+      "pullRequests": [
+        {
+          "number": 5,
+          "url": "https://github.com/o/r/pull/5",
+          "source": "created"
+        }
+      ],
+      "archived": false,
+      "steps": [],
+      "autoArchive": {
+        "reason": "pull-requests-merged",
+        "archivedAt": "2026-11-28T21:57:48.827Z",
+        "fingerprint": "76c26e79c96eb3aa9eeb75ff47db1dc3aea8b901d49197dfc8b54571d6b1fccb",
+        "pullRequests": [
+          {
+            "owner": "o",
+            "repo": "r",
+            "number": 5,
+            "mergedAt": "2026-11-28T01:00:00.000Z"
+          }
+        ]
+      },
+      "manualUnarchivedAt": "2026-11-28T21:57:48.830Z"
+    }
+  ],
+  "read": {
+    "created": {
+      "decoded": {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "title": "task",
+        "workflow": "quick-task",
+        "task": "task",
+        "status": "done",
+        "createdAt": "2026-11-28T00:00:00.000Z",
+        "tokensUsed": 0,
+        "pullRequestUrl": "https://github.com/O/R/pull/812",
+        "pullRequests": [
+          {
+            "number": 812,
+            "url": "https://github.com/O/R/pull/812",
+            "source": "created"
+          },
+          {
+            "number": 813,
+            "source": "declared"
+          },
+          {
+            "number": 99,
+            "url": "http://github.com/o/r/pull/99/?x=1#diff",
+            "source": "declared"
+          }
+        ],
+        "prNumber": 812,
+        "archived": false,
+        "steps": []
+      },
+      "identities": [
+        {
+          "owner": "o",
+          "repo": "r",
+          "number": 812
+        },
+        {
+          "owner": "o",
+          "repo": "r",
+          "number": 813
+        },
+        {
+          "owner": "o",
+          "repo": "r",
+          "number": 99
+        }
+      ],
+      "keys": [
+        "o/r#812",
+        "o/r#813",
+        "o/r#99"
+      ],
+      "ownNumbers": [
+        812,
+        813,
+        99
+      ],
+      "fingerprint": "01624298c0977cb52d71f468c08894015bf9b27b46486aa4f3d15a9005e001c8"
+    },
+    "legacy": {
+      "decoded": {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "title": "task",
+        "workflow": "quick-task",
+        "task": "task",
+        "status": "done",
+        "createdAt": "2026-11-28T00:00:00.000Z",
+        "tokensUsed": 0,
+        "pullRequestUrl": "https://github.com/o/r/pull/7",
+        "prNumber": 7,
+        "archived": false,
+        "steps": []
+      },
+      "identities": [
+        {
+          "owner": "o",
+          "repo": "r",
+          "number": 7
+        }
+      ],
+      "keys": [
+        "o/r#7"
+      ],
+      "ownNumbers": [
+        7
+      ],
+      "fingerprint": "98cdced2f94a821b81913248fb988c46e96e31b24913215aff50d805339697b2"
+    },
+    "foreign": {
+      "decoded": {
+        "id": "33333333-3333-4333-8333-333333333333",
+        "title": "task",
+        "workflow": "quick-task",
+        "task": "task",
+        "status": "done",
+        "createdAt": "2026-11-28T00:00:00.000Z",
+        "tokensUsed": 0,
+        "pullRequests": [
+          {
+            "number": 42,
+            "url": "https://github.com/foreign/Repo/pull/42",
+            "source": "created"
+          },
+          {
+            "number": 42,
+            "source": "declared"
+          }
+        ],
+        "archived": false,
+        "steps": []
+      },
+      "identities": [
+        {
+          "owner": "foreign",
+          "repo": "repo",
+          "number": 42
+        },
+        {
+          "owner": "o",
+          "repo": "r",
+          "number": 42
+        }
+      ],
+      "keys": [
+        "foreign/repo#42",
+        "o/r#42"
+      ],
+      "ownNumbers": [
+        42
+      ],
+      "fingerprint": "22b26c892c9342dab17d0b2b95ee62584fc15a442d98a0ac8bc6730627b376a7"
+    },
+    "receipt": {
+      "decoded": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "title": "task",
+        "workflow": "quick-task",
+        "task": "task",
+        "status": "done",
+        "createdAt": "2026-11-28T00:00:00.000Z",
+        "tokensUsed": 0,
+        "pullRequests": [
+          {
+            "number": 5,
+            "url": "https://github.com/o/r/pull/5",
+            "source": "created"
+          }
+        ],
+        "archived": false,
+        "autoArchive": {
+          "reason": "pull-requests-merged",
+          "archivedAt": "2026-11-28T21:57:48.827Z",
+          "fingerprint": "76c26e79c96eb3aa9eeb75ff47db1dc3aea8b901d49197dfc8b54571d6b1fccb",
+          "pullRequests": [
+            {
+              "owner": "o",
+              "repo": "r",
+              "number": 5,
+              "mergedAt": "2026-11-28T01:00:00.000Z"
+            }
+          ]
+        },
+        "manualUnarchivedAt": "2026-11-28T21:57:48.830Z",
+        "steps": []
+      },
+      "identities": [
+        {
+          "owner": "o",
+          "repo": "r",
+          "number": 5
+        }
+      ],
+      "keys": [
+        "o/r#5"
+      ],
+      "ownNumbers": [
+        5
+      ],
+      "fingerprint": null
+    }
+  }
+}
