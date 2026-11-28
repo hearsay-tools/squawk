@@ -97,7 +97,7 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     lifecycle!.onServerStart({ isListening: () => true, stopped: () => false, projectsReady: Promise.resolve([]) });
     lifecycle!.onServerStop();
     lifecycle!.onServerStop();
-    expect(events.slice(-2)).toEqual(['start:true', 'stop']);
+    expect(events.slice(-3)).toEqual(['start:true', 'stop', `disposed:${boot.id}:built:${boot.id}`]);
   });
 
   it('isolates failing and thenable-returning host hooks without breaking startup or other hooks', async () => {

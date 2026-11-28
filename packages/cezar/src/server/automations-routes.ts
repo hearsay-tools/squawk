@@ -330,6 +330,12 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
     hasGithubRemote: async (root) => Boolean(await context.resolveProjectForge(root)),
   });
 
+  const automationStateAction = (action: 'enable' | 'pause' | 'cancel') => async (c: Context<ProjectApiEnv>) => {
+    const result = await automationService[action](asAutomationProject(c.get('project')), c.req.param('id')!);
+    if (!result.ok) return c.json({ error: result.error }, result.status);
+    return c.json({ automation: result.automation });
+  };
+
   const automationsRoutes = new Hono<ProjectApiEnv>()
     .use('/automations', requireAutomations)
     .use('/automations/*', requireAutomations)
@@ -364,23 +370,11 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
       return c.body(null, 204);
     })
 
-    .post('/automations/:id/enable', async (c) => {
-      const result = await automationService.enable(asAutomationProject(c.get('project')), c.req.param('id'));
-      if (!result.ok) return c.json({ error: result.error }, result.status);
-      return c.json({ automation: result.automation });
-    })
+    .post('/automations/:id/enable', automationStateAction('enable'))
 
-    .post('/automations/:id/pause', async (c) => {
-      const result = await automationService.pause(asAutomationProject(c.get('project')), c.req.param('id'));
-      if (!result.ok) return c.json({ error: result.error }, result.status);
-      return c.json({ automation: result.automation });
-    })
+    .post('/automations/:id/pause', automationStateAction('pause'))
 
-    .post('/automations/:id/cancel', async (c) => {
-      const result = await automationService.cancel(asAutomationProject(c.get('project')), c.req.param('id'));
-      if (!result.ok) return c.json({ error: result.error }, result.status);
-      return c.json({ automation: result.automation });
-    })
+    .post('/automations/:id/cancel', automationStateAction('cancel'))
 
     .post('/automations/:id/run', async (c) => {
       const result = await automationService.runNow(asAutomationProject(c.get('project')), c.req.param('id'));
