@@ -16,7 +16,8 @@ export const backendCheckSchema = z.object({
 export type BackendCheck = z.infer<typeof backendCheckSchema>;
 
 export const forgeInfoSchema = z.object({
-  kind: z.literal('github'),
+  /** The forge id (`github`): an open string, because a plugin can add a forge. */
+  kind: z.string().min(1),
   /**
    * Whether the forge is reachable — **absent until the availability probe has warmed**.
    *

@@ -7,7 +7,7 @@ import { basename, join, resolve } from 'node:path';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
 import type { ProjectWebhook, WebhookTrigger } from '@open-mercato/cezar-contract';
 import { projectWebhooks, redactWebhook } from './webhooks.ts';
-import { forgeKindOfRemote, forgeWebRoot, type ForgeKind } from '../server/forge/index.ts';
+import { forgeKindOfRemote, forgeWebRoot } from '../core/forge-registry.ts';
 import { createRootProbeCache } from './root-probe-cache.ts';
 import { getRepoInfo } from '../core/git.ts';
 import {
@@ -198,11 +198,11 @@ export interface ProjectListEntry extends WorkspaceProjectWithoutWebhook {
   status: ProjectStatus;
   /** Current branch when cheaply available (omitted e.g. on an unborn HEAD). */
   branch?: string;
-  /** Which forge the root's remote belongs to (#698) — classified from the
-   *  remote URL alone, no `gh` probe. Omitted when there is no forge remote.
+  /** The forge id of the root's remote (#698) — the first registered forge that matches the
+   *  remote URL alone, no `gh` probe. Omitted when no forge matches.
    *  The sidebar gates each project group's GitHub tab on this, instead of on
    *  the boot folder's health-level forge answer. */
-  forge?: ForgeKind;
+  forge?: string;
   /** The remote's web root (`https://github.com/owner/repo`), rebuilt from the
    *  parsed remote so it can never carry credentials. What lets a cross-project
    *  surface link a reference the run knows only by NUMBER — the global Tasks
@@ -213,7 +213,7 @@ export interface ProjectListEntry extends WorkspaceProjectWithoutWebhook {
 export interface RootProbe {
   status: ProjectStatus;
   branch?: string | undefined;
-  forge?: ForgeKind | undefined;
+  forge?: string | undefined;
   repoUrl?: string | undefined;
 }
 

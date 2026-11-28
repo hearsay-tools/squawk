@@ -10,7 +10,7 @@ import type { AutomationStore } from './store.ts';
 import { registeredRunnerId } from '../../core/runner-registry.ts';
 import { githubBaselineState } from './github-baseline.ts';
 import { ProjectMigrationFencedError } from '../../project-fence.ts';
-import { parseRemote } from '../../server/forge/index.ts';
+import { parseRemote } from '../../core/forge-registry.ts';
 import { getRepoInfo } from '../../core/git.ts';
 import { isGithubAutomation, isOnceSchedule } from './types.ts';
 import type { AutomationDefinition, GithubAutomationDefinition, ScheduleAutomationDefinition } from './types.ts';

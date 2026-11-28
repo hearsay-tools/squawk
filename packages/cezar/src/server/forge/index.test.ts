@@ -1,36 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoInfo } from '../../core/git.ts';
-import { forgeKindOfRemote, parseRemote, resolveForge } from './index.ts';
+import { forgeKindOfRemote, resolveForge } from './index.ts';
 
 /** Forge resolution (spec §"Forge-driver seam"): remote host → driver | null. */
 
 const info = (remote?: string): RepoInfo => ({ root: '/repo', branch: 'main', remote });
-
-describe('parseRemote', () => {
-  it.each([
-    ['https://github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['https://github.com/acme/demo', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['https://user:token@github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['git@github.com:acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['ssh://git@github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['ssh://git@github.com:2222/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['git://github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['https://GitHub.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['https://github.com/acme/demo/', { host: 'github.com', owner: 'acme', repo: 'demo' }],
-    ['git@gitlab.com:group/sub/project.git', { host: 'gitlab.com', owner: 'sub', repo: 'project' }],
-  ])('parses %s', (remote, expected) => {
-    expect(parseRemote(remote)).toEqual(expected);
-  });
-
-  it.each([
-    ['/srv/git/demo.git'], // local bare path — not a forge
-    ['../relative/path'],
-    ['https://github.com/only-owner'],
-    [''],
-  ])('rejects %s', (remote) => {
-    expect(parseRemote(remote)).toBeNull();
-  });
-});
 
 describe('forgeKindOfRemote', () => {
   // The registry probe's classification (#698) — same host table as resolveForge,

@@ -2,6 +2,7 @@ import './core-tools.testkit.ts';
 import './delegation/worker-executions.testkit.ts';
 import { sealRunSlots } from './runs/removal-slots.ts';
 import { sealCapabilities } from './core/capability-registry.ts';
+import { forgesSealed, sealForges } from './core/forge-registry.ts';
 import { sealLaunchParts } from './core/launch-registry.ts';
 import { sealServerHooks } from './core/server-hook-registry.ts';
 import { sealWaitKinds } from './workflows/run/wait-kind-registry.ts';
@@ -10,7 +11,7 @@ import { registerBuiltInStepKinds, sealBuiltInStepKinds } from './workflows/step
 
 // Registers and seals only core test registries (core tools, core and subagent wait kinds,
 // built-in step kinds, minimal removal slots and no launch parts) without pulling feature registries
-// (preview, automations, PR waits, worker waits, delegation, or the built-in launch parts).
+// (preview, automations, PR waits, worker waits, delegation, the built-in launch parts or forges).
 // Tests that also exercise feature registries import their feature testkit before this module;
 // repeated registration of the same core entries is idempotent even after sealing.
 registerCoreWaitKinds();
@@ -27,3 +28,6 @@ sealLaunchParts();
 sealServerHooks();
 
 sealCapabilities();
+
+// No forge: a test that needs the GitHub forge imports `built-in-forges.testkit.ts` first.
+if (!forgesSealed()) sealForges();

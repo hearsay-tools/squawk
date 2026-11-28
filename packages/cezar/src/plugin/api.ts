@@ -7,6 +7,7 @@
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCapabilityRegistration, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
+import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
 import { checkServerHookRegistration, registerServerHook, type ServerHookDefinition } from '../core/server-hook-registry.ts';
@@ -28,6 +29,8 @@ export interface SquawkPluginApi {
   registerHttpRoute(route: HttpRouteDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
   registerCapability(capability: CapabilityDefinition): void;
+  /** Add a git forge. A project's forge is the first registered forge whose `matchRemote` accepts its remote. */
+  registerForge(definition: ForgeDefinition): void;
   registerRemovalSlots(slots: Partial<RunSlots>): void;
   /** Add env entries and a system-prompt part to every agent launch. */
   registerLaunchPart(part: LaunchPartDefinition): void;
@@ -76,6 +79,9 @@ const serverHooks: KeyedTable<ServerHookDefinition> = {
 const capabilities: KeyedTable<CapabilityDefinition> = {
   name: 'Capabilities', key: value => value.name, check: checkCapabilityRegistration, commit: registerCapability,
 };
+const forges: KeyedTable<ForgeDefinition> = {
+  name: 'Forges', key: value => value.id, check: checkForgeRegistration, commit: registerForge,
+};
 const launchParts: KeyedTable<LaunchPartDefinition> = {
   name: 'Launch parts', key: value => value.id, check: checkLaunchPartRegistration, commit: registerLaunchPart,
 };
@@ -90,6 +96,7 @@ interface StagedPlugin {
   httpRoutes: HttpRouteDefinition[];
   serverHooks: ServerHookDefinition[];
   capabilities: CapabilityDefinition[];
+  forges: ForgeDefinition[];
   launchParts: LaunchPartDefinition[];
   removalSlots: Array<Partial<RunSlots>>;
   lifecycle: RunLifecycleHandlers[];
@@ -149,6 +156,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkStagedHttpPaths(staged.httpRoutes);
   checkKeyed(serverHooks, staged.serverHooks);
   checkKeyed(capabilities, staged.capabilities);
+  checkKeyed(forges, staged.forges);
   checkKeyed(launchParts, staged.launchParts);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
@@ -166,6 +174,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.httpRoutes) httpRoutes.commit(value);
   for (const value of staged.serverHooks) serverHooks.commit(value);
   for (const value of staged.capabilities) capabilities.commit(value);
+  for (const value of staged.forges) forges.commit(value);
   for (const value of staged.launchParts) launchParts.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
@@ -185,6 +194,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerHttpRoute: stage(staged.httpRoutes),
     registerServerHook: stage(staged.serverHooks),
     registerCapability: stage(staged.capabilities),
+    registerForge: stage(staged.forges),
     registerRemovalSlots: stage(staged.removalSlots),
     registerLaunchPart: stage(staged.launchParts),
     onRunLifecycle: stage(staged.lifecycle),
@@ -201,6 +211,7 @@ export interface PluginContributions {
   httpRoutes: string[];
   serverHooks: string[];
   capabilities: string[];
+  forges: string[];
   removalSlots: number;
   runLifecycleListeners: number;
   launchParts: string[];
@@ -216,6 +227,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     httpRoutes: staged.httpRoutes.map(value => value.id),
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
+    forges: staged.forges.map(value => value.id),
     removalSlots: staged.removalSlots.length,
     runLifecycleListeners: staged.lifecycle.length,
     launchParts: staged.launchParts.map(value => value.id),
@@ -229,7 +241,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], capabilities: [], launchParts: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

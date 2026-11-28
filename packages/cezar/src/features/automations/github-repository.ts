@@ -1,4 +1,5 @@
-import { forgeKindOfRemote, parseRemote } from '../../server/forge/index.ts';
+import { parseRemote } from '../../core/forge-registry.ts';
+import { forgeKindOfRemote } from '../../server/forge/index.ts';
 import { canonicalRepoRef, forgetRepoHandle, isRepositoryNameMiss } from '../../server/forge/github-repo-handle.ts';
 import { githubRequestGate } from '../../server/forge/github-request-gate.ts';
 
