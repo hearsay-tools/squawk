@@ -4,16 +4,17 @@
 
 ## Read first
 
-`packages/cezar/src/automations/`, then `packages/contract/src/automations.ts`, `packages/contract/src/automation-schedule.ts`, the automations family in `packages/cezar/src/server/server.ts`, `packages/web/src/routes/automations/`, and `.ai/specs/2026-10-02-scheduled-automations.md`
+`packages/cezar/src/features/automations/`, then `packages/contract/src/automations.ts`, `packages/contract/src/automation-schedule.ts`, `packages/api-client/src/automations-routes.ts`, `packages/web/src/routes/automations/`, [ADR 0073](../adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md), and `.ai/specs/2026-10-02-scheduled-automations.md`
 
 ## Rules
 
-On by default; only exact `HSQ_AUTOMATIONS=0` (`CEZ_AUTOMATIONS` fallback) opts out, and the gate middleware then answers `409`. Restart after changing the flag. New definitions remain paused; existing enabled definitions resume unless opted out. Two kinds: `github` polls, `schedule` fires on the clock and needs no remote. A schedule fire takes the hearsay-tools/cezarion#651 store lease, reserves one receipt per occurrence (`<id>:schedule:<iso>`), launches an ordinary task, and never advances `nextRunAt` on a lost lease. At most one catch-up inside 24 h, auto-pause after 3 consecutive launch failures. `setState` is a read-modify-write against a fresh disk read. No `task.dispatch`. Stage 2 (hearsay-tools/cezarion#774): `hsq automation` (`automations/automation-cli.ts`) reaches the cockpit through `HSQ_COCKPIT_URL` (`CEZ_COCKPIT_URL` fallback)/`HSQ_PROJECT_ID` (`CEZ_PROJECT_ID` fallback), which the boot manager receives at construction (`serve` binds its listener before it recovers, so recovered runs carry it) and every other project's manager receives from `startServer` via `RunManager.setCockpitAddress`; it never starts a server or probes ports on its own. The prompt part uses `automationsPart()` and the effective `HSQ_AUTOMATIONS` value (`CEZ_AUTOMATIONS` fallback) plus the cockpit address; new session construction sites use that helper. `cezar_automation` replaces the built-in automation skill. Templates, calendars and stats are stage 3.
+Automations loads as a bundled feature plugin (`packages/cezar/src/features/automations/index.ts`, hearsay-tools/squawk#4420), registering its CLI command (`automation`), project and workspace HTTP route bundles (`automations`, `automation-checks`), server lifecycle hook (`automations`), capability (`automations`), three agent tools (`cezar_schedule_task`, `cezar_automation`, `cezar_scheduled_tasks`), and launch part (`automations`, order `10`) solely through `SquawkPluginApi`. No non-test source file outside `packages/cezar/src/features/automations/` may import it (`cez/bundled-feature-import`). When the feature folder is absent, `capabilities.automations` is omitted from `/api/v1/health`, automation routes answer `404`, `hsq automation` fails with `unknown command: automation`, the sidebar hides the link, and direct `/automations*` renders cockpit Not Found. When the feature is loaded, it is on by default; only exact `HSQ_AUTOMATIONS=0` (`CEZ_AUTOMATIONS` fallback) opts out, emitting `capabilities.automations: false`, answering `409` on routes, and rendering `"Automations are off"`. Restart after changing the flag. New definitions remain paused; existing enabled definitions resume unless opted out. Two kinds: `github` polls, `schedule` fires on the clock and needs no remote. A schedule fire takes the hearsay-tools/cezarion#651 store lease (recording its in-process hold via `holdProjectLease` in `project-fence.ts` so automatic project migration pauses while active), reserves one receipt per occurrence (`<id>:schedule:<iso>`), launches an ordinary task, and never advances `nextRunAt` on a lost lease. At most one catch-up inside 24 h, auto-pause after 3 consecutive launch failures. `setState` is a read-modify-write against a fresh disk read. No `task.dispatch`. Stage 2 (hearsay-tools/cezarion#774): `hsq automation` (`features/automations/automation-cli.ts`) reaches the cockpit through `HSQ_COCKPIT_URL` (`CEZ_COCKPIT_URL` fallback)/`HSQ_PROJECT_ID` (`CEZ_PROJECT_ID` fallback), which the boot manager receives at construction (`serve` binds its listener before it recovers, so recovered runs carry it) and every other project's manager receives from `startServer` via `RunManager.setCockpitAddress`; it never starts a server or probes ports on its own. The prompt part registers via `features/automations/launch-part.ts` (`order: 10`), gated on cockpit attachment and `automationsEnabled()`. `cezar_automation` replaces the built-in automation skill. Templates, calendars and stats are stage 3.
 
 ## Agent tool
 
 `cezar_automation` creates, shows, previews and enables repeating automations through
-`automations/tool-adapter.ts`. The tool is offered behind `automationsToolEnabled`,
+`features/automations/tool-adapter.ts` (bound onto each project's `RunManager` via generic
+`setToolService(AUTOMATION_TOOL_SERVICE_KEY, ...)`). The tool is offered behind `automationsToolEnabled`,
 the same gate as the one-time schedule tools. Creation always stays paused and
 refuses enable fields. Enabling requires `explicit: true`, which the agent supplies
 only for the user's explicit request. A GitHub poll also needs a successful preview
@@ -33,7 +34,7 @@ authorize enable, even if the provider later answers.
 ## Repository name and failing polls
 
 A GitHub poll reads under the canonical `owner/name` that `gh repo view
-github.com/<origin owner>/<origin name>` reports (`automations/github-repository.ts`),
+github.com/<origin owner>/<origin name>` reports (`features/automations/github-repository.ts`),
 not the `origin` URL text, because the issue search answers `422` for a renamed
 repository's old name. It names `origin` explicitly: an unqualified `gh repo view`
 picks gh's default repository, which is `upstream` in a fork. The name is memoized
