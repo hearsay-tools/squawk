@@ -79,7 +79,7 @@ beforeAll(async () => {
     // The fixture's own state stays out of `git status`, so the dirty count is exactly ours.
     // fixtureServeEnv puts the server's homes inside the repo; the server writes there while
     // the spec runs, so counting them made the uncommitted line change between two reads.
-    writeFileSync(join(dir, '.git/info/exclude'), '.ai/\n/.cez-home/\n/.server-home/\n')
+    writeFileSync(join(dir, '.git/info/exclude'), '.ai/\n/.cez-home/\n/.server-home/\npayload.bin\n')
     mkdirSync(join(dir, '.ai/cezar/worktrees'), { recursive: true })
   }
   seed(root, 'main', ['fixture: first', 'fixture: second', 'fixture: third'])
@@ -103,8 +103,9 @@ beforeAll(async () => {
 
   const worktree = (dir: string, id: string) => {
     const path = join(dir, '.ai/cezar/worktrees', id)
-    mkdirSync(path, { recursive: true })
-    // Something for `du` to measure, so Cleanup has a real size to show.
+    // Register a real clean linked worktree at HEAD (kept by refs/heads/<branch>, no extra branch created).
+    execFileSync('git', ['-C', dir, 'worktree', 'add', '--detach', '-q', path, 'HEAD'], { stdio: 'ignore' })
+    // Something for `du` to measure, so Cleanup has a real size to show (ignored so the checkout stays clean).
     writeFileSync(join(path, 'payload.bin'), Buffer.alloc(512 * 1024, 1))
     return path
   }
