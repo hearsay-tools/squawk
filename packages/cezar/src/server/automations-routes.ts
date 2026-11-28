@@ -78,7 +78,7 @@ export function getAutomationsServerRuntime(context: ServerPluginContext): Autom
 
 function createAutomationsServerRuntime(context: ServerPluginContext): AutomationsServerRuntime {
   const coordinator = new AutomationCoordinator({
-    listProjects: () => context.projects.list().then((projects) => context.prepareProjects(projects)),
+    listProjects: () => context.projects.list().then((projects) => context.ensureProjectsReady(projects)),
   });
 
   const fallbackStores = new WeakMap<ServerProjectHandle, AutomationStore>();
@@ -220,7 +220,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
           const project = (data as { project?: { id?: unknown; root?: unknown; status?: unknown } }).project;
           if (project && typeof project.id === 'string' && typeof project.root === 'string' && project.status !== 'missing') {
             const { id, root } = project as { id: string; root: string };
-            void context.prepareProject(root).then(() => rememberAutomationProject(id, root)).then(() => {
+            void context.ensureProjectReady(root).then(() => rememberAutomationProject(id, root)).then(() => {
               if (!context.capabilities().automations) return;
               brakeIdleAutomations(id, coordinator.store(id, root));
               return reschedule();

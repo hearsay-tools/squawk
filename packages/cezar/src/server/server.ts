@@ -814,8 +814,8 @@ export function createApp(deps: ServerDeps) {
         resolve: async (projectId) =>
           projectId === (deps.bootProjectId ?? 'default') || projectId === 'default' ? bootContext : contexts.context(projectId),
       },
-      prepareProject: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
-      prepareProjects: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
+      ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
+      ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
       resolveProjectForge: async (root) => resolveProjectForge(await getRepoInfo(root)),
     },
   });

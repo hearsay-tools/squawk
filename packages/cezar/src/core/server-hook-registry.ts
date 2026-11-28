@@ -87,8 +87,8 @@ export interface ServerPluginContext {
     ids(): string[];
     resolve(projectId: string): Promise<ServerProjectHandle>;
   };
-  prepareProject(root: string): Promise<void>;
-  prepareProjects<T extends ServerProjectEntry>(projects: readonly T[], options?: { stopped?: () => boolean }): Promise<T[]>;
+  ensureProjectReady(root: string): Promise<void>;
+  ensureProjectsReady<T extends ServerProjectEntry>(projects: readonly T[], options?: { stopped?: () => boolean }): Promise<T[]>;
   resolveProjectForge(root: string): Promise<ServerForgePort | null>;
 }
 
