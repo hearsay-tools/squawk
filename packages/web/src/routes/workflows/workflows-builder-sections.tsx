@@ -60,6 +60,7 @@ export function WbMetadata({
   nameRef,
   onDraft,
   onLoadWorkflow,
+  renamedFrom,
 }: {
   workflows: WorkflowDef[]
   draft: Draft
@@ -67,6 +68,9 @@ export function WbMetadata({
   nameRef: RefObject<HTMLInputElement | null>
   onDraft: (draft: Draft) => void
   onLoadWorkflow: (workflow: WorkflowDef) => void
+  /** The loaded workflow's name while the name field holds another one: Save then makes a new
+   *  workflow, and the loaded one stays (hearsay-tools/squawk#4381). */
+  renamedFrom?: string | undefined
 }) {
   return (
     // One metadata row: the workflow to load, its name and its description side by side once the
@@ -118,9 +122,17 @@ export function WbMetadata({
           aria-label="Workflow name"
           spellCheck={false}
           value={draft.name}
+          aria-describedby={renamedFrom === undefined ? undefined : 'workflow-rename-note'}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
           className="h-10 bg-card text-sm max-md:h-11"
         />
+        <p id="workflow-rename-note" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">
+          {renamedFrom === undefined ? null : (
+            <span data-slot="wb-rename-note">
+              Saving creates a new workflow “{trimmedName}”. “{renamedFrom}” stays as it is.
+            </span>
+          )}
+        </p>
       </div>
       <div className="flex min-w-0 flex-col gap-1.5 @xl:col-span-2 @4xl:col-span-1">
         <label htmlFor="workflow-description" className="text-xs font-medium text-foreground">

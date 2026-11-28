@@ -7,6 +7,7 @@ import { queryKeys, useAgentConfig, useAgentConfigFile, useHealth, usePutAgentCo
 import type { AgentConfigFile, AgentConfigListing, HealthResponse, Runner } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeEditor } from '@/components/code-editor'
+import { DiscardChangesDialog } from '@/components/discard-changes-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
@@ -98,6 +99,10 @@ function AgentConfigView({
 }) {
   const [agentId, setAgentId] = useState<Runner>('claude')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // The open file holds unsaved edits; a pick that would replace them waits in `pendingPick` for
+  // the discard confirmation (hearsay-tools/squawk#4381).
+  const [dirty, setDirty] = useState(false)
+  const [pendingPick, setPendingPick] = useState<(() => void) | null>(null)
   // A saved or default agent id that no runner registered falls back to the first pane.
   const agent = descriptors.find((d) => d.id === agentId) ?? descriptors[0]
   if (agent === undefined) return null
@@ -108,9 +113,27 @@ function AgentConfigView({
   const agentFiles = agentFileList(agent, listing)
   const selected = agentFiles.find((f) => f.id === selectedId) ?? defaultFile(agentFiles)
 
+  const guarded = (pick: () => void) => {
+    if (dirty) setPendingPick(() => pick)
+    else pick()
+  }
   const pickAgent = (id: Runner) => {
-    setAgentId(id)
-    setSelectedId(null)
+    if (id === agent.id) return
+    guarded(() => {
+      setAgentId(id)
+      setSelectedId(null)
+    })
+  }
+  const pickFile = (id: string) => {
+    // The open file again keeps its editor and edits; it only re-reads the grant.
+    if (id === selected?.id) {
+      void onOpenFile()
+      return
+    }
+    guarded(() => {
+      setSelectedId(id)
+      void onOpenFile()
+    })
   }
 
   return (
@@ -163,14 +186,11 @@ function AgentConfigView({
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
         <nav data-slot="agent-config-nav" className="flex min-w-0 flex-col gap-5">
-          <AgentPane agent={agent} listing={listing} selectedId={selected?.id ?? null} onSelect={(id) => {
-            setSelectedId(id)
-            void onOpenFile()
-          }} />
+          <AgentPane agent={agent} listing={listing} selectedId={selected?.id ?? null} onSelect={pickFile} />
         </nav>
         <div data-slot="agent-config-editor-pane" className="min-w-0">
           {selected ? (
-            <FileEditor key={selected.id} file={selected} />
+            <FileEditor key={selected.id} file={selected} onDirtyChange={setDirty} />
           ) : (
             // Only an agent with no files at all gets here: a short note, not a full-height empty frame.
             <p data-slot="agent-config-editor-empty" className="rounded-md border border-border bg-muted/40 px-4 py-3 text-[13px] text-soft-foreground">
@@ -179,6 +199,17 @@ function AgentConfigView({
           )}
         </div>
       </div>
+      <DiscardChangesDialog
+        open={pendingPick !== null}
+        subject={selected?.label ?? 'this file'}
+        onKeep={() => setPendingPick(null)}
+        onDiscard={() => {
+          const pick = pendingPick
+          setPendingPick(null)
+          setDirty(false)
+          pick?.()
+        }}
+      />
     </div>
   )
 }
@@ -318,7 +349,14 @@ function UserMcpBlock({ userMcp, path }: { userMcp: NonNullable<AgentConfigListi
   )
 }
 
-export function FileEditor({ file }: { file: AgentConfigFile }) {
+export function FileEditor({
+  file,
+  onDirtyChange,
+}: {
+  file: AgentConfigFile
+  /** Told whether the file holds edits the user can save, so a pick can ask before it drops them. */
+  onDirtyChange?: (dirty: boolean) => void
+}) {
   const fileQuery = useAgentConfigFile(file.id)
   const [draft, setDraft] = useState<string | null>(null)
   const [conflict, setConflict] = useState(false)
@@ -329,7 +367,12 @@ export function FileEditor({ file }: { file: AgentConfigFile }) {
   const dirty = fileQuery.data ? content !== fileQuery.data.content : false
   const canWrite = file.writable
   const isMcp = file.kind === 'mcp' || file.holdsMcp
-  useUnsentDraft(canWrite && dirty)
+  const unsaved = canWrite && dirty
+  useUnsentDraft(unsaved)
+  useEffect(() => {
+    onDirtyChange?.(unsaved)
+  }, [unsaved, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   const { save, isSaving } = useFileSave({
     file,

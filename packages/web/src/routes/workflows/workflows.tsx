@@ -27,6 +27,7 @@ import { ApiError, createWorkflow, deleteWorkflow, parseWorkflow, postPlan } fro
 import { queryKeys, useRunnerSkills, useUiState, useWorkflows } from '@/api/queries'
 import type { WorkflowDef, WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { DiscardChangesDialog } from '@/components/discard-changes-dialog'
 import { PageShellActionButton, SplitPage, pageShellDensity } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
@@ -58,6 +59,7 @@ import {
   WbImportDialog,
   WbMetadata,
 } from './workflows-builder-sections'
+import { useWorkflowDraft } from './use-workflow-draft'
 import { WorkflowsLoading } from './workflows-loading'
 
 /**
@@ -111,7 +113,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const uiStateQuery = useUiState()
   const queryClient = useQueryClient()
 
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const canvas = useWorkflowDraft()
+  const { draft, setDraft } = canvas
   const [query, setQuery] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const [addQuery, setAddQuery] = useState('')
@@ -147,8 +150,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
     const wanted =
       (routeName ? list.find((w) => w.name === routeName) : undefined) ??
       list.find((w) => w.source === 'file')
-    setDraft(wanted ? draftFrom(wanted) : emptyDraft())
-  }, [draft, workflowsQuery.data, routeName])
+    canvas.replace(wanted ? draftFrom(wanted) : emptyDraft(), wanted?.name)
+  }, [draft, workflowsQuery.data, routeName, canvas.replace])
 
   const setSteps = (steps: WorkflowStepDef[]) =>
     setDraft((current) => (current === null ? current : { ...current, steps }))
@@ -190,13 +193,16 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   })
 
   const save = useMutation({
+    // The canvas as it was sent: edits made while the save runs stay unsaved.
+    onMutate: () => canvas.sending(),
     mutationFn: (overwrite: boolean) =>
       createWorkflow({
         ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? []),
         ...(overwrite ? { overwrite: true } : {}),
       }),
-    onSuccess: (saved) => {
+    onSuccess: (saved, _overwrite, sent) => {
       setConfirmOverwrite(false)
+      canvas.saved(sent)
       toast(`Saved — ${saved.path.split('/').pop() ?? saved.path}`)
       // The chips + the Delete button now reflect the file (and the /new picker lists it).
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
@@ -212,7 +218,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
     onSuccess: (_, workflowName) => {
       setConfirmDelete(false)
       toast(`Deleted "${workflowName}".`)
-      setDraft(emptyDraft())
+      canvas.replace(emptyDraft(), undefined)
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     },
     onError: (error) => {
@@ -341,7 +347,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
             type="button"
             variant="outline"
             data-slot="wb-new"
-            onClick={() => setDraft(emptyDraft())}
+            onClick={() => canvas.guardedReplace(emptyDraft(), undefined)}
           >
             <PlusIcon aria-hidden="true" className="size-4" />
             New workflow
@@ -381,7 +387,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
             trimmedName={trimmedName}
             nameRef={nameInput}
             onDraft={setDraft}
-            onLoadWorkflow={(workflow) => setDraft(draftFrom(workflow))}
+            onLoadWorkflow={(workflow) => canvas.guardedReplace(draftFrom(workflow), workflow.name)}
+            renamedFrom={canvas.renamedFrom(trimmedName)}
           />
           <WbActionsRow
             savedFile={savedFile}
@@ -502,6 +509,12 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
         onDeleteDismiss={() => setConfirmDelete(false)}
         onOverwrite={() => save.mutate(true)}
         onDelete={() => del.mutate(trimmedName)}
+      />
+      <DiscardChangesDialog
+        open={canvas.discardOpen}
+        subject={trimmedName === '' ? 'this workflow' : `“${trimmedName}”`}
+        onKeep={canvas.keepEditing}
+        onDiscard={canvas.discard}
       />
     </SplitPage>
   )

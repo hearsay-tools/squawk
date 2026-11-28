@@ -10,7 +10,10 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ApiRun, RunStatus } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 
+import { hasUnsentInput } from '@/lib/version-reload'
+
 import { AcceptCelebration, ReviewPanel } from './review-panel'
+import { resetReviewNotesDrafts } from './review-notes-drafts'
 import { ThreadView } from './task-thread'
 import { reduceThread } from './thread-state'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
@@ -18,6 +21,7 @@ import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
+  resetReviewNotesDrafts()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -242,7 +246,7 @@ describe('the review gate on the thread', () => {
     await waitFor(() => expect(diffFetches(sent)).toBeGreaterThan(afterFirstEntry))
   })
 
-  it('↩ Send back delivers the notes as legacy continue semantics and clears the box', async () => {
+  it('↩ Send back delivers the notes as legacy continue semantics and folds the cleared box', async () => {
     const sent = stubFetch()
     renderWithProviders(<ReviewPanel run={run('review')} />)
 
@@ -256,7 +260,7 @@ describe('the review gate on the thread', () => {
         body: { text: 'Review feedback:\nfix the port handling' },
       })
     })
-    await waitFor(() => expect(notes.value).toBe(''))
+    await waitFor(() => expect(screen.queryByLabelText('Notes for the agent')).toBeNull())
   })
 
   it('Send back that settles after navigation refreshes the project it started in', async () => {
@@ -468,6 +472,68 @@ describe('the review gate on the thread', () => {
     await waitFor(() => {
       expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/runs/r1/finish')).toHaveLength(1)
     })
+  })
+})
+
+describe('Send back notes across tab switches (hearsay-tools/squawk#4381)', () => {
+  it('keeps the box open with the typed notes when the panel mounts again', async () => {
+    stubFetch()
+    const first = renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes } = await openNotes()
+    fireEvent.change(notes, { target: { value: 'rename the flag' } })
+    expect(hasUnsentInput()).toBe(true)
+    // Session → Changes unmounts the panel; Changes → Session mounts a new one.
+    first.unmount()
+    expect(hasUnsentInput()).toBe(false)
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+    const again = screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent')
+    expect(again.value).toBe('rename the flag')
+    expect(screen.getByRole('button', { name: 'Send back with notes' }).getAttribute('aria-expanded')).toBe('true')
+    expect(hasUnsentInput()).toBe(true)
+  })
+
+  it('another task starts with its own folded box', async () => {
+    stubFetch()
+    const first = renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes } = await openNotes()
+    fireEvent.change(notes, { target: { value: 'for r1 only' } })
+    first.unmount()
+    renderWithProviders(<ReviewPanel run={run('review', { id: 'r2' })} />)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
+  })
+
+  it('Cancel folds the box and drops the notes', async () => {
+    stubFetch()
+    const first = renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes } = await openNotes()
+    fireEvent.change(notes, { target: { value: 'never mind' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
+    expect(hasUnsentInput()).toBe(false)
+    first.unmount()
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
+  })
+
+  it('a successful Send back clears the kept draft', async () => {
+    stubFetch()
+    const first = renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes, sendBack } = await openNotes()
+    fireEvent.change(notes, { target: { value: 'fix it' } })
+    fireEvent.click(sendBack)
+    await waitFor(() => expect(screen.queryByLabelText('Notes for the agent')).toBeNull())
+    first.unmount()
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+    expect(screen.queryByLabelText('Notes for the agent')).toBeNull()
+  })
+
+  it('Accept clears the kept draft', async () => {
+    stubFetch()
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes } = await openNotes()
+    fireEvent.change(notes, { target: { value: 'unused' } })
+    fireEvent.click(screen.getByRole('button', { name: /Accept/ }))
+    await waitFor(() => expect(screen.queryByLabelText('Notes for the agent')).toBeNull())
   })
 })
 

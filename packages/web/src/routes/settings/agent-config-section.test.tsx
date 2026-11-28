@@ -555,6 +555,66 @@ describe('AgentConfigSection', () => {
   })
 })
 
+describe('unsaved edits when another file or agent is picked (hearsay-tools/squawk#4381)', () => {
+  const FILES: AgentConfigListing = {
+    editable: true,
+    userMcp: null,
+    files: [
+      fileOf({ id: 'claude.project.settings', label: '.claude/settings.json' }),
+      fileOf({ id: 'claude.project.mcp', label: '.mcp.json', kind: 'mcp', holdsMcp: true }),
+      fileOf({ id: 'codex.memory', label: 'AGENTS.md', runners: ['codex'], kind: 'memory' }),
+    ],
+  }
+
+  async function editSettings(): Promise<HTMLTextAreaElement> {
+    serve(FILES)
+    renderSection()
+    const editor = (await screen.findByLabelText('.claude/settings.json contents')) as HTMLTextAreaElement
+    await waitFor(() => expect(editor.value).toBe('{"a":1}'))
+    fireEvent.change(editor, { target: { value: '{"a":9}' } })
+    return editor
+  }
+
+  const dialog = () => document.querySelector('[data-slot="discard-changes-dialog"]')
+
+  it('asks before another file replaces the edits, and Keep editing keeps them', async () => {
+    await editSettings()
+    fireEvent.click(nav().getByText('.mcp.json'))
+    await waitFor(() => expect(dialog()?.textContent).toContain('.claude/settings.json'))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect((screen.getByLabelText('.claude/settings.json contents') as HTMLTextAreaElement).value).toBe('{"a":9}')
+    expect(screen.queryByLabelText('.mcp.json contents')).toBeNull()
+  })
+
+  it('Discard changes opens the picked file', async () => {
+    await editSettings()
+    fireEvent.click(nav().getByText('.mcp.json'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(screen.getByLabelText('.mcp.json contents')).toBeTruthy())
+    expect(screen.queryByLabelText('.claude/settings.json contents')).toBeNull()
+  })
+
+  it('asks before another agent tab replaces the edits', async () => {
+    await editSettings()
+    fireEvent.click(agentTab('codex'))
+    await waitFor(() => expect(dialog()).toBeTruthy())
+    expect(agentTab('claude').getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(nav().getByText('AGENTS.md')).toBeTruthy())
+    expect(agentTab('codex').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('switches without asking when the open file has no edits', async () => {
+    serve(FILES)
+    renderSection()
+    await screen.findByLabelText('.claude/settings.json contents')
+    fireEvent.click(nav().getByText('.mcp.json'))
+    await waitFor(() => expect(screen.getByLabelText('.mcp.json contents')).toBeTruthy())
+    expect(dialog()).toBeNull()
+  })
+})
+
 describe('a config file that does not exist yet', () => {
   it('shows a faint example in its own format and says how to create the file', async () => {
     serve(

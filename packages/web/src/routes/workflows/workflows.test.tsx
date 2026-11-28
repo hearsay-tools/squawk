@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { WorkflowDef, WorkflowsResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { hasUnsentInput } from '@/lib/version-reload'
 
 import { WorkflowsRoute } from './workflows'
 
@@ -512,6 +513,86 @@ describe('delete and “+ new”', () => {
 })
 
 
+describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
+  const dialog = () => document.querySelector('[data-slot="discard-changes-dialog"]')
+  const picker = () => screen.getByLabelText('Load an existing workflow') as HTMLSelectElement
+
+  async function editShipIt() {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    fireEvent.click(screen.getByLabelText('Move step 1 down'))
+    expect(stepIds()).toEqual(['om-review', 'om-fix'])
+  }
+
+  it('asks before another workflow replaces the edits; Keep editing keeps them', async () => {
+    await editShipIt()
+    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    await waitFor(() => expect(dialog()?.textContent).toContain('ship-it'))
+    expect(hasUnsentInput()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect(stepIds()).toEqual(['om-review', 'om-fix'])
+    expect(picker().value).toBe('ship-it')
+  })
+
+  it('Discard changes loads the picked workflow and leaves nothing unsaved', async () => {
+    await editShipIt()
+    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(nameInput().value).toBe('quick-task'))
+    expect(hasUnsentInput()).toBe(false)
+  })
+
+  it('asks before New workflow replaces the edits', async () => {
+    await editShipIt()
+    fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
+    await waitFor(() => expect(dialog()).toBeTruthy())
+    expect(stepCards()).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await waitFor(() => expect(stepCards()).toHaveLength(0))
+    expect(nameInput().value).toBe('my-workflow')
+  })
+
+  it('switches without asking while the canvas matches what was loaded', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    expect(hasUnsentInput()).toBe(false)
+    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    expect(nameInput().value).toBe('quick-task')
+    // An untouched built-in is not an edit either.
+    fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
+    expect(nameInput().value).toBe('my-workflow')
+    expect(dialog()).toBeNull()
+  })
+
+  it('says a renamed saved workflow saves as a new one and the old file stays', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
+    fireEvent.change(nameInput(), { target: { value: 'ship-it-v2' } })
+    const note = document.querySelector('[data-slot="wb-rename-note"]')
+    expect(note?.textContent).toBe('Saving creates a new workflow “ship-it-v2”. “ship-it” stays as it is.')
+    fireEvent.change(nameInput(), { target: { value: 'ship-it' } })
+    expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
+  })
+
+  it('a save makes the saved canvas the new starting point', async () => {
+    stubFetch({ 'POST /api/v1/workflows': [() => jsonResponse({ path: '.ai/cezar/workflows/ship-it.yaml', name: 'ship-it' }, 201)] })
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    fireEvent.click(screen.getByLabelText('Move step 1 down'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save workflow' }))
+    await screen.findByText('Saved — ship-it.yaml')
+    expect(hasUnsentInput()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
+    expect(dialog()).toBeNull()
+    expect(nameInput().value).toBe('my-workflow')
+  })
+})
+
 describe('design workflow controls', () => {
   it('keeps Description beside the name; a loaded file’s description round-trips in YAML', async () => {
     stubFetch()
@@ -550,6 +631,8 @@ describe('draft editing and cancelled actions', () => {
     fireEvent.change(nameInput(), { target: { value: 'unsaved' } })
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
     fireEvent.change(screen.getByLabelText('Load an existing workflow'), { target: { value: 'quick-task' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
+    expect(nameInput().value).toBe('quick-task')
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('')
