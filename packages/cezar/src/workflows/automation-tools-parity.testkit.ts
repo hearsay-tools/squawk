@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
 import { testHome } from '../home/test-home.testkit.ts';
-import { createAutomationService, type AutomationServiceProject } from '../automations/service.ts';
-import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService, type AutomationToolService } from '../automations/tool-adapter.ts';
-import { AutomationStore } from '../automations/store.ts';
-import type { GithubPoller } from '../automations/github-poller.ts';
+import { createAutomationService, type AutomationServiceProject } from '../features/automations/service.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService, type AutomationToolService } from '../features/automations/tool-adapter.ts';
+import { AutomationStore } from '../features/automations/store.ts';
+import type { GithubPoller } from '../features/automations/github-poller.ts';
 import { describeWaitCells, nativeWire, waitOfKind, fireTimer } from './waits-parity-fixture.testkit.ts';
 import { manager, root, store, until, restart } from './worker-wait-core.testkit.ts';
 import { toolCall } from './waits-parity.testkit.ts';

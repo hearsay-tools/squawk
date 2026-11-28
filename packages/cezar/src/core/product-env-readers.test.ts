@@ -10,7 +10,7 @@ import { agentModelsLocked } from './agent-model-policy.ts';
 import { providerAuthChecksDisabled } from './provider-auth.ts';
 import { workspaceConfigSchema } from '../workspace/config.ts';
 import { previewToolEnabled } from '../preview/tool-env.ts';
-import { automationsToolEnabled } from '../automations/tool-env.ts';
+import { automationsToolEnabled } from '../features/automations/tool-env.ts';
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });

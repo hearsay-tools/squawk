@@ -1,5 +1,5 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
 import { spawnSessionLeader } from './session-process.ts';

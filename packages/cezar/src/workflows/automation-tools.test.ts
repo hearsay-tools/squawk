@@ -1,7 +1,7 @@
 import '../ci-wait/tools.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import type { ScheduleTaskAnswer, ScheduledTasksAnswer } from '@open-mercato/cezar-contract/scheduled-tasks';
-import { AUTOMATION_TOOL_SERVICE_KEY } from '../automations/tool-adapter.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY } from '../features/automations/tool-adapter.ts';
 import { PluginToolServicesSlot, squawkToolHandlers, type ToolHost } from './run/squawk-tools.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { unused } from './unused.testkit.ts';

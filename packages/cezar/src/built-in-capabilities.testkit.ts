@@ -1,7 +1,7 @@
-import { registerBuiltInCapabilities } from './built-in-capabilities.ts';
-import { capabilitiesSealed, sealCapabilities } from './core/capability-registry.ts';
+import { capabilitiesSealed, registerCapability, sealCapabilities } from './core/capability-registry.ts';
+import { automationsCapability } from './features/automations/capability.ts';
 
 if (!capabilitiesSealed()) {
-  registerBuiltInCapabilities();
+  registerCapability(automationsCapability);
   sealCapabilities();
 }

@@ -1,6 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
 import '../built-in-server-hooks.testkit.ts';
-import { AUTOMATIONS_STORE_STATE_KEY } from './automations-routes.ts';
+import { AUTOMATIONS_STORE_STATE_KEY } from '../features/automations/automations-routes.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
 import { sealRunners } from '../core/runner-registry.ts';
 import { Home } from '../home/home.ts';
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { apiRunSchema, archivedRunsResponseSchema, runSummarySchema } from '@open-mercato/cezar-contract/runs';
-import { AutomationStore } from '../automations/store.ts';
+import { AutomationStore } from '../features/automations/store.ts';
 import { seedRuns } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';

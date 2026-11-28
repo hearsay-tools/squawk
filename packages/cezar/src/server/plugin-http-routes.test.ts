@@ -248,7 +248,6 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
   it('skips a host plugin whose createRoutes throws after bootRuntime without aborting createApp', async () => {
     vi.resetModules();
     const hostDir = mkdtempSync(join(tmpdir(), 'hsq-host-broken-bundle-'));
-    const emptyFeatures = mkdtempSync(join(tmpdir(), 'hsq-empty-features-'));
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     try {
       mkdirSync(join(hostDir, 'broken-routes'));
@@ -264,7 +263,7 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
         }\n`,
       );
       const { bootRuntime } = await import('../boot.ts');
-      await bootRuntime({ pluginsDir: hostDir, bundledFeaturesDir: emptyFeatures });
+      await bootRuntime({ pluginsDir: hostDir });
       const { createApp: freshCreateApp } = await import('./server.ts');
       const app = freshCreateApp({
         home: testHome(),
@@ -280,7 +279,6 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
       expect(warnings).toContain('host factory failed');
     } finally {
       rmSync(hostDir, { recursive: true, force: true });
-      rmSync(emptyFeatures, { recursive: true, force: true });
     }
   });
 

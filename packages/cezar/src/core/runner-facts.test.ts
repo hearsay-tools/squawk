@@ -1,5 +1,5 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { inputDeliveryOf } from './agent-runner-values.ts';
 import { exemptionFor } from './harness-parity-core.testkit.ts';

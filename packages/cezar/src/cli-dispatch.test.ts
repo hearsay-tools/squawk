@@ -230,11 +230,11 @@ describe('boot choice', () => {
   it.each([
     [['--help'], true], [['-h'], true], [['--version'], false], [['-v'], false], [['run', '--help'], true],
     [['artifact', 'publish', 'f'], false], [['message', 'inbox'], false],
-    [['webhook'], false], [['automation', 'list'], false], [['backup', '--help'], false], [['remote-settings', '--help'], false],
+    [['webhook'], false], [['backup', '--help'], false], [['remote-settings', '--help'], false],
     [['worker', 'list'], false], [['worker', 'inspect', 'id'], false], [['worker', 'collect'], false], [['worker', 'wait'], false],
     [['--no-such-flag'], false],
     [[], true], [['--port', '5000'], true], [['run', 'task'], true], [['init'], true], [['discover'], true], [['task'], true],
-    [['plugins'], true], [['worker', 'spawn'], true], [['backup', 'list'], true], [['job', 'start', 'x'], true],
+    [['plugins'], true], [['worker', 'spawn'], true], [['backup', 'list'], true], [['automation', 'list'], true], [['job', 'start', 'x'], true],
     [['my-plugin-command'], true], [['nope', '--flag'], true], [['--repo', '/r', 'nope'], true],
   ] as const)('%j boots the runtime: %s', (argv, runtime) => {
     expect(cliNeedsRuntime(argv)).toBe(runtime);

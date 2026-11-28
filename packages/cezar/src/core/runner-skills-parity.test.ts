@@ -1,4 +1,4 @@
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

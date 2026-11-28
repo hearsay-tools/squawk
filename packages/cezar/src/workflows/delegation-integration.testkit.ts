@@ -113,7 +113,8 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
       env[preferred] = env[name];
       delete env[name];
     }
-    const result = await execFile(process.execPath, [cli.entry, 'worker', ...args], {
+    // The compiled CLI preserves source URLs so boot dynamically imports bundled `.ts` features.
+    const result = await execFile(process.execPath, ['--import', import.meta.resolve('tsx'), cli.entry, 'worker', ...args], {
       cwd: root, env, timeout: 45_000,
     }).then(value => ({ ...value, code: 0 }), (error: { stdout: string; stderr: string; code: number }) => error);
     expect(result.stderr).toBe(''); expect(result.code, result.stdout).toBe(code);

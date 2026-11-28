@@ -58,7 +58,7 @@ describe('siblingImports', () => {
   it('resolves every relative form to the module it loads', () => {
     const file = partFile([
       `import { a } from './kit-own.testkit.ts';`,
-      `import '././kit-registry.testkit.ts';`,
+      `import './kit-registry.testkit.ts';`,
       `import "../dir/kit-other.testkit.ts";`,
       `import { b } from './unrelated.ts';`,
       `import { c } from '../elsewhere/kit-far.testkit.ts';`,

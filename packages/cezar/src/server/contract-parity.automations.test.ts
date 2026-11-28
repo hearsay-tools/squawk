@@ -17,7 +17,7 @@ import type {
   automationsResponseSchema,
 } from '@open-mercato/cezar-contract';
 import type { AppType } from './app-type.ts';
-import type { createAutomationsRouteBundles } from './automations-routes.ts';
+import type { createAutomationsRouteBundles } from '../features/automations/automations-routes.ts';
 
 /**
  * Automations routes live outside `AppType` RPC inference (`hearsay-tools/squawk#4441`), and the

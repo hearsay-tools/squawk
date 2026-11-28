@@ -1,5 +1,5 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { productIdentity } from '../home/identity.ts';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

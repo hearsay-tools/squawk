@@ -1,5 +1,5 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { expect, it } from 'vitest';
 import { buildChildEnv, buildCommandEnv } from './agent-env.ts';
 

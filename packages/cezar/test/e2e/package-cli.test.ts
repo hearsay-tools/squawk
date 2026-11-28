@@ -80,18 +80,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { CiToolController } from ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/ci-wait/controller.js')).href)};
 import { createRunner } from ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/core/runner-registry.js')).href)};
-import { installPluginResolveHook } from ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/plugin/resolve-hook.js')).href)};
-import { registerBuiltInTools, sealBuiltInTools } from ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/built-in-tools.js')).href)};
-import { registerBuiltInWaitKinds, sealBuiltInWaitKinds } from ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/built-in-wait-kinds.js')).href)};
-installPluginResolveHook();
-const { loadBundledRunners } = await import(${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/plugin/loader.js')).href)});
-const { sealRunners } = await import(${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/core/runner-registry.js')).href)});
-await loadBundledRunners();
-sealRunners();
-registerBuiltInWaitKinds();
-sealBuiltInWaitKinds();
-registerBuiltInTools();
-sealBuiltInTools();
+import { bootRuntime } from ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/boot.js')).href)};
+await bootRuntime({ pluginsDir: ${JSON.stringify(join(consumerDir, 'no-host-plugins'))} });
 await probe({
   Client,
   StdioClientTransport,
