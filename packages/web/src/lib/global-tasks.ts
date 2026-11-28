@@ -135,29 +135,14 @@ export function hasActiveFilters(filters: GlobalTaskFilters): boolean {
   return filters.query.trim() !== '' || activeFacetCount(filters) > 0
 }
 
-/**
- * How many things "Clear" would undo — the number the button prints, and therefore a promise it
- * has to keep. Every facet value, the search text if there is any, and the grouping: all three
- * are things the reader turned on and the button turns off, so all three count. Counting only
- * facet values made "Clear (1)" appear over two applied narrowings.
- *
- * The Active/Archived view is NOT counted, and not cleared, deliberately: it chooses WHICH list
- * you are reading, not how that list is narrowed. Clearing filters must not also move you to a
- * different list.
- */
+/** Count active filters only. Grouping arranges rows without narrowing the list. */
 export function resetCount(state: Pick<GlobalTasksUrlState, 'filters' | 'groupBy'>): number {
-  return (
-    activeFacetCount(state.filters) +
-    (state.filters.query.trim() === '' ? 0 : 1) +
-    (state.groupBy === 'none' ? 0 : 1)
-  )
+  return activeFacetCount(state.filters) + (state.filters.query.trim() === '' ? 0 : 1)
 }
 
-/** Is there anything for "Clear" to undo? The button is the one way back to a plain list, so it
- *  has to appear for a grouping applied with no filter at all — which would otherwise leave it
- *  hidden and the table boxed up with nothing to click. */
+/** Clear also resets grouping, so keep it available without a numeric filter badge. */
 export function canReset(state: Pick<GlobalTasksUrlState, 'filters' | 'groupBy'>): boolean {
-  return resetCount(state) > 0
+  return resetCount(state) > 0 || state.groupBy !== 'none'
 }
 
 /**

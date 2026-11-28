@@ -1,8 +1,9 @@
+import { unifiedTableColumns } from '@/lib/task-columns'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TaskControlStrip } from './task-list-parts'
+import { TaskControlStrip, TaskColumnsPopover } from './task-list-parts'
 
 afterEach(cleanup)
 
@@ -45,5 +46,24 @@ describe('TaskControlStrip search clear button', () => {
     expect(input.value).toBe('')
     expect(document.activeElement).toBe(input)
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
+  })
+})
+
+describe('TaskColumnsPopover', () => {
+  it('uses table labels and reflects auto-hidden references without changing the saved choice', () => {
+    const props = { columns: unifiedTableColumns(), expandedColumns: {}, columnsPending: false, onToggleColumn: () => {} }
+    const { rerender } = render(<TaskColumnsPopover {...props} showReferences={false} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(screen.getByRole('checkbox', { name: 'Changes' })).not.toBeNull()
+    expect(screen.queryByRole('checkbox', { name: 'Diff' })).toBeNull()
+    const reference = screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement
+    expect(reference.checked).toBe(false)
+    expect(reference.disabled).toBe(true)
+    expect(screen.getByText('(no references)')).not.toBeNull()
+    rerender(<TaskColumnsPopover {...props} showReferences />)
+    expect(reference.checked).toBe(true)
+    expect(reference.disabled).toBe(false)
+    rerender(<TaskColumnsPopover {...props} expandedColumns={{ reference: false }} showReferences />)
+    expect(reference.checked).toBe(false)
   })
 })

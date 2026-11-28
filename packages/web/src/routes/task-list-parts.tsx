@@ -287,7 +287,6 @@ export function TaskBulkActions({
 }
 
 function columnCheckboxLabel(column: TaskColumnDefinition): string {
-  if (column.id === 'diff') return 'Diff'
   if (column.id === 'reference') return 'Reference'
   if (column.id === 'memory') return 'Memory'
   return column.summaryLabel ?? column.label
@@ -301,6 +300,7 @@ export function TaskColumnsPopover({
   onToggleColumn,
   detailedTable,
   onToggleDetailed,
+  showReferences = true,
 }: {
   columns: readonly TaskColumnDefinition[]
   expandedColumns: NormalizedExpandedColumns
@@ -308,6 +308,7 @@ export function TaskColumnsPopover({
   onToggleColumn: (id: TaskColumnId) => void
   detailedTable?: boolean | undefined
   onToggleDetailed?: (() => void) | undefined
+  showReferences?: boolean | undefined
 }) {
   return (
     <Popover>
@@ -327,11 +328,12 @@ export function TaskColumnsPopover({
                 <input
                   data-column-toggle={column.id}
                   type="checkbox"
-                  checked={isColumnExpanded(column.id, expandedColumns)}
-                  disabled={columnsPending}
+                  checked={isColumnExpanded(column.id, expandedColumns) && (column.id !== 'reference' || showReferences)}
+                  disabled={columnsPending || (column.id === 'reference' && !showReferences)}
                   onChange={() => onToggleColumn(column.id)}
                 />
                 {columnCheckboxLabel(column)}
+                {column.id === 'reference' && !showReferences ? <span className="text-muted-foreground">(no references)</span> : null}
               </label>
             ))}
         </div>
@@ -368,6 +370,7 @@ export function TaskControlStrip({
   onToggleColumn,
   detailedTable,
   onToggleDetailed,
+  showReferences = true,
   groupLabels,
   allGroupsCollapsed = false,
   onSetAllFolds,
@@ -389,6 +392,7 @@ export function TaskControlStrip({
   onToggleColumn: (id: TaskColumnId) => void
   detailedTable?: boolean | undefined
   onToggleDetailed?: (() => void) | undefined
+  showReferences?: boolean | undefined
   groupLabels: readonly BucketLabel[]
   allGroupsCollapsed?: boolean | undefined
   onSetAllFolds: (labels: readonly BucketLabel[], folded: boolean) => void
@@ -472,6 +476,7 @@ export function TaskControlStrip({
       <div className="hidden md:order-4 md:block">
         <TaskColumnsPopover
           columns={columns}
+          showReferences={showReferences}
           expandedColumns={expandedColumns}
           columnsPending={columnsPending}
           onToggleColumn={onToggleColumn}

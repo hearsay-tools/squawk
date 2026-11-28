@@ -102,6 +102,7 @@ import {
   formatCost,
   scheduledResume,
   taskReference,
+  projectTaskReferencesVisible,
   usageCells,
   workflowLabel,
   type UsageCell,
@@ -270,6 +271,7 @@ export function TasksOverview({
             originCounts={derived.originTotals}
             automations={automations}
             onOriginChange={setOrigin}
+            showReferences={projectTaskReferencesVisible(groups, folds.isCollapsed, detailedTable)}
             columns={detailedTable ? resourceColumns : unifiedColumns}
             expandedColumns={expandedColumns}
             columnsPending={columnsPending}
@@ -422,9 +424,7 @@ function ProjectTaskResults({
     return <TasksEmptyState view={view} query={query} origin={origin} onShowAll={onShowAll} />
   }
   const open = groups.filter((group) => !folds.isCollapsed(group.label))
-  const showReference = open.some((group) =>
-    group.rows.flatMap(rowTasks).some((run) => taskReference(run) !== undefined),
-  )
+  const showReference = projectTaskReferencesVisible(groups, folds.isCollapsed)
   return (
     <div className="flex flex-col gap-3">
       {groups.map((group) => {
@@ -601,7 +601,7 @@ function GroupedTasks({
                 />
               ))}
             </div>
-            <TaskListItems itemSize={50} items={rows} itemKey={({ run }) => run.id}>
+            <TaskListItems itemSize={76} items={rows} itemKey={({ run }) => run.id}>
               {({ run, queuePosition }, index) => (
                 <TableRow
                   rowIndex={index + 2}
@@ -706,7 +706,7 @@ function TaskColumnHeader({
           >
             {expanded ? (
               <>
-                <span>{column.label}</span>
+                <span className="min-w-0 truncate">{column.label}</span>
                 <ChevronsLeftIcon className="size-3 opacity-55" aria-hidden="true" />
               </>
             ) : (
@@ -852,7 +852,7 @@ function DetailedTaskCell({
   const autoLabel =
     run.automationId !== undefined ? automationName(run.automationId) ?? run.automationId : undefined
   return (
-    <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-[320px] max-w-0 whitespace-normal')}>
+    <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-0 whitespace-normal')}>
       <TitleCell lines={2} run={run} to={to} onRename={onRename} onTogglePin={onTogglePin} />
       {autoLabel ? (
         <div className="mt-1">
@@ -889,12 +889,12 @@ function DetailedStatusCell({
         title={scheduled?.title ?? status.label}
         className="w-full max-w-full overflow-hidden"
       >
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 whitespace-normal">
           {status.label}
           {scheduled ? (
             <>
               {' '}
-              <span className="tabular-nums">{scheduled.label}</span>
+              <span className="block tabular-nums">{scheduled.label}</span>
             </>
           ) : null}
         </span>

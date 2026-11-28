@@ -18,12 +18,11 @@ export function taskListKeepMounted(keys: readonly string[], focused: string | n
 export function taskResourceGrid(columns: readonly TaskColumnDefinition[], expanded: NormalizedExpandedColumns) {
   const widths = columns.map((column) => {
     if (!isColumnExpanded(column.id, expanded)) return 42
-    if (column.id === 'workflow' || column.id === 'memory') return 120
-    return Number.parseFloat(column.width ?? '100')
+    return Number.parseFloat(column.resourceWidth ?? column.width ?? '100')
   })
   return {
-    '--task-columns': columns.map((column, index) => column.id === 'task' ? `minmax(${widths[index]}px, 1fr)` : `${widths[index]}px`).join(' '),
-    minInlineSize: Math.max(1240, widths.reduce((sum, width) => sum + width, 0)),
+    '--task-columns': columns.map((column, index) => column.id === 'task' ? 'minmax(220px, 1fr)' : `${widths[index]}px`).join(' '),
+    minInlineSize: widths.reduce((sum, width, index) => sum + (columns[index]?.id === 'task' ? 220 : width), 0),
   }
 }
 

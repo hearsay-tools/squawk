@@ -5,9 +5,6 @@
 }
 
 /* Optional Project Tasks detailed resource table. */
-[data-slot="tasks-table"] [role="table"] {
-  min-width: 1040px;
-}
 [data-slot="tasks-table"] .task-resource-grid > [role="row"] {
   background: var(--muted);
 }
@@ -15,32 +12,32 @@
   height: 48px;
 }
 [data-slot="tasks-table"] [role="cell"] {
-  height: 50px;
-}
-@media (min-width: 768px) {
-  [data-slot="tasks-table"] [role="table"] {
-    min-width: 1240px;
-  }
-  [data-slot="tasks-table"] col[data-column-id="workflow"][data-expanded="true"] {
-    width: 120px !important;
-  }
-  [data-slot="tasks-table"] col[data-column-id="memory"][data-expanded="true"] {
-    width: 120px !important;
-  }
-}
-.task-resource-grid {
-  min-inline-size: 1240px;
+  min-block-size: 76px;
+  height: auto;
 }
 .task-resource-row {
   display: grid;
   grid-template-columns: var(--task-columns);
-  align-items: center;
+  align-items: stretch;
 }
 .task-resource-row > [role="cell"] {
   display: flex;
   align-items: center;
   min-inline-size: 0;
   max-inline-size: none;
+  padding-inline: 6px;
+}
+/* Resource titles get two full lines; rename and pin use a separate compact line. */
+.task-resource-row > [data-column-id="task"][role="cell"] {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+.task-resource-row > [data-column-id="task"] > span {
+  flex-wrap: wrap;
+}
+.task-resource-row > [data-column-id="task"] [data-task-control="title"] {
+  flex-basis: 100%;
 }
 .task-resource-row > [role="cell"].text-right {
   justify-content: end;

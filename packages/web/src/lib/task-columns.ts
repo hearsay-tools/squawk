@@ -66,6 +66,8 @@ export interface TaskColumnDefinition {
   align: 'left' | 'right'
   /** Preferred expanded width. Extra table width is distributed after these readable defaults. */
   width?: string
+  /** Resource cells can use less space when their content uses compact notation. */
+  resourceWidth?: string
   icon?: TaskColumnIcon | undefined
   capability?: 'tokens' | 'cost'
 }
@@ -75,7 +77,7 @@ export interface TaskColumnDefinition {
  * this list so capability-hidden and folded columns cannot drift structurally.
  */
 export const TASK_COLUMNS = [
-  { id: 'status', label: 'Status', canFold: false, defaultExpanded: true, align: 'left', width: '120px' },
+  { id: 'status', label: 'Status', canFold: false, defaultExpanded: true, align: 'left', width: '180px' },
   { id: 'task', label: 'Task', canFold: false, defaultExpanded: true, align: 'left', width: '320px' },
   {
     id: 'runner',
@@ -92,7 +94,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'left',
-    width: '78px',
+    width: '108px',
     icon: 'workflow',
   },
   {
@@ -101,10 +103,10 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: false,
     align: 'left',
-    width: '136px',
+    width: '76px',
     icon: 'branch',
   },
-  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '80px', icon: 'diff' },
+  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '80px', resourceWidth: '70px', icon: 'diff' },
   {
     id: 'reference',
     label: 'Ref',
@@ -112,7 +114,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'left',
-    width: '120px',
+    width: '76px',
     icon: 'reference',
   },
   {
@@ -130,7 +132,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'right',
-    width: '112px',
+    width: '96px',
     icon: 'tokens',
     capability: 'tokens',
   },
@@ -140,11 +142,11 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'right',
-    width: '64px',
+    width: '52px',
     icon: 'cost',
     capability: 'cost',
   },
-  { id: 'cpu', label: 'CPU', canFold: true, defaultExpanded: true, align: 'right', width: '60px', icon: 'cpu' },
+  { id: 'cpu', label: 'CPU', canFold: true, defaultExpanded: true, align: 'right', width: '42px', icon: 'cpu' },
   {
     id: 'memory',
     label: 'Mem',
@@ -160,7 +162,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'right',
-    width: '58px',
+    width: '42px',
     icon: 'started',
   },
 ] as const satisfies readonly TaskColumnDefinition[]
