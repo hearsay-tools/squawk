@@ -13,7 +13,7 @@ import type { RepoResponse } from '@open-mercato/cezar-api-client'
 import { CompletionControls } from '@/components/completion-controls'
 import { TaskAccessControls } from '@/components/task-access-controls'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
-import { SWITCH_THUMB_COLORS, SWITCH_TRACK_COLORS } from '@/components/ui/switch'
+import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toaster'
 import type { PromptTemplate } from '@/lib/prompt-templates'
 import { submitShortcutHint } from '@/lib/use-submit-shortcut'
@@ -221,9 +221,11 @@ export function ExecutionSettings({
       <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs text-muted-foreground pointer-hover:bg-muted/50 active:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground [&::-webkit-details-marker]:hidden">
         <SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />
         <span className="font-medium text-foreground">Execution settings</span>
-        <span data-slot="execution-summary" hidden className="min-w-0 basis-full truncate pl-5 xl:ml-auto xl:basis-auto xl:pl-0">
+        <span data-slot="execution-summary" className="min-w-0 basis-full truncate pl-5 xl:ml-auto xl:basis-auto xl:pl-0">
           {runnerDisplayName(registered, displayRunner)}
           {' · '}{engine.models.find((item) => item.id === engine.model)?.label ?? 'auto'}
+          {hasGit && !runMode.worktree ? ' · no worktree' : ''}
+          {runMode.autonomous ? ' · autonomous' : ''}
         </span>
         <ChevronDownIcon aria-hidden="true" className="new-task-settings-chevron size-4 shrink-0" />
       </summary>
@@ -238,7 +240,7 @@ export function ExecutionSettings({
               onChange={(on) => update({ worktree: on })}
             />
           ) : null}
-          <BaseBranchRow repo={repo} />
+          <BaseBranchRow repo={repo} worktree={runMode.worktree || !hasGit} />
           <AutonomousToggle
             on={runMode.autonomous}
             disabled={draft.planFirst}
@@ -287,60 +289,65 @@ export function ComposerFooterEnd({
   )
 }
 
-/** The track of a settings toggle, drawn with the shared Switch's own colour strings: the same
- *  `data-state` keys pick the same track and thumb in both themes. */
-function ToggleTrack({ on }: { on: boolean }) {
-  const state = on ? 'checked' : 'unchecked'
+/** One settings row: a label stack on the left, the shared Switch on the right. The row is a
+ *  `<label>`, so a click on its text flips the switch. */
+function SwitchRow({
+  slot,
+  label,
+  hint,
+  title,
+  on,
+  disabled,
+  onChange,
+  hintSlot,
+  truncateHint,
+}: {
+  slot: string
+  label: string
+  hint: string
+  title: string | undefined
+  on: boolean
+  disabled?: boolean | undefined
+  onChange: (on: boolean) => void
+  hintSlot?: string
+  truncateHint?: boolean
+}) {
   return (
-    <span
-      aria-hidden="true"
-      data-slot="toggle-track"
-      data-state={state}
-      className={cn('flex h-6 w-10 shrink-0 items-center rounded-full border p-0.5', SWITCH_TRACK_COLORS)}
+    <label
+      title={title}
+      className={cn('flex min-h-11 items-center justify-between gap-3 px-0 py-3 text-left', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
     >
-      <span data-state={state} className={cn('size-[18px] rounded-full', on && 'ml-auto', SWITCH_THUMB_COLORS)} />
-    </span>
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium">{label}</span>
+        <span data-slot={hintSlot} className={cn('block text-[12px] text-muted-foreground', truncateHint && 'truncate')}>{hint}</span>
+      </span>
+      <Switch data-slot={slot} aria-label={label} checked={on} disabled={disabled} onCheckedChange={onChange} />
+    </label>
   )
 }
 
-/** Worktree opt-out toggle (#worktree-toggle): a checkbox-style chip for ordinary runs.
- *  Checked = isolated worktree (the default); unchecked = run in the repo working tree. */
+/** Worktree opt-out toggle (#worktree-toggle) for ordinary runs.
+ *  On = isolated worktree (the default); off = run in the repo working tree. */
 function WorktreeToggle({
   on,
-  disabled,
-  disabledReason,
   onChange,
 }: {
   on: boolean
-  disabled?: boolean
-  disabledReason?: string | undefined
   onChange: (on: boolean) => void
 }) {
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      disabled={disabled}
-      aria-label="Worktree"
-      data-slot="worktree-toggle"
-      onClick={() => onChange(!on)}
-      title={
-        disabled
-          ? disabledReason
-          : on
-          ? 'Runs in an isolated worktree — uncheck to run in the repo working tree'
-          : 'Runs in the repo working tree — check to isolate in a worktree'
-      }
-      className="flex items-center justify-between gap-3 px-0 py-3 text-left"
-    >
-      <span><span className="block text-[13px] font-medium">Worktree</span><span className="block text-[12px] text-muted-foreground">{on ? 'Changes stay in a separate working copy.' : 'Changes are made in the current working directory.'}</span></span>
-      <ToggleTrack on={on} />
-    </button>
+    <SwitchRow
+      slot="worktree-toggle"
+      label="Worktree"
+      hint={on ? 'Changes stay in a separate working copy.' : 'Changes are made in the current working directory.'}
+      title={on ? 'Runs in an isolated worktree — turn off to run in the repo working tree' : 'Runs in the repo working tree — turn on to isolate in a worktree'}
+      on={on}
+      onChange={onChange}
+    />
   )
 }
 
-/** Autonomous toggle (#autonomous): checked = the run never pauses for you, auto-continuing
+/** Autonomous toggle (#autonomous): on = the run never pauses for you, auto-continuing
  *  until the agent is done. No "needs you" is ever raised. */
 function AutonomousToggle({
   on,
@@ -352,30 +359,25 @@ function AutonomousToggle({
   onChange: (on: boolean) => void
 }) {
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      disabled={disabled}
-      aria-label="Autonomous"
-      data-slot="autonomous-toggle"
-      onClick={() => onChange(!on)}
+    <SwitchRow
+      slot="autonomous-toggle"
+      label="Autonomous"
+      hint="Let the agent proceed without prompts"
       title={
         disabled
           ? 'Plan-first runs are interactive — autonomous is unavailable'
           : on
             ? 'Autonomous — the agent runs to completion without pausing for you'
-            : 'Runs interactively — check to let the agent finish without pausing for you'
+            : 'Runs interactively — turn on to let the agent finish without pausing for you'
       }
-      className="flex items-center justify-between gap-3 px-0 py-3 text-left disabled:opacity-50"
-    >
-      <span><span className="block text-[13px] font-medium">Autonomous</span><span className="block text-[12px] text-muted-foreground">Let the agent proceed without prompts</span></span>
-      <ToggleTrack on={on} />
-    </button>
+      on={on}
+      disabled={disabled}
+      onChange={onChange}
+    />
   )
 }
 
-/** Notify webhook toggle (#589): checked = the project's task webhooks receive this task's
+/** Notify webhook toggle (#589): on = the project's task webhooks receive this task's
  *  status changes from the start. Rendered only when the project has one (#1576: every webhook
  *  with task notifications on; the tooltip names them). */
 function NotifyWebhookToggle({
@@ -388,30 +390,34 @@ function NotifyWebhookToggle({
   onChange: (on: boolean) => void
 }) {
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      aria-label="Notify webhook"
-      data-slot="notify-webhook-toggle"
-      onClick={() => onChange(!on)}
-      title={`${on ? 'Status changes go to' : "Check to send this task's status changes to"} ${webhookNames(targets)} (${targets.map((target) => webhookLabel(target.url)).join(', ')})`}
-      className="flex min-h-11 items-center justify-between gap-3 px-0 py-3 text-left"
-    >
-      <span className="min-w-0"><span className="block text-[13px] font-medium">Notify webhook</span><span data-slot="notify-webhook-subtitle" className="block truncate text-[12px] text-muted-foreground">Send status changes</span></span>
-      <ToggleTrack on={on} />
-    </button>
+    <SwitchRow
+      slot="notify-webhook-toggle"
+      label="Notify webhook"
+      hint="Send status changes"
+      hintSlot="notify-webhook-subtitle"
+      truncateHint
+      title={`${on ? 'Status changes go to' : "Turn on to send this task's status changes to"} ${webhookNames(targets)} (${targets.map((target) => webhookLabel(target.url)).join(', ')})`}
+      on={on}
+      onChange={onChange}
+    />
   )
 }
 
 /** The Base branch row of the run settings. It stays while `/repo` loads and after it fails:
  *  it sits above Autonomous, so inserting or removing it moved that toggle under a pointer
  *  mid-click (hearsay-tools/cezarion#1605). Only the picker waits for the repo. */
-function BaseBranchRow({ repo }: { repo: RepoResponse | undefined }) {
+function BaseBranchRow({ repo, worktree }: { repo: RepoResponse | undefined; worktree: boolean }) {
   return (
-    <div data-slot="base-branch-row" className="new-task-base-branch flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span>Base branch</span>
-      {repo ? <BaseBranchPill repo={repo} /> : null}
+    <div
+      data-slot="base-branch-row"
+      data-inactive={worktree ? undefined : ''}
+      className={cn('new-task-base-branch flex items-center justify-between gap-2 text-xs text-muted-foreground', !worktree && 'opacity-60')}
+    >
+      <span>
+        Base branch
+        {worktree ? null : <span data-slot="base-branch-hint" className="block text-[12px]">Not used while Worktree is off.</span>}
+      </span>
+      {repo ? <BaseBranchPill repo={repo} disabled={!worktree} /> : null}
     </div>
   )
 }
@@ -419,7 +425,7 @@ function BaseBranchRow({ repo }: { repo: RepoResponse | undefined }) {
 /** Base-branch picker: worktrees fork from it and PRs target it. It is repo-level CONFIG
  *  (`PUT /api/config`, exactly the legacy Repo tab's picker), not a per-run flag — so it
  *  mutates the server and refetches, rather than living in the draft. Hidden without git. */
-function BaseBranchPill({ repo }: { repo: RepoResponse }) {
+function BaseBranchPill({ repo, disabled }: { repo: RepoResponse; disabled: boolean }) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }),
@@ -440,6 +446,7 @@ function BaseBranchPill({ repo }: { repo: RepoResponse }) {
       searchPlaceholder="Search branches…"
       slot="base-pill"
       ariaLabel="Base branch"
+      disabled={disabled}
       label={<span className="text-xs">{current}</span>}
       value={repo.baseBranch ?? ''}
       onPick={(value) => mutation.mutate(value === '' ? null : value)}

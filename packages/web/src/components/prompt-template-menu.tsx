@@ -1,4 +1,4 @@
-import { ChevronDownIcon, NotebookPenIcon, SparklesIcon } from '@/components/design-icons'
+import { ChevronDownIcon, NotebookPenIcon } from '@/components/design-icons'
 import { useRef, useState } from 'react'
 import { useNavigate } from '@/lib/project-router'
 
@@ -126,10 +126,9 @@ export function PromptTemplateMenu({
                       <span
                         data-slot="prompt-template-assigned"
                         title={`Applied automatically with: ${template.skills.join(', ')}`}
-                        className="inline-flex shrink-0 items-center gap-0.5 text-[12px] font-medium text-accent-text"
+                        className="shrink-0 text-[12px] font-medium text-accent-text"
                       >
-                        <SparklesIcon aria-hidden="true" className="size-2.5" />
-                        {template.skills.length}
+                        {template.skills.length === 1 ? '1 skill' : `${template.skills.length} skills`}
                       </span>
                     ) : null}
                   </span>

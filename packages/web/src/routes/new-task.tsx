@@ -796,7 +796,7 @@ function SourcePill({
               onClick={() => onPick(null)}
               className={cn(
                 chipClass,
-                'rounded-l-none border-foreground/60 pl-1.5 pr-2 text-soft-foreground hover:text-foreground',
+                'new-task-source-clear justify-center rounded-l-none border-foreground/60 px-2 text-soft-foreground hover:text-foreground',
               )}
             >
               <XIcon aria-hidden="true" className="size-3" />

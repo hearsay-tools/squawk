@@ -269,7 +269,7 @@ describe('Hand off to webhook', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}/p/${project}/new`)
     const sample = waitForSettledSample(browser, `(() => {
-      const row = document.querySelector('[data-slot="notify-webhook-toggle"]')
+      const row = document.querySelector('[data-slot="notify-webhook-toggle"]')?.closest('label')
       const card = document.querySelector('[data-slot="execution-options"]')
       if (!row || !card || row.getBoundingClientRect().height === 0) return null
       return {
