@@ -123,9 +123,10 @@ The rule text lives in the owner's Cezar prompt, outside this repository (§ Own
    selects the tests that `squeal.config.json` `inputs` declares as its readers
    (hearsay-tools/squawk#3729). A source change for which the selection finds no test also
    runs the full suite.
-3. Browser shards skip on `pull_request_target` (hearsay-tools/squawk#3728); `verify`
-   accepts a skipped `cockpit-browser` result on pull requests while merge groups, `main`
-   pushes without queue proof, and manual dispatches run all eight full browser shards.
+3. All eight browser shards run every spec on `pull_request_target`, and `verify`
+   requires them. From 2026-11-26 to 2026-11-28 PRs skipped them
+   (hearsay-tools/squawk#3728); browser failures then reached only the merge queue, and
+   the queue removal reached no PR author, so PR runs execute them again.
 4. A full Vitest fallback runs on 8 shards.
 5. Docs-only and infra-only changes keep today's skips.
 

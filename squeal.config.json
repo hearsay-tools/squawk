@@ -368,11 +368,6 @@
       "paths": [".ai/qa/test-env.json"]
     }
   ],
-  "slow": {
-    "include": ["packages/web/e2e/*.e2e.ts"],
-    "maxWorkers": 1,
-    "maxParallel": 1
-  },
   "daemon": {
     "idleExitMinutes": 60
   },
