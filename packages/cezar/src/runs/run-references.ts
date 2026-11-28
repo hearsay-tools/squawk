@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { RunEvent, RunPullRequest } from '@open-mercato/cezar-contract';
 import { mergePullRequests, parsePullRequestUrl } from './pull-requests.ts';
-import { extractTaskRefs, isRepoScopedRef, MAX_REF, refUrlRepo } from './task-refs.ts';
+import { extractTaskRefs, isOwnRepoUrl, isRepoScopedRef, MAX_REF } from './task-refs.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
 /** Finds PR URLs on any forge host in text; `parsePullRequestUrl` says what each one names. */
@@ -180,9 +180,8 @@ export function isPrReferenceCurrent(run: RunRecord, handle?: RepoHandle | null)
 /** Whether a stored summary names a referenced PR or issue, or a declared PR, outside `handle`'s
  *  repository: a row `rescopeRun` may change once the handle is known (`LOAD_REPAIR_SQL`, store-open.ts). */
 export function namesForeignReference(summary: Pick<RunRecord, 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'>, handle: RepoHandle): boolean {
-  const own = `${handle.owner}/${handle.name}`.toLowerCase();
   const declared = (summary.pullRequests ?? []).filter((entry) => entry.source === 'declared').map((entry) => entry.url);
-  return [summary.referencedPullRequestUrl, summary.referencedIssueUrl, ...declared].some((url) => url !== undefined && refUrlRepo(url) !== own);
+  return [summary.referencedPullRequestUrl, summary.referencedIssueUrl, ...declared].some((url) => url !== undefined && !isOwnRepoUrl(url, handle));
 }
 
 /**

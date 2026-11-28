@@ -19,6 +19,7 @@ const handle = { owner: 'local', name: 'repo' };
 const foreignPr = 'https://github.com/foreign/repo/pull/42';
 const foreignIssue = 'https://github.com/foreign/repo/issues/43';
 const localPr = 'https://github.com/local/repo/pull/44';
+const otherHostPr = 'https://git.example.com/local/repo/pulls/44';
 const record = (over: Record<string, unknown> = {}) => ({
   id: 'cold', title: 'Research', workflow: 'build', task: 'research', status: RUN_STATUS.done,
   createdAt: '2026-09-01T00:00:00Z', tokensUsed: 0, archived: false, steps: [],
@@ -221,6 +222,9 @@ describe('the cold reader and the store read every repaired row alike', () => {
     base('declared-pr', { referencedPullRequestUrl: localPr, referencedPrCandidates: [localPr], pullRequests: [{ number: 812, url: 'https://github.com/foreign/repo/pull/812', source: 'declared' }] }),
     base('declared-only', { pullRequests: [{ number: 813, url: 'https://github.com/foreign/repo/pull/813', source: 'declared' }] }),
     base('foreign', { referencedPullRequestUrl: foreignPr, referencedPrCandidates: [foreignPr], referencedIssueUrl: localPr.replace('pull/44', 'issues/45') }),
+    // The same owner and repository on another forge host is foreign too (hearsay-tools/squawk#4472).
+    base('other-host', { referencedPullRequestUrl: otherHostPr, referencedPrCandidates: [otherHostPr],
+      pullRequests: [{ number: 46, url: 'https://git.example.com/local/repo/pulls/46', source: 'declared' }] }),
     // Rule 7: schema-3 wait fields are read into the wait list, finished or parked.
     base('monitoring', { activity: 'monitoring', monitoringWakeAt: '2026-10-06T00:00:00.000Z' }),
     base('ci-park', { status: RUN_STATUS.running, finishedAt: undefined, activity: 'monitoring', steps, ciWait: {

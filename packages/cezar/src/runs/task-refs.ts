@@ -91,17 +91,24 @@ export function refUrlRepo(url: string): string | undefined {
   return owner && name ? `${owner}/${name}`.toLowerCase() : undefined;
 }
 
+/** A project repository; a handle without `host` names `github.com`. */
+export interface RepoScope { owner: string; name: string; host?: string }
+
 /**
  * A foreign referenced URL needs task-prompt corroboration of its repository. Unknown project
- * handles preserve the degraded rule. A handle without `host` names `github.com`. This check vets
- * the resolved winner, not the candidate list.
+ * handles preserve the degraded rule. This check vets the resolved winner, not the candidate list.
  */
-export function isRepoScopedRef(url: string, task: string, handle?: { owner: string; name: string; host?: string } | null): boolean {
+export function isRepoScopedRef(url: string, task: string, handle?: RepoScope | null): boolean {
   if (!handle) return true;
-  const repo = refUrlRepo(url);
-  if (!repo) return true;
-  if (repo === `${handle.owner}/${handle.name}`.toLowerCase() && refUrlHost(url) === (handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase()) return true;
+  if (!refUrlRepo(url) || isOwnRepoUrl(url, handle)) return true;
   return promptNamesRepo(url, task);
+}
+
+/** Whether a forge URL names `handle`'s repository: the same host, owner and name. */
+export function isOwnRepoUrl(url: string, handle: RepoScope): boolean {
+  const repo = refUrlRepo(url);
+  return repo !== undefined && repo === `${handle.owner}/${handle.name}`.toLowerCase() &&
+    refUrlHost(url) === (handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase();
 }
 
 /** A forge URL's host with its port, lowercase. */
@@ -109,12 +116,20 @@ function refUrlHost(url: string): string | undefined {
   try { return new URL(url).host.toLowerCase(); } catch { return undefined; }
 }
 
-/** Positive scope evidence for permanent declarations; legacy discovery still fails open. */
+/**
+ * Positive scope evidence for permanent declarations; legacy discovery still fails open. The
+ * prompt names the URL's repository on the URL's host: after `<host>/`, or bare for `github.com`.
+ */
 export function promptNamesRepo(url: string, task: string): boolean {
   const repo = refUrlRepo(url);
-  if (!repo) return false;
+  const host = refUrlHost(url);
+  if (!repo || !host) return false;
   // Match whole owner/repository segments: naming acme/service2 must not corroborate
   // acme/service. Slashes remain valid boundaries for full URLs and their /pull or /issues path.
   const escapedRepo = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![a-z0-9_.-])${escapedRepo}(?![a-z0-9_.-])`, 'i').test(task);
+  for (const match of task.matchAll(new RegExp(`(?<![a-z0-9_.-])${escapedRepo}(?![a-z0-9_.-])`, 'gi'))) {
+    const named = /(?:^|[^a-z0-9.:-])([a-z0-9.-]+(?::\d+)?)\/$/i.exec(task.slice(0, match.index))?.[1]?.toLowerCase();
+    if (named === host || (named === undefined && host === DEFAULT_PULL_REQUEST_HOST)) return true;
+  }
+  return false;
 }

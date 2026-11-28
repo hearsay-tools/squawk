@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractTaskRefs, isRepoScopedRef, refineTaskRefs, titleRefNumber } from './task-refs.ts';
+import { extractTaskRefs, isRepoScopedRef, promptNamesRepo, refineTaskRefs, titleRefNumber } from './task-refs.ts';
 
 /** Spec 2026-07-17-task-auto-naming step 0 — the regex layer the namer is cross-checked against. */
 describe('extractTaskRefs', () => {
@@ -85,5 +85,23 @@ describe('isRepoScopedRef across forge hosts (hearsay-tools/squawk#4472)', () =>
     expect(isRepoScopedRef('https://git.example.com:3000/o/r/pulls/7', 'task', forge)).toBe(true);
     expect(isRepoScopedRef('https://git.example.com/o/r/pulls/7', 'task', forge)).toBe(false);
     expect(isRepoScopedRef('https://github.com/o/r/pull/7', 'task', forge)).toBe(false);
+  });
+});
+
+describe('promptNamesRepo across forge hosts (hearsay-tools/squawk#4472)', () => {
+  it('needs the candidate host for a repository on another host', () => {
+    const custom = 'https://git.example.com/o/r/pulls/7';
+    expect(promptNamesRepo(custom, 'see https://github.com/o/r/pull/7')).toBe(false);
+    expect(promptNamesRepo(custom, 'the o/r repository')).toBe(false);
+    expect(promptNamesRepo(custom, 'see https://git.example.com/o/r/pulls/7')).toBe(true);
+    expect(promptNamesRepo(custom, 'clone git.example.com/O/R')).toBe(true);
+    expect(promptNamesRepo('https://git.example.com:3000/o/r/pulls/7', 'see https://git.example.com/o/r')).toBe(false);
+  });
+  it('keeps bare and github.com names for a github.com repository', () => {
+    const github = 'https://github.com/o/r/pull/7';
+    expect(promptNamesRepo(github, 'the o/r repository')).toBe(true);
+    expect(promptNamesRepo(github, 'see https://github.com/o/r/issues/1')).toBe(true);
+    expect(promptNamesRepo(github, 'see https://git.example.com/o/r/pulls/7')).toBe(false);
+    expect(promptNamesRepo(github, 'see https://git.example.com/o/r/pulls/7 and o/r')).toBe(true);
   });
 });
