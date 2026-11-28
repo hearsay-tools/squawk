@@ -445,6 +445,21 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
       />,
     )
 
+  it('keeps the layout and wrap toggles live when preview is stale and its switch is gone', () => {
+    const bar: GitActionBar = { primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] }
+    const { rerender } = render(
+      <GitToolbar bar={bar} mode="unified" wrap={false} preview onPreviewChange={noop} onModeChange={noop} onWrapChange={noop} onAction={noop} />,
+    )
+    const toggles = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[data-slot="diff-mode-toggle"] button, [data-slot="wrap-toggle"]')]
+    expect(toggles().every((toggle) => toggle.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')).not.toBeNull()
+
+    rerender(<GitToolbar bar={bar} mode="unified" wrap={false} preview onModeChange={noop} onWrapChange={noop} onAction={noop} />)
+    expect(toggles().every((toggle) => !toggle.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')).toBeNull()
+  })
+
   it('disabled entries render disabled with the policy reason as the tooltip', () => {
     renderToolbar({
       primary: { id: 'commit', label: 'Commit', enabled: false, reason: 'Commit unavailable — no changes to commit' },

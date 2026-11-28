@@ -53,6 +53,9 @@ export function GitToolbar({
   onPreviewChange?: ((preview: boolean) => void) | undefined
   onAction: (id: GitActionId) => void
 }) {
+  // The preview can stay on after the last Markdown change is gone; its switch is hidden then,
+  // so the layout and wrap toggles must not stay locked behind it.
+  const previewActive = preview && onPreviewChange !== undefined
   return (
     <div
       data-slot="git-toolbar"
@@ -70,9 +73,9 @@ export function GitToolbar({
           the group. Phones get the wrap switch here too, since the group's toggles are ≥md. */}
       <span className={cn('ml-auto flex items-center gap-1.5', !onPreviewChange && 'md:hidden')}>
         <span className="flex md:hidden">
-          <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={preview} />
+          <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={previewActive} />
         </span>
-        {onPreviewChange && preview ? <MarkdownPreviewHint /> : null}
+        {previewActive ? <MarkdownPreviewHint /> : null}
         {onPreviewChange ? <MarkdownPreviewToggle preview={preview} onPreviewChange={onPreviewChange} /> : null}
       </span>
 
@@ -84,7 +87,7 @@ export function GitToolbar({
             Hidden below md: phones force unified (the parent owns that rule), and their wrap
             switch sits beside the branch chip above. */}
         <span className="hidden items-center gap-1.5 md:flex">
-          <DiffViewToggles mode={mode} wrap={wrap} onModeChange={onModeChange} onWrapChange={onWrapChange} disabled={preview} />
+          <DiffViewToggles mode={mode} wrap={wrap} onModeChange={onModeChange} onWrapChange={onWrapChange} disabled={previewActive} />
         </span>
         <span aria-hidden="true" className="hidden h-5 w-px bg-border md:block" />
 
