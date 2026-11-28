@@ -22,7 +22,7 @@ export type TaskOrigin = 'all' | 'direct' | 'automations'
 
 const TASK_ORIGINS: readonly { value: TaskOrigin; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'direct', label: 'Direct tasks' },
+  { value: 'direct', label: 'Direct' },
   { value: 'automations', label: 'Automations' },
 ]
 

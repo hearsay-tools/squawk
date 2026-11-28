@@ -163,13 +163,13 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const { rerender } = renderOverview({ runs, onArchiveFinished, origin: 'automations', onOriginChange }, false)
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect(chips.getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('false')
-    expect(chips.getByRole('button', { name: 'Direct tasks 1' })).toBeTruthy()
+    expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Automations 2' }).getAttribute('aria-pressed')).toBe('true')
     expect(rowIds()).toEqual(['/tasks/auto-done', '/tasks/auto-running'])
     // The sweep names the origin and how many it will archive.
     fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
     expect(onArchiveFinished).toHaveBeenCalledWith(true)
-    fireEvent.click(chips.getByRole('button', { name: 'Direct tasks 1' }))
+    fireEvent.click(chips.getByRole('button', { name: 'Direct 1' }))
     expect(onOriginChange).toHaveBeenCalledWith('direct')
     void rerender
   })
@@ -277,13 +277,13 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     cleanup()
     renderOverview({ runs: [run({ id: 'c' })] }, false)
     expect(within(heading('Finished')).getByRole('button', { name: /Finished 1/ }).getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Expand groups' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
     expect(rowIds()).toEqual(['/tasks/c'])
   })
 
   it('keeps Active and Archived folds apart', () => {
     renderOverview({ runs: [run()] }, false)
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse groups' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
     cleanup()
     renderOverview({ view: 'archived', runs: [run({ id: 'old', archived: true })] }, false)
     expect(rowIds()).toEqual(['/tasks/old'])

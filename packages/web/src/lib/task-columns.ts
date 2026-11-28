@@ -92,7 +92,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'left',
-    width: '112px',
+    width: '78px',
     icon: 'workflow',
   },
   {
@@ -104,7 +104,7 @@ export const TASK_COLUMNS = [
     width: '136px',
     icon: 'branch',
   },
-  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '104px', icon: 'diff' },
+  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '80px', icon: 'diff' },
   {
     id: 'reference',
     label: 'Ref',
@@ -112,7 +112,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'left',
-    width: '124px',
+    width: '120px',
     icon: 'reference',
   },
   {
@@ -121,7 +121,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'right',
-    width: '148px',
+    width: '144px',
     icon: 'usage',
   },
   {
@@ -160,7 +160,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'right',
-    width: '72px',
+    width: '58px',
     icon: 'started',
   },
 ] as const satisfies readonly TaskColumnDefinition[]

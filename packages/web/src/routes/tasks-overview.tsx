@@ -38,12 +38,15 @@ import type { RunnersResponse, RunSummary } from '@open-mercato/cezar-api-client
 import { CenteredState } from '@/components/centered-state'
 import { DiffStat, RelativeTime } from '@/components/data-primitives'
 import {
+  ArchivedOlder,
   BranchChip,
   Dash,
   ResultCount,
   TaskBulkActions,
   TaskControlStrip,
   TaskViewTabs,
+  TasksLoading,
+  areAllGroupsCollapsed,
   headingTone,
   setParam,
   tasksOverviewDensity,
@@ -216,6 +219,14 @@ export function TasksOverview({
   const revealed = new Set<BucketLabel>(needle ? groups.map((group) => group.label) : [])
   const folds = useTaskListFoldsFromUrl(foldScope, view, revealed, () => setQuery(''))
   const pinToggle = view === 'archived' ? undefined : onTogglePin
+  const bulkActionProps = {
+    view,
+    unread: derived.unread,
+    finished: derived.finished,
+    archivePending,
+    onMarkAllRead: () => onMarkAllRead(originAutomationFlag(origin)),
+    onArchiveFinished: () => onArchiveFinished(originAutomationFlag(origin)),
+  }
 
   return (
     <TaskTitleEditorProvider runs={archivedPages ? [...all, ...archivedPages.runs] : all} onRename={onRename}>
@@ -240,16 +251,7 @@ export function TasksOverview({
               }
             />
           ),
-          secondaryActions: (
-            <TaskBulkActions
-              view={view}
-              unread={derived.unread}
-              finished={derived.finished}
-              archivePending={archivePending}
-              onMarkAllRead={() => onMarkAllRead(originAutomationFlag(origin))}
-              onArchiveFinished={() => onArchiveFinished(originAutomationFlag(origin))}
-            />
-          ),
+          secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
         })}
         sparseFooter={tasksOverviewSparseFooter(runs !== undefined, derived.visibleCount, view, needle)}
       >
@@ -275,7 +277,9 @@ export function TasksOverview({
             detailedTable={detailedTable}
             onToggleDetailed={() => setDetailedTable((value) => !value)}
             groupLabels={groups.map((group) => group.label)}
+            allGroupsCollapsed={areAllGroupsCollapsed(groups.map((group) => group.label), folds.isCollapsed)}
             onSetAllFolds={folds.setAll}
+            mobileActions={<TaskBulkActions surface="mobile" {...bulkActionProps} />}
           />
           <div className="flex min-w-0 flex-1 flex-col">
             {runs === undefined ? (
@@ -441,47 +445,6 @@ function ProjectTaskResults({
         )
       })}
     </div>
-  )
-}
-
-function TasksLoading({ error, onRetry }: { error?: string | undefined; onRetry?: (() => void) | undefined }) {
-  return error ? (
-    <div role="alert" className="rounded-xl border border-border bg-card p-6">
-      <h2 className="text-lg">Could not load tasks</h2>
-      <p className="mt-2 text-sm text-muted-foreground">{error}</p>
-      <Button variant="outline" className="mt-4" onClick={onRetry}>
-        Retry
-      </Button>
-    </div>
-  ) : (
-    <div role="status" aria-label="Loading tasks" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-      Loading tasks…
-    </div>
-  )
-}
-
-function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
-  if (pages.failed) {
-    return (
-      <p role="alert" data-slot="archived-older-error" className="mt-3.5 flex items-center justify-center gap-2.5 text-[13px] text-muted-foreground">
-        Could not load older archived tasks.
-        <Button variant="outline" className="min-h-11" onClick={pages.onLoadMore}>
-          Retry
-        </Button>
-      </p>
-    )
-  }
-  if (!pages.hasMore) return null
-  return (
-    <Button
-      data-slot="archived-older"
-      variant="outline"
-      className="mt-3.5 min-h-11 self-center"
-      disabled={pages.loading}
-      onClick={pages.onLoadMore}
-    >
-      {pages.loading ? 'Loading older archived…' : 'Show older archived'}
-    </Button>
   )
 }
 

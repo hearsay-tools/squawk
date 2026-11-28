@@ -8,6 +8,7 @@ import {
   TaskBulkActions,
   TaskControlStrip,
   TaskViewTabs,
+  areAllGroupsCollapsed,
   headingTone,
 } from './task-list-parts'
 import {
@@ -210,8 +211,11 @@ function globalTasksHeader({
     status: (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {projectCount > 0 ? (
-          <span data-slot="tasks-project-scope" className="hidden text-xs font-medium text-muted-foreground tabular-nums md:inline">
-            {projectCount} {projectCount === 1 ? 'project' : 'projects'}
+          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground tabular-nums md:inline-flex">
+            <span aria-hidden="true" className="text-soft-foreground">·</span>
+            <span data-slot="tasks-project-scope">
+              {projectCount} {projectCount === 1 ? 'project' : 'projects'}
+            </span>
           </span>
         ) : null}
         {status}
@@ -227,6 +231,31 @@ function globalTasksHeader({
       </PageShellActionButton>
     ),
   }
+}
+
+function GlobalTasksCount({
+  visible,
+  total,
+  filtered,
+  truncated,
+}: {
+  visible: number
+  total: number
+  filtered: boolean
+  truncated: boolean
+}) {
+  return (
+    <span
+      data-slot="global-tasks-count"
+      className={cn(
+        'self-center text-xs text-soft-foreground tabular-nums',
+        !filtered && !truncated && 'sr-only',
+      )}
+    >
+      {visible} of {total}
+      {truncated ? ' loaded' : ''}
+    </span>
+  )
 }
 
 function globalTasksSparseFooter(
@@ -459,7 +488,7 @@ export function GlobalTasksRoute() {
       data-slot="filters-toggle"
       data-active={filterDetailsOpen || narrowing > 0}
       className={cn(
-        'max-md:min-h-11 md:h-9',
+        'max-md:min-h-11 max-md:min-w-11 max-md:px-2.5 md:h-9',
         (filterDetailsOpen || narrowing > 0) &&
           'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
       )}
@@ -468,10 +497,12 @@ export function GlobalTasksRoute() {
       onClick={() => setFilterDetailsOpen((open) => !open)}
     >
       <SlidersHorizontalIcon aria-hidden="true" />
-      Filters
+      <span className="max-md:sr-only">Filters</span>
       {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
     </Button>
   )
+
+  const bulkActionProps = { view, ...bulk }
 
   return (
     <TablePage
@@ -493,24 +524,16 @@ export function GlobalTasksRoute() {
             activeCount={tabCounts.active}
             archivedCount={tabCounts.archived}
             trailing={
-              <span data-slot="global-tasks-count" className="self-center text-xs text-soft-foreground tabular-nums">
-                {visible.length} of {tasks.length}
-                {truncated.length > 0 ? ' loaded' : ''}
-              </span>
+              <GlobalTasksCount
+                visible={visible.length}
+                total={tasks.length}
+                filtered={hasActiveFilters(filters)}
+                truncated={truncated.length > 0}
+              />
             }
           />
         ),
-        secondaryActions: (
-          <TaskBulkActions
-            view={view}
-            unread={bulk.unread}
-            finished={bulk.finished}
-            archivePending={bulk.archivePending}
-            markReadPending={bulk.markReadPending}
-            onMarkAllRead={bulk.onMarkAllRead}
-            onArchiveFinished={bulk.onArchiveFinished}
-          />
-        ),
+        secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
       })}
       sparseFooter={globalTasksSparseFooter(
         index.data !== undefined,
@@ -544,8 +567,11 @@ export function GlobalTasksRoute() {
           columnsPending={taskTableColumns.isPending}
           onToggleColumn={taskTableColumns.toggleColumn}
           groupLabels={statusGroups.map((group) => group.label)}
+          allGroupsCollapsed={areAllGroupsCollapsed(statusGroups.map((group) => group.label), folds.isCollapsed)}
           onSetAllFolds={folds.setAll}
           extraControls={filtersToggle}
+          mobileOriginOpen={filterDetailsOpen || origin !== 'all'}
+          mobileActions={<TaskBulkActions surface="mobile" {...bulkActionProps} />}
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">

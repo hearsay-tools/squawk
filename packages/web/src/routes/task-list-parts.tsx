@@ -9,7 +9,7 @@ import { queryKeys, useArchivedRuns } from '@/api/queries'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
-import { ArchiveIcon, PlusIcon, SearchIcon } from '@/components/design-icons'
+import { ArchiveIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 import { PageShellActionButton, PageShellSparseFooter, pageShellDensity } from '@/components/page-shell'
 import { GroupFoldControls, OriginFilter } from '@/components/task-status-groups'
 import { Button } from '@/components/ui/button'
@@ -61,7 +61,7 @@ export function fullTime(iso: string | undefined): string | undefined {
 
 /** A page-level view tab's classes: compact underline pill in Tier 1 on desktop, 44px touch target on mobile. */
 const VIEW_TAB =
-  'inline-flex min-h-11 max-md:min-w-11 md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  'inline-flex min-h-11 max-md:min-w-11 max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
 
 /** Active or Archived on a task list, with the number of tasks it holds. */
@@ -140,7 +140,7 @@ export function ResultCount({ count, incomplete, needle }: { count: number; inco
       data-slot="tasks-result-count"
       className={cn(
         'self-center truncate text-xs text-soft-foreground tabular-nums',
-        needle === '' && !incomplete && 'max-md:hidden',
+        needle === '' && !incomplete && 'sr-only',
       )}
     >
       {resultCaption(count, incomplete, needle)}
@@ -172,6 +172,7 @@ export function TaskBulkActions({
   onMarkAllRead,
   onArchiveFinished,
   focusReturnRef,
+  surface = 'both',
 }: {
   view: ListView
   unread: number
@@ -181,10 +182,14 @@ export function TaskBulkActions({
   onMarkAllRead: () => void
   onArchiveFinished: () => void
   focusReturnRef?: React.RefObject<HTMLElement | null>
+  /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
+  surface?: 'both' | 'desktop' | 'mobile'
 }) {
   const archiveSelected = React.useRef(false)
   const [actionsOpen, setActionsOpen] = React.useState(false)
   const sweepable = finished > 0 || archivePending
+  const showDesktop = surface !== 'mobile'
+  const showMobile = surface !== 'desktop'
 
   // A CSS-hidden Radix menu would keep its modal focus trap after a desktop resize.
   React.useEffect(() => {
@@ -200,7 +205,7 @@ export function TaskBulkActions({
 
   return (
     <>
-      {unread > 0 ? (
+      {showDesktop && unread > 0 ? (
         <Button
           type="button"
           variant="outline"
@@ -215,7 +220,7 @@ export function TaskBulkActions({
           Mark all read <Count value={unread} className="text-muted-foreground" />
         </Button>
       ) : null}
-      {view === 'active' && finished > 0 ? (
+      {showDesktop && view === 'active' && finished > 0 ? (
         <Button
           type="button"
           variant="outline"
@@ -230,7 +235,7 @@ export function TaskBulkActions({
           Archive finished <Count value={finished} className="text-muted-foreground" />
         </Button>
       ) : null}
-      {view === 'active' && (sweepable || unread > 0) ? (
+      {showMobile && view === 'active' && (sweepable || unread > 0) ? (
         <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
           <DropdownMenuTrigger asChild>
             <Button
@@ -364,8 +369,11 @@ export function TaskControlStrip({
   detailedTable,
   onToggleDetailed,
   groupLabels,
+  allGroupsCollapsed = false,
   onSetAllFolds,
   extraControls,
+  mobileOriginOpen,
+  mobileActions,
 }: {
   query: string
   onQueryChange: (value: string) => void
@@ -382,10 +390,19 @@ export function TaskControlStrip({
   detailedTable?: boolean | undefined
   onToggleDetailed?: (() => void) | undefined
   groupLabels: readonly BucketLabel[]
+  allGroupsCollapsed?: boolean | undefined
   onSetAllFolds: (labels: readonly BucketLabel[], folded: boolean) => void
   extraControls?: ReactNode
+  /** When controlled by a parent filter toggle (Global Tasks), gates mobile OriginFilter visibility. */
+  mobileOriginOpen?: boolean | undefined
+  /** Mobile-only overflow trigger placed beside Search and Filters on Tier 2. */
+  mobileActions?: ReactNode
 }) {
   const searchRef = useRef<HTMLInputElement>(null)
+  const [ownOriginOpen, setOwnOriginOpen] = React.useState(origin !== 'all')
+  const showOwnOriginToggle =
+    mobileOriginOpen === undefined && (automations || originCounts.automations > 0 || origin !== 'all')
+  const originVisibleOnMobile = mobileOriginOpen ?? ownOriginOpen
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">
       <div className="flex min-w-0 basis-full items-center gap-2 md:contents">
@@ -422,8 +439,28 @@ export function TaskControlStrip({
           ) : null}
         </div>
         {extraControls ? <div className="shrink-0 md:order-3">{extraControls}</div> : null}
+        {showOwnOriginToggle ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            data-slot="origin-filter-toggle"
+            data-active={ownOriginOpen || origin !== 'all'}
+            aria-label="Filter by origin"
+            aria-expanded={ownOriginOpen}
+            onClick={() => setOwnOriginOpen((open) => !open)}
+            className={cn(
+              'min-h-11 min-w-11 shrink-0 md:hidden',
+              (ownOriginOpen || origin !== 'all') &&
+                'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
+            )}
+          >
+            <SlidersHorizontalIcon aria-hidden="true" />
+          </Button>
+        ) : null}
+        {mobileActions ? <div className="shrink-0 md:hidden">{mobileActions}</div> : null}
       </div>
-      <div className="md:order-2">
+      <div className={cn('md:order-2', !originVisibleOnMobile && 'max-md:hidden')}>
         <OriginFilter
           origin={origin}
           counts={originCounts}
@@ -448,6 +485,7 @@ export function TaskControlStrip({
             onExpand={() => onSetAllFolds(groupLabels, false)}
             onCollapse={() => onSetAllFolds(groupLabels, true)}
             compact
+            allCollapsed={allGroupsCollapsed}
           />
         </div>
       ) : null}
@@ -469,8 +507,9 @@ export function tasksOverviewHeader({
     status: (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {projectName ? (
-          <span data-slot="tasks-project-scope" className="hidden text-xs font-medium text-muted-foreground md:inline">
-            {projectName}
+          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
+            <span aria-hidden="true" className="text-soft-foreground">·</span>
+            <span data-slot="tasks-project-scope">{projectName}</span>
           </span>
         ) : null}
         {status}
@@ -561,6 +600,54 @@ export function useArchivedPages(runs: readonly RunSummary[] | undefined, view: 
   const plainHasMore = unfiltered === undefined ? undefined : unfiltered.at(-1)?.nextCursor != null
   const enrichedPages = React.useMemo(() => pages && { ...pages, plainHasMore }, [pages, plainHasMore])
   return { pages: enrichedPages, total: unfiltered?.[0]?.total, search: setTyped }
+}
+
+export function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
+  if (pages.failed) {
+    return (
+      <p role="alert" data-slot="archived-older-error" className="mt-3.5 flex items-center justify-center gap-2.5 text-[13px] text-muted-foreground">
+        Could not load older archived tasks.
+        <Button variant="outline" className="min-h-11" onClick={pages.onLoadMore}>
+          Retry
+        </Button>
+      </p>
+    )
+  }
+  if (!pages.hasMore) return null
+  return (
+    <Button
+      data-slot="archived-older"
+      variant="outline"
+      className="mt-3.5 min-h-11 self-center"
+      disabled={pages.loading}
+      onClick={pages.onLoadMore}
+    >
+      {pages.loading ? 'Loading older archived…' : 'Show older archived'}
+    </Button>
+  )
+}
+
+export function TasksLoading({ error, onRetry }: { error?: string | undefined; onRetry?: (() => void) | undefined }) {
+  return error ? (
+    <div role="alert" className="rounded-xl border border-border bg-card p-6">
+      <h2 className="text-lg">Could not load tasks</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{error}</p>
+      <Button variant="outline" className="mt-4" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  ) : (
+    <div role="status" aria-label="Loading tasks" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+      Loading tasks…
+    </div>
+  )
+}
+
+export function areAllGroupsCollapsed(
+  labels: readonly BucketLabel[],
+  isCollapsed: (label: BucketLabel) => boolean,
+): boolean {
+  return labels.length > 0 && labels.every(isCollapsed)
 }
 
 /** Write or clear a single URL search parameter. */

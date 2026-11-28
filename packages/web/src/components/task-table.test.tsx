@@ -110,6 +110,25 @@ describe('TaskTable', () => {
     expect(screen.getByText('Task telemetry')).toBeTruthy()
   })
 
+  it('preserves horizontal scrolling with a computed minimum table width when Runner and Branch are expanded', () => {
+    const item = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
+    const { container } = renderWithRouter(
+      <TaskTable
+        items={[item]}
+        density="table"
+        now={now}
+        liveUsageSource="snapshot"
+        showReferences
+        expandedColumns={normalizeExpandedColumns({ branch: true, runner: true })}
+      />,
+    )
+    const scroller = container.querySelector('[data-slot="tasks-summary"]') as HTMLElement
+    const table = container.querySelector('[role="table"]') as HTMLElement
+    expect(scroller.className).toContain('overflow-x-auto')
+    expect(table.className).not.toContain('overflow-hidden')
+    expect(Number.parseFloat(table.style.minWidth)).toBeGreaterThanOrEqual(900)
+  })
+
   it('renders card density with project badge and pinning for Global Tasks', () => {
     const onTogglePin = vi.fn()
     const globalItem = globalTaskToTaskModel({

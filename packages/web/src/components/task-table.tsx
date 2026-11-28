@@ -78,10 +78,24 @@ export function resolveVisibleColumns(
   })
 }
 
+const MIN_TASK_COLUMN_WIDTH_PX = 240
+const TABLE_COLUMN_GAP_PX = 10
+const TABLE_HORIZONTAL_PADDING_PX = 32
+
 function gridTemplateFor(columns: readonly TaskColumnDefinition[]): string {
   return columns
     .map((column) => (column.id === 'task' ? 'minmax(0, 1fr)' : column.width ?? '100px'))
     .join(' ')
+}
+
+function tableMinWidthPx(columns: readonly TaskColumnDefinition[]): number {
+  const tracks = columns.reduce(
+    (sum, column) =>
+      sum + (column.id === 'task' ? MIN_TASK_COLUMN_WIDTH_PX : Number.parseFloat(column.width ?? '100') || 100),
+    0,
+  )
+  const gaps = Math.max(0, columns.length - 1) * TABLE_COLUMN_GAP_PX
+  return tracks + gaps + TABLE_HORIZONTAL_PADDING_PX
 }
 
 function titleTextClass(unread: boolean, readDone: boolean, clamp: boolean): string {
@@ -243,7 +257,7 @@ export function EditableRunTitle({
         <PinToggle
           pinned={pinned}
           onToggle={onTogglePin}
-          className="size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:opacity-100"
+          className="size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100"
         />
       ) : null}
     </span>
@@ -298,8 +312,8 @@ function StaticTaskTitle({ model, scoped, showProject, onTogglePin, clamp }: {
           pinned={model.pinned}
           onToggle={(pinned) => onTogglePin(model, pinned)}
           className={clamp
-            ? '-mt-0.5 shrink-0'
-            : 'size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:opacity-100'}
+            ? '-mt-0.5 shrink-0 data-[pinned=true]:text-semantic-amber'
+            : 'size-[19px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:text-semantic-amber data-[pinned=true]:opacity-100'}
         />
       ) : null}
     </span>
@@ -328,10 +342,10 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, trailing }: {
       {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} /> : null}
       {showAutomationOnMeta && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
       {runnerModel ? (
-        <>
-          <span aria-hidden="true">·</span>
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span aria-hidden="true" className="max-md:hidden">·</span>
           <span data-slot="task-runner-model" className="min-w-0 truncate">{runnerModel}</span>
-        </>
+        </span>
       ) : null}
       {model.run.status === 'queued' && queuePosition !== null ? (
         <>
@@ -471,7 +485,7 @@ function TableCell({
   switch (column.id) {
     case 'task':
       return (
-        <div role="cell" data-column-id="task" className={cn('min-w-0 pr-3', compact ? 'py-1.5' : 'py-2.5')}>
+        <div role="cell" data-column-id="task" className={cn('min-w-0 pr-1', compact ? 'py-1.5' : 'py-2.5')}>
           {allowRename ? (
             <EditableTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} compact={compact} />
           ) : (
@@ -598,8 +612,8 @@ export const TaskTableRow = React.memo(function TaskTableRow({
         navigateTo(model.href)
       }}
       className={cn(
-        'group/row grid cursor-pointer items-center gap-x-3.5 border-b border-border transition-colors hover:bg-muted/70',
-        model.urgent && 'bg-pending/[0.03]',
+        'group/row grid cursor-pointer items-center gap-x-2.5 border-b border-border px-4 transition-colors hover:bg-muted/70',
+        model.urgent && 'bg-pending/[0.07] hover:bg-pending/[0.11]',
       )}
     >
       {columns.map((column) => (
@@ -652,27 +666,46 @@ export const TaskTableCard = React.memo(function TaskTableCard({
         if (isInteractiveTarget(event.target)) return
         navigateTo(model.href)
       }}
-      className="flex cursor-pointer flex-col gap-1.5 border-b border-border py-2.5"
+      className={cn(
+        'flex cursor-pointer flex-col gap-1.5 border-b border-border px-3 py-2.5 transition-colors',
+        model.urgent && 'bg-pending/[0.07]',
+      )}
     >
       <div data-slot="mobile-task-title-row">
         <StaticTaskTitle model={model} scoped={scoped} showProject={false} onTogglePin={onTogglePin} clamp />
       </div>
-      <RowMetaLine model={model} showProject={showProject} showAutomationOnMeta />
+      <RowMetaLine
+        model={model}
+        showProject={showProject}
+        showAutomationOnMeta
+        trailing={
+          !model.runnerModel ? (
+            <span data-slot="mobile-task-workflow" className="min-w-0 truncate">{model.workflow}</span>
+          ) : null
+        }
+      />
       <TaskStatePreview preview={model.statePreview} />
-      <div data-slot="mobile-task-meta" className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-        <span data-slot="mobile-task-workflow" className="min-w-0 truncate">{model.workflow}</span>
-        {model.references.length > 0 ? <ReferenceCellContent model={model} scoped={scoped} /> : null}
-        {model.queuePosition !== null ? (
-          <span data-slot="queue-note" className="tabular-nums">#{model.queuePosition} in queue</span>
-        ) : model.diffStat ? (
-          <DiffStat stat={model.diffStat} />
-        ) : null}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+      <div data-slot="mobile-task-meta" className="-my-1 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+          {model.references.length > 0 ? <ReferenceCellContent model={model} scoped={scoped} /> : null}
+          {model.references.length > 0 && (model.queuePosition !== null || model.diffStat) ? (
+            <span aria-hidden="true" className="shrink-0 text-soft-foreground">·</span>
+          ) : null}
+          {model.queuePosition !== null ? (
+            <span data-slot="queue-note" className="shrink-0 tabular-nums">#{model.queuePosition} in queue</span>
+          ) : model.diffStat ? (
+            <DiffStat stat={model.diffStat} />
+          ) : model.references.length === 0 ? (
+            <span data-slot="mobile-task-workflow" className="min-w-0 truncate">{model.workflow}</span>
+          ) : null}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
           <TaskTelemetryPopover
             model={model}
             showTokens={showTokens}
             showCost={showCost}
             liveUsageSource={liveUsageSource}
+            className="max-md:px-2"
             openLink={
               <TelemetryOpenButton>
                 <TaskLink scoped={scoped} to={model.href} data-task-control="open">
@@ -720,6 +753,7 @@ export function TaskTable({
     [expandedColumns, showReferences],
   )
   const gridTemplate = React.useMemo(() => gridTemplateFor(columns), [columns])
+  const tableMinWidth = React.useMemo(() => tableMinWidthPx(columns), [columns])
 
   if (density === 'card') {
     return (
@@ -728,9 +762,9 @@ export function TaskTable({
           data-slot="task-cards"
           data-task-table="true"
           data-density="card"
-          className="flex flex-col rounded-lg border border-card-edge bg-card px-3 shadow-card"
+          className="flex flex-col overflow-hidden rounded-lg border border-card-edge bg-card shadow-card"
         >
-          <TaskListItems itemSize={123} items={items} itemKey={(item) => item.key}>
+          <TaskListItems itemSize={107} items={items} itemKey={(item) => item.key}>
             {(item) => (
               <TaskTableCard
                 key={item.key}
@@ -763,19 +797,20 @@ export function TaskTable({
         data-density={density}
         data-head={showHeader}
         data-reference-column={showReferences}
-        className="overflow-x-auto"
+        className="overflow-x-auto rounded-lg border border-card-edge bg-card shadow-card"
       >
         <div
           role="table"
           aria-rowcount={items.length + 1}
-          className="rounded-lg border border-card-edge bg-card px-4 shadow-card"
+          style={{ minWidth: `${tableMinWidth}px` }}
+          className="w-full"
         >
           <div
             role="row"
             aria-rowindex={1}
             data-slot="task-table-head"
             style={{ gridTemplateColumns: gridTemplate }}
-            className={cn('grid items-center gap-x-3.5', !showHeader && 'sr-only')}
+            className={cn('grid items-center gap-x-2.5 border-b border-border px-4', !showHeader && 'sr-only')}
           >
             {columns.map((column) => (
               <div
@@ -783,7 +818,7 @@ export function TaskTable({
                 key={column.id}
                 data-column-id={column.id}
                 className={cn(
-                  'flex h-8 items-center border-b border-border text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase',
+                  'flex h-8 items-center text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase',
                   column.align === 'right' && 'justify-end text-right',
                 )}
               >

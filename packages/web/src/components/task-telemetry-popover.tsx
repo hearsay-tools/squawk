@@ -108,7 +108,13 @@ function UsageMetricsGrid({ model, sample, showTokens, showCost }: {
           <div>
             <dt className="text-xs text-muted-foreground">Tokens IN / OUT</dt>
             <dd className="mt-0.5 font-mono text-foreground">
-              <DirectionalUsage inputTokens={run.inputTokens} outputTokens={run.outputTokens} omitWhenUnknown={false} />
+              <DirectionalUsage
+                inputTokens={run.inputTokens}
+                outputTokens={run.outputTokens}
+                variant="table"
+                omitWhenUnknown={false}
+                className="whitespace-nowrap"
+              />
             </dd>
           </div>
         ) : null}
@@ -160,6 +166,7 @@ function TelemetryPopoverBody({ model, showTokens, showCost, liveUsageSource, op
       )}
       <div className="border-t border-border pt-2.5">
         <TaskPreview
+          compact
           projectId={model.projectId}
           runId={model.runId}
           status={model.status.label}

@@ -73,11 +73,36 @@ export function OriginFilter({
  * from `md`: on a phone each heading toggles its own group, and the first task stays above the
  * fold.
  */
-export function GroupFoldControls({ onExpand, onCollapse, compact = false }: { onExpand: () => void; onCollapse: () => void; compact?: boolean }) {
+export function GroupFoldControls({
+  onExpand,
+  onCollapse,
+  compact = false,
+  allCollapsed = false,
+}: {
+  onExpand: () => void
+  onCollapse: () => void
+  compact?: boolean
+  allCollapsed?: boolean
+}) {
+  if (compact) {
+    return (
+      <div data-slot="group-fold-controls" className="hidden items-center md:flex">
+        {allCollapsed ? (
+          <Button type="button" variant="ghost" size="sm" className="h-9 px-2 text-xs text-muted-foreground" data-action="expand-groups" onClick={onExpand}>
+            Expand all
+          </Button>
+        ) : (
+          <Button type="button" variant="ghost" size="sm" className="h-9 px-2 text-xs text-muted-foreground" data-action="collapse-groups" onClick={onCollapse}>
+            Collapse all
+          </Button>
+        )}
+      </div>
+    )
+  }
   return (
-    <div data-slot="group-fold-controls" className={cn('hidden flex-wrap items-center gap-1 md:flex', !compact && 'md:ml-auto md:gap-2')}>
-      <Button type="button" variant="ghost" size={compact ? 'sm' : 'default'} className={compact ? 'h-9 px-2 text-xs text-muted-foreground' : 'min-h-11'} data-action="expand-groups" onClick={onExpand}>Expand groups</Button>
-      <Button type="button" variant="ghost" size={compact ? 'sm' : 'default'} className={compact ? 'h-9 px-2 text-xs text-muted-foreground' : 'min-h-11'} data-action="collapse-groups" onClick={onCollapse}>Collapse groups</Button>
+    <div data-slot="group-fold-controls" className="hidden flex-wrap items-center gap-1 md:ml-auto md:flex md:gap-2">
+      <Button type="button" variant="ghost" size="default" className="min-h-11" data-action="expand-groups" onClick={onExpand}>Expand groups</Button>
+      <Button type="button" variant="ghost" size="default" className="min-h-11" data-action="collapse-groups" onClick={onCollapse}>Collapse groups</Button>
     </div>
   )
 }
@@ -203,6 +228,7 @@ export function TaskPreview({
   status,
   error,
   open,
+  compact = false,
 }: {
   /** Another project's run (All tasks); absent reads the active project. */
   projectId?: string | undefined
@@ -212,9 +238,28 @@ export function TaskPreview({
   error?: string | undefined
   /** The Open task link, built by the caller's router. */
   open: React.ReactNode
+  /** Inline compact layout for `<TaskTelemetryPopover />`: omits nested card chrome and empty filler. */
+  compact?: boolean
 }) {
   const handoff = useTaskPreviewHandoff(projectId, runId, true)
   const lines = handoff.data === undefined ? [] : progressPreview(handoff.data)
+  if (compact) {
+    return (
+      <div data-slot="task-preview" className="flex flex-col gap-2 text-xs">
+        {error ? <p data-slot="task-preview-error" className="break-words text-semantic-red">{error}</p> : null}
+        {handoff.isPending ? (
+          <p role="status" className="text-muted-foreground">Loading latest progress…</p>
+        ) : handoff.isError ? (
+          <p data-slot="task-preview-unavailable" className="text-muted-foreground">Latest progress is unavailable.</p>
+        ) : lines.length > 0 ? (
+          <ul aria-label="Latest progress" className="flex flex-col gap-1 text-muted-foreground">
+            {lines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
+          </ul>
+        ) : null}
+        <div>{open}</div>
+      </div>
+    )
+  }
   return (
     <div data-slot="task-preview" className="flex flex-col gap-3 rounded-md bg-muted/50 p-4 text-xs">
       <p className="font-medium text-foreground">{status}</p>
