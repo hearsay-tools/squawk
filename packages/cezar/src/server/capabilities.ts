@@ -188,12 +188,13 @@ export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHo
   const hideAllUsage = productEnv('HIDE_TOKEN_METRICS', env) === '1';
   const tokenUsageMetrics = !hideAllUsage && productEnv('HIDE_TOKEN_USAGE', env) !== '1';
   const costMetrics = !hideAllUsage && productEnv('HIDE_COST', env) !== '1';
-  const pluginCapabilities = evaluatePluginCapabilities({ env, bindHost, port, home });
+  const { automations, ...otherPluginCapabilities } = evaluatePluginCapabilities({ env, bindHost, port, home });
   return {
-    ...pluginCapabilities,
+    ...otherPluginCapabilities,
     localHandoff,
     settingsAdmin: localHandoff || remoteSettingsAdmin,
     remoteSettingsAdmin,
+    ...(automations !== undefined ? { automations } : {}),
     preview: productEnv('PREVIEW', env) === '1',
     tokenMetrics: tokenUsageMetrics && costMetrics,
     tokenUsageMetrics,

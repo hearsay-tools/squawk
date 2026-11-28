@@ -222,10 +222,15 @@ describe('resolveCapabilities — automations', () => {
   // The capabilities are independent switches; turning one on must never
   // imply another, or a user enabling automations would silently get the inbox too.
   it('does not turn on any other opt-in capability', () => {
-    expect(resolveCapabilities({ CEZ_AUTOMATIONS: '1' })).toMatchObject({
+    const resolved = resolveCapabilities({ CEZ_AUTOMATIONS: '1' });
+    expect(resolved).toMatchObject({
       automations: true,
       preview: false,
     });
+    expect(Object.keys(resolved)).toEqual([
+      'localHandoff', 'settingsAdmin', 'remoteSettingsAdmin', 'automations',
+      'preview', 'tokenMetrics', 'tokenUsageMetrics', 'costMetrics',
+    ]);
   });
 });
 
