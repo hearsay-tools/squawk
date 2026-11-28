@@ -1,4 +1,4 @@
-import { probeGh } from '../core/backend-detect.ts';
+import { probeGh } from '../../core/backend-detect.ts';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { Hono, type Context, type Next } from 'hono';
