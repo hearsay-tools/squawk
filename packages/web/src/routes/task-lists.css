@@ -132,7 +132,23 @@
 /* Virtualizer wrappers: flat items use content-visibility for smooth large-list scrolling. */
 .task-list-flat-item {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 74px;
+  contain-intrinsic-block-size: auto 63px;
+}
+
+/* Desktop two-tier header: keep scope + Active/Archived tabs beside the title, push actions right. */
+@media (min-width: 768px) {
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-row"] {
+    align-items: center;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-title-block"] {
+    flex: 0 1 auto;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-actions"] {
+    flex: 1 1 auto;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-status"] {
+    margin-inline-end: auto;
+  }
 }
 
 @media (hover: none) {
@@ -142,6 +158,35 @@
 }
 
 @media (max-width: 767px) {
+  :is([data-route="tasks"], [data-route="global-tasks"]) {
+    padding-block-start: 16px;
+    row-gap: 8px;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-row"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 6px;
+    column-gap: 8px;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-actions"] {
+    display: contents;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-primary"] {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-status"] {
+    grid-column: 1;
+    grid-row: 2;
+    min-inline-size: 0;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-secondary"] {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
   [data-density="card"] [data-task-row="true"] {
     position: relative;
     overflow-wrap: anywhere;
@@ -156,8 +201,5 @@
     font-family: inherit;
     font-size: 12px;
     font-weight: 400;
-  }
-  :is([data-route="tasks"], [data-route="global-tasks"]) {
-    row-gap: 8px;
   }
 }

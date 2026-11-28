@@ -210,7 +210,7 @@ function globalTasksHeader({
     status: (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {projectCount > 0 ? (
-          <span data-slot="tasks-project-scope" className="text-xs font-medium text-muted-foreground tabular-nums">
+          <span data-slot="tasks-project-scope" className="hidden text-xs font-medium text-muted-foreground tabular-nums md:inline">
             {projectCount} {projectCount === 1 ? 'project' : 'projects'}
           </span>
         ) : null}

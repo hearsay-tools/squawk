@@ -61,7 +61,7 @@ export function fullTime(iso: string | undefined): string | undefined {
 
 /** A page-level view tab's classes: compact underline pill in Tier 1 on desktop, 44px touch target on mobile. */
 const VIEW_TAB =
-  'inline-flex min-h-11 md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  'inline-flex min-h-11 max-md:min-w-11 md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
 
 /** Active or Archived on a task list, with the number of tasks it holds. */
@@ -387,42 +387,50 @@ export function TaskControlStrip({
 }) {
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-0 basis-full md:min-w-48 md:flex-1 md:basis-auto">
-        <SearchIcon
-          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-soft-foreground"
-          aria-hidden="true"
-        />
-        <input
-          type="text"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder={searchPlaceholder}
-          aria-label={searchLabel}
-          className="h-11 w-full rounded-md border border-input bg-card pr-3 pl-8 text-[13px] text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9"
-        />
+      <div className="flex min-w-0 basis-full items-center gap-2 md:contents">
+        <div className="relative min-w-0 flex-1 md:order-1 md:min-w-48">
+          <SearchIcon
+            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-soft-foreground"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchLabel}
+            className="h-11 w-full rounded-md border border-input bg-card pr-3 pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]"
+          />
+        </div>
+        {extraControls ? <div className="shrink-0 md:order-3">{extraControls}</div> : null}
       </div>
-      <OriginFilter
-        origin={origin}
-        counts={originCounts}
-        automations={automations}
-        onChange={onOriginChange}
-        compact
-      />
-      {extraControls}
-      <TaskColumnsPopover
-        columns={columns}
-        expandedColumns={expandedColumns}
-        columnsPending={columnsPending}
-        onToggleColumn={onToggleColumn}
-        detailedTable={detailedTable}
-        onToggleDetailed={onToggleDetailed}
-      />
-      {groupLabels.length > 0 ? (
-        <GroupFoldControls
-          onExpand={() => onSetAllFolds(groupLabels, false)}
-          onCollapse={() => onSetAllFolds(groupLabels, true)}
+      <div className="md:order-2">
+        <OriginFilter
+          origin={origin}
+          counts={originCounts}
+          automations={automations}
+          onChange={onOriginChange}
           compact
         />
+      </div>
+      <div className="hidden md:order-4 md:block">
+        <TaskColumnsPopover
+          columns={columns}
+          expandedColumns={expandedColumns}
+          columnsPending={columnsPending}
+          onToggleColumn={onToggleColumn}
+          detailedTable={detailedTable}
+          onToggleDetailed={onToggleDetailed}
+        />
+      </div>
+      {groupLabels.length > 0 ? (
+        <div className="hidden md:order-5 md:block">
+          <GroupFoldControls
+            onExpand={() => onSetAllFolds(groupLabels, false)}
+            onCollapse={() => onSetAllFolds(groupLabels, true)}
+            compact
+          />
+        </div>
       ) : null}
     </div>
   )
@@ -442,7 +450,7 @@ export function tasksOverviewHeader({
     status: (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {projectName ? (
-          <span data-slot="tasks-project-scope" className="text-xs font-medium text-muted-foreground">
+          <span data-slot="tasks-project-scope" className="hidden text-xs font-medium text-muted-foreground md:inline">
             {projectName}
           </span>
         ) : null}
