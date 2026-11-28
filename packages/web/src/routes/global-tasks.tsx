@@ -488,7 +488,7 @@ export function GlobalTasksRoute() {
       data-slot="filters-toggle"
       data-active={filterDetailsOpen || narrowing > 0}
       className={cn(
-        'max-md:min-h-11 md:h-9',
+        'max-md:min-h-11 max-md:min-w-11 max-md:px-2.5 md:h-9',
         (filterDetailsOpen || narrowing > 0) &&
           'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
       )}
@@ -497,7 +497,7 @@ export function GlobalTasksRoute() {
       onClick={() => setFilterDetailsOpen((open) => !open)}
     >
       <SlidersHorizontalIcon aria-hidden="true" />
-      Filters
+      <span className="max-md:sr-only">Filters</span>
       {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
     </Button>
   )
@@ -533,6 +533,7 @@ export function GlobalTasksRoute() {
         ),
         secondaryActions: (
           <TaskBulkActions
+            surface="desktop"
             view={view}
             unread={bulk.unread}
             finished={bulk.finished}
@@ -578,6 +579,19 @@ export function GlobalTasksRoute() {
           allGroupsCollapsed={areAllGroupsCollapsed(statusGroups.map((group) => group.label), folds.isCollapsed)}
           onSetAllFolds={folds.setAll}
           extraControls={filtersToggle}
+          mobileOriginOpen={filterDetailsOpen || origin !== 'all'}
+          mobileActions={
+            <TaskBulkActions
+              surface="mobile"
+              view={view}
+              unread={bulk.unread}
+              finished={bulk.finished}
+              archivePending={bulk.archivePending}
+              markReadPending={bulk.markReadPending}
+              onMarkAllRead={bulk.onMarkAllRead}
+              onArchiveFinished={bulk.onArchiveFinished}
+            />
+          }
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">

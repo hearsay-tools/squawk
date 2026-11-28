@@ -38,6 +38,7 @@ import type { RunnersResponse, RunSummary } from '@open-mercato/cezar-api-client
 import { CenteredState } from '@/components/centered-state'
 import { DiffStat, RelativeTime } from '@/components/data-primitives'
 import {
+  ArchivedOlder,
   BranchChip,
   Dash,
   ResultCount,
@@ -244,6 +245,7 @@ export function TasksOverview({
           ),
           secondaryActions: (
             <TaskBulkActions
+              surface="desktop"
               view={view}
               unread={derived.unread}
               finished={derived.finished}
@@ -279,6 +281,17 @@ export function TasksOverview({
             groupLabels={groups.map((group) => group.label)}
             allGroupsCollapsed={areAllGroupsCollapsed(groups.map((group) => group.label), folds.isCollapsed)}
             onSetAllFolds={folds.setAll}
+            mobileActions={
+              <TaskBulkActions
+                surface="mobile"
+                view={view}
+                unread={derived.unread}
+                finished={derived.finished}
+                archivePending={archivePending}
+                onMarkAllRead={() => onMarkAllRead(originAutomationFlag(origin))}
+                onArchiveFinished={() => onArchiveFinished(originAutomationFlag(origin))}
+              />
+            }
           />
           <div className="flex min-w-0 flex-1 flex-col">
             {runs === undefined ? (
@@ -444,31 +457,6 @@ function ProjectTaskResults({
         )
       })}
     </div>
-  )
-}
-
-function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
-  if (pages.failed) {
-    return (
-      <p role="alert" data-slot="archived-older-error" className="mt-3.5 flex items-center justify-center gap-2.5 text-[13px] text-muted-foreground">
-        Could not load older archived tasks.
-        <Button variant="outline" className="min-h-11" onClick={pages.onLoadMore}>
-          Retry
-        </Button>
-      </p>
-    )
-  }
-  if (!pages.hasMore) return null
-  return (
-    <Button
-      data-slot="archived-older"
-      variant="outline"
-      className="mt-3.5 min-h-11 self-center"
-      disabled={pages.loading}
-      onClick={pages.onLoadMore}
-    >
-      {pages.loading ? 'Loading older archived…' : 'Show older archived'}
-    </Button>
   )
 }
 

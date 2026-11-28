@@ -228,11 +228,11 @@
 
 @media (max-width: 767px) {
   :is([data-route="tasks"], [data-route="global-tasks"]) {
-    padding-block-start: 10px;
-    row-gap: 6px;
+    padding-block-start: 8px;
+    row-gap: 4px;
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header"] {
-    margin-block-end: 6px;
+    margin-block-end: 8px;
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-row"] {
     display: grid;
@@ -250,14 +250,13 @@
     justify-self: end;
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-status"] {
-    grid-column: 1;
+    grid-column: 1 / -1;
     grid-row: 2;
     min-inline-size: 0;
+    border-block-end: 1px solid var(--border);
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-header-secondary"] {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: end;
+    display: none;
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="task-status-group"] {
     row-gap: 4px;

@@ -81,6 +81,13 @@ describe('task status groups and origin filter', () => {
       // The origin line names the automation's recorded id when no definition exists.
       expect(browser.text('body')).toContain('nightly-sweep')
 
+      // On phones the origin chips open behind the compact filter button beside Search.
+      if (width === 360) {
+        const toggle = '[data-slot="filters-toggle"], [data-slot="origin-filter-toggle"]'
+        browser.click(toggle)
+        browser.waitForFunction(`document.querySelector('${chip('automations')}')?.checkVisibility() === true`)
+      }
+
       browser.click(chip('automations'))
       expect(browser.waitForValue(`document.querySelectorAll('[data-slot="task-status-group"]').length`, (count: number) => count === 1)).toBe(1)
       expect(browser.waitForValue('location.search', (search: string) => search.includes('origin=automations'))).toContain('origin=automations')
