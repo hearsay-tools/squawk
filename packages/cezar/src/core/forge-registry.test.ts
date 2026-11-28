@@ -47,6 +47,8 @@ describe('forge registry (hearsay-tools/squawk#4471)', () => {
       expect(() => reg.checkForgeRegistration(broken), member).toThrow(new RegExp(`'broken' ${member} must be a function`));
     }
     expect(() => reg.checkForgeRegistration(null as unknown as ForgeDefinition)).toThrow(/must be an object/);
+    const asyncMatcher = (async () => true) as unknown as () => boolean;
+    expect(() => reg.checkForgeRegistration(forge('async', asyncMatcher))).toThrow(/'async' matchRemote must be synchronous/);
   });
 
   it('resolves a remote to the first matching forge in load order, or to none', async () => {
@@ -81,6 +83,27 @@ describe('forge registry (hearsay-tools/squawk#4471)', () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0]?.[0]).toMatch(/forge 'broken' matchRemote threw \(boom\)/);
   });
+});
+
+it('treats a matcher that returns a rejecting promise as no match and consumes the rejection', async () => {
+  const reg = await freshRegistry();
+  // A plain-JS plugin can hide an async matcher behind a normal function.
+  const rejected = vi.fn(() => Promise.reject(new Error('boom')) as unknown as boolean);
+  reg.registerForge(forge('promised', rejected));
+  reg.sealForges();
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    const warn = vi.fn();
+    expect(reg.forgeForRemote('https://github.com/o/r', warn)).toBeNull();
+    expect(warn.mock.calls[0]?.[0]).toMatch(/forge 'promised' matchRemote threw \(matchRemote must be synchronous\)/);
+    // Two macrotask turns: long enough for Node to report an unhandled rejection.
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off('unhandledRejection', unhandled);
+  }
 });
 
 describe('parseRemote', () => {

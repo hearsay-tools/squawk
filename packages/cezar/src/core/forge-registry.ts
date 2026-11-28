@@ -91,6 +91,7 @@ function checkShape(definition: ForgeDefinition): void {
   for (const member of DEFINITION_FUNCTIONS) {
     if (typeof definition[member] !== 'function') throw new Error(`Forges: '${definition.id}' ${member} must be a function.`);
   }
+  if (definition.matchRemote.constructor?.name === 'AsyncFunction') throw new Error(`Forges: '${definition.id}' matchRemote must be synchronous.`);
 }
 
 /** Throws what `registerForge` would throw, without writing. */
@@ -148,13 +149,24 @@ export function parseRemote(remote: string): ForgeRemote | null {
 /** Forges whose `matchRemote` threw once: each warns one time per process. */
 const warnedForges = new Set<ForgeDefinition>();
 
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  try { return String(error); } catch { return 'a thrown value with no string form'; }
+}
+
 function matches(definition: ForgeDefinition, remote: ForgeRemote, warn: (line: string) => void): boolean {
   try {
-    return definition.matchRemote(remote) === true;
+    const value: unknown = definition.matchRemote(remote);
+    if ((typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as PromiseLike<unknown>).then === 'function') {
+      // A promise is not an answer; consume its rejection so it cannot end the process.
+      void Promise.resolve(value).catch(() => undefined);
+      throw new Error('matchRemote must be synchronous');
+    }
+    return value === true;
   } catch (error) {
     if (warnedForges.has(definition)) return false;
     warnedForges.add(definition);
-    warn(`[hsq] forge '${definition.id}' matchRemote threw (${error instanceof Error ? error.message : String(error)}) — treated as no match`);
+    warn(`[hsq] forge '${definition.id}' matchRemote threw (${errorText(error)}) — treated as no match`);
     return false;
   }
 }
