@@ -78,7 +78,7 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
   beforeEach(() => {
 
     execFileMock.mockImplementation((_bin, args, _opts, callback) => {
-      callback(args[0] === 'repo' ? null : new Error('no pull requests found'), { stdout: '{}', stderr: '' });
+      callback(args[0] === 'repo' || args[0] === 'auth' ? null : new Error('no pull requests found'), { stdout: '{}', stderr: '' });
     });
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-refinvalidate-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
