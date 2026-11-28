@@ -21,8 +21,8 @@ export function taskResourceGrid(columns: readonly TaskColumnDefinition[], expan
     return Number.parseFloat(column.width ?? '100')
   })
   return {
-    '--task-columns': columns.map((column, index) => column.id === 'task' ? 'minmax(160px, 1fr)' : `${widths[index]}px`).join(' '),
-    minInlineSize: widths.reduce((sum, width, index) => sum + (columns[index]?.id === 'task' ? 160 : width), 0),
+    '--task-columns': columns.map((column, index) => column.id === 'task' ? 'minmax(220px, 1fr)' : `${widths[index]}px`).join(' '),
+    minInlineSize: widths.reduce((sum, width, index) => sum + (columns[index]?.id === 'task' ? 220 : width), 0),
   }
 }
 

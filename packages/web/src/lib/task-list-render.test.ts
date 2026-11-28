@@ -24,7 +24,7 @@ it('sizes the grid to contain every column and lets the task track receive spare
   const workflowIndex = TASK_COLUMNS.findIndex((column) => column.id === 'workflow')
   const expanded = taskResourceGrid(TASK_COLUMNS, {})
   expect(expanded['--task-columns'].split(' ').filter((track) => track.endsWith('1fr)'))).toHaveLength(1)
-  expect(expanded['--task-columns']).toContain('minmax(160px, 1fr)')
+  expect(expanded['--task-columns']).toContain('minmax(220px, 1fr)')
   expect(expanded.minInlineSize).toBeGreaterThanOrEqual(tracks(expanded).reduce((sum, width) => sum + width, 0))
   const folded = taskResourceGrid(TASK_COLUMNS, { workflow: false })
   expect(tracks(folded)[workflowIndex]).toBeLessThan(tracks(expanded)[workflowIndex] ?? 0)
@@ -34,10 +34,10 @@ it('sizes the grid to contain every column and lets the task track receive spare
 it('fits resource columns beside desktop navigation at 1440px and reserves room for status pills', () => {
   const columns = taskColumnsForCapabilities({ tokens: true, cost: true })
   const grid = taskResourceGrid(columns, {})
-  // 1440px viewport less 256px navigation, 72px page gutters, and 2px table border.
-  expect(grid.minInlineSize).toBeLessThanOrEqual(1110)
-  expect(columns.find((column) => column.id === 'status')?.width).toBe('184px')
-  expect(taskResourceGrid(columns, { branch: true }).minInlineSize).toBeLessThanOrEqual(1110)
+  // 1440px viewport less 324px navigation and project rail, 72px page gutters, and 2px table border.
+  expect(grid.minInlineSize).toBeLessThanOrEqual(1042)
+  expect(columns.find((column) => column.id === 'status')?.width).toBe('180px')
+  expect(taskResourceGrid(columns, { branch: true }).minInlineSize).toBeLessThanOrEqual(1042)
 })
 
 it('reserves expanded header labels, chevrons and padding without exceeding the resource budget', () => {
@@ -48,6 +48,6 @@ it('reserves expanded header labels, chevrons and padding without exceeding the 
   // Memory uses the compact Mem label: 33px + the same 40px of controls and padding.
   expect(widths.memory).toBeGreaterThanOrEqual(76)
   for (const branch of [false, true]) {
-    expect(taskResourceGrid(columns, { branch }).minInlineSize).toBeLessThanOrEqual(1110)
+    expect(taskResourceGrid(columns, { branch }).minInlineSize).toBeLessThanOrEqual(1042)
   }
 })
