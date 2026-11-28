@@ -399,7 +399,7 @@ export function TaskControlStrip({
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder={searchPlaceholder}
             aria-label={searchLabel}
-            className="h-11 w-full rounded-md border border-input bg-card pr-3 pl-8 text-[13px] text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9"
+            className="h-11 w-full rounded-md border border-input bg-card pr-3 pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]"
           />
         </div>
         {extraControls ? <div className="shrink-0 md:order-3">{extraControls}</div> : null}
