@@ -1625,14 +1625,14 @@ jobs:
   # Skip is a failure here: a machine that cannot drive the cockpit must not
   # green the required aggregate. This job opts into skip-exit-0 with
   # --allow-skip, then checks the marker through require-e2e-passed.cjs.
-  # PRs skip browser shards (hearsay-tools/squawk#3728); merge groups, main
-  # pushes without queue proof, and manual dispatches run all eight shards.
+  # Pull requests, merge groups, main pushes without queue proof, and manual
+  # dispatches run all eight shards.
   cockpit-browser:
     name: Cockpit browser E2E shard ${{ matrix.shard }}/8
-    # Same docs-only, infra-only, and verified bump-PR skips as Vitest, plus pull requests.
-    needs: [ queue-proof, change-surface, classify-pr ]
+    # Same docs-only, infra-only, and verified bump-PR skips as Vitest.
+    needs: [ queue-proof, change-surface, classify-pr, pr-test-input ]
     if: >-
-      !cancelled() && github.event_name != 'pull_request_target' && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true'
+      !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true' && (github.event_name != 'pull_request_target' || needs.pr-test-input.result == 'success')
     strategy:
       fail-fast: false
       matrix:
@@ -1650,7 +1650,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (steps['resolve-dispatch'].outputs.valid == 'true' && format('refs/pull/{0}/merge', inputs.pr_number)) || github.sha }}
+          ref: ${{ needs.pr-test-input.outputs.sha || (steps['resolve-dispatch'].outputs.valid == 'true' && format('refs/pull/{0}/merge', inputs.pr_number)) || github.sha }}
           allow-unsafe-pr-checkout: true
           persist-credentials: false
           fetch-depth: 100
@@ -1885,13 +1885,9 @@ jobs:
           test "$UNIT_TESTS_RESULT" = success
           test "$BUILD_AND_PACKAGE_RESULT" = success
           # A merge group classifies its own diff, so it takes the docs/infra-only skip;
-          # the bump-PR skip stays PR and dispatch only. PR runs skip browser shards
-          # (hearsay-tools/squawk#3728); merge groups, main pushes and dispatches run them.
+          # the bump-PR skip stays PR and dispatch only.
           if [ "$CHANGE_SURFACE" = docs-only ] || [ "$CHANGE_SURFACE" = infra-only ] || { [ "$EVENT_NAME" != merge_group ] && [ "$BUMP_PR" = true ]; }; then
             test "$VITEST_RESULT" = success -o "$VITEST_RESULT" = skipped
-            test "$COCKPIT_BROWSER_RESULT" = success -o "$COCKPIT_BROWSER_RESULT" = skipped
-          elif [ "$EVENT_NAME" = pull_request_target ]; then
-            test "$VITEST_RESULT" = success
             test "$COCKPIT_BROWSER_RESULT" = success -o "$COCKPIT_BROWSER_RESULT" = skipped
           else
             test "$VITEST_RESULT" = success

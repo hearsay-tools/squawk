@@ -18,7 +18,7 @@ function evaluate(raw, ctx) {
   if (raw === undefined) return true;
   return runInNewContext(raw.replace(/^\$\{\{\s*|\s*\}\}$/g, '').replace(/needs\.([\w-]+)/g, "needs['$1']"), ctx);
 }
-test('queue suites always execute, PR Vitest selects with eight shards, and PR browser shards skip', () => {
+test('queue suites always execute, PR Vitest selects with eight shards, and PR browser shards run every spec', () => {
   const { jobs } = ci();
   const vitestJob = jobs.vitest, vitestStep = name => vitestJob.steps.find(s => s.id === name);
   assert.deepEqual(vitestJob.strategy.matrix.shard, [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -37,7 +37,7 @@ test('queue suites always execute, PR Vitest selects with eight shards, and PR b
   const browserJob = jobs['cockpit-browser'];
   assert.deepEqual(browserJob.strategy.matrix.shard, [1, 2, 3, 4, 5, 6, 7, 8]);
   for (const event of ['merge_group', 'pull_request_target', 'push', 'workflow_dispatch']) {
-    assert.equal(evaluate(browserJob.if, context(event)), event !== 'pull_request_target', `cockpit-browser ${event}`);
+    assert.equal(evaluate(browserJob.if, context(event)), true, `cockpit-browser ${event}`);
   }
   assert.equal(browserJob.steps.find(s => s.id === 'e2e-pr'), undefined, 'no PR browser selection step remains');
   const browserStep = name => browserJob.steps.find(s => s.id === name);
@@ -53,7 +53,7 @@ test('queue suites always execute, PR Vitest selects with eight shards, and PR b
     assert.match(step.run, /require-e2e-passed\.cjs < e2e\.log/);
   }
 });
-test('native PR Vitest keeps immutable input resolution and blocks on a failed resolver', () => {
+test('native PR suites keep immutable input resolution and block on a failed resolver', () => {
   const { jobs } = ci();
   const input = jobs['pr-test-input'];
   assert.equal(input.steps[0].with.ref, '${{ github.workflow_sha }}');
@@ -62,13 +62,13 @@ test('native PR Vitest keeps immutable input resolution and blocks on a failed r
   for (const event of ['pull_request_target', 'merge_group', 'push', 'workflow_dispatch']) {
     assert.equal(evaluate(input.if, context(event)), event === 'pull_request_target');
   }
-  const ctx = context('pull_request_target');
-  const checkout = jobs.vitest.steps.find(s => s.uses?.startsWith('actions/checkout@'));
-  assert.equal(evaluate(checkout.with.ref, ctx), 'immutable-sha');
-  assert.equal(checkout.with['persist-credentials'], false);
-  ctx.needs['pr-test-input'].result = 'failure';
-  assert.equal(evaluate(jobs.vitest.if, ctx), false);
   for (const id of ['vitest', 'cockpit-browser']) {
+    const ctx = context('pull_request_target');
+    const checkout = jobs[id].steps.find(s => s.uses?.startsWith('actions/checkout@'));
+    assert.equal(evaluate(checkout.with.ref, ctx), 'immutable-sha');
+    assert.equal(checkout.with['persist-credentials'], false);
+    ctx.needs['pr-test-input'].result = 'failure';
+    assert.equal(evaluate(jobs[id].if, ctx), false);
     assert.ok(Object.values(jobs[id].permissions).every(value => value === 'read'));
   }
 });

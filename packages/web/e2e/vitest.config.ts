@@ -11,7 +11,7 @@ class CliCockpitTestSequencer extends CockpitTestSequencer {
 }
 
 /**
- * The root configuration exposes this project to Squeal's slow tier. `npm test` selects
+ * The root configuration exposes this project to Squeal's manual `browser` check. `npm test` selects
  * only unit projects, so the fast gate never needs a server or browser. The run environment
  * (`environment.ts`) prepares the environment for each test run, also when Squeal runs a
  * browser file directly; `npm run test:e2e` also bootstraps first so it can preserve the
