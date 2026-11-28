@@ -1,3 +1,5 @@
+import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+
 /**
  * PR/issue-number extraction from a task prompt (spec 2026-07-17-task-auto-naming,
  * step 0): the always-available programmatic layer under the LLM namer. Pure and
@@ -91,15 +93,20 @@ export function refUrlRepo(url: string): string | undefined {
 
 /**
  * A foreign referenced URL needs task-prompt corroboration of its repository. Unknown project
- * handles preserve the degraded rule. This check vets the resolved winner, not the candidate
- * list.
+ * handles preserve the degraded rule. A handle without `host` names `github.com`. This check vets
+ * the resolved winner, not the candidate list.
  */
-export function isRepoScopedRef(url: string, task: string, handle?: { owner: string; name: string } | null): boolean {
+export function isRepoScopedRef(url: string, task: string, handle?: { owner: string; name: string; host?: string } | null): boolean {
   if (!handle) return true;
   const repo = refUrlRepo(url);
   if (!repo) return true;
-  if (repo === `${handle.owner}/${handle.name}`.toLowerCase()) return true;
+  if (repo === `${handle.owner}/${handle.name}`.toLowerCase() && refUrlHost(url) === (handle.host ?? DEFAULT_PULL_REQUEST_HOST).toLowerCase()) return true;
   return promptNamesRepo(url, task);
+}
+
+/** A forge URL's host with its port, lowercase. */
+function refUrlHost(url: string): string | undefined {
+  try { return new URL(url).host.toLowerCase(); } catch { return undefined; }
 }
 
 /** Positive scope evidence for permanent declarations; legacy discovery still fails open. */

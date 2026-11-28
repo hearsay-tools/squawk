@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractTaskRefs, refineTaskRefs, titleRefNumber } from './task-refs.ts';
+import { extractTaskRefs, isRepoScopedRef, refineTaskRefs, titleRefNumber } from './task-refs.ts';
 
 /** Spec 2026-07-17-task-auto-naming step 0 — the regex layer the namer is cross-checked against. */
 describe('extractTaskRefs', () => {
@@ -70,5 +70,20 @@ describe('refineTaskRefs', () => {
     });
     expect(refineTaskRefs({ ambiguousNumber: 9 }, undefined)).toEqual({ ambiguousNumber: 9 });
     expect(refineTaskRefs({ ambiguousNumber: 9 }, 'om-spec-writing')).toEqual({ ambiguousNumber: 9 });
+  });
+});
+
+describe('isRepoScopedRef across forge hosts (hearsay-tools/squawk#4472)', () => {
+  const handle = { owner: 'o', name: 'r' };
+  it('scopes a handle without host to github.com', () => {
+    expect(isRepoScopedRef('https://github.com/O/R/pull/7', 'task', handle)).toBe(true);
+    expect(isRepoScopedRef('https://git.example.com/o/r/pulls/7', 'task', handle)).toBe(false);
+    expect(isRepoScopedRef('https://git.example.com/o/r/pulls/7', 'see git.example.com/o/r', handle)).toBe(true);
+  });
+  it('scopes a handle with a host to that host and port', () => {
+    const forge = { ...handle, host: 'git.example.com:3000' };
+    expect(isRepoScopedRef('https://git.example.com:3000/o/r/pulls/7', 'task', forge)).toBe(true);
+    expect(isRepoScopedRef('https://git.example.com/o/r/pulls/7', 'task', forge)).toBe(false);
+    expect(isRepoScopedRef('https://github.com/o/r/pull/7', 'task', forge)).toBe(false);
   });
 });
