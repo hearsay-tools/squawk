@@ -2,6 +2,7 @@ import { useContext, useMemo } from 'react'
 import { useLocation } from 'react-router'
 import { useArtifact, useFileLink } from '@/api/queries'
 import { artifactUrl, fileLinkImageUrl } from '@/api/client'
+import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { TaskFileContext } from '../task-thread/file-links'
 import { FileEntryView, FilePreview, formatDisplayFilePath } from './file-preview'
@@ -35,6 +36,6 @@ export function LinkedFilePreview({
   const artifact = data.artifact
   return <TaskFileContext.Provider value={context}><FileEntryView key={artifact?.id ?? data.path} runId={runId} entry={data} displayPath={displayPath} documentPreview readerHref={readerHref}
     className="min-w-0 flex-1" imageUrl={artifact ? artifactUrl(runId, artifact.id, 'image') : fileLinkImageUrl(runId, path!)}
-    {...(artifact ? { downloadUrl: artifactUrl(runId, artifact.id, 'download'), snapshot: new Date(artifact.createdAt).toLocaleString() } : {})} />
+    {...(artifact ? { downloadUrl: artifactUrl(runId, artifact.id, 'download'), snapshot: <RelativeTime iso={artifact.createdAt} /> } : {})} />
   </TaskFileContext.Provider>
 }

@@ -415,7 +415,7 @@ function WorkflowPicker({
       <PopoverContent align="start" sideOffset={8} className="w-[320px] max-w-[calc(100vw-2rem)] p-0">
         <Command shouldFilter={false}>
           <CommandInput
-            placeholder="search workflows…"
+            placeholder="Search workflows…"
             value={search}
             onValueChange={setSearch}
             onInput={() => listRef.current?.scrollTo(0, 0)}
@@ -585,7 +585,7 @@ function SkillsPicker({
         <PopoverContent align="start" sideOffset={8} className="w-[336px] max-w-[calc(100vw-2rem)] p-0">
           <Command shouldFilter={false}>
             <CommandInput
-              placeholder="search skills…"
+              placeholder="Search skills…"
               value={search}
               onValueChange={setSearch}
               onInput={() => listRef.current?.scrollTo(0, 0)}
