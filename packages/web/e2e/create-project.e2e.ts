@@ -18,7 +18,7 @@ import { snapshotSharedHome } from './workspace-registry'
 /**
  * New project (spec 2026-10-15-create-new-project, hearsay-tools/cezarion#1014) in a real browser
  * against the shared `CEZ_DRY_RUN=1` env: real `git`, fake `gh`. The checkout root is pointed at
- * a throwaway directory for the run, so nothing lands in a developer's `~/cezar/projects`, and the
+ * a throwaway directory for the run, so nothing lands in a developer's `~/squawk/projects`, and the
  * registry is restored byte-for-byte afterwards.
  *
  * What only a browser proves: the keyboard path through the Add project menu into the dialog,

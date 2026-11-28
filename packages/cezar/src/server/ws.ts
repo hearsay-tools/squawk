@@ -2,6 +2,8 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
+import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
+import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import type { UpgradeRoute } from './upgrade-router.ts';
 
 /**
@@ -392,4 +394,38 @@ export function socketHubRoute(hub: SocketHub, verifyUpgrade: (req: IncomingMess
     match: (pathname) => (pathname === WS_PATH ? {} : undefined),
     handle: (req, socket, head) => hub.handleUpgrade(req, socket, head, verifyUpgrade(req)),
   };
+}
+
+/**
+ * Validate topic-bus upgrades before handshake. Local Host must be loopback. Same-authority or
+ * native clients are trusted; verified dev proxies are trusted. Metadata-free foreign loopback
+ * origins are untrusted and may read only loopbackReadable topics.
+ */
+export function verifyWsUpgrade(req: IncomingMessage, bindHost?: string): WsUpgradeVerdict {
+  const host = req.headers.host;
+  const hostName = hostnameOfHost(host);
+  const hosted = !resolveCapabilities(process.env, bindHost).localHandoff;
+  if (!hosted && !isLoopbackHostHeader(hostName)) return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return { trusted: true }; // non-browser client — no Origin to spoof
+  // Scheme-checked, like the HTTP guard's comparison: `authorityOfOrigin` is
+  // null for anything that is not an http(s) URL, so the opaque `"null"` origin
+  // of a sandboxed iframe AND a `ftp://127.0.0.1`-shaped one both stay out
+  // rather than reaching the loopback test below on hostname alone.
+  const originAuthority = authorityOfOrigin(origin);
+  const originHost = hostnameOfOrigin(origin);
+  if (originAuthority === null || !originHost) return false;
+  if (originAuthority === authorityOfHost(host)) return { trusted: true }; // the cockpit itself
+  // The dev-proxy fallback. An explicit `cross-site`/`same-site` is an attacker
+  // page on another local port and is refused even though both ends are
+  // loopback; anything else needs loopback on both ends to get in at all.
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (fetchSite !== undefined && fetchSite !== 'same-origin') return false;
+  if (!isLoopbackHostHeader(originHost) || !isLoopbackHostHeader(hostName)) return false;
+  // Loopback on both ends, admitted. If the browser vouches it is same-origin
+  // (`Sec-Fetch-Site: same-origin`, unforgeable by page JS), this is the dev
+  // proxy on Chromium → trust it. An ABSENT header is a browser that ships no
+  // metadata (Safari/Firefox), where the dev proxy and a foreign local page are
+  // indistinguishable: admit as UNTRUSTED so only `loopbackReadable` topics show.
+  return { trusted: fetchSite === 'same-origin' };
 }

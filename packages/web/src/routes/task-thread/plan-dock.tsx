@@ -40,7 +40,10 @@ function PlanRow({ entry }: { entry: PlanEntry }) {
       data-slot="plan-item"
       data-status={entry.status}
       className={cn(
-        'flex min-h-5 min-w-0 items-center gap-2.5 text-[13px]',
+        // Wraps, never truncates: a long action reads in full on a 360px phone. The icon pins to the
+        // first line; the "in progress" tag drops to its own right-aligned line when the text leaves
+        // it no room (hearsay-tools/squawk#4383).
+        'flex min-h-5 min-w-0 flex-wrap items-start gap-x-2.5 gap-y-1 text-[13px] [&>svg]:mt-[3px]',
         entry.status === 'completed' && 'text-soft-foreground line-through',
         entry.status === 'in_progress' && 'font-medium',
         entry.status === 'pending' && 'text-muted-foreground',
@@ -49,7 +52,9 @@ function PlanRow({ entry }: { entry: PlanEntry }) {
       )}
     >
       <PlanIcon status={entry.status} />
-      <span className="min-w-0 truncate">{entry.content}</span>
+      <span data-slot="plan-text" className="min-w-0 flex-1 basis-40 break-words">
+        {entry.content}
+      </span>
       {entry.status === 'in_progress' ? (
         <span
           data-slot="plan-tag"

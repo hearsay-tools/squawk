@@ -18,8 +18,10 @@ import { runnerEntries } from '@/api/runners'
  * Group membership derives from the flat `/api/agent-config` listing: a file
  * belongs to an agent when `runners` INCLUDES it (not `runners[0]` — the shared
  * `AGENTS.md` entry is read by Codex AND OpenCode and must show under both), and
- * `holdsMcp` promotes a file into the MCP group as well as its own kind — for
- * Codex/OpenCode the main config genuinely is where MCP servers live.
+ * each file lands in its own `kind` group only so a settings file that also holds
+ * MCP servers (`holdsMcp: true`, e.g. Codex's `config.toml` or OpenCode's
+ * `opencode.json`) is listed once with a Settings note rather than duplicated
+ * under both Settings and MCP.
  */
 
 export interface AgentGroup {
@@ -53,11 +55,10 @@ function ownedBy(agent: Runner) {
 /** The filter that decides which of the listing's files a group shows for `agent`. */
 function memberOf(agent: Runner, id: AgentGroup['id']): AgentGroup['files'] {
   const owned = ownedBy(agent)
-  // `holdsMcp` files appear in the MCP group AND their own kind group — both
-  // occurrences open the same editor; hiding either would misstate the file.
-  return id === 'mcp'
-    ? (f) => owned(f) && (f.holdsMcp === true || f.kind === 'mcp')
-    : (f) => owned(f) && f.kind === id
+  // Each file appears once, in its own kind group. Settings files that also hold MCP servers
+  // (`holdsMcp: true`, e.g. Codex's config.toml or OpenCode's opencode.json) stay under Settings
+  // with a group note rather than duplicating under MCP.
+  return (f) => owned(f) && f.kind === id
 }
 
 /** One runner's pane: its `agentConfig` from the runners list, with each group's file filter. */

@@ -20,20 +20,20 @@ import { Heartbeat } from './now-box-view'
  * changed bumps.
  */
 
-const SEGMENT = 'inline-flex min-w-0 items-center rounded-md border px-3 py-1 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:min-h-11'
+const SEGMENT = 'inline-flex min-w-0 items-center rounded-md border px-3 py-1 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:min-h-11 pointer-coarse:min-h-11'
 
-/** "<project> / All projects". The project segment always reads as the project's name, on the
+/** Project links and All projects. The project segment always reads as the project's name, on the
  *  project view and the global one alike, so the label never changes under the user. The global
  *  link is outside every project, so it is a plain router link. */
-export function ScopeSwitch({ scope, projectId, projectName }: { scope: 'project' | 'all'; projectId: string | null; projectName?: string | undefined }) {
+export function ScopeSwitch({ scope, projectId, projectName, projects }: { projects?: readonly { id: string; name: string }[] | undefined; scope: 'project' | 'all'; projectId: string | null; projectName?: string | undefined }) {
   const segment = (active: boolean) => cn(SEGMENT, active ? 'border-border bg-card text-foreground shadow-xs' : 'border-transparent text-muted-foreground hover:text-foreground')
   return (
-    <nav aria-label="Activity scope" data-slot="activity-scope" className="inline-flex max-w-full rounded-lg border border-border bg-muted/60 p-1">
-      {projectId === null ? null : (
-        <RouterLink to={`/p/${encodeURIComponent(projectId)}/activity`} aria-current={scope === 'project' ? 'page' : undefined} className={segment(scope === 'project')}>
-          <span className="max-w-40 truncate" title={projectName ?? projectId}>{projectName ?? projectId}</span>
+    <nav aria-label="Activity scope" data-slot="activity-scope" className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-muted/60 p-1">
+      {(projects ?? (projectId === null ? [] : [{ id: projectId, name: projectName ?? projectId }])).map((project) => (
+        <RouterLink key={project.id} to={`/p/${encodeURIComponent(project.id)}/activity`} aria-current={scope === 'project' && project.id === projectId ? 'page' : undefined} className={segment(scope === 'project' && project.id === projectId)}>
+          <span className="max-w-40 truncate" title={project.name}>{project.name}</span>
         </RouterLink>
-      )}
+      ))}
       <RouterLink to="/activity" state={{ activityProjectId: projectId }} aria-current={scope === 'all' ? 'page' : undefined} className={segment(scope === 'all')}>
         All projects
       </RouterLink>
@@ -112,9 +112,11 @@ export function ActivityHeaderActions({
   scope,
   projectId,
   projectName,
+  projects,
   grouped,
   onToggleGroup,
 }: {
+  projects?: readonly { id: string; name: string }[] | undefined
   scope: 'project' | 'all'
   projectId: string | null
   projectName?: string | undefined
@@ -125,7 +127,7 @@ export function ActivityHeaderActions({
     <div className="flex flex-wrap items-center gap-2">
       <ActivityLegendTrigger />
       {onToggleGroup ? <GroupByProjectToggle grouped={Boolean(grouped)} onToggle={onToggleGroup} /> : null}
-      <ScopeSwitch scope={scope} projectId={projectId} projectName={projectName} />
+      <ScopeSwitch scope={scope} projectId={projectId} projectName={projectName} projects={projects} />
     </div>
   )
 }
@@ -192,7 +194,7 @@ function Count({ value, bump }: { value: number; bump: number | undefined }) {
 
 function Chip({ icon, count, label, bump }: { icon: ReactNode; count: number; label: string; bump: number | undefined }) {
   return (
-    <li data-slot="activity-chip" data-chip={label} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card">
+    <li data-slot="activity-chip" data-chip={label} className="inline-flex items-center gap-[7px] px-2 py-1 text-xs text-muted-foreground">
       {icon}
       <Count value={count} bump={bump} /> {label}
     </li>

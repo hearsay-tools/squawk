@@ -239,6 +239,44 @@ function MobileActionsRow({ shown, run, previewToggle }: {
   ) : null
 }
 
+/** Pushed phone Session screen: combines the mobile Activity trigger with Preview and Webhook
+ *  controls into one 44px bar below the tabs instead of stacking separate rows. */
+function MobileSessionBar({
+  isDesktop,
+  phoneBar,
+  run,
+  previewToggle,
+  mobileActivitySlot,
+}: {
+  isDesktop: boolean
+  phoneBar: boolean
+  run: ApiRun
+  previewToggle: ReactNode
+  mobileActivitySlot: ReactNode | undefined
+}) {
+  const handoffVisible = useHandoffActionVisible(run)
+  if (isDesktop || !mobileActivitySlot) return null
+  const hasActions = phoneBar && (Boolean(previewToggle) || handoffVisible)
+  return (
+    <div
+      data-slot={hasActions ? 'run-mobile-actions' : undefined}
+      data-mobile-session-bar={phoneBar || undefined}
+      className={cn(
+        'flex flex-wrap items-center gap-2 md:hidden',
+        phoneBar && 'border-t border-border py-1',
+      )}
+    >
+      {mobileActivitySlot}
+      {hasActions ? (
+        <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2">
+          {previewToggle}
+          <HandoffAction run={run} />
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 /** The Session | Changes | Commits | Files tab row plus the linked item tabs
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
@@ -255,6 +293,18 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
   // Below md the tab row scrolls sideways rather than wrapping, so a tab can sit past the right
   // edge. The one the reader is on is brought into view — it may have been in the "+N" menu.
   const tabRowRef = useRef<HTMLDivElement>(null)
+  const [overflowEnd, setOverflowEnd] = useState(false)
+  useEffect(() => {
+    const row = tabRowRef.current
+    if (!row || isDesktop) { setOverflowEnd(false); return }
+    const update = () => setOverflowEnd(row.scrollWidth - row.clientWidth - row.scrollLeft > 1)
+    const observer = new ResizeObserver(update)
+    observer.observe(row)
+    for (const child of row.children) observer.observe(child)
+    row.addEventListener('scroll', update, { passive: true })
+    update()
+    return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
+  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files])
   // Keyed by the inline tab set too, not just the active item: a URL-only reference becomes a tab
   // only once `repoBase` resolves, so the active link can appear after mount (review g3 #2).
   const activeItemKey = activeItem ? `${activeItem.kind}#${activeItem.number}` : null
@@ -268,8 +318,9 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
       ref={tabRowRef}
       data-slot="run-tabs"
       data-phone-bar={phoneBar || undefined}
+      data-overflow-end={overflowEnd || undefined}
       className={cn(
-        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-11 max-md:[&>a]:px-3.5 max-md:[&>a]:text-[13.5px]',
+        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-11 max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
         phoneBar ? 'mt-0' : 'mt-3',
       )}
     >
@@ -451,7 +502,7 @@ export function RunHeader({
         )}
 
         <MobileActionsRow
-          shown={barSlot !== null}
+          shown={barSlot !== null && !mobileActivitySlot}
           run={run}
           previewToggle={previewToggle}
         />
@@ -466,7 +517,13 @@ export function RunHeader({
           isDesktop={isDesktop}
         />
 
-        {!isDesktop ? mobileActivitySlot : null}
+        <MobileSessionBar
+          isDesktop={isDesktop}
+          phoneBar={phoneBar}
+          run={run}
+          previewToggle={previewToggle}
+          mobileActivitySlot={mobileActivitySlot}
+        />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}
         {openChooser ? <OpenInMenuForRun run={run} canResume={runActionFlags(run).terminal} onResume={() => actions.terminal.mutate()} onClose={() => setOpenChooser(false)} /> : null}

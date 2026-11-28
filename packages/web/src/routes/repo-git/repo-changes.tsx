@@ -8,7 +8,7 @@ import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/comp
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { ChangesTree } from '../task-git/changes-tree'
-import { DiffViewToggles, MarkdownPreviewToggle } from '../task-git/diff-controls'
+import { DiffViewToggles, MarkdownPreviewHint, MarkdownPreviewToggle } from '../task-git/diff-controls'
 import { buildFileTree } from '../task-git/file-tree'
 import { AnimatedDiffStat } from '../task-git/git-toolbar'
 
@@ -77,20 +77,21 @@ export function RepoChangesSection() {
             {changes.data ? <AnimatedDiffStat stat={changes.data.stat} /> : null}
             <span className="ml-auto flex items-center gap-2">
               {/* Every width, like the task toolbar's — see `MarkdownPreviewToggle`. */}
+              {hasMarkdown && preview ? <MarkdownPreviewHint /> : null}
               {hasMarkdown ? <MarkdownPreviewToggle preview={preview} onPreviewChange={setPreview} /> : null}
               {/* Same rule as the task toolbar: unified/split exists ≥md only (phones force
                   unified); the wrap switch stays at every width. */}
               <span className="flex items-center gap-1.5">
-                <DiffViewToggles mode={mode} wrap={wrap} onModeChange={setMode} onWrapChange={setWrap} />
+                <DiffViewToggles mode={mode} wrap={wrap} onModeChange={setMode} onWrapChange={setWrap} disabled={hasMarkdown && preview} />
               </span>
             </span>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col items-stretch gap-5 [--diff-sticky-top:1rem] md:flex-row md:items-start">
+          <div className="flex min-h-0 flex-1 flex-col items-stretch gap-5 [--diff-sticky-top:0px] md:flex-row md:items-start">
             {/* Same deal as the task Changes tab: sticky AND its own scroller, so a long file list
                 never has to drag the diff to the bottom to show its last row. */}
             <aside
               data-slot="changes-tree-pane"
-              className="md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] w-full md:w-60 shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3.5 lg:w-[288px]"
+              className="md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)] w-full md:w-60 shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3.5 lg:w-[288px]"
             >
               <h2 data-slot="changes-tree-heading" className="mb-3 border-b border-border pb-3 text-xs font-semibold">Changed files</h2>
               <ChangesTree root={tree} selected={selected} onSelect={selectFile} />

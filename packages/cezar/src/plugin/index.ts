@@ -8,7 +8,26 @@ export type { AgentToolDefinition, AgentToolResult } from '../ci-wait/tool-regis
 export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescriptor } from '../workflows/run/wait-kind-registry.ts';
 export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../workflows/step-kind-registry.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
-export type { HttpRouteContext, HttpRouteDefinition, HttpRouteMethod } from '../core/http-route-registry.ts';
+export type {
+  HttpBundleRouteDefinition,
+  HttpHandlerRouteDefinition,
+  HttpRouteBundleContext,
+  HttpRouteContext,
+  HttpRouteDefinition,
+  HttpRouteMethod,
+  HttpRouteScope,
+} from '../core/http-route-registry.ts';
+export type {
+  ProjectPluginState,
+  ServerForgePort,
+  ServerHookDefinition,
+  ServerPluginContext,
+  ServerProjectEntry,
+  ServerProjectHandle,
+  ServerProjectManagerPort,
+  ServerStartContext,
+  ServerWorkspaceEventsPort,
+} from '../core/server-hook-registry.ts';
 export type { RunSlots, DeletionGate, DeletionGateContext, DeletionKind, ReclaimPreparation, ReclaimContext, RemovalCleanup } from '../runs/removal-slots.ts';
 export type { LaunchCockpitAddress, LaunchPartContext, LaunchPartContribution, LaunchPartDefinition } from '../core/launch-registry.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';

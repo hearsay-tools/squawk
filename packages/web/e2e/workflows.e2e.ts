@@ -197,7 +197,7 @@ describe('workflow builder against the live dry-run server', () => {
             const summary = step.querySelector('[data-slot="wb-step-summary"]');
             const sr = summary.getBoundingClientRect(), hr = heading.getBoundingClientRect(), cr = step.getBoundingClientRect();
             const style = getComputedStyle(summary), saveStyle = getComputedStyle(save), deleteStyle = getComputedStyle(removeFile);
-            const controls = ['[data-slot="wb-step-grip"]', '[data-slot="wb-step-actions"]', '${addButton(ALPHA)}']
+            const controls = ['[data-slot="wb-step-grip"]', '[data-slot="wb-step-remove"]', '${addButton(ALPHA)}']
               .map(selector => {
                 const element = document.querySelector(selector), rect = element.getBoundingClientRect();
                 const hit = getComputedStyle(element, '::after');
@@ -254,7 +254,7 @@ describe('workflow builder against the live dry-run server', () => {
               '[data-slot="wb-delete"]',
               '[data-slot="wb-save"]',
               '[data-slot="wb-step-grip"]',
-              '[data-slot="wb-step-actions"]',
+              '[data-slot="wb-step-remove"]',
               addButton(ALPHA),
             ]) {
               focusWithKeyboard(browser, selector)

@@ -465,11 +465,11 @@ describe('the hand-to-agent pickers (#385)', () => {
       expect(document.querySelectorAll('[data-slot="gh-workflow-option"]')).toHaveLength(2),
     )
 
-    const search = screen.getByPlaceholderText('search workflows…')
+    const search = screen.getByPlaceholderText('Search workflows…')
     expect(document.activeElement).toBe(search.closest('[data-slot="popover-content"]'))
 
     // cmdk filtering: a query narrows the list.
-    fireEvent.change(screen.getByPlaceholderText('search workflows…'), { target: { value: 'ship' } })
+    fireEvent.change(screen.getByPlaceholderText('Search workflows…'), { target: { value: 'ship' } })
     await waitFor(() =>
       expect(document.querySelectorAll('[data-slot="gh-workflow-option"]')).toHaveLength(1),
     )
@@ -514,7 +514,7 @@ describe('the hand-to-agent pickers (#385)', () => {
     expect(document.querySelector('[data-slot="gh-skills-trigger"]')?.textContent).toContain('· 2')
 
     // The filter narrows the list but can never hide the selection — the chips live outside.
-    fireEvent.change(screen.getByPlaceholderText('search skills…'), { target: { value: 'team' } })
+    fireEvent.change(screen.getByPlaceholderText('Search skills…'), { target: { value: 'team' } })
     await waitFor(() =>
       expect(document.querySelectorAll('[data-slot="gh-skill-option"]')).toHaveLength(1),
     )
@@ -563,7 +563,7 @@ describe('the hand-to-agent pickers (#385)', () => {
     )
 
     // "fix project" should match om-fix (name splits "om","fix" + description "project fixer")
-    fireEvent.change(screen.getByPlaceholderText('search skills…'), { target: { value: 'fix project' } })
+    fireEvent.change(screen.getByPlaceholderText('Search skills…'), { target: { value: 'fix project' } })
     await waitFor(() => {
       const visible = [...document.querySelectorAll('[data-slot="gh-skill-option"]')]
       expect(visible).toHaveLength(1)
@@ -976,10 +976,10 @@ it.each(['unavailable', 'failed'])('keeps typed ids usable in handoff when the r
   })
   await openDetail()
   fireEvent.click(await screen.findByRole('button', { name: 'Choose skills' }))
-  fireEvent.change(screen.getByPlaceholderText('search skills…'), { target: { value: 'plugin:unchecked' } })
+  fireEvent.change(screen.getByPlaceholderText('Search skills…'), { target: { value: 'plugin:unchecked' } })
   fireEvent.click(await screen.findByText('Use skill id “plugin:unchecked” (unchecked)'))
   expect(document.querySelector('[data-slot="gh-skill-chips"]')?.textContent).toContain('plugin:unchecked (unchecked)')
-  fireEvent.keyDown(screen.getByPlaceholderText('search skills…'), { key: 'Escape' })
+  fireEvent.keyDown(screen.getByPlaceholderText('Search skills…'), { key: 'Escape' })
   await waitForAgentRunEnabled()
   fireEvent.click(screen.getByRole('button', { name: /Run agent on this issue/ }))
   await waitFor(() => expect(postedRun(sent)).toMatchObject({ steps: [{ skill: 'plugin:unchecked' }] }))

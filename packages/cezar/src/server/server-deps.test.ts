@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AutomationStore } from '../automations/store.ts';
 import { AGENT_MODELS_LOCKED_ENV } from '../core/agent-model-policy.ts';
 import { ProviderAuthService, type ProviderId, type ProviderStatusResponse } from '../core/provider-auth.ts';
 import { registeredRunners } from '../core/runner-registry.ts';
@@ -154,27 +153,23 @@ describe('createBootContext', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it('seeds the context from the caller deps', () => {
-    const automationStore = {} as AutomationStore;
-    const context = createBootContext({ home: testHome(), bootProjectId: 'boot', store, manager, automationStore }, root, dataDir);
+  it('seeds the context and keyed plugin state from the caller deps', () => {
+    const marker = { ok: true };
+    const context = createBootContext({ home: testHome(), bootProjectId: 'boot', store, manager, bootProjectState: { 'plugin:state': marker } }, root, dataDir);
     expect(context).toMatchObject({ id: 'boot', root, dataDir });
     expect(context.store).toBe(store);
     expect(context.manager).toBe(manager);
-    expect(context.automationStore).toBe(automationStore);
+    expect(context.state.get('plugin:state')).toBe(marker);
   });
 
-  it('names the boot project `default` and opens its own automation store when none is injected', () => {
+  it('names the boot project `default` with an empty plugin state map when none is injected', () => {
     const context = createBootContext({ home: testHome(), store, manager }, root, dataDir);
     expect(context.id).toBe('default');
-    expect(context.automationStore).toBeInstanceOf(AutomationStore);
-    expect(context.automationStore.dataDir).toBe(dataDir);
-  });
-
-  it('does not open the default automation store when one is injected', () => {
-    const open = vi.spyOn(AutomationStore, 'open');
-    createBootContext({ home: testHome(), store, manager, automationStore: {} as AutomationStore }, root, dataDir);
-    expect(open).not.toHaveBeenCalled();
-    open.mockRestore();
+    expect(context.state.get('plugin:state')).toBeUndefined();
+    context.state.set('plugin:state', 42);
+    expect(context.state.get('plugin:state')).toBe(42);
+    expect(context.state.delete('plugin:state')).toBe(true);
+    expect(context.state.get('plugin:state')).toBeUndefined();
   });
 });
 

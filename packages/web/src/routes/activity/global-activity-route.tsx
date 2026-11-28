@@ -44,14 +44,14 @@ function useRailIds(): string[] | undefined {
 
 /** The project the scope switch leads back to: the one this history entry came from, else the
  *  boot project. Its name labels the segment. */
-function useReturnProject(): { id: string | null; name: string | undefined } {
+function useReturnProject() {
   const projects = useProjects().data
   const health = useHealth()
   const returnProjectId: unknown = useLocation().state?.activityProjectId
   const boot = projects?.bootProject ?? health.data?.bootProject ?? null
   // Keep the origin per history entry: another tab or a later visit cannot replace it.
   const id = typeof returnProjectId === 'string' && projects?.projects.some((project) => project.id === returnProjectId && project.status !== 'missing') ? returnProjectId : boot
-  return { id, name: projects?.projects.find((project) => project.id === id)?.name }
+  return { id, name: projects?.projects.find((project) => project.id === id)?.name, projects: projects?.projects }
 }
 
 export function GlobalActivityRoute() {
@@ -92,6 +92,7 @@ export function GlobalActivityRoute() {
         scopeSwitch: (
           <ActivityHeaderActions
             scope="all"
+            projects={back.projects}
             projectId={back.id}
             projectName={back.name}
             grouped={grouped}

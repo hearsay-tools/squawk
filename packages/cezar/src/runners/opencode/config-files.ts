@@ -67,7 +67,11 @@ export const OPENCODE_AGENT_CONFIG: RunnerAgentConfig = {
   label: 'OpenCode',
   note: EDITOR_PLUS_COMMIT_NOTE,
   groups: [
-    { id: 'settings', label: 'Settings' },
+    {
+      id: 'settings',
+      label: 'Settings',
+      note: 'Covers both OpenCode settings and MCP servers (under the "mcp" key in opencode.json).',
+    },
     {
       id: 'mcp',
       label: 'MCP',

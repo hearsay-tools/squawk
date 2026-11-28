@@ -107,6 +107,15 @@ describe('the Commits tab route', () => {
     await waitFor(() => expect(secondRow?.textContent).toContain('+7'))
   })
 
+  it('parks the diff file headers flush at the top, with no 16px sticky offset', async () => {
+    renderCommits(RUN, COMMITS)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit-preview"] [data-slot="diff-file"]')).not.toBeNull())
+    const classes: string[] = []
+    for (let node = document.querySelector('[data-slot="task-commit-preview"] [data-slot="diff-file"]'); node; node = node.parentElement) classes.push(node.className)
+    expect(classes.join(' ')).toContain('[--diff-sticky-top:0px]')
+    expect(classes.join(' ')).not.toMatch(/\[--diff-sticky-top:1rem\]/)
+  })
+
   // A usage-limit hold has no session, so the engine does not own it (`engineOwnsRun`): the tab
   // reads it like any parked run.
   it('lists the commits of a usage-limit hold', async () => {

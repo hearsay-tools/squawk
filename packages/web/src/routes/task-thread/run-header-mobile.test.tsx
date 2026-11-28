@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -49,14 +50,14 @@ function Probe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session') {
+function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivitySlot?: ReactNode) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[entry]}>
           <AppShell>
             <Routes>
-              <Route path="/tasks/:id" element={<RunHeader run={run} tab={tab} />} />
+              <Route path="/tasks/:id" element={<RunHeader run={run} tab={tab} mobileActivitySlot={mobileActivitySlot} />} />
               <Route path="/" element={<p>tasks list</p>} />
             </Routes>
             <Probe />
@@ -314,4 +315,37 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(await screen.findByRole('menuitem', { name: 'Archive task' })).toBeTruthy()
     expect(within(topBar()).queryByRole('button', { name: /archive/i })).toBeNull()
   })
+
+  it('combines Activity and webhook actions into one row below tabs on the phone Session screen', () => {
+    renderScreen(
+      '/tasks/r1',
+      { ...record, notify: true },
+      'session',
+      <button type="button" data-slot="run-activity-trigger-mobile">Activity</button>,
+    )
+    const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
+    const tabs = header.querySelector('[data-slot="run-tabs"]') as HTMLElement
+    const combinedRows = header.querySelectorAll('[data-slot="run-mobile-actions"]')
+    expect(combinedRows).toHaveLength(1)
+    const combined = combinedRows[0] as HTMLElement
+    expect(combined.getAttribute('data-mobile-session-bar')).toBe('true')
+    expect(tabs.compareDocumentPosition(combined) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(combined.querySelector('[data-slot="run-activity-trigger-mobile"]')).not.toBeNull()
+    expect(within(combined).getByRole('button', { name: /webhook actions/i })).toBeTruthy()
+  })
+})
+
+it.each([360, 390])('shows the overflow cue only while tabs remain beyond the end at %spx', (width) => {
+  renderScreen()
+  const row = document.querySelector('[data-slot="run-tabs"]')!
+  Object.defineProperties(row, {
+    scrollWidth: { configurable: true, value: 600 },
+    clientWidth: { configurable: true, value: width },
+    scrollLeft: { configurable: true, value: 0 },
+  })
+  fireEvent.scroll(row)
+  expect(row.getAttribute('data-overflow-end')).toBe('true')
+  Object.defineProperty(row, 'scrollLeft', { configurable: true, value: 600 - width })
+  fireEvent.scroll(row)
+  expect(row.hasAttribute('data-overflow-end')).toBe(false)
 })

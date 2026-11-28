@@ -1,6 +1,6 @@
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { invalidateLiveReads } from './live-coordinator'
-import type { WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
+import type { AutomationsAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
 import {
   API_PREFIX,
   apiPath,
@@ -135,7 +135,7 @@ export function errorFor(status: number, statusText: string, body: string): ApiE
  * `Record<string, unknown>`) infers a weaker response than the DTO it replaces, so those wait
  * until the server tightens its own return types.
  */
-export const cez = createSquawkClient<AppType>({
+export const cez = createSquawkClient<AppType | AutomationsAppType>({
   // The base URL is resolved per request, not baked in at construction: this module is imported
   // before `main.tsx` configures it, and a `<meta>`-configured deployment must still take
   // effect. `hc` builds a root-relative URL, so prefixing here is the whole job.

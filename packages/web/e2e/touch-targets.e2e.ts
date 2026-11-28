@@ -78,7 +78,7 @@ function appearance(density: string, theme: string) {
 // The mobile menu button is a real 64x44 box (#620), so it is measured as it is.
 const hitRectExpression = `(el) => {
   const box = el.getBoundingClientRect();
-  if (!el.matches('[data-slot="wb-step-grip"], [data-slot="wb-step-actions"]')) return box;
+  if (!el.matches('[data-slot="wb-step-grip"], [data-slot="wb-step-remove"]')) return box;
   const pseudo = getComputedStyle(el, '::after');
   if (pseudo.content === 'none' || pseudo.position !== 'absolute') return box;
   const left = box.left + parseFloat(pseudo.left), top = box.top + parseFloat(pseudo.top);
@@ -129,7 +129,7 @@ function region(selector: string, mobile: boolean) {
     const r = (${hitRectExpression})(el);
     const cx=r.left+r.width/2, cy=r.top+r.height/2;
     const points = [[r.left+1,cy], [r.right-1,cy], [cx,r.top+1], [cx,r.bottom-1], [cx,cy]];
-    if (el.matches('[data-slot="wb-step-grip"], [data-slot="wb-step-actions"]'))
+    if (el.matches('[data-slot="wb-step-grip"], [data-slot="wb-step-remove"]'))
       points.push([r.left+1,r.top+1], [r.right-1,r.top+1], [r.left+1,r.bottom-1], [r.right-1,r.bottom-1]);
     return {width:r.width, height:r.height, x:r.left+2, y:cy,
       contained:r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight,
@@ -289,14 +289,12 @@ describe('density-independent mobile action targets (#166)', () => {
           browser.screenshot(`${artifacts}/${width}-${density}-${theme}-follow-up.png`, { viewport: true })
 
           browser.goto(`${baseUrl}/p/${project}/workflows`)
-          browser.waitForFunction(`document.querySelector('[data-slot="wb-step-actions"]') !== null`)
+          browser.waitForFunction(`document.querySelector('[data-slot="wb-step-remove"]') !== null`)
           appearance(density, theme)
           clearWithKeyboard(browser, '[data-slot="wb-name"]')
           browser.fill('[data-slot="wb-name"]', 'Kept workflow draft')
           expect(targetAudit().overlaps).toEqual([])
           region('[data-slot="wb-step-grip"]', mobile)
-          tapEdge('[data-slot="wb-step-actions"]', mobile)
-          browser.waitForFunction(`document.querySelector('[data-slot="wb-step-remove"]') !== null`)
           tapEdge('[data-slot="wb-step-remove"]', mobile)
           expect(browser.count('[data-slot="wb-step"]')).toBe(0)
           tapEdge('[data-slot="wb-skill"][data-skill="touch-check"] [data-slot="wb-skill-add"]', mobile)
@@ -409,13 +407,11 @@ describe('keyboard, draft and choice journeys across appearance changes (hearsay
       expect(browser.evaluate(`document.querySelector('${textarea}').value`)).toBe('Follow-up draft')
 
       browser.goto(`${baseUrl}/p/${project}/workflows`)
-      browser.waitForFunction(`document.querySelector('[data-slot="wb-step-actions"]') !== null`)
+      browser.waitForFunction(`document.querySelector('[data-slot="wb-step-remove"]') !== null`)
       appearance(density, theme)
       clickInView(browser, '[data-slot="wb-name"]')
       clearWithKeyboard(browser, '[data-slot="wb-name"]')
       browser.fill('[data-slot="wb-name"]', 'Kept workflow draft')
-      clickInView(browser, '[data-slot="wb-step-actions"]')
-      browser.waitForFunction(`document.querySelector('[data-slot="wb-step-remove"]') !== null`)
       clickInView(browser, '[data-slot="wb-step-remove"]')
       browser.waitForFunction(`document.querySelectorAll('[data-slot="wb-step"]').length === 0`)
       clickInView(browser, '[data-slot="wb-skill"][data-skill="touch-check"] [data-slot="wb-skill-add"]')

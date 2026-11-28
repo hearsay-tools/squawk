@@ -76,3 +76,53 @@ describe('PlanList', () => {
     expect(rows[1]!.querySelector('[data-slot="plan-tag"]')).toBeNull()
   })
 })
+
+describe('PlanList — wrapped rows on a phone (hearsay-tools/squawk#4383)', () => {
+  const LONG = 'Wrap the mobile plan step descriptions so the full action text stays readable on a 360px phone screen'
+
+  it('never truncates or clips an action: the text wraps and breaks long words', () => {
+    render(<PlanList entries={[{ content: LONG, status: PLAN_STATUS.pending }]} />)
+    const row = document.querySelector('[data-slot="plan-item"]')!
+    const text = row.querySelector('[data-slot="plan-text"]')!
+    expect(text.textContent).toBe(LONG)
+    expect(text.className).toContain('break-words')
+    expect(text.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|line-clamp|overflow-hidden/)
+    expect(row.className).toContain('flex-wrap')
+    expect(row.className).toContain('min-w-0')
+    expect(row.className).not.toContain('truncate')
+  })
+
+  it('keeps the in-progress tag in the wrapping row, unshrunk, with its muted contrast tokens', () => {
+    render(<PlanList entries={[{ content: LONG, status: PLAN_STATUS.in_progress }]} />)
+    const row = document.querySelector('[data-slot="plan-item"]')!
+    const tag = row.querySelector('[data-slot="plan-tag"]')!
+    expect(tag.textContent).toBe('in progress')
+    expect(tag.className).toContain('shrink-0')
+    expect(tag.className).toContain('ml-auto')
+    // Theme tokens, not fixed colours: the same classes read in the dark and the light theme.
+    expect(tag.className).toContain('bg-muted')
+    expect(tag.className).toContain('text-muted-foreground')
+    expect(row.querySelector('[data-slot="plan-text"]')!.textContent).toBe(LONG)
+  })
+
+  it.each(['dark', 'light'])('keeps every status glyph and ink token in the %s theme', (theme) => {
+    document.documentElement.className = theme
+    try {
+      render(<PlanList entries={Object.values(PLAN_STATUS).map((status) => ({ content: `${status} ${LONG}`, status }))} />)
+      const rows = [...document.querySelectorAll('[data-slot="plan-item"]')]
+      expect(rows).toHaveLength(Object.values(PLAN_STATUS).length)
+      for (const row of rows) {
+        // The decorative glyph stays hidden from assistive tech; the text is the accessible name.
+        expect(row.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
+        expect(row.querySelector('[data-slot="plan-text"]')!.textContent).toContain(LONG)
+      }
+      const byStatus = (status: string) => rows.find((row) => row.getAttribute('data-status') === status)!
+      expect(byStatus('completed').className).toContain('text-soft-foreground')
+      expect(byStatus('completed').className).toContain('line-through')
+      expect(byStatus('pending').className).toContain('text-muted-foreground')
+      expect(byStatus('cancelled').className).toContain('text-disabled-foreground')
+    } finally {
+      document.documentElement.className = ''
+    }
+  })
+})

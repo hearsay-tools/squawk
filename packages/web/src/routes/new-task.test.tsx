@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workspaceQueryKeys } from '@/api/queries'
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
-import { SWITCH_THUMB_COLORS, SWITCH_TRACK_COLORS } from '@/components/ui/switch'
 import { resetToasts } from '@/components/ui/toaster'
 import { readDraft, resetDraft, writeDraft } from './new-task-draft'
 
@@ -325,19 +324,28 @@ describe('submit', () => {
     expect(screen.queryByText(/recommends an interactive run/i)).toBeNull()
   })
 
-  it('draws its toggles with the shared Switch colours, keyed on the same data-state', async () => {
+  it('draws its toggles with the shared Switch, role switch', async () => {
     serve()
     renderNewTask()
     const control = await waitFor(() => document.querySelector('[data-slot="worktree-toggle"]')!)
-    const track = control.querySelector('[data-slot="toggle-track"]')!
-    const thumb = track.firstElementChild!
-    expect(track.getAttribute('data-state')).toBe('checked')
-    expect(thumb.getAttribute('data-state')).toBe('checked')
-    for (const token of SWITCH_TRACK_COLORS.split(' ')) expect(track.classList.contains(token)).toBe(true)
-    for (const token of SWITCH_THUMB_COLORS.split(' ')) expect(thumb.classList.contains(token)).toBe(true)
+    expect(control.getAttribute('role')).toBe('switch')
+    expect(control.getAttribute('data-state')).toBe('checked')
     fireEvent.click(control)
-    expect(track.getAttribute('data-state')).toBe('unchecked')
-    expect(thumb.getAttribute('data-state')).toBe('unchecked')
+    expect(control.getAttribute('data-state')).toBe('unchecked')
+    expect(document.querySelector('[data-slot="toggle-track"]')).toBeNull()
+  })
+
+  it('mutes Base branch while Worktree is off', async () => {
+    serve()
+    renderNewTask()
+    const control = await waitFor(() => document.querySelector('[data-slot="worktree-toggle"]')!)
+    const row = document.querySelector('[data-slot="base-branch-row"]')!
+    expect(row.hasAttribute('data-inactive')).toBe(false)
+    fireEvent.click(control)
+    expect(row.hasAttribute('data-inactive')).toBe(true)
+    expect(row.textContent).toContain('Not used while Worktree is off.')
+    expect(document.querySelector('[data-slot="execution-summary"]')?.hasAttribute('hidden')).toBe(false)
+    expect(document.querySelector('[data-slot="execution-summary"]')?.textContent).toContain('no worktree')
   })
 
   it('lets a multi-step workflow opt out and submits worktree:false', async () => {
@@ -534,8 +542,8 @@ describe('the Notify webhook toggle (#589)', () => {
     await waitFor(() => expect(toggle()).not.toBeNull())
     expect(toggle()!.getAttribute('aria-checked')).toBe('false')
     // The row names the action. The host and path stay on the tooltip (#614).
-    expect(toggle()!.textContent).toContain('Send status changes')
-    expect(toggle()!.textContent).not.toContain('bot.example')
+    expect(toggle()!.closest('label')!.textContent).toContain('Send status changes')
+    expect(toggle()!.closest('label')!.textContent).not.toContain('bot.example')
     fireEvent.click(toggle()!)
     expect(toggle()!.getAttribute('aria-checked')).toBe('true')
     fireEvent.change(textarea(), { target: { value: 'do it' } })
@@ -551,8 +559,8 @@ describe('the Notify webhook toggle (#589)', () => {
     for (const on of [false, true]) {
       if (on) fireEvent.click(toggle()!)
       expect(toggle()!.getAttribute('aria-checked')).toBe(String(on))
-      expect(toggle()!.outerHTML).not.toContain('secret')
-      expect(toggle()!.getAttribute('title')).toContain('bot.example/hooks/cez')
+      expect(toggle()!.closest('label')!.outerHTML).not.toContain('secret')
+      expect(toggle()!.closest('label')!.getAttribute('title')).toContain('bot.example/hooks/cez')
     }
   })
 })

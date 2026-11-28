@@ -168,7 +168,7 @@ export interface RunnerConfigFiles {
    *  once, with each runner that lists it as a reader. */
   readonly files: readonly RunnerConfigFile[];
   /** The runner's tab in Settings → Agent config: its name, notes and groups. The cockpit filters
-   *  the agent config route's files into the groups by each file's `runners`, `kind` and `holdsMcp`. */
+   *  the agent config route's files into the groups by each file's `runners` and `kind`. */
   readonly agentConfig: RunnerAgentConfig;
 }
 

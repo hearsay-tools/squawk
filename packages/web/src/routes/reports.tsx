@@ -8,6 +8,7 @@ import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { REPORTS_QUERY_MAX } from '@open-mercato/cezar-api-client/contract/reports'
 import { ArrowUpRightIcon, ChevronRightIcon, EyeIcon, FileTextIcon } from 'lucide-react'
 import { SearchIcon } from '@/components/design-icons'
+import { RelativeTime } from '@/components/data-primitives'
 import { HtmlReportFrame } from '@/components/html-report-frame'
 import {
   PAGE_SHELL_SPLIT_MIN_WIDTH,
@@ -20,7 +21,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Link } from '@/lib/project-router'
-import { shortAge } from '@/lib/format'
 import { reportTitle } from '@/lib/report-title'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
@@ -29,13 +29,6 @@ import './reports.css'
 
 // Keep the source entry through both native Back and the reader's fallback navigation.
 const positions = new Map<string, { scroll: number; row: string; pages: number }>()
-
-/** Localized full date/time for the timestamp tooltip. */
-function formatFullReportTimestamp(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
-}
 
 /**
  * Tracks whether the Reports content area is wide enough for the side-by-side preview pane
@@ -214,13 +207,7 @@ export function ReportsRoute() {
                             <span className="min-w-0 truncate" title={report.taskTitle}>{report.taskTitle}</span>
                           </Link>
                           <span aria-hidden="true" className="shrink-0">·</span>
-                          <time
-                            className="shrink-0 tabular-nums"
-                            dateTime={report.createdAt}
-                            title={formatFullReportTimestamp(report.createdAt)}
-                          >
-                            {publishedAge(report.createdAt)}
-                          </time>
+                          <RelativeTime className="shrink-0" iso={report.createdAt} prefix="Published · " />
                         </div>
                       </div>
                       {showPreview ? (
@@ -291,7 +278,7 @@ function ReportPreviewPane({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-foreground">{reportTitle(report)}</h2>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {report.taskTitle} · {publishedAge(report.createdAt)}
+            {report.taskTitle} · <RelativeTime iso={report.createdAt} prefix="Published · " />
           </p>
         </div>
         <Button variant="outline" size="sm" asChild className="h-auto min-h-8 shrink-0 py-1.5">
@@ -342,12 +329,4 @@ function ReportPreviewBody({ report }: { report: Report }) {
       className="min-h-0 flex-1"
     />
   )
-}
-
-/** "Published · 37s" / "Published just now": the word says what a bare "37s" measures, and the
- *  age keeps the compact form every other list in the cockpit uses (no trailing "ago"). */
-function publishedAge(createdAt: string): string {
-  const age = shortAge(createdAt)
-  if (!age) return ''
-  return age === 'just now' ? 'Published just now' : `Published · ${age}`
 }

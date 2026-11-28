@@ -78,8 +78,8 @@
   [data-slot='switch-thumb'][data-state='checked'] { translate: 20px; }
   [data-slot='switch-thumb'][data-state='unchecked'] { translate: 2px; }
   /* Square layout targets; the number glyph keeps its own rounded visual. */
-  [data-slot='wb-step-heading'] :is([data-slot='wb-step-grip'], [data-slot='wb-step-actions']) { border-radius: 0; }
-  [data-slot='wb-step-heading'] :is([data-slot='wb-step-grip'], [data-slot='wb-step-actions'])::after { content: none; }
+  [data-slot='wb-step-heading'] :is([data-slot='wb-step-grip'], [data-slot='wb-step-remove']) { border-radius: 0; }
+  [data-slot='wb-step-heading'] :is([data-slot='wb-step-grip'], [data-slot='wb-step-remove'])::after { content: none; }
 }
 
 /* Consumers can opt into fixed header/actions without changing legacy dialog children. */

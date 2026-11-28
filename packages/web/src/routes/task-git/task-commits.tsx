@@ -172,7 +172,7 @@ function CommitsWorkspace({
                   subtitle="This commit carries no diff of its own — a merge commit's changes live on the commits it merged."
                 />
               ) : (
-                <div className="p-4 [--diff-sticky-top:0px] md:[--diff-sticky-top:1rem]">
+                <div className="p-4 [--diff-sticky-top:0px]">
                   <Diff
                     viewRef={diffRef}
                     files={activeCommit.data.files}
@@ -202,7 +202,7 @@ function CommitDiffView({ runId, sha }: { runId: string; sha: string }) {
       backLabel="All commits"
       slot="task-commit"
       className="mx-auto flex min-h-0 w-full max-w-[var(--measure)] flex-1 flex-col"
-      diffClassName="px-4 py-4 [--diff-sticky-top:0px] md:[--diff-sticky-top:1rem] md:px-9"
+      diffClassName="px-4 py-4 [--diff-sticky-top:0px] md:px-9"
     />
   )
 }

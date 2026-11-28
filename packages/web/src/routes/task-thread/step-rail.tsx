@@ -73,16 +73,20 @@ export function StepRail({ steps, runStatus = 'running' }: { steps: StepState[];
           key={step.id}
           data-slot="step-row"
           data-visual={stepGlyph(step.status, runStatus)}
-          className="flex min-h-[22px] min-w-0 items-center gap-2 text-[13px] text-muted-foreground"
+          // Wraps, never truncates: a long step title reads in full on a phone, and the step
+          // metadata drops to its own right-aligned line when the title leaves it no room.
+          className="flex min-h-[22px] min-w-0 flex-wrap items-start gap-x-2 gap-y-0.5 text-[13px] text-muted-foreground [&>svg]:mt-[3px]"
         >
           <RailIcon visual={stepGlyph(step.status, runStatus)} />
-          <span className="min-w-0 truncate font-medium text-foreground">{step.name}</span>
+          <span data-slot="step-name" className="min-w-0 flex-1 basis-32 break-words font-medium text-foreground">
+            {step.name}
+          </span>
           {step.iterations > 1 ? (
             <span data-slot="step-iterations" className="shrink-0 text-xs text-soft-foreground tabular-nums">
               ×{step.iterations}
             </span>
           ) : null}
-          <span className="ml-auto shrink-0 pl-2 text-xs text-soft-foreground tabular-nums">
+          <span data-slot="step-meta" className="ml-auto max-w-full min-w-0 pl-2 text-right text-xs leading-5 break-words text-soft-foreground tabular-nums">
             {step.pluginKind ?? step.kind} · step {index + 1} of {steps.length}
           </span>
         </div>

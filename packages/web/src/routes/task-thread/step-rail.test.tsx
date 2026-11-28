@@ -114,6 +114,55 @@ describe('StepRail', () => {
   })
 })
 
+describe('StepRail — wrapped rows on a phone (hearsay-tools/squawk#4383)', () => {
+  const LONG = 'Implement the approved issue specification and wrap every long workflow step title'
+
+  it('never hides a long step name: it wraps beside the step metadata', () => {
+    render(<StepRail steps={[step('implement', 'running', { name: LONG, iterations: 2 })]} />)
+    const row = document.querySelector('[data-slot="step-row"]')!
+    const name = row.querySelector('[data-slot="step-name"]')!
+    expect(name.textContent).toBe(LONG)
+    expect(name.className).toContain('break-words')
+    expect(name.className).toContain('min-w-0')
+    expect(name.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|line-clamp|overflow-hidden/)
+    expect(row.className).toContain('flex-wrap')
+    expect(row.className).not.toContain('truncate')
+    // The ×N mark keeps its size; the metadata is capped at the row width (next test).
+    expect(row.querySelector('[data-slot="step-meta"]')!.textContent).toBe('agent · step 1 of 1')
+    expect(row.querySelector('[data-slot="step-iterations"]')!.className).toContain('shrink-0')
+  })
+
+  it('lets a 64-character unbroken pluginKind wrap inside the row instead of overflowing it', () => {
+    const pluginKind = 'k'.repeat(64) // the contract's longest valid pluginKind
+    render(<StepRail steps={[step('deploy', 'running', { name: LONG, kind: STEP_KIND.plugin, pluginKind })]} />)
+    const meta = document.querySelector('[data-slot="step-meta"]')!
+    expect(meta.textContent).toBe(`${pluginKind} · step 1 of 1`)
+    expect(meta.className).toContain('max-w-full')
+    expect(meta.className).toContain('min-w-0')
+    expect(meta.className).toContain('break-words')
+    expect(meta.className).toContain('text-right')
+    expect(meta.className).not.toContain('shrink-0')
+    expect(meta.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|overflow-hidden/)
+  })
+
+  it.each(['dark', 'light'])('keeps the glyph roles and ink tokens in the %s theme', (theme) => {
+    document.documentElement.className = theme
+    try {
+      render(<StepRail steps={[step('a', 'done', { name: LONG }), step('b', 'running', { name: LONG }), step('c', 'pending', { name: LONG })]} />)
+      const status = screen.getByRole('status', { name: 'Step running' })
+      expect(status.getAttribute('class')).toContain('stroke-pending')
+      expect(status.getAttribute('class')).toContain('[html.light_&]:stroke-pending-strong')
+      expect(status.getAttribute('class')).toContain('motion-reduce:animate-none')
+      const names = [...document.querySelectorAll('[data-slot="step-name"]')]
+      expect(names.map((name) => name.textContent)).toEqual([LONG, LONG, LONG])
+      for (const name of names) expect(name.className).toContain('text-foreground')
+      for (const meta of document.querySelectorAll('[data-slot="step-meta"]')) expect(meta.className).toContain('text-soft-foreground')
+    } finally {
+      document.documentElement.className = ''
+    }
+  })
+})
+
 describe('activeStepIndex — who the Workflow row speaks for', () => {
   it('points at the first in-flight step, else the last (a finished run reads "N of N")', () => {
     expect(activeStepIndex(undefined, [step('a', 'done'), step('b', 'running'), step('c', 'pending')])).toBe(1)

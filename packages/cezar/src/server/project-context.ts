@@ -6,9 +6,8 @@ import { resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-import { AutomationStore } from '../automations/store.ts';
+import { createProjectPluginState, type ProjectPluginState } from '../core/server-hook-registry.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
-import { reconcileAutomationReceipts } from '../automations/task-template.ts';
 import { DEFAULT_WORKTREE_RETENTION, resolveWorktreeRetention } from '../config.ts';
 import { pruneOrphans } from '../git-worktree.ts';
 import { sweepPreviewLeftovers } from '../preview/dev-server.ts';
@@ -48,7 +47,8 @@ export interface ProjectContext {
   dataDir: string;
   store: RunStore;
   manager: ProjectRunManager;
-  automationStore: AutomationStore;
+  /** Keyed per-project plugin state owned by registered features (hearsay-tools/squawk#4442). */
+  readonly state: ProjectPluginState;
 }
 
 /** What a project's routes, delegation and automations call on its run engine: the port a test fake implements
@@ -57,7 +57,7 @@ export type ProjectRunManager = DelegationManager & Pick<RunManager,
   | 'adoptOrphanedRun' | 'cancel' | 'cancelAutoResume' | 'ciProgress' | 'claimForBranchCleanup' | 'claimForPublish' | 'claimWorktreeReclaim'
   | 'cockpitAddress' | 'continueRun' | 'createRunner' | 'deferMessage' | 'dispose' | 'editQueuedMessage' | 'editTask' | 'enqueueMessage'
   | 'finish' | 'finishBlockedReason' | 'isActive' | 'recover' | 'removeQueuedMessage' | 'respondPermission' | 'sendMessage'
-  | 'setAutomationTools' | 'setCockpitAddress' | 'setDelegationProvisioner' | 'setSkillCatalog' | 'startRun' | 'startRunIdempotent'>;
+  | 'setToolService' | 'setCockpitAddress' | 'setDelegationProvisioner' | 'setSkillCatalog' | 'startRun' | 'startRunIdempotent'>;
 
 /** Minimal registry shape the context map needs — matches
  *  `workspace/projects.ts` `ProjectListEntry` structurally, but injected so
@@ -98,10 +98,6 @@ export interface ProjectContextDeps {
   /** Registry lookup — the workspace `listProjects()` in production. */
   listProjects: () => Promise<readonly ProjectContextSource[]>;
   home: Home;
-  /** Resolve the one automation store owned by this project. Production
-   *  injects the workspace automation coordinator's cached store so API
-   *  mutations and scheduler reads share the same in-memory state. */
-  automationStore?: (projectId: string, root: string) => AutomationStore;
   /** Workspace-wide parallel-cap semaphore (spec 2026-07-20, step 2.5). Boot
    *  passes the ONE instance it already gave the boot manager, so every
    *  project's RunManager counts against the same `resources.maxParallel`.
@@ -223,6 +219,8 @@ export class ProjectContexts {
   private readonly storeCleanups = new WeakMap<RunStore, Array<() => void>>();
   /** Live `onContextBuilt` subscribers (workspace SSE, step 2.8). */
   private readonly builtListeners = new Set<(ctx: ProjectContext) => void>();
+  /** Live `onContextDisposed` subscribers (server plugin hooks, hearsay-tools/squawk#4442). */
+  private readonly disposedListeners = new Set<(ctx: ProjectContext) => void>();
   /** One semaphore for every manager this map builds — injected by boot,
    *  private-but-shared otherwise. */
   private readonly semaphore: WorkspaceSemaphore;
@@ -382,6 +380,12 @@ export class ProjectContexts {
     return () => this.builtListeners.delete(listener);
   }
 
+  /** Subscribe to context disposal; invoked before manager/store teardown. Returns an unsubscribe. */
+  onContextDisposed(listener: (ctx: ProjectContext) => void): () => void {
+    this.disposedListeners.add(listener);
+    return () => this.disposedListeners.delete(listener);
+  }
+
   /**
    * Subscribe at the earliest RunStore lifecycle point: immediately after a
    * lazy project's store opens and before its manager can recover runs. This
@@ -461,6 +465,13 @@ export class ProjectContexts {
   }
 
   private disposeBuilt(ctx: ProjectContext, opts: { releasePreviews?: boolean } = {}): void {
+    for (const listener of [...this.disposedListeners]) {
+      try {
+        listener(ctx);
+      } catch {
+        // subscriber's problem — disposal must still release every resource
+      }
+    }
     // The preview host is process-wide and outlives this context: a removed project's dev servers
     // and browsers go with it (#781). Shutdown leaves that to `PreviewHost.close()`.
     if (opts.releasePreviews !== false && this.deps.preview) {
@@ -526,9 +537,6 @@ export class ProjectContexts {
     // failed open may already have created the database and the history backups.
     ensureDataGitignore(project.root);
     const store = RunStore.open(dataDir, { keepLive: true });
-    const automationStore = this.deps.automationStore?.(project.id, project.root)
-      ?? AutomationStore.open(dataDir);
-    reconcileAutomationReceipts(automationStore, store);
     this.notifyStoreCreated(store).push(armPreview(store, dataDir, this.deps.preview));
     this.sweepControllers.set(store, new AbortController());
     const manager: ProjectRunManager = createManager(store, project.root, {
@@ -574,7 +582,7 @@ export class ProjectContexts {
       this.repoHandleControllers.set(store, repoHandleController);
       armRepoHandle(store.repoScope, project.root, (root) => resolveForgeRoot(root, this.deps.forgeFactory), repoHandleController.signal);
       reportsIndex(store).start();
-      return { home: this.deps.home, id: project.id, root: project.root, dataDir, store, manager, automationStore };
+      return { home: this.deps.home, id: project.id, root: project.root, dataDir, store, manager, state: createProjectPluginState() };
     } catch (err) {
       // A failed build must not leak the half-built context's subscriptions, nor its sweep.
       this.sweepControllers.get(store)?.abort();

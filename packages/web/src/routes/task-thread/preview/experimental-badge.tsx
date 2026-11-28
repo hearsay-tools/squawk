@@ -28,10 +28,10 @@ export function ExperimentalBadge({
               aria-label="Experimental"
               tabIndex={0}
               data-slot="preview-experimental"
-              className={cn('inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0 rounded-full bg-muted px-0 text-xs font-semibold text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none @min-[640px]:gap-1.5 @min-[640px]:px-2.5', className)}
+              className={cn('inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-0 rounded-full bg-muted px-0 text-xs font-semibold text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none @min-[860px]:gap-1.5 @min-[860px]:px-2.5', className)}
             >
               <FlaskConicalIcon className="size-3.5" aria-hidden="true" />
-              <span className="hidden @min-[640px]:inline">Experimental</span>
+              <span className="hidden @min-[860px]:inline">Experimental</span>
             </span>
           </TooltipTrigger>
           <TooltipContent>Experimental</TooltipContent>

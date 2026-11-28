@@ -30,6 +30,7 @@
  */
 
 export * from './client.ts'
+export type { AutomationsAppType, AutomationsRoutesSchema } from './automations-routes.ts'
 export * from '@open-mercato/cezar-contract'
 export * from './protocol/ui-events.ts'
 export * from '@open-mercato/cezar-contract/tool-display'

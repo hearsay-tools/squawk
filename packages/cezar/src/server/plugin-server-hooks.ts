@@ -1,0 +1,183 @@
+import type { Hono } from 'hono';
+import {
+  registeredServerHooks,
+  serverHooksSealed,
+  type ServerHookDefinition,
+  type ServerPluginContext,
+  type ServerProjectHandle,
+  type ServerStartContext,
+} from '../core/server-hook-registry.ts';
+import { pluginLoadReport } from '../plugin/loader.ts';
+
+export interface ServerAppLifecycle {
+  onServerStart(start: ServerStartContext): void;
+  onServerStop(): void;
+}
+
+const lifecycles = new WeakMap<Hono, ServerAppLifecycle>();
+
+/** Attach a server-hook lifecycle handle to an app instance without altering `AppType`. */
+export function attachServerAppLifecycle(app: Hono, lifecycle: ServerAppLifecycle): void {
+  lifecycles.set(app, lifecycle);
+}
+
+/** Retrieve the server-hook lifecycle handle attached to an app created by `createApp`. */
+export function serverAppLifecycle(app: Hono): ServerAppLifecycle | undefined {
+  return lifecycles.get(app);
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  try {
+    return String(error);
+  } catch {
+    return 'a thrown value with no string form';
+  }
+}
+
+function bundledServerHookIds(): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const plugin of pluginLoadReport().loaded) {
+    if (plugin.source !== 'bundled') continue;
+    for (const id of plugin.contributions.serverHooks) ids.add(id);
+  }
+  return ids;
+}
+
+function isReadonlyMap(value: unknown): value is ReadonlyMap<unknown, unknown> {
+  if (value instanceof Map) return true;
+  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
+  const candidate = value as Record<PropertyKey, unknown>;
+  return typeof candidate.size === 'number'
+    && typeof candidate.get === 'function'
+    && typeof candidate.has === 'function'
+    && typeof candidate.entries === 'function'
+    && typeof candidate[Symbol.iterator] === 'function';
+}
+
+function consumeThenable(value: unknown, hookId: string, phase: string): void {
+  if ((typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as PromiseLike<unknown>).then === 'function') {
+    // Consume any rejection from a plain-JS plugin that returned a Promise from a synchronous hook.
+    void Promise.resolve(value).catch(() => undefined);
+    throw new Error(`Server hook '${hookId}' ${phase} must be synchronous.`);
+  }
+}
+
+export interface ServerPluginHost {
+  readonly context: ServerPluginContext;
+  runOnAppCreated(): void;
+  runOnProjectContextBuilt(project: ServerProjectHandle): void;
+  runOnProjectContextDisposed(project: ServerProjectHandle): void;
+  runOnServerStart(start: ServerStartContext): void;
+  runOnServerStop(): void;
+  collectRunSearchLabels(project: ServerProjectHandle): Map<string, string>;
+}
+
+export interface CreateServerPluginHostInput {
+  context: ServerPluginContext;
+  serverHooks?: readonly ServerHookDefinition[] | undefined;
+  warn?: ((line: string) => void) | undefined;
+}
+
+/**
+ * Orchestrates registered `ServerHookDefinition`s for one `createApp` / `startServer` instance.
+ * Bundled feature hooks fail closed; non-bundled (host) hooks are isolated with a stderr warning
+ * so a broken host extension never aborts cockpit startup or tears down unrelated projects.
+ */
+export function createServerPluginHost(input: CreateServerPluginHostInput): ServerPluginHost {
+  const hooks = input.serverHooks ?? (serverHooksSealed() ? registeredServerHooks() : []);
+  const bundledIds = bundledServerHookIds();
+  const warn = input.warn ?? ((line: string) => { process.stderr.write(`${line}\n`); });
+  let stopped = false;
+
+  const invokeSync = <T>(hook: ServerHookDefinition, phase: string, fn: () => T): T | undefined => {
+    try {
+      const result = fn();
+      consumeThenable(result, hook.id, phase);
+      return result;
+    } catch (error) {
+      if (bundledIds.has(hook.id)) throw error;
+      warn(`[hsq] plugin server hook "${hook.id}" failed in ${phase}: ${errorText(error)}`);
+      return undefined;
+    }
+  };
+
+  return {
+    context: input.context,
+
+    runOnAppCreated(): void {
+      for (const hook of hooks) {
+        if (!hook.onAppCreated) continue;
+        invokeSync(hook, 'onAppCreated', () => hook.onAppCreated!(input.context));
+      }
+    },
+
+    runOnProjectContextBuilt(project: ServerProjectHandle): void {
+      for (const hook of hooks) {
+        if (!hook.onProjectContextBuilt) continue;
+        invokeSync(hook, 'onProjectContextBuilt', () => hook.onProjectContextBuilt!(project, input.context));
+      }
+    },
+
+    runOnProjectContextDisposed(project: ServerProjectHandle): void {
+      for (const hook of hooks) {
+        if (!hook.onProjectContextDisposed) continue;
+        invokeSync(hook, 'onProjectContextDisposed', () => hook.onProjectContextDisposed!(project, input.context));
+      }
+    },
+
+    runOnServerStart(start: ServerStartContext): void {
+      for (const hook of hooks) {
+        if (!hook.onServerStart) continue;
+        try {
+          const result = hook.onServerStart(input.context, start);
+          if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+            void Promise.resolve(result).catch((error: unknown) => {
+              warn(`[hsq] plugin server hook "${hook.id}" failed in onServerStart: ${errorText(error)}`);
+            });
+          }
+        } catch (error) {
+          if (bundledIds.has(hook.id)) throw error;
+          warn(`[hsq] plugin server hook "${hook.id}" failed in onServerStart: ${errorText(error)}`);
+        }
+      }
+    },
+
+    runOnServerStop(): void {
+      if (stopped) return;
+      stopped = true;
+      for (const hook of hooks) {
+        if (!hook.onServerStop) continue;
+        invokeSync(hook, 'onServerStop', () => hook.onServerStop!(input.context));
+      }
+      for (const hook of hooks) {
+        if (!hook.onProjectContextDisposed) continue;
+        invokeSync(hook, 'onProjectContextDisposed', () => hook.onProjectContextDisposed!(input.context.projects.boot, input.context));
+      }
+    },
+
+    collectRunSearchLabels(project: ServerProjectHandle): Map<string, string> {
+      const merged = new Map<string, string>();
+      for (const hook of hooks) {
+        if (!hook.runSearchLabels) continue;
+        invokeSync(hook, 'runSearchLabels', () => {
+          const labels: unknown = hook.runSearchLabels!(project, input.context);
+          if (labels === undefined) return undefined;
+          if ((typeof labels === 'object' || typeof labels === 'function') && labels !== null && typeof (labels as PromiseLike<unknown>).then === 'function') {
+            return labels;
+          }
+          if (!isReadonlyMap(labels)) {
+            throw new Error(`Server hook '${hook.id}' runSearchLabels must return a ReadonlyMap or undefined.`);
+          }
+          for (const entry of labels.entries()) {
+            if (!Array.isArray(entry) || entry.length < 2) continue;
+            const [id, label] = entry;
+            if (typeof id === 'string' && typeof label === 'string') merged.set(id, label);
+          }
+          return undefined;
+        });
+      }
+      return merged;
+    },
+  };
+}

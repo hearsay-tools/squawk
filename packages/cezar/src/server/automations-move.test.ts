@@ -1,4 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
+import '../built-in-http-routes.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -6,7 +7,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { AutomationToolService, RunManager } from '../workflows/run.ts';
+import type { RunManager } from '../workflows/run.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY, type AutomationToolService } from '../automations/tool-adapter.ts';
+import { createProjectPluginState } from '../core/server-hook-registry.ts';
+import { AUTOMATIONS_STORE_STATE_KEY } from './automations-routes.ts';
 import type { ProjectContext } from './project-context.ts';
 import { AutomationStore } from '../automations/store.ts';
 import { WorkspaceAutomationScheduler } from '../automations/scheduler.ts';
@@ -72,7 +76,7 @@ it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state
   const ownership = new CockpitOwnership();
   const contexts = new ProjectContexts({ createRunner, home, ownership, listProjects: () => listProjects(home) });
   vi.spyOn(contexts, 'context').mockImplementation(async id => ({ id, home, root, dataDir: projectPaths(root).write,
-    store: runs, manager, automationStore: AutomationStore.open(projectPaths(root).write) }) as ProjectContext);
+    store: runs, manager, state: createProjectPluginState({ [AUTOMATIONS_STORE_STATE_KEY]: AutomationStore.open(projectPaths(root).write) }) }) as ProjectContext);
   let release = moment === 'busy' ? initial.acquireLease() : undefined;
   if (moment !== 'added') await registerProject(root, undefined, home);
   const events = new WorkspaceEventBus();
@@ -168,7 +172,12 @@ it('writes boot API state after the move and refuses scheduled-task tools under 
   const started = vi.spyOn(WorkspaceAutomationScheduler.prototype, 'start');
   let tools: AutomationToolService | undefined;
   const server = startServer({ home, repoRoot: root, bootProjectId: project.id, store: runs,
-    manager: { isActive: () => false, setAutomationTools: (value: AutomationToolService) => { tools = value; } } as unknown as RunManager, ownership, version: 'test',
+    manager: {
+      isActive: () => false,
+      setToolService: (key: string, value: unknown) => {
+        if (key === AUTOMATION_TOOL_SERVICE_KEY) tools = value as AutomationToolService;
+      },
+    } as unknown as RunManager, ownership, version: 'test',
     modelCatalog: new RunnerModelCatalog({ adapters: {} }), detectEnvironment: async () => [],
     providerAuth: new ProviderAuthService({ runCommand: async () => ({ stdout: '', stderr: '', exitCode: 1 }) }) }, 0);
   try {

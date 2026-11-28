@@ -1,0 +1,202 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createRunner } from '../core/runner-registry.ts';
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
+import { Home } from '../home/home.ts';
+import { testHome, useTestHome } from '../home/test-home.testkit.ts';
+import { projectPaths } from '../project-paths.ts';
+import { claudeRunner } from '../runners/claude/definition.ts';
+import { RunStore } from '../runs/store.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import type { RunManager } from '../workflows/run.ts';
+import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
+import { createFakeRunManager } from './fake-run-manager.testkit.ts';
+import { apiRequest } from './loopback-request.testkit.ts';
+import { serverAppLifecycle } from './plugin-server-hooks.ts';
+import { ProjectContexts } from './project-context.ts';
+import { createApp } from './server.ts';
+import '../built-in-run-slots.testkit.ts';
+
+sealTestRunners(claudeRunner);
+
+describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
+  let homeDir: string;
+  let repoRoot: string;
+  let otherRoot: string;
+  let store: RunStore;
+  let contexts: ProjectContexts | undefined;
+
+  beforeEach(() => {
+    homeDir = mkdtempSync(join(tmpdir(), 'hsq-server-hooks-home-'));
+    repoRoot = mkdtempSync(join(tmpdir(), 'hsq-server-hooks-boot-'));
+    otherRoot = mkdtempSync(join(tmpdir(), 'hsq-server-hooks-other-'));
+    useTestHome(Home.sandbox(homeDir));
+    clearProjectProbeCache();
+    mkdirSync(projectPaths(repoRoot).write, { recursive: true });
+    mkdirSync(projectPaths(otherRoot).write, { recursive: true });
+    store = RunStore.open(projectPaths(repoRoot).write);
+    contexts = undefined;
+  });
+
+  afterEach(() => {
+    contexts?.disposeAll();
+    store.persistence.flush();
+    rmSync(homeDir, { recursive: true, force: true });
+    rmSync(repoRoot, { recursive: true, force: true });
+    rmSync(otherRoot, { recursive: true, force: true });
+    useTestHome(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it('invokes app, project context, start/stop (idempotent), and runSearchLabels hooks', async () => {
+    const boot = await registerProject(repoRoot, undefined, testHome());
+    const other = await registerProject(otherRoot, undefined, testHome());
+    contexts = new ProjectContexts({
+      createRunner,
+      createManager: createFakeRunManager,
+      home: testHome(),
+      listProjects: () => listProjects(testHome()),
+    });
+    const events: string[] = [];
+    const hook: ServerHookDefinition = {
+      id: 'trace-hook',
+      onAppCreated: () => { events.push('app-created'); },
+      onProjectContextBuilt: (project) => {
+        project.state.set('trace:tag', `built:${project.id}`);
+        events.push(`built:${project.id}`);
+      },
+      onProjectContextDisposed: (project) => {
+        events.push(`disposed:${project.id}:${String(project.state.get('trace:tag'))}`);
+      },
+      onServerStart: (_ctx, start) => { events.push(`start:${start.isListening()}`); },
+      onServerStop: () => { events.push('stop'); },
+      runSearchLabels: () => new Map([['auto-1', 'Release check']]),
+    };
+
+    const app = createApp({
+      home: testHome(),
+      repoRoot,
+      bootProjectId: boot.id,
+      store,
+      manager: {} as RunManager,
+      contexts,
+      version: '0.0.0-test',
+      serverHooks: [hook],
+    });
+
+    expect(events).toEqual(['app-created', `built:${boot.id}`]);
+    await contexts.context(other.id);
+    expect(events).toEqual(['app-created', `built:${boot.id}`, `built:${other.id}`]);
+    contexts.dispose(other.id);
+    expect(events).toEqual(['app-created', `built:${boot.id}`, `built:${other.id}`, `disposed:${other.id}:built:${other.id}`]);
+
+    const lifecycle = serverAppLifecycle(app);
+    expect(lifecycle).toBeDefined();
+    lifecycle!.onServerStart({ isListening: () => true, stopped: () => false, projectsReady: Promise.resolve([]) });
+    lifecycle!.onServerStop();
+    lifecycle!.onServerStop();
+    expect(events.slice(-3)).toEqual(['start:true', 'stop', `disposed:${boot.id}:built:${boot.id}`]);
+  });
+
+  it('isolates failing and thenable-returning host hooks without breaking startup or other hooks', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const healthyEvents: string[] = [];
+    try {
+      const broken: ServerHookDefinition = {
+        id: 'broken-host-hook',
+        onAppCreated: () => { throw new Error('boom in onAppCreated'); },
+        onProjectContextBuilt: () => Promise.reject(new Error('thenable leak')) as unknown as void,
+        onServerStart: () => Promise.reject(new Error('async start boom')),
+        runSearchLabels: () => { throw new Error('label boom'); },
+      };
+      const healthy: ServerHookDefinition = {
+        id: 'healthy-host-hook',
+        onAppCreated: () => { healthyEvents.push('created'); },
+        onProjectContextBuilt: (project) => { healthyEvents.push(`built:${project.id}`); },
+        runSearchLabels: () => new Map([['id-1', 'Healthy label']]),
+      };
+
+      const app = createApp({
+        home: testHome(),
+        repoRoot,
+        store,
+        manager: {} as RunManager,
+        version: '0.0.0-test',
+        serverHooks: [broken, healthy],
+      });
+      serverAppLifecycle(app)?.onServerStart({ isListening: () => true, stopped: () => false, projectsReady: Promise.resolve([]) });
+
+      expect((await apiRequest(app, '/api/v1/run-summaries/archived')).status).toBe(200);
+      // One check-phase turn lets Node emit unhandledRejection if any Promise rejection was unconsumed.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(healthyEvents).toEqual(['created', 'built:default']);
+      const warnings = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+      expect(warnings).toContain('broken-host-hook');
+      expect(warnings).toContain('boom in onAppCreated');
+      expect(warnings).toContain('async start boom');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('resolves the registered boot project ID to the boot context when bootProjectId is omitted and accepts ReadonlyMap facades', async () => {
+    const boot = await registerProject(repoRoot, undefined, testHome());
+    let capturedBoot: unknown;
+    let capturedResolve: ((id: string) => Promise<unknown>) | undefined;
+    const facadeEntries: Array<[string, string]> = [['auto-facade', 'Nightly Facade']];
+    const readonlyMapFacade: ReadonlyMap<string, string> = Object.assign(() => undefined, {
+      size: facadeEntries.length,
+      get: (key: string) => facadeEntries.find(([k]) => k === key)?.[1],
+      has: (key: string) => facadeEntries.some(([k]) => k === key),
+      entries: () => facadeEntries[Symbol.iterator](),
+      keys: () => facadeEntries.map(([k]) => k)[Symbol.iterator](),
+      values: () => facadeEntries.map(([, v]) => v)[Symbol.iterator](),
+      forEach: (cb: (value: string, key: string, map: ReadonlyMap<string, string>) => void) => {
+        for (const [k, v] of facadeEntries) cb(v, k, readonlyMapFacade);
+      },
+      [Symbol.iterator]: () => facadeEntries[Symbol.iterator](),
+    });
+    const now = new Date().toISOString();
+    const record = store.createRun({
+      title: 'Facade test',
+      workflow: 'quick-task',
+      task: 'run nightly',
+      steps: [],
+      automationTrigger: { automationId: 'auto-facade', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: now },
+    });
+    setRunStatus(store, record.id, 'done');
+    store.archive.setArchived(record.id, true);
+
+    const app = createApp({
+      home: testHome(),
+      repoRoot,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      serverHooks: [{
+        id: 'facade-hook',
+        onAppCreated: (ctx) => {
+          capturedBoot = ctx.projects.boot;
+          capturedResolve = (id) => ctx.projects.resolve(id);
+        },
+        runSearchLabels: () => readonlyMapFacade,
+      }],
+    });
+
+    expect(capturedResolve).toBeDefined();
+    expect(await capturedResolve!(boot.id)).toBe(capturedBoot);
+    expect(await capturedResolve!('default')).toBe(capturedBoot);
+
+    const search = await apiRequest(app, '/api/v1/run-summaries/archived?q=Nightly%20Facade');
+    expect(search.status).toBe(200);
+    const body = await search.json() as { runs: Array<{ id: string }> };
+    expect(body.runs.map((run) => run.id)).toEqual([record.id]);
+  });
+});

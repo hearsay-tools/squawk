@@ -75,7 +75,7 @@ describe('workspace config', () => {
     expect(config).toEqual(defaultWorkspaceConfig());
     expect(config.schemaVersion).toBe(0);
     expect(config.browseRoot).toBe('~/');
-    expect(config.projectsDir).toBe('~/cezar/projects');
+    expect(config.projectsDir).toBe('~/squawk/projects');
     expect(config.resources).toEqual({ maxParallel: 2, maxMonitoringSessions: 2, monitoringWakeIntervalMinutes: 5, autoResumeOnUsageLimit: true, memoryLimitMb: null, worktreeRetentionDefault: 10 });
     expect(config.composerDefaults).toEqual({});
     expect(config.projects).toEqual([]);
@@ -152,6 +152,15 @@ describe('workspace config', () => {
       browseRoot: '/srv/source',
       projectsDir: '/srv/checkouts',
     });
+  });
+
+  it('preserves a saved custom projectsDir (including legacy ~/cezar/projects) across loads and unrelated writes', async () => {
+    write({ projectsDir: '~/cezar/projects' });
+    expect((await loadWorkspaceConfig(testHome().workspaceConfig)).projectsDir).toBe('~/cezar/projects');
+    await mergeWriteWorkspaceConfig((config) => {
+      config.resources.maxParallel = 3;
+    }, testHome());
+    expect((await loadWorkspaceConfig(testHome().workspaceConfig)).projectsDir).toBe('~/cezar/projects');
   });
 
   it('resolves composer defaults as stored value, exact 0/1 env, then fallback', () => {
@@ -277,7 +286,7 @@ describe('workspace config', () => {
     const config = await loadWorkspaceConfig(testHome().workspaceConfig);
     expect(config.schemaVersion).toBe(0);
     expect(config.browseRoot).toBe('~/');
-    expect(config.projectsDir).toBe('~/cezar/projects');
+    expect(config.projectsDir).toBe('~/squawk/projects');
     expect(config.resources).toEqual({ maxParallel: 2, maxMonitoringSessions: 2, monitoringWakeIntervalMinutes: 5, autoResumeOnUsageLimit: true, memoryLimitMb: null, worktreeRetentionDefault: 10 });
     expect(config.projects).toEqual([project('good')]);
   });

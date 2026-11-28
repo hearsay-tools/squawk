@@ -25,9 +25,12 @@ export const automationEditableSchema = z
   .strict();
 export type AutomationEditable = z.infer<typeof automationEditableSchema>;
 export const automationCreateSchema = automationEditableSchema.extend({ enable: z.boolean().optional() });
+export type AutomationCreateRequest = z.input<typeof automationCreateSchema>;
 export const automationUpdateSchema = automationEditableSchema.extend({ expectedRevision: z.number().int().positive() });
+export type AutomationUpdateRequest = z.input<typeof automationUpdateSchema>;
 
 export const automationCheckRequestSchema = z.object({ mode: z.enum(['preview', 'execute']) }).strict();
+export type AutomationCheckRequest = z.input<typeof automationCheckRequestSchema>;
 
 export const automationLogQuerySchema = z.object({
   automationId: z.string().optional(),
@@ -42,3 +45,4 @@ export const automationLogQuerySchema = z.object({
   // never needed.
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
+export type AutomationLogQuery = z.output<typeof automationLogQuerySchema>;

@@ -1,7 +1,8 @@
 import '../ci-wait/tools.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import type { ScheduleTaskAnswer, ScheduledTasksAnswer } from '@open-mercato/cezar-contract/scheduled-tasks';
-import { AutomationToolsSlot, squawkToolHandlers, type ToolHost } from './run/squawk-tools.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY } from '../automations/tool-adapter.ts';
+import { PluginToolServicesSlot, squawkToolHandlers, type ToolHost } from './run/squawk-tools.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { unused } from './unused.testkit.ts';
 
@@ -13,19 +14,19 @@ const created: ScheduleTaskAnswer = { ok: true, task, note: 'note' };
 const listed: ScheduledTasksAnswer = { ok: true, tasks: [task] };
 const signal = new AbortController().signal;
 function fixture(cockpitAttached = true) {
-  const slot = new AutomationToolsSlot(unused<RunModuleContext>('run module context'), () => cockpitAttached);
+  const slot = new PluginToolServicesSlot(unused<RunModuleContext>('run module context'), () => cockpitAttached);
   const handlers = squawkToolHandlers('run-1', 'generation',
-    unused<ToolHost>('tool host', { awaitAutomationTools: abort => slot.awaitAutomationTools(abort) }));
+    unused<ToolHost>('tool host', { awaitToolService: (key, abort) => slot.awaitToolService(key, abort) }));
   return { slot, handlers };
 }
 
-describe('automation tools slot', () => {
-  it('a handler provisioned before setAutomationTools reaches the service set afterwards', async () => {
+describe('plugin tool services slot', () => {
+  it('a handler provisioned before setToolService reaches the service set afterwards', async () => {
     // No live session entry: the handlers are built for a run nothing has started.
     const { slot, handlers } = fixture();
     const scheduleTask = vi.fn(async () => created);
     const scheduledTasks = vi.fn(async () => listed);
-    slot.setAutomationTools({ scheduleTask, scheduledTasks });
+    slot.setToolService(AUTOMATION_TOOL_SERVICE_KEY, { scheduleTask, scheduledTasks });
     await expect(handlers.scheduleTask!({ name: 'n', prompt: 'p', delay: '1h' }, signal)).resolves.toEqual(created);
     await expect(handlers.scheduledTasks!({ action: 'list' }, signal)).resolves.toEqual(listed);
     expect(scheduleTask).toHaveBeenCalledWith({ name: 'n', prompt: 'p', delay: '1h' });
@@ -36,7 +37,7 @@ describe('automation tools slot', () => {
   it('a call made before the service is attached waits for it', async () => {
     const { slot, handlers } = fixture();
     const answer = handlers.scheduleTask!({ name: 'n', prompt: 'p', delay: '1h' }, signal);
-    slot.setAutomationTools({ scheduleTask: async () => created, scheduledTasks: async () => listed });
+    slot.setToolService(AUTOMATION_TOOL_SERVICE_KEY, { scheduleTask: async () => created, scheduledTasks: async () => listed });
     await expect(answer).resolves.toEqual(created);
   });
 
@@ -47,8 +48,8 @@ describe('automation tools slot', () => {
       const first = handlers.scheduleTask!({ name: 'n', prompt: 'p', delay: '1h' }, signal);
       await vi.advanceTimersByTimeAsync(30_000);
       await expect(first).resolves.toMatchObject({ ok: false, code: 'unavailable' });
-      slot.setAutomationTools({ scheduleTask: async () => created, scheduledTasks: async () => listed });
-      slot.setAutomationTools(undefined);
+      slot.setToolService(AUTOMATION_TOOL_SERVICE_KEY, { scheduleTask: async () => created, scheduledTasks: async () => listed });
+      slot.setToolService(AUTOMATION_TOOL_SERVICE_KEY, undefined);
       const second = handlers.scheduledTasks!({ action: 'list' }, signal);
       await vi.advanceTimersByTimeAsync(30_000);
       await expect(second).resolves.toMatchObject({ ok: false, code: 'unavailable' });
@@ -58,5 +59,13 @@ describe('automation tools slot', () => {
   it('headless, with no cockpit address, answers unavailable at once', async () => {
     const { handlers } = fixture(false);
     await expect(handlers.scheduleTask!({ name: 'n', prompt: 'p', delay: '1h' }, signal)).resolves.toMatchObject({ ok: false, code: 'unavailable' });
+  });
+
+  it('isolates independent service keys so unrelated services do not wake each other', async () => {
+    const { slot } = fixture();
+    const otherPromise = slot.awaitToolService<{ ok: boolean }>('other-plugin', signal);
+    slot.setToolService(AUTOMATION_TOOL_SERVICE_KEY, { scheduleTask: async () => created, scheduledTasks: async () => listed });
+    slot.setToolService('other-plugin', { ok: true });
+    await expect(otherPromise).resolves.toEqual({ ok: true });
   });
 });

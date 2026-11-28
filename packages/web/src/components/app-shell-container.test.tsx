@@ -554,6 +554,23 @@ describe('document title wiring', () => {
   }
   const HEALTH_WITH_BOOT = { ...HEALTH, bootProject: 'cezar' }
 
+  it.each([
+    ['/p/cezar/tasks/run-1/changes', false, 'cezar — Implement page titles · Squawk'],
+    ['/p/cezar/tasks/run-1/files', true, 'cezar — Implement page titles · Squawk'],
+    ['/tasks/run-1/commits', true, 'Implement page titles · Squawk'],
+  ])('loads a missing task title at %s (archived: %s)', async (path, archived, title) => {
+    serve({
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
+      '/api/v1/p/cezar/run-summaries': [],
+      '/api/v1/run-summaries': [],
+      '/api/v1/p/cezar/runs/run-1': run({ archived }),
+      '/api/v1/runs/run-1': run({ archived }),
+    })
+    renderShell(path)
+    await waitFor(() => expect(document.title).toBe(title))
+  })
+
   it('combines the selected project with scoped page context', async () => {
     serve({
       '/api/v1/health': HEALTH_WITH_BOOT,

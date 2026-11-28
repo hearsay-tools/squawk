@@ -354,6 +354,18 @@ describe('the Changes tab route', () => {
 
 // ---- the toolbar as a pure projector of policy fixtures ---------------------------------------
 
+describe('the Changes tab sticky diff headers', () => {
+  it('parks file headers flush at the top: no 16px offset for scrolled lines to peek through', async () => {
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    const classes: string[] = []
+    for (let node = document.querySelector('[data-slot="diff-file"]'); node; node = node.parentElement) classes.push(node.className)
+    expect(classes.join(' ')).toContain('[--diff-sticky-top:0px]')
+    expect(classes.join(' ')).not.toMatch(/\[--diff-sticky-top:1rem\]/)
+  })
+})
+
 describe('the Changes tab Markdown preview (hearsay-tools/cezarion#1012)', () => {
   const toggle = () => document.querySelector<HTMLButtonElement>('[data-slot="markdown-preview-toggle"]')
 
@@ -378,6 +390,31 @@ describe('the Changes tab Markdown preview (hearsay-tools/cezarion#1012)', () =>
     expect(sent.some((request) => request.path === '/api/v1/runs/r1/files?path=notes.md')).toBe(true)
     // The TypeScript file keeps its diff rows.
     expect(document.querySelector('[data-path="src/util/a.ts"] [data-slot="diff-line"]')).not.toBeNull()
+  })
+
+  it('disables the layout and wrap toggles with a hint while the preview is on', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/files?path=notes.md': () =>
+        jsonResponse({ type: 'file', path: 'notes.md', size: 30, binary: false, tooLarge: false, content: '# Notes\n\none\n\ntwo' }),
+    })
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    const controls = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[data-slot="diff-mode-toggle"] button, [data-slot="wrap-toggle"]'),
+    ]
+    expect(controls().length).toBeGreaterThanOrEqual(3)
+    expect(controls().every((control) => !control.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')).toBeNull()
+
+    fireEvent.click(toggle()!)
+    expect(controls().every((control) => control.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')?.textContent).toContain('Full-document preview')
+    // The preview switch itself stays live, so the way back is never disabled.
+    expect(toggle()!.disabled).toBe(false)
+
+    fireEvent.click(toggle()!)
+    expect(controls().every((control) => !control.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')).toBeNull()
   })
 
   it('has no toggle when nothing in the diff is previewable Markdown', async () => {
@@ -407,6 +444,21 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
         onAction={noop}
       />,
     )
+
+  it('keeps the layout and wrap toggles live when preview is stale and its switch is gone', () => {
+    const bar: GitActionBar = { primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] }
+    const { rerender } = render(
+      <GitToolbar bar={bar} mode="unified" wrap={false} preview onPreviewChange={noop} onModeChange={noop} onWrapChange={noop} onAction={noop} />,
+    )
+    const toggles = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[data-slot="diff-mode-toggle"] button, [data-slot="wrap-toggle"]')]
+    expect(toggles().every((toggle) => toggle.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')).not.toBeNull()
+
+    rerender(<GitToolbar bar={bar} mode="unified" wrap={false} preview onModeChange={noop} onWrapChange={noop} onAction={noop} />)
+    expect(toggles().every((toggle) => !toggle.disabled)).toBe(true)
+    expect(document.querySelector('[data-slot="markdown-preview-hint"]')).toBeNull()
+  })
 
   it('disabled entries render disabled with the policy reason as the tooltip', () => {
     renderToolbar({

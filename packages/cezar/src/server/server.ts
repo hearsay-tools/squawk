@@ -11,8 +11,6 @@ import { createWorkspaceProjects, createWorkspaceProjectContexts, createTaskWebh
 import { type WorkerCleanupFactory } from '../delegation/service.ts';
 import type { DelegationController } from '../delegation/provision.ts';
 import { randomUUID } from 'node:crypto';
-import { AutomationStore } from '../automations/store.ts';
-import type { IncomingMessage } from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono, type Context, type Next } from 'hono';
@@ -23,7 +21,9 @@ import { TaskWebhooks } from '../runs/webhook.ts';
 // schema this route validates with is the same one the client compiles against.
 import { registeredRunners } from '../core/runner-registry.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
-import { mountPluginHttpRoutes, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
+import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import { attachServerAppLifecycle, createServerPluginHost } from './plugin-server-hooks.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
 import { ProviderAuthService, type ProviderId } from '../core/provider-auth.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
@@ -48,11 +48,11 @@ import { createWorkspaceRunFeed } from './workspace-run-feed.ts';
 import { ProjectContexts, type ProjectContext, type ProjectRunManager, type RunManagerFactory } from './project-context.ts';
 
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
-import type { SocketHub, WsUpgradeVerdict } from './ws.ts';
+import type { SocketHub } from './ws.ts';
 import type { PreviewHost } from '../preview/host.ts';
 import { resolveForge, type ForgeFactory } from './forge/index.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
-import { prepareProjects } from '../project-migration/auto.ts';
+import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
@@ -69,7 +69,6 @@ import { registerBrandFileRoutes } from './brand-file-routes.ts';
 import { createProjectsRoutes } from './projects-routes.ts';
 import { createAgentProfilesRoutes, createProvidersRoutes } from './providers-routes.ts';
 import { WorkspaceEventBus, type ProjectApiEnv } from './server-types.ts';
-import { createAutomationsRouteBundles } from './automations-routes.ts';
 import { createGithubRoutes } from './github-routes.ts';
 import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from './repo-routes.ts';
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
@@ -115,10 +114,8 @@ export interface ServerDeps extends ActivityServerDeps {
   contexts?: ProjectContexts | undefined;
   /** Builds each non-boot project's manager for the default `contexts`; `serve` passes the real one. */
   createManager?: RunManagerFactory | undefined;
-  /** Boot project's shared automation store. `startServer` injects the
-   *  coordinator-owned instance so HTTP routes and the scheduler never cache
-   *  separate views of the same project files. */
-  automationStore?: AutomationStore | (() => AutomationStore);
+  /** Optional initial keyed plugin state for the boot project (tests and embedded apps). */
+  bootProjectState?: Readonly<Record<string, unknown>> | undefined;
   /** Workspace-wide parallel-cap semaphore + cached resource config (spec
    *  2026-07-20, step 2.5): the ONE instance boot created, refreshed, and gave
    *  the boot manager — threaded into the default `ProjectContexts` so every
@@ -181,11 +178,11 @@ export interface ServerDeps extends ActivityServerDeps {
   squawkPort?: () => number | undefined;
   /** Shared workspace identity and upgrade lookup; direct createApp callers get a local instance. */
   workspaceProjects?: WorkspaceProjects;
-  /** Re-arm the workspace automation timer after definition mutations. */
-  automationsChanged?: () => void;
   archiveOnMergeChanged?: () => void;
   /** Non-RPC plugin HTTP routes override for isolated tests; defaults to sealed `registeredHttpRoutes()`. */
   httpRoutes?: readonly HttpRouteDefinition[] | undefined;
+  /** Server lifecycle hook overrides for isolated tests; defaults to sealed `registeredServerHooks()`. */
+  serverHooks?: readonly ServerHookDefinition[] | undefined;
 }
 // ---- project-scoped routing (multi-project spec, step 2.2) -----------------
 
@@ -313,7 +310,6 @@ export function createApp(deps: ServerDeps) {
   const serverGeneration = randomUUID();
   const checkoutProgress = new CheckoutProgressCache();
   const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
-  const automationsChanged = () => deps.automationsChanged?.();
 
   const providerRuntimeAuth = deps.providerRuntimeAuth
     ?? new ProviderRuntimeAuthObserver(providerAuth, (status) => {
@@ -443,10 +439,10 @@ export function createApp(deps: ServerDeps) {
     c.set('project', project);
     return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
   };
-  /** Every method+path of the project table, under both prefixes; filled once `v1` is built. */
-  let projectRoutePaths: ReadonlySet<string> = new Set();
+  /** Every method+path of the project table, under both prefixes; filled once `v1` and project plugin bundles mount. */
+  const projectRoutePaths = new Set<string>();
   const servesProjectRoute = (c: Context): boolean =>
-    matchedRoutes(c).some((route) => route.method !== 'ALL' && projectRoutePaths.has(`${route.method} ${route.path}`));
+    matchedRoutes(c).some((route) => projectRoutePaths.has(`${route.method} ${route.path}`));
 
   // ---- static GUI ----------------------------------------------------------
   const webDir = resolveWebDir();
@@ -793,18 +789,6 @@ export function createApp(deps: ServerDeps) {
   const workflowsRoutes = createWorkflowsRoutes();
   const planRoutes = createPlanRoutes({ home: deps.home, skillCatalog, providerActionError, resolveWorkspaceProfile });
 
-  const { automationsRoutes, automationChecksRoutes } = createAutomationsRouteBundles({
-    home: deps.home,
-    capabilities,
-    modelCatalog,
-    providerStatus,
-    bootContext,
-    contexts,
-    workspaceEvents,
-    automationsChanged,
-    resolveProjectForge,
-  });
-
 
   // One run feed for every workspace stream connection (hearsay-tools/cezarion#2730): one store
   // subscription per project, one process-wide `seq`, each frame built once per mode.
@@ -812,6 +796,36 @@ export function createApp(deps: ServerDeps) {
     bootStore: bootContext.store, contexts, onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
     onUsage, allUsage, withLiveUsage,
   });
+
+  const serverPluginHost = createServerPluginHost({
+    serverHooks: deps.serverHooks,
+    context: {
+      home: deps.home,
+      bootProjectId: deps.bootProjectId ?? 'default',
+      capabilities,
+      modelCatalog,
+      providerStatus,
+      workspaceEvents,
+      projects: {
+        boot: bootContext,
+        list: () => workspaceProjects.listProjects(),
+        peek: (projectId) => contexts.peek(projectId),
+        ids: () => contexts.ids(),
+        resolve: (projectId) => workspaceProjects.resolveProject(projectId),
+      },
+      ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
+      ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
+      resolveProjectForge: async (root) => resolveProjectForge(await getRepoInfo(root)),
+    },
+  });
+  serverPluginHost.runOnAppCreated();
+  serverPluginHost.runOnProjectContextBuilt(bootContext);
+  for (const id of contexts.ids()) {
+    const project = contexts.peek(id);
+    if (project) serverPluginHost.runOnProjectContextBuilt(project);
+  }
+  contexts.onContextBuilt((project) => serverPluginHost.runOnProjectContextBuilt(project));
+  contexts.onContextDisposed((project) => serverPluginHost.runOnProjectContextDisposed(project));
 
   const runsRoutes = createRunsRoutes({
     home: deps.home,
@@ -829,6 +843,7 @@ export function createApp(deps: ServerDeps) {
     openTerminal,
     openFile,
     openApp,
+    runSearchLabels: (project) => serverPluginHost.collectRunSearchLabels(project),
   });
 
   const openTargetsRoutes = createOpenTargetsRoutes({ capabilities, openApp });
@@ -858,7 +873,6 @@ export function createApp(deps: ServerDeps) {
     .route('/', uiStateRoutes)
     .route('/', workflowsRoutes)
     .route('/', planRoutes)
-    .route('/', automationsRoutes)
     .route('/', agentWebhooksRoutes)
     .route('/', runsRoutes)
     .route('/', reportsRoutes)
@@ -871,8 +885,10 @@ export function createApp(deps: ServerDeps) {
     .route('/', configRoutes)
     .route('/', agentConfigRoutes)
     .route('/', createSessionContextRoutes());
-  projectRoutePaths = new Set(v1.routes.filter((route) => route.method !== 'ALL')
-    .flatMap((route) => [V1_PREFIX, V1_SCOPED_PREFIX].map((prefix) => `${route.method} ${prefix}${route.path}`)));
+  for (const route of v1.routes) {
+    if (route.method === 'ALL') continue;
+    for (const prefix of [V1_PREFIX, V1_SCOPED_PREFIX]) projectRoutePaths.add(`${route.method} ${prefix}${route.path}`);
+  }
 
   const runsIndexRoutes = createRunsIndexRoutes({
     loadPreparedProjects: (projects) => prepareProjects(projects, { ownership: deps.ownership, homes: [deps.home] }),
@@ -901,10 +917,28 @@ export function createApp(deps: ServerDeps) {
     .route('/', agentProfilesRoutes)
     .route('/', workspaceConfigRoutes)
     .route('/', fsBrowseRoutes)
-    .route('/', automationChecksRoutes)
     .route('/', runsIndexRoutes)
     .route('/', createActivityRoutes({ bootContext, contexts, workspaceProjects, toolActivity: deps.toolActivity, socketHub: deps.socketHub, workspaceEvents }))
     .route('/', workspaceEventsRoutes);
+
+  // Mount project- and workspace-scoped plugin bundles onto `v1` and `workspaceV1` AFTER their
+  // TypeScript types are fixed (keeping plugin routes out of `AppType`) and BEFORE `app.route(...)`
+  // mounts them under `/api/v1/p/:projectId` and `/api/v1`, so `resolveProjectScope` runs once per
+  // request for both core and plugin project routes.
+  mountPluginRouteBundles({
+    app,
+    v1,
+    workspaceV1,
+    v1Prefix: V1_PREFIX,
+    v1ScopedPrefix: V1_SCOPED_PREFIX,
+    home: deps.home,
+    version,
+    squawkPort: deps.squawkPort,
+    isHostedMode,
+    httpRoutes: deps.httpRoutes,
+    onProjectRouteMounted: (entry) => { projectRoutePaths.add(entry); },
+    server: serverPluginHost.context,
+  });
 
   // ---- mount ---------------------------------------------------------------
   // Scoped first, then the unscoped alias bound to the boot project. The paths are disjoint (no
@@ -940,6 +974,11 @@ export function createApp(deps: ServerDeps) {
   // state — the published tarball ships web/dist), never a 404.
   routed.get('*', async (c) => await serveShell(c) ?? c.notFound());
 
+  attachServerAppLifecycle(routed, {
+    onServerStart: (start) => serverPluginHost.runOnServerStart(start),
+    onServerStop: () => serverPluginHost.runOnServerStop(),
+  });
+
   return routed;
 }
 
@@ -948,42 +987,7 @@ export function createApp(deps: ServerDeps) {
 
 
 export { cockpitOriginFor } from './server-deps.ts';
-
-
-
-/**
- * Validate topic-bus upgrades before handshake. Local Host must be loopback. Same-authority or
- * native clients are trusted; verified dev proxies are trusted. Metadata-free foreign loopback
- * origins are untrusted and may read only loopbackReadable topics.
- */
-export function verifyWsUpgrade(req: IncomingMessage, bindHost?: string): WsUpgradeVerdict {
-  const host = req.headers.host;
-  const hostName = hostnameOfHost(host);
-  const hosted = !resolveCapabilities(process.env, bindHost).localHandoff;
-  if (!hosted && !isLoopbackHostHeader(hostName)) return false;
-  const origin = req.headers.origin;
-  if (origin === undefined) return { trusted: true }; // non-browser client — no Origin to spoof
-  // Scheme-checked, like the HTTP guard's comparison: `authorityOfOrigin` is
-  // null for anything that is not an http(s) URL, so the opaque `"null"` origin
-  // of a sandboxed iframe AND a `ftp://127.0.0.1`-shaped one both stay out
-  // rather than reaching the loopback test below on hostname alone.
-  const originAuthority = authorityOfOrigin(origin);
-  const originHost = hostnameOfOrigin(origin);
-  if (originAuthority === null || !originHost) return false;
-  if (originAuthority === authorityOfHost(host)) return { trusted: true }; // the cockpit itself
-  // The dev-proxy fallback. An explicit `cross-site`/`same-site` is an attacker
-  // page on another local port and is refused even though both ends are
-  // loopback; anything else needs loopback on both ends to get in at all.
-  const fetchSite = req.headers['sec-fetch-site'];
-  if (fetchSite !== undefined && fetchSite !== 'same-origin') return false;
-  if (!isLoopbackHostHeader(originHost) || !isLoopbackHostHeader(hostName)) return false;
-  // Loopback on both ends, admitted. If the browser vouches it is same-origin
-  // (`Sec-Fetch-Site: same-origin`, unforgeable by page JS), this is the dev
-  // proxy on Chromium → trust it. An ABSENT header is a browser that ships no
-  // metadata (Safari/Firefox), where the dev proxy and a foreign local page are
-  // indistinguishable: admit as UNTRUSTED so only `loopbackReadable` topics show.
-  return { trusted: fetchSite === 'same-origin' };
-}
+export { verifyWsUpgrade } from './ws.ts';
 
 function resolveWebDir(): string {
   const here = dirname(fileURLToPath(import.meta.url));

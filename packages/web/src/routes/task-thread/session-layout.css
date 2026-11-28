@@ -208,6 +208,7 @@
    * release the transcript reserve and secondary ask/status labels so answer textareas and submit
    * buttons remain visible without clipping. Hide the mobile Activity strip only while the soft
    * keyboard is open so short landscape viewports without a keyboard keep Activity reachable. */
+  [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-mobile-session-bar='true'],
   [data-route='task-thread'][data-compact-viewport='true'][data-keyboard-open='true'] [data-slot='run-activity-trigger-mobile'],
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='paused-hint'],
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'] > span:first-child,

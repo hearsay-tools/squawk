@@ -288,6 +288,7 @@ describe('PreviewToolbar', () => {
   it('shows the status label in place of the stats outside a stream', () => {
     render(<PreviewToolbar {...props({ stats: undefined, status: { tone: 'danger', label: 'server exited' } })} />)
     expect(screen.getByText('server exited')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'server exited' }).getAttribute('title')).toBe('server exited')
   })
 
   it('disables the navigation controls until a page streams', () => {
@@ -447,6 +448,13 @@ describe('PreviewToolbar', () => {
     expect(field.getAttribute('spellcheck')).toBe('false')
     rerender(<PreviewToolbar {...p} url="" />)
     expect(field.hasAttribute('title')).toBe(false)
+  })
+
+  it('exposes numeric stats inside More even for one non-adopted server so narrow toolbars keep them reachable', () => {
+    const stats = { fps: 18, kbps: 120, rttMs: 25, lastFrameAt: Date.now() }
+    render(<PreviewToolbar {...props({ stats })} />)
+    openMenu(screen.getByRole('button', { name: 'More' }))
+    expect(within(screen.getByRole('menu')).getByText('18 fps · 120 KB/s · 25 ms')).toBeTruthy()
   })
 
 })

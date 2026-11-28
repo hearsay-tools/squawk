@@ -76,6 +76,7 @@ function ReportFrame({ html, title, fragment, className, libraries }: {
           Blocked for your safety: {summary}. Reports show only what they carry inside the file.
         </p>
       ) : null}
+      <div data-slot="html-report-viewport" className="flex min-h-0 flex-1 flex-col bg-muted/40 p-2 md:p-4">
       <iframe
         data-slot="html-report-frame"
         title={title}
@@ -84,8 +85,9 @@ function ReportFrame({ html, title, fragment, className, libraries }: {
         srcDoc={srcdoc}
         referrerPolicy="no-referrer"
         onLoad={openAtFragment}
-        className="block min-h-0 w-full flex-1 border-0 bg-report-canvas"
+        className="block min-h-0 w-full flex-1 rounded-md border border-border bg-report-canvas shadow-sm"
       />
+      </div>
     </div>
   )
 }
