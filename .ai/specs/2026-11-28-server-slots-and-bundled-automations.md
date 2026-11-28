@@ -205,12 +205,12 @@ migration-lease boundary condition.
 
 ### Lock and ownership cases
 
-`project-fence.ts` replaces `automations/store.ts`'s `heldLeases` set with an in-process map (`holdProjectLease(path, reason)` / `heldProjectLeaseReasons(dataDir)`); on-disk lease files (`automation.lease`) and migration fences (`squawk-migration.lock`) keep their existing format and order.
+`project-fence.ts` replaces `automations/store.ts`'s `heldLeases` set with an in-process map (`holdProjectLease(path, reason)` / `heldProjectLeaseReasons(dataDir)`); on-disk lease files (`automation-poll.lock`, plus write/log lock files), `cockpit.lock`, and migration fences (`squawk-migration.lock`) keep their existing format and acquisition order.
 
 | Path | Locks or claims taken, in order | Owner check and result for missing or unreadable record |
 | --- | --- | --- |
-| Poll or schedule fire (`AutomationStore.acquireLease`) | 1. `assertProjectWritable(dataDir)` checks `squawk-migration.lock` / journal; 2. Exclusive file create `automation.lease` (`wx`); 3. `holdProjectLease(leasePath, reason)` registers in `project-fence.ts` | `readLeasePid` returns `undefined` on missing/unreadable `automation.lease`; unreadable live file is not stolen, dead PID (`ESRCH`) is reclaimed; `release()` removes the in-process entry before unlinking only if inode matches |
-| Automatic project move (`moveProjectWhenIdle`) | 1. `blocker()` checks `heldProjectLeaseReasons(dataDir)` (in-process), `projectCockpits`, and foreign tasks; 2. `CockpitOwnership.fenceProject` takes `squawk-migration.lock` | Missing in-process entry means no lease held by this process; unreadable `squawk-migration.lock` fails closed (`ProjectMigrationFencedError('unreadable')`) and pauses the move; no run-id gate is added |
+| Poll or schedule fire (`AutomationStore.acquireLease`) | 1. `projectWriteRefused(dataDir)` checks `squawk-migration.lock` / journal; 2. Exclusive file create `automation-poll.lock` (`wx`); 3. `holdProjectLease(leasePath, reason)` registers in `project-fence.ts` | `isLeaseAbandoned` checks stale age (`mtimeMs` > `staleAfterMs`) first and reclaims even unreadable metadata after expiry; while fresh, missing/unreadable `readLeasePid` returns `false` (not stolen) and dead PID (`ESRCH`) is reclaimed; `release()` removes the in-process entry before unlinking only if inode matches |
+| Automatic project move (`moveProjectWhenIdle`) | 1. `blocker()` checks `heldProjectLeaseReasons(dataDir)` (in-process), `projectCockpits`, and foreign tasks; 2. `CockpitOwnership.fenceProject` acquires or reuses `cockpit.lock`, then takes `squawk-migration.lock` | Missing in-process entry means no lease held by this process; unreadable `squawk-migration.lock` fails closed (`ProjectMigrationFencedError('unreadable')`) and pauses the move; no run-id gate is added |
 
 ## Plan
 
