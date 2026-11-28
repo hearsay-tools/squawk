@@ -211,7 +211,7 @@ export function Toaster() {
               'motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:slide-out-to-right-4',
               item.tone === 'danger'
                 ? 'bg-danger text-danger-foreground'
-                : 'bg-contrast text-contrast-foreground',
+                : 'border border-control-border/70 bg-card-2 text-foreground [.light_&]:border-transparent [.light_&]:bg-contrast [.light_&]:text-contrast-foreground',
               item.action && 'flex items-center',
             )}
           >
