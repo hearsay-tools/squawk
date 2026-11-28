@@ -78,10 +78,24 @@ export function resolveVisibleColumns(
   })
 }
 
+const MIN_TASK_COLUMN_WIDTH_PX = 240
+const TABLE_COLUMN_GAP_PX = 10
+const TABLE_HORIZONTAL_PADDING_PX = 32
+
 function gridTemplateFor(columns: readonly TaskColumnDefinition[]): string {
   return columns
     .map((column) => (column.id === 'task' ? 'minmax(0, 1fr)' : column.width ?? '100px'))
     .join(' ')
+}
+
+function tableMinWidthPx(columns: readonly TaskColumnDefinition[]): number {
+  const tracks = columns.reduce(
+    (sum, column) =>
+      sum + (column.id === 'task' ? MIN_TASK_COLUMN_WIDTH_PX : Number.parseFloat(column.width ?? '100') || 100),
+    0,
+  )
+  const gaps = Math.max(0, columns.length - 1) * TABLE_COLUMN_GAP_PX
+  return tracks + gaps + TABLE_HORIZONTAL_PADDING_PX
 }
 
 function titleTextClass(unread: boolean, readDone: boolean, clamp: boolean): string {
@@ -739,6 +753,7 @@ export function TaskTable({
     [expandedColumns, showReferences],
   )
   const gridTemplate = React.useMemo(() => gridTemplateFor(columns), [columns])
+  const tableMinWidth = React.useMemo(() => tableMinWidthPx(columns), [columns])
 
   if (density === 'card') {
     return (
@@ -782,12 +797,13 @@ export function TaskTable({
         data-density={density}
         data-head={showHeader}
         data-reference-column={showReferences}
-        className="overflow-x-auto"
+        className="overflow-x-auto rounded-lg border border-card-edge bg-card shadow-card"
       >
         <div
           role="table"
           aria-rowcount={items.length + 1}
-          className="overflow-hidden rounded-lg border border-card-edge bg-card shadow-card"
+          style={{ minWidth: `${tableMinWidth}px` }}
+          className="w-full"
         >
           <div
             role="row"
