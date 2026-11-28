@@ -170,7 +170,7 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
       automationTrigger: { automationId: 'auto-facade', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: now },
     });
     setRunStatus(store, record.id, 'done');
-    store.updateRun(record.id, { archivedAt: now });
+    store.archive.setArchived(record.id, true);
 
     const app = createApp({
       home: testHome(),
