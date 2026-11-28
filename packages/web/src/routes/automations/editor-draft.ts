@@ -1,3 +1,4 @@
+import { automationEventSchema } from '@open-mercato/cezar-api-client/contract/automations'
 import { writableAutomationTask } from '@open-mercato/cezar-api-client/contract/automation-storage'
 import {
   normalizeSchedule,
@@ -69,7 +70,7 @@ export function fromDefinition(source: DraftSource = {}): AutomationDraft {
     description: source.description ?? '',
     kind: source.kind ?? 'schedule',
     schedule: normalizeSchedule(source.schedule ?? { type: 'daily' }),
-    events: source.events ?? ['issue.opened'],
+    events: source.events ?? [automationEventSchema.options[0]!],
     intervalSeconds: source.intervalSeconds ?? 300,
     filters: source.filters ?? { lookbackDays: 7, maxRecords: 25 },
     prompt,

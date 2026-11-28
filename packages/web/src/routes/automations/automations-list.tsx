@@ -1,4 +1,6 @@
 import './automations.css'
+import { Link as GlobalLink } from 'react-router'
+import { agentCardPath } from '@/lib/agents-settings-path'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { scheduleLabel } from '@open-mercato/cezar-api-client/contract/automation-schedule'
@@ -25,7 +27,14 @@ import { InlineLog } from './log'
 import { PageState } from './page-frame'
 
 /** What a card says under its actions: a progress word, a result, or a refusal. */
-type Note = { text: string; tone: 'info' | 'error'; runId?: string }
+type Note = { text: string; tone: 'info' | 'error'; runId?: string; details?: string }
+
+function previewFailure(details: string): Note {
+  const text = /\bauth\b|sign.?in|\blogin\b|\btoken\b|credentials|HTTP 401/i.test(details)
+    ? 'GitHub CLI is not signed in'
+    : /ENOENT|not found.*gh|gh.*not found/i.test(details) ? 'GitHub CLI is not installed' : 'GitHub filter check failed'
+  return { text, tone: 'error', details }
+}
 
 export function AutomationsList({ data, error, refresh, archived = false, onArchivedChange }: {
   data: AutomationsResponse | undefined
@@ -42,9 +51,9 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
       const { [id]: _dropped, ...rest } = current
       return next ? { ...rest, [id]: next } : rest
     })
-  const guard = async (id: string, work: () => Promise<void>) => {
+  const guard = async (id: string, work: () => Promise<void>, preview = false) => {
     setBusy((current) => ({ ...current, [id]: true }))
-    try { await work() } catch (cause) { note(id, { text: cause instanceof Error ? cause.message : String(cause), tone: 'error' }) } finally { setBusy((current) => ({ ...current, [id]: false })) }
+    try { await work() } catch (cause) { const text = cause instanceof Error ? cause.message : String(cause); note(id, preview ? previewFailure(text) : { text, tone: 'error' }) } finally { setBusy((current) => ({ ...current, [id]: false })) }
   }
 
   const runNow = (automation: AutomationListEntry) => guard(automation.id, async () => {
@@ -73,11 +82,15 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
         void refresh()
         return
       }
-      if (check.status === 'error') throw new Error(check.error ?? 'Preview failed')
+      if (check.status === 'error') {
+        const details = check.error ?? 'Preview failed'
+        note(automation.id, previewFailure(details))
+        return
+      }
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
     throw new Error('Preview is still running')
-  })
+  }, true)
 
   // The route fetches active and archived entries in one list, so both tabs can carry a count
   // the way the Tasks tabs do; the view only picks which of the two it renders.
@@ -160,7 +173,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
             </div>
           </div>
           {archived && shown.length === 0 ? (
-            <PageState text="No archived one-time schedules." />
+            <PageState text="No archived automations." />
           ) : shown.length === 0 ? (
             <CenteredState
               icon={<ZapIcon />}
@@ -344,10 +357,14 @@ function CancelConfirm({ automation, busy, keepRef, onConfirm, onKeep }: {
 /** The card's note paragraph: a progress word, a result, or a refusal. */
 function CardNote({ note }: { note: Note }) {
   return (
-    <p role={note.tone === 'error' ? 'alert' : 'status'} className={cn('text-sm break-words', note.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+    <div role={note.tone === 'error' ? 'alert' : 'status'} className={cn('text-sm break-words', note.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
       {note.text}
+      {note.details ? <>
+        {' · '}<GlobalLink className="inline-flex min-h-11 items-center underline underline-offset-4" to={agentCardPath('gh')}>Set up</GlobalLink>
+        <details><summary className="min-h-11 cursor-pointer">Command details</summary><pre className="whitespace-pre-wrap break-words">{note.details}</pre></details>
+      </> : null}
       {note.runId ? <> · <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/tasks/${note.runId}`}>Open task</Link></> : null}
-    </p>
+    </div>
   )
 }
 

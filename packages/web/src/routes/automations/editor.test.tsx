@@ -342,7 +342,7 @@ it('offers no Delete on a new automation', () => {
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
 })
 
-it('names the missing required fields under a disabled Save, and drops the cue once both hold text', () => {
+it('names missing required fields and reserves the helper line when Save becomes enabled', () => {
   stubFetch(() => json({}))
   mount()
   const save = screen.getByRole('button', { name: 'Save paused' }) as HTMLButtonElement
@@ -353,7 +353,8 @@ it('names the missing required fields under a disabled Save, and drops the cue o
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Weekly digest' } })
   expect(hint()?.textContent).toBe('Add a prompt to save.')
   fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Summarise the week' } })
-  expect(hint()).toBeNull()
+  expect(hint()?.textContent).toBe('')
+  expect(hint()?.classList.contains('min-h-[1lh]')).toBe(true)
   expect(save.disabled).toBe(false)
   expect(save.hasAttribute('aria-describedby')).toBe(false)
 })
@@ -468,4 +469,15 @@ describe('one-time schedules', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({ schedule: { type: 'once', at: '2030-01-15T09:00', timeZone: 'Europe/Warsaw' } })
   })
+})
+
+it('warns about unsupported placeholders when switching triggers', () => {
+  stubFetch(() => json({}))
+  mount()
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Check {{project}}' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'When GitHub changes' }))
+  expect(screen.getByRole('alert').textContent).toContain('{{project}}')
+  fireEvent.click(screen.getByRole('button', { name: 'On a schedule' }))
+  expect(screen.queryByRole('alert')).toBeNull()
 })

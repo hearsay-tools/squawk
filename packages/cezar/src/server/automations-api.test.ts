@@ -276,17 +276,19 @@ describe('GitHub automation API', () => {
     }
   });
 
-  it('answers available under CEZ_DRY_RUN without probing', async () => {
+  it.each(['', '1'])('checks real auth outside dry-run and preserves offline fixtures with dry-run=%s', async (dryRun) => {
     withGithubRemote(root);
-    const savedDry = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
-    vi.stubEnv('HSQ_DRY_RUN', '1');
+    const bin = mkdtempSync(join(tmpdir(), 'cezar-signed-out-gh-'));
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    vi.stubEnv('HSQ_DRY_RUN', dryRun);
     try {
       const res = await apiRequest(app(), '/api/v1/automations');
-      expect(((await res.json()) as any)).toMatchObject({ available: true });
+      expect(await res.json()).toMatchObject(dryRun === '1'
+        ? { available: true }
+        : { available: false, reason: 'GitHub CLI is not signed in' });
     } finally {
-      if (savedDry === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDry;
+      rmSync(bin, { recursive: true, force: true });
     }
   });
 
