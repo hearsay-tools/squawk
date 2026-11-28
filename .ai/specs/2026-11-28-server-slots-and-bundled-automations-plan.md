@@ -16,7 +16,7 @@ shipped defaults after every merge.
 
 ### S1 — Extended HTTP route registry & Option (b) typed client (hearsay-tools/squawk#4441)
 - **Registry (`src/core/http-route-registry.ts`):** Extend `HttpRouteDefinition` to a union of
-  single-path handlers (`kind?: 'handler'`, keeping #4402 callers unchanged) and Hono route bundles
+  single-path handlers (`kind?: 'handler'`, keeping hearsay-tools/squawk#4402 callers unchanged) and Hono route bundles
   (`kind: 'bundle'`, `id`, `scope: 'project' | 'workspace'`, `createRoutes(context): Hono`).
   Keep one keyed registry, transactional staging in `src/plugin/api.ts`, and public re-exports in
   `src/plugin/index.ts`.
@@ -102,10 +102,10 @@ shipped defaults after every merge.
   `.ai/specs/2026-11-18-plugin-core-roadmap.md`.
 - Mark spec `Status: done`, delete this `-plan.md` file, and close hearsay-tools/squawk#4420.
 
-## Structural checks at every phase exit
+## Structural checks by slice exit
 
-1. **Zero outside imports of `features/automations/`:** `npm run lint` (`cez/bundled-feature-import`, 0 baseline).
-2. **`server/` mounts no automations route:** `createApp({ httpRoutes: [] })` returns `404` on `/api/v1/automations` and `/api/v1/automation-checks/x`.
-3. **One HTTP route registry + typed client:** `http-route-registry.test.ts` + bidirectional `WireExact` parity test + `npm run typecheck`.
-4. **Sole seal boundary in `boot.ts`:** `src/boot.test.ts`.
-5. **Tarball ships `dist/features/automations/index.js`:** `npm run build && npm run check:pack`.
+1. **Zero outside imports of `features/automations/` (S4 onward):** `npm run lint` (`cez/bundled-feature-import`, 0 baseline; S1–S3 track the shrinking 11-file + `runs-routes.ts` list).
+2. **`server/` mounts no automations route (S1 onward):** `createApp({ httpRoutes: [] })` returns `404` on `/api/v1/automations` and `/api/v1/automation-checks/x`.
+3. **One HTTP route registry + typed client (S1 onward):** `http-route-registry.test.ts` + bidirectional `WireExact` parity test + `npm run typecheck`.
+4. **Sole seal boundary in `boot.ts` (S2 onward):** `src/boot.test.ts`.
+5. **Tarball ships `dist/features/automations/index.js` (S4 onward):** `npm run build && npm run check:pack`.

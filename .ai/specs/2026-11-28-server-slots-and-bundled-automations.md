@@ -111,7 +111,7 @@ All new server slots live on the public `SquawkPluginApi` (unstable per ADR 0070
 API for bundled and host plugins per ADR 0065 rule 1). Adding only what `automations` uses yields
 two new methods and two extensions:
 
-1. **`registerHttpRoute` (extended on `core/http-route-registry.ts`):** Keeps #4402's single-path
+1. **`registerHttpRoute` (extended on `core/http-route-registry.ts`):** Keeps hearsay-tools/squawk#4402's single-path
    handler shape (`{ id, method, path, managesBodyLimit?, handle }`) and adds a Hono bundle shape
    (`{ id, scope: 'project' | 'workspace', createRoutes(context) }`). Project bundles mount under
    both `/api/v1/p/:projectId` and `/api/v1` behind the `/api/*` request-origin guard,
@@ -153,7 +153,7 @@ directly to `project-fence.ts` (already verbatim re-exports), and `server/git.ts
 
 ### 5. Delivery cadence
 
-Land S0 (this spec, `-plan.md`, and child issues `#4441`–`#4445`) first as a docs PR, then deliver
+Land S0 (this spec, `-plan.md`, and child issues hearsay-tools/squawk#4441–hearsay-tools/squawk#4445) first as a docs PR, then deliver
 slices S1–S5 sequentially into `main` so no concurrent PRs collide on `server.ts`,
 `start-server.ts`, or `project-context.ts` and every intermediate `main` stays usable at shipped
 defaults.
@@ -203,6 +203,15 @@ migration-lease boundary condition.
 | Active automation lease during automatic project move | `moveProjectWhenIdle()` in `project-migration/auto.ts` | `heldProjectLeaseReasons(dataDir)` returns `'an automation of this cockpit holds its lease'`; move pauses without renaming `.ai/cezar/` |
 | Lease released after poll/schedule finishes | `AutomationLease.release()` | Removes path from `project-fence.ts` lease map; next startup move proceeds normally |
 
+### Lock and ownership cases
+
+`project-fence.ts` replaces `automations/store.ts`'s `heldLeases` set with an in-process map (`holdProjectLease(path, reason)` / `heldProjectLeaseReasons(dataDir)`); on-disk lease files (`automation.lease`) and migration fences (`squawk-migration.lock`) keep their existing format and order.
+
+| Path | Locks or claims taken, in order | Owner check and result for missing or unreadable record |
+| --- | --- | --- |
+| Poll or schedule fire (`AutomationStore.acquireLease`) | 1. `assertProjectWritable(dataDir)` checks `squawk-migration.lock` / journal; 2. Exclusive file create `automation.lease` (`wx`); 3. `holdProjectLease(leasePath, reason)` registers in `project-fence.ts` | `readLeasePid` returns `undefined` on missing/unreadable `automation.lease`; unreadable live file is not stolen, dead PID (`ESRCH`) is reclaimed; `release()` removes the in-process entry before unlinking only if inode matches |
+| Automatic project move (`moveProjectWhenIdle`) | 1. `blocker()` checks `heldProjectLeaseReasons(dataDir)` (in-process), `projectCockpits`, and foreign tasks; 2. `CockpitOwnership.fenceProject` takes `squawk-migration.lock` | Missing in-process entry means no lease held by this process; unreadable `squawk-migration.lock` fails closed (`ProjectMigrationFencedError('unreadable')`) and pauses the move; no run-id gate is added |
+
 ## Plan
 
 Five child issues execute sequentially after S0 lands on `main` (detailed task breakdown in
@@ -215,4 +224,4 @@ Five child issues execute sequentially after S0 lands on `main` (detailed task b
 | S2 | hearsay-tools/squawk#4442 | `registerServerHook`, keyed per-project state, `startRun` port, `PluginToolServicesSlot`, `runSearchLabels` | S1 |
 | S3 | hearsay-tools/squawk#4443 | `registerCapability`, open `WorkspaceEventBus`, `project-fence.ts` lease helper, cockpit Not Found, `core/git.ts` | S2 |
 | S4 | hearsay-tools/squawk#4444 | Move `automations/` + route helpers into `src/features/automations/`; delete temp wiring; 0 outside imports | S3 |
-| S5 | hearsay-tools/squawk#4445 | Absent unit & browser specs, live schedule run on real runner CLI, ADR 0073, Squeal counts, close #4420 | S4 |
+| S5 | hearsay-tools/squawk#4445 | Absent unit & browser specs, live schedule run on real runner CLI, ADR 0073, Squeal counts, close hearsay-tools/squawk#4420 | S4 |
