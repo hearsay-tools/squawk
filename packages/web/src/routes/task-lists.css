@@ -98,8 +98,8 @@
   filter: brightness(1.2) saturate(1.15);
 }
 
-/* Summary and card references use plain status labels; the shared chip owns navigation and conflicts. */
-[data-task-table="true"] [data-slot="pr-chip"]:is([data-status="merged"], [data-conflicting="true"]) {
+/* Summary and card references use plain borderless labels; the shared chip owns navigation and conflicts. */
+[data-task-table="true"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]) {
   height: auto;
   border: 0;
   border-radius: 0;
@@ -110,22 +110,91 @@
   font-size: 12px;
   font-weight: 400;
   white-space: nowrap;
+  text-underline-offset: 2px;
+}
+[data-task-table="true"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]):hover {
+  background: transparent;
+  text-decoration: underline;
+}
+[data-task-table="true"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]) > svg {
+  display: none;
+}
+[data-task-table="true"] [data-slot="pr-chip"] {
+  color: var(--accent-text);
+}
+[data-task-table="true"] [data-slot="pr-chip"]::before {
+  content: 'PR ';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="issue-chip"] {
+  color: var(--muted-foreground);
+}
+[data-task-table="true"] [data-slot="issue-chip"]::before {
+  content: 'Issue ';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="ready"] {
+  color: var(--semantic-text-green);
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="ready"]::after {
+  content: ' · Open';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="draft"] {
+  color: var(--muted-foreground);
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="draft"]::after {
+  content: ' · Draft';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="review-required"] {
+  color: var(--semantic-text-info);
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="review-required"]::after {
+  content: ' · Review';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="checks-pending"] {
+  color: var(--pending-strong);
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="checks-pending"]::after {
+  content: ' · Checks';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"]:is([data-status="checks-failing"], [data-status="changes-requested"], [data-status="closed"]) {
+  color: var(--semantic-text-red);
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="checks-failing"]::after {
+  content: ' · Failing';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="changes-requested"]::after {
+  content: ' · Changes';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-status="closed"]::after {
+  content: ' · Closed';
+  white-space: pre;
 }
 [data-task-table="true"] [data-slot="pr-chip"][data-status="merged"] {
   color: var(--merged-text);
 }
-[data-task-table="true"] [data-slot="pr-chip"][data-conflicting="true"] {
-  color: var(--semantic-text-conflict);
-}
-[data-task-table="true"] [data-slot="pr-chip"]:is([data-status="merged"], [data-conflicting="true"]) > svg {
-  display: none;
-}
-[data-task-table="true"] [data-slot="pr-chip"]:is([data-status="merged"], [data-conflicting="true"])[data-status="merged"]::after {
+[data-task-table="true"] [data-slot="pr-chip"][data-status="merged"]::after {
   content: ' · Merged';
   white-space: pre;
 }
-[data-task-table="true"] [data-slot="pr-chip"]:is([data-status="merged"], [data-conflicting="true"])[data-conflicting="true"]::after {
+[data-task-table="true"] [data-slot="pr-chip"][data-conflicting="true"] {
+  color: var(--semantic-text-conflict);
+}
+[data-task-table="true"] [data-slot="pr-chip"][data-conflicting="true"]::after {
   content: ' · Conflicts';
+  white-space: pre;
+}
+[data-task-table="true"] [data-slot="issue-chip"][data-status="completed"] {
+  color: var(--accent-text);
+}
+[data-task-table="true"] [data-slot="issue-chip"][data-status="completed"]::after {
+  content: ' · Closed';
   white-space: pre;
 }
 
@@ -159,14 +228,17 @@
 
 @media (max-width: 767px) {
   :is([data-route="tasks"], [data-route="global-tasks"]) {
-    padding-block-start: 16px;
-    row-gap: 8px;
+    padding-block-start: 10px;
+    row-gap: 6px;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header"] {
+    margin-block-end: 6px;
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-row"] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    row-gap: 6px;
+    row-gap: 4px;
     column-gap: 8px;
   }
   :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="page-shell-header-actions"] {
@@ -187,11 +259,14 @@
     grid-row: 2;
     justify-self: end;
   }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="task-status-group"] {
+    row-gap: 4px;
+  }
   [data-density="card"] [data-task-row="true"] {
     position: relative;
     overflow-wrap: anywhere;
-    padding-block: 12px 10px;
-    row-gap: 6px;
+    padding-block: 10px 8px;
+    row-gap: 5px;
   }
   [data-density="card"] [data-task-row="true"] [data-slot="pin-toggle"] {
     margin-block: -10px -6px;
@@ -201,5 +276,15 @@
     font-family: inherit;
     font-size: 12px;
     font-weight: 400;
+  }
+  /* Mobile card footers carry ref + diff + usage + age on one row: keep ref to `PR #N` / `Issue #N` and drop the usage chevron. */
+  [data-task-table="true"][data-density="card"] :is([data-slot="pr-chip"], [data-slot="issue-chip"]):is([data-status], [data-conflicting])::after {
+    content: none;
+  }
+  [data-density="card"] [data-slot="task-usage-trigger"] > svg {
+    display: none;
+  }
+  :is([data-route="tasks"], [data-route="global-tasks"]) [data-slot="tasks-toolbar"] {
+    gap: 6px;
   }
 }

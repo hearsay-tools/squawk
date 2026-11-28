@@ -140,7 +140,7 @@ export function ResultCount({ count, incomplete, needle }: { count: number; inco
       data-slot="tasks-result-count"
       className={cn(
         'self-center truncate text-xs text-soft-foreground tabular-nums',
-        needle === '' && !incomplete && 'max-md:hidden',
+        needle === '' && !incomplete && 'sr-only',
       )}
     >
       {resultCaption(count, incomplete, needle)}
@@ -364,6 +364,7 @@ export function TaskControlStrip({
   detailedTable,
   onToggleDetailed,
   groupLabels,
+  allGroupsCollapsed = false,
   onSetAllFolds,
   extraControls,
 }: {
@@ -382,9 +383,11 @@ export function TaskControlStrip({
   detailedTable?: boolean | undefined
   onToggleDetailed?: (() => void) | undefined
   groupLabels: readonly BucketLabel[]
+  allGroupsCollapsed?: boolean | undefined
   onSetAllFolds: (labels: readonly BucketLabel[], folded: boolean) => void
   extraControls?: ReactNode
 }) {
+  const hideOriginOnMobile = origin === 'all' && originCounts.automations === 0
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">
       <div className="flex min-w-0 basis-full items-center gap-2 md:contents">
@@ -404,7 +407,7 @@ export function TaskControlStrip({
         </div>
         {extraControls ? <div className="shrink-0 md:order-3">{extraControls}</div> : null}
       </div>
-      <div className="md:order-2">
+      <div className={cn('md:order-2', hideOriginOnMobile && 'max-md:hidden')}>
         <OriginFilter
           origin={origin}
           counts={originCounts}
@@ -429,6 +432,7 @@ export function TaskControlStrip({
             onExpand={() => onSetAllFolds(groupLabels, false)}
             onCollapse={() => onSetAllFolds(groupLabels, true)}
             compact
+            allCollapsed={allGroupsCollapsed}
           />
         </div>
       ) : null}
@@ -450,8 +454,9 @@ export function tasksOverviewHeader({
     status: (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {projectName ? (
-          <span data-slot="tasks-project-scope" className="hidden text-xs font-medium text-muted-foreground md:inline">
-            {projectName}
+          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
+            <span aria-hidden="true" className="text-soft-foreground">·</span>
+            <span data-slot="tasks-project-scope">{projectName}</span>
           </span>
         ) : null}
         {status}
@@ -542,6 +547,29 @@ export function useArchivedPages(runs: readonly RunSummary[] | undefined, view: 
   const plainHasMore = unfiltered === undefined ? undefined : unfiltered.at(-1)?.nextCursor != null
   const enrichedPages = React.useMemo(() => pages && { ...pages, plainHasMore }, [pages, plainHasMore])
   return { pages: enrichedPages, total: unfiltered?.[0]?.total, search: setTyped }
+}
+
+export function TasksLoading({ error, onRetry }: { error?: string | undefined; onRetry?: (() => void) | undefined }) {
+  return error ? (
+    <div role="alert" className="rounded-xl border border-border bg-card p-6">
+      <h2 className="text-lg">Could not load tasks</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{error}</p>
+      <Button variant="outline" className="mt-4" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  ) : (
+    <div role="status" aria-label="Loading tasks" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+      Loading tasks…
+    </div>
+  )
+}
+
+export function areAllGroupsCollapsed(
+  labels: readonly BucketLabel[],
+  isCollapsed: (label: BucketLabel) => boolean,
+): boolean {
+  return labels.length > 0 && labels.every(isCollapsed)
 }
 
 /** Write or clear a single URL search parameter. */

@@ -44,6 +44,8 @@ import {
   TaskBulkActions,
   TaskControlStrip,
   TaskViewTabs,
+  TasksLoading,
+  areAllGroupsCollapsed,
   headingTone,
   setParam,
   tasksOverviewDensity,
@@ -275,6 +277,7 @@ export function TasksOverview({
             detailedTable={detailedTable}
             onToggleDetailed={() => setDetailedTable((value) => !value)}
             groupLabels={groups.map((group) => group.label)}
+            allGroupsCollapsed={areAllGroupsCollapsed(groups.map((group) => group.label), folds.isCollapsed)}
             onSetAllFolds={folds.setAll}
           />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -440,22 +443,6 @@ function ProjectTaskResults({
           </StatusGroupSection>
         )
       })}
-    </div>
-  )
-}
-
-function TasksLoading({ error, onRetry }: { error?: string | undefined; onRetry?: (() => void) | undefined }) {
-  return error ? (
-    <div role="alert" className="rounded-xl border border-border bg-card p-6">
-      <h2 className="text-lg">Could not load tasks</h2>
-      <p className="mt-2 text-sm text-muted-foreground">{error}</p>
-      <Button variant="outline" className="mt-4" onClick={onRetry}>
-        Retry
-      </Button>
-    </div>
-  ) : (
-    <div role="status" aria-label="Loading tasks" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-      Loading tasks…
     </div>
   )
 }

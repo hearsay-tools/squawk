@@ -411,7 +411,7 @@ describe('TasksOverview — the table', () => {
     fireEvent.click(within(mobile).getByRole('button', { name: /^Usage and telemetry for / }))
     const popoverText = document.querySelector('[data-slot="task-telemetry-popover"]')?.textContent ?? ''
     expect(rowText.includes('184.7k / 2.4k')).toBe(tokens)
-    expect(popoverText.includes('IN 184.7k · OUT 2.4k')).toBe(tokens)
+    expect(popoverText.includes('184.7k / 2.4k')).toBe(tokens)
     expect(rowText.includes('$0.31')).toBe(cost)
     expect(popoverText.includes('$0.31')).toBe(cost)
   })
@@ -930,7 +930,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
     expect(popover.textContent).toContain('cez/8f31ab02')
     // The meta row carries the diff pair, like the mockup card (branch · ± · tokens).
     expect(c.querySelector('[data-slot="diff-stat"]')?.textContent).toBe('+128 −14')
-    expect(popover.textContent).toContain('IN 184.7k · OUT 2.4k')
+    expect(popover.textContent).toContain('184.7k / 2.4k')
     expect(popover.textContent).toContain('$0.31')
     expect(c.textContent).toContain('40m') // Started age, matching the desktop summary.
     expect(c.querySelector('[data-slot="pr-chip"]')?.getAttribute('href')).toBe('https://github.com/o/r/pull/402')

@@ -8,6 +8,7 @@ import {
   TaskBulkActions,
   TaskControlStrip,
   TaskViewTabs,
+  areAllGroupsCollapsed,
   headingTone,
 } from './task-list-parts'
 import {
@@ -210,8 +211,11 @@ function globalTasksHeader({
     status: (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {projectCount > 0 ? (
-          <span data-slot="tasks-project-scope" className="hidden text-xs font-medium text-muted-foreground tabular-nums md:inline">
-            {projectCount} {projectCount === 1 ? 'project' : 'projects'}
+          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground tabular-nums md:inline-flex">
+            <span aria-hidden="true" className="text-soft-foreground">·</span>
+            <span data-slot="tasks-project-scope">
+              {projectCount} {projectCount === 1 ? 'project' : 'projects'}
+            </span>
           </span>
         ) : null}
         {status}
@@ -227,6 +231,31 @@ function globalTasksHeader({
       </PageShellActionButton>
     ),
   }
+}
+
+function GlobalTasksCount({
+  visible,
+  total,
+  filtered,
+  truncated,
+}: {
+  visible: number
+  total: number
+  filtered: boolean
+  truncated: boolean
+}) {
+  return (
+    <span
+      data-slot="global-tasks-count"
+      className={cn(
+        'self-center text-xs text-soft-foreground tabular-nums',
+        !filtered && !truncated && 'sr-only',
+      )}
+    >
+      {visible} of {total}
+      {truncated ? ' loaded' : ''}
+    </span>
+  )
 }
 
 function globalTasksSparseFooter(
@@ -493,10 +522,12 @@ export function GlobalTasksRoute() {
             activeCount={tabCounts.active}
             archivedCount={tabCounts.archived}
             trailing={
-              <span data-slot="global-tasks-count" className="self-center text-xs text-soft-foreground tabular-nums">
-                {visible.length} of {tasks.length}
-                {truncated.length > 0 ? ' loaded' : ''}
-              </span>
+              <GlobalTasksCount
+                visible={visible.length}
+                total={tasks.length}
+                filtered={hasActiveFilters(filters)}
+                truncated={truncated.length > 0}
+              />
             }
           />
         ),
@@ -544,6 +575,7 @@ export function GlobalTasksRoute() {
           columnsPending={taskTableColumns.isPending}
           onToggleColumn={taskTableColumns.toggleColumn}
           groupLabels={statusGroups.map((group) => group.label)}
+          allGroupsCollapsed={areAllGroupsCollapsed(statusGroups.map((group) => group.label), folds.isCollapsed)}
           onSetAllFolds={folds.setAll}
           extraControls={filtersToggle}
         />
