@@ -39,3 +39,15 @@ it('fits resource columns beside desktop navigation at 1440px and reserves room 
   expect(columns.find((column) => column.id === 'status')?.width).toBe('184px')
   expect(taskResourceGrid(columns, { branch: true }).minInlineSize).toBeLessThanOrEqual(1110)
 })
+
+it('reserves expanded header labels, chevrons and padding without exceeding the resource budget', () => {
+  const columns = taskColumnsForCapabilities({ tokens: true, cost: true })
+  const widths = Object.fromEntries(columns.map((column) => [column.id, Number.parseFloat(column.width ?? '0')]))
+  // Chrome: Workflow label 62px + chevron 12px + gap 4px + button/cell padding 24px.
+  expect(widths.workflow).toBeGreaterThanOrEqual(104)
+  // Memory uses the compact Mem label: 33px + the same 40px of controls and padding.
+  expect(widths.memory).toBeGreaterThanOrEqual(76)
+  for (const branch of [false, true]) {
+    expect(taskResourceGrid(columns, { branch }).minInlineSize).toBeLessThanOrEqual(1110)
+  }
+})
