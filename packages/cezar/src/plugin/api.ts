@@ -6,7 +6,7 @@
  */
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
-import { checkHttpRouteRegistration, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
+import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
 import type { RunnerDefinition } from '../core/runner-definition.ts';
 import { checkRunnerRegistration, registerRunner } from '../core/runner-registry.ts';
@@ -119,6 +119,7 @@ function checkSlots(slots: Partial<RunSlots>): void {
 function checkStagedHttpPaths(routes: readonly HttpRouteDefinition[]): void {
   const owners = new Map<string, HttpRouteDefinition>();
   for (const route of routes) {
+    if (isHttpBundleRoute(route)) continue;
     const owner = owners.get(route.path);
     if (owner && owner !== route) throw new Error(`HTTP routes: the plugin registers path '${route.path}' twice.`);
     owners.set(route.path, route);

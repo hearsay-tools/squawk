@@ -1,3 +1,4 @@
+import type { AutomationsAppType } from '@open-mercato/cezar-api-client';
 import type { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
 import type { artifactParamsSchema } from '@open-mercato/cezar-contract/artifacts';
 import type { ExtractSchema } from 'hono/types';
@@ -23,9 +24,16 @@ import type { AppType } from './app-type.ts';
  */
 describe('every mutating route carries a typed body into AppType', () => {
   type Schema = ExtractSchema<AppType>;
+  type AutomationsSchema = ExtractSchema<AutomationsAppType>;
 
   /** True when `Path` answers `Method` and that method declares a JSON body. */
   type HasTypedBody<Path extends keyof Schema, Method extends PropertyKey> = Schema[Path] extends Record<
+    Method,
+    { input: { json: unknown } }
+  >
+    ? true
+    : false;
+  type HasAutomationsTypedBody<Path extends keyof AutomationsSchema, Method extends PropertyKey> = AutomationsSchema[Path] extends Record<
     Method,
     { input: { json: unknown } }
   >
@@ -46,9 +54,6 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedBody<'/api/v1/workspace/run-event-batches', '$post'>>,
     Assert<HasTypedBody<'/api/v1/runs', '$post'>>,
     Assert<HasTypedBody<'/api/v1/plan', '$post'>>,
-    Assert<HasTypedBody<'/api/v1/automations', '$post'>>,
-    Assert<HasTypedBody<'/api/v1/automations/:id', '$put'>>,
-    Assert<HasTypedBody<'/api/v1/automations/:id/check', '$post'>>,
     Assert<HasTypedBody<'/api/v1/projects', '$post'>>,
     Assert<HasTypedBody<'/api/v1/projects/checkout', '$post'>>,
     Assert<HasTypedBody<'/api/v1/projects/create', '$post'>>,
@@ -142,8 +147,25 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedInput<'/api/v1/github/prs/:number/changes', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/changes', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/repo/commit/:sha', '$get', 'query'>>,
-    Assert<HasTypedInput<'/api/v1/automation-log', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/workspace/activity', '$get', 'query'>>,
+  ];
+
+  // Automations routes are typed via `AutomationsAppType`, outside `AppType` (hearsay-tools/squawk#4441).
+  type HasAutomationsTypedInput<
+    Path extends keyof AutomationsSchema,
+    Method extends PropertyKey,
+    Target extends 'param' | 'query',
+  > = AutomationsSchema[Path] extends Record<Method, { input: Record<Target, unknown> }> ? true : false;
+
+  type _AutomationsChecks = [
+    Assert<HasAutomationsTypedBody<'/api/v1/automations', '$post'>>,
+    Assert<HasAutomationsTypedBody<'/api/v1/p/:projectId/automations', '$post'>>,
+    Assert<HasAutomationsTypedBody<'/api/v1/automations/:id', '$put'>>,
+    Assert<HasAutomationsTypedBody<'/api/v1/p/:projectId/automations/:id', '$put'>>,
+    Assert<HasAutomationsTypedBody<'/api/v1/automations/:id/check', '$post'>>,
+    Assert<HasAutomationsTypedBody<'/api/v1/p/:projectId/automations/:id/check', '$post'>>,
+    Assert<HasAutomationsTypedInput<'/api/v1/automation-log', '$get', 'query'>>,
+    Assert<HasAutomationsTypedInput<'/api/v1/p/:projectId/automation-log', '$get', 'query'>>,
   ];
 
   it('is enforced by tsc, not at runtime', () => {

@@ -101,6 +101,8 @@ describe('runPluginSetup', () => {
     ['a duplicate HTTP route id in the plugin', api => api.registerHttpRoute(httpRoute('fixture-route', '/api/v1/other')), /registers 'fixture-route' twice/],
     ['a duplicate HTTP route path in the plugin', api => api.registerHttpRoute(httpRoute('other-route', '/api/v1/fixture-route')), /registers path '\/api\/v1\/fixture-route' twice/],
     ['an HTTP route outside /api/v1/', api => api.registerHttpRoute(httpRoute('bad-path', '/mcp')), /path must start with '\/api\/v1\/'/],
+    ['an HTTP bundle with an invalid scope', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'global', createRoutes: () => ({}) } as unknown as HttpRouteDefinition), /unsupported scope/],
+    ['an HTTP bundle without createRoutes', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'project' } as unknown as HttpRouteDefinition), /createRoutes function/],
     ['an empty launch part id', api => api.registerLaunchPart(launchPart('')), /Launch parts: invalid id/],
     ['a launch part with a non-finite order', api => api.registerLaunchPart(launchPart('bad-order', Infinity)), /finite number order/],
     ['a launch part without contribute', api => api.registerLaunchPart({ id: 'no-contribute' } as unknown as LaunchPartDefinition), /contribute function/],
