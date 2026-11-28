@@ -1,3 +1,4 @@
+import './built-in-server-hooks.testkit.ts';
 import { registerBuiltInHttpRoutes } from './built-in-http-routes.ts';
 import { registerHttpRoute, sealHttpRoutes } from './core/http-route-registry.ts';
 import { mcpHttpRoute } from './features/mcp/index.ts';

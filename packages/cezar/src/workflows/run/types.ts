@@ -1,11 +1,9 @@
-import type { AutomationToolAnswer, AutomationToolRequest } from '@open-mercato/cezar-contract/automation-tool';
 import type { Home } from '../../home/home.ts';
 import type { TrackedWork } from './tracked-work.ts';
 import type { HumanWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { AskRequest } from '../../core/ask.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { DoneRequest } from './turn-boundary.ts';
-import type { ScheduleTaskAnswer, ScheduleTaskRequest, ScheduledTasksAnswer, ScheduledTasksRequest } from '@open-mercato/cezar-contract/scheduled-tasks';
 import type { ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import type { CiToolSession } from '../../ci-wait/controller.ts';
@@ -208,13 +206,6 @@ export type ContinuationClose = { resumeWorkflow?: { workflow: WorkflowDef; inpu
 
 /** #469: why destroy could not prove a crashed generation's termination. */
 export type WorkerTerminationBlocker = { kind: 'unreadable' } | { kind: 'controller'; pid: number } | { kind: 'processes'; pids: number[] };
-
-/** hearsay-tools/cezarion#1465: what `startServer` hands a manager for the schedule tools. */
-export type AutomationToolService = {
-  automation?: (request: AutomationToolRequest, signal: AbortSignal) => Promise<AutomationToolAnswer>;
-  scheduleTask(request: ScheduleTaskRequest): Promise<ScheduleTaskAnswer>;
-  scheduledTasks(request: ScheduledTasksRequest): Promise<ScheduledTasksAnswer>;
-};
 
 /** Shared dependencies for state-owning run modules. */
 export interface RunModuleContext {

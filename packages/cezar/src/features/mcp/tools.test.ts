@@ -11,7 +11,6 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { makeRunRecord, RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AutomationStore } from '../../automations/store.ts';
 import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { spawnCapacityRefusal } from '../../delegation/capacity.ts';
@@ -65,14 +64,12 @@ async function startRegisteredCockpit(createManager: RunManagerFactory = createF
     home,
     semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } }),
   });
-  const automationStore = AutomationStore.open(join(repoRoot, '.ai/cezar'));
   const app = createApp({
     home,
     repoRoot,
     bootProjectId: entry.id,
     store,
     manager,
-    automationStore,
     version: '0.0.0-test',
     providerAuth: connectedProviderAuth(),
   });

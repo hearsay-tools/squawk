@@ -33,7 +33,7 @@ import { RunSkills } from './run-skills.ts';
 import { InboxClaims } from './inbox-claims.ts';
 import { WorkerExecutions } from './worker-executions.ts';
 import { TurnBookkeeper } from './turn-bookkeeping.ts';
-import { AutomationToolsSlot, provisionCiSession, type ToolHost, type CiSessionHost } from './squawk-tools.ts';
+import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessionHost } from './squawk-tools.ts';
 import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { QueuedInput } from './queued-input.ts';
@@ -99,7 +99,7 @@ export interface RunModules {
   worktreeAutosave: WorktreeAutosave;
   orphans: WorkerOrphans;
   workerExecutions: WorkerExecutions;
-  automationToolsSlot: AutomationToolsSlot;
+  toolServicesSlot: PluginToolServicesSlot;
   /** Runs whose worktree a reclaim, or whose branch a delete, is removing right now
    *  (`claimWorktreeReclaim`, `claimForBranchCleanup`). `continueRun` refuses them. */
   claims: MaintenanceClaims;
@@ -369,7 +369,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       releaseRunMemory, workerWorkspaces: () => host.workerWorkspaces() },
     modules.memory,
   );
-  modules.automationToolsSlot = new AutomationToolsSlot(context,
+  modules.toolServicesSlot = new PluginToolServicesSlot(context,
     () => !!host.cockpit,
   );
   modules.claims = new MaintenanceClaims(context,
@@ -579,6 +579,6 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),
     cancelWait: (...args) => host.cancelWait(...args), acceptDone: (...args) => host.acceptDone(...args),
     registerPreviewServer: (...args) => registerPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args), stopPreviewServer: (...args) => stopPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args),
-    awaitAutomationTools: signal => modules.automationToolsSlot.awaitAutomationTools(signal) };
+    awaitToolService: (key, signal) => modules.toolServicesSlot.awaitToolService(key, signal) };
   return modules;
 }

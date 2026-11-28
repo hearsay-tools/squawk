@@ -52,6 +52,7 @@
       "built-in-http-routes.ts",
       "built-in-launch-parts.ts",
       "built-in-run-slots.ts",
+      "built-in-server-hooks.ts",
       "boot.ts",
       "built-in-cli-commands.ts",
       "built-in-tools.ts",

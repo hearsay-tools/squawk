@@ -20,6 +20,7 @@ const SEAL_ALLOWLIST = new Set([
   'core/http-route-registry.ts',
   'core/launch-registry.ts',
   'core/runner-registry.ts',
+  'core/server-hook-registry.ts',
   'runs/lifecycle-registry.ts',
   'runs/removal-slots.ts',
   'runs/worker-executions-registry.ts',
@@ -51,8 +52,9 @@ it('seals all nine registries and runs beforeSeal only on the first full boot', 
   const lifecycle = await import('./runs/lifecycle-registry.ts');
   const launch = await import('./core/launch-registry.ts');
   const httpRoutes = await import('./core/http-route-registry.ts');
+  const serverHooks = await import('./core/server-hook-registry.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), serverHooks: serverHooks.serverHooksSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
@@ -65,7 +67,7 @@ it('seals all nine registries and runs beforeSeal only on the first full boot', 
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true,
+    cli: true, httpRoutes: true, serverHooks: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
@@ -90,11 +92,12 @@ it('seals only the CLI command table on a cold boot', async () => {
   const lifecycle = await import('./runs/lifecycle-registry.ts');
   const launch = await import('./core/launch-registry.ts');
   const httpRoutes = await import('./core/http-route-registry.ts');
+  const serverHooks = await import('./core/server-hook-registry.ts');
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), workers.workerExecutionsSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(),
-  ]).toEqual([false, false, false, false, false, false, false, false, false]);
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), serverHooks.serverHooksSealed(),
+  ]).toEqual([false, false, false, false, false, false, false, false, false, false]);
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });

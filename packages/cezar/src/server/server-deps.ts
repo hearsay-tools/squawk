@@ -6,7 +6,7 @@
  * touches a route: every route family keeps its chain in `server.ts`, which is what keeps it in
  * `AppType`.
  */
-import { AutomationStore } from '../automations/store.ts';
+import { createProjectPluginState } from '../core/server-hook-registry.ts';
 import { detectEnvironment } from '../core/backend-detect.ts';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from '../core/host-skill-catalog.ts';
@@ -124,20 +124,18 @@ export function emitProviderRow(workspaceEvents: WorkspaceEventBus, providers: P
  * payloads name the boot project via `resolveBootProject` instead.
  */
 export function createBootContext(
-  deps: Pick<ServerDeps, 'bootProjectId' | 'store' | 'manager' | 'automationStore' | 'home'>,
+  deps: Pick<ServerDeps, 'bootProjectId' | 'store' | 'manager' | 'bootProjectState' | 'home'>,
   bootRoot: string,
   bootDataDir: string,
 ): ProjectContext {
-  const automationStore = deps.automationStore ?? AutomationStore.open(bootDataDir);
   return {
-    id: deps.bootProjectId ?? 'default', home: deps.home,
+    id: deps.bootProjectId ?? 'default',
+    home: deps.home,
     root: bootRoot,
     dataDir: bootDataDir,
     store: deps.store,
     manager: deps.manager,
-    get automationStore() {
-      return typeof automationStore === 'function' ? automationStore() : automationStore;
-    },
+    state: createProjectPluginState(deps.bootProjectState),
   };
 }
 

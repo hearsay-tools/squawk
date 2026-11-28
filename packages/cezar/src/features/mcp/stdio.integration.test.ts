@@ -10,7 +10,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AutomationStore } from '../../automations/store.ts';
 import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
@@ -64,14 +63,12 @@ async function startIntegrationCockpit(): Promise<IntegrationCockpit> {
     home,
     semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } }),
   });
-  const automationStore = AutomationStore.open(join(repoRoot, '.ai/cezar'));
   const app = createApp({
     home,
     repoRoot,
     bootProjectId: entry.id,
     store,
     manager,
-    automationStore,
     version: '0.0.0-test',
     providerAuth: connectedProviderAuth(),
   });

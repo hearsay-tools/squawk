@@ -1,4 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
+import '../built-in-server-hooks.testkit.ts';
+import { AUTOMATIONS_STORE_STATE_KEY } from './automations-routes.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
 import { sealRunners } from '../core/runner-registry.ts';
 import { Home } from '../home/home.ts';
@@ -174,7 +176,7 @@ describe('run summaries API', () => {
       } as Parameters<AutomationStore['create']>[0], 'auto-7f3');
       const search = async (q: string) => {
         const res = await apiRequest(createApp({ home: testHome(),
-          repoRoot, store, automationStore, manager: {} as RunManager, version: '0.0.0-test',
+          repoRoot, store, bootProjectState: { [AUTOMATIONS_STORE_STATE_KEY]: automationStore }, manager: {} as RunManager, version: '0.0.0-test',
         }), `/api/v1/run-summaries/archived?q=${encodeURIComponent(q)}`);
         expect(res.status).toBe(200);
         return archivedRunsResponseSchema.parse(await res.json()).runs.map((row) => row.id);

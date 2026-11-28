@@ -6,31 +6,22 @@ import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
 import { resolveArchiveOnMerge } from '../archive-on-merge-setting.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts, createTaskWebhooks } from './workspace-projects.ts';
-import { localTimeZone } from '@open-mercato/cezar-contract/zoned-time';
-import type { AutomationStore } from '../automations/store.ts';
-import { AutomationCoordinator } from '../automations/coordinator.ts';
-import { GithubPoller } from '../automations/github-poller.ts';
-import { githubRepository, type GithubRepository } from '../automations/github-repository.ts';
-import { WorkspaceAutomationScheduler } from '../automations/scheduler.ts';
-import { AutomationProjectUnavailableError } from '../automations/schedule-runner.ts';
-import { launchAutomationRun, launchScheduledRun, rebaselineIdleAutomations, reconcileAutomationReceipts } from '../automations/task-template.ts';
 import type { Server } from 'node:http';
-import { basename } from 'node:path';
 import { getRequestListener, serve, type ServerType } from '@hono/node-server';
+import type { ServerProjectEntry } from '../core/server-hook-registry.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { getBranchHead, getRepoInfo } from './git.ts';
 import { loadConfig } from '../config.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { armPreview, projectWarmupEnabled, sweepRegisteredPreviewLeftovers } from './project-context.ts';
-import { resolveCapabilities } from './capabilities.ts';
 import { createSocketHub, socketHubRoute } from './ws.ts';
 import { attachUpgradeRouter } from './upgrade-router.ts';
 import { createPreviewSockets } from './preview-sockets.ts';
 import { forgeRepositoryUrl, resolveForge, forgeWebRoot, resolveForgeRoot } from './forge/index.ts';
 import { withProjectAdmission } from './cockpit-ownership.ts';
-import { closingSignal, prepareBeforeTicks, prepareProject, prepareProjects } from '../project-migration/auto.ts';
-import { RunStoreOpenError } from '../runs/store-open-error.ts';
+import { closingSignal, prepareBeforeTicks, prepareProjects } from '../project-migration/auto.ts';
 import { cockpitOriginFor } from './server-deps.ts';
+import { serverAppLifecycle } from './plugin-server-hooks.ts';
 import { createApp, WorkspaceEventBus, verifyWsUpgrade, type ServerDeps } from './server.ts';
 
 export function startServer(deps: ServerDeps, port: number, listener?: Server): ServerType & { shutdownForRestart: () => Promise<void> } {
@@ -44,9 +35,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const squawkPort = deps.squawkPort ?? (() => listeningPort);
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
   const registeredProjects = () => workspaceProjects.listProjects();
-  const automationCoordinator = new AutomationCoordinator({ listProjects: () => registeredProjects().then((projects) => prepareProjects(projects, { ownership: deps.ownership, homes: [deps.home] })) }); // projects arrive prepared
   const bootProjectId = deps.bootProjectId ?? 'default';
-  const bootAutomationStore = () => automationCoordinator.store(bootProjectId, deps.repoRoot)!; // resolve after preparation
   const taskWebhooks = createTaskWebhooks(deps);
   // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
   // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
@@ -59,7 +48,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     ownership: deps.ownership,
     listProjects: registeredProjects,
     squawkPort,
-    automationStore: (projectId, root) => automationCoordinator.store(projectId, root)!,
     addressManager,
   });
   const archiveDeps: import('./archive-on-merge.ts').ArchiveOnMergeDeps = prepareBeforeTicks({ ownership: deps.ownership, homes: [deps.home] }, {
@@ -93,23 +81,15 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   });
   // Injected contexts (tests) skip `prepareManager`.
   sharedContexts.onContextBuilt(addressManager);
-  // #801: Automations can be disabled. Off, the flag must remove the BEHAVIOR and not merely
-  // the UI — no scheduler, no GitHub polling, no launched runs — so every entry point into the
-  // workspace scheduler below is gated on it. Read per call rather than captured, for the same
-  // reason `capabilities()` is inside `createApp`: tests flip the variable between apps.
-  const automationsEnabled = () => resolveCapabilities(process.env, deps.bindHost).automations;
-  let rescheduleAutomations = () => {};
   const app = createApp({
     ...deps,
     taskWebhooks,
     contexts: sharedContexts,
-    automationStore: bootAutomationStore,
     workspaceEvents,
     socketHub,
     squawkPort,
     workspaceProjects,
     archiveOnMergeChanged: () => archiveOnMerge.invalidate(),
-    automationsChanged: () => rescheduleAutomations(),
   });
   // SECURITY: default to loopback. This server executes agents locally and its endpoints are
   // same-origin-trusted (only /api/health is CORS-open); binding to a non-loopback host would
@@ -129,109 +109,15 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   }
   const server = listener ?? serve(serverOptions);
   attachHomeLifecycle(server);
-  // EVERY registered project, remote or not: a schedule needs none. `github` is present only for
-  // a github.com remote, and only then does the project's handle poll.
-  const automationProjects = new Map<string, { root: string; github?: GithubRepository }>();
-  const rememberAutomationProject = async (id: string, root: string): Promise<void> => {
-    const github = githubRepository(root, (await getRepoInfo(root))?.remote);
-    automationProjects.set(id, { root, ...(github ? { github } : {}) });
-  };
-  const emitWorkspaceAutomationChange = (projectId: string) => (automationId: string, revision: number) =>
-    workspaceEvents.emit('automation-change', { project: projectId, automationId, revision });
-  /**
-   * The boot brake for one project, at boot and for a project registered after it: an enabled
-   * poll idle past its lookback is re-baselined rather than resumed from a stale cursor. Only a
-   * project with a github.com remote: its polls are the only ones the timer arms, so a poll
-   * without one never succeeds and would be re-baselined on every boot, forever.
-   */
-  const brakeIdleAutomations = (id: string, automationStore: AutomationStore | undefined): void => {
-    if (!automationStore || !automationProjects.get(id)?.github) return;
-    rebaselineIdleAutomations(automationStore, emitWorkspaceAutomationChange(id));
-  };
-  const automationScheduler = new WorkspaceAutomationScheduler({
-    coordinator: automationCoordinator,
-    handle: (projectId, store) => {
-      const project = automationProjects.get(projectId);
-      if (!project) return undefined;
-      const timeZone = localTimeZone();
-      const launchContext = async () => projectId === (deps.bootProjectId ?? 'default')
-        ? { root: deps.repoRoot, manager: deps.manager, store: deps.store }
-        : await sharedContexts.context(projectId);
-      return {
-        projectId,
-        store,
-        timeZone,
-        ...(project.github ? { github: { ...project.github, poller: new GithubPoller() } } : {}),
-        onChange: emitWorkspaceAutomationChange(projectId),
-        // Building a lazy project's context reconciles on its own; the explicit call covers the
-        // boot project and a context built before another process left the reservation.
-        reconcileReceipts: async () => { reconcileAutomationReceipts(store, (await launchContext()).store); },
-        // A run store that cannot open (#779) launches nothing. Firing anyway would count every
-        // refusal towards the auto-pause, and the pause would outlive the restart that fixed it.
-        ready: async () => {
-          try {
-            const { store: runs } = await launchContext();
-            if (runs.unavailable) throw runs.unavailable;
-          } catch (error) {
-            if (error instanceof RunStoreOpenError) throw new AutomationProjectUnavailableError(error.message, { cause: error });
-            throw error;
-          }
-        },
-        launchSchedule: async (definition, occurrence, receiptId) => {
-          const context = await launchContext();
-          return launchScheduledRun({
-            root: context.root,
-            manager: context.manager,
-            store: context.store,
-            definition,
-            occurrence,
-            receiptId,
-            projectName: basename(context.root),
-            timeZone,
-          });
-        },
-        launch: async (definition, candidate, receiptId) => {
-          const context = await launchContext();
-          return launchAutomationRun({
-            root: context.root,
-            manager: context.manager,
-            store: context.store,
-            definition,
-            candidate,
-            receiptId,
-          });
-        },
-      };
-    },
-  });
-  // The scheduler is inert until `start()` anyway (it constructs `stopped`), but the gate is
-  // stated here rather than inherited from that detail: a definition saved while the flag is off
-  // must not even ask the coordinator to refresh.
-  rescheduleAutomations = () => {
-    if (!automationsEnabled()) return;
-    void automationScheduler.reschedule();
-  };
-  const unsubscribe = workspaceEvents.on((event, data) => {
-    if (event === 'project-added') {
-      const project = (data as { project?: { id?: unknown; root?: unknown; status?: unknown } }).project;
-      if (project && typeof project.id === 'string' && typeof project.root === 'string' && project.status !== 'missing') {
-        const { id, root } = project as { id: string; root: string };
-        void prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }).then(() => rememberAutomationProject(id, root)).then(() => {
-          if (!automationsEnabled()) return;
-          brakeIdleAutomations(id, automationCoordinator.store(id, root));
-          return rescheduleAutomations();
-        }).catch(() => undefined);
-      }
-    } else if (event === 'project-removed') {
-      const id = (data as { id?: unknown }).id;
-      if (typeof id === 'string') {
-        automationCoordinator.remove(id);
-        automationProjects.delete(id);
-        rescheduleAutomations();
-      }
-    }
-  });
   const lifecycle = closingSignal(server);
+  let resolveProjectsReady!: (projects: readonly ServerProjectEntry[]) => void;
+  const projectsReady = new Promise<readonly ServerProjectEntry[]>((resolve) => { resolveProjectsReady = resolve; });
+  const appLifecycle = serverAppLifecycle(app);
+  appLifecycle?.onServerStart({
+    isListening: () => server.listening,
+    stopped: lifecycle.stopped,
+    projectsReady,
+  });
   const startBackgroundServices = () => {
     if (!deps.store.unavailable) reportsIndex(deps.store).start();
     void registeredProjects().then(async (projects) => {
@@ -250,20 +136,8 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
         void sharedContexts.warmAll(all.filter((project) => project.id !== bootId && project.root !== deps.repoRoot))
           .catch(() => undefined);
       }
-      // No automation warmup while opted out, or after discovery outlives the listener; the final continuation also checks for close during Git inspection.
-      if (!automationsEnabled() || !server.listening) return;
-      void Promise.all(all.map(async (project) => {
-        await rememberAutomationProject(project.id, project.root);
-        if (!server.listening) return;
-        const automationStore = automationCoordinator.store(project.id, project.root);
-        const runStore = project.id === (deps.bootProjectId ?? 'default')
-          ? deps.store
-          : sharedContexts.peek(project.id)?.store;
-        // A run store that could not open (#779) cannot say which receipts launched a run.
-        if (automationStore && runStore && !runStore.unavailable) reconcileAutomationReceipts(automationStore, runStore);
-        brakeIdleAutomations(project.id, automationStore);
-      })).then(() => server.listening ? automationScheduler.start() : undefined).catch(() => undefined);
-    }).catch(() => undefined);
+      resolveProjectsReady(all);
+    }).catch(() => { resolveProjectsReady([]); });
   };
   if (server.listening) startBackgroundServices();
   else server.once('listening', startBackgroundServices);
@@ -274,7 +148,8 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     resolveProject: (projectId) => workspaceProjects.lookupProject(projectId),
   });
   server.once('close', () => {
-    unsubscribe(); archiveOnMerge.stop(); completionActions.stop(); automationScheduler.stop(); void sharedContexts.disposeAll(); void deps.delegation?.close();
+    resolveProjectsReady([]);
+    archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void deps.delegation?.close();
     socketHub.close();
     previewSockets.close();
     void deps.previewHost?.close().catch(() => undefined);
@@ -282,7 +157,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // The one `upgrade` listener: the subscription bus and the preview's sockets (hearsay-tools/cezarion#781).
   attachUpgradeRouter(server, [socketHubRoute(socketHub, (req) => verifyWsUpgrade(req, deps.bindHost)), ...previewSockets.routes]);
   const shutdownForRestart = async (): Promise<void> => {
-    lifecycle.stop(); archiveOnMerge.stop(); completionActions.stop();
+    lifecycle.stop(); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
     deps.store.persistence.flush();
     socketHub.close();

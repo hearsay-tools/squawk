@@ -7,6 +7,7 @@
 import type { Hono } from 'hono';
 import type { Home } from '../home/home.ts';
 import { createKeyedRegistry } from './registry.ts';
+import type { ServerPluginContext } from './server-hook-registry.ts';
 
 export const HTTP_ROUTE_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'ALL'] as const;
 export type HttpRouteMethod = typeof HTTP_ROUTE_METHODS[number];
@@ -24,11 +25,8 @@ export interface HttpRouteContext {
 }
 
 export interface HttpRouteBundleContext extends HttpRouteContext {
-  /**
-   * Opaque per-app bridge for server-scoped route bundles until server lifecycle hooks
-   * (`hearsay-tools/squawk#4442`) replace it with `ServerPluginContext`.
-   */
-  readonly appBridge?: unknown;
+  /** Shared cockpit server context for route bundles (hearsay-tools/squawk#4442). */
+  readonly server?: ServerPluginContext | undefined;
 }
 
 export interface HttpHandlerRouteDefinition {

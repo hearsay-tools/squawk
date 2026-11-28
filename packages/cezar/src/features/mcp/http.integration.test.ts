@@ -10,7 +10,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AutomationStore } from '../../automations/store.ts';
 import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
@@ -142,7 +141,6 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
     home,
     semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } }),
   });
-  let automationStoreA = AutomationStore.open(join(repoA, '.ai/cezar'));
   let boundPort = 0;
 
   const listenOn = async (requestedPort: number): Promise<ServerType> => {
@@ -152,7 +150,6 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
       bootProjectId: entryA.id,
       store: storeA,
       manager: managerA,
-      automationStore: automationStoreA,
       version: '0.0.0-test',
       providerAuth: connectedProviderAuth(),
       squawkPort: () => boundPort || undefined,
@@ -189,7 +186,6 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
         home,
         semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } }),
       });
-      automationStoreA = AutomationStore.open(join(repoA, '.ai/cezar'));
       server = await listenOn(samePort);
     },
     async close() {

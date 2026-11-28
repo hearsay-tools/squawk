@@ -63,7 +63,7 @@ export class FakeRunManager implements ProjectRunManager {
 
   setCockpitAddress(address: { origin: string; projectId: string } | undefined): void { this.#cockpit = address; }
   cockpitAddress(): { origin: string; projectId: string } | undefined { return this.#cockpit; }
-  setAutomationTools(): void {}
+  setToolService(): void {}
   setSkillCatalog(catalog: RunnerSkillCatalog): void { this.#skillCatalog = catalog; }
   runnerSkills(...[query]: Method<'runnerSkills'>): ReturnType<RunManager['runnerSkills']> {
     this.#skillCatalog ??= new RunnerSkillCatalog({ adapters: {} });

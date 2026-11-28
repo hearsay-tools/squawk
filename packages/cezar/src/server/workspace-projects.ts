@@ -22,7 +22,7 @@ type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'semaphor
 export function createWorkspaceProjectContexts(
   deps: ContextServices,
   taskWebhooks: Pick<TaskWebhooks, 'attach'>,
-  options: Pick<ProjectContextDeps, 'listProjects' | 'ownership' | 'automationStore' | 'squawkPort'> & {
+  options: Pick<ProjectContextDeps, 'listProjects' | 'ownership' | 'squawkPort'> & {
     addressManager?: (project: Parameters<NonNullable<ProjectContextDeps['prepareManager']>>[0]) => void;
   },
 ): ProjectContexts {

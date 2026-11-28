@@ -56,7 +56,7 @@ export async function seedWorktreeRun(repoRoot: string, store: RunStore, id: str
  *  It runs nothing, so no run is active. Anything else throws. */
 export function claimsManager(store: RunStore): RunManager {
   // createApp reads these while it builds the project contexts; no case here plans or schedules.
-  const absent = { createRunner: undefined, setAutomationTools: undefined, setSkillCatalog: undefined } as unknown as Partial<RunManager>;
+  const absent = { createRunner: undefined, setToolService: undefined, setSkillCatalog: undefined } as unknown as Partial<RunManager>;
   const manager: RunManager = unused<RunManager>('manager', {
     ...absent,
     isActive: () => false,

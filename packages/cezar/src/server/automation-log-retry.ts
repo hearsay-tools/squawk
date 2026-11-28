@@ -20,7 +20,7 @@ import {
   type GithubAutomationDefinition,
   type ScheduleAutomationDefinition,
 } from '../automations/types.ts';
-import type { ProjectContext } from './project-context.ts';
+import type { AutomationServiceProject } from '../automations/service.ts';
 
 export type AutomationLogRetryResult =
   | { status: 202; body: { receiptId: string; runId: string } }
@@ -28,10 +28,10 @@ export type AutomationLogRetryResult =
   | { status: 409; body: { error: string } };
 
 export interface AutomationLogRetryInput {
-  project: ProjectContext;
+  project: AutomationServiceProject;
   receiptId: string;
-  scheduleHandle: (project: ProjectContext) => ScheduleRunnerHandle;
-  emitChange: (project: ProjectContext, automationId: string, revision: number) => void;
+  scheduleHandle: (project: AutomationServiceProject) => ScheduleRunnerHandle;
+  emitChange: (project: AutomationServiceProject, automationId: string, revision: number) => void;
 }
 
 async function retryScheduleReceipt(
