@@ -5,7 +5,7 @@ import { DEFAULT_WORKTREE_RETENTION } from './config.ts';
 import { reconcileServeWorktrees, recoverServeProject, type ReconcileStore, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import type { RunStore } from './runs/store.ts';
 import type { RunManager } from './workflows/run.ts';
-import type { getRepoInfo } from './server/git.ts';
+import type { getRepoInfo } from './core/git.ts';
 import type { DelegationController } from './delegation/provision.ts';
 import type { ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
 import type { detectEnvironment } from './core/backend-detect.ts';

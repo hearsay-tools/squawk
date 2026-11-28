@@ -27,7 +27,7 @@ import {
 } from './git-changes.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
-import { getStatus } from './git.ts';
+import { getStatus } from '../core/git.ts';
 import { GIT_OVERFLOW_REASON } from '../git-command.ts';
 
 /**

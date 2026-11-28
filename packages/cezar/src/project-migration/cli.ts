@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { commandText } from '../home/command.ts';
 import type { Home } from '../home/home.ts';
-import { getRepoInfo } from '../server/git.ts';
+import { getRepoInfo } from '../core/git.ts';
 import { migrationAnswerText } from './answer.ts';
 import { migrateProjectOffline } from './offline.ts';
 import type { MigrationFault } from './steps.ts';

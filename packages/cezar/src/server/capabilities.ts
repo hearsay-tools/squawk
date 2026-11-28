@@ -1,5 +1,6 @@
+import { capabilitiesSealed, registeredCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
 import { productEnv, remoteEnvEnabled } from '../core/product-env.ts';
-import { automationsEnabled } from '../automations/enabled.ts';
+import { pluginLoadReport } from '../plugin/loader.ts';
 /**
  * Server capabilities reported by `/api/health` — the UI hides what the server
  * says isn't there, and the matching endpoints refuse as defense in depth.
@@ -135,6 +136,48 @@ export function isLoopbackHostHeader(host: string | null | undefined): boolean {
  *  Read per request. The automations flag is a boot-time setting: the workspace scheduler is
  *  started once, on the server's `listening` event, so flipping the flag on afterwards gates
  *  the routes open without ever starting the poller. Boot-time flag, same wording. */
+const warnedCapabilities = new Set<string>();
+
+function bundledCapabilityNames(): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const plugin of pluginLoadReport().loaded) {
+    if (plugin.source !== 'bundled') continue;
+    for (const name of plugin.contributions.capabilities) names.add(name);
+  }
+  return names;
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  try { return String(error); } catch { return 'a thrown value with no string form'; }
+}
+
+function evaluatePluginCapabilities(ctx: CapabilityContext): Record<string, boolean> {
+  if (!capabilitiesSealed()) return {};
+  const bundled = bundledCapabilityNames();
+  const extra: Record<string, boolean> = {};
+  for (const capability of registeredCapabilities()) {
+    try {
+      const value: unknown = capability.evaluate(ctx);
+      if ((typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(value).catch(() => undefined);
+        throw new Error(`Capability '${capability.name}' evaluate must be synchronous.`);
+      }
+      if (typeof value !== 'boolean') {
+        throw new Error(`Capability '${capability.name}' evaluate must return a boolean.`);
+      }
+      extra[capability.name] = value;
+    } catch (error) {
+      if (bundled.has(capability.name)) throw error;
+      if (!warnedCapabilities.has(capability.name)) {
+        warnedCapabilities.add(capability.name);
+        process.stderr.write(`[hsq] plugin capability "${capability.name}" failed: ${errorText(error)}\n`);
+      }
+    }
+  }
+  return extra;
+}
+
 export function resolveCapabilities(env?: NodeJS.ProcessEnv, bindHost?: string): Capabilities;
 export function resolveCapabilities(env: NodeJS.ProcessEnv | undefined, bindHost: string | undefined, port: number | undefined, home: Home): Capabilities;
 export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHost?: string, port?: number, home?: Home): Capabilities {
@@ -145,11 +188,12 @@ export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHo
   const hideAllUsage = productEnv('HIDE_TOKEN_METRICS', env) === '1';
   const tokenUsageMetrics = !hideAllUsage && productEnv('HIDE_TOKEN_USAGE', env) !== '1';
   const costMetrics = !hideAllUsage && productEnv('HIDE_COST', env) !== '1';
+  const pluginCapabilities = evaluatePluginCapabilities({ env, bindHost, port, home });
   return {
+    ...pluginCapabilities,
     localHandoff,
     settingsAdmin: localHandoff || remoteSettingsAdmin,
     remoteSettingsAdmin,
-    automations: automationsEnabled(env),
     preview: productEnv('PREVIEW', env) === '1',
     tokenMetrics: tokenUsageMetrics && costMetrics,
     tokenUsageMetrics,

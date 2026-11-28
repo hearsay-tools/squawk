@@ -1,7 +1,7 @@
 import { ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { createWorktree, resolveBaseRef } from '../../git-worktree.ts';
-import { getRepoInfo } from '../../server/git.ts';
+import { getRepoInfo } from '../../core/git.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { recordedDirectory } from '../../runs/shared-hosts.ts';
 import type { Execution, ExecutionLaunch, WorkerDelegationRecord } from './types.ts';

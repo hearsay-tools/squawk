@@ -1,3 +1,4 @@
+import './built-in-capabilities.testkit.ts';
 import { registerBuiltInServerHooks } from './built-in-server-hooks.ts';
 import { sealServerHooks } from './core/server-hook-registry.ts';
 

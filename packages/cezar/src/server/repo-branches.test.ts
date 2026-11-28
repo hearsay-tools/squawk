@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BranchClass } from '@open-mercato/cezar-contract';
 import { createOwnedWorkspace } from '../delegation/workspace.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { getTracking } from './git.ts';
+import { getTracking } from '../core/git.ts';
 import {
   attributeLog,
   classifyBranches,
@@ -20,7 +20,7 @@ import {
   type ClassifyInput,
   type ForgePr,
 } from './repo-branches.ts';
-import { getLogWithParents } from './git.ts';
+import { getLogWithParents } from '../core/git.ts';
 import { commit, fakeForge, git, mergedPr, owners, runRecord, taskBranch } from './repo-branches.testkit.ts';
 
 describe('the branch classifier (issue 08 §A)', () => {

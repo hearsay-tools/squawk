@@ -1,4 +1,4 @@
-import type { RepoInfo } from '../git.ts';
+import type { RepoInfo } from '../../core/git.ts';
 import { createGithubDriver, type GithubRepoRef } from './github.ts';
 import type { ForgeDriver, ForgeKind } from './types.ts';
 

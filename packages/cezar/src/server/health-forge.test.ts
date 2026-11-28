@@ -1,4 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
+import '../built-in-capabilities.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { testHome } from '../home/test-home.testkit.ts';

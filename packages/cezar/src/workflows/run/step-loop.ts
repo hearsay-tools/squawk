@@ -9,7 +9,7 @@ import type { RunPatchInput } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WorkflowDef } from '../types.ts';
 import type { ExitCall, RunExitId } from '../../runs/run-exits.ts';
-import { getHeadCommit, getRepoInfo } from '../../server/git.ts';
+import { getHeadCommit, getRepoInfo } from '../../core/git.ts';
 import { seedAgentConfigLocalLayer } from '../../agent-config/seed.ts';
 import { AgentTempDirError, agentTmpEnv } from '../../runs/agent-tmpdir.ts';
 import { resolveWorktreeSetup, runWorktreeSetup, worktreeSetupAgentNote, worktreeSetupEndNote, worktreeSetupEnv, worktreeSetupRecordError, worktreeSetupStartNote, type WorktreeSetupOutcome } from '../../worktree-setup.ts';

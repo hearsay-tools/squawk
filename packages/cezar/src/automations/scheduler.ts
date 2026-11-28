@@ -4,7 +4,7 @@ import type { AutomationCoordinator } from './coordinator.ts';
 import { AutomationCandidateChangedError, type GithubCandidate, type GithubPoller, type GithubPollResult } from './github-poller.ts';
 import { readUnderCanonicalName, type GithubRepository } from './github-repository.ts';
 import { AutomationProjectUnavailableError, ScheduleRunner, type ScheduleLauncher } from './schedule-runner.ts';
-import { ProjectMigrationFencedError } from '../server/cockpit-ownership.ts';
+import { ProjectMigrationFencedError } from '../project-fence.ts';
 import { GithubRateLimitedError } from '../server/forge/github-request-gate.ts';
 import type { AutomationLease, AutomationStore } from './store.ts';
 import { isGithubAutomation, isScheduleAutomation, type AutomationDefinition, type AutomationRuntimeState, type GithubAutomationDefinition } from './types.ts';

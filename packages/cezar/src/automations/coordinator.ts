@@ -1,6 +1,6 @@
 import { projectPaths, readProjectPath } from '../project-paths.ts';
 import { existsSync } from 'node:fs';
-import { projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
+import { projectAdmissionRefusal } from '../project-fence.ts';
 import { AutomationStore } from './store.ts';
 
 export interface AutomationProjectSource {

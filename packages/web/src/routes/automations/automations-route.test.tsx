@@ -31,6 +31,15 @@ it.each(['list', 'new', 'edit', 'log'] as const)('keeps %s gated, and says how t
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it.each(['list', 'new', 'edit', 'log'] as const)('renders cockpit Not Found for %s when the automations feature is absent', (mode) => {
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
+  mount(mode, { capabilities: {} })
+  expect(screen.getByText('Page not found')).not.toBeNull()
+  expect(screen.getByRole('link', { name: 'Back to tasks' })).not.toBeNull()
+  expect(screen.queryByText('Automations are off')).toBeNull()
+  expect(fetch).not.toHaveBeenCalled()
+})
+
 it('waits for health before it renders anything or fetches', () => {
   const client = createQueryClient()
   // Health never answers: a pending query, no cached payload.

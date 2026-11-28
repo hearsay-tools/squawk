@@ -10,7 +10,7 @@ import type { Server } from 'node:http';
 import { getRequestListener, serve, type ServerType } from '@hono/node-server';
 import type { ServerProjectEntry } from '../core/server-hook-registry.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { getBranchHead, getRepoInfo } from './git.ts';
+import { getBranchHead, getRepoInfo } from '../core/git.ts';
 import { loadConfig } from '../config.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { armPreview, projectWarmupEnabled, sweepRegisteredPreviewLeftovers } from './project-context.ts';

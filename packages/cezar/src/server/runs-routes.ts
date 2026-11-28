@@ -59,7 +59,7 @@ import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { taskWebhooks as taskWebhookList } from '../workspace/webhooks.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { forgeWebRoot, resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
-import { getRepoInfo } from './git.ts';
+import { getRepoInfo } from '../core/git.ts';
 import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, pushCurrentBranch, readWorktreePath } from './git-changes.ts';
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';

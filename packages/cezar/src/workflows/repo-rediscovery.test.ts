@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shellQuote } from '../core/shell-env.ts';
 import { RunStore } from '../runs/store.ts';
-import * as git from '../server/git.ts';
+import * as git from '../core/git.ts';
 import { WorkspaceSemaphore, type WorkspaceResourceLimits } from '../workspace/semaphore.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import type { RunManager } from './run.ts';

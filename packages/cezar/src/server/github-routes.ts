@@ -24,7 +24,7 @@ import {
   type ForgeFactory,
   type resolveForge,
 } from './forge/index.ts';
-import { getRepoInfo } from './git.ts';
+import { getRepoInfo } from '../core/git.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 

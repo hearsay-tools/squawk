@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RepoInfo } from '../git.ts';
+import type { RepoInfo } from '../../core/git.ts';
 import { forgeKindOfRemote, parseRemote, resolveForge } from './index.ts';
 
 /** Forge resolution (spec §"Forge-driver seam"): remote host → driver | null. */

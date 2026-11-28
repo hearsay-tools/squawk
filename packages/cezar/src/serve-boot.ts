@@ -13,7 +13,7 @@ import type { RunQueries, StoreHandle } from './runs/ports.ts';
 import type { SweepProject } from './server/repo-branch-sweep.ts';
 import type { RunManager } from './workflows/run.ts';
 import type { PreviewHost } from './preview/host.ts';
-import type { getRepoInfo } from './server/git.ts';
+import type { getRepoInfo } from './core/git.ts';
 
 const reconcileDefaults = { pruneOrphans, resolveWorktreeRetention, reclaimWorktrees, sweepMergedBranches, log: (line: string) => console.log(line) };
 

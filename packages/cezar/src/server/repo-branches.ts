@@ -19,7 +19,7 @@ import type { RunStatus } from '../runs/store.ts';
 import type { RunQueries } from '../runs/ports.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { refNumberFromUrl } from './forge/index.ts';
-import { getBranches, getRepoInfo, type LogEntryWithParents } from './git.ts';
+import { getBranches, getRepoInfo, type LogEntryWithParents } from '../core/git.ts';
 import type { BranchForge, ForgePr } from './repo-branch-forge.ts';
 
 export { __clearPrListCacheForTests, githubBranchForge, type BranchForge, type ForgePr } from './repo-branch-forge.ts';

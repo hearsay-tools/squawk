@@ -36,9 +36,11 @@ describe('useAutomationsAvailability', () => {
     expect(hook.result.current).toEqual({ availability: 'unknown', available: false })
   })
 
-  it('follows the payload once it has answered', async () => {
+  it('follows the payload once it has answered, distinguishing disabled and absent', async () => {
     const { client, hook } = mount({ capabilities: { automations: false } })
-    expect(hook.result.current).toEqual({ availability: 'unavailable', available: false })
+    expect(hook.result.current).toEqual({ availability: 'disabled', available: false })
+    act(() => { client.setQueryData(queryKeys.health, { capabilities: {} }) })
+    await waitFor(() => expect(hook.result.current).toEqual({ availability: 'absent', available: false }))
     act(() => { client.setQueryData(queryKeys.health, { capabilities: { automations: true } }) })
     await waitFor(() => expect(hook.result.current).toEqual({ availability: 'available', available: true }))
   })

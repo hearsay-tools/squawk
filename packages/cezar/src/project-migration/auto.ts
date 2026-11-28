@@ -11,7 +11,7 @@ import { LEGACY_PROJECT_DIR, planProjectMigration, type ProjectMigrationPlan } f
 import { legacyMoveWorkLeft } from './pending.ts';
 import { ProjectMigrationRecoveryError, recoverProjectMigration } from './recovery.ts';
 import type { ArchiveOnMergeDeps } from '../server/archive-on-merge.ts';
-import { automationLeaseHeld } from '../automations/store.ts';
+import { heldProjectLeaseReasons } from '../project-fence.ts';
 import type { MigrationFault } from './steps.ts';
 
 /**
@@ -46,8 +46,8 @@ async function blocker(root: string, homes: readonly Home[]): Promise<string> {
   const cockpits = await projectCockpits(root, homes);
   const tasks = projectForeignTasksOffline(root);
   const reasons = [
-    // A lease this process holds would be renamed from under its holder (a schedule fire opening the project).
-    ...(automationLeaseHeld(projectPaths(root).write) ? ['an automation of this cockpit holds its lease'] : []),
+    // A lease this process holds would be renamed from under its holder (e.g. a schedule fire opening the project).
+    ...heldProjectLeaseReasons(projectPaths(root).write),
     ...cockpits.map(cockpit => `cockpit pid ${cockpit.pid}${cockpit.url ? ` at ${cockpit.url}` : cockpit.port ? ` on port ${cockpit.port}` : ''} serves it`),
     ...tasks.map(task => `task ${task.id} ${task.title} is live in another process (${task.state})`),
   ];

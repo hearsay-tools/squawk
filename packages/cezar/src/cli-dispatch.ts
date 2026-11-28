@@ -8,7 +8,7 @@ import { operatorHomeEntry, prepareOperatorHome } from './home/entry.ts';
 import { bindManagedCliHome } from './managed-install/runtime-home.ts';
 import type { Home } from './home/home.ts';
 import { runSubcommand, prepareCommandRuntime } from './subcommands.ts';
-import { getRepoInfo } from './server/git.ts';
+import { getRepoInfo } from './core/git.ts';
 import { projectPaths } from './project-paths.ts';
 import { assertProjectAdmitted, projectAdmissionRefusal } from './server/cockpit-ownership.ts';
 import type { serverCommand } from './server-command.ts';
