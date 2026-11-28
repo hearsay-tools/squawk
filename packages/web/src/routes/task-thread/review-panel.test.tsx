@@ -483,8 +483,9 @@ describe('Send back notes across tab switches (hearsay-tools/squawk#4381)', () =
     fireEvent.change(notes, { target: { value: 'rename the flag' } })
     expect(hasUnsentInput()).toBe(true)
     // Session → Changes unmounts the panel; Changes → Session mounts a new one.
+    // The notes outlive the panel, so a version reload on the Changes tab must still wait.
     first.unmount()
-    expect(hasUnsentInput()).toBe(false)
+    expect(hasUnsentInput()).toBe(true)
     renderWithProviders(<ReviewPanel run={run('review')} />)
     const again = screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent')
     expect(again.value).toBe('rename the flag')

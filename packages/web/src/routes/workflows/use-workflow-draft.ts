@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { workflowYaml } from '@/lib/workflow-builder'
+import { workflowSlug, workflowYaml } from '@/lib/workflow-builder'
 import { useUnsentDraft } from '@/lib/version-reload'
 
 import type { Draft } from './workflows-builder-sections'
@@ -49,10 +49,12 @@ export function useWorkflowDraft() {
     saved: (sent: Baseline | null | undefined) => {
       if (sent) setBaseline(sent)
     },
-    /** The loaded workflow's name while the name field holds another one: Save then makes a new one. */
+    /** The loaded workflow's name while the name field names another file: Save then makes a new
+     *  one. A name with the same slug, such as "Ship It" for "ship-it", saves over the same file. */
     renamedFrom: (trimmedName: string): string | undefined => {
       const loaded = baseline?.loadedName
-      return loaded !== undefined && trimmedName !== '' && trimmedName !== loaded ? loaded : undefined
+      if (loaded === undefined || trimmedName === '') return undefined
+      return workflowSlug(trimmedName) === workflowSlug(loaded) ? undefined : loaded
     },
     discardOpen: pending !== null,
     keepEditing: () => setPending(null),

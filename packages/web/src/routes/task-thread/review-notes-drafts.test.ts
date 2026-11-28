@@ -8,6 +8,7 @@ import {
   updateReviewNotesDraft,
   useReviewNotesDraft,
 } from './review-notes-drafts'
+import { hasUnsentInput } from '@/lib/version-reload'
 
 afterEach(() => resetReviewNotesDrafts())
 
@@ -26,6 +27,19 @@ describe('review notes drafts', () => {
     const second = renderHook(() => useReviewNotesDraft('a'))
     expect(second.result.current.open).toBe(true)
     expect(second.result.current.notes).toBe('keep me')
+  })
+
+  it('holds a reload while any task’s notes hold text, with no panel mounted', () => {
+    expect(hasUnsentInput()).toBe(false)
+    updateReviewNotesDraft('a', { open: true })
+    expect(hasUnsentInput()).toBe(false)
+    updateReviewNotesDraft('a', { notes: 'keep' })
+    updateReviewNotesDraft('b', { notes: 'also' })
+    expect(hasUnsentInput()).toBe(true)
+    clearReviewNotesDraft('a')
+    expect(hasUnsentInput()).toBe(true)
+    updateReviewNotesDraft('b', { notes: '  ' })
+    expect(hasUnsentInput()).toBe(false)
   })
 
   it('clear folds the box and drops the notes for every reader', () => {

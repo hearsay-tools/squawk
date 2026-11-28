@@ -577,6 +577,9 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     expect(note?.textContent).toBe('Saving creates a new workflow “ship-it-v2”. “ship-it” stays as it is.')
     fireEvent.change(nameInput(), { target: { value: 'ship-it' } })
     expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
+    // The same slug saves over ship-it.yaml, so no copy is promised.
+    fireEvent.change(nameInput(), { target: { value: 'Ship It' } })
+    expect(document.querySelector('[data-slot="wb-rename-note"]')).toBeNull()
   })
 
   it('a save makes the saved canvas the new starting point', async () => {

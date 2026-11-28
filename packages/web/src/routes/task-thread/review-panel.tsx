@@ -17,7 +17,6 @@ import { Link as RouterLink } from 'react-router'
 import { Link } from '@/lib/project-router'
 import { isSubmitShortcut } from '@/lib/use-submit-shortcut'
 import { isHttpUrl } from '@/lib/utils'
-import { useUnsentDraft } from '@/lib/version-reload'
 
 import { finishTitle } from './run-actions'
 import { useContinuationProvider } from './continuation-provider'
@@ -94,7 +93,6 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
   const draft = useReviewNotesDraft(run.id)
   const { notes, open: notesOpen, clear: clearDraft } = draft
   const setNotes = (next: string) => draft.update({ notes: next })
-  useUnsentDraft(notes.trim() !== '')
   const [notesError, setNotesError] = useState<string | null>(null)
   const [manual, setManual] = useState<string | null>(null)
   const finish = useFinishRun(run.id, {

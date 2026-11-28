@@ -1,10 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
+import { holdUnsentDraft } from '@/lib/version-reload'
+
 /**
  * The review gate's Send back notes, kept per task while this tab lives (hearsay-tools/squawk#4381).
  * The panel unmounts when the user moves between a task's Session, Changes, Commits and Files
  * tabs, so the open box and its text live here, not in component state. Every surface that shows
- * the same task's review (the thread, the activity drawer) shares one draft.
+ * the same task's review (the thread, the activity drawer) shares one draft. While any task's
+ * notes hold text, the reload guard holds a reload, mounted panel or not.
  */
 export interface ReviewNotesDraft {
   open: boolean
@@ -16,7 +19,15 @@ const CLOSED: ReviewNotesDraft = { open: false, notes: '' }
 const drafts = new Map<string, ReviewNotesDraft>()
 const listeners = new Set<() => void>()
 
+let releaseReloadHold: (() => void) | null = null
+
 function emit(): void {
+  const holdsNotes = [...drafts.values()].some((draft) => draft.notes.trim() !== '')
+  if (holdsNotes && releaseReloadHold === null) releaseReloadHold = holdUnsentDraft()
+  if (!holdsNotes && releaseReloadHold !== null) {
+    releaseReloadHold()
+    releaseReloadHold = null
+  }
   for (const listener of listeners) listener()
 }
 
