@@ -52,21 +52,23 @@
 }
 @media (min-width: 768px) {
   [data-slot='run-header'] { padding-block-start: calc(var(--spacing) * 5.5); }
-  [data-slot='run-title-row'] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  [data-slot='run-title-row'] > .group { flex: 1 1 280px; min-inline-size: 0; max-inline-size: none; }
+  [data-slot='run-title-row'] { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; }
+  [data-slot='run-title-row'] > .group { flex: 1; min-inline-size: 0; max-inline-size: none; }
   [data-slot='run-title-row'] h1 { font-size: 25px; letter-spacing: -0.7px; }
-  [data-slot='run-title-row'] > span:last-child { margin-inline-start: auto; }
+  [data-slot='run-title-row'] > span:last-child { margin-inline-start: 0; }
 }
 
-/* At high zoom or crowded widths (Archive + Preview + Webhook), let the title keep its own
- * readable row instead of being crushed next to a wide action strip. */
+/* At high zoom or crowded widths (3+ actions such as Archive + Preview + Webhook), let the title
+ * keep its own readable row instead of being crushed next to a wide action strip. */
 [data-slot='run-header'] { container-type: inline-size; }
 @container (max-width: 960px) {
+  [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) { flex-wrap: wrap; row-gap: 8px; }
   [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) > .group { flex: 1 1 100%; }
+  [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) > span:last-child { margin-inline-start: auto; }
 }
 @container (max-width: 560px) {
   [data-slot='run-tabs']:not([data-phone-bar]) { margin-block-start: 6px; }
-  [data-slot='run-title-row'] { gap: 6px 8px; }
+  [data-slot='run-title-row'] { flex-wrap: wrap; gap: 6px 8px; }
   [data-slot='run-title-row'] > .group { flex: 1 1 100%; }
   [data-slot='run-title-row'] > span:last-child { flex-wrap: wrap; gap: 6px; margin-inline-start: 0; }
 }

@@ -196,6 +196,15 @@ describe.each([
     expect(context.text).toContain('Context paragraph 40:')
     expect(context.content).toBeGreaterThan(height)
     browser.click('[data-slot="ask-context-sheet"] [data-slot="ask-show-origin"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="ask-context-sheet"]') === null && document.querySelector('[data-slot="ask-origin"]') !== null`)
+    browser.waitForStable(`window.__cezIdle !== false`, { holdMs: 100 })
+    // Scroll to the top of the loaded older history before reading the earlier answered ask:
+    // the 40-paragraph origin context row below it can otherwise push `[data-slot="ask-answers"]`
+    // out of virtua's overscan window when `[data-slot="ask-origin"]` takes focus at its tail.
+    browser.evaluate(`(() => {
+      ${MAIN}.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
+      window.__cezThreadScrollTo(0)
+    })()`)
     browser.waitForFunction(`document.querySelector('[data-slot="ask-answers"]') !== null`)
     expect(browser.text('[data-slot="ask-answers"]')).toContain('Which branch is the base?')
     expect(browser.text('[data-slot="ask-answers"]')).toContain('develop')
@@ -204,10 +213,6 @@ describe.each([
     expect(browser.evaluate(`document.querySelector('[data-slot="ask-answers"] [data-selected="true"]').textContent`)).toContain('main')
     expect(browser.evaluate(`document.querySelectorAll('[data-slot="ask-answers"]').length`)).toBe(1)
     expect(browser.evaluate(`document.querySelectorAll('[data-slot="user-bubble"]').length`)).toBeGreaterThan(0)
-    browser.evaluate(`(() => {
-      ${MAIN}.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
-      window.__cezThreadScrollTo(0)
-    })()`)
     browser.waitForFunction(`document.body.textContent.includes('The earlier proposal stays visible.')`)
   })
 
