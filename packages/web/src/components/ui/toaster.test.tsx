@@ -37,6 +37,27 @@ describe('Toaster', () => {
     expect(document.querySelector('[data-slot="toast"]')).toBeNull()
   })
 
+  it('themes default toasts with dark surface tokens in dark mode and contrast surface in light mode', () => {
+    render(<Toaster />)
+    act(() => {
+      toast('Saved')
+      toast('Failed', { tone: 'danger' })
+    })
+
+    const [defaultToast, dangerToast] = screen.getAllByRole('status')
+    const defaultTokens = defaultToast!.className.split(/\s+/)
+    expect(defaultTokens).toContain('bg-card-2')
+    expect(defaultTokens).toContain('text-foreground')
+    expect(defaultTokens).toContain('border')
+    expect(defaultTokens).not.toContain('bg-contrast')
+    expect(defaultTokens).toContain('[.light_&]:bg-contrast')
+    expect(defaultTokens).toContain('[.light_&]:text-contrast-foreground')
+
+    const dangerTokens = dangerToast!.className.split(/\s+/)
+    expect(dangerTokens).toContain('bg-danger')
+    expect(dangerTokens).toContain('text-danger-foreground')
+  })
+
   it('clears the safe-area insets at its top-right anchor', () => {
     // docs/areas/web-ui.md § Touch and phone rules: chrome clears the safe-area insets.
     // jsdom resolves no env(), so the class is the cheapest proof.

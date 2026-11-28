@@ -89,6 +89,7 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
   // The notes box stays folded until Send back asks for it: one empty text box (the composer)
   // on screen, not two competing ones. Once open it stays open until the run leaves review.
   const [notesOpen, setNotesOpen] = useState(false)
+  const [notesError, setNotesError] = useState<string | null>(null)
   const [manual, setManual] = useState<string | null>(null)
   const finish = useFinishRun(run.id, { projectId, onSuccess: onResolved })
   const continuation = useContinuationProvider(run, null, projectId)
@@ -140,11 +141,11 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
     }
     const text = notes.trim()
     if (text.length === 0) {
-      // Legacy `alertBar('Write what to change first.')` + focus.
-      toast('Write what to change first.')
+      setNotesError('Write what to change first.')
       notesRef.current?.focus()
       return
     }
+    setNotesError(null)
     sendBack.mutate(text)
   }
 
@@ -234,35 +235,55 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
           Accept
         </Button> : null}
       </div>
-      {notesOpen ? <Textarea
-        ref={notesRef}
-        id="review-notes"
-        data-slot="review-notes"
-        aria-label="Notes for the agent"
-        placeholder="Notes for the agent — what should change?"
-        rows={1}
-        value={notes}
-        onChange={(event) => setNotes(event.target.value)}
-        onKeyDown={(event) => {
-          // The spec's cross-surface chord: ⌘↵ / Ctrl+↵ submit review notes. Unlike the
-          // composer, plain Enter stays a newline — notes are multi-line prose, and this box
-          // has no legacy Enter-sends muscle memory to keep.
-          const submits = isSubmitShortcut({
-            key: event.key,
-            shiftKey: event.shiftKey,
-            metaKey: event.metaKey,
-            ctrlKey: event.ctrlKey,
-            altKey: event.altKey,
-            repeat: event.repeat,
-            isComposing: event.nativeEvent.isComposing,
-          })
-          if (submits && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault()
-            submitNotes()
-          }
-        }}
-        className="min-h-11 text-base md:text-[13px]"
-      /> : null}
+      {notesOpen ? (
+        <div className="flex flex-col gap-1">
+          <Textarea
+            ref={notesRef}
+            id="review-notes"
+            data-slot="review-notes"
+            aria-label="Notes for the agent"
+            aria-invalid={notesError !== null || undefined}
+            aria-describedby={notesError !== null ? 'review-notes-error' : undefined}
+            placeholder="Notes for the agent — what should change?"
+            rows={1}
+            value={notes}
+            onChange={(event) => {
+              const next = event.target.value
+              setNotes(next)
+              if (notesError !== null && next.trim().length > 0) setNotesError(null)
+            }}
+            onKeyDown={(event) => {
+              // The spec's cross-surface chord: ⌘↵ / Ctrl+↵ submit review notes. Unlike the
+              // composer, plain Enter stays a newline — notes are multi-line prose, and this box
+              // has no legacy Enter-sends muscle memory to keep.
+              const submits = isSubmitShortcut({
+                key: event.key,
+                shiftKey: event.shiftKey,
+                metaKey: event.metaKey,
+                ctrlKey: event.ctrlKey,
+                altKey: event.altKey,
+                repeat: event.repeat,
+                isComposing: event.nativeEvent.isComposing,
+              })
+              if (submits && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault()
+                submitNotes()
+              }
+            }}
+            className="min-h-11 text-base md:text-[13px]"
+          />
+          {notesError !== null ? (
+            <p
+              id="review-notes-error"
+              data-slot="review-notes-error"
+              role="alert"
+              className="text-xs font-medium text-semantic-red"
+            >
+              {notesError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {manual !== null ? <ManualMergeLine command={manual} /> : null}
     </div>
   )

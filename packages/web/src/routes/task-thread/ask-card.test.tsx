@@ -730,3 +730,68 @@ it('replays structured answers with additional comments without demoting the cho
   expect(screen.getByText('Additional comments')).toBeTruthy()
   expect(screen.getByText('Keep the bundle small.')).toBeTruthy()
 })
+
+describe('AskCard — Other focus, placeholders, and selected option contrast (hearsay-tools/squawk#4386)', () => {
+  it('auto-focuses the Other textarea when selected, shows a helpful placeholder, and does not steal focus on unrelated re-renders', () => {
+    const { rerender } = renderAsk(singleAsk)
+    const other = screen.getByRole('button', { name: 'Other' })
+    fireEvent.click(other)
+
+    const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' })
+    expect(document.activeElement).toBe(textarea)
+    expect(textarea.placeholder).toBe('Type your custom answer…')
+
+    // Moving focus elsewhere and re-rendering with fresh prop references must not steal focus back.
+    other.focus()
+    expect(document.activeElement).toBe(other)
+    rerender(withRunners(
+      <MemoryRouter>
+        <AskCard
+          ask={{ ...singleAsk, questions: singleAsk.questions.map((q) => (q.options ? { ...q, options: [...q.options] } : { ...q })) }}
+          run={{ ...activeRun, tokensUsed: 42 }}
+        />
+      </MemoryRouter>,
+    ))
+    expect(document.activeElement).toBe(other)
+  })
+
+  it('does not steal focus when stepping back to a question whose Other input is already open', () => {
+    renderAsk(twoQuestionAsk)
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }))
+    const answer = screen.getByRole('textbox', { name: 'Your answer' })
+    expect(document.activeElement).toBe(answer)
+    fireEvent.change(answer, { target: { value: 'Day.js' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    const back = screen.getByRole('button', { name: /Back/ })
+    back.focus()
+    fireEvent.click(back)
+
+    expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: 'Your answer' }))
+  })
+
+  it('shows a helpful placeholder on open-ended question textareas', () => {
+    renderAsk(openAsk)
+    const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' })
+    expect(textarea.placeholder).toBe('Type your answer…')
+  })
+
+  it('keeps high-contrast border and subtle fill tint on selected options and Other in both dark and light themes', () => {
+    renderAsk(multiAsk)
+    const profile = screen.getByRole('button', { name: 'Profile' })
+    const billing = screen.getByRole('button', { name: 'Billing' })
+    const other = screen.getByRole('button', { name: 'Other' })
+
+    fireEvent.click(profile)
+    expect(profile.className).toContain('border-accent-strong')
+    expect(profile.className).toContain('bg-accent-strong/15')
+    expect(profile.className).not.toContain('[html:not(.light)_&]:bg-card')
+    expect(billing.className).toContain('border-border')
+    expect(billing.className).toContain('bg-card')
+
+    fireEvent.click(other)
+    expect(other.className).toContain('border-accent-strong')
+    expect(other.className).toContain('bg-accent-strong/15')
+    expect(other.className).not.toContain('[html:not(.light)_&]:bg-card')
+  })
+})

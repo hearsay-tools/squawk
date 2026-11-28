@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
@@ -709,8 +709,19 @@ function AskQuestionBlock({
   onOtherChange: (answer: string) => void
 }) {
   const answerId = useId()
+  const otherTextareaRef = useRef<HTMLTextAreaElement>(null)
+  const wasOtherRef = useRef(isOther)
   const options = question.options
-  const multiSelect = options !== undefined && question.multiSelect === true
+  const hasOptions = options !== undefined
+  const multiSelect = hasOptions && question.multiSelect === true
+
+  useEffect(() => {
+    const becameOther = isOther && !wasOtherRef.current
+    wasOtherRef.current = isOther
+    if (becameOther && hasOptions) {
+      otherTextareaRef.current?.focus()
+    }
+  }, [isOther, hasOptions])
 
   const pick = (label: string) => {
     if (!multiSelect) {
@@ -746,9 +757,10 @@ function AskQuestionBlock({
                   aria-pressed={isSelected}
                   onClick={() => pick(option.label)}
                   className={cn(
-                    'flex min-h-11 w-full flex-col items-start justify-start content-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-                    'pointer-hover:border-accent-strong/50 pointer-hover:bg-accent-strong/[0.06] [html:not(.light)_&]:pointer-hover:bg-card disabled:pointer-events-none disabled:opacity-50',
-                    isSelected ? 'border-accent-strong/60 bg-accent-strong/[0.06] [html:not(.light)_&]:bg-card' : 'border-border bg-card',
+                    'flex min-h-11 w-full flex-col items-start justify-start content-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+                    isSelected
+                      ? 'border-accent-strong bg-accent-strong/15 ring-1 ring-accent-strong/30 pointer-hover:border-accent-strong pointer-hover:bg-accent-strong/15'
+                      : 'border-border bg-card pointer-hover:border-accent-strong/50 pointer-hover:bg-accent-strong/[0.08]',
                   )}
                 >
                   <span className="flex min-w-0 items-start gap-2 text-[13px] font-semibold text-foreground">
@@ -787,7 +799,7 @@ function AskQuestionBlock({
                 className={cn(
                   'h-auto min-h-11 w-full justify-start px-2.5 py-1.5 text-left',
                   options.length % 2 === 0 && 'sm:col-span-2',
-                  isOther && 'border-accent-strong/60 bg-accent-strong/[0.06] [html:not(.light)_&]:bg-card',
+                  isOther && 'border-accent-strong bg-accent-strong/15 ring-1 ring-accent-strong/30 pointer-hover:border-accent-strong pointer-hover:bg-accent-strong/15',
                 )}
               >
                 Other
@@ -800,10 +812,12 @@ function AskQuestionBlock({
                 Your answer
               </label>
               <Textarea
+                ref={otherTextareaRef}
                 id={answerId}
                 rows={2}
                 value={otherAnswer}
                 disabled={disabled}
+                placeholder="Type your custom answer…"
                 onChange={(event) => onOtherChange(event.target.value)}
                 className="bg-card text-base md:text-[13px]"
               />
@@ -820,6 +834,7 @@ function AskQuestionBlock({
             rows={2}
             value={otherAnswer}
             disabled={disabled}
+            placeholder="Type your answer…"
             onChange={(event) => onOtherChange(event.target.value)}
             className="bg-card text-base md:text-[13px]"
           />

@@ -363,16 +363,50 @@ describe('the review gate on the thread', () => {
     expect(document.querySelector('[data-slot="toast"]')).toBeNull()
   })
 
-  it('empty notes: no POST, the legacy nudge as a toast, focus back on the box', async () => {
+  it('empty notes: no POST, persistent inline error linked via aria-invalid/aria-describedby, focus back on the box, clears on non-empty input', async () => {
     const sent = stubFetch()
     renderWithProviders(<ReviewPanel run={run('review')} />)
 
     const { notes, sendBack } = await openNotes()
+    expect(notes.getAttribute('aria-invalid')).toBeNull()
+    expect(notes.getAttribute('aria-describedby')).toBeNull()
+    expect(document.querySelector('[data-slot="review-notes-error"]')).toBeNull()
+
     notes.blur()
     fireEvent.click(sendBack)
     expect(sent.filter((r) => r.method === 'POST')).toHaveLength(0)
-    expect(document.querySelector('[data-slot="toast"]')?.textContent).toBe('Write what to change first.')
+    expect(document.querySelector('[data-slot="toast"]')).toBeNull()
     expect(document.activeElement).toBe(notes)
+
+    const errorEl = document.querySelector('[data-slot="review-notes-error"]')
+    expect(errorEl?.textContent).toBe('Write what to change first.')
+    expect(errorEl?.getAttribute('role')).toBe('alert')
+    expect(errorEl?.id).toBe('review-notes-error')
+    expect(notes.getAttribute('aria-invalid')).toBe('true')
+    expect(notes.getAttribute('aria-describedby')).toBe('review-notes-error')
+
+    // Whitespace-only input keeps the validation error visible.
+    fireEvent.change(notes, { target: { value: '   ' } })
+    expect(document.querySelector('[data-slot="review-notes-error"]')).not.toBeNull()
+    expect(notes.getAttribute('aria-invalid')).toBe('true')
+
+    // Typing non-empty text clears the inline validation error and ARIA links.
+    fireEvent.change(notes, { target: { value: 'Fix the port handling' } })
+    expect(document.querySelector('[data-slot="review-notes-error"]')).toBeNull()
+    expect(notes.getAttribute('aria-invalid')).toBeNull()
+    expect(notes.getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('⌘↵ on empty notes triggers the inline validation error without POSTing', async () => {
+    const sent = stubFetch()
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+
+    const { notes } = await openNotes()
+    fireEvent.keyDown(notes, { key: 'Enter', metaKey: true })
+    expect(sent.filter((r) => r.method === 'POST')).toHaveLength(0)
+    expect(document.querySelector('[data-slot="review-notes-error"]')?.textContent).toBe('Write what to change first.')
+    expect(notes.getAttribute('aria-invalid')).toBe('true')
+    expect(notes.getAttribute('aria-describedby')).toBe('review-notes-error')
   })
 
   it('Draft PR success: POSTs /pr and the toast carries the returned URL', async () => {
