@@ -6,10 +6,10 @@ import { SkillOptionLabel } from './skill-option-label'
 const skill = (patch: Partial<RunnerSkill>) => ({ id: 'om-fix', name: 'om-fix', ...patch }) as RunnerSkill
 
 describe('SkillOptionLabel', () => {
-  it('shows the description and drops the path when both exist', () => {
+  it('keeps the description first and the path after it', () => {
     const { container } = render(<SkillOptionLabel skill={skill({ description: 'Fix a bug', path: '/very/long/path' })} emphasized={false} />)
     expect(container.textContent).toContain('Fix a bug')
-    expect(container.textContent).not.toContain('/very/long/path')
+    expect(container.textContent).toMatch(/Fix a bug.*\/very\/long\/path/)
   })
 
   it('falls back to the path without a description', () => {
