@@ -158,7 +158,13 @@ export function modelCatalogStatus(
   const name = runnerModelListName(runners, runner)
   if (name === undefined) return undefined
   if (catalog?.stale) return `Using cached ${name} model list`
-  if (failed || catalog?.source === 'unavailable') return `Latest ${name} models unavailable`
+  if (failed || catalog?.source === 'unavailable') {
+    const reason = catalog?.reason?.trim()
+    const detail = reason
+      ? `Latest ${name} models unavailable: ${/[.!?]$/.test(reason) ? reason : `${reason}.`}`
+      : `Latest ${name} models unavailable.`
+    return `${detail} Check ${name} status and sign-in in Settings → Agents.`
+  }
   if (fetching && !catalog) return `Loading ${name} models…`
   return undefined
 }

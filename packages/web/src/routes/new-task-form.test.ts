@@ -114,10 +114,20 @@ describe('model option resolution', () => {
     expect(modelsForRunner('codex', RUNNERS_RESPONSE, catalog, ['legacy-id']).at(-1)?.desc).toBe('Custom or legacy model')
   })
 
-  it('reports stale and unavailable Codex catalogs without exposing reasons', () => {
+  it('reports stale catalogs quietly and explains why unavailable catalogs failed with a next step', () => {
     expect(modelCatalogStatus('codex', RUNNERS_RESPONSE, { runner: 'codex', models: [], source: 'cache', stale: true, reason: 'raw' })).toBe('Using cached Codex model list')
-    expect(modelCatalogStatus('codex', RUNNERS_RESPONSE, { runner: 'codex', models: [], source: 'unavailable', stale: false, reason: 'raw' })).toBe('Latest Codex models unavailable')
-    expect(modelCatalogStatus('claude', RUNNERS_RESPONSE, undefined, true)).toBe('Latest Claude models unavailable')
+    expect(modelCatalogStatus('codex', RUNNERS_RESPONSE, { runner: 'codex', models: [], source: 'unavailable', stale: false, reason: 'Codex model discovery is temporarily unavailable' })).toBe(
+      'Latest Codex models unavailable: Codex model discovery is temporarily unavailable. Check Codex status and sign-in in Settings → Agents.',
+    )
+    expect(modelCatalogStatus('codex', RUNNERS_RESPONSE, { runner: 'codex', models: [], source: 'unavailable', stale: false, reason: 'Not signed in.' })).toBe(
+      'Latest Codex models unavailable: Not signed in. Check Codex status and sign-in in Settings → Agents.',
+    )
+    expect(modelCatalogStatus('codex', RUNNERS_RESPONSE, { runner: 'codex', models: [], source: 'unavailable', stale: false, reason: '   ' })).toBe(
+      'Latest Codex models unavailable. Check Codex status and sign-in in Settings → Agents.',
+    )
+    expect(modelCatalogStatus('claude', RUNNERS_RESPONSE, undefined, true)).toBe(
+      'Latest Claude models unavailable. Check Claude status and sign-in in Settings → Agents.',
+    )
   })
 
   it('opencode: auto alone until the host catalog answers (#794)', () => {
@@ -185,18 +195,24 @@ describe('model option resolution', () => {
     // and `opus` stays a claude-only bare id from its point of view too.
     expect(modelConflictsWithRunner('openai/gpt-5.1', 'omp', RUNNERS_RESPONSE)).toBe(false)
     expect(modelConflictsWithRunner('openai/gpt-5.1', 'codex', RUNNERS_RESPONSE)).toBe(false)
-    expect(modelCatalogStatus('omp', RUNNERS_RESPONSE, undefined, true)).toBe('Latest OMP models unavailable')
+    expect(modelCatalogStatus('omp', RUNNERS_RESPONSE, undefined, true)).toBe(
+      'Latest OMP models unavailable. Check OMP status and sign-in in Settings → Agents.',
+    )
   })
 
   it('names the runner whose catalog is stale or unavailable', () => {
     expect(
       modelCatalogStatus('opencode', RUNNERS_RESPONSE, { runner: 'opencode', models: [], source: 'cache', stale: true, reason: 'raw' }),
     ).toBe('Using cached OpenCode model list')
-    expect(modelCatalogStatus('opencode', RUNNERS_RESPONSE, undefined, true)).toBe('Latest OpenCode models unavailable')
+    expect(modelCatalogStatus('opencode', RUNNERS_RESPONSE, undefined, true)).toBe(
+      'Latest OpenCode models unavailable. Check OpenCode status and sign-in in Settings → Agents.',
+    )
     expect(
       modelCatalogStatus('pi', RUNNERS_RESPONSE, { runner: 'pi', models: [], source: 'cache', stale: true, reason: 'raw' }),
     ).toBe('Using cached Pi model list')
-    expect(modelCatalogStatus('pi', RUNNERS_RESPONSE, undefined, true)).toBe('Latest Pi models unavailable')
+    expect(modelCatalogStatus('pi', RUNNERS_RESPONSE, undefined, true)).toBe(
+      'Latest Pi models unavailable. Check Pi status and sign-in in Settings → Agents.',
+    )
   })
 
   it('resolveModel keeps known picks and arbitrary native model pins', () => {
