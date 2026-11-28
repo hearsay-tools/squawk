@@ -1,5 +1,5 @@
 # Server slots and bundled automations feature plugin
-Status: active
+Status: done
 
 Epic hearsay-tools/squawk#4420. Step 5 (second version) of
 [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md). Builds on
@@ -214,8 +214,7 @@ migration-lease boundary condition.
 
 ## Plan
 
-Five child issues execute sequentially after S0 lands on `main` (detailed task breakdown in
-[the working plan](2026-11-28-server-slots-and-bundled-automations-plan.md)):
+Five child issues executed sequentially after S0 landed on `main`:
 
 | Slice | Issue | Scope | Depends on |
 | --- | --- | --- | --- |
@@ -225,3 +224,69 @@ Five child issues execute sequentially after S0 lands on `main` (detailed task b
 | S3 | hearsay-tools/squawk#4443 | `registerCapability`, open `WorkspaceEventBus`, `project-fence.ts` lease helper, cockpit Not Found, `core/git.ts` | S2 |
 | S4 | hearsay-tools/squawk#4444 | Move `automations/` + route helpers into `src/features/automations/`; delete temp wiring; 0 outside imports | S3 |
 | S5 | hearsay-tools/squawk#4445 | Absent unit & browser specs, live schedule run on real runner CLI, ADR 0073, Squeal counts, close hearsay-tools/squawk#4420 | S4 |
+
+## Implementation record
+
+Completed on 2026-11-28 across six slices:
+
+- **S0 (spec, plan, and child issues):** PR hearsay-tools/squawk#4447 (merged at `bbbb66b99`).
+- **S1 (extended HTTP route registry and Option (b) typed client, closes hearsay-tools/squawk#4441):**
+  PR hearsay-tools/squawk#4457 (merged at `2c5009113`). Extended `src/core/http-route-registry.ts`
+  with `kind: 'bundle'` (`scope: 'project' | 'workspace'`), mounted bundles via
+  `src/server/plugin-http-routes.ts` outside `AppType`, added `AutomationsAppType` in
+  `packages/api-client/src/automations-routes.ts`, composed
+  `createSquawkClient<AppType | AutomationsAppType>()` in `packages/web/src/api/client-core.ts`,
+  and added bidirectional `WireExact` compile-time parity tests.
+- **S2 (server lifecycle hook, per-project state, and generic tool service slot, closes hearsay-tools/squawk#4442):**
+  PR hearsay-tools/squawk#4467 (merged at `2566e1f73`). Added `src/core/server-hook-registry.ts`
+  and `src/server/plugin-server-hooks.ts`, replaced `AutomationToolsSlot` / `setAutomationTools`
+  with generic keyed `PluginToolServicesSlot`, added keyed per-project state and `runSearchLabels`,
+  and decoupled `server.ts`, `start-server.ts`, `project-context.ts`, `server-deps.ts`,
+  `workspace-projects.ts`, and `runs-routes.ts`.
+- **S3 (capability slot, open workspace events, lease helper, absent UX, and core git helpers, closes hearsay-tools/squawk#4443):**
+  PR hearsay-tools/squawk#4468 (merged at `e1de2a71d`). Added `src/core/capability-registry.ts`,
+  decoupled `src/server/capabilities.ts` (preserving byte-identical key order), made
+  `capabilitiesSchema.automations` optional in `packages/contract/src/health.ts`, distinguished
+  `absent` (`<NotFoundRoute />`) from `disabled` (`"Automations are off"`) in `packages/web`,
+  opened `WorkspaceEventName` in `src/server/server-types.ts`, added internal
+  `holdProjectLease`/`heldProjectLeaseReasons` in `src/project-fence.ts`, and moved
+  `git.ts`/`git-dir-stamp.ts` to `src/core/`.
+- **S4 (move automations into `src/features/automations/`, closes hearsay-tools/squawk#4444):**
+  PR hearsay-tools/squawk#4469 (merged at `e3ecda8da`). Moved `src/automations/`,
+  `src/server/automations-routes.ts`, and `src/server/automation-log-retry.ts` into
+  `src/features/automations/`, added `index.ts` registering all six contribution kinds solely
+  through `SquawkPluginApi`, removed temporary `built-in-*` bridges, updated `layers.json`,
+  `test-unpinned-clock-date.baseline.json`, `.github/mutants/`, and `.ai/skills/auto-merge/check.mjs`,
+  and verified `cez/bundled-feature-import` with zero baseline and `dist/features/automations/index.js`
+  in `check:pack`.
+- **S5 (acceptance, ADR 0073, Squeal counts, and close-out, closes hearsay-tools/squawk#4445 and
+  hearsay-tools/squawk#4420):** Added `src/workflows/absent-automations-feature.test.ts` and
+  `packages/web/e2e/automations-absent.e2e.ts`, ran live schedule acceptance on built
+  `dist/index.js` with `claude` (`haiku`), wrote
+  [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md),
+  updated `docs/plugins.md`, `docs/areas/http-api.md`, `docs/areas/automations.md`, and the
+  plugin core roadmap, and deleted the `-plan.md` file.
+
+### Final Squeal rule-5 selection counts
+
+Measured on `main` at `e3ecda8da` (`squeal status <path> --json`, all `complete: true`):
+
+| File | Baseline (`b91e54a43`) | After S4 (`e3ecda8da`) | Delta |
+| --- | --- | --- | --- |
+| `packages/cezar/src/server/server.ts` | 265 | 267 | +2 (new slot tests) |
+| `packages/cezar/src/core/registry.ts` | 1,204 | 1,211 | +7 (new registry/slot tests) |
+| `packages/cezar/src/core/http-route-registry.ts` | 292 | 295 | +3 (new bundle/hook tests) |
+| `packages/cezar/src/server/project-context.ts` | 280 | 282 | +2 (new hook tests) |
+| `packages/cezar/src/server/start-server.ts` | 143 | 143 | 0 |
+| `packages/cezar/src/core/server-hook-registry.ts` | — | 642 | new (empty-sealed in `core-registries.testkit.ts`) |
+| `packages/cezar/src/core/capability-registry.ts` | — | 642 | new (empty-sealed in `core-registries.testkit.ts`) |
+| `packages/cezar/src/features/automations/index.ts` | — | 141 | new (isolated behind leaf modules & plugin loader) |
+
+### Sanitized live acceptance record (2026-11-28)
+
+- **Build & plugin report (`e3ecda8da`):** Built `packages/cezar/dist/index.js` (`check:pack ok — 3078 files`, `bundled features automations, jobs, mcp`). Running `node packages/cezar/dist/index.js plugins` with an isolated sandbox `HSQ_HOME` reported 9 loaded bundled plugins (`claude`, `codex`, `opencode`, `pi`, `omp`, `antigravity`, `automations`, `jobs`, `mcp`) and 0 skipped, with `automations  bundled` listing `commands: automation`, `HTTP routes: automations, automation-checks`, `server hooks: automations`, `capabilities: automations`, `agent tools: cezar_schedule_task, cezar_automation, cezar_scheduled_tasks`, and `launch parts: automations`.
+- **Live scheduled task on a real runner CLI:** Started `node packages/cezar/dist/index.js serve --repo <tmpRepo> --port 0 --no-open` with isolated `HSQ_HOME`, `HSQ_DRY_RUN=0`, `HSQ_AUTONAME=0`, `HSQ_REVIEW_GATE=0`, `HSQ_WORKERS=0`, and `HSQ_MESSAGING=0`.
+  - `GET /api/v1/health` answered `200` with `capabilities.automations: true` and `plugins.loaded` containing `automations` (`source: "bundled"`).
+  - Created a one-time schedule (`POST /api/v1/automations`, `kind: "schedule"`, `schedule: { type: "once", at: "2026-11-28T21:41", timeZone: "UTC", latestStartMinutes: 10 }`, `task: { runner: "claude", model: "haiku", worktree: true, autonomous: true }`) at `2026-11-28T21:39:56Z` (created paused) and enabled it via `POST /api/v1/automations/<id>/enable`.
+  - The live `WorkspaceAutomationScheduler` fired on the wall clock at `2026-11-28T21:41:00.019Z`, logging `result: "launched"` with receipt and run ID.
+  - The launched task ran on the real `claude` CLI (`model: "haiku"`, `createdAt: "2026-11-28T21:41:00.008Z"`) and completed with `status: "done"` at `2026-11-28T21:41:07.284Z` (7.3 s).

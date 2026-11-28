@@ -51,7 +51,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic filed: hearsay-tools/squawk#4420, server slots and automations as the first bundled feature with routes that the cockpit calls. Third epic filed: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md)), the forge registry and GitHub as a bundled forge plugin. Later epics are not filed |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic filed: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md)), the forge registry and GitHub as a bundled forge plugin. Later epics are not filed |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -266,6 +266,32 @@ to the plugin API (`registerHttpRoute`): one handler on one path, outside the ty
 typed client is computed from a static chain of routes in `server/server.ts`, so the epic's
 spec decides how the client keeps a bundled feature's routes. The epic extends that
 registration and adds no second route registry.
+
+Done on 2026-11-28 (second epic, hearsay-tools/squawk#4420).
+[ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)
+records the result. `registerHttpRoute` (`core/http-route-registry.ts`) serves both single-path
+handlers (`mcp`) and project/workspace Hono route bundles (`automations`, `automation-checks`);
+`packages/api-client/src/automations-routes.ts` declares `AutomationsAppType` composed into
+`packages/web` (`createSquawkClient<AppType | AutomationsAppType>()`) with bidirectional
+compile-time `WireExact` parity; `registerServerHook` (`core/server-hook-registry.ts`) and
+`registerCapability` (`core/capability-registry.ts`) open the tenth and eleventh register-then-seal
+registries; `PluginToolServicesSlot` replaces `AutomationToolsSlot`; `WorkspaceEventBus` opens
+event names; and `packages/cezar/src/features/automations/` loads as a bundled feature registering
+all six contribution kinds solely through `SquawkPluginApi` with zero outside non-test imports
+(`cez/bundled-feature-import`, zero baseline).
+
+Squeal rule-5 selection counts on `main` (`squeal status <path> --json`, all `complete: true`):
+
+| File | Baseline (`b91e54a43`) | After S4 (`e3ecda8da`) | Delta |
+| --- | --- | --- | --- |
+| `packages/cezar/src/server/server.ts` | 265 | 267 | +2 (new slot tests) |
+| `packages/cezar/src/core/registry.ts` | 1,204 | 1,211 | +7 (new registry/slot tests) |
+| `packages/cezar/src/core/http-route-registry.ts` | 292 | 295 | +3 (new bundle/hook tests) |
+| `packages/cezar/src/server/project-context.ts` | 280 | 282 | +2 (new hook tests) |
+| `packages/cezar/src/server/start-server.ts` | 143 | 143 | 0 |
+| `packages/cezar/src/core/server-hook-registry.ts` | — | 642 | new (empty-sealed in `core-registries.testkit.ts`) |
+| `packages/cezar/src/core/capability-registry.ts` | — | 642 | new (empty-sealed in `core-registries.testkit.ts`) |
+| `packages/cezar/src/features/automations/index.ts` | — | 141 | new (isolated behind leaf modules & plugin loader) |
 
 The third epic (hearsay-tools/squawk#4425, filed on 2026-11-27) puts the git forge behind the
 plugin API ([spec](2026-11-28-forge-plugin-seam.md)). `core/forge-registry.ts` and
