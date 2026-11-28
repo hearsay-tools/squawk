@@ -11,7 +11,6 @@ import { createWorkspaceProjects, createWorkspaceProjectContexts, createTaskWebh
 import { type WorkerCleanupFactory } from '../delegation/service.ts';
 import type { DelegationController } from '../delegation/provision.ts';
 import { randomUUID } from 'node:crypto';
-import { AutomationStore } from '../automations/store.ts';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono, type Context, type Next } from 'hono';
@@ -22,7 +21,9 @@ import { TaskWebhooks } from '../runs/webhook.ts';
 // schema this route validates with is the same one the client compiles against.
 import { registeredRunners } from '../core/runner-registry.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
+import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
 import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import { attachServerAppLifecycle, createServerPluginHost } from './plugin-server-hooks.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
 import { ProviderAuthService, type ProviderId } from '../core/provider-auth.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
@@ -51,7 +52,7 @@ import type { SocketHub } from './ws.ts';
 import type { PreviewHost } from '../preview/host.ts';
 import { resolveForge, type ForgeFactory } from './forge/index.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
-import { prepareProjects } from '../project-migration/auto.ts';
+import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
@@ -113,10 +114,8 @@ export interface ServerDeps extends ActivityServerDeps {
   contexts?: ProjectContexts | undefined;
   /** Builds each non-boot project's manager for the default `contexts`; `serve` passes the real one. */
   createManager?: RunManagerFactory | undefined;
-  /** Boot project's shared automation store. `startServer` injects the
-   *  coordinator-owned instance so HTTP routes and the scheduler never cache
-   *  separate views of the same project files. */
-  automationStore?: AutomationStore | (() => AutomationStore);
+  /** Optional initial keyed plugin state for the boot project (tests and embedded apps). */
+  bootProjectState?: Readonly<Record<string, unknown>> | undefined;
   /** Workspace-wide parallel-cap semaphore + cached resource config (spec
    *  2026-07-20, step 2.5): the ONE instance boot created, refreshed, and gave
    *  the boot manager — threaded into the default `ProjectContexts` so every
@@ -179,11 +178,11 @@ export interface ServerDeps extends ActivityServerDeps {
   squawkPort?: () => number | undefined;
   /** Shared workspace identity and upgrade lookup; direct createApp callers get a local instance. */
   workspaceProjects?: WorkspaceProjects;
-  /** Re-arm the workspace automation timer after definition mutations. */
-  automationsChanged?: () => void;
   archiveOnMergeChanged?: () => void;
   /** Non-RPC plugin HTTP routes override for isolated tests; defaults to sealed `registeredHttpRoutes()`. */
   httpRoutes?: readonly HttpRouteDefinition[] | undefined;
+  /** Server lifecycle hook overrides for isolated tests; defaults to sealed `registeredServerHooks()`. */
+  serverHooks?: readonly ServerHookDefinition[] | undefined;
 }
 // ---- project-scoped routing (multi-project spec, step 2.2) -----------------
 
@@ -311,7 +310,6 @@ export function createApp(deps: ServerDeps) {
   const serverGeneration = randomUUID();
   const checkoutProgress = new CheckoutProgressCache();
   const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
-  const automationsChanged = () => deps.automationsChanged?.();
 
   const providerRuntimeAuth = deps.providerRuntimeAuth
     ?? new ProviderRuntimeAuthObserver(providerAuth, (status) => {
@@ -799,6 +797,37 @@ export function createApp(deps: ServerDeps) {
     onUsage, allUsage, withLiveUsage,
   });
 
+  const serverPluginHost = createServerPluginHost({
+    serverHooks: deps.serverHooks,
+    context: {
+      home: deps.home,
+      bootProjectId: deps.bootProjectId ?? 'default',
+      capabilities,
+      modelCatalog,
+      providerStatus,
+      workspaceEvents,
+      projects: {
+        boot: bootContext,
+        list: () => workspaceProjects.listProjects(),
+        peek: (projectId) => contexts.peek(projectId),
+        ids: () => contexts.ids(),
+        resolve: async (projectId) =>
+          projectId === (deps.bootProjectId ?? 'default') || projectId === 'default' ? bootContext : contexts.context(projectId),
+      },
+      prepareProject: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
+      prepareProjects: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
+      resolveProjectForge: async (root) => resolveProjectForge(await getRepoInfo(root)),
+    },
+  });
+  serverPluginHost.runOnAppCreated();
+  serverPluginHost.runOnProjectContextBuilt(bootContext);
+  for (const id of contexts.ids()) {
+    const project = contexts.peek(id);
+    if (project) serverPluginHost.runOnProjectContextBuilt(project);
+  }
+  contexts.onContextBuilt((project) => serverPluginHost.runOnProjectContextBuilt(project));
+  contexts.onContextDisposed((project) => serverPluginHost.runOnProjectContextDisposed(project));
+
   const runsRoutes = createRunsRoutes({
     home: deps.home,
     forgeFactory: deps.forgeFactory,
@@ -815,6 +844,7 @@ export function createApp(deps: ServerDeps) {
     openTerminal,
     openFile,
     openApp,
+    runSearchLabels: (project) => serverPluginHost.collectRunSearchLabels(project),
   });
 
   const openTargetsRoutes = createOpenTargetsRoutes({ capabilities, openApp });
@@ -908,17 +938,7 @@ export function createApp(deps: ServerDeps) {
     isHostedMode,
     httpRoutes: deps.httpRoutes,
     onProjectRouteMounted: (entry) => { projectRoutePaths.add(entry); },
-    appBridge: {
-      home: deps.home,
-      capabilities,
-      modelCatalog,
-      providerStatus,
-      bootContext,
-      contexts,
-      workspaceEvents,
-      automationsChanged,
-      resolveProjectForge,
-    },
+    server: serverPluginHost.context,
   });
 
   // ---- mount ---------------------------------------------------------------
@@ -954,6 +974,11 @@ export function createApp(deps: ServerDeps) {
   // Without a web/dist build this serves the built-in build-hint page (dev-only
   // state — the published tarball ships web/dist), never a 404.
   routed.get('*', async (c) => await serveShell(c) ?? c.notFound());
+
+  attachServerAppLifecycle(routed, {
+    onServerStart: (start) => serverPluginHost.runOnServerStart(start),
+    onServerStop: () => serverPluginHost.runOnServerStop(),
+  });
 
   return routed;
 }

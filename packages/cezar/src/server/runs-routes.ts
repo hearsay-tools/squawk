@@ -63,6 +63,7 @@ import { getRepoInfo } from './git.ts';
 import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, pushCurrentBranch, readWorktreePath } from './git-changes.ts';
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';
+import type { ProjectContext } from './project-context.ts';
 import { adoptFallbackControl, protectFallbackRun, runArtifactDirectory } from './project-run-files.ts';
 import { continueRunProviders } from './provider-action-gate.ts';
 import { preparePublishCheckout, runCheckout } from './run-checkout.ts';
@@ -150,6 +151,8 @@ export interface RunsRouteDeps {
   openTerminal: ResolvedServerDeps['openTerminal'];
   openFile: ResolvedServerDeps['openFile'];
   openApp: ResolvedServerDeps['openApp'];
+  /** Plugin-supplied id → display label map merged into archived-run search matching. */
+  runSearchLabels: (project: ProjectContext) => ReadonlyMap<string, string>;
 }
 
 export function createRunsRoutes(deps: RunsRouteDeps) {
@@ -167,6 +170,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     openTerminal,
     openFile,
     openApp,
+    runSearchLabels,
   } = deps;
 
   const openHandoffCheckout = (c: Context<ProjectApiEnv>, suffix = '') => {
@@ -223,8 +227,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .get('/run-summaries/archived', queryZodValidator(archivedRunsQuerySchema), (c) => {
       const { before, limit, q } = c.req.valid('query');
       const project = c.get('project');
-      const automationNames = new Map(capabilities().automations
-        ? project.automationStore.list().map((automation) => [automation.id, automation.name] as const) : []);
+      const automationNames = runSearchLabels(project);
       const page = project.store.queries.listArchivedRuns({
         limit: limit ?? ARCHIVED_RUNS_PAGE_DEFAULT,
         automationNames,

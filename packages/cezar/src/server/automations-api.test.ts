@@ -26,7 +26,9 @@ import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { ProviderAuthService } from '../core/provider-auth.ts';
 import { registerProject, listProjects} from '../workspace/projects.ts';
 import { ProjectContexts } from './project-context.ts';
-import type { RunManager, AutomationToolService, StartRunInput } from '../workflows/run.ts';
+import type { RunManager, StartRunInput } from '../workflows/run.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY, type AutomationToolService } from '../automations/tool-adapter.ts';
+import { AUTOMATIONS_CHANGED_STATE_KEY, AUTOMATIONS_STORE_STATE_KEY } from './automations-routes.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { startServer } from './start-server.ts';
 import { createApp, WorkspaceEventBus } from './server.ts';
@@ -103,8 +105,29 @@ describe('GitHub automation API', () => {
     startRun: vi.fn((workflow: { name: string }, start: Pick<StartRunInput, 'task' | 'automation' | 'automationTrigger'>) =>
       store.createRun({ title: 'automation', workflow: workflow.name, task: start.task, automation: start.automation, automationTrigger: start.automationTrigger, steps: [] })),
   }) as unknown as RunManager & { startRun: ReturnType<typeof vi.fn> };
-  const app = (over: Partial<Parameters<typeof createApp>[0]> = {}) =>
-    createApp({ home: testHome(), repoRoot: root, store, manager: {} as RunManager, version: 'test', ...discovery(), ...over });
+  const app = (
+    over: Partial<Parameters<typeof createApp>[0]> & {
+      automationStore?: AutomationStore;
+      automationsChanged?: () => void;
+    } = {},
+  ) => {
+    const { automationStore, automationsChanged, bootProjectState, ...rest } = over;
+    const state = {
+      ...bootProjectState,
+      ...(automationStore ? { [AUTOMATIONS_STORE_STATE_KEY]: automationStore } : {}),
+      ...(automationsChanged ? { [AUTOMATIONS_CHANGED_STATE_KEY]: automationsChanged } : {}),
+    };
+    return createApp({
+      home: testHome(),
+      repoRoot: root,
+      store,
+      manager: {} as RunManager,
+      version: 'test',
+      ...discovery(),
+      ...rest,
+      ...(Object.keys(state).length > 0 ? { bootProjectState: state } : {}),
+    });
+  };
   const json = (body: unknown, method = 'POST'): RequestInit => ({
     method,
     headers: { 'content-type': 'application/json' },
@@ -1229,7 +1252,14 @@ describe('GitHub automation API', () => {
     it('hands the boot manager schedule tools that create through the service', async () => {
       const automationStore = AutomationStore.open(join(projectPaths(root).write));
       let tools: AutomationToolService | undefined;
-      app({ automationStore, manager: { setAutomationTools: (value: AutomationToolService | undefined) => { tools = value; } } as unknown as RunManager });
+      app({
+        automationStore,
+        manager: {
+          setToolService: (key: string, value: unknown) => {
+            if (key === AUTOMATION_TOOL_SERVICE_KEY) tools = value as AutomationToolService | undefined;
+          },
+        } as unknown as RunManager,
+      });
       const answer = await tools!.scheduleTask({ name: 'Check', prompt: 'Check it', delay: '1d' });
       expect(answer).toMatchObject({ ok: true, task: { status: 'paused' } });
       expect(automationStore.list().map(automation => automation.name)).toEqual(['Check']);

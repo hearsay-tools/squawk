@@ -7,6 +7,7 @@ import {
   type HttpRouteBundleContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
+import type { ServerPluginContext } from '../core/server-hook-registry.ts';
 import type { Home } from '../home/home.ts';
 import { pluginLoadReport } from '../plugin/loader.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -27,8 +28,8 @@ export interface MountPluginRouteBundlesInput extends MountPluginHttpRoutesBaseI
   v1ScopedPrefix: string;
   /** Called for each mounted method+path of a project-scoped route bundle. */
   onProjectRouteMounted?: ((methodAndPath: string) => void) | undefined;
-  /** Per-app bridge forwarded to route bundles until S2 introduces `ServerPluginContext`. */
-  appBridge?: unknown;
+  /** Shared cockpit server context forwarded to route bundles. */
+  server?: ServerPluginContext | undefined;
   /** Receives one stderr line per skipped non-bundled bundle that fails to initialize. */
   warn?: ((line: string) => void) | undefined;
 }
@@ -50,7 +51,7 @@ export function pluginManagedBodyLimitPaths(httpRoutes?: readonly HttpRouteDefin
   return paths;
 }
 
-function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, appBridge?: unknown): HttpRouteBundleContext {
+function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteBundleContext {
   const fetchApp = async (request: Request): Promise<Response> => {
     const headers = new Headers(request.headers);
     headers.delete('origin');
@@ -72,7 +73,7 @@ function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, 
     squawkPort: () => input.squawkPort?.(),
     isHostedMode: input.isHostedMode,
     fetchApp,
-    appBridge,
+    server,
   };
 }
 
@@ -129,7 +130,7 @@ export function mountPluginRouteBundles(input: MountPluginRouteBundlesInput): vo
   const bundles = pluginHttpRoutes.filter(isHttpBundleRoute);
   if (bundles.length === 0) return;
 
-  const routeContext = buildRouteContext(input.app, input, input.appBridge);
+  const routeContext = buildRouteContext(input.app, input, input.server);
   const bundledIds = bundledHttpRouteIds();
   const warn = input.warn ?? ((line: string) => { process.stderr.write(`${line}\n`); });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CliCommandDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CliCommandDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -13,13 +13,14 @@ async function fresh() {
   const steps = await import('../workflows/step-kind-registry.ts');
   const cli = await import('../core/cli-registry.ts');
   const httpRoutes = await import('../core/http-route-registry.ts');
+  const serverHooks = await import('../core/server-hook-registry.ts');
   const slots = await import('../runs/removal-slots.ts');
   const lifecycle = await import('../runs/lifecycle-registry.ts');
   const launch = await import('../core/launch-registry.ts');
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); serverHooks.sealServerHooks(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -27,12 +28,13 @@ async function fresh() {
       steps: steps.knownStepKinds(),
       cli: cli.registeredCliCommands().map(command => command.name),
       httpRoutes: httpRoutes.registeredHttpRoutes().map(route => route.id),
+      serverHooks: serverHooks.registeredServerHooks().map(hook => hook.id),
       gates: slots.deletionRefusal('run', 'history', '/data'),
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
       launch: launch.registeredLaunchParts().map(part => part.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, slots, lifecycle, launch, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, serverHooks, slots, lifecycle, launch, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -41,6 +43,7 @@ const wait = (kind: string, requestKinds = [kind]) => ({ kind, requestKinds, isP
 const step = (kind: string): StepKindDefinition => ({ kind, requiresRunner: false, execute: async () => ({ kind: 'next' }) });
 const command = (name: string) => ({ name }) as unknown as CliCommandDefinition;
 const httpRoute = (id: string, path = `/api/v1/${id}`): HttpRouteDefinition => ({ id, method: 'POST', path, handle: () => new Response('ok') });
+const serverHook = (id: string): ServerHookDefinition => ({ id, onAppCreated: () => {} });
 const gate = { name: 'plugin-gate', refuse: () => 'held by the plugin' };
 const launchPart = (id: string, order?: unknown) => ({ id, order, contribute: () => undefined }) as unknown as LaunchPartDefinition;
 
@@ -53,6 +56,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerStepKind(step('fixture-step'));
     api.registerCliCommand(command('fixture-cmd'));
     api.registerHttpRoute(httpRoute('fixture-route'));
+    api.registerServerHook(serverHook('fixture-hook'));
     api.registerRemovalSlots({ gates: [gate] });
     api.onRunLifecycle({ 'store.closed': () => {} });
     api.registerLaunchPart(launchPart('fixture-part'));
@@ -60,7 +64,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], gates: undefined, lifecycle: 0, launch: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], serverHooks: [], gates: undefined, lifecycle: 0, launch: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -71,12 +75,13 @@ describe('runPluginSetup', () => {
       env.steps.checkStepKindRegistration(step('fixture-step'));
       env.cli.checkCliCommandRegistration(command('fixture-cmd'));
       env.httpRoutes.checkHttpRouteRegistration(httpRoute('fixture-route'));
+      env.serverHooks.checkServerHookRegistration(serverHook('fixture-hook'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
     };
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], serverHooks: ['fixture-hook'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
     });
   });
 
@@ -103,6 +108,8 @@ describe('runPluginSetup', () => {
     ['an HTTP route outside /api/v1/', api => api.registerHttpRoute(httpRoute('bad-path', '/mcp')), /path must start with '\/api\/v1\/'/],
     ['an HTTP bundle with an invalid scope', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'global', createRoutes: () => ({}) } as unknown as HttpRouteDefinition), /unsupported scope/],
     ['an HTTP bundle without createRoutes', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'project' } as unknown as HttpRouteDefinition), /createRoutes function/],
+    ['a duplicate server hook id in the plugin', api => api.registerServerHook(serverHook('fixture-hook')), /registers 'fixture-hook' twice/],
+    ['an async onAppCreated server hook', api => api.registerServerHook({ id: 'async-hook', onAppCreated: async () => {} } as unknown as ServerHookDefinition), /must be synchronous/],
     ['an empty launch part id', api => api.registerLaunchPart(launchPart('')), /Launch parts: invalid id/],
     ['a launch part with a non-finite order', api => api.registerLaunchPart(launchPart('bad-order', Infinity)), /finite number order/],
     ['a launch part without contribute', api => api.registerLaunchPart({ id: 'no-contribute' } as unknown as LaunchPartDefinition), /contribute function/],

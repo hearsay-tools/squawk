@@ -24,11 +24,20 @@ import {
   type ScheduledTasksAnswer,
   type ScheduledTasksRequest,
 } from '@open-mercato/cezar-contract/scheduled-tasks';
-import type { AutomationToolService } from '../workflows/run/types.ts';
 import { projectPaths } from '../project-paths.ts';
 import { withProjectAdmission } from '../server/cockpit-ownership.ts';
 import { onceStatus, type AutomationService, type AutomationServiceProject } from './service.ts';
 import { isGithubAutomation, isScheduleAutomation, isOnceSchedule, type AutomationDefinition, type GithubAutomationDefinition } from './types.ts';
+
+/** Key under which the automations feature binds its tool service on each project's `RunManager`. */
+export const AUTOMATION_TOOL_SERVICE_KEY = 'automations';
+
+/** Service contract for `cezar_automation`, `cezar_schedule_task`, and `cezar_scheduled_tasks`. */
+export type AutomationToolService = {
+  automation?: (request: AutomationToolRequest, signal: AbortSignal) => Promise<AutomationToolAnswer>;
+  scheduleTask(request: ScheduleTaskRequest): Promise<ScheduleTaskAnswer>;
+  scheduledTasks(request: ScheduledTasksRequest): Promise<ScheduledTasksAnswer>;
+};
 
 /**
  * hearsay-tools/cezarion#1465: `cezar_schedule_task` and `cezar_scheduled_tasks` over the same

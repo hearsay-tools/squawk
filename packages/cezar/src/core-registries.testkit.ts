@@ -2,6 +2,7 @@ import './core-tools.testkit.ts';
 import './delegation/worker-executions.testkit.ts';
 import { sealRunSlots } from './runs/removal-slots.ts';
 import { sealLaunchParts } from './core/launch-registry.ts';
+import { sealServerHooks } from './core/server-hook-registry.ts';
 import { sealWaitKinds } from './workflows/run/wait-kind-registry.ts';
 import { registerCoreWaitKinds, registerSubagentWaitKind } from './workflows/run/wait-kinds.ts';
 import { registerBuiltInStepKinds, sealBuiltInStepKinds } from './workflows/step-kind-registry.ts';
@@ -21,3 +22,5 @@ sealBuiltInStepKinds();
 sealRunSlots();
 
 sealLaunchParts();
+
+sealServerHooks();

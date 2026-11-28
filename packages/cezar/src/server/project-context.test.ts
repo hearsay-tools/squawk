@@ -10,7 +10,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AutomationStore } from '../automations/store.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import type { PreviewHost } from '../preview/host.ts';
 import { lifecycleListeners } from '../runs/lifecycle-listeners.testkit.ts';
@@ -223,16 +222,15 @@ describe('ProjectContexts', () => {
     expect(order).toEqual(['prepare', 'recovered', 'released']);
   });
 
-  it('uses the injected coordinator-owned automation store', async () => {
-    const automationStore = AutomationStore.open(join(rootA, '.ai/cezar'));
-    const resolveAutomationStore = vi.fn(() => automationStore);
-    const contexts = new ProjectContexts({ createRunner, createManager, home: testHome(),
-      listProjects: async () => [{ id: 'a', root: rootA, status: 'not-git' }],
-      automationStore: resolveAutomationStore,
-    });
+  it('provides per-project plugin state and notifies onContextDisposed before teardown', async () => {
+    const contexts = makeContexts([{ id: 'a', root: rootA, status: 'not-git' }]);
+    const disposed: string[] = [];
+    contexts.onContextDisposed((ctx) => { disposed.push(`${ctx.id}:${String(ctx.state.get('tag'))}`); });
     const context = await contexts.context('a');
-    expect(context.automationStore).toBe(automationStore);
-    expect(resolveAutomationStore).toHaveBeenCalledWith('a', rootA);
+    context.state.set('tag', 'live');
+    expect(context.state.get('tag')).toBe('live');
+    contexts.dispose('a');
+    expect(disposed).toEqual(['a:live']);
     contexts.disposeAll();
   });
 

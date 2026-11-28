@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 
 import { testHome } from '../home/test-home.testkit.ts';
 import { createAutomationService, type AutomationServiceProject } from '../automations/service.ts';
-import { createAutomationToolService } from '../automations/tool-adapter.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService, type AutomationToolService } from '../automations/tool-adapter.ts';
 import { AutomationStore } from '../automations/store.ts';
 import type { GithubPoller } from '../automations/github-poller.ts';
 import { describeWaitCells, nativeWire, waitOfKind, fireTimer } from './waits-parity-fixture.testkit.ts';
@@ -31,10 +31,11 @@ export function describeAutomationToolsParity(runner: string): void {
         const tools = createAutomationToolService(service, project(), { timeZone: () => 'UTC',
           github: async () => ({ owner: 'owner', repo: 'repo', poller: { poll } as unknown as GithubPoller }),
         });
-        manager.setAutomationTools({ ...tools, automation: (request, signal) => {
+        const wrapped: AutomationToolService = { ...tools, automation: (request, signal) => {
           calls.push({ action: request.action, signal });
           return tools.automation(request, signal);
-        } });
+        } };
+        manager.setToolService(AUTOMATION_TOOL_SERVICE_KEY, wrapped);
       };
       attach();
       const actions = toolCall('cezar_automation', { action: 'create', definition: { name: 'Poll', events: ['issue.opened'], intervalSeconds: 300, filters: {}, task: { prompt: 'Check' } } })

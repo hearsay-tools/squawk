@@ -7,6 +7,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { AutomationStore } from '../automations/store.ts';
 import { RunStore } from '../runs/store.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
+import { AUTOMATIONS_STORE_STATE_KEY } from '../server/automations-routes.ts';
 import { createApp } from '../server/server.ts';
 import { createFakeRunManager } from '../server/fake-run-manager.testkit.ts';
 import type { ProjectRunManager, RunManagerFactory } from '../server/project-context.ts';
@@ -40,7 +41,7 @@ export async function startTestCockpit(createManager: RunManagerFactory = create
   const store = RunStore.open(join(repoRoot, '.ai/cezar'));
   const manager = createManager(store, repoRoot, { createRunner, home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
   const automationStore = AutomationStore.open(join(repoRoot, '.ai/cezar'));
-  const app = createApp({ home: testHome(), repoRoot, store, manager, automationStore, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
+  const app = createApp({ home: testHome(), repoRoot, store, manager, bootProjectState: { [AUTOMATIONS_STORE_STATE_KEY]: automationStore }, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
   const server = await new Promise<ServerType>((resolve) => {
     const started = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(started));
   });

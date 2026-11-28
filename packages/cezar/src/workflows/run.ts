@@ -15,8 +15,8 @@ export { repositoryRootLockDisabled } from './run/repo-root-lease.ts';
 export { isUntouchedCancelledRun } from './run/run-guards.ts';
 import * as completionGateReads from './run/completion-gate.ts';
 import { squawkToolHandlers } from './run/squawk-tools.ts';
-import type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker, AutomationToolService } from './run/types.ts';
-export type { DelegationExecutionSettings, StartRunInput, WorkerTerminationBlocker, AutomationToolService } from './run/types.ts';
+import type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
+export type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
 import { type PeerWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type TimerWaitEntry, type WaitVia, type WorkerWaitEntry, type DeadlinedWorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
@@ -358,7 +358,7 @@ export class RunManager {
    * before its context is announced: a resumed session can call a tool in that window. With a
    * cockpit address the call waits for the service, bounded like the CLI's startup retry.
    */
-  setAutomationTools(tools: AutomationToolService | undefined): void { this.#modules.automationToolsSlot.setAutomationTools(tools); }
+  setToolService(key: string, service: unknown): void { this.#modules.toolServicesSlot.setToolService(key, service); }
 
   setSkillCatalog(catalog: RunnerSkillCatalog): void { this.#context.skillCatalog = catalog; }
   runnerSkills(query: import('../core/runner-skill-catalog.ts').SkillCatalogQuery) {

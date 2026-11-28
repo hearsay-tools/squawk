@@ -8,21 +8,11 @@ import {
   type HttpRouteBundleContext,
   type HttpRouteDefinition,
 } from './core/http-route-registry.ts';
-import { createAutomationsRouteBundles, type AutomationsRouteDeps } from './server/automations-routes.ts';
+import { getAutomationsServerRuntime } from './server/automations-routes.ts';
 
-const bundlesByBridge = new WeakMap<object, ReturnType<typeof createAutomationsRouteBundles>>();
-
-function automationsBundles(context: HttpRouteBundleContext): ReturnType<typeof createAutomationsRouteBundles> {
-  const bridge = context.appBridge as AutomationsRouteDeps | undefined;
-  if (!bridge || typeof bridge !== 'object') {
-    throw new Error('HTTP routes: automations bundle requires server app context.');
-  }
-  let created = bundlesByBridge.get(bridge);
-  if (!created) {
-    created = createAutomationsRouteBundles(bridge);
-    bundlesByBridge.set(bridge, created);
-  }
-  return created;
+function automationsBundles(context: HttpRouteBundleContext) {
+  if (!context.server) throw new Error('HTTP routes: automations bundle requires server plugin context.');
+  return getAutomationsServerRuntime(context.server).bundles;
 }
 
 export const automationsHttpRoute: HttpBundleRouteDefinition = {

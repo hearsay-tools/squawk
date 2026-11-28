@@ -17,6 +17,17 @@ export type {
   HttpRouteMethod,
   HttpRouteScope,
 } from '../core/http-route-registry.ts';
+export type {
+  ProjectPluginState,
+  ServerForgePort,
+  ServerHookDefinition,
+  ServerPluginContext,
+  ServerProjectEntry,
+  ServerProjectHandle,
+  ServerProjectManagerPort,
+  ServerStartContext,
+  ServerWorkspaceEventsPort,
+} from '../core/server-hook-registry.ts';
 export type { RunSlots, DeletionGate, DeletionGateContext, DeletionKind, ReclaimPreparation, ReclaimContext, RemovalCleanup } from '../runs/removal-slots.ts';
 export type { LaunchCockpitAddress, LaunchPartContext, LaunchPartContribution, LaunchPartDefinition } from '../core/launch-registry.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';

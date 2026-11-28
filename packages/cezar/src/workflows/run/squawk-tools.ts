@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { CiToolController, CiToolSession } from '../../ci-wait/controller.ts';
 import type { RunStore, RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { AutomationToolService, RunModuleContext } from './types.ts';
+import type { RunModuleContext } from './types.ts';
 import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import { askErrorCodeSchema, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type WorkerWaitEntry, type ProcessWaitEntry, type PeerWaitEntry } from '@open-mercato/cezar-contract/waits';
@@ -12,28 +12,50 @@ import { type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkWaitReque
 import type { PreviewServeRequest, PreviewServeResult, PreviewStopRequest, PreviewStopResult } from '@open-mercato/cezar-contract/preview';
 import { CANCEL_MESSAGES, openWaitList } from '../waits.ts';
 
-/** How long a schedule tool call waits for the service after recovery (hearsay-tools/cezarion#1465). */
-const AUTOMATION_TOOLS_READY_MS = 30_000;
-export class AutomationToolsSlot {
+/** How long a tool call waits for a keyed plugin service after recovery (hearsay-tools/cezarion#1465). */
+const TOOL_SERVICE_READY_MS = 30_000;
+export class PluginToolServicesSlot {
   constructor(_context: RunModuleContext, private readonly cockpitAttached: () => boolean) {}
-  private automationTools?: AutomationToolService | undefined;
-  private automationToolsWaiters = new Set<() => void>();
-  setAutomationTools(tools: AutomationToolService | undefined): void {
-    this.automationTools = tools;
-    if (tools) for (const wake of [...this.automationToolsWaiters]) wake();
+  private readonly services = new Map<string, unknown>();
+  private readonly waiters = new Map<string, Set<() => void>>();
+
+  setToolService(key: string, service: unknown): void {
+    if (service === undefined) {
+      this.services.delete(key);
+      return;
+    }
+    this.services.set(key, service);
+    const pending = this.waiters.get(key);
+    if (pending) {
+      for (const wake of [...pending]) wake();
+    }
   }
-  async awaitAutomationTools(signal: AbortSignal): Promise<AutomationToolService | undefined> {
-    if (this.automationTools || !this.cockpitAttached()) return this.automationTools;
+
+  async awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined> {
+    const existing = this.services.get(key);
+    if (existing !== undefined || !this.cockpitAttached()) return existing as T | undefined;
     await new Promise<void>((resolve) => {
-      const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); this.automationToolsWaiters.delete(done); resolve(); };
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        const set = this.waiters.get(key);
+        set?.delete(done);
+        if (set?.size === 0) this.waiters.delete(key);
+        resolve();
+      };
       // bound: the CLI's 30 s startup retry; the server attaches the service right after recovery.
       // A local awaited pause of one tool call, not a liveness bound of the run.
       // oxlint-disable-next-line cez/liveness-timer-outside-owner -- A local awaited pause, not a run liveness bound.
-      const timer = setTimeout(done, AUTOMATION_TOOLS_READY_MS);
+      const timer = setTimeout(done, TOOL_SERVICE_READY_MS);
       signal.addEventListener('abort', done, { once: true });
-      this.automationToolsWaiters.add(done);
+      let set = this.waiters.get(key);
+      if (!set) {
+        set = new Set();
+        this.waiters.set(key, set);
+      }
+      set.add(done);
     });
-    return this.automationTools;
+    return this.services.get(key) as T | undefined;
   }
 }
 
@@ -45,7 +67,7 @@ export type ToolHost = {
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
   registerPreviewServer(runId: string, request: PreviewServeRequest, signal?: AbortSignal): Promise<PreviewServeResult>;
   stopPreviewServer(runId: string, request: PreviewStopRequest, signal?: AbortSignal): Promise<PreviewStopResult>;
-  awaitAutomationTools(signal: AbortSignal): Promise<AutomationToolService | undefined>;
+  awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined>;
 };
 export function squawkToolHandlers(runId: string, generation: string, host: ToolHost): SquawkToolHandlers {
   const listOpen = () => openWaitList(host.store.getRun(runId)?.waits ?? []);
