@@ -64,7 +64,7 @@ describe('run store ports', () => {
 
   it("finds the same types written as import('…').RunStore", () => {
     const source = [
-      "export function f(store: Pick<import('../runs/store.ts').RunStore, 'appendEvent'>) { return store; }",
+      "export function f(store: Pick<import('./store.ts').RunStore, 'appendEvent'>) { return store; }",
       "export type A = Parameters<import('./store.ts').RunStore['updateRun']>[1];",
     ].join('\n');
     expect(portBypasses(source, 'any.ts')).toEqual(['any.ts:1 Pick<RunStore, …>', 'any.ts:2 RunStore[…]']);

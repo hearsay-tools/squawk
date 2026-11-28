@@ -22,7 +22,7 @@ import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
  * by driving the real runner classes. A new backend must pass both
  * (`AGENT_PROTOCOL.md` §6 and §7).
  */
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

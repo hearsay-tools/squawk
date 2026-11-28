@@ -1,4 +1,4 @@
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { modelConflictsWithRunner } from './model-presets.ts';
 import { runnerDefinition } from './runner-registry.ts';

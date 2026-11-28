@@ -1,9 +1,5 @@
-import { registerBuiltInWaitKinds, sealBuiltInWaitKinds } from '../../built-in-wait-kinds.ts';
-import { registerBuiltInTools, sealBuiltInTools } from '../../built-in-tools.ts';
-registerBuiltInWaitKinds();
-sealBuiltInWaitKinds();
-registerBuiltInTools();
-sealBuiltInTools();
+import '../../built-in-wait-kinds.testkit.ts';
+import '../tools.testkit.ts';
 import { CiToolController } from '../controller.ts';
 const controller = await CiToolController.start();
 const refuse = async () => { throw new Error('No registration in lifetime fixture'); };

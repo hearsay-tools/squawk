@@ -108,7 +108,7 @@ describe('imports from delegation.ts and waits.ts', () => {
 
   it('parses a file whose specifier holds an escape', () => {
     const owners: Owners = new Map([['./delegation.ts', reExports('delegation')]]);
-    const text = "import { agentInputSchema } from './deleg\\u0061tion.ts';\n";
+    const text = "import { agentInputSchema } from './deleg//u0061tion.ts';\n";
     expect(mayTakeFrom(text, ["'./delegation.ts'"])).toBe(true);
     expect(fileIndirectImports(join(repo, 'packages/contract/src/escaped.ts'), text, owners, true)).toEqual([
       'packages/contract/src/escaped.ts: agentInputSchema from ./delegation.ts, owned by agent-input',

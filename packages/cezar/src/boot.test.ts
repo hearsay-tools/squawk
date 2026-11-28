@@ -83,7 +83,8 @@ it('seals only the CLI command table on a cold boot', async () => {
   boot.bootColdCli();
   expect(cli.cliCommandsSealed()).toBe(true);
   expect(cli.knownCliCommand('message')?.name).toBe('message');
-  // `job` belongs to the bundled jobs feature, which only a runtime boot loads.
+  // `automation` and `job` belong to bundled features, which only a runtime boot loads.
+  expect(cli.knownCliCommand('automation')).toBeUndefined();
   expect(cli.knownCliCommand('job')).toBeUndefined();
   const runners = await import('./core/runner-registry.ts');
   const slots = await import('./runs/removal-slots.ts');
@@ -180,7 +181,7 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['jobs', 'bundled'], ['mcp', 'bundled'], ['extra', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['extra', 'host']]);
     expect(report.failed).toEqual([]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -213,7 +214,7 @@ it('does not load host plugins twice when a failed hook is retried', async () =>
     await boot.bootRuntime({ pluginsDir: dir });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'jobs', 'mcp', 'extra']);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'jobs', 'mcp', 'extra']);
     expect(report.failed).toEqual([]);
     expect((await import('./core/cli-registry.ts')).cliCommand('extra')?.name).toBe('extra');
   } finally {
@@ -308,7 +309,7 @@ it('boots with no bundled runner when bundledRunnersDir is empty and reuses that
     expect(runners.registeredRunners().map(runner => [runner.id, runner.display.displayName])).toEqual([['claude', 'Host Claude']]);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([emptyBundled, bundledFeaturesDir(), hostDir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['jobs', 'bundled'], ['mcp', 'bundled'], ['claude', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['claude', 'host']]);
     expect(report.failed).toEqual([]);
   } finally {
     rmSync(emptyBundled, { recursive: true, force: true });
@@ -354,17 +355,38 @@ it('loads the shipped jobs feature as a bundled plugin with its command, removal
   expect((await import('./core/cli-registry.ts')).cliCommand('job')?.name).toBe('job');
 });
 
-it('boots without the jobs feature when the features folder is empty', async () => {
+it('loads the shipped automations feature as a bundled plugin with its routes, tools, command, launch part, server hook and capability', async () => {
+  vi.resetModules();
+  const boot = await import('./boot.ts');
+  await boot.bootRuntime();
+  const automations = (await import('./plugin/loader.ts')).pluginLoadReport().loaded.find(plugin => plugin.name === 'automations');
+  expect(automations?.source).toBe('bundled');
+  expect(automations?.path).toBe(join(bundledFeaturesDir(), 'automations'));
+  expect(automations?.contributions).toMatchObject({
+    cliCommands: ['automation'],
+    httpRoutes: ['automations', 'automation-checks'],
+    serverHooks: ['automations'],
+    capabilities: ['automations'],
+    agentTools: ['cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks'],
+    launchParts: ['automations'],
+  });
+  expect((await import('./core/cli-registry.ts')).cliCommand('automation')?.name).toBe('automation');
+});
+
+it('boots without bundled features when the features folder is empty', async () => {
   vi.resetModules();
   const features = mkdtempSync(join(tmpdir(), 'hsq-no-features-'));
   try {
     const boot = await import('./boot.ts');
     await boot.bootRuntime({ bundledFeaturesDir: features });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
+    expect(report.loaded.map(plugin => plugin.name)).not.toContain('automations');
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('jobs');
     expect(report.failed).toEqual([]);
-    expect((await import('./core/cli-registry.ts')).hasCliCommand('job')).toBe(false);
-    expect((await import('./core/launch-registry.ts')).registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts']);
+    const cli = await import('./core/cli-registry.ts');
+    expect(cli.hasCliCommand('automation')).toBe(false);
+    expect(cli.hasCliCommand('job')).toBe(false);
+    expect((await import('./core/launch-registry.ts')).registeredLaunchParts().map(part => part.id)).toEqual(['webhooks', 'artifacts']);
   } finally {
     rmSync(features, { recursive: true, force: true });
   }

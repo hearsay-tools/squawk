@@ -108,7 +108,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'test-wait-discipline': ['packages/cezar/src/wait-violation.test.ts', 'await sleep(5);\n'],
   'card-2-contrast': ['packages/web/src/unsafe.tsx', '<p className="bg-card-2 text-danger text-xs">bad</p>'],
   'design-guardian': ['packages/web/src/design-violation.tsx', 'const value = "h-screen";\n'],
-  'layer-import': ['packages/cezar/src/core/layer-leak.ts', "import { listAutomations } from '../automations/store.ts';\n"],
+  'layer-import': ['packages/cezar/src/core/layer-leak.ts', "import { provisionArtifactDirectory } from '../artifacts/lifecycle.ts';\n"],
   'contract-root-import': ['packages/cezar/src/a.ts', "import { runRecordSchema } from '@open-mercato/cezar-contract';\n"],
   'mock-lifecycle-boundary': ['packages/cezar/scripts/mock-boundary.mjs', "function watchdogStall() {}\n"],
   'mock-scenario-boundary': ['packages/cezar/scripts/mock-scenario-violation.mjs', "import { play } from './mock-scenario.mjs';\nconst x = 'mock:hold';\n"],
@@ -178,7 +178,7 @@ const APPROVED: Record<string, string> = {
   'packages/web/src/routes/frame.ts': "switch (message.t) { case 'omp': break; }\n",
   // layer-import: a runner definition that loads its adapter, and a shell file that imports a feature.
   'packages/cezar/src/runners/pi/definition.ts': "const load = () => import('./pi-runner.ts');\n",
-  'packages/cezar/src/server/layer-shell.ts': "import { listAutomations } from '../automations/store.ts';\n",
+  'packages/cezar/src/server/layer-shell.ts': "import { provisionArtifactDirectory } from '../artifacts/lifecycle.ts';\n",
   // runner-core-import: the runner kit's package entry, and a test that reaches outside its runner folder.
   'packages/cezar/src/runners/pi/kit-reader.ts': "import { productEnv } from '@hearsay-tools/squawk/plugin';\n",
   'packages/cezar/src/runners/pi/kit-reader.test.ts': "import { productEnv } from '../../core/product-env.ts';\n",

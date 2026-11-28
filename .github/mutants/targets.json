@@ -73,7 +73,7 @@
     "tier": "component",
     "guards": []
   },
-  "packages/cezar/src/automations/scheduler.ts": {
+  "packages/cezar/src/features/automations/scheduler.ts": {
     "tier": "logic",
     "guards": [
       "ProjectAutomationScheduler.check",
@@ -88,7 +88,7 @@
     "tier": "logic",
     "guards": []
   },
-  "packages/cezar/src/automations/github-poller.ts": {
+  "packages/cezar/src/features/automations/github-poller.ts": {
     "tier": "logic",
     "guards": [
       "matchesFilters",
@@ -279,7 +279,7 @@
       "runAndReportServerCommand"
     ]
   },
-  "packages/cezar/src/automations/tools.ts": {
+  "packages/cezar/src/features/automations/tools.ts": {
     "tier": "guards",
     "guards": ["scheduleHint", "invokeScheduleTaskTool"]
   },

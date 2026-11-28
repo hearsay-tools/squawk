@@ -13,7 +13,7 @@ import { HARNESS_PARITY_ROWS_FILE } from './harness-parity-rows.testkit.ts';
 const src = join(import.meta.dirname, '..');
 const WORKFLOW_ENGINE = ['workflows/run.ts', 'delegation/workspace.ts', 'workflows/fixture-manager.testkit.ts'];
 const ENGINE = ['workflows/run.ts', 'delegation/provision.ts', 'delegation/workspace.ts', 'workflows/fixture-manager.testkit.ts'];
-const FEATURE_CATALOGS = ['preview/tool-catalog.ts', 'automations/tool-catalog.ts', 'delegation/service.ts'];
+const FEATURE_CATALOGS = ['preview/tool-catalog.ts', 'features/automations/tool-catalog.ts', 'delegation/service.ts'];
 
 function filesIn(entry: string, targets: readonly string[]): string[] {
   const closure = importClosure(join(src, entry)).map(path => relative(src, path));
@@ -52,7 +52,7 @@ describe('the harness parity kits', () => {
 
   it.each(['core/worker-parity.testkit.ts', 'core/worker-parity-core.testkit.ts'])('loads the workflow and delegation engines without feature tool catalogs through %s', (kit) => {
     expect(engineFilesIn(kit)).toEqual(ENGINE);
-    expect(filesIn(kit, ['preview/tool-catalog.ts', 'automations/tool-catalog.ts'])).toEqual([]);
+    expect(filesIn(kit, ['preview/tool-catalog.ts', 'features/automations/tool-catalog.ts'])).toEqual([]);
   });
 
   it.each(['core-registries.testkit.ts', 'core/register-all-runners.testkit.ts'])('keeps feature catalogs and delegation service out of %s', (kit) => {

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GithubCiClient, type CiCommandResult } from '../../ci-wait/github.ts';
-import { GithubPoller } from '../../automations/github-poller.ts';
+import { GithubPoller } from '../../features/automations/github-poller.ts';
 import { lookupMergedPullRequests } from './github.ts';
-import { githubRepository } from '../../automations/github-repository.ts';
+import { githubRepository } from '../../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
   githubRequestGate, isGithubRateLimit,

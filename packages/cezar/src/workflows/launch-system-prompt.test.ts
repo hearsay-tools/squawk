@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactInstructions } from '../artifacts/lifecycle.ts';
 import { jobInstructions } from '../features/jobs/command.ts';
-import { automationCliCommand, automationsPrompt } from '../automations/prompts.ts';
+import { automationCliCommand, automationsPrompt } from '../features/automations/prompts.ts';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import { handoffInstructions } from '../handoff.ts';
 import { RunStore } from '../runs/store.ts';

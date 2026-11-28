@@ -1,4 +1,4 @@
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { registeredRunners } from './runner-registry.ts';
 
 const PROVIDER_IDS = registeredRunners().map(({ id }) => id);

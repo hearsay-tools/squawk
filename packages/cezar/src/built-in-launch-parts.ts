@@ -4,20 +4,11 @@
  * slot. Their orders keep the default system prompt byte for byte.
  */
 import { artifactInstructions, provisionArtifactDirectory } from './artifacts/lifecycle.ts';
-import { automationsEnabled } from './automations/enabled.ts';
-import { automationCliCommand, automationsPrompt } from './automations/prompts.ts';
 import { productEnvEntries } from './core/product-env.ts';
 import { registerLaunchPart, sealLaunchParts, type LaunchPartDefinition } from './core/launch-registry.ts';
 import { agentWebhooksPrompt, webhookCliCommand } from './webhooks/prompt.ts';
 import { registryEntry } from './workspace/registry-entry.ts';
 import { agentWebhooks } from './workspace/webhooks.ts';
-
-/** Automations on AND a cockpit attached: the automations part of every session's system prompt. */
-export const automationsLaunchPart: LaunchPartDefinition = {
-  id: 'automations',
-  order: 10,
-  contribute: ({ cockpit }) => (cockpit && automationsEnabled() ? { prompt: automationsPrompt(automationCliCommand()) } : undefined),
-};
 
 /** The "Project webhooks" part (#1576): the webhooks this project exposes to agents, read from
  *  the registry when a session starts. Needs a cockpit to send through; nothing exposed, or an
@@ -43,7 +34,7 @@ export const artifactsLaunchPart: LaunchPartDefinition = {
 };
 
 export const BUILT_IN_LAUNCH_PARTS: readonly LaunchPartDefinition[] = [
-  automationsLaunchPart, webhooksLaunchPart, artifactsLaunchPart,
+  webhooksLaunchPart, artifactsLaunchPart,
 ];
 
 /** Register the built-in launch parts. A second call registers the same objects, which the registry ignores. */

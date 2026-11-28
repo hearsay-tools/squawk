@@ -1,4 +1,4 @@
-import '../core/register-all-runners.testkit.ts';
+import './register-all-runners.testkit.ts';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

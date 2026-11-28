@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RunManager } from '../workflows/run.ts';
-import { AUTOMATION_TOOL_SERVICE_KEY, type AutomationToolService } from '../automations/tool-adapter.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY, type AutomationToolService } from '../features/automations/tool-adapter.ts';
 import { createProjectPluginState } from '../core/server-hook-registry.ts';
-import { AUTOMATIONS_STORE_STATE_KEY } from './automations-routes.ts';
+import { AUTOMATIONS_STORE_STATE_KEY } from '../features/automations/automations-routes.ts';
 import type { ProjectContext } from './project-context.ts';
-import { AutomationStore } from '../automations/store.ts';
-import { WorkspaceAutomationScheduler } from '../automations/scheduler.ts';
-import { GithubPoller } from '../automations/github-poller.ts';
+import { AutomationStore } from '../features/automations/store.ts';
+import { WorkspaceAutomationScheduler } from '../features/automations/scheduler.ts';
+import { GithubPoller } from '../features/automations/github-poller.ts';
 import { RunStore } from '../runs/store.ts';
 import { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -129,7 +129,7 @@ it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state
 }, 30_000);
 
 it('replaces a handle opened before a move at lookup and refresh', async () => {
-  const { AutomationCoordinator } = await import('../automations/coordinator.ts');
+  const { AutomationCoordinator } = await import('../features/automations/coordinator.ts');
   const { prepareProject } = await import('../project-migration/auto.ts');
   const root = repository();
   mkdirSync(join(root, '.ai/cezar'), { recursive: true });

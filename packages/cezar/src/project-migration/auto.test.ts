@@ -22,8 +22,8 @@ import { CockpitOwnership, migrationFencePaths, projectAdmissionRefusal } from '
 import { processStartToken } from '../core/process-stat.ts';
 import { ProjectContexts, sweepRegisteredPreviewLeftovers } from '../server/project-context.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
-import { AutomationCoordinator } from '../automations/coordinator.ts';
-import { AutomationStore } from '../automations/store.ts';
+import { AutomationCoordinator } from '../features/automations/coordinator.ts';
+import { AutomationStore } from '../features/automations/store.ts';
 import { ArchiveOnMergeCoordinator } from '../server/archive-on-merge.ts';
 import { CompletionActionCoordinator } from '../server/completion-actions.ts';
 import { WorkspaceEventBus } from '../server/server.ts';
