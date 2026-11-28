@@ -36,6 +36,6 @@ it('fits resource columns beside desktop navigation at 1440px and reserves room 
   const grid = taskResourceGrid(columns, {})
   // 1440px viewport less 256px navigation, 72px page gutters, and 2px table border.
   expect(grid.minInlineSize).toBeLessThanOrEqual(1110)
-  expect(columns.find((column) => column.id === 'status')?.width).toBe('156px')
+  expect(columns.find((column) => column.id === 'status')?.width).toBe('184px')
   expect(taskResourceGrid(columns, { branch: true }).minInlineSize).toBeLessThanOrEqual(1110)
 })
