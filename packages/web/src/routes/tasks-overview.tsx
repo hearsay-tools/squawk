@@ -102,6 +102,7 @@ import {
   formatCost,
   scheduledResume,
   taskReference,
+  projectTaskReferencesVisible,
   usageCells,
   workflowLabel,
   type UsageCell,
@@ -270,6 +271,7 @@ export function TasksOverview({
             originCounts={derived.originTotals}
             automations={automations}
             onOriginChange={setOrigin}
+            showReferences={projectTaskReferencesVisible(groups, folds.isCollapsed, detailedTable)}
             columns={detailedTable ? resourceColumns : unifiedColumns}
             expandedColumns={expandedColumns}
             columnsPending={columnsPending}
@@ -422,9 +424,7 @@ function ProjectTaskResults({
     return <TasksEmptyState view={view} query={query} origin={origin} onShowAll={onShowAll} />
   }
   const open = groups.filter((group) => !folds.isCollapsed(group.label))
-  const showReference = open.some((group) =>
-    group.rows.flatMap(rowTasks).some((run) => taskReference(run) !== undefined),
-  )
+  const showReference = projectTaskReferencesVisible(groups, folds.isCollapsed)
   return (
     <div className="flex flex-col gap-3">
       {groups.map((group) => {
@@ -852,7 +852,7 @@ function DetailedTaskCell({
   const autoLabel =
     run.automationId !== undefined ? automationName(run.automationId) ?? run.automationId : undefined
   return (
-    <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-[320px] max-w-0 whitespace-normal')}>
+    <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-0 max-w-0 whitespace-normal')}>
       <TitleCell lines={2} run={run} to={to} onRename={onRename} onTogglePin={onTogglePin} />
       {autoLabel ? (
         <div className="mt-1">

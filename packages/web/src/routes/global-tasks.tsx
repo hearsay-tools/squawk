@@ -414,7 +414,7 @@ export function GlobalTasksRoute() {
   const setGroupBy = (nextGroupBy: GroupBy) => commit((state) => ({ ...state, groupBy: nextGroupBy }))
   const setView = (nextView: ListView) => commit((state) => ({ ...state, view: nextView }))
 
-  const narrowing = panelFacetCount(filters) + (groupBy === 'none' ? 0 : 1)
+  const narrowing = panelFacetCount(filters)
   const [filterDetailsOpen, setFilterDetailsOpen] = React.useState(narrowing > 0)
   const [queryDraft, setQueryDraft] = useQueryDraft(filters.query, (query) =>
     setFilters((current) => ({ ...current, query })),
@@ -437,6 +437,15 @@ export function GlobalTasksRoute() {
     automationsOn: automations,
   })
   const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
+  const open = statusGroups.filter((group) => !folds.isCollapsed(group.label))
+  const showReferences =
+    groupBy === 'none'
+      ? open.some((group) =>
+          group.rows.flatMap(rowTasks).some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
+        )
+      : groups.some((group) =>
+          group.tasks.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
+        )
   const origin = filters.origin ?? 'all'
   const tabCounts = React.useMemo(() => {
     const runs = tasks.map((task) => task.run)
@@ -548,7 +557,6 @@ export function GlobalTasksRoute() {
         visibilityRevision={JSON.stringify([
           BUCKET_ORDER.map(folds.isCollapsed),
           view,
-          filterDetailsOpen,
           taskTableColumns.expandedColumns,
         ])}
         className="flex min-w-0 flex-1 flex-col gap-3"
@@ -563,6 +571,7 @@ export function GlobalTasksRoute() {
           automations={automations}
           onOriginChange={setOrigin}
           columns={unifiedColumns}
+          showReferences={showReferences}
           expandedColumns={taskTableColumns.expandedColumns}
           columnsPending={taskTableColumns.isPending}
           onToggleColumn={taskTableColumns.toggleColumn}
@@ -610,6 +619,7 @@ export function GlobalTasksRoute() {
                 statusGroups,
                 groups,
                 folds,
+                showReferences,
                 expandedColumns: taskTableColumns.expandedColumns,
                 now,
                 runners: runners.data,
@@ -668,7 +678,9 @@ function GroupedTaskLists({
   onArchive,
   onSetRead,
   busy,
+  showReferences,
 }: {
+  showReferences: boolean
   desktop: boolean
   groupBy: GroupBy
   view: ListView
@@ -687,14 +699,6 @@ function GroupedTaskLists({
   busy: boolean
 }) {
   const open = statusGroups.filter((group) => !folds.isCollapsed(group.label))
-  const showReferences =
-    groupBy === 'none'
-      ? open.some((group) =>
-          group.rows.flatMap(rowTasks).some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-        )
-      : groups.some((group) =>
-          group.tasks.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-        )
   const density = desktop ? ('table' as const) : ('card' as const)
 
   const toModels = (tasks: readonly { task: GlobalTask; queuePosition: number | null }[]) =>

@@ -155,7 +155,7 @@ export function FilterBar({
           >
             <XIcon className="size-3" aria-hidden="true" />
             Clear
-            {` (${resetCount({ filters, groupBy })})`}
+            {resetCount({ filters, groupBy }) > 0 ? ` (${resetCount({ filters, groupBy })})` : null}
           </button>
         ) : null}
       </div>

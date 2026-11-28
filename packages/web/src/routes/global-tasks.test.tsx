@@ -1,3 +1,4 @@
+import { TaskListScrollAnchor } from '@/components/task-list-items'
 import {
   RUN_STATUS,
   STEP_KIND,
@@ -505,18 +506,43 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     ).toEqual(['a1', 'w1'])
   })
 
+  it('marks Reference auto-hidden in Columns when the visible tasks have no references', async () => {
+    stubFetch({ runs: RUNS.filter((run) => run.id === 'i1') })
+    renderPage()
+    await screen.findByText('Bump the runner')
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const reference = screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement
+    expect(reference.checked).toBe(false)
+    expect(reference.disabled).toBe(true)
+  })
+
   describe('filters live in the URL', () => {
-    it('lets a restored grouped view collapse and reopen its filters', async () => {
+    it('keeps grouping alone out of the filter badge and disclosure', async () => {
       stubFetch()
       renderPage(createQueryClient(), '/tasks?group=project')
       await screen.findByText('Add checkout endpoint')
       const toggle = screen.getByRole('button', { name: 'Filters' })
-      expect(toggle.getAttribute('aria-expanded')).toBe('true')
-      fireEvent.click(toggle)
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(toggle.querySelector('[data-slot="filters-count"]')).toBeNull()
       fireEvent.click(toggle)
       expect(toggle.getAttribute('aria-expanded')).toBe('true')
       expect(search()).toBe('?group=project')
+    })
+
+    it('does not change the scroll anchor visibility revision when Filters opens', async () => {
+      stubFetch()
+      renderPage(createQueryClient(), '/tasks')
+      await screen.findByText('Add checkout endpoint')
+      const snapshot = vi.spyOn(TaskListScrollAnchor.prototype, 'getSnapshotBeforeUpdate')
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+        expect(snapshot.mock.calls.length).toBeGreaterThan(0)
+        for (const [index, [previous]] of snapshot.mock.calls.entries()) {
+          expect(previous.visibilityRevision).toBe((snapshot.mock.contexts[index] as TaskListScrollAnchor).props.visibilityRevision)
+        }
+      } finally {
+        snapshot.mockRestore()
+      }
     })
 
     it('keeps the facet panel behind a closed Filters toggle until something narrows the list', async () => {
@@ -538,9 +564,9 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       const toggle = screen.getByRole('button', { name: 'Filters' })
       expect(toggle.getAttribute('aria-expanded')).toBe('true')
       fireEvent.click(toggle)
-      // Closed, it still says the list is narrowed: one status and the grouping.
+      // Closed, it still counts the status filter, without the grouping.
       expect(toggle.getAttribute('data-active')).toBe('true')
-      expect(toggle.querySelector('[data-slot="filters-count"]')?.textContent).toBe('2')
+      expect(toggle.querySelector('[data-slot="filters-count"]')?.textContent).toBe('1')
     })
 
     it('restores a filtered, grouped view from the query string alone', async () => {
@@ -595,7 +621,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       expect(rowIds()).toEqual(['w1', 'a1'])
     })
 
-    it('counts the grouping in the Clear badge, not just the facets', async () => {
+    it('excludes grouping from the Clear badge', async () => {
       stubFetch()
       renderPage()
       await screen.findByText('Add checkout endpoint')
@@ -606,8 +632,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       fireEvent.click(
         within(screen.getByRole('group', { name: 'Group tasks by' })).getByText('Tag'),
       )
-      // One tag plus a grouping is two things applied — the badge said (1) before.
-      await waitFor(() => expect(screen.getByRole('button', { name: /^Clear/ }).textContent).toContain('(2)'))
+      // Grouping changes layout, so the one tag remains the only filter.
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Clear/ }).textContent).toContain('(1)'))
     })
 
     it('clears the grouping too — Clear is the one way back to a plain list', async () => {
@@ -620,6 +646,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       fireEvent.click(groupBy().getByText('Project'))
       await waitFor(() => expect(search()).toBe('?group=project'))
       const clear = await screen.findByRole('button', { name: /^Clear/ })
+      expect(clear.textContent).toBe('Clear')
 
       fireEvent.click(clear)
       await waitFor(() => expect(search()).toBe(''))

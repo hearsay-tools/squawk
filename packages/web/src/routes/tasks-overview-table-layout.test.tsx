@@ -1018,6 +1018,9 @@ describe('design frame 4 task summary', () => {
     const headers = (table: Element) => [...table.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)
     const { unmount } = renderOverview({ runs: [run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
     expect(headers(document.querySelector('[data-slot="tasks-summary"]')!)).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'])
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).disabled).toBe(true)
     unmount()
     renderOverview({ runs: [run({ id: 'with-issue', title: 'Has an issue', issueNumber: 554, status: RUN_STATUS.running }), run({ id: 'finished', title: 'Finished', status: RUN_STATUS.done })], expandedColumns: {} }, false)
     const tables = [...document.querySelectorAll('[data-slot="tasks-summary"]')]

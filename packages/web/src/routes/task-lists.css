@@ -5,9 +5,6 @@
 }
 
 /* Optional Project Tasks detailed resource table. */
-[data-slot="tasks-table"] [role="table"] {
-  min-width: 1040px;
-}
 [data-slot="tasks-table"] .task-resource-grid > [role="row"] {
   background: var(--muted);
 }
@@ -16,20 +13,6 @@
 }
 [data-slot="tasks-table"] [role="cell"] {
   height: 50px;
-}
-@media (min-width: 768px) {
-  [data-slot="tasks-table"] [role="table"] {
-    min-width: 1240px;
-  }
-  [data-slot="tasks-table"] col[data-column-id="workflow"][data-expanded="true"] {
-    width: 120px !important;
-  }
-  [data-slot="tasks-table"] col[data-column-id="memory"][data-expanded="true"] {
-    width: 120px !important;
-  }
-}
-.task-resource-grid {
-  min-inline-size: 1240px;
 }
 .task-resource-row {
   display: grid;

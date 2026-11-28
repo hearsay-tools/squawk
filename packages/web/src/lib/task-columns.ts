@@ -75,7 +75,7 @@ export interface TaskColumnDefinition {
  * this list so capability-hidden and folded columns cannot drift structurally.
  */
 export const TASK_COLUMNS = [
-  { id: 'status', label: 'Status', canFold: false, defaultExpanded: true, align: 'left', width: '120px' },
+  { id: 'status', label: 'Status', canFold: false, defaultExpanded: true, align: 'left', width: '156px' },
   { id: 'task', label: 'Task', canFold: false, defaultExpanded: true, align: 'left', width: '320px' },
   {
     id: 'runner',

@@ -161,7 +161,7 @@ describe('filterGlobalTasks', () => {
     const state = urlStateFromSearchParams(new URLSearchParams('project=api&project=infra&tag=storefront&group=status'), true)
     expect(ids(filterGlobalTasks(tasks, state.filters, 'active'))).toEqual(['a1'])
     expect(urlStateToSearchParams(state).getAll('project')).toEqual(['api', 'infra'])
-    expect(resetCount(state)).toBe(4)
+    expect(resetCount(state)).toBe(3)
     expect(ids(tasksExcludingFacet(tasks, state.filters, 'active', 'projects', noName))).toEqual(['a1', 'w1'])
   })
 
@@ -339,9 +339,10 @@ describe('canReset / resetCount', () => {
     expect(canReset({ filters: filters({ query: 'x' }), groupBy: 'none' })).toBe(true)
   })
 
-  it('counts every narrowing the button will undo, grouping and query included', () => {
-    // The reported bug: one tag plus a grouping is TWO things applied, and the button said (1).
-    expect(resetCount({ filters: filters({ tags: ['a'] }), groupBy: 'tag' })).toBe(2)
+  it('counts filters and query without counting grouping', () => {
+    // Grouping changes layout, so only the tag narrows the list.
+    expect(resetCount({ filters: filters({ tags: ['a'] }), groupBy: 'tag' })).toBe(1)
+    expect(resetCount({ filters: NO_FILTERS, groupBy: 'tag' })).toBe(0)
     expect(resetCount({ filters: NO_FILTERS, groupBy: 'none' })).toBe(0)
     expect(resetCount({ filters: filters({ query: 'x' }), groupBy: 'none' })).toBe(1)
     // Whitespace is not a filter.
@@ -351,7 +352,7 @@ describe('canReset / resetCount', () => {
         filters: filters({ query: 'x', tags: ['a', 'b'], statuses: ['done'] }),
         groupBy: 'project',
       }),
-    ).toBe(5)
+    ).toBe(4)
   })
 })
 
