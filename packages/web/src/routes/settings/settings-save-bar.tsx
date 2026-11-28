@@ -1,0 +1,197 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
+
+import { Button } from '@/components/ui/button'
+import { useUnsentDraft } from '@/lib/version-reload'
+
+/**
+ * The Settings persistence contract (hearsay-tools/squawk#4380). Pickers and toggles save on
+ * change and show a quiet `Saved` cue (`save-cue.tsx`). Every typed field — numbers, paths,
+ * commands, prompts, config files — registers its draft here instead, and ONE sticky bar per page
+ * offers "Unsaved changes — Discard / Save" for all of them.
+ *
+ * A field registers `{ dirty, invalid, save, discard }` through `useSettingsDraft`. Save runs every
+ * dirty field's `save` in turn; a field whose write fails keeps its draft, so it stays dirty and
+ * its own error note or toast says why. Discard calls every dirty field's `discard`.
+ */
+
+export interface SettingsDraft {
+  /** The field holds text that differs from the saved value. */
+  dirty: boolean
+  /** The draft cannot be saved as it is; the field shows its own red note. */
+  invalid?: boolean
+  /** Write the draft. A rejection keeps the field dirty. */
+  save: () => Promise<unknown>
+  /** Drop the draft and show the saved value again. */
+  discard: () => void
+}
+
+interface DraftState {
+  dirty: number
+  invalid: number
+}
+
+const CLEAN: DraftState = { dirty: 0, invalid: 0 }
+
+class DraftStore {
+  private entries = new Map<string, { dirty: boolean; invalid: boolean; draft: { current: SettingsDraft } }>()
+  private listeners = new Set<() => void>()
+  private snapshot: DraftState = CLEAN
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  getSnapshot = () => this.snapshot
+
+  set(key: string, dirty: boolean, invalid: boolean, draft: { current: SettingsDraft }) {
+    this.entries.set(key, { dirty, invalid, draft })
+    this.publish()
+  }
+
+  delete(key: string) {
+    if (this.entries.delete(key)) this.publish()
+  }
+
+  dirtyDrafts(): SettingsDraft[] {
+    return [...this.entries.values()].filter((entry) => entry.dirty).map((entry) => entry.draft.current)
+  }
+
+  private publish() {
+    let dirty = 0
+    let invalid = 0
+    for (const entry of this.entries.values()) {
+      if (!entry.dirty) continue
+      dirty += 1
+      if (entry.invalid) invalid += 1
+    }
+    if (dirty === this.snapshot.dirty && invalid === this.snapshot.invalid) return
+    this.snapshot = dirty === 0 && invalid === 0 ? CLEAN : { dirty, invalid }
+    for (const listener of this.listeners) listener()
+  }
+}
+
+const DraftStoreContext = createContext<DraftStore | null>(null)
+
+/** Register one typed field with the page's save bar, for as long as the field is mounted. */
+export function useSettingsDraft(draft: SettingsDraft): void {
+  const store = useContext(DraftStoreContext)
+  if (!store) throw new Error('useSettingsDraft needs a SettingsDraftScope above it')
+  const key = useId()
+  const latest = useRef(draft)
+  useLayoutEffect(() => {
+    latest.current = draft
+  })
+  const dirty = draft.dirty
+  const invalid = draft.invalid === true
+  useLayoutEffect(() => {
+    store.set(key, dirty, invalid, latest)
+  }, [store, key, dirty, invalid])
+  useLayoutEffect(() => () => store.delete(key), [store, key])
+  useUnsentDraft(dirty)
+}
+
+/** How long the bar says `Saved` after the last dirty field saved. */
+export const SAVED_CUE_MS = 2000
+
+/** One Settings page's draft scope: the provider every typed field registers with, and its bar. */
+export function SettingsDraftScope({ children }: { children: ReactNode }) {
+  const [store] = useState(() => new DraftStore())
+  return (
+    <DraftStoreContext.Provider value={store}>
+      {children}
+      <SettingsSaveBar store={store} />
+    </DraftStoreContext.Provider>
+  )
+}
+
+function fieldCount(n: number): string {
+  return n === 1 ? '1 field' : `${n} fields`
+}
+
+function useJustSaved(): [boolean, () => void] {
+  const [justSaved, setJustSaved] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const flash = useCallback(() => {
+    clearTimeout(timer.current)
+    setJustSaved(true)
+    timer.current = setTimeout(() => setJustSaved(false), SAVED_CUE_MS)
+  }, [])
+  return [justSaved, flash]
+}
+
+function SettingsSaveBar({ store }: { store: DraftStore }) {
+  const { dirty, invalid } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(0)
+  const [justSaved, flashSaved] = useJustSaved()
+
+  const save = async () => {
+    setSaving(true)
+    setFailed(0)
+    // One write at a time: several fields often share one config file, and the server merges
+    // each patch into what is on disk, so parallel writes could race each other.
+    let failures = 0
+    for (const draft of store.dirtyDrafts()) {
+      try {
+        await draft.save()
+      } catch {
+        failures += 1
+      }
+    }
+    setSaving(false)
+    if (failures > 0) setFailed(failures)
+    else flashSaved()
+  }
+  const discard = () => {
+    setFailed(0)
+    for (const draft of store.dirtyDrafts()) draft.discard()
+  }
+
+  if (dirty === 0 && !saving) {
+    if (!justSaved) return null
+    return (
+      <div data-slot="settings-save-bar" data-state="saved" className="settings-save-bar">
+        <span role="status" className="settings-save-bar-message">Saved</span>
+      </div>
+    )
+  }
+  let message = 'Unsaved changes'
+  if (saving) message = 'Saving…'
+  else if (invalid > 0) message = `Unsaved changes — fix ${fieldCount(invalid)}`
+  else if (failed > 0) message = `Unsaved changes — ${fieldCount(failed)} did not save`
+  return (
+    <div data-slot="settings-save-bar" data-state={saving ? 'saving' : 'dirty'} className="settings-save-bar">
+      <span role="status" className="settings-save-bar-message">{message}</span>
+      <span className="settings-save-bar-actions">
+        <Button type="button" variant="outline" size="sm" data-action="settings-discard" disabled={saving} onClick={discard}>
+          Discard
+        </Button>
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          data-action="settings-save"
+          disabled={saving || invalid > 0}
+          onClick={() => void save()}
+        >
+          Save
+        </Button>
+      </span>
+    </div>
+  )
+}

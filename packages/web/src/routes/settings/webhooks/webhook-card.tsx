@@ -17,6 +17,7 @@ import { sameJson, useSavedDraft } from '@/lib/saved-draft'
 import { webhookLabel } from '@/lib/webhook'
 import { createBody, draftFrom, EMPTY_DRAFT, hasDraftChanges, updateBody, type WebhookDraft } from './webhook-draft'
 import { WebhookFields } from './webhook-fields'
+import { useSettingsDraft } from '../settings-save-bar'
 
 type Feedback = { tone: 'ok' | 'danger' | 'alert'; text: string }
 
@@ -74,23 +75,22 @@ export function WebhookCard({
 
   const body = updateBody(draft, webhook)
   const dirty = Object.keys(body).length > 0
-  useUnsentDraft(dirty)
   const complete = draft.name.trim() !== '' && draft.url.trim() !== ''
   const busy = update.isPending || remove.isPending || test.isPending
   const ids = { projectId, webhookId: webhook.id }
 
-  const save = (onSaved?: () => void) =>
-    update.mutate(
+  /** Rejects on failure, so the page's save bar keeps this card counted as unsaved. */
+  const save = () => {
+    setFeedback(null)
+    return update.mutateAsync(
       { ...ids, ...body },
       {
-        onSuccess: () => {
-          setDraft((current) => ({ ...current, token: '' }))
-          if (onSaved) onSaved()
-          else toast(`${draft.name.trim()} saved`)
-        },
+        onSuccess: () => setDraft((current) => ({ ...current, token: '' })),
         onError: (error: Error) => setFeedback(notSaved(error, 'Save')),
       },
     )
+  }
+  useSettingsDraft({ dirty, invalid: !complete, save, discard: () => setDraft(draftFrom(webhook)) })
 
   const runTest = () =>
     test.mutate(ids, {
@@ -101,7 +101,8 @@ export function WebhookCard({
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     setFeedback(null)
-    if (complete && dirty) save()
+    // Enter in a field saves this card, as the page's save bar does.
+    if (complete && dirty) void save().catch(() => {})
   }
 
   return (
@@ -132,9 +133,6 @@ export function WebhookCard({
               onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" className={button} data-action="webhook-save" disabled={busy || !complete || !dirty}>
-                Save
-              </Button>
               <Button
                 type="button"
                 size="sm"
@@ -144,7 +142,8 @@ export function WebhookCard({
                 disabled={busy || !complete}
                 onClick={() => {
                   setFeedback(null)
-                  if (dirty) save(runTest)
+                  // A test sends what is saved, so an edited card saves first.
+                  if (dirty) void save().then(runTest, () => {})
                   else runTest()
                 }}
               >
@@ -236,7 +235,7 @@ export function NewWebhookCard({
       <form data-slot="webhook-form" data-reports-dirty="" aria-label="New webhook" className={formClass} onSubmit={onSubmit}>
         <WebhookFields draft={draft} tokenSet={false} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" className={button} data-action="webhook-create" disabled={create.isPending || !complete}>
+          <Button type="submit" size="sm" className={button} variant="outline" data-action="webhook-create" disabled={create.isPending || !complete}>
             Create
           </Button>
           <Button type="button" size="sm" className={button} variant="ghost" data-action="webhook-cancel" disabled={create.isPending} onClick={onCancel}>

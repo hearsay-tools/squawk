@@ -131,9 +131,8 @@ afterEach(() => {
 const PROJECT_SECTIONS = ['sidebar', 'agent-defaults', 'agent-config', 'session-context', 'worktrees', 'prompt-templates']
 const GLOBAL_SECTIONS = [
   'appearance',
-  'notifications',
+  'preferences',
   'resources',
-  'tasks',
   // Agents (install, version, accounts; hearsay-tools/squawk#4094) sit beside Projects: both
   // describe the machine and the person at it, not any one repo.
   'agents',
@@ -360,7 +359,7 @@ describe('the settings split writes the right store', () => {
     ;(FakeNotification as unknown as { permission: string }).permission = 'granted'
     vi.stubGlobal('Notification', FakeNotification)
 
-    await renderAt('/settings/global/notifications')
+    await renderAt('/settings/global/preferences')
     const toggle = await screen.findByRole('switch', { name: 'Notify when an agent needs you' })
     fireEvent.click(toggle)
 

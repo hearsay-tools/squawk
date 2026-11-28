@@ -28,9 +28,13 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { toast } from '@/components/ui/toaster'
 import { allProjectTags, suggestTags } from '@/lib/project-tags'
 import { cn } from '@/lib/utils'
+import { useSavedDraft } from '@/lib/saved-draft'
+import { Path } from '@/components/data-primitives'
+import { SavedCue, useSavedCue } from './save-cue'
+import { SettingsListDetail } from './settings-list-detail'
+import { useSettingsDraft } from './settings-save-bar'
 import { RemoveProjectDialog, useProjectRemoval } from './remove-project'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
-import { SaveRow } from './save-cue'
 
 /**
  * Global settings → Projects (multi-project spec, step 4.4; mockup
@@ -127,7 +131,6 @@ function ProjectsPane({
         hint="Where “Open local folder…” starts. The picker cannot navigate above this folder."
         placeholder="~/"
         slot="browse"
-        savedLabel="Browse folder"
         footer="Only affects folder browsing; GitHub checkouts use the separate checkout folder."
       />
       <WorkspaceRootField
@@ -137,11 +140,10 @@ function ProjectsPane({
         hint="Where “Clone from GitHub” puts new projects: <folder>/<project name>."
         placeholder="~/squawk/projects"
         slot="checkout"
-        savedLabel="Checkout folder"
         footer="Only affects new checkouts; projects already registered keep their location."
         refreshProjects
       />
-      <RegistryTable registry={registry} workspaceMax={config.resources.maxParallel} />
+      <RegistryList registry={registry} workspaceMax={config.resources.maxParallel} />
       <Button className="self-start" onClick={() => setAdding(true)}>Add project</Button>
       {adding ? <AddProjectDialog open onOpenChange={setAdding} /> : null}
     </div>
@@ -156,7 +158,6 @@ function WorkspaceRootField({
   hint,
   placeholder,
   slot,
-  savedLabel,
   footer,
   refreshProjects = false,
 }: {
@@ -166,7 +167,6 @@ function WorkspaceRootField({
   hint: string
   placeholder: string
   slot: 'browse' | 'checkout'
-  savedLabel: string
   footer: string
   refreshProjects?: boolean
 }) {
@@ -186,9 +186,17 @@ function WorkspaceRootField({
       }
     },
   })
-  const [value, setValue] = useState(configuredValue)
+  const [value, setValue] = useSavedDraft(configuredValue)
   const trimmed = value.trim()
-  const unchanged = trimmed === configuredValue
+  useSettingsDraft({
+    dirty: trimmed !== configuredValue,
+    invalid: trimmed === '',
+    save: () => save.mutateAsync(trimmed),
+    discard: () => {
+      setValue(configuredValue)
+      save.reset()
+    },
+  })
   // The 400's message ("not writable: …"), shown until the next attempt. `save.error` is the
   // ApiError `errorFor` built from the server's own `{ error }` — passed through untouched,
   // because paraphrasing "permission denied on /opt/checkouts" as "invalid path" throws away
@@ -222,20 +230,6 @@ function WorkspaceRootField({
           }}
           className="block w-full max-w-sm rounded-md border border-input bg-card px-3 py-1.5 font-mono text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-danger disabled:opacity-50"
         />
-        <SaveRow show={unchanged && trimmed !== '' && !save.isPending}>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            data-action={`projects-save-${slot}-root`}
-            disabled={unchanged || trimmed === '' || save.isPending}
-            onClick={() =>
-              save.mutate(trimmed, { onSuccess: () => toast(`${savedLabel} set to ${trimmed}`) })
-            }
-          >
-            Save
-          </Button>
-        </SaveRow>
       </div>
       {serverError !== null ? (
         // The mockup's error line: the reason, then what did NOT happen — a failed probe
@@ -252,7 +246,7 @@ function WorkspaceRootField({
   )
 }
 
-function RegistryTable({
+function RegistryList({
   registry,
   workspaceMax,
 }: {
@@ -260,6 +254,7 @@ function RegistryTable({
   workspaceMax: number
 }) {
   const [confirming, setConfirming] = useState<Confirming>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const remove = useProjectRemoval()
   // One computation for the whole table: the vocabulary is a property of the WORKSPACE, and
   // every row's autocomplete offers the same list.
@@ -277,51 +272,30 @@ function RegistryTable({
       title="Registered projects"
       hint="Connected repositories. Removing a project only unregisters it — no files on disk are deleted."
     >
-      {registry.projects.length === 0 ? (
-        <p data-slot="projects-empty" className="text-[13px] text-soft-foreground">
-          No projects registered yet.
-        </p>
-      ) : (
-        <div className="overflow-x-auto rounded-md border border-border">
-          <table className="w-full border-collapse text-sm">
-            <caption className="sr-only">Projects registered in this workspace</caption>
-            {/* Explicit widths rather than letting the browser distribute them by content: Tags
-                is the one cell whose content GROWS with use, and auto-layout kept giving it
-                whatever the fixed-size controls left over — which was not enough for one chip. */}
-            <colgroup>
-              <col />
-              <col style={{ width: '104px' }} />
-              <col style={{ width: '260px' }} />
-              <col style={{ width: '150px' }} />
-              <col style={{ width: '72px' }} />
-              <col style={{ width: '92px' }} />
-            </colgroup>
-            <thead>
-              <tr className="border-b border-border text-left text-[12px] text-soft-foreground">
-                <th scope="col" className="px-3 py-2 font-medium">Project</th>
-                <th scope="col" className="px-3 py-2 font-medium">Status</th>
-                <th scope="col" className="px-3 py-2 font-medium">Tags</th>
-                <th scope="col" className="px-3 py-2 font-medium">Max parallel</th>
-                <th scope="col" className="px-3 py-2 font-medium">Added</th>
-                <th scope="col" className="px-3 py-2 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {registry.projects.map((project) => (
-                <ProjectRow
-                  key={project.id}
-                  project={project}
-                  isBoot={project.id === registry.bootProject}
-                  workspaceMax={workspaceMax}
-                  vocabulary={vocabulary}
-                  disabled={remove.isPending}
-                  onRemove={() => setConfirming(project)}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <SettingsListDetail
+        slot="project-list"
+        label="Projects registered in this workspace"
+        items={registry.projects}
+        itemKey={(project) => project.id}
+        selectedKey={selectedId}
+        onSelect={setSelectedId}
+        empty={
+          <p data-slot="projects-empty" className="text-[13px] text-soft-foreground">
+            No projects registered yet.
+          </p>
+        }
+        row={(project) => <ProjectRowSummary project={project} />}
+        detail={(project) => (
+          <ProjectDetail
+            project={project}
+            isBoot={project.id === registry.bootProject}
+            workspaceMax={workspaceMax}
+            vocabulary={vocabulary}
+            disabled={remove.isPending}
+            onRemove={() => setConfirming(project)}
+          />
+        )}
+      />
 
       <RemoveProjectDialog
         project={confirming}
@@ -332,7 +306,44 @@ function RegistryTable({
   )
 }
 
-function ProjectRow({
+/** The registry status and source as one compact pill — not a bordered box that reads as a field. */
+function ProjectStatusPill({ project }: { project: ProjectListEntry }) {
+  return (
+    <span data-slot="project-status-pill" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[12px] leading-5">
+      <span data-slot="project-status" className={project.status === 'missing' ? 'text-danger' : 'text-foreground'}>
+        {STATUS_LABEL[project.status]}
+      </span>
+      {project.status !== 'missing' ? (
+        <>
+          <span aria-hidden="true" className="text-soft-foreground">·</span>
+          <span className="text-soft-foreground">{project.source}</span>
+        </>
+      ) : null}
+    </span>
+  )
+}
+
+/** A project's row in the compact list: name, root, status and tag count on two lines. */
+function ProjectRowSummary({ project }: { project: ProjectListEntry }) {
+  const tagCount = project.tags?.length ?? 0
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="settings-list-row-title min-w-0 flex-1">{project.name}</span>
+        <span data-slot="project-row-status" className={project.status === 'missing' ? 'shrink-0 text-[12px] text-danger' : 'shrink-0 text-[12px] text-soft-foreground'}>
+          {STATUS_LABEL[project.status]}
+        </span>
+      </span>
+      <span className="settings-list-row-meta">
+        <Path value={project.root} className="text-[12px]" />
+        {tagCount > 0 ? ` · ${tagCount} tag${tagCount === 1 ? '' : 's'}` : ''}
+      </span>
+    </>
+  )
+}
+
+/** One project's detail: where it lives, its tags and concurrency (both save on change), Open and Remove. */
+function ProjectDetail({
   project,
   isBoot,
   workspaceMax,
@@ -347,42 +358,32 @@ function ProjectRow({
   disabled: boolean
   onRemove: () => void
 }) {
+  const tagsCue = useSavedCue()
+  const parallelCue = useSavedCue()
   return (
-    <tr data-slot="project-row" data-project={project.id} className="border-b border-border last:border-0">
-      <th scope="row" className="max-w-0 px-3 py-2 text-left font-normal">
-        <span className="block truncate text-foreground">{project.name}</span>
-        <span className="block truncate font-mono text-xs text-soft-foreground" title={project.root}>
-          {project.root}
+    <div data-slot="project-row" data-project={project.id} className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="min-w-0 break-words text-sm font-medium text-foreground">{project.name}</h3>
+          <ProjectStatusPill project={project} />
+        </div>
+        <Path value={project.root} wrap className="text-xs text-soft-foreground" />
+        <span className="text-[12px] text-soft-foreground">Added {shortDate(project.addedAt)}</span>
+      </div>
+      <div data-slot="project-tags-field" className="flex flex-col gap-1.5">
+        <span className={SETTINGS_LABEL_CLASS}>
+          Tags <SavedCue saved={tagsCue.saved} />
         </span>
-      </th>
-      <td className="px-3 py-2">
-        {/* A compact pill, not a bordered box: a full-width frame around "ok · local" read as a text field. */}
-        <span data-slot="project-status-pill" className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[12px] leading-5">
-          <span data-slot="project-status" className={project.status === 'missing' ? 'text-danger' : 'text-foreground'}>
-            {STATUS_LABEL[project.status]}
-          </span>
-          {project.status !== 'missing' ? (
-            <>
-              <span aria-hidden="true" className="text-soft-foreground">·</span>
-              <span className="text-soft-foreground">{project.source}</span>
-            </>
-          ) : null}
+        <ProjectTagsEditor project={project} vocabulary={vocabulary} onSaved={tagsCue.flash} />
+      </div>
+      <label data-slot="project-max-parallel-field" className="flex flex-col gap-1.5">
+        <span className={SETTINGS_LABEL_CLASS}>
+          Max parallel tasks <SavedCue saved={parallelCue.saved} />
         </span>
-      </td>
-      <td className="px-3 py-2">
-        <ProjectTagsEditor project={project} vocabulary={vocabulary} />
-      </td>
-      <td className="px-3 py-2">
-        {/* The row is a vertical card with its column headers hidden, so the control carries its
-            own visible label. The select's accessible name starts with the same words. */}
-        <label data-slot="project-max-parallel-field" className="flex flex-col gap-1.5">
-          <span className={SETTINGS_LABEL_CLASS}>Max parallel tasks</span>
-          <MaxParallelSelect project={project} workspaceMax={workspaceMax} />
-        </label>
-      </td>
-      <td className="px-3 py-2 tabular-nums text-soft-foreground">{shortDate(project.addedAt)}</td>
-      <td className="px-3 py-2 text-right">
-        {project.status !== 'missing' ? <Button asChild variant="outline" className="mr-2"><Link to={`/p/${encodeURIComponent(project.id)}`}>Open</Link></Button> : null}
+        <MaxParallelSelect project={project} workspaceMax={workspaceMax} onSaved={parallelCue.flash} />
+      </label>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        {project.status !== 'missing' ? <Button asChild variant="outline"><Link to={`/p/${encodeURIComponent(project.id)}`}>Open</Link></Button> : null}
         <Button
           type="button"
           variant="ghost"
@@ -401,8 +402,8 @@ function ProjectRow({
         >
           Remove
         </Button>
-      </td>
-    </tr>
+      </div>
+    </div>
   )
 }
 
@@ -434,11 +435,14 @@ function ProjectRow({
 export function ProjectTagsEditor({
   project,
   vocabulary,
+  onSaved,
 }: {
   project: ProjectListEntry
   /** Every tag already in use ANYWHERE in the registry — the autocomplete list. Passed in
    *  rather than derived here so all rows share one computation of the workspace's vocabulary. */
   vocabulary: readonly string[]
+  /** Called once a tag change is saved, for the caller's `Saved` cue. */
+  onSaved?: () => void
 }) {
   const update = useUpdateProject()
   const [draft, setDraft] = useState('')
@@ -450,11 +454,11 @@ export function ProjectTagsEditor({
   const suggestions = suggestTags(vocabulary, tags, draft)
   const listOpen = open && suggestions.length > 0
 
-  const save = (next: string[], message: string) => {
+  const save = (next: string[]) => {
     update.mutate(
       { id: project.id, tags: next },
       {
-        onSuccess: () => toast(message),
+        onSuccess: () => onSaved?.(),
         onError: (error: Error) => toast(error.message, { tone: 'danger' }),
       },
     )
@@ -475,14 +479,11 @@ export function ProjectTagsEditor({
       return
     }
     setDraft('')
-    save([...tags, tag], `${project.name} tagged \u201c${tag}\u201d`)
+    save([...tags, tag])
   }
 
   const remove = (tag: string) => {
-    save(
-      tags.filter((existing) => existing !== tag),
-      `\u201c${tag}\u201d removed from ${project.name}`,
-    )
+    save(tags.filter((existing) => existing !== tag))
   }
 
   const listId = `project-tag-suggestions-${project.id}`
@@ -663,9 +664,12 @@ export function ProjectTagsEditor({
 export function MaxParallelSelect({
   project,
   workspaceMax,
+  onSaved,
 }: {
   project: ProjectListEntry
   workspaceMax: number
+  /** Called once the new ceiling is saved, for the caller's `Saved` cue. */
+  onSaved?: () => void
 }) {
   const update = useUpdateProject()
   // `''` is the inherit sentinel; a number is an explicit per-project ceiling.
@@ -682,12 +686,7 @@ export function MaxParallelSelect({
         update.mutate(
           { id: project.id, maxParallel: next },
           {
-            onSuccess: () =>
-              toast(
-                next === null
-                  ? `${project.name} inherits the workspace limit (${workspaceMax})`
-                  : `${project.name} runs at most ${next} task${next === 1 ? '' : 's'} at a time`,
-              ),
+            onSuccess: () => onSaved?.(),
             onError: (error: Error) => toast(error.message, { tone: 'danger' }),
           },
         )

@@ -17,6 +17,7 @@ import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { AppRoutes } from '@/routes'
+import { SettingsDraftScope } from './settings-save-bar'
 import { AgentDefaultsSection } from './agent-defaults-section'
 
 /**
@@ -270,6 +271,8 @@ function renderAt(entry: string, withRunners = true) {
 
 const puts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config')
 const form = () => document.querySelector('[data-slot="agent-defaults-section"]')
+
+const barState = () => document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? null
 
 afterEach(() => {
   act(() => resetToasts())
@@ -533,23 +536,23 @@ describe('the agent defaults form', () => {
     expect(screen.getByLabelText('Default model for codex').textContent).toContain('gpt-5.6-codex')
   })
 
-  it('system prompt saves trimmed on the explicit button, and an emptied box clears with null', async () => {
+  it('system prompt saves trimmed from the save bar, and an emptied box clears with null', async () => {
     serve({ config: { systemPrompt: 'Be brief.' } })
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
     const box = screen.getByLabelText<HTMLTextAreaElement>('System prompt')
-    const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="agents-save-prompt"]')!
-    // Unchanged draft: nothing to save.
-    expect(saveButton().disabled).toBe(true)
+    const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')!
+    // Unchanged draft: nothing to save, so the page shows no save bar.
+    expect(document.querySelector('[data-action="settings-save"]')).toBeNull()
 
     fireEvent.change(box, { target: { value: '  Answer in Polish.  ' } })
     expect(saveButton().disabled).toBe(false)
     fireEvent.click(saveButton())
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ systemPrompt: 'Answer in Polish.' })
-    // Saved: the button falls back to disabled once the answer lands.
-    await waitFor(() => expect(saveButton().disabled).toBe(true))
+    // Saved: the bar says so once the answer lands.
+    await waitFor(() => expect(barState()).toBe('saved'))
 
     fireEvent.change(box, { target: { value: '' } })
     fireEvent.click(saveButton())
@@ -568,7 +571,9 @@ describe('the agent defaults form', () => {
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <VersionReloadNotice reload={reload} />
-          <AgentDefaultsSection />
+          <SettingsDraftScope>
+            <AgentDefaultsSection />
+          </SettingsDraftScope>
           <Toaster />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -576,7 +581,7 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(form()).not.toBeNull())
 
     const box = screen.getByLabelText<HTMLTextAreaElement>('System prompt')
-    const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="agents-save-prompt"]')!
+    const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')!
     const typeInto = (value: string) => {
       fireEvent.change(box, { target: { value } })
       box.dispatchEvent(new Event('input', { bubbles: true }))
@@ -588,7 +593,7 @@ describe('the agent defaults form', () => {
     expect(hasUnsentInput()).toBe(true)
 
     fireEvent.click(saveButton())
-    await waitFor(() => expect(saveButton().disabled).toBe(true))
+    await waitFor(() => expect(barState()).toBe('saved'))
     expect(hasUnsentInput()).toBe(false)
 
     // C6: type the first-focus text back without saving; the reload guard must still wait.
@@ -608,23 +613,18 @@ describe('the agent defaults form', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('puts the prompt caption above one Save prompt row that says No unsaved changes while clean', async () => {
+  it('shows the prompt caption and no save bar while the prompt is clean', async () => {
     serve()
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
-    const save = document.querySelector<HTMLButtonElement>('[data-action="agents-save-prompt"]')!
-    const row = save.closest('[data-slot="settings-save-row"]')
-    expect(row?.querySelector('[data-slot="settings-save-cue"]')?.textContent).toBe('No unsaved changes')
-    // The caption is its own line, never inside the action row.
     const help = document.querySelector('[data-slot="agents-prompt-help"]')!
     expect(help.textContent).toBe('Leave empty and save to clear. Applied to new runs only.')
-    expect(save.closest('.settings-form-actions')?.contains(help)).toBe(false)
-    expect(help.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.querySelector('[data-slot="settings-save-bar"]')).toBeNull()
 
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'Something new' } })
-    expect(save.disabled).toBe(false)
-    expect(row?.querySelector('[data-slot="settings-save-cue"]')).toBeNull()
+    expect(document.querySelector('[data-slot="settings-save-bar"]')?.textContent).toContain('Unsaved changes')
+    expect(document.querySelectorAll('[data-action="settings-save"]')).toHaveLength(1)
   })
 
   it('an over-limit prompt disables Save with the reason — no request leaves', async () => {
@@ -633,7 +633,7 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(form()).not.toBeNull())
 
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'x'.repeat(20_001) } })
-    const save = document.querySelector<HTMLButtonElement>('[data-action="agents-save-prompt"]')!
+    const save = document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')!
     expect(save.disabled).toBe(true)
     expect(document.querySelector('[data-slot="agents-prompt-limit"]')?.textContent).toContain('20,000')
     fireEvent.click(save)
@@ -850,9 +850,9 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     expect(document.querySelector(selector)).toBeNull()
     expect(document.querySelector('[data-slot="agents-base-branch-unavailable"]')?.textContent).toContain('Loading branches')
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'Always add tests. (e2e)' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save prompt' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(client.getQueryData<ConfigResponse>(queryKeys.config)?.systemPrompt).toBe('Always add tests. (e2e)'))
-    await waitFor(() => expect(screen.getByText('System prompt saved')).toBeTruthy())
+    await waitFor(() => expect(barState()).toBe('saved'))
     expect(client.getQueryState(queryKeys.repo)?.status).toBe('pending')
     expect(document.querySelector(selector)).toBeNull()
     // Exact original property access fails despite mounted form, persisted config and save toast.
@@ -871,7 +871,7 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     const selector = '[data-slot="agents-base-branch"]'
     await waitFor(() => expect(document.querySelector<HTMLSelectElement>(selector)?.options[1]?.value).toBe('main'))
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'Warm save' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save prompt' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(reads).toBe(2))
     expect(client.getQueryState(queryKeys.repo)?.fetchStatus).toBe('fetching')
     expect(document.querySelector<HTMLSelectElement>(selector)?.options[1]?.value).toBe('main')

@@ -5,15 +5,13 @@ import { putConfig } from '@/api/client'
 import { queryKeys, useConfig } from '@/api/queries'
 import type { ConfigResponse, SetConfigInput } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
-import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { useSavedDraft } from '@/lib/saved-draft'
 import { SettingsField } from './settings-field'
 import { WORKTREE_COMMANDS_COPY, WorktreeCommandsField } from './worktree-commands-field'
 import { ChevronRightIcon } from '@/components/design-icons'
 import { Link } from '@/lib/project-router'
-import { SaveRow } from './save-cue'
+import { useSettingsDraft } from './settings-save-bar'
 
 /**
  * Project settings → Worktrees: configuration only — the retention count (#483), the commands
@@ -74,22 +72,16 @@ function WorktreesForm({ config }: { config: ConfigResponse }) {
     retentionNum < WORKTREE_RETENTION_MIN ||
     retentionNum > WORKTREE_RETENTION_MAX
   const retentionSaved = config.worktreeRetention === (retentionInvalid ? -1 : retentionNum)
-  useUnsentDraft(!retentionSaved)
-  const saveRetention = () =>
-    save.mutate(
-      { worktreeRetention: retentionNum },
-      {
-        onSuccess: () => {
-          // Keep the worktrees panel's keep-limit footer in step with the new value.
-          void queryClient.invalidateQueries({ queryKey: queryKeys.worktrees })
-          toast(
-            retentionNum === 0
-              ? 'Keeping all worktrees (unlimited)'
-              : `Keeping the last ${retentionNum} finished worktree${retentionNum === 1 ? '' : 's'}`,
-          )
-        },
-      },
-    )
+  useSettingsDraft({
+    dirty: !retentionSaved,
+    invalid: retentionInvalid,
+    save: () =>
+      save.mutateAsync({ worktreeRetention: retentionNum }).then(() => {
+        // Keep the worktrees panel's keep-limit footer in step with the new value.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.worktrees })
+      }),
+    discard: () => setRetention(String(config.worktreeRetention)),
+  })
 
   return (
     <div
@@ -115,18 +107,6 @@ function WorktreesForm({ config }: { config: ConfigResponse }) {
             className="block w-32 rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
           />
           <span className="text-xs text-muted-foreground">worktrees</span>
-          <SaveRow show={retentionSaved && !retentionInvalid && !save.isPending}>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              data-action="resources-save-retention"
-              disabled={retentionSaved || retentionInvalid || save.isPending}
-              onClick={saveRetention}
-            >
-              Save retention
-            </Button>
-          </SaveRow>
         </div>
         {retentionInvalid ? (
           <p data-slot="resources-retention-invalid" className="text-xs text-danger">

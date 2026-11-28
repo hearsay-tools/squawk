@@ -73,8 +73,8 @@ describe('worktree setup from Settings to the task thread', () => {
       `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]'); return box !== null && !box.readOnly })()`,
     )
     browser.fill('[data-slot="worktree-setup-commands"]', command)
-    browser.waitForFunction(`document.querySelector('[data-action="worktree-setup-save"]:not([disabled])') !== null`)
-    browser.click('[data-action="worktree-setup-save"]')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:not([disabled])') !== null`)
+    browser.click('[data-action="settings-save"]')
     const saved = await waitForConfig<ConfigAnswer>(
       baseUrl,
       (config) => config.worktreeSetup?.commands[0] === command,
@@ -87,9 +87,14 @@ describe('worktree setup from Settings to the task thread', () => {
   it('reads well on a 360px phone', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}/settings/worktrees`)
-    browser.waitForFunction(`document.querySelector('[data-slot="worktree-setup-commands"]') !== null`)
+    browser.waitForFunction(
+      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]'); return box !== null && !box.readOnly })()`,
+    )
+    // An edit brings up the page's save bar, whose Save must stay a 44px phone target.
+    browser.fill('[data-slot="worktree-setup-commands"]', 'npm ci')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]') !== null`)
     const fits = browser.waitForValue(
-      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]').getBoundingClientRect(); const save = document.querySelector('[data-action="worktree-setup-save"]').getBoundingClientRect(); return box.right <= innerWidth && save.height >= 44 ? { right: box.right, saveHeight: save.height } : null })()`,
+      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]').getBoundingClientRect(); const save = document.querySelector('[data-action="settings-save"]').getBoundingClientRect(); return box.right <= innerWidth && save.height >= 44 ? { right: box.right, saveHeight: save.height } : null })()`,
     )
     expect(fits).toBeTruthy()
     browser.evaluate(`document.querySelector('[data-slot="worktree-setup-commands"]').scrollIntoView({ block: 'center' }) ?? true`)

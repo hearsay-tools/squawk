@@ -1,0 +1,149 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { hasUnsentInput } from '@/lib/version-reload'
+import { SAVED_CUE_MS, SettingsDraftScope, useSettingsDraft } from './settings-save-bar'
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+/** A typed field the way a section writes one: a saved value, a draft, and a save that can fail. */
+function Field({
+  name,
+  initial = '',
+  write,
+  invalidWhen,
+}: {
+  name: string
+  initial?: string
+  write?: (value: string) => Promise<void>
+  invalidWhen?: (value: string) => boolean
+}) {
+  const [saved, setSaved] = useState(initial)
+  const [draft, setDraft] = useState(initial)
+  useSettingsDraft({
+    dirty: draft !== saved,
+    invalid: invalidWhen?.(draft) ?? false,
+    save: async () => {
+      await (write ?? (async () => {}))(draft)
+      setSaved(draft)
+    },
+    discard: () => setDraft(saved),
+  })
+  return (
+    <label>
+      {name}
+      <input aria-label={name} value={draft} onChange={(event) => setDraft(event.target.value)} />
+      <span data-testid={`${name}-saved`}>{saved}</span>
+    </label>
+  )
+}
+
+const bar = () => document.querySelector('[data-slot="settings-save-bar"]')
+const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')!
+const discardButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-discard"]')!
+
+describe('Settings save bar', () => {
+  it('stays hidden until a field holds an edit, and hides again when the edit is undone', () => {
+    render(<SettingsDraftScope><Field name="a" initial="x" /></SettingsDraftScope>)
+    expect(bar()).toBeNull()
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: 'y' } })
+    expect(bar()?.textContent).toContain('Unsaved changes')
+    expect(hasUnsentInput()).toBe(true)
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: 'x' } })
+    expect(bar()).toBeNull()
+  })
+
+  it('saves every dirty field with one click, then says Saved and hides', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const writes: string[] = []
+    const write = async (value: string) => {
+      writes.push(value)
+    }
+    render(
+      <SettingsDraftScope>
+        <Field name="a" write={write} />
+        <Field name="b" write={write} />
+        <Field name="c" write={write} />
+      </SettingsDraftScope>,
+    )
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('b'), { target: { value: '2' } })
+    expect(document.querySelectorAll('[data-action="settings-save"]')).toHaveLength(1)
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(bar()?.getAttribute('data-state')).toBe('saved'))
+    expect(writes.sort()).toEqual(['1', '2'])
+    expect(screen.getByTestId('a-saved').textContent).toBe('1')
+    expect(bar()?.textContent).toBe('Saved')
+    act(() => vi.advanceTimersByTime(SAVED_CUE_MS))
+    expect(bar()).toBeNull()
+  })
+
+  it('discards every dirty field', () => {
+    render(
+      <SettingsDraftScope>
+        <Field name="a" initial="keep" />
+        <Field name="b" initial="also" />
+      </SettingsDraftScope>,
+    )
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: 'gone' } })
+    fireEvent.change(screen.getByLabelText('b'), { target: { value: 'gone too' } })
+    fireEvent.click(discardButton())
+    expect((screen.getByLabelText('a') as HTMLInputElement).value).toBe('keep')
+    expect((screen.getByLabelText('b') as HTMLInputElement).value).toBe('also')
+    expect(bar()).toBeNull()
+  })
+
+  it('turns Save off and names how many fields to fix while a draft is invalid', () => {
+    render(
+      <SettingsDraftScope>
+        <Field name="n" invalidWhen={(value) => !/^\d*$/.test(value)} />
+      </SettingsDraftScope>,
+    )
+    fireEvent.change(screen.getByLabelText('n'), { target: { value: 'abc' } })
+    expect(saveButton().disabled).toBe(true)
+    expect(bar()?.textContent).toContain('fix 1 field')
+    expect(discardButton().disabled).toBe(false)
+  })
+
+  it('keeps only the failed field dirty after a partial failure', async () => {
+    render(
+      <SettingsDraftScope>
+        <Field name="ok" />
+        <Field name="bad" write={async () => { throw new Error('nope') }} />
+      </SettingsDraftScope>,
+    )
+    fireEvent.change(screen.getByLabelText('ok'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('bad'), { target: { value: '2' } })
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(bar()?.textContent).toContain('1 field did not save'))
+    expect(screen.getByTestId('ok-saved').textContent).toBe('1')
+    expect(screen.getByTestId('bad-saved').textContent).toBe('')
+    expect((screen.getByLabelText('bad') as HTMLInputElement).value).toBe('2')
+  })
+
+  it('forgets a field that unmounts with an edit', () => {
+    function Toggle() {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>hide</button>
+          {shown ? <Field name="a" /> : null}
+        </>
+      )
+    }
+    render(<SettingsDraftScope><Toggle /></SettingsDraftScope>)
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: 'x' } })
+    expect(bar()).not.toBeNull()
+    fireEvent.click(screen.getByText('hide'))
+    expect(bar()).toBeNull()
+  })
+
+  it('refuses a field rendered outside a scope', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() => render(<Field name="a" />)).toThrow(/SettingsDraftScope/)
+  })
+})

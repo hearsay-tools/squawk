@@ -5,6 +5,7 @@ import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { SETTINGS_SECTIONS } from './registry'
+import { SettingsDraftScope } from './settings-save-bar'
 
 const Section = () => {
   const Component = SETTINGS_SECTIONS.find(section => section.id === 'sidebar')?.component
@@ -30,13 +31,16 @@ function setup(cached?: Record<string, unknown>, initialScope = 'shop') {
   }))
   const client = createQueryClient()
   if (cached) client.setQueryData([initialScope, 'ui-state'], cached, { updatedAt: 1 })
-  const tree = (scope: string) => <QueryClientProvider client={client}><ProjectScopeProvider projectId={scope}><Section /></ProjectScopeProvider></QueryClientProvider>
+  const tree = (scope: string) => <QueryClientProvider client={client}><ProjectScopeProvider projectId={scope}><SettingsDraftScope><Section /></SettingsDraftScope></ProjectScopeProvider></QueryClientProvider>
   const result = render(tree(initialScope))
   return { ...result, client, switchTo: (scope: string) => result.rerender(tree(scope)) }
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); for (const key of Object.keys(stores)) delete stores[key]; failGet = false; failPut = false; holdPut = undefined; holdGet = undefined })
 const overall = () => screen.getByRole('spinbutton', { name: 'Overall' }) as HTMLInputElement
-const save = () => screen.getByRole('button', { name: 'Save sidebar limits' }) as HTMLButtonElement
+const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+/** The page's save bar shows only while a limit is edited, so no bar reads as "Save off". */
+const saveDisabled = () => (screen.queryByRole('button', { name: 'Save' }) as HTMLButtonElement | null)?.disabled ?? true
+const saved = () => waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state')).toBe('saved'))
 
 it('offers project-scoped defaults with accessible labels', async () => {
   setup()
@@ -45,13 +49,13 @@ it('offers project-scoped defaults with accessible labels', async () => {
   for (const name of ['Needs You', 'Finished', 'Working']) {
     expect(screen.getByRole('checkbox', { name: `${name} Unlimited` })).toHaveProperty('checked', true)
   }
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
 })
 it.each(['0', '-1', '1.5', ''])('rejects invalid input %j before saving', async value => {
   setup(); await screen.findByRole('spinbutton', { name: 'Overall' })
   fireEvent.change(overall(), { target: { value } })
   expect(overall().getAttribute('aria-invalid')).toBe('true')
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
   expect(screen.getByText(/Enter a positive whole number/)).not.toBeNull()
 })
 it('saves all four caps, reloads preferences, and separates projects', async () => {
@@ -60,7 +64,7 @@ it('saves all four caps, reloads preferences, and separates projects', async () 
   fireEvent.click(screen.getByRole('checkbox', { name: 'Finished Unlimited' }))
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Finished' }), { target: { value: '2' } })
   fireEvent.click(save())
-  await screen.findByText('Sidebar limits saved.')
+  await saved()
   expect(stores.shop?.sidebarLimits).toEqual({ overall: 4, needsYou: null, finished: 2, working: null })
   rendered.switchTo('other')
   await waitFor(() => expect(overall().value).toBe('10'))
@@ -82,14 +86,14 @@ it('keeps edits after a failed save and exposes retry', async () => {
   fireEvent.change(overall(), { target: { value: '3' } }); fireEvent.click(save())
   await screen.findByText(/Save unavailable/)
   expect(overall().value).toBe('3'); expect(save().disabled).toBe(false)
-  failPut = false; fireEvent.click(save()); await screen.findByText('Sidebar limits saved.')
+  failPut = false; fireEvent.click(save()); await saved()
 })
 it('captures the saving project even when its response arrives after a project switch', async () => {
   let release!: () => void
   holdPut = () => new Promise<void>(resolve => { release = resolve })
   const result = setup(); await screen.findByRole('spinbutton', { name: 'Overall' })
   fireEvent.change(overall(), { target: { value: '3' } }); fireEvent.click(save())
-  await screen.findByRole('button', { name: 'Saving…' })
+  await screen.findByText('Saving…')
   result.switchTo('other'); await waitFor(() => expect(overall().value).toBe('10'))
   await act(async () => release())
   await waitFor(() => expect(result.client.getQueryData(['shop', 'ui-state'])).toMatchObject({ sidebarLimits: { overall: 3 } }))
@@ -101,7 +105,7 @@ it.each([null, [], 'broken', { overall: -1, needsYou: 0, working: 1.5 }].map(val
   stores.shop = { sidebarLimits }
   setup()
   await waitFor(() => expect(overall().value).toBe('10'))
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
   expect(screen.getByRole('checkbox', { name: 'Working Unlimited' })).toHaveProperty('checked', true)
 })
 it('refreshes pristine values and their saved baseline', async () => {
@@ -112,14 +116,14 @@ it('refreshes pristine values and their saved baseline', async () => {
   await act(async () => release({ sidebarLimits: { overall: 3, working: 2 } }))
   await waitFor(() => expect(overall().value).toBe('3'))
   expect(screen.getByRole('spinbutton', { name: 'Working' })).toHaveProperty('value', '2')
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
   fireEvent.change(overall(), { target: { value: '4' } })
   expect(save().disabled).toBe(false)
   fireEvent.change(overall(), { target: { value: '3' } })
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
   fireEvent.click(screen.getByRole('checkbox', { name: 'Finished Unlimited' }))
   fireEvent.click(save())
-  await screen.findByText('Sidebar limits saved.')
+  await saved()
   expect(stores.shop?.sidebarLimits).toEqual({ overall: 3, needsYou: null, finished: 10, working: 2 })
 })
 it('retains dirty drafts through refresh and failed mutation, then saves the draft', async () => {
@@ -134,7 +138,7 @@ it('retains dirty drafts through refresh and failed mutation, then saves the dra
   await screen.findByText(/Save unavailable/)
   expect(overall().value).toBe('4')
   failPut = false; fireEvent.click(save())
-  await screen.findByText('Sidebar limits saved.')
+  await saved()
   expect(stores.shop?.sidebarLimits).toMatchObject({ overall: 4 })
 })
 it.each([['before', 'shop'], ['during', 'shop'], ['before', 'default'], ['during', 'default']] as const)('prevents a GET started %s save in %s from overwriting its successful response', async (timing, scope) => {
@@ -158,13 +162,13 @@ it.each([['before', 'shop'], ['during', 'shop'], ['before', 'default'], ['during
     await waitFor(() => expect(reads).toBe(2))
   }
   await act(async () => releasePut())
-  await screen.findByText('Sidebar limits saved.')
+  await saved()
   await act(async () => { releaseGet({ sidebarLimits: { overall: 10 } }); releaseOther({ marker: 'other' }); releaseNested({ marker: 'nested' }); await Promise.all([other, nested]) })
   expect(result.client.getQueryData([scope, 'ui-state'])).toMatchObject({ sidebarLimits: { overall: 3 } })
   expect(result.client.getQueryData(['other', 'ui-state'])).toEqual({ marker: 'other' })
   expect(result.client.getQueryData([scope, 'ui-state', 'independent'])).toEqual({ marker: 'nested' })
   expect(overall().value).toBe('3')
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
 })
 
 it('keeps a pending draft while a refresh completes, then adopts the successful save result', async () => {
@@ -178,12 +182,12 @@ it('keeps a pending draft while a refresh completes, then adopts the successful 
   expect(overall().value).toBe('4')
   expect(overall().disabled).toBe(true)
   await act(async () => releasePut())
-  await screen.findByText('Sidebar limits saved.')
+  await saved()
   expect(overall().value).toBe('4')
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
   await act(async () => { result.client.setQueryData(['shop', 'ui-state'], { sidebarLimits: { overall: 5 } }) })
   await waitFor(() => expect(overall().value).toBe('5'))
-  expect(save().disabled).toBe(true)
+  expect(saveDisabled()).toBe(true)
 })
 
 it('reports dirty state to the reload guard across edit, Save, and typing the old limit back', async () => {
@@ -199,7 +203,7 @@ it('reports dirty state to the reload guard across edit, Save, and typing the ol
     expect(hasUnsentInput()).toBe(true)
 
     fireEvent.click(save())
-    await screen.findByText('Sidebar limits saved.')
+    await saved()
     expect(hasUnsentInput()).toBe(false)
 
     fireEvent.change(overall(), { target: { value: '10' } })

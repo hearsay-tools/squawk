@@ -181,11 +181,11 @@ describe('iOS sweep — every primary view at 390×844', () => {
     sweep('settings-agent-defaults', '/settings/agent-defaults', '[data-route="settings-agent-defaults"]')
   })
 
-  it('/settings/global/notifications', () => {
+  it('/settings/global/preferences', () => {
     sweep(
-      'settings-notifications',
-      '/settings/global/notifications',
-      '[data-route="settings-global-notifications"]',
+      'settings-preferences',
+      '/settings/global/preferences',
+      '[data-route="settings-global-preferences"]',
     )
   })
 

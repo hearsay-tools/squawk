@@ -60,9 +60,9 @@ it('persists project overrides and inheritance at 360px in both themes', async (
     browser.screenshot(`${artifacts}/task-archiving-${theme}-360.png`, { viewport: true })
   }
 })
-it('exposes the global Tasks section and its persisted source', () => {
+it('exposes the global default on Preferences and its persisted source', () => {
   browser.setViewport(1440, 900)
-  browser.goto(`${base}/settings/global/tasks`)
+  browser.goto(`${base}/settings/global/preferences`)
   expect(browser.waitForValue(`document.querySelector('${field}')?.textContent`, value => typeof value === 'string' && value.includes('global setting'))).toContain('Currently disabled')
   const layout = waitForSettledSample(browser, `document.documentElement.scrollWidth <= innerWidth`)
   expect(layout).toBe(true)

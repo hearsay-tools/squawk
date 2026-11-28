@@ -12,10 +12,10 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
 import { availableRunners } from '@/routes/new-task-form'
 import { cn } from '@/lib/utils'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { agentDescriptors, type AgentDescriptor } from './agent-descriptors'
 import { useQueryClient } from '@tanstack/react-query'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
+import { useSettingsDraft } from './settings-save-bar'
 
 /**
  * Settings → Agent config (spec #404, regrouped per
@@ -329,9 +329,7 @@ export function FileEditor({ file }: { file: AgentConfigFile }) {
   const dirty = fileQuery.data ? content !== fileQuery.data.content : false
   const canWrite = file.writable
   const isMcp = file.kind === 'mcp' || file.holdsMcp
-  useUnsentDraft(canWrite && dirty)
-
-  const { save, isSaving } = useFileSave({
+  const { save } = useFileSave({
     file,
     content,
     loadedVersion,
@@ -339,6 +337,8 @@ export function FileEditor({ file }: { file: AgentConfigFile }) {
     setConflict,
     setFormatError,
   })
+
+  useSettingsDraft({ dirty: canWrite && dirty, save, discard: () => setDraft(null) })
 
   // Seed the draft from the server contents; re-seed when the file's version changes underneath.
   useEffect(() => {
@@ -389,9 +389,11 @@ export function FileEditor({ file }: { file: AgentConfigFile }) {
 
       <SaveStateMessages formatError={formatError} conflict={conflict} onReload={() => void fileQuery.refetch()} />
 
-      {canWrite && (
-        <FileActions exists={file.exists} dirty={dirty} isSaving={isSaving} onSave={save} onReset={() => setDraft(null)} />
-      )}
+      {canWrite && !file.exists && !dirty ? (
+        <p data-slot="agent-config-save-cue" className="text-xs text-muted-foreground">
+          Enter content above to create this file.
+        </p>
+      ) : null}
       <div className="settings-config-save-help">
       <p data-slot="agent-config-precedence" className="text-xs text-muted-foreground">
         {file.precedence}
@@ -439,39 +441,6 @@ function EditorFrame({
         >
           {placeholderFor(file, isMcp)}
         </pre>
-      )}
-    </div>
-  )
-}
-
-/** Save/Create and Reset, with a quiet cue that says why they are disabled — the same voice as
- *  "No unsaved changes" on every other settings page. */
-function FileActions({
-  exists,
-  dirty,
-  isSaving,
-  onSave,
-  onReset,
-}: {
-  exists: boolean
-  dirty: boolean
-  isSaving: boolean
-  onSave: () => void
-  onReset: () => void
-}) {
-  const cue = dirty ? 'Unsaved changes' : exists ? 'No unsaved changes' : 'Enter content above to create this file'
-  return (
-    <div className="settings-form-actions">
-      <Button size="sm" onClick={onSave} disabled={!dirty || isSaving}>
-        {exists ? 'Save file' : 'Create file'}
-      </Button>
-      <Button size="sm" variant="outline" onClick={onReset} disabled={!dirty || isSaving}>
-        Reset
-      </Button>
-      {!isSaving && (
-        <span data-slot="agent-config-save-cue" className="self-center text-xs text-muted-foreground">
-          {cue}
-        </span>
       )}
     </div>
   )
@@ -547,15 +516,15 @@ function useFileSave({
   const queryClient = useQueryClient()
   const refreshSettingsAdmin = useSettingsAdminRefresh()
 
+  /** Rejects on failure, so the page's save bar keeps the file counted as unsaved. */
   const save = () => {
     setFormatError(null)
     setConflict(false)
-    put.mutate(
+    return put.mutateAsync(
       { content, version: loadedVersion },
       {
         onSuccess: () => {
           setDraft(null)
-          toast(`${file.exists ? 'Saved' : 'Created'} ${file.label}`)
         },
         onError: (err) => {
           // A 409 is a version conflict, or the host withdrew the grant since the page loaded.
@@ -572,5 +541,5 @@ function useFileSave({
     )
   }
 
-  return { save, isSaving: put.isPending }
+  return { save }
 }

@@ -450,8 +450,9 @@ Settings split along the same line: **General** (the project's folder, its
 registry facts, its parallel-task ceiling, and Remove), **Agent defaults**, **Agent config**,
 **Worktrees**, **Sidebar** and **Prompt templates** describe one
 repo and live under `/p/<projectId>/settings`; **Appearance**,
-**Notifications**, **Resources**, **Skills**, **Agents** and **Projects**
-are yours or the machine's and live at `/settings/global`.
+**Preferences** (browser notifications and archiving tasks after their PRs merge),
+**Resources**, **Skills**, **Agents** and **Projects** are yours or the machine's and
+live at `/settings/global`.
 
 **Settings → Sidebar** controls this project's task rows on desktop and mobile.
 Set **Overall**, **Needs You**, **Finished**, and **Working** to a positive whole

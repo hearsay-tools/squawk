@@ -207,8 +207,8 @@ describe('the General page', () => {
   })
 
   it('is the project area only — global settings has no project to describe', async () => {
-    renderAt('/settings/global/notifications')
-    await screen.findByRole('heading', { level: 2, name: 'Notifications' })
+    renderAt('/settings/global/preferences')
+    await screen.findByRole('heading', { level: 2, name: 'Preferences' })
     expect(general()).toBeNull()
   })
 

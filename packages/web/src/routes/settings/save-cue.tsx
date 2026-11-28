@@ -1,29 +1,31 @@
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { SAVED_CUE_MS } from './settings-save-bar'
 
 /**
- * The quiet cue beside a Save button that is disabled because nothing changed. Without it a greyed
- * Save reads as "not allowed" rather than "already saved". Render it only for that reason: an
- * invalid value has its own red note, and a pending save has the button's own state.
+ * The quiet confirmation an instant-save control shows after its write lands (hearsay-tools/squawk#4380):
+ * pickers and toggles save on change, so they have no Save button and no bar, only this cue for
+ * about two seconds. A failed write shows no cue; its error toast or note says what went wrong.
+ *
+ * `flash()` restarts the timer, so two quick changes keep one cue up for two seconds after the last.
  */
-export function SaveCue({ show }: { show: boolean }) {
-  if (!show) return null
-  return (
-    <span data-slot="settings-save-cue" className="whitespace-nowrap text-xs leading-none text-muted-foreground">
-      No unsaved changes
-    </span>
-  )
+export function useSavedCue(): { saved: boolean; flash: () => void } {
+  const [saved, setSaved] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const flash = useCallback(() => {
+    clearTimeout(timer.current)
+    setSaved(true)
+    timer.current = setTimeout(() => setSaved(false), SAVED_CUE_MS)
+  }, [])
+  return { saved, flash }
 }
 
-/**
- * A Save button and its cue as one unit. Every settings page wraps them in this row, so the button
- * and "No unsaved changes" share one vertical centre and one gap, whatever the field around them
- * aligns to.
- */
-export function SaveRow({ show, children }: { show: boolean; children: ReactNode }) {
+/** The cue itself. The status region stays mounted so screen readers announce the change. */
+export function SavedCue({ saved }: { saved: boolean }) {
   return (
-    <span data-slot="settings-save-row" className="inline-flex shrink-0 items-center gap-3 [&>*]:m-0">
-      {children}
-      <SaveCue show={show} />
+    <span role="status" data-slot="settings-saved-cue" className="ms-1 text-xs font-medium text-muted-foreground">
+      {saved ? 'Saved' : null}
     </span>
   )
 }

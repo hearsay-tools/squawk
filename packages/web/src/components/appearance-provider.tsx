@@ -19,9 +19,10 @@ type AppearanceContextValue = {
   accent: Accent
   density: Density
   width: Width
-  setAccent: (accent: Accent) => void
-  setDensity: (density: Density) => void
-  setWidth: (width: Width) => void
+  /** Each setter applies at once and resolves `true` once the workspace store holds the choice. */
+  setAccent: (accent: Accent) => Promise<boolean>
+  setDensity: (density: Density) => Promise<boolean>
+  setWidth: (width: Width) => Promise<boolean>
 }
 
 const AppearanceContext = React.createContext<AppearanceContextValue | null>(null)
@@ -70,12 +71,16 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     (next: Appearance) => {
       setAppearanceState(next)
       writeStoredAppearance(next)
-      putWorkspaceUiState({ appearance: next })
-        .then((merged) => queryClient.setQueryData(workspaceQueryKeys.uiState, merged))
+      return putWorkspaceUiState({ appearance: next })
+        .then((merged) => {
+          queryClient.setQueryData(workspaceQueryKeys.uiState, merged)
+          return true
+        })
         .catch((error: unknown) => {
           toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
           // Fall back to the server's truth rather than keep painting an unsaved choice.
           void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.uiState })
+          return false
         })
     },
     [queryClient],

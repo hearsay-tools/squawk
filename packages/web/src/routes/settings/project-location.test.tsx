@@ -157,8 +157,8 @@ describe('the project folder in settings', () => {
   })
 
   it('global settings shows no project folder — it describes no project', async () => {
-    renderAt('/settings/global/notifications')
-    await screen.findByRole('heading', { level: 2, name: 'Notifications' })
+    renderAt('/settings/global/preferences')
+    await screen.findByRole('heading', { level: 2, name: 'Preferences' })
     expect(document.querySelector('[data-slot="project-location"]')).toBeNull()
   })
 })

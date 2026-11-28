@@ -10,6 +10,7 @@ import type { AgentConfigFile, AgentConfigListing } from '@open-mercato/cezar-ap
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { AgentConfigSection } from './agent-config-section'
+import { SettingsDraftScope } from './settings-save-bar'
 
 /**
  * Settings → Agent config (#404, per-agent regrouping per spec
@@ -112,7 +113,9 @@ const SETTINGS_FILE = fileOf({ id: 'claude.project.settings', label: '.claude/se
 function renderSection(client = seedRunners(createQueryClient())) {
   return render(
     <QueryClientProvider client={client}>
-      <AgentConfigSection />
+      <SettingsDraftScope>
+        <AgentConfigSection />
+      </SettingsDraftScope>
       <Toaster />
     </QueryClientProvider>,
   )
@@ -134,6 +137,8 @@ function nav() {
 function findInNav(label: string): Promise<HTMLElement> {
   return waitFor(() => nav().getByText(label))
 }
+
+const barState = () => document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? null
 
 afterEach(() => {
   act(() => resetToasts())
@@ -416,7 +421,7 @@ describe('AgentConfigSection', () => {
     await waitFor(() => expect(screen.getByText(/Read-only/)).toBeTruthy())
     fireEvent.click(nav().getByText('.claude/settings.json'))
     await waitFor(() => expect(screen.getByLabelText('.claude/settings.json contents')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: 'Save file' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     expect(document.querySelector('[data-slot="agent-config-readonly"]')?.textContent).toContain(`${productCommand()} remote-settings enable`)
     expect(document.querySelector('[data-slot="remote-settings-notice"]')).toBeNull()
   })
@@ -437,8 +442,8 @@ describe('AgentConfigSection', () => {
     fireEvent.click(nav().getByText('.claude/settings.json'))
     const editor = (await screen.findByLabelText('.claude/settings.json contents')) as HTMLTextAreaElement
     fireEvent.change(editor, { target: { value: '{"a":2}' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save file' }))
-    await waitFor(() => expect(screen.getByText(/Saved/)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(barState()).toBe('saved'))
   })
 
   // hearsay-tools/cezarion#2428: the host grants and withdraws outside the cockpit, and a remote
@@ -463,7 +468,7 @@ describe('AgentConfigSection', () => {
     fireEvent.change(editor, { target: { value: '{"a":2}' } })
     // The host runs `cez remote-settings disable` while the editor is open.
     Object.assign(server, { capabilities: READ_ONLY_REMOTE, listing: { editable: false, files: [{ ...SETTINGS_FILE, writable: false }], userMcp: null }, putStatus: 409 })
-    fireEvent.click(screen.getByRole('button', { name: 'Save file' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.getByText(/disabled on this remote cockpit/)).toBeTruthy())
     await waitFor(() => expect(document.querySelector('[data-slot="agent-config-readonly"]')).toBeTruthy())
     expect(document.querySelector('[data-slot="agent-config-conflict"]')).toBeNull()
@@ -478,7 +483,10 @@ describe('AgentConfigSection', () => {
     // The host runs `cez remote-settings enable` before the user picks a file.
     Object.assign(server, { capabilities: REMOTE_ADMIN, listing: { editable: true, files: [SETTINGS_FILE], userMcp: null } })
     fireEvent.click(nav().getByText('.claude/settings.json'))
-    expect(await screen.findByRole('button', { name: 'Save file' })).toBeTruthy()
+    const editor = (await screen.findByLabelText('.claude/settings.json contents')) as HTMLTextAreaElement
+    await waitFor(() => expect(editor.readOnly).toBe(false))
+    fireEvent.change(editor, { target: { value: '{"a":2}' } })
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy()
   })
 
   it('a version conflict keeps the rejected draft in the editor', async () => {
@@ -489,7 +497,7 @@ describe('AgentConfigSection', () => {
     const editor = (await screen.findByLabelText('.claude/settings.json contents')) as HTMLTextAreaElement
     await waitFor(() => expect(editor.value).toBe('{"a":1}'))
     fireEvent.change(editor, { target: { value: '{"a":2}' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save file' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(document.querySelector('[data-slot="agent-config-conflict"]')).toBeTruthy())
     expect((screen.getByLabelText('.claude/settings.json contents') as HTMLTextAreaElement).value).toBe('{"a":2}')
   })
@@ -512,8 +520,8 @@ describe('AgentConfigSection', () => {
     fireEvent.click(nav().getByText('.claude/settings.json'))
     const editor = (await screen.findByLabelText('.claude/settings.json contents')) as HTMLTextAreaElement
     fireEvent.change(editor, { target: { value: '{"a":2}' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save file' }))
-    await waitFor(() => expect(screen.getByText(/Saved/)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(barState()).toBe('saved'))
   })
 
   it('reports dirty state to the reload guard across edit, Save, and typing the old content back', async () => {
@@ -535,7 +543,7 @@ describe('AgentConfigSection', () => {
       editor.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Save file' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
       await waitFor(() => {
         expect(screen.queryByText('Unsaved changes')).toBeNull()
         expect(editor.value).toBe('{"a":2}')
@@ -547,7 +555,7 @@ describe('AgentConfigSection', () => {
       editor.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
       expect(hasUnsentInput()).toBe(false)
     } finally {
       stop()
@@ -570,14 +578,15 @@ describe('a config file that does not exist yet', () => {
     })
     expect(placeholder.textContent).toBe('// File not created yet — example:\n{\n  "permissions": {}\n}')
     expect(placeholder.getAttribute('aria-hidden')).toBe('true')
-    expect((screen.getByRole('button', { name: 'Create file' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(document.querySelector('[data-slot="agent-config-save-cue"]')?.textContent).toBe('Enter content above to create this file')
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(document.querySelector('[data-slot="agent-config-save-cue"]')?.textContent).toBe('Enter content above to create this file.')
 
-    // The first keystroke removes the example and the cue turns into the unsaved-changes note.
+    // The first keystroke removes the example and the page's save bar takes over.
     fireEvent.change(editor, { target: { value: '{}' } })
     expect(document.querySelector('[data-slot="agent-config-placeholder"]')).toBeNull()
-    expect(document.querySelector('[data-slot="agent-config-save-cue"]')?.textContent).toBe('Unsaved changes')
-    expect((screen.getByRole('button', { name: 'Create file' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(document.querySelector('[data-slot="agent-config-save-cue"]')).toBeNull()
+    expect(document.querySelector('[data-slot="settings-save-bar"]')?.textContent).toContain('Unsaved changes')
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('says the instructions file is not created yet', async () => {
@@ -597,6 +606,7 @@ describe('a config file that does not exist yet', () => {
     const editor = (await screen.findByLabelText('.claude/settings.json contents')) as HTMLTextAreaElement
     await waitFor(() => expect(editor.value).toBe('{"a":1}'))
     expect(document.querySelector('[data-slot="agent-config-placeholder"]')).toBeNull()
-    expect(document.querySelector('[data-slot="agent-config-save-cue"]')?.textContent).toBe('No unsaved changes')
+    expect(document.querySelector('[data-slot="agent-config-save-cue"]')).toBeNull()
+    expect(document.querySelector('[data-slot="settings-save-bar"]')).toBeNull()
   })
 })

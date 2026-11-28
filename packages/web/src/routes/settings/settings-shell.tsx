@@ -7,6 +7,7 @@ import { useActiveProjectIdentity } from '@/components/sidebar-project-header'
 import { Link as ScopedLink, NavLink as ScopedNavLink } from '@/lib/project-router'
 import { ProjectGeneral } from './project-general'
 import { ArchiveOnMergeField } from './archive-on-merge-field'
+import { SettingsDraftScope } from './settings-save-bar'
 import { GLOBAL_SETTINGS_HOME, settingsSectionPath, visibleSettingsSections, type SettingsScope, type SettingsSection } from './registry'
 
 /**
@@ -160,7 +161,9 @@ export function SettingsSectionRoute({
         </div>
         <section className="settings-panel min-w-0 self-start md:flex-1" aria-label={section.title}>
           <h2 className="settings-panel-title sr-only">{section.title}</h2>
-          <Body />
+          <SettingsDraftScope>
+            <Body />
+          </SettingsDraftScope>
         </section>
       </div>
     </Shell>
@@ -183,47 +186,49 @@ export function SettingsIndexRoute() {
         {/* No second h1 for small screens: the app shell's mobile top bar already titles the
             page "Settings" from the nav registry. */}
         <div className="flex min-w-0 flex-1 flex-col gap-5">
-          {/* The index is a PAGE, not a menu: the folder, the registry facts, the concurrency
-              ceiling and Remove. */}
-          <ProjectGeneral />
-          <section className="rounded-lg border border-card-edge bg-card p-5 shadow-card"><ArchiveOnMergeField /></section>
-          <h2 className="settings-other-title mt-6 rounded-t-lg border border-b-0 border-card-edge bg-card px-5 pt-5 text-base font-semibold shadow-card md:hidden">Other project settings</h2>
-          <ul
-            data-slot="settings-index"
-            className="mt-7 flex w-full flex-col gap-5 md:hidden"
-          >
-            {visibleSettingsSections('project').map((section) => (
-              <li key={section.id}>
-                <ScopedLink
-                  to={settingsSectionPath('project', section.id)}
-                  data-section={section.id}
-                  className="flex items-center gap-3.5 rounded-lg border border-card-edge bg-card p-4 shadow-card transition-colors hover:bg-card-2"
-                >
-                  <span className="flex size-9 shrink-0 items-center justify-center text-accent-text">
-                    <section.icon aria-hidden="true" className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-foreground">{section.title}</span>
-                    <span className="block text-xs text-muted-foreground">{section.description}</span>
-                  </span>
-                  <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft-foreground" />
-                </ScopedLink>
-              </li>
-            ))}
-          </ul>
-          {/* The cross-link out of the project area: the split is only discoverable if it says
-              where the other half is. */}
-          <p className="mt-5 w-full text-[12px] text-soft-foreground">
-            Appearance, notifications, host resources and the project registry live in{' '}
-            <RouterLink
-              to={GLOBAL_SETTINGS_HOME}
-              data-slot="settings-global-link"
-              className="underline underline-offset-2 hover:text-foreground"
+          <SettingsDraftScope>
+            {/* The index is a PAGE, not a menu: the folder, the registry facts, the concurrency
+                ceiling and Remove. */}
+            <ProjectGeneral />
+            <section className="rounded-lg border border-card-edge bg-card p-5 shadow-card"><ArchiveOnMergeField /></section>
+            <h2 className="settings-other-title mt-6 rounded-t-lg border border-b-0 border-card-edge bg-card px-5 pt-5 text-base font-semibold shadow-card md:hidden">Other project settings</h2>
+            <ul
+              data-slot="settings-index"
+              className="mt-7 flex w-full flex-col gap-5 md:hidden"
             >
-              Global settings
-            </RouterLink>
-            .
-          </p>
+              {visibleSettingsSections('project').map((section) => (
+                <li key={section.id}>
+                  <ScopedLink
+                    to={settingsSectionPath('project', section.id)}
+                    data-section={section.id}
+                    className="flex items-center gap-3.5 rounded-lg border border-card-edge bg-card p-4 shadow-card transition-colors hover:bg-card-2"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center text-accent-text">
+                      <section.icon aria-hidden="true" className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-foreground">{section.title}</span>
+                      <span className="block text-xs text-muted-foreground">{section.description}</span>
+                    </span>
+                    <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-soft-foreground" />
+                  </ScopedLink>
+                </li>
+              ))}
+            </ul>
+            {/* The cross-link out of the project area: the split is only discoverable if it says
+                where the other half is. */}
+            <p className="mt-5 w-full text-[12px] text-soft-foreground">
+              Appearance, preferences, host resources and the project registry live in{' '}
+              <RouterLink
+                to={GLOBAL_SETTINGS_HOME}
+                data-slot="settings-global-link"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Global settings
+              </RouterLink>
+              .
+            </p>
+          </SettingsDraftScope>
         </div>
       </div>
     </FormPage>

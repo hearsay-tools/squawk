@@ -8,16 +8,14 @@ import {
   type ConfigResponse,
   type SetConfigInput,
 } from '@open-mercato/cezar-api-client/contract/workspace'
-import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { useSavedDraft } from '@/lib/saved-draft'
 import { WorktreeCommandsStatus } from './worktree-commands-status'
 import { parseWorktreeSetupInput } from './worktree-setup-input'
 import { SettingsField } from './settings-field'
 import { useActiveProjectRoot } from './project-location'
 import { RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
-import { SaveRow } from './save-cue'
+import { useSettingsDraft } from './settings-save-bar'
 
 type WorktreeCommandsKey = 'worktreeSetup' | 'worktreeTeardown'
 
@@ -32,9 +30,6 @@ export interface WorktreeCommandsCopy {
   label: string
   example: string
   fileEditApplies: string
-  saved: string
-  cleared: string
-  save: string
 }
 
 export const WORKTREE_COMMANDS_COPY: Record<'setup' | 'teardown', WorktreeCommandsCopy> = {
@@ -48,9 +43,6 @@ export const WORKTREE_COMMANDS_COPY: Record<'setup' | 'teardown', WorktreeComman
     label: 'Worktree setup commands, one per line',
     example: 'npm ci',
     fileEditApplies: 'Valid file edits apply to new worktrees.',
-    saved: 'Worktree setup saved',
-    cleared: 'Worktree setup cleared',
-    save: 'Save setup',
   },
   teardown: {
     key: 'worktreeTeardown',
@@ -62,9 +54,6 @@ export const WORKTREE_COMMANDS_COPY: Record<'setup' | 'teardown', WorktreeComman
     label: 'Worktree teardown commands, one per line',
     example: 'docker compose down',
     fileEditApplies: 'Valid file edits apply to the next worker destroy.',
-    saved: 'Worktree teardown saved',
-    cleared: 'Worktree teardown cleared',
-    save: 'Save teardown',
   },
 }
 
@@ -109,16 +98,12 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
     commands.length === savedCommands.length &&
     commands.every((command, index) => command === savedCommands[index]) &&
     (commands.length === 0 || timeoutSeconds === savedTimeout)
-  // An invalid value on disk is a change to make even when the box matches "nothing saved".
-  const unchanged = issue === null && matchesSaved
-  useUnsentDraft(editable && !matchesSaved)
 
   const save = useMutation({
     mutationFn: (patch: SetConfigInput) => putConfig(patch),
     onSuccess: (result) => {
       queryClient.setQueryData(queryKeys.config, result)
       setText(commands.join('\n'))
-      toast(commands.length === 0 ? copy.cleared : copy.saved)
     },
     onError: (error: Error) => {
       toast(error.message, { tone: 'danger' })
@@ -127,7 +112,7 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
     },
   })
   const submit = () =>
-    save.mutate({
+    save.mutateAsync({
       [copy.key]:
         commands.length === 0
           ? null
@@ -137,6 +122,16 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
               ...(timeoutSeconds === WORKTREE_SETUP_DEFAULT_TIMEOUT_SECONDS ? {} : { timeoutSeconds }),
             },
     })
+
+  useSettingsDraft({
+    dirty: editable && !matchesSaved,
+    invalid: invalid !== null,
+    save: submit,
+    discard: () => {
+      setText(savedCommands.join('\n'))
+      setTimeoutText(String(savedTimeout))
+    },
+  })
 
   const control =
     'block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 read-only:bg-muted read-only:text-muted-foreground'
@@ -189,19 +184,6 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
             />
             <span>seconds</span>
           </label>
-          <SaveRow show={editable && unchanged && !save.isPending}>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              className="min-h-11 md:min-h-0"
-              data-action={`${copy.slot}-save`}
-              disabled={!editable || unchanged || invalid !== null || save.isPending}
-              onClick={submit}
-            >
-              {copy.save}
-            </Button>
-          </SaveRow>
         </div>
       </WorktreeCommandsStatus>
     </SettingsField>

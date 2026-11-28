@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import type { Accent, Density, Width } from '@/lib/appearance'
 import type { Theme } from '@/lib/theme'
 import { useProjectOrder } from '@/lib/use-project-order'
+import { SavedCue, useSavedCue } from './save-cue'
 
 /**
  * Settings → Appearance (R6 Step 1.3, spec §"Settings").
@@ -103,12 +104,15 @@ function Segmented<V extends string>({
   )
 }
 
-function Field({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Field({ title, hint, saved, children }: { title: string; hint: string; saved?: boolean; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
       <div>
         <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">{hint}</p>
+        <p className="text-[13px] text-muted-foreground">
+          {hint}
+          {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
+        </p>
       </div>
       {children}
     </section>
@@ -152,6 +156,13 @@ function ProjectOrderField() {
 export function AppearanceSection() {
   const { theme, setTheme } = useTheme()
   const { accent, density, width, setAccent, setDensity, setWidth } = useAppearance()
+  // Accent, density and width are workspace writes, so each shows the cue once its write lands.
+  const accentCue = useSavedCue()
+  const densityCue = useSavedCue()
+  const widthCue = useSavedCue()
+  const flashOn = (flash: () => void) => (written: boolean) => {
+    if (written) flash()
+  }
 
   return (
     <div
@@ -163,23 +174,25 @@ export function AppearanceSection() {
       </Field>
 
       {ACCENT_OPTIONS.length > 1 ? (
-        <Field title="Accent" hint="The cockpit brand accent. Saved with your workspace appearance.">
-          <Segmented slot="appearance-accent" label="Accent" value={accent} options={ACCENT_OPTIONS} onChange={setAccent} />
+        <Field title="Accent" hint="The cockpit brand accent. Saved with your workspace appearance." saved={accentCue.saved}>
+          <Segmented slot="appearance-accent" label="Accent" value={accent} options={ACCENT_OPTIONS} onChange={(next) => void setAccent(next).then(flashOn(accentCue.flash))} />
         </Field>
       ) : null}
 
       <Field
         title="Density"
         hint="Compact tightens spacing across the cockpit — text stays the same size."
+        saved={densityCue.saved}
       >
-        <Segmented slot="appearance-density" label="Density" value={density} options={DENSITY_OPTIONS} onChange={setDensity} />
+        <Segmented slot="appearance-density" label="Density" value={density} options={DENSITY_OPTIONS} onChange={(next) => void setDensity(next).then(flashOn(densityCue.flash))} />
       </Field>
 
       <Field
         title="Reading width"
         hint="Wide lets a task's session and commits use more of the screen. Narrow keeps a comfortable reading column. The Changes tab is always full-width."
+        saved={widthCue.saved}
       >
-        <Segmented slot="appearance-width" label="Reading width" value={width} options={WIDTH_OPTIONS} onChange={setWidth} />
+        <Segmented slot="appearance-width" label="Reading width" value={width} options={WIDTH_OPTIONS} onChange={(next) => void setWidth(next).then(flashOn(widthCue.flash))} />
       </Field>
 
       <ProjectOrderField />

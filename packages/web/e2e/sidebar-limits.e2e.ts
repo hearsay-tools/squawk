@@ -61,9 +61,9 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
       browser.waitForFunction(`!document.querySelector('#sidebar-${key}').disabled`)
       browser.fill(`#sidebar-${key}`, '1')
     }
-    focusWithKeyboard(browser, '[data-slot="sidebar-settings"] button[type="submit"]')
+    focusWithKeyboard(browser, '[data-action="settings-save"]')
     browser.press('Enter')
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar-settings"] [role="status"]')?.textContent === 'Sidebar limits saved.'`)
+    browser.waitForFunction(`(() => { const bar = document.querySelector('[data-slot="settings-save-bar"]'); return bar === null || bar.dataset.state === 'saved' })()`)
     browser.goto(`${base}/p/${project}/settings/sidebar`)
     browser.waitForFunction(`document.querySelector('#sidebar-overall')?.value === '3' && document.querySelector('#sidebar-working')?.value === '1'`)
     const facts = waitForSettledSample(browser, `(() => {

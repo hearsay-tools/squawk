@@ -97,13 +97,16 @@ const parallelSelect = () =>
   document.querySelector<HTMLSelectElement>('[data-slot="resources-max-parallel"]')
 const memoryInput = () =>
   document.querySelector<HTMLInputElement>('[data-slot="resources-memory-limit"]')
-const saveMemory = () =>
-  document.querySelector<HTMLButtonElement>('[data-action="resources-save-memory"]')
 const puts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')
 const monitoringSelect = () => document.querySelector<HTMLSelectElement>('[data-slot="resources-max-monitoring"]')
 const wakeMode = () => document.querySelector<HTMLButtonElement>('[data-slot="resources-monitoring-wake-mode"]')
 const wakeInterval = () => document.querySelector<HTMLInputElement>('[data-slot="resources-monitoring-wake-interval"]')
-const saveWake = () => document.querySelector<HTMLButtonElement>('[data-action="resources-save-monitoring-wake"]')
+const saveBar = () => document.querySelector('[data-slot="settings-save-bar"]')
+const barSave = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')
+const barDiscard = () => document.querySelector<HTMLButtonElement>('[data-action="settings-discard"]')
+/** The instant-save cue of the settings field that holds `control`. */
+const cueOf = (control: Element) =>
+  control.closest('.settings-field')?.querySelector('[data-slot="settings-saved-cue"]')?.textContent ?? null
 
 afterEach(() => {
   act(() => resetToasts())
@@ -197,22 +200,19 @@ describe('Global settings → Resources', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('keeps wake-ups parked by default and saves an explicit interval', async () => {
+  it('saves the wake-up switch on change, with the default interval and a Saved cue', async () => {
     serve({ monitoringWakeIntervalMinutes: null })
     renderResources()
     await waitFor(() => expect(wakeMode()).not.toBeNull())
     expect(wakeMode()!.getAttribute('aria-checked')).toBe('false')
     expect(wakeInterval()).toBeNull()
-    expect(saveWake()!.disabled).toBe(true)
     fireEvent.click(wakeMode()!)
-    expect(wakeMode()!.getAttribute('aria-checked')).toBe('true')
-    expect(wakeInterval()!.value).toBe('5')
-    expect(saveWake()!.disabled).toBe(false)
-    fireEvent.click(saveWake()!)
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ resources: { monitoringWakeIntervalMinutes: 5 } })
-    expect(await screen.findByText('Monitoring will re-check every 5 minutes')).toBeTruthy()
-    await waitFor(() => expect(saveWake()!.disabled).toBe(true))
+    await waitFor(() => expect(wakeMode()!.getAttribute('aria-checked')).toBe('true'))
+    expect(wakeInterval()!.value).toBe('5')
+    expect(cueOf(wakeMode()!)).toBe('Saved')
+    expect(saveBar()).toBeNull()
   })
 
   it.each(['0', '1.5', '61'])('rejects a wake interval of %s minutes', async (value) => {
@@ -223,52 +223,41 @@ describe('Global settings → Resources', () => {
     fireEvent.change(wakeInterval()!, { target: { value } })
     expect(wakeInterval()!.value).toBe(value)
     expect(screen.getByText('Enter a whole number from 1 to 60 minutes.')).toBeTruthy()
-    expect(saveWake()!.disabled).toBe(true)
-    fireEvent.click(saveWake()!)
+    expect(barSave()!.disabled).toBe(true)
+    fireEvent.click(barSave()!)
     expect(puts()).toHaveLength(0)
   })
 
-  it.each([1, 60])('saves the inclusive wake interval boundary of %s minutes', async (minutes) => {
+  it.each([1, 60])('saves the inclusive wake interval boundary of %s minutes from the bar', async (minutes) => {
     serve({ monitoringWakeIntervalMinutes: 10 })
     renderResources()
     await waitFor(() => expect(wakeInterval()).not.toBeNull())
     expect(wakeMode()!.getAttribute('aria-checked')).toBe('true')
     expect(wakeInterval()!.value).toBe('10')
-    expect(saveWake()!.disabled).toBe(true)
+    expect(saveBar()).toBeNull()
 
     fireEvent.change(wakeInterval()!, { target: { value: String(minutes) } })
-    expect(saveWake()!.disabled).toBe(false)
+    expect(barSave()!.disabled).toBe(false)
     expect(screen.queryByText('Enter a whole number from 1 to 60 minutes.')).toBeNull()
-    fireEvent.click(saveWake()!)
-    expect(await screen.findByText(`Monitoring will re-check every ${minutes} minutes`)).toBeTruthy()
-    expect(puts().at(-1)?.body).toEqual({ resources: { monitoringWakeIntervalMinutes: minutes } })
-    await waitFor(() => expect(saveWake()!.disabled).toBe(true))
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts().at(-1)?.body).toEqual({ resources: { monitoringWakeIntervalMinutes: minutes } }))
+    await waitFor(() => expect(saveBar()?.getAttribute('data-state')).toBe('saved'))
   })
 
-  it('parks monitoring with an invalid draft interval, then restores the saved parked state', async () => {
+  it('parks monitoring on switch-off even with an invalid draft interval', async () => {
     serve({ monitoringWakeIntervalMinutes: 10 })
     renderResources()
     await waitFor(() => expect(wakeInterval()).not.toBeNull())
     fireEvent.change(wakeInterval()!, { target: { value: '61' } })
     fireEvent.click(wakeMode()!)
 
-    expect(wakeMode()!.getAttribute('aria-checked')).toBe('false')
+    await waitFor(() => expect(puts().at(-1)?.body).toEqual({ resources: { monitoringWakeIntervalMinutes: null } }))
+    await waitFor(() => expect(wakeMode()!.getAttribute('aria-checked')).toBe('false'))
     expect(wakeInterval()).toBeNull()
-    expect(screen.queryByText('Enter a whole number from 1 to 60 minutes.')).toBeNull()
-    expect(saveWake()!.disabled).toBe(false)
-    fireEvent.click(saveWake()!)
-    expect(await screen.findByText('Monitoring will stay parked')).toBeTruthy()
-    expect(puts().at(-1)?.body).toEqual({ resources: { monitoringWakeIntervalMinutes: null } })
-    await waitFor(() => expect(saveWake()!.disabled).toBe(true))
-
-    fireEvent.click(wakeMode()!)
-    expect(wakeInterval()!.value).toBe('61')
-    expect(saveWake()!.disabled).toBe(true)
-    fireEvent.click(wakeMode()!)
-    expect(saveWake()!.disabled).toBe(true)
+    expect(saveBar()).toBeNull()
   })
 
-  it('shows auto-resume on by default and saves the opt-out', async () => {
+  it('shows auto-resume on by default and saves the opt-out on change', async () => {
     serve()
     renderResources()
     const select = await screen.findByRole('switch', { name: 'Auto-resume after a usage limit' })
@@ -279,8 +268,8 @@ describe('Global settings → Resources', () => {
     fireEvent.click(select)
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ resources: { autoResumeOnUsageLimit: false } })
-    expect(await screen.findByText('Tasks stopped by a usage limit will stay failed')).toBeTruthy()
     await waitFor(() => expect(select.getAttribute('aria-checked')).toBe('false'))
+    expect(cueOf(select)).toBe('Saved')
   })
 
   it('saves the auto-resume opt-in from an explicit off value', async () => {
@@ -290,12 +279,11 @@ describe('Global settings → Resources', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)
 
-    expect(await screen.findByText('Tasks stopped by a usage limit will resume themselves')).toBeTruthy()
-    expect(puts().at(-1)?.body).toEqual({ resources: { autoResumeOnUsageLimit: true } })
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+    expect(puts().at(-1)?.body).toEqual({ resources: { autoResumeOnUsageLimit: true } })
   })
 
-  it('disables resource controls during a save and applies the returned config', async () => {
+  it('disables resource controls during a save and keeps typed drafts across it', async () => {
     const state = serve({ monitoringWakeIntervalMinutes: 10, memoryLimitMb: 1024 })
     renderResources()
     await waitFor(() => expect(wakeInterval()).not.toBeNull())
@@ -316,11 +304,13 @@ describe('Global settings → Resources', () => {
 
     await waitFor(() => expect(parallelSelect()!.disabled).toBe(false))
     expect(parallelSelect()!.value).toBe('6')
-    expect(saveWake()!.disabled).toBe(false)
-    expect(saveMemory()!.disabled).toBe(false)
+    expect(cueOf(parallelSelect()!)).toBe('Saved')
+    expect(wakeInterval()!.value).toBe('20')
+    expect(memoryInput()!.value).toBe('2048')
+    expect(saveBar()?.textContent).toContain('Unsaved changes')
   })
 
-  it('shows a failed save as a danger toast and keeps the saved config', async () => {
+  it('shows a failed save as a danger toast and keeps the saved config, with no Saved cue', async () => {
     serve({ maxParallel: 2 })
     renderResources()
     await waitFor(() => expect(parallelSelect()).not.toBeNull())
@@ -334,45 +324,55 @@ describe('Global settings → Resources', () => {
     expect(message.closest('[role="status"]')?.getAttribute('data-tone')).toBe('danger')
     await waitFor(() => expect(parallelSelect()!.disabled).toBe(false))
     expect(parallelSelect()!.value).toBe('2')
+    expect(cueOf(parallelSelect()!)).toBe('')
   })
 
-  it('saves a memory limit, and an empty field clears it back to "no limit"', async () => {
+  it('saves a memory limit from the bar, and an empty field clears it back to "no limit"', async () => {
     serve({ memoryLimitMb: null })
     renderResources()
     await waitFor(() => expect(memoryInput()).not.toBeNull())
     expect(memoryInput()!.value).toBe('')
-    expect(saveMemory()!.disabled).toBe(true)
-    expect(saveMemory()!.parentElement?.querySelector('[data-slot="settings-save-cue"]')?.textContent).toBe('No unsaved changes')
+    expect(saveBar()).toBeNull()
 
     fireEvent.change(memoryInput()!, { target: { value: '2048' } })
-    expect(saveMemory()!.parentElement?.querySelector('[data-slot="settings-save-cue"]')).toBeNull()
-    fireEvent.click(saveMemory()!)
+    expect(saveBar()?.textContent).toContain('Unsaved changes')
+    fireEvent.click(barSave()!)
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ resources: { memoryLimitMb: 2048 } })
-    expect(await screen.findByText('Memory limit set to 2048 MiB')).toBeTruthy()
-    await waitFor(() => expect(saveMemory()!.disabled).toBe(true))
+    await waitFor(() => expect(saveBar()?.getAttribute('data-state')).toBe('saved'))
 
     fireEvent.change(memoryInput()!, { target: { value: '' } })
-    fireEvent.click(saveMemory()!)
+    fireEvent.click(barSave()!)
     await waitFor(() => expect(puts()).toHaveLength(2))
     expect(puts()[1]?.body).toEqual({ resources: { memoryLimitMb: null } })
-    expect(await screen.findByText('Memory limit cleared')).toBeTruthy()
-    await waitFor(() => expect(saveMemory()!.disabled).toBe(true))
   })
 
-  it('accepts the minimum memory limit and keeps an unchanged limit saved', async () => {
-    serve({ memoryLimitMb: 1024 })
+  it('saves the wake interval and the memory limit with one bar click', async () => {
+    serve({ monitoringWakeIntervalMinutes: 10, memoryLimitMb: 1024 })
     renderResources()
-    await waitFor(() => expect(memoryInput()).not.toBeNull())
-    expect(saveMemory()!.disabled).toBe(true)
-
+    await waitFor(() => expect(wakeInterval()).not.toBeNull())
+    fireEvent.change(wakeInterval()!, { target: { value: '20' } })
     fireEvent.change(memoryInput()!, { target: { value: '256' } })
-    expect(saveMemory()!.disabled).toBe(false)
-    expect(document.querySelector('[data-slot="resources-memory-invalid"]')).toBeNull()
-    fireEvent.click(saveMemory()!)
-    expect(await screen.findByText('Memory limit set to 256 MiB')).toBeTruthy()
-    expect(puts().at(-1)?.body).toEqual({ resources: { memoryLimitMb: 256 } })
-    await waitFor(() => expect(saveMemory()!.disabled).toBe(true))
+    expect(document.querySelectorAll('[data-action="settings-save"]')).toHaveLength(1)
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(2))
+    expect(puts().map((put) => put.body)).toEqual([
+      { resources: { monitoringWakeIntervalMinutes: 20 } },
+      { resources: { memoryLimitMb: 256 } },
+    ])
+  })
+
+  it('discards typed drafts from the bar', async () => {
+    serve({ monitoringWakeIntervalMinutes: 10, memoryLimitMb: 1024 })
+    renderResources()
+    await waitFor(() => expect(wakeInterval()).not.toBeNull())
+    fireEvent.change(wakeInterval()!, { target: { value: '20' } })
+    fireEvent.change(memoryInput()!, { target: { value: '2048' } })
+    fireEvent.click(barDiscard()!)
+    expect(wakeInterval()!.value).toBe('10')
+    expect(memoryInput()!.value).toBe('1024')
+    expect(saveBar()).toBeNull()
+    expect(puts()).toHaveLength(0)
   })
 
   it('rejects a memory limit below the floor — Save stays disabled and nothing is PUT', async () => {
@@ -382,7 +382,7 @@ describe('Global settings → Resources', () => {
 
     for (const bad of ['12', '1024.5', '-1']) {
       fireEvent.change(memoryInput()!, { target: { value: bad } })
-      expect(saveMemory()!.disabled).toBe(true)
+      expect(barSave()!.disabled).toBe(true)
       expect(document.querySelector('[data-slot="resources-memory-invalid"]')).not.toBeNull()
     }
     expect(puts()).toHaveLength(0)
@@ -461,8 +461,8 @@ describe('Global settings → Resources', () => {
       wakeInterval()!.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
-      fireEvent.click(saveWake()!)
-      await waitFor(() => expect(saveWake()!.disabled).toBe(true))
+      fireEvent.click(barSave()!)
+      await waitFor(() => expect(saveBar()?.getAttribute('data-state')).toBe('saved'))
       expect(hasUnsentInput()).toBe(false)
 
       fireEvent.change(wakeInterval()!, { target: { value: '10' } })
@@ -478,8 +478,8 @@ describe('Global settings → Resources', () => {
       memoryInput()!.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
-      fireEvent.click(saveMemory()!)
-      await waitFor(() => expect(saveMemory()!.disabled).toBe(true))
+      fireEvent.click(barSave()!)
+      await waitFor(() => expect(saveBar()?.getAttribute('data-state')).toBe('saved'))
       expect(hasUnsentInput()).toBe(false)
 
       fireEvent.change(memoryInput()!, { target: { value: '1024' } })

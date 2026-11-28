@@ -15,12 +15,11 @@ import { CodeEditor } from '@/components/code-editor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { toast } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { SessionContextPreviewPanel } from './session-context-preview'
 import { valueForKey } from './session-context-keys'
 import { FILE_TOKEN_LABEL, SESSION_CONTEXT_TOKENS, addRule, insertToken, lineRange } from './session-context-draft'
+import { useSettingsDraft } from './settings-save-bar'
 
 const DOCS_URL = 'https://github.com/hearsay-tools/squawk/blob/main/docs/context-injection.md'
 
@@ -126,8 +125,6 @@ function useSessionContextDraft(file: SessionContextFile, shared: SessionContext
 
   const content = draft ?? file.content
   const dirty = content !== file.content
-  // A draft counts as unsent even when the file has turned read only under it.
-  useUnsentDraft(dirty)
 
   const settled = useSettled(content)
   const sharedKey = `${shared.path}|${shared.exists ? '1' : '0'}|${shared.unreadableReason ?? ''}|${shared.content}`
@@ -166,29 +163,33 @@ function useSessionContextDraft(file: SessionContextFile, shared: SessionContext
     setBase(null)
     setFailure(null)
   }
-  /** `overwrite` saves over the version on disk now; a normal save names the draft's base. */
+  /** `overwrite` saves over the version on disk now; a normal save names the draft's base. The
+   *  promise rejects on failure, so the page's save bar keeps the draft counted as unsaved. */
   const save = (overwrite = false) => {
     const version = overwrite || base === null ? file.version : base.version
     setFailure(null)
     const sent = content
-    put.mutate(
-      { content: sent, version },
-      {
-        onSuccess: (saved) => {
-          // Text typed while the save was on its way stays as the draft, now based on the saved file.
-          const kept = draftRef.current !== null && draftRef.current !== sent
-          setDraftText(kept ? draftRef.current : null)
-          setBase(kept ? { version: saved.local.version } : null)
-          setShowDisk(false)
-          toast(`Saved ${saved.local.path}`)
+    return new Promise<void>((resolve, reject) => {
+      put.mutate(
+        { content: sent, version },
+        {
+          onSuccess: (saved) => {
+            // Text typed while the save was on its way stays as the draft, now based on the saved file.
+            const kept = draftRef.current !== null && draftRef.current !== sent
+            setDraftText(kept ? draftRef.current : null)
+            setBase(kept ? { version: saved.local.version } : null)
+            setShowDisk(false)
+            resolve()
+          },
+          onError: (error) => {
+            const conflict = error instanceof ApiError && error.status === 409
+            setFailure({ kind: conflict ? 'conflict' : 'error', message: error.message })
+            if (conflict) void refetch()
+            reject(error)
+          },
         },
-        onError: (error) => {
-          const conflict = error instanceof ApiError && error.status === 409
-          setFailure({ kind: conflict ? 'conflict' : 'error', message: error.message })
-          if (conflict) void refetch()
-        },
-      },
-    )
+      )
+    })
   }
 
   return {
@@ -205,6 +206,14 @@ function SessionContextWorkspace({ state, refetch }: { state: SessionContextStat
   const { content, problems, current } = editor
   const writable = local.writable
   const marked = useMemo(() => new Set(problems.flatMap((p) => (p.line === null ? [] : [p.line]))), [problems])
+  // A draft counts as unsent even when the file has turned read only under it; Save stays off
+  // until the server has checked this exact draft and found no problems.
+  useSettingsDraft({
+    dirty: editor.dirty,
+    invalid: !writable || !current || problems.length > 0,
+    save: () => editor.save(),
+    discard: editor.discard,
+  })
 
   if (!editor.localStarted && !shared.exists) {
     return (
@@ -220,7 +229,7 @@ function SessionContextWorkspace({ state, refetch }: { state: SessionContextStat
     <div data-slot="session-context-editor" data-reports-dirty="" className="flex flex-col gap-4">
       {!writable && editor.scope === 'local' && <ReadOnlyNotice reason={local.readOnlyReason} />}
       {editor.failure && writable && (
-        <SaveFailureNotice failure={editor.failure} showDisk={editor.showDisk} onShowDisk={editor.toggleDisk} onOverwrite={() => editor.save(true)} />
+        <SaveFailureNotice failure={editor.failure} showDisk={editor.showDisk} onShowDisk={editor.toggleDisk} onOverwrite={() => void editor.save(true).catch(() => {})} />
       )}
       {editor.showDisk && <DiskVersion content={local.content} />}
       {editor.previewError && (
@@ -269,16 +278,7 @@ function SessionContextWorkspace({ state, refetch }: { state: SessionContextStat
         />
       </div>
       {(editor.localStarted || editor.dirty) && (
-        <SaveBar
-          localPath={local.path}
-          writable={writable}
-          hasProblems={problems.length > 0}
-          dirty={editor.dirty}
-          saving={editor.saving}
-          canSave={writable && editor.dirty && !editor.saving && current && problems.length === 0}
-          onDiscard={editor.discard}
-          onSave={() => editor.save()}
-        />
+        <SaveNote localPath={local.path} hasProblems={problems.length > 0} />
       )}
     </div>
   )
@@ -492,30 +492,14 @@ function DiskVersion({ content }: { content: string }) {
   )
 }
 
-function SaveBar(props: {
-  localPath: string
-  writable: boolean
-  hasProblems: boolean
-  dirty: boolean
-  saving: boolean
-  canSave: boolean
-  onDiscard: () => void
-  onSave: () => void
-}) {
+/** Where a save lands, or why Save is off. The page's save bar holds Discard and Save. */
+function SaveNote({ localPath, hasProblems }: { localPath: string; hasProblems: boolean }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3">
-      <p data-slot="session-context-note" className="mr-auto text-[12px] text-soft-foreground">
-        {props.hasProblems
-          ? 'Save is off while the file has problems.'
-          : `Applies from the next session launch. Saved to ${props.localPath} (gitignored; does not dirty Git).`}
-      </p>
-      {props.writable && (
-        <>
-          <Button variant="outline" className="min-h-11" disabled={!props.dirty || props.saving} onClick={props.onDiscard}>Discard changes</Button>
-          <Button data-slot="session-context-save" className="min-h-11" disabled={!props.canSave} onClick={props.onSave}>{props.saving ? 'Saving…' : 'Save'}</Button>
-        </>
-      )}
-    </div>
+    <p data-slot="session-context-note" className="text-[12px] text-soft-foreground">
+      {hasProblems
+        ? 'Save is off while the file has problems.'
+        : `Applies from the next session launch. Saved to ${localPath} (gitignored; does not dirty Git).`}
+    </p>
   )
 }
 

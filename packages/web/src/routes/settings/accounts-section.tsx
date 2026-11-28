@@ -58,6 +58,7 @@ import { ManagedCli } from './managed-cli'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
 
 import { SettingsAgentPicker } from './settings-agent-picker'
+import { SavedCue, useSavedCue } from './save-cue'
 
 /**
  * Global settings → Agents (spec `.ai/specs/2026-07-29-agent-profiles.md`,
@@ -441,6 +442,8 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
     onSuccess: (result) => queryClient.setQueryData(workspaceQueryKeys.config, result),
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
+  const cue = useSavedCue()
+  const saveNow = (patch: SetWorkspaceConfigInput) => save.mutate(patch, { onSuccess: cue.flash })
 
   if (config.data === undefined) return null
 
@@ -458,7 +461,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
         <h3 className="text-[13px] font-semibold text-foreground">Defaults for new projects</h3>
         <p className="text-[13px] text-muted-foreground">
           What a project runs when it has not chosen for itself — set once instead of per
-          repository. A project that has chosen keeps its own.
+          repository. A project that has chosen keeps its own. <SavedCue saved={cue.saved} />
         </p>
       </div>
 
@@ -469,7 +472,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
         providerStatus={providerStatus}
         disabled={save.isPending}
         onPick={(picked) => {
-          if (picked !== runner) save.mutate({ agentDefaults: { runner: picked } })
+          if (picked !== runner) saveNow({ agentDefaults: { runner: picked } })
         }}
       />
 
@@ -491,7 +494,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
               value={models[entry.id] ?? ''}
               disabled={save.isPending}
               onChange={(event) =>
-                save.mutate({
+                saveNow({
                   // `null` clears the key back to "no opinion" — absence cannot say that in a
                   // partial patch, and a stale value would keep seeding every unconfigured project.
                   agentDefaults: {
@@ -737,6 +740,7 @@ function AccountManagement({ account, onRemove }: { account: AgentProfile; onRem
               />
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
                 data-action="account-rename-save"
                 disabled={rename.isPending || draft.trim() === '' || draft.trim() === account.label}

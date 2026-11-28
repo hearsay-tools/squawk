@@ -9,12 +9,11 @@ import { useWorkspaceConfig, workspaceQueryKeys } from '@/api/queries'
 import type { SetWorkspaceConfigInput, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Switch } from '@/components/ui/switch'
-import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { useSavedDraft } from '@/lib/saved-draft'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
-import { SaveRow } from './save-cue'
+import { useSavedCue } from './save-cue'
+import { useSettingsDraft } from './settings-save-bar'
 
 /**
  * Global settings → Resources: how hard the MACHINE works. `maxParallel` caps concurrent tasks
@@ -74,51 +73,52 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
 
-  // Memory edits locally and saves explicitly — an empty field means "no limit".
-  const [memory, setMemory] = useSavedDraft(
-    config.resources.memoryLimitMb ? String(config.resources.memoryLimitMb) : '',
-  )
+  // Each instant control has its own `Saved` cue, so the cue sits beside what changed.
+  const parallelCue = useSavedCue()
+  const monitoringCue = useSavedCue()
+  const wakeModeCue = useSavedCue()
+  const autoResumeCue = useSavedCue()
+  const composerCue = useSavedCue()
+  const saveNow = (patch: SetWorkspaceConfigInput, flash: () => void) => save.mutate(patch, { onSuccess: flash })
+
+  // The wake switch saves on change; the interval it reveals is a typed draft for the save bar.
   const configuredWake = config.resources.monitoringWakeIntervalMinutes ?? null
-  const [wakeMode, setWakeMode] = useSavedDraft<'park' | 'interval'>(configuredWake === null ? 'park' : 'interval')
+  const wakeMode: 'park' | 'interval' = configuredWake === null ? 'park' : 'interval'
   const [wakeInterval, setWakeInterval] = useSavedDraft(String(configuredWake ?? 5))
   const wakeNum = Number(wakeInterval)
   const wakeInvalid = !Number.isInteger(wakeNum) || wakeNum < WAKE_INTERVAL_MIN || wakeNum > WAKE_INTERVAL_MAX
-  const wakeSaved = wakeMode === 'park'
-    ? configuredWake === null
-    : !wakeInvalid && configuredWake === wakeNum
   const showInvalid = wakeMode === 'interval' && wakeInvalid
-  const saveWake = () => save.mutate(
-    { resources: { monitoringWakeIntervalMinutes: wakeMode === 'park' ? null : wakeNum } },
-    { onSuccess: () => toast(wakeMode === 'park' ? 'Monitoring will stay parked' : `Monitoring will re-check every ${wakeNum} minutes`) },
+  const setWakeMode = (mode: 'park' | 'interval') => saveNow(
+    { resources: { monitoringWakeIntervalMinutes: mode === 'park' ? null : wakeInvalid ? 5 : wakeNum } },
+    wakeModeCue.flash,
   )
+  useSettingsDraft({
+    dirty: configuredWake !== null && wakeInterval !== String(configuredWake),
+    invalid: wakeInvalid,
+    save: () => save.mutateAsync({ resources: { monitoringWakeIntervalMinutes: wakeNum } }),
+    discard: () => setWakeInterval(String(configuredWake ?? 5)),
+  })
   // Shipped ON: a server that predates the key answers without it, and reading that as "off"
   // would silently disable the feature on the one client that cannot tell the difference.
   const autoResume = config.resources.autoResumeOnUsageLimit ?? true
-  const saveAutoResume = (on: boolean) => save.mutate(
-    { resources: { autoResumeOnUsageLimit: on } },
-    {
-      onSuccess: () => toast(
-        on
-          ? 'Tasks stopped by a usage limit will resume themselves'
-          : 'Tasks stopped by a usage limit will stay failed',
-      ),
-    },
-  )
+  const saveAutoResume = (on: boolean) => saveNow({ resources: { autoResumeOnUsageLimit: on } }, autoResumeCue.flash)
+
+  // Memory is typed — an empty field means "no limit".
+  const savedMemory = config.resources.memoryLimitMb ? String(config.resources.memoryLimitMb) : ''
+  const [memory, setMemory] = useSavedDraft(savedMemory)
   const memoryNum = memory.trim() === '' ? 0 : Number(memory)
   const memoryInvalid =
     memory.trim() !== '' && (!Number.isInteger(memoryNum) || memoryNum < MEMORY_MIN_MB)
   const memorySaved = (config.resources.memoryLimitMb ?? 0) === (memoryInvalid ? -1 : memoryNum)
-  const saveMemory = () =>
-    save.mutate(
-      // 0, not null: the workspace schema's "no limit" IS 0 (`memoryLimitMb: null` is also
-      // accepted, but the route's nullable field means "clear", and clearing to the default
-      // would be a different value than the user asked for).
-      { resources: { memoryLimitMb: memoryNum === 0 ? null : memoryNum } },
-      {
-        onSuccess: () =>
-          toast(memoryNum === 0 ? 'Memory limit cleared' : `Memory limit set to ${memoryNum} MiB`),
-      },
-    )
+  useSettingsDraft({
+    dirty: !memorySaved,
+    invalid: memoryInvalid,
+    // 0, not null: the workspace schema's "no limit" IS 0 (`memoryLimitMb: null` is also
+    // accepted, but the route's nullable field means "clear", and clearing to the default
+    // would be a different value than the user asked for).
+    save: () => save.mutateAsync({ resources: { memoryLimitMb: memoryNum === 0 ? null : memoryNum } }),
+    discard: () => setMemory(savedMemory),
+  })
   const composerDefaults = config.composerDefaults ?? {
     autonomous: null,
     worktree: null,
@@ -128,9 +128,9 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
   const saveComposerDefault = (
     key: 'autonomous' | 'worktree',
     value: string,
-  ) => save.mutate({
+  ) => saveNow({
     composerDefaults: { [key]: value === 'inherit' ? null : value === 'on' },
-  })
+  }, composerCue.flash)
 
   return (
     <div
@@ -139,15 +139,17 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
     >
       <MaxParallelField
         maxParallel={config.resources.maxParallel}
-        onSelect={(n) => save.mutate({ resources: { maxParallel: n } })}
+        onSelect={(n) => saveNow({ resources: { maxParallel: n } }, parallelCue.flash)}
         disabled={save.isPending}
+        saved={parallelCue.saved}
       />
 
       <MaxMonitoringField
         maxParallel={config.resources.maxParallel}
         maxMonitoringSessions={config.resources.maxMonitoringSessions}
-        onSelect={(n) => save.mutate({ resources: { maxMonitoringSessions: n } })}
+        onSelect={(n) => saveNow({ resources: { maxMonitoringSessions: n } }, monitoringCue.flash)}
         disabled={save.isPending}
+        saved={monitoringCue.saved}
       />
 
       <WakeField
@@ -156,14 +158,14 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
         wakeInterval={wakeInterval}
         setWakeInterval={setWakeInterval}
         showInvalid={showInvalid}
-        wakeSaved={wakeSaved}
-        saveWake={saveWake}
+        saved={wakeModeCue.saved}
         saveIsPending={save.isPending}
       />
 
       <SettingsField
         title="Auto-resume after a usage limit"
         hint="Resumes eligible tasks at the reset time the provider reports. Saves automatically."
+        saved={autoResumeCue.saved}
       >
         <Switch
           aria-label="Auto-resume after a usage limit"
@@ -178,8 +180,6 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
         memory={memory}
         setMemory={setMemory}
         memoryInvalid={memoryInvalid}
-        memorySaved={memorySaved}
-        saveMemory={saveMemory}
         saveIsPending={save.isPending}
       />
 
@@ -187,6 +187,7 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
         composerDefaults={composerDefaults}
         saveComposerDefault={saveComposerDefault}
         saveIsPending={save.isPending}
+        saved={composerCue.saved}
       />
     </div>
   )
@@ -197,15 +198,18 @@ function MaxParallelField({
   maxParallel,
   onSelect,
   disabled,
+  saved,
 }: {
   maxParallel: number
   onSelect: (n: number) => void
   disabled: boolean
+  saved: boolean
 }) {
   return (
     <SettingsField
       title="Max parallel tasks"
       hint="Limits how many tasks run at once. Saves automatically."
+      saved={saved}
     >
       <SettingsSelect
         aria-label="Max parallel tasks"
@@ -244,16 +248,19 @@ function MaxMonitoringField({
   maxMonitoringSessions,
   onSelect,
   disabled,
+  saved,
 }: {
   maxParallel: number
   maxMonitoringSessions: number | undefined
   onSelect: (n: number) => void
   disabled: boolean
+  saved: boolean
 }) {
   return (
     <SettingsField
       title="Extra monitoring sessions"
       hint="Extra slots reserved for monitoring sessions. Saves automatically."
+      saved={saved}
     >
       <SettingsSelect
         aria-label="Extra monitoring sessions"
@@ -275,15 +282,14 @@ function MaxMonitoringField({
 }
 
 /** The monitoring wake-up field: parked by default, an explicit interval when switched on
- *  (checked), with its own Save button and invalid-value note. */
+ *  (checked). The switch saves on change; the interval goes through the save bar. */
 function WakeField({
   wakeMode,
   setWakeMode,
   wakeInterval,
   setWakeInterval,
   showInvalid,
-  wakeSaved,
-  saveWake,
+  saved,
   saveIsPending,
 }: {
   wakeMode: 'park' | 'interval'
@@ -291,15 +297,14 @@ function WakeField({
   wakeInterval: string
   setWakeInterval: (value: string) => void
   showInvalid: boolean
-  wakeSaved: boolean
-  saveWake: () => void
+  saved: boolean
   saveIsPending: boolean
 }) {
-  useUnsentDraft(!wakeSaved)
   return (
     <SettingsField
       title="Monitoring wake-up"
       hint="Wake monitoring sessions periodically."
+      saved={saved}
     >
       <div data-reports-dirty="" className="settings-resource-controls flex flex-wrap items-center gap-2">
         <Switch
@@ -327,9 +332,6 @@ function WakeField({
             <span className="text-xs text-muted-foreground">minutes</span>
           </>
         ) : null}
-        <SaveRow show={wakeSaved && !showInvalid && !saveIsPending}>
-          <Button type="button" variant="primary" size="sm" data-action="resources-save-monitoring-wake" disabled={wakeSaved || showInvalid || saveIsPending} onClick={saveWake}>Save</Button>
-        </SaveRow>
       </div>
       {showInvalid ? (
         <p data-slot="resources-monitoring-wake-invalid" className="text-xs text-danger">Enter a whole number from 1 to 60 minutes.</p>
@@ -343,18 +345,13 @@ function MemoryField({
   memory,
   setMemory,
   memoryInvalid,
-  memorySaved,
-  saveMemory,
   saveIsPending,
 }: {
   memory: string
   setMemory: (value: string) => void
   memoryInvalid: boolean
-  memorySaved: boolean
-  saveMemory: () => void
   saveIsPending: boolean
 }) {
-  useUnsentDraft(!memorySaved)
   return (
     <SettingsField
       title="Per-task memory limit"
@@ -375,18 +372,6 @@ function MemoryField({
           className="block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
         />
         <span className="text-xs text-muted-foreground">MiB</span>
-        <SaveRow show={memorySaved && !memoryInvalid && !saveIsPending}>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            data-action="resources-save-memory"
-            disabled={memorySaved || memoryInvalid || saveIsPending}
-            onClick={saveMemory}
-          >
-            Save
-          </Button>
-        </SaveRow>
       </div>
       {memoryInvalid ? (
         <p data-slot="resources-memory-invalid" className="text-xs text-danger">
@@ -408,15 +393,18 @@ function ComposerDefaultsField({
   composerDefaults,
   saveComposerDefault,
   saveIsPending,
+  saved,
 }: {
   composerDefaults: NonNullable<WorkspaceConfigResponse['composerDefaults']>
   saveComposerDefault: (key: 'autonomous' | 'worktree', value: string) => void
   saveIsPending: boolean
+  saved: boolean
 }) {
   return (
     <SettingsField
       title="New task defaults"
       hint="Apply to new tasks unless overridden."
+      saved={saved}
     >
       <div className="grid gap-4 sm:grid-cols-2" data-slot="resources-composer-defaults">
         <label className="grid gap-1.5 text-sm sm:grid-cols-1">
