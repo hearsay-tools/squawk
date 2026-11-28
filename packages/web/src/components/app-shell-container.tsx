@@ -2,7 +2,7 @@ import { projectAddress } from '@/api/run-address'
 import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { useHealth, useProjectRuns, useProjects } from '@/api/queries'
+import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { AppShell } from '@/components/app-shell'
@@ -179,13 +179,20 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     selectTitle,
   ).data
 
+  // The shell sits above ProjectScopeProvider. Explicitly address scoped tasks so a
+  // direct link cannot fetch a different project's task from the boot project.
+  const fallbackId = selectedTitle ? undefined : titleContext.taskId ?? undefined
+  const unscopedRun = useRun(projectId === null ? fallbackId : undefined)
+  const scopedRun = useProjectRun(projectId ?? undefined, fallbackId)
+  const fallbackRun = projectId === null ? unscopedRun.data : scopedRun.data
+
   const { globalSettings, projectName, titleRun, pageLabel } = shellTitleParts(
     pathname,
     activeProject,
     isBootProject,
     health.data,
     titleContext,
-    selectedTitle,
+    selectedTitle ?? fallbackRun,
   )
 
   useDocumentTitle({ projectName, pageLabel })

@@ -334,3 +334,18 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(within(combined).getByRole('button', { name: /webhook actions/i })).toBeTruthy()
   })
 })
+
+it.each([360, 390])('shows the overflow cue only while tabs remain beyond the end at %spx', (width) => {
+  renderScreen()
+  const row = document.querySelector('[data-slot="run-tabs"]')!
+  Object.defineProperties(row, {
+    scrollWidth: { configurable: true, value: 600 },
+    clientWidth: { configurable: true, value: width },
+    scrollLeft: { configurable: true, value: 0 },
+  })
+  fireEvent.scroll(row)
+  expect(row.getAttribute('data-overflow-end')).toBe('true')
+  Object.defineProperty(row, 'scrollLeft', { configurable: true, value: 600 - width })
+  fireEvent.scroll(row)
+  expect(row.hasAttribute('data-overflow-end')).toBe(false)
+})

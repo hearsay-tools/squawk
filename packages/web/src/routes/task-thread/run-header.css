@@ -35,7 +35,11 @@
 [data-slot='run-tabs'] > [data-slot='run-tabs-more'] { height: 44px; padding-inline: 4px; font-size: 12px; font-weight: 400; }
 [data-slot='run-tabs'] > a[aria-current='page'] { color: var(--foreground); border-block-end-color: var(--accent-text); }
 @media (max-width: 767px) {
-  [data-slot='run-tabs'] { gap: calc(var(--spacing) * 5); }
+  [data-slot='run-tabs'] { gap: calc(var(--spacing) * 2); }
+  [data-slot='run-tabs'] > :is(a, button) { min-inline-size: 44px; }
+  [data-slot='run-tabs'][data-overflow-end] {
+    mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+  }
 }
 
 [data-slot='run-tabs'] { margin-block-start: calc(var(--spacing) * 3); }
@@ -95,4 +99,8 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot='run-tabs'] { scroll-behavior: smooth; }
 }

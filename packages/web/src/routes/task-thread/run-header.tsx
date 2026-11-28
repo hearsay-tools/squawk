@@ -293,6 +293,18 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
   // Below md the tab row scrolls sideways rather than wrapping, so a tab can sit past the right
   // edge. The one the reader is on is brought into view — it may have been in the "+N" menu.
   const tabRowRef = useRef<HTMLDivElement>(null)
+  const [overflowEnd, setOverflowEnd] = useState(false)
+  useEffect(() => {
+    const row = tabRowRef.current
+    if (!row || isDesktop) { setOverflowEnd(false); return }
+    const update = () => setOverflowEnd(row.scrollWidth - row.clientWidth - row.scrollLeft > 1)
+    const observer = new ResizeObserver(update)
+    observer.observe(row)
+    for (const child of row.children) observer.observe(child)
+    row.addEventListener('scroll', update, { passive: true })
+    update()
+    return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
+  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files])
   // Keyed by the inline tab set too, not just the active item: a URL-only reference becomes a tab
   // only once `repoBase` resolves, so the active link can appear after mount (review g3 #2).
   const activeItemKey = activeItem ? `${activeItem.kind}#${activeItem.number}` : null
@@ -306,8 +318,9 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
       ref={tabRowRef}
       data-slot="run-tabs"
       data-phone-bar={phoneBar || undefined}
+      data-overflow-end={overflowEnd || undefined}
       className={cn(
-        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-11 max-md:[&>a]:px-3.5 max-md:[&>a]:text-[13.5px]',
+        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-11 max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
         phoneBar ? 'mt-0' : 'mt-3',
       )}
     >
