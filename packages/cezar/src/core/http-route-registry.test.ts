@@ -57,6 +57,8 @@ describe('HTTP route registry', () => {
       .toThrow(/unsupported scope/);
     expect(() => registry.registerHttpRoute({ kind: 'bundle', id: 'no-fn', scope: 'project' } as never))
       .toThrow(/needs a createRoutes function/);
+    expect(() => registry.registerHttpRoute({ kind: 'bundle', id: 'async-fn', scope: 'project', createRoutes: async () => new Hono() } as never))
+      .toThrow(/must be synchronous/);
     expect(() => registry.registerHttpRoute({ kind: 'unknown', id: 'bad-kind' } as never))
       .toThrow(/unsupported kind/);
     expect(() => registry.registerHttpRoute(handlerRoute('bad-path', '/outside'))).toThrow(/path must start with '\/api\/v1\/'/);

@@ -91,6 +91,9 @@ function checkBundleShape(route: HttpBundleRouteDefinition): void {
   if (typeof route.createRoutes !== 'function') {
     throw new Error(`HTTP routes: '${route.id}' needs a createRoutes function.`);
   }
+  if (route.createRoutes.constructor?.name === 'AsyncFunction') {
+    throw new Error(`HTTP routes: '${route.id}' createRoutes must be synchronous.`);
+  }
 }
 
 function checkShape(route: HttpRouteDefinition): void {

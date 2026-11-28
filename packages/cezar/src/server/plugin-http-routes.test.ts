@@ -189,42 +189,60 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
 
   it('isolates failing non-bundled route bundle factories so cockpit startup and remaining routes succeed', async () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const routes: HttpRouteDefinition[] = [
-      {
-        kind: 'bundle',
-        id: 'broken-host-bundle',
-        scope: 'project',
-        createRoutes: () => { throw new Error('boom during route creation'); },
-      },
-      {
-        kind: 'bundle',
-        id: 'wildcard-host-bundle',
-        scope: 'project',
-        createRoutes: () => new Hono<ProjectApiEnv>().use('*', async (_c, next) => { await next(); }),
-      },
-      {
-        kind: 'bundle',
-        id: 'healthy-bundle',
-        scope: 'project',
-        createRoutes: () => new Hono<ProjectApiEnv>().get('/healthy-plugin', (c) => c.json({ ok: true, id: c.get('project').id })),
-      },
-    ];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const routes: HttpRouteDefinition[] = [
+        {
+          kind: 'bundle',
+          id: 'broken-host-bundle',
+          scope: 'project',
+          createRoutes: () => { throw new Error('boom during route creation'); },
+        },
+        {
+          kind: 'bundle',
+          id: 'rejected-promise-host-bundle',
+          scope: 'project',
+          createRoutes: () => Promise.reject(new Error('async boom')) as unknown as Hono,
+        },
+        {
+          kind: 'bundle',
+          id: 'wildcard-host-bundle',
+          scope: 'project',
+          createRoutes: () => new Hono<ProjectApiEnv>().use('*', async (_c, next) => { await next(); }),
+        },
+        {
+          kind: 'bundle',
+          id: 'healthy-bundle',
+          scope: 'project',
+          createRoutes: () => new Hono<ProjectApiEnv>().get('/healthy-plugin', (c) => c.json({ ok: true, id: c.get('project').id })),
+        },
+      ];
 
-    const app = createApp({
-      home: testHome(),
-      repoRoot,
-      store,
-      manager: {} as RunManager,
-      version: '0.0.0-test',
-      httpRoutes: routes,
-    });
+      const app = createApp({
+        home: testHome(),
+        repoRoot,
+        store,
+        manager: {} as RunManager,
+        version: '0.0.0-test',
+        httpRoutes: routes,
+      });
 
-    expect((await apiRequest(app, '/api/v1/healthy-plugin')).status).toBe(200);
-    expect((await apiRequest(app, '/api/v1/health')).status).toBe(200);
-    const warnings = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
-    expect(warnings).toContain('broken-host-bundle');
-    expect(warnings).toContain('boom during route creation');
-    expect(warnings).toContain('wildcard-host-bundle');
+      // One check-phase turn lets Node emit unhandledRejection if the rejected Promise was not consumed.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect((await apiRequest(app, '/api/v1/healthy-plugin')).status).toBe(200);
+      expect((await apiRequest(app, '/api/v1/health')).status).toBe(200);
+      const warnings = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+      expect(warnings).toContain('broken-host-bundle');
+      expect(warnings).toContain('boom during route creation');
+      expect(warnings).toContain('rejected-promise-host-bundle');
+      expect(warnings).toContain('must be synchronous');
+      expect(warnings).toContain('wildcard-host-bundle');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 
   it('skips a host plugin whose createRoutes throws after bootRuntime without aborting createApp', async () => {

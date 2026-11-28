@@ -86,6 +86,11 @@ function errorText(error: unknown): string {
 }
 
 function validateBundleSubApp(route: HttpBundleRouteDefinition, subApp: unknown): Hono<any, any, any> {
+  if ((typeof subApp === 'object' || typeof subApp === 'function') && subApp !== null && typeof (subApp as PromiseLike<unknown>).then === 'function') {
+    // Consume any rejection from a JS plugin that returned a Promise/thenable so Node never terminates on unhandledRejection.
+    void Promise.resolve(subApp).catch(() => undefined);
+    throw new Error(`HTTP route bundle '${route.id}' createRoutes() must be synchronous and return a Hono instance.`);
+  }
   if (typeof subApp !== 'object' || subApp === null || !Array.isArray((subApp as Hono).routes)) {
     throw new Error(`HTTP route bundle '${route.id}' createRoutes() must return a Hono instance.`);
   }
