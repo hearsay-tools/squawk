@@ -1,4 +1,4 @@
-import { TASK_COLUMNS, taskColumnsForCapabilities } from './task-columns'
+import { TASK_COLUMNS, taskColumnsForCapabilities, unifiedTableColumns } from './task-columns'
 import { describe, expect, it } from 'vitest'
 import { taskListKeepMounted, taskResourceGrid, virtualizeTaskList } from './task-list-render'
 
@@ -50,4 +50,12 @@ it('reserves expanded header labels, chevrons and padding without exceeding the 
   for (const branch of [false, true]) {
     expect(taskResourceGrid(columns, { branch }).minInlineSize).toBeLessThanOrEqual(1042)
   }
+})
+
+
+it('keeps full Changes counts in summary tables while budgeting compact Resource counts', () => {
+  expect(unifiedTableColumns().find((column) => column.id === 'diff')?.width).toBe('80px')
+  const columns = taskColumnsForCapabilities({ tokens: true, cost: true })
+  const tracks = taskResourceGrid(columns, {})['--task-columns'].replace(/minmax\(([^,]+), 1fr\)/, '$1').split(' ')
+  expect(tracks[columns.findIndex((column) => column.id === 'diff')]).toBe('70px')
 })

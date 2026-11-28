@@ -18,7 +18,7 @@ export function taskListKeepMounted(keys: readonly string[], focused: string | n
 export function taskResourceGrid(columns: readonly TaskColumnDefinition[], expanded: NormalizedExpandedColumns) {
   const widths = columns.map((column) => {
     if (!isColumnExpanded(column.id, expanded)) return 42
-    return Number.parseFloat(column.width ?? '100')
+    return Number.parseFloat(column.resourceWidth ?? column.width ?? '100')
   })
   return {
     '--task-columns': columns.map((column, index) => column.id === 'task' ? 'minmax(220px, 1fr)' : `${widths[index]}px`).join(' '),

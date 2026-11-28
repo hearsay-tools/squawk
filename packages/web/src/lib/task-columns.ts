@@ -66,6 +66,8 @@ export interface TaskColumnDefinition {
   align: 'left' | 'right'
   /** Preferred expanded width. Extra table width is distributed after these readable defaults. */
   width?: string
+  /** Resource cells can use less space when their content uses compact notation. */
+  resourceWidth?: string
   icon?: TaskColumnIcon | undefined
   capability?: 'tokens' | 'cost'
 }
@@ -104,7 +106,7 @@ export const TASK_COLUMNS = [
     width: '76px',
     icon: 'branch',
   },
-  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '70px', icon: 'diff' },
+  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '80px', resourceWidth: '70px', icon: 'diff' },
   {
     id: 'reference',
     label: 'Ref',
