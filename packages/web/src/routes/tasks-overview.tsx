@@ -219,6 +219,14 @@ export function TasksOverview({
   const revealed = new Set<BucketLabel>(needle ? groups.map((group) => group.label) : [])
   const folds = useTaskListFoldsFromUrl(foldScope, view, revealed, () => setQuery(''))
   const pinToggle = view === 'archived' ? undefined : onTogglePin
+  const bulkActionProps = {
+    view,
+    unread: derived.unread,
+    finished: derived.finished,
+    archivePending,
+    onMarkAllRead: () => onMarkAllRead(originAutomationFlag(origin)),
+    onArchiveFinished: () => onArchiveFinished(originAutomationFlag(origin)),
+  }
 
   return (
     <TaskTitleEditorProvider runs={archivedPages ? [...all, ...archivedPages.runs] : all} onRename={onRename}>
@@ -243,17 +251,7 @@ export function TasksOverview({
               }
             />
           ),
-          secondaryActions: (
-            <TaskBulkActions
-              surface="desktop"
-              view={view}
-              unread={derived.unread}
-              finished={derived.finished}
-              archivePending={archivePending}
-              onMarkAllRead={() => onMarkAllRead(originAutomationFlag(origin))}
-              onArchiveFinished={() => onArchiveFinished(originAutomationFlag(origin))}
-            />
-          ),
+          secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
         })}
         sparseFooter={tasksOverviewSparseFooter(runs !== undefined, derived.visibleCount, view, needle)}
       >
@@ -281,17 +279,7 @@ export function TasksOverview({
             groupLabels={groups.map((group) => group.label)}
             allGroupsCollapsed={areAllGroupsCollapsed(groups.map((group) => group.label), folds.isCollapsed)}
             onSetAllFolds={folds.setAll}
-            mobileActions={
-              <TaskBulkActions
-                surface="mobile"
-                view={view}
-                unread={derived.unread}
-                finished={derived.finished}
-                archivePending={archivePending}
-                onMarkAllRead={() => onMarkAllRead(originAutomationFlag(origin))}
-                onArchiveFinished={() => onArchiveFinished(originAutomationFlag(origin))}
-              />
-            }
+            mobileActions={<TaskBulkActions surface="mobile" {...bulkActionProps} />}
           />
           <div className="flex min-w-0 flex-1 flex-col">
             {runs === undefined ? (

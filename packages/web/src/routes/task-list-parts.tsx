@@ -399,7 +399,8 @@ export function TaskControlStrip({
   mobileActions?: ReactNode
 }) {
   const [ownOriginOpen, setOwnOriginOpen] = React.useState(origin !== 'all')
-  const showOwnOriginToggle = mobileOriginOpen === undefined && (automations || origin !== 'all')
+  const showOwnOriginToggle =
+    mobileOriginOpen === undefined && (automations || originCounts.automations > 0 || origin !== 'all')
   const originVisibleOnMobile = mobileOriginOpen ?? ownOriginOpen
   return (
     <div data-slot="tasks-toolbar" className="flex flex-wrap items-center gap-2">

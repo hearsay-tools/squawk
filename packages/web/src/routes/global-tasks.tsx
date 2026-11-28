@@ -502,6 +502,8 @@ export function GlobalTasksRoute() {
     </Button>
   )
 
+  const bulkActionProps = { view, ...bulk }
+
   return (
     <TablePage
       route="global-tasks"
@@ -531,18 +533,7 @@ export function GlobalTasksRoute() {
             }
           />
         ),
-        secondaryActions: (
-          <TaskBulkActions
-            surface="desktop"
-            view={view}
-            unread={bulk.unread}
-            finished={bulk.finished}
-            archivePending={bulk.archivePending}
-            markReadPending={bulk.markReadPending}
-            onMarkAllRead={bulk.onMarkAllRead}
-            onArchiveFinished={bulk.onArchiveFinished}
-          />
-        ),
+        secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
       })}
       sparseFooter={globalTasksSparseFooter(
         index.data !== undefined,
@@ -580,18 +571,7 @@ export function GlobalTasksRoute() {
           onSetAllFolds={folds.setAll}
           extraControls={filtersToggle}
           mobileOriginOpen={filterDetailsOpen || origin !== 'all'}
-          mobileActions={
-            <TaskBulkActions
-              surface="mobile"
-              view={view}
-              unread={bulk.unread}
-              finished={bulk.finished}
-              archivePending={bulk.archivePending}
-              markReadPending={bulk.markReadPending}
-              onMarkAllRead={bulk.onMarkAllRead}
-              onArchiveFinished={bulk.onArchiveFinished}
-            />
-          }
+          mobileActions={<TaskBulkActions surface="mobile" {...bulkActionProps} />}
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">
