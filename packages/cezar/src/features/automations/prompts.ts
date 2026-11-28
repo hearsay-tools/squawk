@@ -12,7 +12,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 /** This process's own `automation` command, shell-quoted — the same construction as `artifact publish`. */
 export function automationCliCommand(): string {
   const source = import.meta.url.endsWith('.ts');
-  const entry = fileURLToPath(new URL(source ? '../index.ts' : '../index.js', import.meta.url));
+  const entry = fileURLToPath(new URL(source ? '../../index.ts' : '../../index.js', import.meta.url));
   return [process.execPath, ...(source ? ['--import', import.meta.resolve('tsx')] : []), entry].map(quote).join(' ') + ' automation';
 }
 

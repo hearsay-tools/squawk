@@ -1,4 +1,6 @@
 import '../../core/register-all-runners.testkit.ts';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { createAutomationInputSchema } from '@open-mercato/cezar-contract/automations';
@@ -133,7 +135,10 @@ describe('automationsPrompt', () => {
 
   it('builds the CLI command from this process, quoted for a POSIX shell', () => {
     const cli = automationCliCommand();
+    const expectedEntry = fileURLToPath(new URL('../../index.ts', import.meta.url));
+    expect(existsSync(expectedEntry)).toBe(true);
     expect(cli.startsWith(`'${process.execPath}'`)).toBe(true);
+    expect(cli).toContain(`'${expectedEntry}'`);
     expect(cli.endsWith(' automation')).toBe(true);
   });
 });

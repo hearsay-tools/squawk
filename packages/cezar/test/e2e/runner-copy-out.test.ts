@@ -162,7 +162,7 @@ test('every copied dist/runners folder loads and runs without bundled runners', 
     // The empty runners folder, the shipped features folder and the host folder, each read once.
     assert.equal(probeReport.folders.length, 3, 'CLI bootRuntime should reuse wrapper boot without re-reading plugin folders');
     // No bundled runner loads; the bundled features still do.
-    assert.deepEqual(probeReport.loaded.filter(p => p.source === 'bundled').map(p => p.name), ['jobs', 'mcp']);
+    assert.deepEqual(probeReport.loaded.filter(p => p.source === 'bundled').map(p => p.name), ['automations', 'jobs', 'mcp']);
     assert.deepEqual(probeReport.failed, []);
     const probe = probeReport.loaded.filter(p => p.source === 'host');
     assert.equal(probe.length, 1);
