@@ -183,8 +183,8 @@ test('every copied dist/runners folder loads and runs without bundled runners', 
     const copyPluginsRes = await runWrapped(packageRoot, homeDir, root, ['plugins', '--json']);
     assert.equal(copyPluginsRes.code, 0, copyPluginsRes.stderr);
     const copyPlugins = JSON.parse(copyPluginsRes.stdout) as PluginsJson;
-    // No bundled runner loads; the bundled jobs feature still does.
-    assert.deepEqual(copyPlugins.loaded.filter(p => p.source === 'bundled').map(p => p.name), ['jobs', 'mcp']);
+    // No bundled runner loads; the bundled features still do.
+    assert.deepEqual(copyPlugins.loaded.filter(p => p.source === 'bundled').map(p => p.name), ['automations', 'jobs', 'mcp']);
     assert.deepEqual(copyPlugins.failed, []);
     const hostRunners = copyPlugins.loaded.filter(p => p.source === 'host');
     assert.deepEqual(hostRunners.map(p => p.name).sort(), [...runnerIds].sort());
