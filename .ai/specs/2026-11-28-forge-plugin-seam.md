@@ -103,26 +103,55 @@ The owner accepted these eight product decisions on 2026-11-28.
 exports its types. The names below are the contract between the slices; a slice may refine a
 signature, and it records the change here.
 
-**Required:**
+A registered definition is one object for the whole process, and one cockpit serves many
+projects. So the definition has two levels. A method whose input names its repository (a PR
+identity carries `host`, `owner` and `repo`) sits on the definition. A method that acts on one
+project's repository sits on a project client that `open({ repoRoot, remote })` returns. This
+replaces today's `createGithubDriver(repoRoot, repoRef)`, which binds each driver to one
+repository. PR waits use the definition level, because a wait may name a PR of any repository.
+
+**Required on the definition:**
 
 | Member | What it does | Today's GitHub code |
 | --- | --- | --- |
 | `id`, `label` | Forge id (`github`) and display name | `ForgeDriver.kind` |
 | `matchRemote({ host, owner, repo })` | `true` when this forge serves the remote (decision 1) | `FORGE_HOSTS` |
-| `detect()` | Availability: `{ available, reason? }`, never throws | `detect`, `detectCached` |
 | `parsePullRequestUrl(url)` | `{ host, owner, repo, number }` or `null` | `githubIdentity`, `PR_URL_RE` |
 | `pullRequestUrl(identity)` | The PR's web URL | URL builders in `runs/` |
-| `webUrl(kind, ref)` | Web URL of a repo, issue, PR, branch or commit | `viewUrl`, `forgeWebRoot` |
-| `createPullRequest({ repoRoot, branch, base?, title, body, draft })` | Creates the PR after Squawk pushed the branch; `{ ok: true, url }` or `{ ok: false, error }`, never throws | `gh pr create` in `draft-pr.ts` |
 | `readPullRequest(identity)` | State (`open`, `closed`, `merged`), head SHA and ref, base ref, merge time | `prStatus`, PR wait `readMetadata` |
 | `pullRequestComments(identity)` | Comments and reviews | `comments('pr', …)` |
 | `mergedPullRequests(identities, signal)` | Merged PRs among the identities, in batches | `mergedPullRequests` |
+| `open({ repoRoot, remote })` | The project client below | `createGithubDriver` |
 
-**Optional:** every other `ForgeDriver` member today (`list`, `projects`, `item`, `listIssues`,
-`listPRs`, `searchItems`, `viewItem`, `commentCounts`, `checks`, `refStatus`,
-`cachedRefStatuses`, `branchPushed`, `prDiff`, `discoverRepository`, `resolveRepository`,
-`prMergeState`, `readyPR`, `mergePR`), the branch ref status of `server/repo-branch-forge.ts`,
-and four PR wait methods: `readChecks`, `watchChecks`, `workflowRuns`, `mergeProgress`.
+**Required on the project client:**
+
+| Member | What it does | Today's GitHub code |
+| --- | --- | --- |
+| `detect()` | Availability: `{ available, reason? }`, never throws | `detect`, `detectCached` |
+| `webUrl(kind, ref)` | Web URL of the repo, an issue, a PR, a branch or a commit | `viewUrl`, `forgeWebRoot` |
+| `createPullRequest({ branch, base?, title, body, draft })` | Creates the PR after Squawk pushed the branch; `{ ok: true, url }` or `{ ok: false, error }`, never throws | `gh pr create` in `draft-pr.ts` |
+
+**Optional on the definition:** the four PR wait methods `readChecks`, `watchChecks`,
+`workflowRuns` and `mergeProgress`.
+
+**Optional on the project client:** every other `ForgeDriver` member today (`list`,
+`projects`, `item`, `listIssues`, `listPRs`, `searchItems`, `viewItem`, `commentCounts`,
+`checks`, `refStatus`, `cachedRefStatuses`, `branchPushed`, `prDiff`, `discoverRepository`,
+`resolveRepository`, `prMergeState`, `readyPR`, `mergePR`), and the branch ref status of
+`server/repo-branch-forge.ts`.
+
+**PR state without `refStatus`.** The cockpit reads task PR state from `GET /github/refs`
+(`server/github-routes.ts:141`), which calls `refStatus`. For a project client without
+`refStatus`, the route builds each PR's status from the definition's required
+`readPullRequest`, at most `GH_REF_STATUS_MAX` PRs per request, with the same cache as today.
+Issue statuses then answer unknown. So decision 3's PR state works on every forge.
+
+**URLs of a PR on another host.** A PR identity's URL comes from the forge that matches the
+identity's own host, not the project's forge, because a task can record a PR of another
+repository. A PR identity whose host no forge matches keeps its stored URL; an identity
+without stored URL or host uses today's `github.com` form. This covers the URL builders in
+`runs/event-log.ts`, `runs/record-write-rules.ts` and the archive blocker link in
+`runs/run-archive.ts:180`.
 
 Squawk keeps autosave, `git push`, the PR title and the PR body. Dry run (`HSQ_DRY_RUN=1`)
 formats its fake URL with the forge's `pullRequestUrl`.
@@ -131,7 +160,7 @@ formats its fake URL with the forge's `pullRequestUrl`.
 
 Measured on `main` at `e1de2a71d` (2026-11-28):
 
-- `src/server/forge/`: 4,705 non-test lines. `ForgeDriver` (`types.ts:228-273`) has 31 members,
+- `src/server/forge/`: 4,705 non-test lines. `ForgeDriver` (`types.ts:228-273`) has 26 members,
   6 of them optional. `resolveForgeRoot` (`index.ts:80`) always builds the GitHub driver;
   `resolveForge` (`index.ts:84`) builds it only for `github.com`.
 - 21 production files outside `src/server/forge/` import it: 12 in `src/server/`,
@@ -227,7 +256,7 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | Stored wait after a restart | The URL finds its forge again and the wait arms again |
 | Stored wait whose forge plugin is gone after a restart | Ends with `error` (`unsupported_host`) when it is armed again |
 
-### Archive-on-merge and completion cases
+### Archive-on-merge, completion and PR state cases
 
 | Case | Behavior |
 | --- | --- |
@@ -235,6 +264,8 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | A family PR on a host with no forge | The family stays visible with today's missing-evidence reason |
 | Forge reports a rate limit | Pause; no failure backoff, as the GitHub gate does today |
 | Auto-merge PR on a forge without `mergePR` | Blocked: "forge `<id>` cannot merge pull requests"; the task stays visible |
+| Task PR state on a forge without `refStatus` | `GET /github/refs` builds PR statuses from `readPullRequest`, at most `GH_REF_STATUS_MAX` per request; issue statuses answer unknown |
+| Archive blocker for a PR on another host | The link comes from the forge of the PR's host; with no such forge, the stored URL; with neither, the `github.com` form |
 
 ## Plan
 

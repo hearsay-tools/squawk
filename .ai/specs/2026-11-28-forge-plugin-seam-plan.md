@@ -38,8 +38,9 @@ S3 has moved the GitHub primitives it imports out of `src/server/forge/`.
 - **Boot (`src/boot.ts`, `src/core-registries.testkit.ts`):** seal the forge registry with the
   others; the core testkit seals it empty. `boot.test.ts` keeps `boot.ts` the only sealer.
 - **Bridge (`src/built-in-forges.ts`, deleted in S5):** registers the GitHub driver as a forge
-  definition with `matchRemote: host === 'github.com'`. Required members that S3 and S4 split
-  out (`createPullRequest`, `readPullRequest`, `pullRequestComments`) wrap the current driver.
+  definition with `matchRemote: host === 'github.com'`. Its `open({ repoRoot, remote })` wraps
+  `createGithubDriver`. Required members that S3 and S4 split out (`createPullRequest`,
+  `readPullRequest`, `pullRequestComments`) wrap the current driver.
 - **Contract:** `forgeInfoSchema.kind` and `projectListEntrySchema.forge` become
   `z.string().min(1)`. Contract tests pin the `github.com` payloads byte for byte.
 - **Core:** `workspace/projects.ts` reads `core/forge-registry.ts`; delete its baseline entry.
@@ -67,12 +68,17 @@ S3 has moved the GitHub primitives it imports out of `src/server/forge/`.
   autosave, push, title and body stay; the forge's `createPullRequest` replaces `gh pr create`;
   the returned URL must pass the forge's `parsePullRequestUrl`.
 - **Callers:** every `resolveForgeRoot`/`resolveForge` caller (the 11 files in the issue) uses
-  `forgeForRemote`. Routes answer `{ available: false, reason }` for a missing optional method.
+  `forgeForRemote` and the project client from the definition's `open`. Routes answer `{ available: false, reason }` for a missing optional method.
   `ServerPluginContext.resolveProjectForge` returns the matched definition's port.
 - **Archive-on-merge (`src/server/archive-on-merge.ts`, `src/server/start-server.ts`):** group
   identities by host; one batch per forge; a forge-neutral rate-limit error.
 - **Completion actions:** the decision 5 blocker when `mergePR` or `readyPR` is missing.
-- **Builders:** the three `runs/` URL builders take the project's forge `pullRequestUrl`.
+- **Builders:** the `runs/` URL builders and the archive blocker link
+  (`runs/run-archive.ts:180`) use the forge that matches the PR identity's host (spec § URLs of a
+  PR on another host).
+- **PR state (`server/github-routes.ts:141`):** a project client without `refStatus` gets PR
+  statuses built from `readPullRequest`, at most `GH_REF_STATUS_MAX` per request; issue statuses
+  answer unknown.
 - **Cockpit (`packages/web/src/components/app-shell-container.tsx`):** GitHub nav and route
   only when `activeProject.forge === 'github'`; update its unit test.
 - **Primitives:** move the request gate, the repo-handle helpers that automations uses, and
