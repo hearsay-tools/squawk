@@ -39,7 +39,7 @@
 /* Streamdown (the thread's markdown renderer) styles itself with Tailwind utility classes that
  * live in node_modules — without this @source Tailwind would purge them and every code block /
  * table / blockquote would render unstyled (diff-highlight-tech.md §4, the documented gotcha). */
-@source "../../../../node_modules/streamdown/dist/*.js";
+@source "../../node_modules/streamdown/dist/*.js";
 
 /* ---------- self-hosted fonts (no CDN: the cockpit must work offline) ----------
  * Poppins is bundled from @fontsource/poppins and JetBrains Mono is vendored from
