@@ -15,6 +15,7 @@ import type { Cockpit } from './http.ts';
 import { createRunner } from '../core/runner-registry.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 import '../delegation/worker-executions.testkit.ts';
+import '../built-in-http-routes.testkit.ts';
 
 
 /**

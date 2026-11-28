@@ -69,7 +69,6 @@ import { registerBrandFileRoutes } from './brand-file-routes.ts';
 import { createProjectsRoutes } from './projects-routes.ts';
 import { createAgentProfilesRoutes, createProvidersRoutes } from './providers-routes.ts';
 import { WorkspaceEventBus, type ProjectApiEnv } from './server-types.ts';
-import { createAutomationsRouteBundles } from './automations-routes.ts';
 import { createGithubRoutes } from './github-routes.ts';
 import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from './repo-routes.ts';
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
@@ -443,8 +442,8 @@ export function createApp(deps: ServerDeps) {
     c.set('project', project);
     return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
   };
-  /** Every method+path of the project table, under both prefixes; filled once `v1` is built. */
-  let projectRoutePaths: ReadonlySet<string> = new Set();
+  /** Every method+path of the project table, under both prefixes; filled once `v1` and project plugin bundles mount. */
+  const projectRoutePaths = new Set<string>();
   const servesProjectRoute = (c: Context): boolean =>
     matchedRoutes(c).some((route) => route.method !== 'ALL' && projectRoutePaths.has(`${route.method} ${route.path}`));
 
@@ -793,18 +792,6 @@ export function createApp(deps: ServerDeps) {
   const workflowsRoutes = createWorkflowsRoutes();
   const planRoutes = createPlanRoutes({ home: deps.home, skillCatalog, providerActionError, resolveWorkspaceProfile });
 
-  const { automationsRoutes, automationChecksRoutes } = createAutomationsRouteBundles({
-    home: deps.home,
-    capabilities,
-    modelCatalog,
-    providerStatus,
-    bootContext,
-    contexts,
-    workspaceEvents,
-    automationsChanged,
-    resolveProjectForge,
-  });
-
 
   // One run feed for every workspace stream connection (hearsay-tools/cezarion#2730): one store
   // subscription per project, one process-wide `seq`, each frame built once per mode.
@@ -858,7 +845,6 @@ export function createApp(deps: ServerDeps) {
     .route('/', uiStateRoutes)
     .route('/', workflowsRoutes)
     .route('/', planRoutes)
-    .route('/', automationsRoutes)
     .route('/', agentWebhooksRoutes)
     .route('/', runsRoutes)
     .route('/', reportsRoutes)
@@ -871,8 +857,10 @@ export function createApp(deps: ServerDeps) {
     .route('/', configRoutes)
     .route('/', agentConfigRoutes)
     .route('/', createSessionContextRoutes());
-  projectRoutePaths = new Set(v1.routes.filter((route) => route.method !== 'ALL')
-    .flatMap((route) => [V1_PREFIX, V1_SCOPED_PREFIX].map((prefix) => `${route.method} ${prefix}${route.path}`)));
+  for (const route of v1.routes) {
+    if (route.method === 'ALL') continue;
+    for (const prefix of [V1_PREFIX, V1_SCOPED_PREFIX]) projectRoutePaths.add(`${route.method} ${prefix}${route.path}`);
+  }
 
   const runsIndexRoutes = createRunsIndexRoutes({
     loadPreparedProjects: (projects) => prepareProjects(projects, { ownership: deps.ownership, homes: [deps.home] }),
@@ -901,7 +889,6 @@ export function createApp(deps: ServerDeps) {
     .route('/', agentProfilesRoutes)
     .route('/', workspaceConfigRoutes)
     .route('/', fsBrowseRoutes)
-    .route('/', automationChecksRoutes)
     .route('/', runsIndexRoutes)
     .route('/', createActivityRoutes({ bootContext, contexts, workspaceProjects, toolActivity: deps.toolActivity, socketHub: deps.socketHub, workspaceEvents }))
     .route('/', workspaceEventsRoutes);
@@ -923,11 +910,25 @@ export function createApp(deps: ServerDeps) {
 
   mountPluginHttpRoutes({
     routed,
+    v1Prefix: V1_PREFIX,
+    v1ScopedPrefix: V1_SCOPED_PREFIX,
     home: deps.home,
     version,
     squawkPort: deps.squawkPort,
     isHostedMode,
     httpRoutes: deps.httpRoutes,
+    onProjectRouteMounted: (entry) => { projectRoutePaths.add(entry); },
+    appBridge: {
+      home: deps.home,
+      capabilities,
+      modelCatalog,
+      providerStatus,
+      bootContext,
+      contexts,
+      workspaceEvents,
+      automationsChanged,
+      resolveProjectForge,
+    },
   });
 
   // ---- SPA catch-all -------------------------------------------------------
