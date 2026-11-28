@@ -72,6 +72,7 @@ describe('parseTaskMarkers — report-tier reference lines', () => {
   it('still accepts the legacy env-style markers from older skill versions', () => {
     expect(parseTaskMarkers('PR_URL=https://github.com/o/r/pull/442\nPR_NUMBER=442')).toEqual({ pr: 442, prs: [442] });
     expect(parseTaskMarkers('PR_URL=https://github.com/o/r/pull/442')).toEqual({ pr: 442, prs: [442] });
+    expect(parseTaskMarkers('PR_URL=https://git.example.com/o/r/pulls/442')).toEqual({ pr: 442, prs: [442] });
     expect(parseTaskMarkers('ISSUE_NUMBER=12')).toEqual({ issue: 12 });
   });
 

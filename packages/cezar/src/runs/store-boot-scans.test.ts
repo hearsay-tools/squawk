@@ -72,6 +72,20 @@ it('stamps unchanged PR checks by revision, retries after writes, and still rest
   expect(meta('pr-reference-heal:unchanged')).toBe(String(database(db => db.get(unchanged.id)!.revision)));
 });
 
+it('verifies again a row that a scope stamp written before host-aware corroboration passed (hearsay-tools/squawk#4472)', () => {
+  const handle = { owner: 'local', name: 'repo' };
+  const url = 'https://github.com/foreign/repo/pull/7';
+  const foreign = record('foreign', { task: 'review https://git.example.com/foreign/repo/pulls/7', referencedPullRequestUrl: url, referencedPrCandidates: [url] });
+  seedRuns(dir, [foreign]);
+  const revision = database(db => db.get(foreign.id)!.revision);
+  database(db => db.transaction({ upserts: [], deletes: [], meta: { 'repo-scope:foreign': `local/repo@${revision}` } }));
+  expect(readRunIndexFromDisk(dir, { handle }).runs.find(run => run.id === 'foreign')?.referencedPullRequestUrl).toBeUndefined();
+  const store = RunStore.open(dir);
+  store.repoScope.setRepoHandle(handle);
+  expect(store.queries.listRunSummaries().runs.find(run => run.id === 'foreign')?.referencedPullRequestUrl).toBeUndefined();
+  store.close();
+});
+
 it('loads only foreign records, caches corroborated scope, and invalidates by handle and revision', () => {
   const handle = { owner: 'Local', name: 'Repo' };
   const foreign = record('foreign', { task: 'review foreign/repo', referencedPullRequestUrl: 'https://github.com/foreign/repo/pull/42' });
@@ -88,7 +102,7 @@ it('loads only foreign records, caches corroborated scope, and invalidates by ha
   expect(summaries).toHaveBeenCalled();
   expect(full.mock.calls.flatMap(([ids]) => ids)).toEqual(['foreign']);
   const revision = database(db => db.get(foreign.id)!.revision);
-  expect(meta('repo-scope:foreign')).toBe(`local/repo@${revision}`);
+  expect(meta('repo-scope:foreign')).toBe(`v2 github.com/local/repo@${revision}`);
   full.mockClear();
   store.repoScope.setRepoHandle({ owner: 'local', name: 'repo' });
   expect(full.mock.calls.flatMap(([ids]) => ids)).toEqual([]);

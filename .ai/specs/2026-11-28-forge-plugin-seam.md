@@ -231,6 +231,9 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | Same owner, repo and number on two hosts | two identities | Different keys |
 | GitLab merge request URL | `https://gitlab.example.com/o/r/-/merge_requests/7` | Refused by the contract (decision 7) |
 | URL number differs from the record's `number` | `runPullRequestSchema` refine | Refused, as today |
+| Custom host with a non-default port | `https://git.example.com:3000/o/r/pulls/7` | Validates; identity `host` is `git.example.com:3000`; the key carries the port |
+| Explicit default port, or `github.com` with any port | `https://git.example.com:443/o/r/pulls/7`, `https://github.com:8443/o/r/pull/7` | Refused |
+| Owner with a dot in a PR wait URL | `cezar_wait` with `https://git.example.com/o.x/r/pulls/7` | Refused by `ciPrUrlSchema`, as today; S4 may revisit it per forge. The run record accepts it |
 
 ### Draft PR cases
 

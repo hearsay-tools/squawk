@@ -769,6 +769,16 @@ describe('RunStore — PR auto-link only on real creation (#fake-pr)', () => {
     expect(store.getRun(run.id)?.pullRequestUrl).toBe('https://github.com/open-mercato/cezar/pull/7');
   });
 
+  it('records a created PR on a custom forge host with a /pulls/N path (hearsay-tools/squawk#4472)', () => {
+    const { store, run } = freshRun();
+    store.eventLog.appendEvent(run.id, {
+      type: 'result',
+      result: 'Opened a draft pull request: https://git.example.com:3000/o/r/pulls/7',
+    } as never);
+    expect(store.getRun(run.id)).toMatchObject({ pullRequestUrl: 'https://git.example.com:3000/o/r/pulls/7',
+      pullRequests: [{ number: 7, url: 'https://git.example.com:3000/o/r/pulls/7', source: 'created' }] });
+  });
+
   it('spots creation reported through a v2 tool item (nested under `item`)', () => {
     const { store, run } = freshRun();
     store.eventLog.appendEvent(run.id, {

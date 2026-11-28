@@ -1,6 +1,6 @@
 import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
 import type { RunRecord, RunStore } from '../runs/store.ts';
-import { archivePullRequests, pullRequestKey } from '../runs/pull-requests.ts';
+import { archivePullRequests, parsePullRequestUrl, pullRequestKey, sameRepository } from '../runs/pull-requests.ts';
 import type { ArchiveProject } from './archive-on-merge.ts';
 import type { ForgeDriver, ForgePrMergeState, ForgePrMergeStateResult } from './forge/types.ts';
 
@@ -198,7 +198,7 @@ export class CompletionActionCoordinator {
 function createdPullRequests(run: RunRecord): NonNullable<RunRecord['pullRequests']> {
   const created = run.pullRequests?.filter(pr => pr.source === 'created') ?? [];
   if (run.pullRequestUrl && !created.some(pr => pr.url === run.pullRequestUrl)) {
-    const number = Number(/\/pull\/([1-9][0-9]*)\/?$/.exec(run.pullRequestUrl)?.[1]);
+    const number = parsePullRequestUrl(run.pullRequestUrl)?.number;
     if (number) created.push({ number, url: run.pullRequestUrl, source: 'created' });
   }
   return created;
@@ -221,7 +221,7 @@ function localCreatedIdentities(
 ): ArchivePullRequestIdentity[] | string {
   const local = archivePullRequests([{ pullRequests: created.map(pr => ({ ...pr, url: pr.url ?? '' })) }], repository);
   const own = archivePullRequests([{ pullRequestUrl: `${repository}/pull/1` }], repository)?.[0];
-  if (!local || !own || local.some(pr => pr.owner !== own.owner || pr.repo !== own.repo))
+  if (!local || !own || local.some(pr => !sameRepository(pr, own)))
     return 'A created PR has an unknown or different repository. Check its association or merge manually.';
   return local;
 }

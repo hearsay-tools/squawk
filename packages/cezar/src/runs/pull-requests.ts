@@ -1,10 +1,11 @@
 import { runPullRequestSchema, type ArchivePullRequestIdentity } from '@open-mercato/cezar-contract/runs';
+import { DEFAULT_PULL_REQUEST_HOST, pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
 import type { RunPullRequest, RunSummary } from '@open-mercato/cezar-contract';
 
 /** Compare repository identities rather than URL formatting or reference numbers alone. */
 function repository(url: string): string {
   const parsed = new URL(url);
-  return `${parsed.hostname}${parsed.pathname.split('/').slice(0, 3).join('/')}`.toLowerCase();
+  return `${parsed.host}${parsed.pathname.split('/').slice(0, 3).join('/')}`.toLowerCase();
 }
 
 /** Stable, immutable union. Numeric declarations belong to the project only when it is known. */
@@ -41,11 +42,11 @@ export function ownPullRequestNumbers(
   const legacyUrls = [run.pullRequestUrl, run.referencedPullRequestUrl].filter((url): url is string => url !== undefined);
   const entries: RunPullRequest[] = [...(run.pullRequests ?? [])];
   for (const url of legacyUrls) {
-    const number = Number(/\/pull\/(\d+)/i.exec(url)?.[1]);
-    if (Number.isInteger(number) && number > 0) entries.push({ number, url, source: 'created' });
+    const number = parsePullRequestUrl(url)?.number;
+    if (number !== undefined) entries.push({ number, url, source: 'created' });
   }
   for (const number of [run.prNumber, run.markerRefs?.pr]) {
-    if (number === undefined || legacyUrls.some(url => Number(/\/pull\/(\d+)/i.exec(url)?.[1]) === number)) continue;
+    if (number === undefined || legacyUrls.some(url => parsePullRequestUrl(url)?.number === number)) continue;
     entries.push({ number, source: 'declared' });
   }
   return [...new Set(entries.filter(entry => {
@@ -59,7 +60,7 @@ export function archivePullRequests(
   family: readonly { pullRequests?: unknown; pullRequestUrl?: string | undefined; referencedPullRequestUrl?: string | undefined; prNumber?: number | undefined }[],
   repoBase?: string,
 ): ArchivePullRequestIdentity[] | undefined {
-  const own = repoBase ? githubIdentity(`${repoBase.replace(/\/$/, '')}/pull/1`) : undefined;
+  const own = repoBase ? parsePullRequestUrl(`${repoBase.replace(/\/$/, '')}/pull/1`) : undefined;
   const result = new Map<string, ArchivePullRequestIdentity>();
   for (const run of family) {
     if (run.pullRequests !== undefined) {
@@ -68,28 +69,43 @@ export function archivePullRequests(
         const parsed = runPullRequestSchema.safeParse(raw);
         if (!parsed.success) return undefined;
         const entry = parsed.data;
-        const identity = entry.url ? githubIdentity(entry.url) : own ? { ...own, number: entry.number } : undefined;
+        const identity = entry.url ? parsePullRequestUrl(entry.url) : own ? { ...own, number: entry.number } : undefined;
         if (!identity || identity.number !== entry.number) return undefined;
         result.set(pullRequestKey(identity), identity);
       }
     } else if (run.pullRequestUrl !== undefined) {
-      const identity = githubIdentity(run.pullRequestUrl);
-      if (!identity || !own || identity.owner !== own.owner || identity.repo !== own.repo) return undefined;
+      const identity = parsePullRequestUrl(run.pullRequestUrl);
+      if (!identity || !own || !sameRepository(identity, own)) return undefined;
       result.set(pullRequestKey(identity), identity);
     }
   }
   return result.size ? [...result].sort(([a], [b]) => a.localeCompare(b)).map(([, identity]) => identity) : undefined;
 }
 
+/** `owner/repo#n` on `github.com`, as keys saved before other hosts read; `host/owner/repo#n` elsewhere. */
 export function pullRequestKey(identity: ArchivePullRequestIdentity): string {
-  return `${identity.owner.toLowerCase()}/${identity.repo.toLowerCase()}#${identity.number}`;
+  const host = pullRequestHost(identity);
+  const repository = `${identity.owner.toLowerCase()}/${identity.repo.toLowerCase()}#${identity.number}`;
+  return host === DEFAULT_PULL_REQUEST_HOST ? repository : `${host}/${repository}`;
 }
 
-function githubIdentity(value: string): ArchivePullRequestIdentity | undefined {
-  try {
-    const url = new URL(value);
-    const match = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)\/?$/.exec(url.pathname);
-    if (!match || url.hostname.toLowerCase() !== 'github.com' || url.port || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) return undefined;
-    return { owner: match[1]!.toLowerCase(), repo: match[2]!.toLowerCase(), number: Number(match[3]) };
-  } catch { return undefined; }
+/** The identity's host; an identity without one names `github.com`. */
+export function pullRequestHost(identity: Pick<ArchivePullRequestIdentity, 'host'>): string {
+  return identity.host?.toLowerCase() ?? DEFAULT_PULL_REQUEST_HOST;
+}
+
+export function sameRepository(a: ArchivePullRequestIdentity, b: ArchivePullRequestIdentity): boolean {
+  return pullRequestHost(a) === pullRequestHost(b) && a.owner.toLowerCase() === b.owner.toLowerCase() && a.repo.toLowerCase() === b.repo.toLowerCase();
+}
+
+/**
+ * The PR identity a web URL names, on any host (`pullRequestUrlParts`), or undefined. Owner and
+ * repo are lowercase. A `github.com` identity has no `host`, so it equals the identity saved
+ * before other hosts existed.
+ */
+export function parsePullRequestUrl(value: string): ArchivePullRequestIdentity | undefined {
+  const parts = pullRequestUrlParts(value);
+  if (!parts) return undefined;
+  const identity = { owner: parts.owner.toLowerCase(), repo: parts.repo.toLowerCase(), number: parts.number };
+  return parts.host === DEFAULT_PULL_REQUEST_HOST ? identity : { host: parts.host, ...identity };
 }

@@ -31,6 +31,15 @@ describe('CI wait contract', () => {
     for (const timeout_seconds of [0, 7201, 1.5]) expect(ciWaitRequestSchema.safeParse({ pr: 'https://github.com/a/b/pull/1', timeout_seconds }).success).toBe(false);
     expect(ciWaitRequestSchema.safeParse({ pr: 'https://github.com/a/b/pull/1', runId: 'elsewhere' }).success).toBe(false);
   });
+  it('accepts /pull/N and /pulls/N on any HTTPS host and a non-default port (hearsay-tools/squawk#4472)', () => {
+    for (const pr of ['https://git.example.com/o/r/pulls/7', 'https://git.example.com/o/r/pull/7', 'https://git.example.com:3000/o/r/pulls/7', 'https://github.com/o/r/pulls/7']) {
+      expect(ciWaitRequestSchema.safeParse({ pr }).success, pr).toBe(true);
+    }
+    for (const pr of ['https://git.example.com/o/r/-/merge_requests/7', 'https://git.example.com:443/o/r/pulls/7', 'https://git.example.com:65536/o/r/pulls/7',
+      'https://github.com:8443/o/r/pull/7', 'https://git.example.com/o.x/r/pulls/7', 'https://git.example.com/o/../pulls/7', 'http://git.example.com/o/r/pulls/7']) {
+      expect(ciWaitRequestSchema.safeParse({ pr }).success, pr).toBe(false);
+    }
+  });
   it('bounds persisted results and does not salvage malformed state as successful CI', () => {
     expect(ciWaitSchema.safeParse({ phase: 'registered' }).success).toBe(false);
     expect(ciWaitResultSchema.safeParse({ outcome: 'passed', headSha: 'a'.repeat(40), observedAt: new Date().toISOString(), checks: Array.from({length:101}, () => ({name:'check',state:'SUCCESS',link:''})), totalChecks:101, truncated:false }).success).toBe(false);

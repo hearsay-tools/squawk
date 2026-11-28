@@ -1,16 +1,16 @@
 import { z } from 'zod';
+import { pullRequestUrlParts } from './pull-request-urls.ts';
 import { utf8Bytes } from './utf8.ts';
 
 /** CI observations never authorize merging, accepting review, or completing a task. */
 export const CI_WAIT_LIMITATION = 'Passing reported checks does not prove that every expected workflow has appeared or that the PR is merge-ready. This observation is not merge approval.';
 export const CI_WAIT_RECEIPT_INSTRUCTION = 'End your turn to wait for CI; no marker is needed. ' + CI_WAIT_LIMITATION;
 
-// Node-free: strict lexical validation also rejects explicit default ports and URL normalization.
-const prPattern = /^https:\/\/([a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?)\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_.-]+)\/pull\/([1-9][0-9]*)$/;
-export const ciPrUrlSchema = z.string().max(2048).regex(prPattern).refine(value => {
-  const match = prPattern.exec(value);
-  return !!match && Number.isSafeInteger(Number(match[4])) && match[3] !== '.' && match[3] !== '..';
-}, 'Expected an HTTPS GitHub PR URL with a positive integer PR number');
+// Node-free: strict lexical validation also rejects URL normalization. `pullRequestUrlParts`
+// owns the host, port and number rules; this pattern adds the exact form and the owner charset.
+const prPattern = /^https:\/\/[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?(?::[0-9]+)?\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+\/pulls?\/[1-9][0-9]*$/;
+export const ciPrUrlSchema = z.string().max(2048).regex(prPattern).refine(value => pullRequestUrlParts(value) !== undefined,
+  'Expected an HTTPS PR URL with a positive integer PR number');
 /** What a PR wait waits for (hearsay-tools/cezarion#1425): its checks' outcome, or its merge. */
 export const prWaitUntilSchema = z.enum(['checks', 'merge', 'merge_or_blocked']);
 export type PrWaitUntil = z.infer<typeof prWaitUntilSchema>;

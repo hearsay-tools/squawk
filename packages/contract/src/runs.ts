@@ -8,6 +8,7 @@ import { previewServerSchema } from './preview.ts';
 import { attachmentInputSchema, createRunInputBaseSchema } from './create-run-input.ts';
 import { runWorkflowLabel } from './run-labels.ts';
 import { ARCHIVED_RUNS_PAGE_MAX } from './run-limits.ts';
+import { pullRequestUrlParts } from './pull-request-urls.ts';
 import { continuationMessageSchema, queuedMessageSchema } from './queued-messages.ts';
 // The chain shapes belong to the workflows family; the run record embeds one, so this file
 // consumes them rather than redeclaring. One-way on purpose — see the header of `./workflows.ts`.
@@ -39,9 +40,12 @@ export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, ste
  *    `{}` — a payload the route cannot produce.
  */
 
-/** Canonical GitHub authority retained with an automatic archive receipt. */
+/**
+ * Canonical PR authority retained with an automatic archive receipt. A missing `host` means
+ * `github.com`, so identities saved before hosts existed read unchanged (hearsay-tools/squawk#4472).
+ */
 export const archivePullRequestIdentitySchema = z.object({
-  owner: z.string().min(1), repo: z.string().min(1), number: z.number().int().positive(),
+  host: z.string().min(1).optional(), owner: z.string().min(1), repo: z.string().min(1), number: z.number().int().positive(),
 });
 export type ArchivePullRequestIdentity = z.infer<typeof archivePullRequestIdentitySchema>;
 export const mergedPullRequestSchema = archivePullRequestIdentitySchema.extend({ mergedAt: z.string().datetime() });
@@ -161,13 +165,20 @@ export const runWorktreeSetupSchema = z.object({
 });
 export type RunWorktreeSetup = z.infer<typeof runWorktreeSetupSchema>;
 
+// A github.com URL saved before other hosts existed keeps its old grammar, which also took a
+// number with leading zeros and `.` or `..` segments: a saved entry must still decode.
+const SAVED_GITHUB_PULL_REQUEST_URL = /^https?:\/\/github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+\/pull\/(\d+)\/?(?:[?#][^\s]*)?$/i;
+function recordUrlNumber(url: string): number | undefined {
+  const saved = SAVED_GITHUB_PULL_REQUEST_URL.exec(url);
+  return pullRequestUrlParts(url)?.number ?? (saved ? Number(saved[1]) : undefined);
+}
+
 /** Task-owned PR evidence (hearsay-tools/cezarion#922); candidates never enter this list. */
 export const runPullRequestSchema = z.object({
   number: z.number().int().positive().lt(10_000_000),
-  url: z.string().regex(/^https?:\/\/github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+\/pull\/\d+\/?(?:[?#][^\s]*)?$/i).optional(),
+  url: z.string().refine((url) => recordUrlNumber(url) !== undefined, { message: 'Expected a PR URL' }).optional(),
   source: z.enum(['declared', 'created']),
-}).refine((entry) => entry.url === undefined ||
-  Number(/\/pull\/(\d+)/i.exec(entry.url)?.[1]) === entry.number, { message: 'PR URL and number must agree' });
+}).refine((entry) => entry.url === undefined || recordUrlNumber(entry.url) === entry.number, { message: 'PR URL and number must agree' });
 export type RunPullRequest = z.infer<typeof runPullRequestSchema>;
 
 /** The workflow step a run goes on from, and how (ADR 0064). */
