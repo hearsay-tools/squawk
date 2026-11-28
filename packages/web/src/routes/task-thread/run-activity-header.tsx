@@ -141,7 +141,7 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
         </span>
       </span>
       {facts.activeStepName ? (
-        <span className="hidden max-w-[140px] truncate text-muted-foreground xl:inline">· {facts.activeStepName}</span>
+        <span className="hidden max-w-[140px] truncate text-muted-foreground @min-[1120px]:inline">· {facts.activeStepName}</span>
       ) : null}
       {facts.workerCount > 0 ? (
         <span data-slot="activity-workers-badge" className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground tabular-nums">
@@ -206,7 +206,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
         aria-expanded={open}
         aria-label={label}
         className={cn(
-          'flex min-h-11 w-full min-w-0 items-center gap-2 border-t border-border bg-background px-1 text-start text-[13px] text-foreground md:hidden',
+          'flex min-h-11 min-w-0 flex-1 items-center gap-2 border-t border-border bg-background px-1 text-start text-[13px] text-foreground md:hidden',
           'active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
         )}
       >

@@ -152,7 +152,7 @@ function Stats({ stats, shrunk }: { stats: PreviewStatsValue; shrunk: boolean })
       <StatusDot tone={idle ? 'neutral' : 'success'} aria-hidden="true" />
       {/* One reserved width (the longest reading, "60 fps · 9999 KB/s · 999 ms"), live or idle:
           a reading that changes length must not shift the URL field and the controls beside it. */}
-      <span className="hidden @min-[760px]:inline-block w-[28ch] overflow-hidden text-ellipsis">{idle ? 'idle' : statsText(stats)}</span>
+      <span className="hidden @min-[960px]:inline-block w-[28ch] overflow-hidden text-ellipsis">{idle ? 'idle' : statsText(stats)}</span>
     </span>
   )
 }
@@ -164,7 +164,7 @@ function SwitcherButton({ current, agentShown, ...rest }: { current: PreviewServ
     <Button
       variant="outline"
       size="sm"
-      className="max-w-[11rem] min-w-0 gap-1.5 max-md:h-11"
+      className="max-w-[9rem] min-w-0 gap-1.5 @min-[760px]:max-w-[11rem] max-md:h-11"
       aria-label={current ? `Server: ${current.label} :${current.port}` : agentShown ? `Server: ${name}` : 'Server'}
       {...rest}
     >
@@ -252,7 +252,7 @@ export function PreviewToolbar(props: PreviewToolbarProps) {
   const { agentListed } = agentEntry(props)
   const switcher = props.servers.length + (agentListed ? 1 : 0) >= 2
   const crowded = switcher || props.adopted
-  const more = <ToolbarMore props={props} compact={compact} crowded={crowded} />
+  const more = <ToolbarMore props={props} compact={compact} />
   const elements = { back, forward, reload, address, more, session, progress }
   return compact
     ? <MobileToolbar props={props} elements={elements} />
@@ -330,7 +330,7 @@ function ToolbarAddress({ props, input, draft, setDraft, focused, setFocused }: 
 }) {
   const { url, adopted } = props
   return (
-    <div className="relative flex min-w-[9rem] flex-1 items-center">
+    <div className="relative flex min-w-20 flex-1 items-center">
       <GlobeIcon className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
       <input
         ref={input}
@@ -385,7 +385,7 @@ function ToolbarViewport({ props }: { props: PreviewToolbarProps }) {
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" className="shrink-0 gap-1.5" aria-label={`Viewport size: ${viewportLabel(viewport)}`}>
           {viewport === 'fit' ? <MaximizeIcon aria-hidden="true" /> : <MonitorIcon aria-hidden="true" />}
-          <span className={cn('hidden @min-[500px]:inline', viewport !== 'fit' && 'font-mono font-normal')}>{viewportLabel(viewport)}</span>
+          <span className={cn('hidden @min-[620px]:inline', viewport !== 'fit' && 'font-mono font-normal')}>{viewportLabel(viewport)}</span>
           <ChevronDownIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -437,7 +437,7 @@ function ToolbarQuality({ props }: { props: PreviewToolbarProps }) {
         <Button variant="outline" size="sm" className="shrink-0 gap-1.5" aria-label={`Stream quality: ${qualityLabel(quality)}`}>
           <GaugeIcon aria-hidden="true" />
           {/* After the viewport's label: the narrower pane drops this one first. */}
-          <span className="hidden @min-[560px]:inline">{qualityLabel(quality)}</span>
+          <span className="hidden @min-[680px]:inline">{qualityLabel(quality)}</span>
           <ChevronDownIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -453,14 +453,20 @@ function ToolbarReadout({ stats, status, crowded }: Pick<PreviewToolbarProps, 's
   return stats ? (
     <Stats stats={stats} shrunk={crowded} />
   ) : status ? (
-    <span data-slot="preview-status" className="flex shrink-0 items-center gap-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground">
+    <span
+      data-slot="preview-status"
+      role="img"
+      aria-label={status.label}
+      title={status.label}
+      className="flex shrink-0 items-center gap-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground"
+    >
       <StatusDot tone={status.tone} aria-hidden="true" />
-      {status.label}
+      <span className="hidden @min-[760px]:inline">{status.label}</span>
     </span>
   ) : null
 }
 
-function ToolbarMore({ props, compact, crowded }: { props: PreviewToolbarProps; compact: boolean; crowded: boolean }) {
+function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: boolean }) {
   const { stats, navEnabled, url, current, adopted } = props
   return (
     <DropdownMenu>
@@ -470,7 +476,7 @@ function ToolbarMore({ props, compact, crowded }: { props: PreviewToolbarProps; 
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-64">
-        {crowded && stats && !compact ? <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{statsText(stats)}</DropdownMenuLabel> : null}
+        {stats && !compact ? <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{statsText(stats)}</DropdownMenuLabel> : null}
         <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-0" disabled={!navEnabled} onSelect={() => props.onReload(true)}>
           <RefreshCwIcon aria-hidden="true" />
           Reload without cache
@@ -555,7 +561,7 @@ function DesktopToolbar({ props, elements, switcher, crowded, input, focusUrlAft
   const { back, forward, reload, address, more, session, progress } = elements
 
   return (
-    <div data-slot="preview-toolbar" className="@container relative flex shrink-0 items-center gap-1.5 border-b border-border bg-background px-2.5 py-2">
+    <div data-slot="preview-toolbar" className="@container relative flex shrink-0 items-center gap-1 border-b border-border bg-background px-2 py-2 @min-[640px]:gap-1.5 @min-[640px]:px-2.5">
       {session}
       {back}
       {forward}

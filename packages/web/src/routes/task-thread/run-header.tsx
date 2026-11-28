@@ -239,6 +239,44 @@ function MobileActionsRow({ shown, run, previewToggle }: {
   ) : null
 }
 
+/** Pushed phone Session screen: combines the mobile Activity trigger with Preview and Webhook
+ *  controls into one 44px bar below the tabs instead of stacking separate rows. */
+function MobileSessionBar({
+  isDesktop,
+  phoneBar,
+  run,
+  previewToggle,
+  mobileActivitySlot,
+}: {
+  isDesktop: boolean
+  phoneBar: boolean
+  run: ApiRun
+  previewToggle: ReactNode
+  mobileActivitySlot: ReactNode | undefined
+}) {
+  const handoffVisible = useHandoffActionVisible(run)
+  if (isDesktop || !mobileActivitySlot) return null
+  const hasActions = phoneBar && (Boolean(previewToggle) || handoffVisible)
+  return (
+    <div
+      data-slot={hasActions ? 'run-mobile-actions' : undefined}
+      data-mobile-session-bar={phoneBar || undefined}
+      className={cn(
+        'flex flex-wrap items-center gap-2 md:hidden',
+        phoneBar && 'border-t border-border py-1',
+      )}
+    >
+      {mobileActivitySlot}
+      {hasActions ? (
+        <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2">
+          {previewToggle}
+          <HandoffAction run={run} />
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 /** The Session | Changes | Commits | Files tab row plus the linked item tabs
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
@@ -451,7 +489,7 @@ export function RunHeader({
         )}
 
         <MobileActionsRow
-          shown={barSlot !== null}
+          shown={barSlot !== null && !mobileActivitySlot}
           run={run}
           previewToggle={previewToggle}
         />
@@ -466,7 +504,13 @@ export function RunHeader({
           isDesktop={isDesktop}
         />
 
-        {!isDesktop ? mobileActivitySlot : null}
+        <MobileSessionBar
+          isDesktop={isDesktop}
+          phoneBar={phoneBar}
+          run={run}
+          previewToggle={previewToggle}
+          mobileActivitySlot={mobileActivitySlot}
+        />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}
         {openChooser ? <OpenInMenuForRun run={run} canResume={runActionFlags(run).terminal} onResume={() => actions.terminal.mutate()} onClose={() => setOpenChooser(false)} /> : null}
