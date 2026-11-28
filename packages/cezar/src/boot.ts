@@ -55,7 +55,7 @@ let hostPluginsLoaded = false;
 /**
  * Register every built-in extension table, load the bundled runners and then the host plugins
  * through the plugin loader, run the optional hook, then seal
- * all nine registries in this one place. A second call returns the same boot and does not load
+ * all twelve registries in this one place. A second call returns the same boot and does not load
  * plugins or run the hook again.
  */
 export function bootRuntime(options?: BootRuntimeOptions): Promise<void> {
@@ -73,6 +73,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   // A test may seal a custom command table before dispatch asks for a full boot.
   if (!cliCommandsSealed()) registerBuiltInCliCommands();
   const { registerBuiltInRunSlots, sealBuiltInRunSlots } = await import('./built-in-run-slots.ts');
+  const { registerBuiltInForges, sealBuiltInForges } = await import('./built-in-forges.ts');
   const { registerBuiltInLaunchParts, sealBuiltInLaunchParts } = await import('./built-in-launch-parts.ts');
   const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await import('./workflows/step-kind-registry.ts');
   const { registerBuiltInTools, sealBuiltInTools } = await import('./built-in-tools.ts');
@@ -84,6 +85,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealCapabilities } = await import('./core/capability-registry.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
+  registerBuiltInForges();
   registerBuiltInLaunchParts();
   registerBuiltInStepKinds();
   registerBuiltInTools();
@@ -101,6 +103,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealHttpRoutes();
   sealServerHooks();
   sealCapabilities();
+  sealBuiltInForges();
   sealRunners();
   sealBuiltInRunSlots();
   sealBuiltInLaunchParts();

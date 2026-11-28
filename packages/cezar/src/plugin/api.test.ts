@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -15,13 +15,14 @@ async function fresh() {
   const httpRoutes = await import('../core/http-route-registry.ts');
   const serverHooks = await import('../core/server-hook-registry.ts');
   const capabilities = await import('../core/capability-registry.ts');
+  const forges = await import('../core/forge-registry.ts');
   const slots = await import('../runs/removal-slots.ts');
   const lifecycle = await import('../runs/lifecycle-registry.ts');
   const launch = await import('../core/launch-registry.ts');
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -31,12 +32,13 @@ async function fresh() {
       httpRoutes: httpRoutes.registeredHttpRoutes().map(route => route.id),
       serverHooks: serverHooks.registeredServerHooks().map(hook => hook.id),
       capabilities: capabilities.registeredCapabilities().map(cap => cap.name),
+      forges: forges.registeredForges().map(forge => forge.id),
       gates: slots.deletionRefusal('run', 'history', '/data'),
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
       launch: launch.registeredLaunchParts().map(part => part.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, serverHooks, capabilities, slots, lifecycle, launch, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, serverHooks, capabilities, forges, slots, lifecycle, launch, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -47,6 +49,11 @@ const command = (name: string) => ({ name }) as unknown as CliCommandDefinition;
 const httpRoute = (id: string, path = `/api/v1/${id}`): HttpRouteDefinition => ({ id, method: 'POST', path, handle: () => new Response('ok') });
 const serverHook = (id: string): ServerHookDefinition => ({ id, onAppCreated: () => {} });
 const capability = (name: string): CapabilityDefinition => ({ name, evaluate: () => true });
+const forge = (id: string): ForgeDefinition => ({
+  id, label: id, matchRemote: () => false, parsePullRequestUrl: () => null, pullRequestUrl: () => '',
+  readPullRequest: async () => ({ state: 'open', headSha: '', headRef: '', baseRef: '' }), mergedPullRequests: async () => [],
+  open: () => ({ detect: async () => ({ available: false }), webUrl: () => null, createPullRequest: async () => ({ ok: false, error: '' }), pullRequestComments: async () => ({ available: true, comments: [] }) }),
+});
 const gate = { name: 'plugin-gate', refuse: () => 'held by the plugin' };
 const launchPart = (id: string, order?: unknown) => ({ id, order, contribute: () => undefined }) as unknown as LaunchPartDefinition;
 
@@ -61,6 +68,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerHttpRoute(httpRoute('fixture-route'));
     api.registerServerHook(serverHook('fixture-hook'));
     api.registerCapability(capability('fixture-cap'));
+    api.registerForge(forge('fixture-forge'));
     api.registerRemovalSlots({ gates: [gate] });
     api.onRunLifecycle({ 'store.closed': () => {} });
     api.registerLaunchPart(launchPart('fixture-part'));
@@ -68,7 +76,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], serverHooks: [], capabilities: [], gates: undefined, lifecycle: 0, launch: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -81,12 +89,13 @@ describe('runPluginSetup', () => {
       env.httpRoutes.checkHttpRouteRegistration(httpRoute('fixture-route'));
       env.serverHooks.checkServerHookRegistration(serverHook('fixture-hook'));
       env.capabilities.checkCapabilityRegistration(capability('fixture-cap'));
+      env.forges.checkForgeRegistration(forge('fixture-forge'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
     };
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
     });
   });
 
@@ -118,6 +127,8 @@ describe('runPluginSetup', () => {
     ['an empty launch part id', api => api.registerLaunchPart(launchPart('')), /Launch parts: invalid id/],
     ['a launch part with a non-finite order', api => api.registerLaunchPart(launchPart('bad-order', Infinity)), /finite number order/],
     ['a launch part without contribute', api => api.registerLaunchPart({ id: 'no-contribute' } as unknown as LaunchPartDefinition), /contribute function/],
+    ['a duplicate forge id in the plugin', api => api.registerForge(forge('fixture-forge')), /registers 'fixture-forge' twice/],
+    ['a forge without a required member', api => api.registerForge({ ...forge('no-open'), open: undefined } as unknown as ForgeDefinition), /'no-open' open must be a function/],
     ['removal slots that are not arrays', api => api.registerRemovalSlots({ gates: 'x' as never }), /must be an array/],
   ];
   it.each(rollbacks)('commits nothing in any registry after %s', async (_name, last, error) => {
@@ -145,6 +156,17 @@ describe('runPluginSetup', () => {
     const contributions = await other.runPluginSetup(api => { api.registerLaunchPart(launchPart('b')); api.registerLaunchPart(launchPart('a', 5)); });
     expect(contributions.launchParts).toEqual(['b', 'a']);
     expect(other.committed().launch).toEqual(['a', 'b']);
+  });
+
+  it('commits nothing when a live forge holds the id, and reports committed forges', async () => {
+    const env = await fresh();
+    env.forges.registerForge(forge('fixture-forge'));
+    await expect(env.runPluginSetup(everywhere())).rejects.toThrow(/Forges: conflicting registration for 'fixture-forge'/);
+    expect(env.committed()).toEqual({ ...empty, forges: ['fixture-forge'] });
+    const other = await fresh();
+    const contributions = await other.runPluginSetup(api => { api.registerForge(forge('b')); api.registerForge(forge('a')); });
+    expect(contributions.forges).toEqual(['b', 'a']);
+    expect(other.committed().forges).toEqual(['b', 'a']);
   });
 
   it('commits nothing when a live wait kind owns a staged request kind', async () => {

@@ -6,6 +6,7 @@ import { gitEnv, runGit, type RunGitError } from '../../git-command.ts';
 import { exactLineIndex, nextLineIndex } from '@open-mercato/cezar-contract/handoff';
 import { autosaveCommit } from '../../autosave-commit.ts';
 import { headLeftTaskBranch } from '../../task-branch-head.ts';
+import type { ForgeCreatePullRequestInput, ForgeCreatePullRequestOutcome } from '../../core/forge-registry.ts';
 import type { DraftPrInput, DraftPrOutcome } from './types.ts';
 
 // ---- draft-PR creation (review gate, spec 009) ------------------------------
@@ -54,10 +55,19 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
   // develop. `origin/x` normalizes to `x`; a raw sha (detached-HEAD fork
   // point) can't be a PR base, so gh falls back to the default branch.
   const prBase = run.baseBranch?.replace(/^origin\//, '');
-  const baseArgs = prBase && !/^[0-9a-f]{7,40}$/i.test(prBase) ? ['--base', prBase] : [];
+  const base = prBase && !/^[0-9a-f]{7,40}$/i.test(prBase) ? prBase : undefined;
+  const pr = await createGithubPullRequest(worktree, { branch, ...(base ? { base } : {}), title: run.title, body, draft: true });
+  return pr.ok ? { ...pr, dryRun: false } : pr;
+}
+
+/**
+ * `gh pr create` for a branch Squawk already pushed, run in `cwd` (gh picks the repo up from its
+ * remote). Every failure maps to a one-line human error. Never throws.
+ */
+export async function createGithubPullRequest(cwd: string, input: ForgeCreatePullRequestInput): Promise<ForgeCreatePullRequestOutcome> {
   const pr = await execTool(
-    ['pr', 'create', '--draft', '--head', branch, ...baseArgs, '--title', run.title, '--body', body],
-    worktree,
+    ['pr', 'create', ...(input.draft ? ['--draft'] : []), '--head', input.branch, ...(input.base ? ['--base', input.base] : []), '--title', input.title, '--body', input.body],
+    cwd,
     'gh',
     PUSH_TIMEOUT_MS,
   );
@@ -74,7 +84,7 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
   if (!match) {
     return { ok: false, error: 'gh pr create returned no PR URL — check `gh pr list` manually' };
   }
-  return { ok: true, url: match[0], dryRun: false };
+  return { ok: true, url: match[0] };
 }
 
 /** Why the task branch cannot hold the run's final state, or `undefined` once it does. */

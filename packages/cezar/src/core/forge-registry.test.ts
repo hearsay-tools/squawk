@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ForgeDefinition, ForgeRemote } from './forge-registry.ts';
+
+async function freshRegistry() {
+  vi.resetModules();
+  return import('./forge-registry.ts');
+}
+
+function forge(id: string, matchRemote: (remote: ForgeRemote) => boolean): ForgeDefinition {
+  return {
+    id,
+    label: id.toUpperCase(),
+    matchRemote,
+    parsePullRequestUrl: () => null,
+    pullRequestUrl: ({ host, owner, repo, number }) => `https://${host}/${owner}/${repo}/pulls/${number}`,
+    readPullRequest: async () => ({ state: 'open', headSha: 'a'.repeat(40), headRef: 'feature', baseRef: 'main' }),
+    mergedPullRequests: async () => [],
+    open: () => ({
+      detect: async () => ({ available: true }),
+      webUrl: () => null,
+      createPullRequest: async () => ({ ok: false, error: 'not in this test' }),
+      pullRequestComments: async () => ({ available: true, comments: [] }),
+    }),
+  };
+}
+
+describe('forge registry (hearsay-tools/squawk#4471)', () => {
+  it('throws on a read before the seal and on a registration after it', async () => {
+    const reg = await freshRegistry();
+    reg.registerForge(forge('github', ({ host }) => host === 'github.com'));
+    expect(reg.forgesSealed()).toBe(false);
+    expect(() => reg.registeredForges()).toThrow(/Forges is unsealed: .*boot\.ts/);
+    expect(() => reg.forgeForRemote('https://github.com/o/r')).toThrow(/unsealed/);
+    reg.sealForges();
+    expect(reg.registeredForges().map(entry => entry.id)).toEqual(['github']);
+    expect(() => reg.registerForge(forge('late', () => true))).toThrow(/sealed/);
+  });
+
+  it('refuses a duplicate id and a definition without a required member', async () => {
+    const reg = await freshRegistry();
+    reg.registerForge(forge('github', () => true));
+    expect(() => reg.checkForgeRegistration(forge('github', () => false))).toThrow(/conflicting registration for 'github'/);
+    expect(() => reg.checkForgeRegistration({ ...forge('', () => true) })).toThrow(/invalid id/);
+    expect(() => reg.checkForgeRegistration({ ...forge('nolabel', () => true), label: '' })).toThrow(/needs a label/);
+    for (const member of ['matchRemote', 'parsePullRequestUrl', 'pullRequestUrl', 'readPullRequest', 'mergedPullRequests', 'open'] as const) {
+      const broken = { ...forge('broken', () => true), [member]: undefined } as unknown as ForgeDefinition;
+      expect(() => reg.checkForgeRegistration(broken), member).toThrow(new RegExp(`'broken' ${member} must be a function`));
+    }
+    expect(() => reg.checkForgeRegistration(null as unknown as ForgeDefinition)).toThrow(/must be an object/);
+    const asyncMatcher = (async () => true) as unknown as () => boolean;
+    expect(() => reg.checkForgeRegistration(forge('async', asyncMatcher))).toThrow(/'async' matchRemote must be synchronous/);
+  });
+
+  it('resolves a remote to the first matching forge in load order, or to none', async () => {
+    const reg = await freshRegistry();
+    const first = forge('first', ({ host }) => host === 'git.example.com:3000');
+    const second = forge('second', ({ host }) => host.startsWith('git.example.com'));
+    reg.registerForge(first);
+    reg.registerForge(second);
+    reg.sealForges();
+    expect(reg.forgeForRemote('https://git.example.com:3000/o/r.git')).toEqual({
+      forge: first, remote: { host: 'git.example.com:3000', owner: 'o', repo: 'r' },
+    });
+    expect(reg.forgeForRemote('git@git.example.com:o/r.git')?.forge).toBe(second);
+    expect(reg.forgeForRemote('https://gitlab.com/o/r')).toBeNull();
+    expect(reg.forgeForRemote('/srv/git/r.git')).toBeNull();
+    expect(reg.forgeForRemote(undefined)).toBeNull();
+    expect(reg.forgeKindOfRemote('https://git.example.com:3000/o/r')).toBe('first');
+    expect(reg.forgeKindOfRemote('https://gitlab.com/o/r')).toBeNull();
+    expect(reg.forgeWebRoot('https://user:token@git.example.com:3000/o/r.git')).toBe('https://git.example.com:3000/o/r');
+    expect(reg.forgeWebRoot('https://gitlab.com/o/r')).toBeNull();
+  });
+
+  it('treats a throwing matcher as no match, warns once naming the forge, and asks the next forge', async () => {
+    const reg = await freshRegistry();
+    reg.registerForge(forge('broken', () => { throw new Error('boom'); }));
+    const next = forge('next', () => true);
+    reg.registerForge(next);
+    reg.sealForges();
+    const warn = vi.fn();
+    expect(reg.forgeForRemote('https://github.com/o/r', warn)?.forge).toBe(next);
+    expect(reg.forgeForRemote('https://github.com/o/r', warn)?.forge).toBe(next);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]?.[0]).toMatch(/forge 'broken' matchRemote threw \(boom\)/);
+  });
+});
+
+it('treats a matcher that returns a rejecting promise as no match and consumes the rejection', async () => {
+  const reg = await freshRegistry();
+  // A plain-JS plugin can hide an async matcher behind a normal function.
+  const rejected = vi.fn(() => Promise.reject(new Error('boom')) as unknown as boolean);
+  reg.registerForge(forge('promised', rejected));
+  reg.sealForges();
+  const unhandled = vi.fn();
+  process.on('unhandledRejection', unhandled);
+  try {
+    const warn = vi.fn();
+    expect(reg.forgeForRemote('https://github.com/o/r', warn)).toBeNull();
+    expect(warn.mock.calls[0]?.[0]).toMatch(/forge 'promised' matchRemote threw \(matchRemote must be synchronous\)/);
+    // Two macrotask turns: long enough for Node to report an unhandled rejection.
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off('unhandledRejection', unhandled);
+  }
+});
+
+describe('parseRemote', () => {
+  it.each([
+    ['https://github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['https://github.com/acme/demo', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['https://user:token@github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['https://github.com:443/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['http://git.example.com:80/acme/demo.git', { host: 'git.example.com', owner: 'acme', repo: 'demo' }],
+    ['https://git.example.com:3000/acme/demo', { host: 'git.example.com:3000', owner: 'acme', repo: 'demo' }],
+    ['HTTPS://Git.Example.com:3000/acme/demo', { host: 'git.example.com:3000', owner: 'acme', repo: 'demo' }],
+    ['git@github.com:acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['ssh://git@github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['ssh://git@github.com:2222/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['git://github.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['https://GitHub.com/acme/demo.git', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['https://github.com/acme/demo/', { host: 'github.com', owner: 'acme', repo: 'demo' }],
+    ['git@gitlab.com:group/sub/project.git', { host: 'gitlab.com', owner: 'sub', repo: 'project' }],
+  ])('parses %s', async (remote, expected) => {
+    const { parseRemote } = await import('./forge-registry.ts');
+    expect(parseRemote(remote)).toEqual(expected);
+  });
+
+  it.each([
+    ['/srv/git/demo.git'],
+    ['../relative/path'],
+    ['https://github.com/only-owner'],
+    [''],
+  ])('rejects %s', async (remote) => {
+    const { parseRemote } = await import('./forge-registry.ts');
+    expect(parseRemote(remote)).toBeNull();
+  });
+});

@@ -14,10 +14,12 @@ const srcRoot = fileURLToPath(new URL('.', import.meta.url));
 /** Registry definition modules may call seal. Production boot may not, except boot.ts. */
 const SEAL_ALLOWLIST = new Set([
   'boot.ts',
+  'built-in-forges.ts',
   'built-in-launch-parts.ts',
   'built-in-run-slots.ts',
   'core/capability-registry.ts',
   'core/cli-registry.ts',
+  'core/forge-registry.ts',
   'core/http-route-registry.ts',
   'core/launch-registry.ts',
   'core/runner-registry.ts',
@@ -39,7 +41,7 @@ function productionSources(dir = ''): string[] {
   });
 }
 
-it('seals all nine registries and runs beforeSeal only on the first full boot', async () => {
+it('seals all twelve registries and runs beforeSeal only on the first full boot', async () => {
   vi.resetModules();
   const boot = await import('./boot.ts');
   const order: string[] = [];
@@ -55,8 +57,9 @@ it('seals all nine registries and runs beforeSeal only on the first full boot', 
   const httpRoutes = await import('./core/http-route-registry.ts');
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
+  const forges = await import('./core/forge-registry.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
@@ -69,9 +72,10 @@ it('seals all nine registries and runs beforeSeal only on the first full boot', 
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, serverHooks: true, capabilities: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true,
+    cli: true, httpRoutes: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs']);
+  expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
   expect(order).toEqual(['hook']);
 });
@@ -97,11 +101,12 @@ it('seals only the CLI command table on a cold boot', async () => {
   const httpRoutes = await import('./core/http-route-registry.ts');
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
+  const forges = await import('./core/forge-registry.ts');
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), workers.workerExecutionsSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(),
-  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false]);
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(),
+  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false]);
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });
@@ -183,6 +188,30 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
     expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['extra', 'host']]);
     expect(report.failed).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('asks the bundled GitHub forge before a host forge that matches every remote', async () => {
+  vi.resetModules();
+  const dir = mkdtempSync(join(tmpdir(), 'hsq-boot-forges-'));
+  mkdirSync(join(dir, 'anyforge'));
+  writeFileSync(join(dir, 'anyforge', 'index.mjs'), `export default function setup(api) {
+  const client = { detect: async () => ({ available: true }), webUrl: () => null, createPullRequest: async () => ({ ok: false, error: 'none' }), pullRequestComments: async () => ({ available: true, comments: [] }) };
+  api.registerForge({ id: 'anyforge', label: 'Any forge', matchRemote: () => true, parsePullRequestUrl: () => null, pullRequestUrl: () => '',
+    readPullRequest: async () => ({ state: 'open', headSha: '', headRef: '', baseRef: '' }), mergedPullRequests: async () => [], open: () => client });
+}
+`);
+  try {
+    const boot = await import('./boot.ts');
+    await boot.bootRuntime({ pluginsDir: dir });
+    const forges = await import('./core/forge-registry.ts');
+    expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github', 'anyforge']);
+    expect(forges.forgeKindOfRemote('git@github.com:o/r.git')).toBe('github');
+    expect(forges.forgeKindOfRemote('https://git.example.com:3000/o/r')).toBe('anyforge');
+    const report = (await import('./plugin/loader.ts')).pluginLoadReport();
+    expect(report.loaded.find(plugin => plugin.name === 'anyforge')?.contributions.forges).toEqual(['anyforge']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

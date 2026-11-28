@@ -58,9 +58,10 @@ export const projectListEntrySchema = z.object({
   status: z.enum(['ok', 'missing', 'not-git']),
   /** Current branch when cheaply available (omitted e.g. on an unborn HEAD). */
   branch: z.string().optional(),
-  /** Which forge this project's remote belongs to (#698) — classified server-side from the
-   *  remote URL alone. Gates the project group's GitHub nav item; omitted = no forge remote. */
-  forge: z.literal('github').optional(),
+  /** The forge id (`github`) of this project's remote (#698), classified server-side from the
+   *  remote URL alone. An open string, because a plugin can add a forge. Gates the project
+   *  group's GitHub nav item; omitted = no forge matches the remote. */
+  forge: z.string().min(1).optional(),
   /**
    * The remote's web root, `https://github.com/owner/repo`. Rebuilt server-side from the parsed
    * remote rather than passed through, so a remote carrying credentials cannot leak into the

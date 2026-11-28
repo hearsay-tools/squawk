@@ -119,7 +119,6 @@ repository. PR waits use the definition level, because a wait may name a PR of a
 | `parsePullRequestUrl(url)` | `{ host, owner, repo, number }` or `null` | `githubIdentity`, `PR_URL_RE` |
 | `pullRequestUrl(identity)` | The PR's web URL | URL builders in `runs/` |
 | `readPullRequest(identity)` | State (`open`, `closed`, `merged`), head SHA and ref, base ref, merge time | `prStatus`, PR wait `readMetadata` |
-| `pullRequestComments(identity)` | Comments and reviews | `comments('pr', …)` |
 | `mergedPullRequests(identities, signal)` | Merged PRs among the identities, in batches | `mergedPullRequests` |
 | `open({ repoRoot, remote })` | The project client below | `createGithubDriver` |
 
@@ -130,6 +129,14 @@ repository. PR waits use the definition level, because a wait may name a PR of a
 | `detect()` | Availability: `{ available, reason? }`, never throws | `detect`, `detectCached` |
 | `webUrl(kind, ref)` | Web URL of the repo, an issue, a PR, a branch or a commit | `viewUrl`, `forgeWebRoot` |
 | `createPullRequest({ branch, base?, title, body, draft })` | Creates the PR after Squawk pushed the branch; `{ ok: true, url }` or `{ ok: false, error }`, never throws | `gh pr create` in `draft-pr.ts` |
+| `pullRequestComments(number, { refresh? })` | Comments and reviews of a PR in this repository | `comments('pr', …)` |
+
+S1 moved `pullRequestComments` from the definition to the project client. Its only caller, the
+comments route, is project-scoped, and GitHub's comments code reads the repository from the
+project's checkout, so a definition-level call had no repository to read.
+
+S1 types only the required members. The slice that first calls an optional member (S3 for the
+project client, S4 for the PR wait methods) adds its type to `core/forge-registry.ts`.
 
 **Optional on the definition:** the four PR wait methods `readChecks`, `watchChecks`,
 `workflowRuns` and `mergeProgress`.
@@ -210,7 +217,7 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | --- | --- | --- |
 | Default install, `github.com` remote | `forgeForRemote` | GitHub forge; health, project list and every PR feature unchanged |
 | Remote in SSH form `git@github.com:o/r.git` | `parseRemote` | Same match as the HTTPS form |
-| HTTPS remote with a port, such as `https://git.example.com:3000/o/r` | `parseRemote` | Host keeps its port; a forge matches on it as it chooses |
+| HTTPS remote with a port, such as `https://git.example.com:3000/o/r` | `parseRemote` | Host keeps its port; a forge matches on it as it chooses. A default port (`:443`, `:80`) and an SSH or git port are dropped |
 | No remote, or a remote that does not parse | `forgeForRemote` | No forge; PR features hide, as today without `gh` |
 | Remote that no forge matches | `forgeForRemote` | No forge; same as above |
 | Two forges match one remote | `forgeForRemote` | The first in load order (bundled before host, host by folder name) |
