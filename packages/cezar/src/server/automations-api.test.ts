@@ -276,7 +276,7 @@ describe('GitHub automation API', () => {
     }
   });
 
-  it.each(['', '1'])('reports signed-out GitHub auth even with dry-run=%s', async (dryRun) => {
+  it.each(['', '1'])('checks real auth outside dry-run and preserves offline fixtures with dry-run=%s', async (dryRun) => {
     withGithubRemote(root);
     const bin = mkdtempSync(join(tmpdir(), 'cezar-signed-out-gh-'));
     writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
@@ -284,7 +284,9 @@ describe('GitHub automation API', () => {
     vi.stubEnv('HSQ_DRY_RUN', dryRun);
     try {
       const res = await apiRequest(app(), '/api/v1/automations');
-      expect(await res.json()).toMatchObject({ available: false, reason: 'GitHub CLI is not signed in' });
+      expect(await res.json()).toMatchObject(dryRun === '1'
+        ? { available: true }
+        : { available: false, reason: 'GitHub CLI is not signed in' });
     } finally {
       rmSync(bin, { recursive: true, force: true });
     }

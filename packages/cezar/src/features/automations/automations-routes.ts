@@ -1,4 +1,3 @@
-import { probeGh } from '../../core/backend-detect.ts';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { Hono, type Context, type Next } from 'hono';
@@ -325,9 +324,7 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
     changed: automationsChanged,
     githubAvailability: async (root) => {
       const forge = await context.resolveProjectForge(root);
-      if (!forge) return { available: false, reason: 'No GitHub remote is configured' };
-      const auth = await probeGh();
-      return auth.available ? forge.detect() : { available: false, reason: 'GitHub CLI is not signed in' };
+      return forge ? forge.detect() : { available: false, reason: 'No GitHub remote is configured' };
     },
     hasGithubRemote: async (root) => Boolean(await context.resolveProjectForge(root)),
   });
