@@ -68,7 +68,11 @@ export const CODEX_AGENT_CONFIG: RunnerAgentConfig = {
   label: 'Codex',
   note: EDITOR_PLUS_COMMIT_NOTE,
   groups: [
-    { id: 'settings', label: 'Settings' },
+    {
+      id: 'settings',
+      label: 'Settings',
+      note: 'Covers both Codex settings and MCP servers (under [mcp_servers.<id>] in config.toml).',
+    },
     {
       id: 'mcp',
       label: 'MCP',

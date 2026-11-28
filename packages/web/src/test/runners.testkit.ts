@@ -48,7 +48,11 @@ export const RUNNERS_RESPONSE: RunnersResponse = {
       models: auto('Use your Codex default model'),
       agentConfig: {
         label: 'Codex', note: EDITOR_PLUS_COMMIT,
-        groups: [GROUPS[0], { ...GROUPS[1], note: 'Inside config.toml under [mcp_servers.<id>] — the same file as Codex’s settings.' }, GROUPS[2]],
+        groups: [
+          { ...GROUPS[0], note: 'Covers both Codex settings and MCP servers (under [mcp_servers.<id>] in config.toml).' },
+          { ...GROUPS[1], note: 'Inside config.toml under [mcp_servers.<id>] — the same file as Codex’s settings.' },
+          GROUPS[2],
+        ],
       },
     },
     {
@@ -58,7 +62,11 @@ export const RUNNERS_RESPONSE: RunnersResponse = {
       models: auto('Use your OpenCode default model'),
       agentConfig: {
         label: 'OpenCode', note: EDITOR_PLUS_COMMIT,
-        groups: [GROUPS[0], { ...GROUPS[1], note: 'Under the "mcp" key in opencode.json — the same file as OpenCode’s settings.' }, GROUPS[2]],
+        groups: [
+          { ...GROUPS[0], note: 'Covers both OpenCode settings and MCP servers (under the "mcp" key in opencode.json).' },
+          { ...GROUPS[1], note: 'Under the "mcp" key in opencode.json — the same file as OpenCode’s settings.' },
+          GROUPS[2],
+        ],
       },
     },
     {
