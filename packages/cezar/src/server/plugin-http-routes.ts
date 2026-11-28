@@ -3,24 +3,38 @@ import {
   httpRoutesSealed,
   isHttpBundleRoute,
   registeredHttpRoutes,
+  type HttpBundleRouteDefinition,
   type HttpRouteBundleContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
 import type { Home } from '../home/home.ts';
+import { pluginLoadReport } from '../plugin/loader.ts';
+import type { ProjectApiEnv } from './server-types.ts';
 
-export interface MountPluginHttpRoutesInput {
-  routed: Hono;
-  v1Prefix: string;
-  v1ScopedPrefix: string;
+export interface MountPluginHttpRoutesBaseInput {
   home: Home;
   version: string;
   squawkPort?: (() => number | undefined) | undefined;
   isHostedMode: () => boolean;
   httpRoutes?: readonly HttpRouteDefinition[] | undefined;
+}
+
+export interface MountPluginRouteBundlesInput extends MountPluginHttpRoutesBaseInput {
+  app: Hono;
+  v1: Hono<ProjectApiEnv>;
+  workspaceV1: Hono;
+  v1Prefix: string;
+  v1ScopedPrefix: string;
   /** Called for each mounted method+path of a project-scoped route bundle. */
   onProjectRouteMounted?: ((methodAndPath: string) => void) | undefined;
   /** Per-app bridge forwarded to route bundles until S2 introduces `ServerPluginContext`. */
   appBridge?: unknown;
+  /** Receives one stderr line per skipped non-bundled bundle that fails to initialize. */
+  warn?: ((line: string) => void) | undefined;
+}
+
+export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseInput {
+  routed: Hono;
 }
 
 /**
@@ -36,16 +50,7 @@ export function pluginManagedBodyLimitPaths(httpRoutes?: readonly HttpRouteDefin
   return paths;
 }
 
-/**
- * Mount plugin HTTP routes (hearsay-tools/squawk#4402, hearsay-tools/squawk#4441) outside the
- * `AppType` RPC chain, after the global `/api/*` request-origin guard and before the SPA
- * catch-all. Project-scoped bundles mount under both `/api/v1/p/:projectId` and `/api/v1` and
- * inherit the project-scope middleware already attached to those prefixes.
- */
-export function mountPluginHttpRoutes(input: MountPluginHttpRoutesInput): void {
-  const pluginHttpRoutes = input.httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
-  if (pluginHttpRoutes.length === 0) return;
-
+function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, appBridge?: unknown): HttpRouteBundleContext {
   const fetchApp = async (request: Request): Promise<Response> => {
     const headers = new Headers(request.headers);
     headers.delete('origin');
@@ -58,33 +63,106 @@ export function mountPluginHttpRoutes(input: MountPluginHttpRoutesInput): void {
       ...(body !== undefined ? { body } : {}),
       signal: request.signal,
     });
-    return input.routed.fetch(internal);
+    return target.fetch(internal);
   };
 
-  const routeContext: HttpRouteBundleContext = {
+  return {
     home: input.home,
     version: input.version,
     squawkPort: () => input.squawkPort?.(),
     isHostedMode: input.isHostedMode,
     fetchApp,
-    appBridge: input.appBridge,
+    appBridge,
   };
+}
 
-  for (const route of pluginHttpRoutes) {
-    if (isHttpBundleRoute(route)) {
-      const subApp = route.createRoutes(routeContext);
-      if (route.scope === 'project') {
-        const before = input.routed.routes.length;
-        input.routed.route(input.v1ScopedPrefix, subApp);
-        input.routed.route(input.v1Prefix, subApp);
-        for (const mounted of input.routed.routes.slice(before)) {
-          if (mounted.method !== 'ALL') input.onProjectRouteMounted?.(`${mounted.method} ${mounted.path}`);
-        }
-      } else {
-        input.routed.route(input.v1Prefix, subApp);
-      }
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  try {
+    return String(error);
+  } catch {
+    return 'a thrown value with no string form';
+  }
+}
+
+function validateBundleSubApp(route: HttpBundleRouteDefinition, subApp: unknown): Hono<any, any, any> {
+  if (typeof subApp !== 'object' || subApp === null || !Array.isArray((subApp as Hono).routes)) {
+    throw new Error(`HTTP route bundle '${route.id}' createRoutes() must return a Hono instance.`);
+  }
+  const app = subApp as Hono<any, any, any>;
+  for (const entry of app.routes) {
+    if (entry.method === 'ALL' && (entry.path === '*' || entry.path === '/*')) {
+      throw new Error(`HTTP route bundle '${route.id}' cannot register a root wildcard handler ('${entry.path}').`);
+    }
+  }
+  return app;
+}
+
+function bundledHttpRouteIds(): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const plugin of pluginLoadReport().loaded) {
+    if (plugin.source !== 'bundled') continue;
+    for (const id of plugin.contributions.httpRoutes) ids.add(id);
+  }
+  return ids;
+}
+
+function joinMountedPath(prefix: string, path: string): string {
+  return path === '/' ? prefix : `${prefix}${path}`;
+}
+
+/**
+ * Mount project-scoped and workspace-scoped plugin route bundles onto `v1` and `workspaceV1`
+ * AFTER those sub-apps fix their `AppType` types and BEFORE `app.route(...)` mounts them.
+ * That preserves single-pass project scope resolution (one `resolveProjectScope` per request),
+ * enforces unavailable-store and admission guards on every bundle route (including `.all()`),
+ * and isolates non-bundled (host) bundle factory failures so a broken host plugin never aborts
+ * cockpit startup.
+ */
+export function mountPluginRouteBundles(input: MountPluginRouteBundlesInput): void {
+  const pluginHttpRoutes = input.httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
+  const bundles = pluginHttpRoutes.filter(isHttpBundleRoute);
+  if (bundles.length === 0) return;
+
+  const routeContext = buildRouteContext(input.app, input, input.appBridge);
+  const bundledIds = bundledHttpRouteIds();
+  const warn = input.warn ?? ((line: string) => { process.stderr.write(`${line}\n`); });
+
+  for (const route of bundles) {
+    let subApp: Hono<any, any, any>;
+    try {
+      subApp = validateBundleSubApp(route, route.createRoutes(routeContext));
+    } catch (error) {
+      if (bundledIds.has(route.id)) throw error;
+      warn(`[hsq] plugin HTTP route bundle "${route.id}" skipped: ${errorText(error)}`);
       continue;
     }
+
+    if (route.scope === 'project') {
+      const before = input.v1.routes.length;
+      input.v1.route('/', subApp);
+      for (const mounted of input.v1.routes.slice(before)) {
+        for (const prefix of [input.v1Prefix, input.v1ScopedPrefix]) {
+          input.onProjectRouteMounted?.(`${mounted.method} ${joinMountedPath(prefix, mounted.path)}`);
+        }
+      }
+    } else {
+      input.workspaceV1.route('/', subApp);
+    }
+  }
+}
+
+/**
+ * Mount single-path plugin HTTP handlers (hearsay-tools/squawk#4402) outside the `AppType` RPC
+ * chain, after the global `/api/*` request-origin guard and before the SPA catch-all.
+ */
+export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): void {
+  const pluginHttpRoutes = input.httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
+  const handlers = pluginHttpRoutes.filter((route) => !isHttpBundleRoute(route));
+  if (handlers.length === 0) return;
+
+  const routeContext = buildRouteContext(input.routed, input);
+  for (const route of handlers) {
     const handler = (c: Context) => route.handle(c.req.raw, routeContext);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
     else input.routed.on(route.method, route.path, handler);

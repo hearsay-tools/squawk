@@ -12,7 +12,6 @@ import { type WorkerCleanupFactory } from '../delegation/service.ts';
 import type { DelegationController } from '../delegation/provision.ts';
 import { randomUUID } from 'node:crypto';
 import { AutomationStore } from '../automations/store.ts';
-import type { IncomingMessage } from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono, type Context, type Next } from 'hono';
@@ -23,7 +22,7 @@ import { TaskWebhooks } from '../runs/webhook.ts';
 // schema this route validates with is the same one the client compiles against.
 import { registeredRunners } from '../core/runner-registry.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
-import { mountPluginHttpRoutes, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
 import { ProviderAuthService, type ProviderId } from '../core/provider-auth.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
@@ -48,7 +47,7 @@ import { createWorkspaceRunFeed } from './workspace-run-feed.ts';
 import { ProjectContexts, type ProjectContext, type ProjectRunManager, type RunManagerFactory } from './project-context.ts';
 
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
-import type { SocketHub, WsUpgradeVerdict } from './ws.ts';
+import type { SocketHub } from './ws.ts';
 import type { PreviewHost } from '../preview/host.ts';
 import { resolveForge, type ForgeFactory } from './forge/index.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
@@ -445,7 +444,7 @@ export function createApp(deps: ServerDeps) {
   /** Every method+path of the project table, under both prefixes; filled once `v1` and project plugin bundles mount. */
   const projectRoutePaths = new Set<string>();
   const servesProjectRoute = (c: Context): boolean =>
-    matchedRoutes(c).some((route) => route.method !== 'ALL' && projectRoutePaths.has(`${route.method} ${route.path}`));
+    matchedRoutes(c).some((route) => projectRoutePaths.has(`${route.method} ${route.path}`));
 
   // ---- static GUI ----------------------------------------------------------
   const webDir = resolveWebDir();
@@ -893,23 +892,14 @@ export function createApp(deps: ServerDeps) {
     .route('/', createActivityRoutes({ bootContext, contexts, workspaceProjects, toolActivity: deps.toolActivity, socketHub: deps.socketHub, workspaceEvents }))
     .route('/', workspaceEventsRoutes);
 
-  // ---- mount ---------------------------------------------------------------
-  // Scoped first, then the unscoped alias bound to the boot project. The paths are disjoint (no
-  // route starts with `/p/`), so order between the two never decides a match — but the SPA
-  // catch-all below must still come last. `route()` re-registers the sub-app's routes under
-  // each prefix, handlers shared, internal order preserved.
-  //
-  // Workspace families mount LAST and that is load-bearing: mounting the project table also
-  // mounts its `use('*')` scope resolver over the whole prefix, and Hono runs matched middleware
-  // in registration order. `/health` in particular answers for the workspace, has no project to
-  // resolve, and is the CORS-open discovery route — it must not sit behind the resolver.
-  const routed = app
-    .route(V1_SCOPED_PREFIX, v1)
-    .route(V1_PREFIX, v1)
-    .route(V1_PREFIX, workspaceV1);
-
-  mountPluginHttpRoutes({
-    routed,
+  // Mount project- and workspace-scoped plugin bundles onto `v1` and `workspaceV1` AFTER their
+  // TypeScript types are fixed (keeping plugin routes out of `AppType`) and BEFORE `app.route(...)`
+  // mounts them under `/api/v1/p/:projectId` and `/api/v1`, so `resolveProjectScope` runs once per
+  // request for both core and plugin project routes.
+  mountPluginRouteBundles({
+    app,
+    v1,
+    workspaceV1,
     v1Prefix: V1_PREFIX,
     v1ScopedPrefix: V1_SCOPED_PREFIX,
     home: deps.home,
@@ -931,6 +921,30 @@ export function createApp(deps: ServerDeps) {
     },
   });
 
+  // ---- mount ---------------------------------------------------------------
+  // Scoped first, then the unscoped alias bound to the boot project. The paths are disjoint (no
+  // route starts with `/p/`), so order between the two never decides a match — but the SPA
+  // catch-all below must still come last. `route()` re-registers the sub-app's routes under
+  // each prefix, handlers shared, internal order preserved.
+  //
+  // Workspace families mount LAST and that is load-bearing: mounting the project table also
+  // mounts its `use('*')` scope resolver over the whole prefix, and Hono runs matched middleware
+  // in registration order. `/health` in particular answers for the workspace, has no project to
+  // resolve, and is the CORS-open discovery route — it must not sit behind the resolver.
+  const routed = app
+    .route(V1_SCOPED_PREFIX, v1)
+    .route(V1_PREFIX, v1)
+    .route(V1_PREFIX, workspaceV1);
+
+  mountPluginHttpRoutes({
+    routed,
+    home: deps.home,
+    version,
+    squawkPort: deps.squawkPort,
+    isHostedMode,
+    httpRoutes: deps.httpRoutes,
+  });
+
   // ---- SPA catch-all -------------------------------------------------------
   // Last, so every route above still wins. Any other GET gets the cockpit shell:
   // react-router owns the route map, including the 404, so `/tasks/:id/changes`
@@ -949,42 +963,7 @@ export function createApp(deps: ServerDeps) {
 
 
 export { cockpitOriginFor } from './server-deps.ts';
-
-
-
-/**
- * Validate topic-bus upgrades before handshake. Local Host must be loopback. Same-authority or
- * native clients are trusted; verified dev proxies are trusted. Metadata-free foreign loopback
- * origins are untrusted and may read only loopbackReadable topics.
- */
-export function verifyWsUpgrade(req: IncomingMessage, bindHost?: string): WsUpgradeVerdict {
-  const host = req.headers.host;
-  const hostName = hostnameOfHost(host);
-  const hosted = !resolveCapabilities(process.env, bindHost).localHandoff;
-  if (!hosted && !isLoopbackHostHeader(hostName)) return false;
-  const origin = req.headers.origin;
-  if (origin === undefined) return { trusted: true }; // non-browser client — no Origin to spoof
-  // Scheme-checked, like the HTTP guard's comparison: `authorityOfOrigin` is
-  // null for anything that is not an http(s) URL, so the opaque `"null"` origin
-  // of a sandboxed iframe AND a `ftp://127.0.0.1`-shaped one both stay out
-  // rather than reaching the loopback test below on hostname alone.
-  const originAuthority = authorityOfOrigin(origin);
-  const originHost = hostnameOfOrigin(origin);
-  if (originAuthority === null || !originHost) return false;
-  if (originAuthority === authorityOfHost(host)) return { trusted: true }; // the cockpit itself
-  // The dev-proxy fallback. An explicit `cross-site`/`same-site` is an attacker
-  // page on another local port and is refused even though both ends are
-  // loopback; anything else needs loopback on both ends to get in at all.
-  const fetchSite = req.headers['sec-fetch-site'];
-  if (fetchSite !== undefined && fetchSite !== 'same-origin') return false;
-  if (!isLoopbackHostHeader(originHost) || !isLoopbackHostHeader(hostName)) return false;
-  // Loopback on both ends, admitted. If the browser vouches it is same-origin
-  // (`Sec-Fetch-Site: same-origin`, unforgeable by page JS), this is the dev
-  // proxy on Chromium → trust it. An ABSENT header is a browser that ships no
-  // metadata (Safari/Firefox), where the dev proxy and a foreign local page are
-  // indistinguishable: admit as UNTRUSTED so only `loopbackReadable` topics show.
-  return { trusted: fetchSite === 'same-origin' };
-}
+export { verifyWsUpgrade } from './ws.ts';
 
 function resolveWebDir(): string {
   const here = dirname(fileURLToPath(import.meta.url));
