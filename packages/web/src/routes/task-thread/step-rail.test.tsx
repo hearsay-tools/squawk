@@ -114,6 +114,43 @@ describe('StepRail', () => {
   })
 })
 
+describe('StepRail — wrapped rows on a phone (hearsay-tools/squawk#4383)', () => {
+  const LONG = 'Implement the approved issue specification and wrap every long workflow step title'
+
+  it('never hides a long step name: it wraps beside the step metadata', () => {
+    render(<StepRail steps={[step('implement', 'running', { name: LONG, iterations: 2 })]} />)
+    const row = document.querySelector('[data-slot="step-row"]')!
+    const name = row.querySelector('[data-slot="step-name"]')!
+    expect(name.textContent).toBe(LONG)
+    expect(name.className).toContain('break-words')
+    expect(name.className).toContain('min-w-0')
+    expect(name.className).not.toMatch(/truncate|text-ellipsis|whitespace-nowrap|line-clamp|overflow-hidden/)
+    expect(row.className).toContain('flex-wrap')
+    expect(row.className).not.toContain('truncate')
+    // The metadata and ×N mark keep their size, so only the title gives way.
+    expect(row.querySelector('[data-slot="step-meta"]')!.className).toContain('shrink-0')
+    expect(row.querySelector('[data-slot="step-meta"]')!.textContent).toBe('agent · step 1 of 1')
+    expect(row.querySelector('[data-slot="step-iterations"]')!.className).toContain('shrink-0')
+  })
+
+  it.each(['dark', 'light'])('keeps the glyph roles and ink tokens in the %s theme', (theme) => {
+    document.documentElement.className = theme
+    try {
+      render(<StepRail steps={[step('a', 'done', { name: LONG }), step('b', 'running', { name: LONG }), step('c', 'pending', { name: LONG })]} />)
+      const status = screen.getByRole('status', { name: 'Step running' })
+      expect(status.getAttribute('class')).toContain('stroke-pending')
+      expect(status.getAttribute('class')).toContain('[html.light_&]:stroke-pending-strong')
+      expect(status.getAttribute('class')).toContain('motion-reduce:animate-none')
+      const names = [...document.querySelectorAll('[data-slot="step-name"]')]
+      expect(names.map((name) => name.textContent)).toEqual([LONG, LONG, LONG])
+      for (const name of names) expect(name.className).toContain('text-foreground')
+      for (const meta of document.querySelectorAll('[data-slot="step-meta"]')) expect(meta.className).toContain('text-soft-foreground')
+    } finally {
+      document.documentElement.className = ''
+    }
+  })
+})
+
 describe('activeStepIndex — who the Workflow row speaks for', () => {
   it('points at the first in-flight step, else the last (a finished run reads "N of N")', () => {
     expect(activeStepIndex(undefined, [step('a', 'done'), step('b', 'running'), step('c', 'pending')])).toBe(1)
