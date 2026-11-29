@@ -488,6 +488,13 @@ describe('the Git view Recently on main section', () => {
     expect(sent.some((r) => r.path === '/api/v1/repo/commit/abc1234/file?path=notes.md')).toBe(true)
   })
 
+  it('opens a commit link on its own page when the log is empty', async () => {
+    stubFetch({ 'GET /api/v1/repo': () => jsonResponse({ ...REPO, log: [] }) })
+    renderAt('/git/commits/abc1234')
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit"] [data-slot="commit-meta"]')).not.toBeNull())
+    expect(screen.queryByRole('heading', { name: 'No commits yet' })).toBeNull()
+  })
+
   it('an unknown sha is a neutral "Commit not found" with the server reason', async () => {
     stubFetch({
       'GET /api/v1/repo/commit/nope999?structured=1': () =>

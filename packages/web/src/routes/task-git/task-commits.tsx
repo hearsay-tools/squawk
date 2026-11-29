@@ -45,13 +45,15 @@ function CommitsView({ run }: { run: ApiRun }) {
   const commits = useRunCommits(run.id, engineOwnsRun(run))
   const desktop = useIsDesktop()
   // Desktop keeps the list beside the commit the URL names, or beside the newest one. A phone
-  // opens a named commit on a page of its own.
+  // opens a named commit on a page of its own, and so does a desktop with no list to keep: a
+  // merged task's log (`merge-base..HEAD`) can be empty or refused while its commits still resolve.
   const selectedSha = sha ?? commits.data?.commits[0]?.sha
+  const ownPage = sha !== undefined && (!desktop || commits.isError || commits.data?.commits.length === 0)
 
   return (
     <ReadingPage route="task-commits" density={pageShellDensity(commits.data?.commits.length ?? 0)} flushPadding>
       <RunHeader run={run} tab="commits" />
-      {sha && !desktop ? (
+      {ownPage ? (
         <CommitDiffView runId={run.id} sha={sha} />
       ) : commits.isPending ? (
         <p data-slot="commits-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">

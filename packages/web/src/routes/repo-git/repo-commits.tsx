@@ -40,7 +40,8 @@ export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: R
   const desktop = useIsDesktop()
   const log = repo.log
   const days = useMemo(() => groupCommitsByDay(log), [log])
-  if (sha && !desktop) return <CommitDiffView sha={sha} />
+  // A commit link with no list to keep beside it (a phone, or an empty log) is a page of its own.
+  if (sha && (!desktop || log.length === 0)) return <CommitDiffView sha={sha} />
 
   const tracking = checkoutTracking(repo, info)
   const incoming = tracking && tracking.behind > 0 ? <IncomingBar info={info} tracking={tracking} /> : null

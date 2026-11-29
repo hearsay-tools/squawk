@@ -60,9 +60,11 @@ const COMMIT_DETAIL = {
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
-function renderCommits(run: ApiRun, commits: RunCommitsResponse, entry = '/tasks/r1/commits') {
+function renderCommits(run: ApiRun, commits: RunCommitsResponse, entry = '/tasks/r1/commits', overrides: Record<string, () => Response> = {}) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).replace('?archived=recent', '')
+    const override = overrides[path]
+    if (override) return override()
     if (path === '/api/v1/runs/r1') return json(run)
     if (path === '/api/v1/runs/r1/commits') return json(commits)
     if (path === `/api/v1/runs/r1/commit/${'a'.repeat(40)}`) return json(COMMIT_DETAIL)
@@ -116,6 +118,15 @@ describe('the Commits tab route', () => {
     const selected = document.querySelector('[data-slot="task-commits"] [aria-current="true"]')
     expect(selected?.getAttribute('data-sha')).toBe('b'.repeat(40))
     expect(document.querySelector('[data-slot="commit-back"]')).toBeNull()
+  })
+
+  it.each([
+    ['an empty list', () => json({ commits: [] })],
+    ['a refused list', () => new Response(JSON.stringify({ error: 'no merge base' }), { status: 409, headers: { 'content-type': 'application/json' } })],
+  ])('on desktop still opens a deep-linked commit when the task log is %s', async (_label, list) => {
+    renderCommits(RUN, COMMITS, `/tasks/r1/commits/${'a'.repeat(40)}`, { '/api/v1/runs/r1/commits': list })
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit"] [data-slot="commit-meta"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe('/tasks/r1/commits')
   })
 
   it('on a phone opens a deep-linked commit on its own page with a way back to the list', async () => {
