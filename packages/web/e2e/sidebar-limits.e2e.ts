@@ -77,8 +77,8 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
     expect(facts.overflow).toBe(false); expect(facts.reduced).toBe(true); expect(facts.moving).toBe(0)
     for (const target of facts.targets) { expect(target.height).toBeGreaterThanOrEqual(44); expect(target.width).toBeGreaterThanOrEqual(44) }
     browser.screenshot(join(artifacts, `settings-${width}-${theme}.png`))
-    browser.evaluate(`document.querySelector('[data-slot="sidebar-settings"] button[type="submit"]').scrollIntoView({ block: 'center' })`)
-    waitForSettledSample(browser, `document.querySelector('[data-slot="sidebar-settings"] button[type="submit"]').getBoundingClientRect().top`)
+    browser.evaluate(`document.querySelector('#sidebar-working').scrollIntoView({ block: 'center' })`)
+    waitForSettledSample(browser, `document.querySelector('#sidebar-working').getBoundingClientRect().top`)
     browser.screenshot(join(artifacts, `settings-controls-${width}-${theme}.png`), { viewport: true })
     browser.goto(`${base}/p/${project}/`)
     if (width === 360) browser.click('button[aria-label^="Open projects"]')

@@ -652,7 +652,7 @@ it.each(TYPO_RUNS.flatMap(run => [360, 906, 1280].map(width => ({ run, width }))
       expect(facts.model.scrollWidth, `${width}px: full model ID visible without an ellipsis`).toBeLessThanOrEqual(facts.model.clientWidth)
       expect(facts.model.text).toBe(run.model)
       expect(facts.runner.text).toBe('OpenCode')
-      expect(facts.effort.text).toBe('auto')
+      expect(facts.effort.text).toBe('Runner default')
     }
     for (const slot of ['runner-pill', 'follow-up-model-pill', 'follow-up-effort-pill']) {
       const pill = browser.evaluate(`document.querySelector('.session-engine-controls [data-slot="${slot}"]').title`) as string
@@ -661,7 +661,7 @@ it.each(TYPO_RUNS.flatMap(run => [360, 906, 1280].map(width => ({ run, width }))
     if (width === 906 && run.model === 'grok-4.6') {
       expect(facts.groupWidth).toBeGreaterThan(300)
       expect(facts.runner.text).toBe('Runner · OpenCode')
-      expect(facts.effort.text).toBe('Effort · auto')
+      expect(facts.effort.text).toBe('Effort · Runner default')
       expect(facts.model.text, JSON.stringify(facts)).toBe('Model · grok-4.6')
     }
     if (width === 360 && run.model.startsWith('opencode/')) {

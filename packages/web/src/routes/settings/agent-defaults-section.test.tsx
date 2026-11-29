@@ -622,7 +622,7 @@ describe('the agent defaults form', () => {
       expect(found).not.toBeNull()
       return found!
     })
-    expect(select.querySelector('option[value=""]')?.textContent).toBe('Auto (runner default)')
+    expect(select.querySelector('option[value=""]')?.textContent).toBe('Runner default')
   })
 
   it('shows the prompt caption and no save bar while the prompt is clean', async () => {

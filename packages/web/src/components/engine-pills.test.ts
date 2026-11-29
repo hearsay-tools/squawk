@@ -487,7 +487,7 @@ describe('EnginePills presentation and choices', () => {
     render(createElement(QueryClientProvider, { client: createQueryClient() },
       createElement(EnginePills, { pick: { runner: null, model: null, effort: null, account: null }, onChange: vi.fn() })))
     await waitFor(() => expect(screen.getByRole('button', { name: /^Model · / }).hasAttribute('disabled')).toBe(false))
-    expect(screen.getByRole('button', { name: /^Model · / }).querySelector('[data-slot="picker-label"]')?.textContent).toBe('Model · Auto (runner default)')
+    expect(screen.getByRole('button', { name: /^Model · / }).querySelector('[data-slot="picker-label"]')?.textContent).toBe('Model · Runner default')
     expect(screen.queryByRole('button', { name: /^Runner · / })).toBeNull()
     expect(screen.getByRole('button', { name: /^Effort · / })).not.toBeNull()
   })

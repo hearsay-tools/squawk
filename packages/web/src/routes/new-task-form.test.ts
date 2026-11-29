@@ -564,7 +564,7 @@ describe('state restore cases of the runners list', () => {
     const runner = resolveRunner(null, usable, 'codex')
     expect(runner).toBe('codex')
     expect(runnerPickerLabel(RUNNERS_RESPONSE, runner)).toBe('codex')
-    expect(modelsForRunner(runner, RUNNERS_RESPONSE)[0]).toMatchObject({ id: '', label: 'Auto (runner default)' })
+    expect(modelsForRunner(runner, RUNNERS_RESPONSE)[0]).toMatchObject({ id: '', label: 'Runner default' })
     expect(resolveModel(null, runner, RUNNERS_RESPONSE)).toBe('')
   })
 

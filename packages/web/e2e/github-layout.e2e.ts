@@ -610,7 +610,9 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
     return {
       promptFirst: prompt.bottom < workflow.top,
       rowBeforeAccount: Math.max(model.bottom, effort.bottom) < account.top,
-      modelFillsRow: compact ? model.width > effort.width : model.width > effort.width * 1.5,
+      // Model takes the row's flexible track, so it is wider than every sibling pill. A fixed ratio
+      // to Effort would hang on the length of Effort's label, not on the layout.
+      modelFillsRow: compact ? model.width > effort.width : model.width > Math.max(effort.width, rect('[data-slot="runner-pill"]')?.width ?? 0),
       layoutMatchesWidth: compact === (model.top >= effort.bottom - 2),
       overflow: document.documentElement.scrollWidth > innerWidth,
     };
