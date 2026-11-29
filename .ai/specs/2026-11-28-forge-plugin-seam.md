@@ -367,7 +367,11 @@ No slice changed a signature in the forge definition after S5; the refinements a
 Measured at `edab9e869` (S5's head `87257f0c9` plus S6) with `squeal status <path> --json`,
 `.selection.testFiles`. Every answer had `selection.result: "pass"` and `complete: true` and no
 `selection.reason` (Squeal sets a reason only for an answer that is not a pass); the closure
-method is "static imports plus declared inputs". Each count includes the 101 browser spec files.
+method is "static imports plus declared inputs". Each count includes the 101 browser spec files. The
+counts are the same after the restack onto `main` (`8d93adef1`). The baseline
+counts were read at `e1de2a71d` with `selection.reason: "not-current"` and without a check of
+`selection.complete`, so they may be lower bounds; rule 5 reads an incomplete count from
+`selection.complete: false`, not from `selection.reason`.
 
 | Baseline path (`e1de2a71d`) | Baseline | Path now | After |
 | --- | --- | --- | --- |

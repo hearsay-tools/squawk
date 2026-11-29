@@ -321,7 +321,9 @@ route, registered a `cezar_wait` checks wait on it, and archive-on-merge archive
 declared a merged PR (the [spec's implementation record](2026-11-28-forge-plugin-seam.md#implementation-record)).
 
 Squeal rule-5 selection counts (`squeal status <path> --json`, all `result: "pass"`,
-`complete: true`, no `selection.reason`; each count includes 101 browser spec files):
+`complete: true`, no `selection.reason`; each count includes 101 browser spec files). The
+baseline counts were read with `selection.reason: "not-current"` and without a check of
+`selection.complete`, so they may be lower bounds; the after counts had `complete: true`:
 
 | File (path at `e1de2a71d` → path now) | Baseline (`e1de2a71d`) | After (`edab9e869`) | Delta |
 | --- | --- | --- | --- |
