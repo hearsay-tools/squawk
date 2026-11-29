@@ -42,6 +42,10 @@ describe('hidden CI reruns across native harnesses', {timeout:30_000},()=>{
    const state=join(root,'rerun-state');writeFileSync(state,'hidden');
    const github=new GithubCiClient({command:{file:process.execPath,args:[fixture]},env:{...process.env,CI_FIXTURE_RERUN_STATE:state}});
    const observe=github.observe.bind(github),runs=github.workflowRuns.bind(github);
+   const resolve=github.resolve.bind(github),watch=github.watch.bind(github);
+   // The forge builds its GitHub client when a wait reads, after this test turned dry run off.
+   const resolveSpy=vi.spyOn(GithubCiClient.prototype,'resolve').mockImplementation(resolve);
+   const watchSpy=vi.spyOn(GithubCiClient.prototype,'watch').mockImplementation(watch);
    const checksSpy=vi.spyOn(GithubCiClient.prototype,'observe').mockImplementation(observe);
    const runsSpy=vi.spyOn(GithubCiClient.prototype,'workflowRuns').mockImplementation(runs);
    try {
@@ -62,7 +66,7 @@ describe('hidden CI reruns across native harnesses', {timeout:30_000},()=>{
     await until(()=>!!lastWaitOf(run.id)?.deliveredAt);
     expect(lastWaitOf(run.id)).toMatchObject({id,result:{outcome:'passed',totalChecks:2}});
     expect(store.getRun(run.id)?.agentInputs?.filter(input=>input.id===id)).toHaveLength(1);
-   } finally {checksSpy.mockRestore();runsSpy.mockRestore();}
+   } finally {checksSpy.mockRestore();runsSpy.mockRestore();resolveSpy.mockRestore();watchSpy.mockRestore();}
   });
  }
 });
