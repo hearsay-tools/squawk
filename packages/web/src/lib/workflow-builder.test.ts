@@ -9,13 +9,18 @@ import type { WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import {
   WB_MAX_STEPS,
   draftFromPlan,
+  hasBlankTextStep,
   insertStep,
   moveStep,
   removeStep,
+  retryLinks,
   saveBody,
+  setStepText,
   skillStack,
   skillStep,
   stepCountLabel,
+  textStep,
+  textStepKind,
   workflowSlug,
   workflowYaml,
 } from './workflow-builder'
@@ -88,6 +93,56 @@ describe('skillStep / insertStep (palette → canvas add)', () => {
     expect(insertStep(steps, stackStep('c'), -5).map((s) => s.id)).toEqual(['c', 'a', 'b'])
     // Immutable: the input list is untouched.
     expect(steps.map((s) => s.id)).toEqual(['a', 'b'])
+  })
+})
+
+// ---- prompt and command steps (hearsay-tools/squawk#4451) ------------------------------------
+
+describe('textStep / textStepKind / setStepText / hasBlankTextStep', () => {
+  it('builds trimmed prompt and command steps with unique ids', () => {
+    let steps: WorkflowStepDef[] = []
+    steps = insertStep(steps, textStep('prompt', '  Review {{task}}\n', steps), steps.length)
+    steps = insertStep(steps, textStep('prompt', 'Again', steps), steps.length)
+    steps = insertStep(steps, textStep('command', ' npm test ', steps), steps.length)
+    expect(steps).toEqual([
+      { id: 'prompt', prompt: 'Review {{task}}' },
+      { id: 'prompt-2', prompt: 'Again' },
+      { id: 'command', command: 'npm test' },
+    ])
+    expect(skillStack(steps)).toBeNull()
+  })
+
+  it('tells prompt and command steps from skill and plugin steps, blank text included', () => {
+    expect(textStepKind({ id: 'p', prompt: '' })).toBe('prompt')
+    expect(textStepKind({ id: 'c', command: '' })).toBe('command')
+    expect(textStepKind(CHECK)).toBe('command')
+    expect(textStepKind(stackStep('om-fix'))).toBeUndefined()
+    expect(textStepKind({ id: 'd', kind: STEP_KIND.plugin, pluginKind: 'deploy' })).toBeUndefined()
+  })
+
+  it('edits only the text field of the step at the index, immutably', () => {
+    const steps: WorkflowStepDef[] = [{ id: 'p', prompt: 'old' }, CHECK, stackStep('om-fix')]
+    expect(setStepText(steps, 0, 'new')[0]).toEqual({ id: 'p', prompt: 'new' })
+    expect(setStepText(steps, 1, 'npm run lint')[1]).toEqual({ ...CHECK, command: 'npm run lint' })
+    expect(setStepText(steps, 2, 'ignored')).toEqual(steps)
+    expect(setStepText(steps, 9, 'ignored')).toEqual(steps)
+    expect(steps[0]).toEqual({ id: 'p', prompt: 'old' })
+  })
+
+  it('finds a prompt or command step whose text is blank', () => {
+    expect(hasBlankTextStep([stackStep('a'), CHECK])).toBe(false)
+    expect(hasBlankTextStep([{ id: 'p', prompt: ' \n' }])).toBe(true)
+    expect(hasBlankTextStep([{ ...CHECK, command: '' }])).toBe(true)
+  })
+
+  it('round-trips edited multi-line text, a leading space on the first line included', () => {
+    const steps: WorkflowStepDef[] = [
+      { id: 'p', prompt: '  indented first\nsecond: line' },
+      { id: 'c', command: 'echo "a"\nnpm test' },
+    ]
+    const parsed = parse(workflowYaml('edited', '', steps)) as { steps: WorkflowStepDef[] }
+    expect(parsed.steps[0]?.prompt).toBe('  indented first\nsecond: line')
+    expect(parsed.steps[1]?.command).toBe('echo "a"\nnpm test\n')
   })
 })
 
@@ -275,5 +330,46 @@ describe('draftFromPlan (auto chain creator, #414)', () => {
       { id: 'review', name: 'Review again', prompt: '{{task}}' },
     ]
     expect(draftFromPlan({ steps }, 'x').steps.map((s) => s.id)).toEqual(['review', 'review-2'])
+  })
+})
+
+describe('retryLinks', () => {
+  const agent = (id: string): WorkflowStepDef => ({ id, prompt: '{{task}}' })
+  const check = (id: string, retry: string, max = 2): WorkflowStepDef => ({ id, command: 'npm test', onFail: { retry, max } })
+
+  it('gives steps without onFail no link and no sources', () => {
+    expect(retryLinks([agent('a'), agent('b')])).toEqual([{ sources: [] }, { sources: [] }])
+  })
+
+  it('links a check step to an earlier target and marks the target with its source', () => {
+    expect(retryLinks([agent('fix'), agent('lint'), check('tests', 'fix', 3)])).toEqual([
+      { sources: [2] },
+      { sources: [] },
+      { link: { kind: 'ok', target: 'fix', targetIndex: 0, max: 3 }, sources: [] },
+    ])
+  })
+
+  it('lists every source that retries from the same target', () => {
+    const links = retryLinks([agent('fix'), check('unit', 'fix'), check('e2e', 'fix')])
+    expect(links[0]).toEqual({ sources: [1, 2] })
+  })
+
+  it('reports a target that no step has', () => {
+    expect(retryLinks([agent('a'), check('tests', 'gone')])[1]).toEqual({
+      link: { kind: 'missing', target: 'gone', max: 2 },
+      sources: [],
+    })
+  })
+
+  it('reports a target at or after its source, and marks no target', () => {
+    const links = retryLinks([check('tests', 'fix'), agent('fix'), check('self', 'self')])
+    expect(links[0]).toEqual({ link: { kind: 'not-earlier', target: 'fix', max: 2 }, sources: [] })
+    expect(links[1]).toEqual({ sources: [] })
+    expect(links[2]).toEqual({ link: { kind: 'not-earlier', target: 'self', max: 2 }, sources: [] })
+  })
+
+  it('applies the contract default of two retries when max is absent', () => {
+    const step = { id: 'tests', command: 'npm test', onFail: { retry: 'fix' } } as unknown as WorkflowStepDef
+    expect(retryLinks([agent('fix'), step])[1]?.link).toEqual({ kind: 'ok', target: 'fix', targetIndex: 0, max: 2 })
   })
 })

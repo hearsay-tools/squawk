@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 
 import { WB_MAX_STEPS } from '@/lib/workflow-builder'
-import { WbAddStepDialog, WbAside, WbAutoPanel, WbConfirmDialogs, WbImportDialog, WbMetadata } from './workflows-builder-sections'
+import { WbAddStepDialog } from './workflows-step-authoring'
+import { WbAside, WbAutoPanel, WbConfirmDialogs, WbDetails, WbImportDialog, WbWorkflowSwitcher } from './workflows-builder-sections'
 
 const skill: Skill = { id: 'check', name: 'check', description: 'Check the result', path: '.ai/skills/check.md', scope: 'repo' }
 const saved: WorkflowDef = { name: 'saved', source: 'file', path: '.ai/cezar/workflows/saved.yaml', steps: [{ id: 's', skill: 'check' }] }
@@ -18,27 +19,42 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('workflow metadata', () => {
-  it('keeps draft fields when editing and loads the selected workflow', async () => {
-    const draft = { name: 'draft', description: 'Description', steps: saved.steps }
-    const onDraft = vi.fn()
+describe('workflow switcher', () => {
+  it('shows the placeholder for an unsaved canvas and loads the chosen workflow once', async () => {
     const onLoadWorkflow = vi.fn()
-    const props = { workflows: [{ ...saved, name: 'other' }, saved], draft, trimmedName: 'unsaved', nameRef: createRef<HTMLInputElement>(), onDraft, onLoadWorkflow }
-    const { rerender } = render(<WbMetadata {...props} />)
-    const picker = screen.getByRole('combobox', { name: 'Load an existing workflow' })
+    const props = { workflows: [{ ...saved, name: 'other' }, saved], trimmedName: 'unsaved', onLoadWorkflow }
+    const { rerender } = render(<WbWorkflowSwitcher {...props} />)
+    const picker = screen.getByRole('combobox', { name: 'Workflow' })
     expect(selectedValue(picker)).toBe('')
     expect(picker.textContent).toContain('Choose a workflow')
-    fireEvent.change(screen.getByLabelText('Workflow name'), { target: { value: 'renamed' } })
-    expect(onDraft).toHaveBeenLastCalledWith({ ...draft, name: 'renamed' })
-    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Updated' } })
-    expect(onDraft).toHaveBeenLastCalledWith({ ...draft, description: 'Updated' })
     await chooseOption(picker, 'saved')
     expect(onLoadWorkflow).toHaveBeenCalledExactlyOnceWith(saved)
-    rerender(<WbMetadata {...props} trimmedName="saved" />)
+    rerender(<WbWorkflowSwitcher {...props} trimmedName="saved" />)
     expect(selectedValue(picker)).toBe('saved')
     // Choosing the loaded workflow again is no change, so nothing reloads.
     await chooseOption(picker, 'saved')
     expect(onLoadWorkflow).toHaveBeenCalledOnce()
+  })
+})
+
+describe('workflow details', () => {
+  it('edits the name and the description on their own lines', () => {
+    const draft = { name: 'draft', description: 'Description', steps: saved.steps }
+    const onDraft = vi.fn()
+    const { container } = render(<WbDetails draft={draft} trimmedName="draft" nameRef={createRef<HTMLInputElement>()} onDraft={onDraft} />)
+    expect(container.querySelectorAll('[data-slot="wb-details-line"]')).toHaveLength(2)
+    fireEvent.change(screen.getByLabelText('Workflow name'), { target: { value: 'renamed' } })
+    expect(onDraft).toHaveBeenLastCalledWith({ ...draft, name: 'renamed' })
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Updated' } })
+    expect(onDraft).toHaveBeenLastCalledWith({ ...draft, description: 'Updated' })
+    expect(screen.queryByText(/Saving creates a new workflow/)).toBeNull()
+  })
+
+  it('says a renamed workflow saves as a new one', () => {
+    const draft = { name: 'copy', description: '', steps: saved.steps }
+    render(<WbDetails draft={draft} trimmedName="copy" nameRef={createRef<HTMLInputElement>()} onDraft={vi.fn()} renamedFrom="saved" />)
+    expect(screen.getByText('Saving creates a new workflow “copy”. “saved” stays as it is.')).toBeTruthy()
+    expect(screen.getByLabelText('Workflow name').getAttribute('aria-describedby')).toBe('workflow-rename-note')
   })
 })
 
@@ -79,7 +95,7 @@ describe('auto chain panel', () => {
 
 describe('workflow skill picker', () => {
   function pickerProps() {
-    return { open: true, onOpenChange: vi.fn(), query: '', onQueryChange: vi.fn(), matches: [skill], skillsCount: 1, error: null, selectedSkill: null, onSelectSkill: vi.fn(), stepsCount: 0, onCloseAutoFocus: vi.fn(), onCancel: vi.fn(), onAdd: vi.fn() }
+    return { open: true, onOpenChange: vi.fn(), query: '', onQueryChange: vi.fn(), matches: [skill], skillsCount: 1, error: null, selectedSkill: null, onSelectSkill: vi.fn(), stepsCount: 0, onCloseAutoFocus: vi.fn(), onCancel: vi.fn(), onAdd: vi.fn(), kind: 'skill' as const, onKindChange: vi.fn(), text: '', onTextChange: vi.fn(), onAddText: vi.fn() }
   }
 
   it('selects a skill, filters, adds the selection and cancels', () => {
@@ -93,7 +109,7 @@ describe('workflow skill picker', () => {
     fireEvent.change(screen.getByLabelText('Filter skills'), { target: { value: 'query' } })
     expect(props.onQueryChange).toHaveBeenCalledWith('query')
     rerender(<WbAddStepDialog {...props} selectedSkill="check" stepsCount={WB_MAX_STEPS - 1} />)
-    expect((screen.getByRole('radio') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('radio', { name: /check/ }) as HTMLInputElement).checked).toBe(true)
     expect(add.disabled).toBe(false)
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByText(/No matching skills/)).toBeNull()
@@ -121,7 +137,7 @@ describe('workflow skill picker', () => {
     expect(screen.getByText('No matching skills.')).toBeTruthy()
     rerender(<WbAddStepDialog {...props} error="offline" />)
     expect(screen.getByRole('alert').textContent).toContain('offline')
-    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Available skills' })).toBeNull()
   })
 })
 

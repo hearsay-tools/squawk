@@ -14,11 +14,7 @@
 [data-slot="skill-body"] h1 { font-size: 18px; font-weight: 600; }
 [data-slot="skill-body"] h2 { font-size: 18px; font-weight: 600; }
 [data-slot="skill-body"] h3 { font-size: 14px; font-weight: 600; }
-[data-slot="wb-metadata"] { gap: 14px; }
-[data-slot="wb-load"] label { font-size: 12px; }
 [data-slot="wb-name"] { padding-inline: 12px; }
-[data-slot="wb-actions"] button { padding-inline: 12px; gap: 8px; border-radius: 8px; }
-[data-slot="wb-actions"] svg { width: 16px; height: 16px; }
 [data-slot="wb-auto-panel"] { border-color: color-mix(in oklch, var(--accent-strong) 35%, var(--border)); }
 [data-slot="wb-auto-cancel"] { border: 1px solid var(--border); background: var(--card); }
 /* The Available skills list has the density of the cockpit's other lists: 4px between rows, and
@@ -135,7 +131,6 @@
 [data-slot="wb-main"] footer { padding-block-start: 15px; }
 [data-slot="wb-aside"] > p { margin-block-start: 16px; }
 [data-slot="wb-aside"] h3 { line-height: 21px; }
-[data-slot="wb-load"] label { line-height: 16px; }
 /* Use separate selectors: a mixed :is() would lend the most specific member's
    weight to every control and prevent the border compensation from winning. */
 [data-slot="wb-auto-run"] { gap: 8px; padding-inline: 12px; }

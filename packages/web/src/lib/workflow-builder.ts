@@ -35,10 +35,48 @@ export function skillStack(steps: readonly WorkflowStepDef[]): string[] | null {
 /** One palette drop → one agent step. Ids stay unique by suffixing (`skill`, `skill-2`, …) —
  *  the same rule as the server's `skillsToSteps`. */
 export function skillStep(skill: string, steps: readonly WorkflowStepDef[]): WorkflowStepDef {
+  return { id: uniqueStepId(skill, steps), name: skill, skill, prompt: '{{task}}' }
+}
+
+/** `base`, else the first free `base-2`, `base-3`, … among the steps' ids. */
+function uniqueStepId(base: string, steps: readonly WorkflowStepDef[]): string {
   const used = new Set(steps.map((s) => s.id))
-  let id = skill
-  for (let n = 2; used.has(id); n++) id = `${skill}-${n}`
-  return { id, name: skill, skill, prompt: '{{task}}' }
+  let id = base
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+  return id
+}
+
+/** The step kinds whose body is one text the builder edits: an agent prompt or a shell command. */
+export type TextStepKind = 'prompt' | 'command'
+
+/** A new Prompt or Command step from the Add step dialog: trimmed text, id `prompt`/`command`
+ *  suffixed like skill steps (hearsay-tools/squawk#4451). */
+export function textStep(kind: TextStepKind, text: string, steps: readonly WorkflowStepDef[]): WorkflowStepDef {
+  return { id: uniqueStepId(kind, steps), [kind]: text.trim() }
+}
+
+/** `command` for a check step, `prompt` for an agent step with no skill, else undefined. Blank
+ *  text still counts, so a step being edited keeps its kind. */
+export function textStepKind(step: WorkflowStepDef): TextStepKind | undefined {
+  if (step.kind === 'plugin' || step.skill) return undefined
+  if (step.command !== undefined) return 'command'
+  return step.prompt === undefined ? undefined : 'prompt'
+}
+
+/** The step at `index` with its prompt or command replaced; any other step leaves the list as it is. */
+export function setStepText(steps: readonly WorkflowStepDef[], index: number, text: string): WorkflowStepDef[] {
+  const step = steps[index]
+  const kind = step && textStepKind(step)
+  if (!step || !kind) return [...steps]
+  return steps.map((s, i) => (i === index ? { ...s, [kind]: text } : s))
+}
+
+/** A Prompt or Command step with blank text: the server rejects it, so Save waits. */
+export function hasBlankTextStep(steps: readonly WorkflowStepDef[]): boolean {
+  return steps.some((step) => {
+    const kind = textStepKind(step)
+    return kind !== undefined && !step[kind]?.trim()
+  })
 }
 
 /** Insert `step` at `at`, immutably. `at` clamps into range so a stale drop index cannot
@@ -73,6 +111,36 @@ export function removeStep(steps: readonly WorkflowStepDef[], index: number): Wo
   return steps.filter((_, i) => i !== index)
 }
 
+/** A check step's `onFail` loop as the canvas shows it: a valid link to an earlier step, or a
+ *  broken one the server would reject on Save (`stepsIssue` in `src/workflows/types.ts`). */
+export type RetryLink =
+  | { kind: 'ok'; target: string; targetIndex: number; max: number }
+  | { kind: 'missing' | 'not-earlier'; target: string; max: number }
+
+/** Per step: its own outgoing retry link, and the indexes of the steps that retry from it. */
+export type StepRetry = { link?: RetryLink; sources: number[] }
+
+/** Every step's retry cue, derived from the current order, so a reorder or a removal updates
+ *  the cues on the next render. Only a valid link marks its target. */
+export function retryLinks(steps: readonly WorkflowStepDef[]): StepRetry[] {
+  const ids = steps.map((s) => s.id)
+  const result: StepRetry[] = steps.map(() => ({ sources: [] }))
+  steps.forEach((step, index) => {
+    if (!step.onFail) return
+    const target = step.onFail.retry
+    const max = step.onFail.max ?? 2
+    const targetIndex = ids.indexOf(target)
+    const sources = result[index]?.sources ?? []
+    if (targetIndex === -1 || targetIndex >= index) {
+      result[index] = { link: { kind: targetIndex === -1 ? 'missing' : 'not-earlier', target, max }, sources }
+      return
+    }
+    result[index] = { link: { kind: 'ok', target, targetIndex, max }, sources }
+    result[targetIndex]?.sources.push(index)
+  })
+  return result
+}
+
 /** Quote only when the plain form would be ambiguous YAML — special characters, or a scalar
  *  YAML would read as a boolean/number/null instead of a string. JSON strings are valid YAML
  *  double-quoted scalars, so JSON.stringify is the escape hatch. (Legacy `yamlScalar`.) */
@@ -85,7 +153,9 @@ function yamlScalar(v: unknown): string {
 
 function yamlBlock(key: string, text: string, indent: number): string[] {
   const pad = ' '.repeat(indent)
-  if (!text.includes('\n')) return [`${pad}${key}: ${yamlScalar(text)}`]
+  // A block scalar reads its indent from the first line, so a leading blank or indented line
+  // takes the quoted form instead.
+  if (!text.includes('\n') || /^\s/.test(text)) return [`${pad}${key}: ${yamlScalar(text)}`]
   return [`${pad}${key}: |`, ...text.split('\n').map((l) => `${pad}  ${l}`)]
 }
 

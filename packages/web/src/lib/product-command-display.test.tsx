@@ -51,7 +51,7 @@ describe('browser command hints', () => {
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/p/sample/settings']}>
-          <CopyAsCliCard draft={draft} />
+          <CopyAsCliCard draft={draft} saveLabel="Save paused" editing={false} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
