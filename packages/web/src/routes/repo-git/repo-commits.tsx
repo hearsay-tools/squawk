@@ -188,8 +188,6 @@ function CommitDiffView({ sha }: { sha: string }) {
       backTo={GIT_PHONE_MAIN_PATH}
       backLabel="All recent commits"
       slot="repo-commit"
-      className="flex min-h-0 flex-1 flex-col"
-      diffClassName="px-4 py-4 [--diff-sticky-top:0px] md:px-9"
     />
   )
 }
