@@ -1,4 +1,4 @@
-import { SettingsSelect } from './settings-select'
+import { OptionSelect, type SelectOption } from '@/components/option-select'
 import { IdCardIcon } from 'lucide-react'
 import { CpuIcon } from '@/components/design-icons'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -49,7 +49,7 @@ import { Button } from '@/components/ui/button'
 import { StatusDot, type StatusDotTone } from '@/components/status-dot'
 import { toast } from '@/components/ui/toaster'
 import { agentPickerRows } from '@/components/default-agent-picker'
-import { catalogQueryStatus, modelsForRunner } from '@/routes/new-task-form'
+import { CATALOG_STATUS_VALUE, catalogQueryStatus, modelsForRunner } from '@/routes/new-task-form'
 import { AddAccountDialog } from './add-account-dialog'
 import { BrowserSignInButton } from './browser-sign-in'
 import { ManagedCli } from './managed-cli'
@@ -475,40 +475,44 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
       <div className="settings-account-models flex flex-col gap-2">
         <label className="settings-model-agent-choice">
           <span>Default model for</span>
-          <SettingsSelect aria-label="Model agent" value={modelChoice} onChange={(event) => setModelRunner(event.target.value as Runner)}>
-            {runners.runners.map((entry) => <option key={entry.id} value={entry.id}>{entry.displayName}</option>)}
-          </SettingsSelect>
+          <OptionSelect
+            aria-label="Model agent"
+            className="settings-select max-w-full"
+            value={modelChoice}
+            onValueChange={(next) => setModelRunner(next as Runner)}
+            options={runners.runners.map((entry) => ({ value: entry.id, label: entry.displayName }))}
+          />
         </label>
         {runners.runners.filter((entry) => entry.id === modelChoice).map((entry) => (
           <label key={entry.id} className="settings-account-model flex flex-wrap items-center gap-3">
             <CpuIcon className="size-4 text-accent-icon shrink-0" />
             <span className="w-28 shrink-0 text-xs text-muted-foreground">{entry.displayName}</span>
-            <SettingsSelect
+            <OptionSelect
               aria-label={`Default model for ${entry.pickerLabel}`}
               data-slot="accounts-default-model"
               data-runner={entry.id}
               value={models[entry.id] ?? ''}
               disabled={save.isPending}
-              onChange={(event) =>
+              onValueChange={(next) =>
                 saveNow({
                   // `null` clears the key back to "no opinion" — absence cannot say that in a
                   // partial patch, and a stale value would keep seeding every unconfigured project.
                   agentDefaults: {
-                    models: { [entry.id]: event.target.value || null } as Partial<
+                    models: { [entry.id]: next || null } as Partial<
                       Record<Runner, string | null>
                     >,
                   },
                 })
               }
-              className="block w-64 max-w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-            >
-              {modelsForRunner(entry.id, runners, catalogs[entry.id]?.data, [models[entry.id]]).map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.label}
-                </option>
-              ))}
-              <CatalogStatusOption runner={entry.id} runners={runners} catalog={catalogs[entry.id]} />
-            </SettingsSelect>
+              className="settings-select w-64 max-w-full bg-card"
+              options={[
+                ...modelsForRunner(entry.id, runners, catalogs[entry.id]?.data, [models[entry.id]]).map((model) => ({
+                  value: model.id,
+                  label: model.label,
+                })),
+                ...catalogStatusOptions(entry.id, runners, catalogs[entry.id]),
+              ]}
+            />
           </label>
         ))}
       </div>
@@ -517,13 +521,13 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
 }
 
 /** The model catalog's status line as a disabled option, when there is one to show. */
-function CatalogStatusOption({ runner, runners, catalog }: {
-  runner: Runner
-  runners: RunnersResponse
-  catalog: ReturnType<typeof useRunnerModelCatalogs>[string] | undefined
-}) {
+function catalogStatusOptions(
+  runner: Runner,
+  runners: RunnersResponse,
+  catalog: ReturnType<typeof useRunnerModelCatalogs>[string] | undefined,
+): SelectOption[] {
   const status = catalogQueryStatus(runner, runners, catalog)
-  return status ? <option disabled>{status}</option> : null
+  return status ? [{ value: CATALOG_STATUS_VALUE, label: status, disabled: true }] : []
 }
 
 function AccountSignIn({ account, runners, status, editable }: {

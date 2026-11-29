@@ -12,6 +12,7 @@ import type {
   RepoResponse,
   Runner,
 } from '@open-mercato/cezar-api-client'
+import { chooseOption, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -309,12 +310,12 @@ describe('the agent defaults form', () => {
     const codex = await screen.findByRole('radio', { name: 'Codex' })
     expect(codex.getAttribute('aria-checked')).toBe('true')
     expect((codex as HTMLButtonElement).disabled).toBe(true)
-    const model = screen.getByLabelText<HTMLSelectElement>('Default model for codex')
-    expect(model.value).toBe('gpt-5-codex')
+    const model = screen.getByLabelText<HTMLButtonElement>('Default model for codex')
+    expect(selectedValue(model)).toBe('gpt-5-codex')
     expect(model.disabled).toBe(true)
 
     expect((screen.getByRole('radio', { name: 'Claude Code' }) as HTMLButtonElement).disabled).toBe(false)
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for claude').disabled).toBe(false)
+    expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(false)
   })
 
   it('keeps a saved disabled runner selected and explains how to recover', async () => {
@@ -333,7 +334,7 @@ describe('the agent defaults form', () => {
     const codex = await screen.findByRole('radio', { name: 'Codex' })
     expect(codex.getAttribute('aria-checked')).toBe('true')
     expect((codex as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for codex').disabled).toBe(true)
+    expect(screen.getByLabelText<HTMLButtonElement>('Default model for codex').disabled).toBe(true)
     expect(document.querySelector('[data-slot="agents-runner-disabled"]')).not.toBeNull()
   })
 
@@ -343,7 +344,7 @@ describe('the agent defaults form', () => {
 
     const claude = await screen.findByRole('radio', { name: 'Claude Code' })
     expect((claude as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for claude').disabled).toBe(true)
+    expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(true)
     expect((screen.getByLabelText<HTMLTextAreaElement>('System prompt')).disabled).toBe(false)
     expect((screen.getByLabelText<HTMLButtonElement>('Live title updates')).disabled).toBe(false)
   })
@@ -355,7 +356,7 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.providerStatus)?.status).toBe('success'))
     expect(screen.queryByLabelText('Default model for claude')).toBeNull()
     seedRunners(client)
-    const select = await screen.findByLabelText<HTMLSelectElement>('Default model for claude')
+    const select = await screen.findByLabelText<HTMLButtonElement>('Default model for claude')
     await waitFor(() => expect(select.disabled).toBe(false))
   })
 
@@ -365,7 +366,7 @@ describe('the agent defaults form', () => {
 
     expect(await screen.findByText('Provider status could not be loaded')).toBeTruthy()
     expect((screen.getByRole('radio', { name: 'Claude Code' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for claude').disabled).toBe(true)
+    expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(true)
     expect(screen.getByLabelText<HTMLTextAreaElement>('System prompt').disabled).toBe(false)
     expect(screen.getByLabelText<HTMLButtonElement>('Review changes before finishing').disabled).toBe(false)
   })
@@ -379,7 +380,7 @@ describe('the agent defaults form', () => {
 
     expect(await screen.findByText('Provider status could not be loaded')).toBeTruthy()
     expect((screen.getByRole('radio', { name: 'Claude Code' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for claude').disabled).toBe(true)
+    expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(true)
     expect(screen.getByLabelText<HTMLTextAreaElement>('System prompt').disabled).toBe(false)
     expect(screen.queryByText(secret)).toBeNull()
   })
@@ -411,11 +412,11 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(form()).not.toBeNull())
     expect(screen.getByRole('radio', { name: 'Codex' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByRole('radio', { name: 'Claude Code' }).getAttribute('aria-checked')).toBe('false')
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for claude').value).toBe('opus')
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for codex').value).toBe('')
+    expect(selectedValue(screen.getByLabelText('Default model for claude'))).toBe('opus')
+    expect(selectedValue(screen.getByLabelText('Default model for codex'))).toBe('')
     expect(screen.getByLabelText<HTMLTextAreaElement>('System prompt').value).toBe('Be brief.')
     await waitFor(() =>
-      expect(screen.getByLabelText<HTMLSelectElement>('Base branch').value).toBe('develop'),
+      expect(selectedValue(screen.getByLabelText('Base branch'))).toBe('develop'),
     )
   })
 
@@ -464,18 +465,18 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
-    const claude = screen.getByLabelText<HTMLSelectElement>('Default model for claude')
-    fireEvent.change(claude, { target: { value: 'opus' } })
+    const claude = screen.getByLabelText<HTMLButtonElement>('Default model for claude')
+    await chooseOption(claude, 'opus')
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ defaultModels: { claude: 'opus' } })
     // The readback is the server's merged truth: codex's preset survived claude's write.
-    await waitFor(() => expect(claude.value).toBe('opus'))
-    expect(screen.getByLabelText<HTMLSelectElement>('Default model for codex').value).toBe('gpt-5-codex')
+    await waitFor(() => expect(selectedValue(claude)).toBe('opus'))
+    expect(selectedValue(screen.getByLabelText('Default model for codex'))).toBe('gpt-5-codex')
 
-    fireEvent.change(claude, { target: { value: '' } })
+    await chooseOption(claude, 'Native agent default')
     await waitFor(() => expect(puts()).toHaveLength(2))
     expect(puts()[1]?.body).toEqual({ defaultModels: { claude: null } })
-    await waitFor(() => expect(claude.value).toBe(''))
+    await waitFor(() => expect(selectedValue(claude)).toBe(''))
   })
 
   it('lists every runner’s default model in the same place', async () => {
@@ -500,19 +501,17 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
-    const opencode = screen.getByLabelText<HTMLSelectElement>('Default model for opencode')
-    await waitFor(() =>
-      expect([...opencode.options].map((o) => o.value)).toEqual([
+    const opencode = screen.getByLabelText<HTMLButtonElement>('Default model for opencode')
+    await waitFor(async () =>
+      expect(await optionValues(opencode)).toEqual([
         '',
         'openai/gpt-5.5',
         'anthropic/claude-sonnet-5',
       ]),
     )
     // Codex's catalog — fetched under its own key — never leaks into OpenCode's row.
-    expect([...opencode.options].map((o) => o.value)).not.toContain('gpt-5.6-codex')
-    expect(
-      [...screen.getByLabelText<HTMLSelectElement>('Default model for codex').options].map((o) => o.value),
-    ).toEqual(['', 'gpt-5.6-codex'])
+    expect(await optionValues(opencode)).not.toContain('gpt-5.6-codex')
+    expect(await optionValues(screen.getByLabelText('Default model for codex'))).toEqual(['', 'gpt-5.6-codex'])
   })
 
   it('shows native models as read-only values while keeping the runner selectable', async () => {
@@ -656,10 +655,10 @@ describe('the agent defaults form', () => {
     serve({ config: { baseBranch: 'develop' } })
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
-    const picker = await waitFor(() => screen.getByLabelText<HTMLSelectElement>('Base branch'))
-    expect(picker.value).toBe('develop')
+    const picker = await waitFor(() => screen.getByLabelText<HTMLButtonElement>('Base branch'))
+    expect(selectedValue(picker)).toBe('develop')
 
-    fireEvent.change(picker, { target: { value: '' } })
+    await chooseOption(picker, 'follow checked-out branch (default)')
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ baseBranch: null })
   })
@@ -848,8 +847,8 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify({ ...REPO, branches: [] }))) })
     renderAt('/settings/agent-defaults')
     const selector = '[data-slot="agents-base-branch"]'
-    await waitFor(() => expect(document.querySelector<HTMLSelectElement>(selector)?.options.length).toBe(1))
-    expect(window.eval(`document.querySelector('[data-slot="agents-base-branch"]').options[1]?.value ?? ''`)).toBe('')
+    await waitFor(() => expect(document.querySelector(selector)).not.toBeNull())
+    expect(await optionValues(document.querySelector<HTMLElement>(selector)!)).toEqual([''])
   })
 
   it('can finish the original prompt save while a cold branch control is still absent', async () => {
@@ -867,11 +866,10 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     await waitFor(() => expect(barState()).toBe('saved'))
     expect(client.getQueryState(queryKeys.repo)?.status).toBe('pending')
     expect(document.querySelector(selector)).toBeNull()
-    // Exact original property access fails despite mounted form, persisted config and save toast.
-    expect(() => window.eval(`document.querySelector('[data-slot="agents-base-branch"]').options[1]?.value ?? ''`)).toThrow(/null/)
     await act(async () => release(new Response(JSON.stringify(REPO), { headers: { 'content-type': 'application/json' } })))
-    await waitFor(() => expect(document.querySelector<HTMLSelectElement>(selector)?.options[1]?.value).toBe('main'))
-    expect(document.querySelector<HTMLSelectElement>(selector)?.disabled).toBe(false)
+    await waitFor(() => expect(document.querySelector(selector)).not.toBeNull())
+    expect((await optionValues(document.querySelector<HTMLElement>(selector)!))[1]).toBe('main')
+    expect(document.querySelector<HTMLButtonElement>(selector)?.disabled).toBe(false)
   })
 
   it('keeps a previously mounted branch control during the prompt-save repo refetch', async () => {
@@ -881,12 +879,14 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     serve({ repoRead: () => ++reads === 1 ? Promise.resolve(new Response(JSON.stringify(REPO))) : held })
     const client = renderAt('/settings/agent-defaults')
     const selector = '[data-slot="agents-base-branch"]'
-    await waitFor(() => expect(document.querySelector<HTMLSelectElement>(selector)?.options[1]?.value).toBe('main'))
+    await waitFor(() => expect(document.querySelector(selector)).not.toBeNull())
+    expect((await optionValues(document.querySelector<HTMLElement>(selector)!))[1]).toBe('main')
     fireEvent.change(screen.getByLabelText('System prompt'), { target: { value: 'Warm save' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(reads).toBe(2))
     expect(client.getQueryState(queryKeys.repo)?.fetchStatus).toBe('fetching')
-    expect(document.querySelector<HTMLSelectElement>(selector)?.options[1]?.value).toBe('main')
+    expect(selectedValue(document.querySelector<HTMLElement>(selector)!)).toBe('')
+    expect((await optionValues(document.querySelector<HTMLElement>(selector)!))[1]).toBe('main')
     await act(async () => release(new Response(JSON.stringify(REPO))))
   })
 })

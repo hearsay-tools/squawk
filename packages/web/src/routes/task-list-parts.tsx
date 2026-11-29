@@ -498,27 +498,74 @@ export function TaskControlStrip({
   )
 }
 
+/** How long the task-list header holds its tabs for the scope label before it shows them without one. */
+const SCOPE_WAIT_MS = 1_000
+
+/**
+ * True only until a query's first answer. A failed first attempt ends the wait, so a registry
+ * that errors or retries shows the tabs without a label instead of hiding them.
+ */
+export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: number }): boolean {
+  return query.isPending && query.failureCount === 0
+}
+
+/**
+ * Tier 1 of a task list header: the desktop scope label, then the Active/Archived tabs. The
+ * label sits before the tabs, so the tabs mount only once the label is known: a label that
+ * landed later would move mounted tabs under a tap (hearsay-tools/squawk#4433). Until then a
+ * placeholder keeps the row's height, for at most `SCOPE_WAIT_MS`: a registry that never
+ * answers must not hide the tabs. Tabs that mounted without a label keep none until the header
+ * mounts again, for the same reason.
+ */
+export function TaskHeaderStatus({
+  scope,
+  scopePending,
+  children,
+}: {
+  scope: ReactNode
+  scopePending?: boolean | undefined
+  children: ReactNode
+}) {
+  const [mountedWithoutScope, setMountedWithoutScope] = React.useState(false)
+  React.useEffect(() => {
+    if (!scopePending || mountedWithoutScope) return undefined
+    const timer = setTimeout(() => setMountedWithoutScope(true), SCOPE_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [scopePending, mountedWithoutScope])
+  if (scopePending && !mountedWithoutScope) {
+    return <div data-slot="tasks-header-status" aria-busy="true" className="min-h-11 md:min-h-8" />
+  }
+  if (!scope && !mountedWithoutScope) setMountedWithoutScope(true)
+  return (
+    <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {scope && !mountedWithoutScope ? (
+        <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
+          <span aria-hidden="true" className="text-soft-foreground">·</span>
+          <span data-slot="tasks-project-scope">{scope}</span>
+        </span>
+      ) : null}
+      {children}
+    </div>
+  )
+}
+
 export function tasksOverviewHeader({
   projectName,
+  projectScopePending,
   status,
   secondaryActions,
 }: {
   projectName: string | undefined
+  projectScopePending: boolean | undefined
   status: ReactNode
   secondaryActions: ReactNode
 }) {
   return {
     title: 'Project tasks',
     status: (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {projectName ? (
-          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
-            <span aria-hidden="true" className="text-soft-foreground">·</span>
-            <span data-slot="tasks-project-scope">{projectName}</span>
-          </span>
-        ) : null}
+      <TaskHeaderStatus scope={projectName} scopePending={projectScopePending}>
         {status}
-      </div>
+      </TaskHeaderStatus>
     ),
     secondaryActions,
     primaryAction: (

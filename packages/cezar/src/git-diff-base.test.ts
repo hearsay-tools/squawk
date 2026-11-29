@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTaskDiffBase, type GitRunner } from './git-diff-base.ts';
+import { diffFromMergeBase, resolveTaskDiffAnchor, resolveTaskDiffBase, type GitRunner } from './git-diff-base.ts';
 
 /**
  * The one place the "which ref anchors this task's diff" rule lives (#751).
@@ -275,5 +275,77 @@ describe('resolveTaskDiffBase — degradation', () => {
     // No `origin/--upload-pack=evil` probe: the caller's `isSafeGitRef` gate rejects the
     // ref before it ever reaches git, and this helper must not smuggle it in either.
     expect(calls).toEqual([['merge-base', '--upload-pack=evil', 'HEAD']]);
+  });
+});
+
+/**
+ * hearsay-tools/squawk#4430: every turn end measures the task diff. With one diff to run, the
+ * caller lets git compute the merge-base inside it (`--merge-base`); the two-step form stays the
+ * answer whenever git refuses that, so the result does not change.
+ */
+describe('diffFromMergeBase', () => {
+  const DIRECT = 'diff --shortstat --merge-base main';
+  const STAT = ' 1 file changed, 2 insertions(+)\n';
+
+  it('asks git once when git computes the merge-base itself', async () => {
+    const { run, calls } = stubGit({ [DIRECT]: { ok: true, stdout: STAT } });
+
+    expect(await diffFromMergeBase(run, 'main', ['--shortstat'])).toEqual({ ok: true, stdout: STAT });
+    expect(calls).toEqual([['diff', '--shortstat', '--merge-base', 'main']]);
+  });
+
+  it('falls back to the merge-base git names when the direct form fails (two merge-bases, old git)', async () => {
+    const { run, calls } = stubGit({
+      [MERGE_BASE]: { ok: true, stdout: 'deadbeefdeadbeef\n' },
+      'diff --shortstat deadbeefdeadbeef': { ok: true, stdout: STAT },
+    });
+
+    expect(await diffFromMergeBase(run, 'main', ['--shortstat'])).toEqual({ ok: true, stdout: STAT });
+    expect(calls.at(-1)).toEqual(['diff', '--shortstat', 'deadbeefdeadbeef']);
+  });
+
+  it('diffs against the base itself when there is no merge-base', async () => {
+    const { run, calls } = stubGit({ 'diff --shortstat main': { ok: true, stdout: STAT } });
+
+    expect(await diffFromMergeBase(run, 'main', ['--shortstat'])).toEqual({ ok: true, stdout: STAT });
+    expect(calls).toEqual([
+      ['diff', '--shortstat', '--merge-base', 'main'],
+      ['merge-base', 'main', 'HEAD'],
+      ['diff', '--shortstat', 'main'],
+    ]);
+  });
+
+  it('does not repeat a diff that overflowed the output buffer', async () => {
+    const calls: string[][] = [];
+    const overflowed = { ok: false, stdout: 'diff --git', overflow: true };
+    const run = async (args: string[]) => {
+      calls.push(args);
+      return overflowed;
+    };
+
+    expect(await diffFromMergeBase(run, 'main', [])).toBe(overflowed);
+    expect(calls).toEqual([['diff', '--merge-base', 'main']]);
+  });
+});
+
+describe('resolveTaskDiffAnchor', () => {
+  it('leaves the plain merge-base to the caller\'s diff', async () => {
+    const { run, calls } = stubGit({ ...NO_REMOTE, [HEAD_BRANCH]: { ok: true, stdout: 'cez/ab12cd34\n' } });
+
+    expect(await resolveTaskDiffAnchor(run, 'main', { taskBranch: 'cez/ab12cd34' })).toEqual({
+      base: 'main',
+      viaMergeBase: true,
+    });
+    expect(calls).not.toContainEqual(['merge-base', 'main', 'HEAD']);
+  });
+
+  it('resolves a repointed anchor in full', async () => {
+    const { run } = stubGit({ ...NO_REMOTE, [HEAD_BRANCH]: { ok: true, stdout: 'review/pr-694\n' } });
+
+    expect(await resolveTaskDiffAnchor(run, 'main', { taskBranch: 'cez/ab12cd34' })).toEqual({
+      base: 'HEAD',
+      repointedHead: { headBranch: 'review/pr-694', taskBranch: 'cez/ab12cd34' },
+      viaMergeBase: false,
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { SettingsSelect } from './settings-select'
+import { OptionSelect } from '@/components/option-select'
 import { GaugeIcon } from '@/components/design-icons'
 
 import { Link } from 'react-router'
@@ -203,22 +203,15 @@ function MaxParallelField({
       hint="Limits how many tasks run at once. Saves automatically."
       saved={saved}
     >
-      <SettingsSelect
+      <OptionSelect
         aria-label="Max parallel tasks"
         data-slot="resources-max-parallel"
         value={maxParallel}
         disabled={disabled}
-        onChange={(event) => onSelect(Number(event.target.value))}
-        className="block w-28 rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-      >
-        {Array.from({ length: MAX_PARALLEL_MAX - MAX_PARALLEL_MIN + 1 }, (_, i) => i + MAX_PARALLEL_MIN).map(
-          (n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ),
-        )}
-      </SettingsSelect>
+        onValueChange={(next) => onSelect(Number(next))}
+        className="settings-select w-28 max-w-full bg-card"
+        options={countOptions(MAX_PARALLEL_MIN, MAX_PARALLEL_MAX)}
+      />
       <p className="text-xs text-muted-foreground">
         Need a different limit for one project?{' '}
         <Link
@@ -254,18 +247,15 @@ function MaxMonitoringField({
       hint="Extra slots reserved for monitoring sessions. Saves automatically."
       saved={saved}
     >
-      <SettingsSelect
+      <OptionSelect
         aria-label="Extra monitoring sessions"
         data-slot="resources-max-monitoring"
         value={maxMonitoringSessions ?? 2}
         disabled={disabled}
-        onChange={(event) => onSelect(Number(event.target.value))}
-        className="block w-28 rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-      >
-        {Array.from({ length: MAX_MONITORING_MAX + 1 }, (_, n) => (
-          <option key={n} value={n}>{n}</option>
-        ))}
-      </SettingsSelect>
+        onValueChange={(next) => onSelect(Number(next))}
+        className="settings-select w-28 max-w-full bg-card"
+        options={countOptions(0, MAX_MONITORING_MAX)}
+      />
       <p className="text-xs text-muted-foreground">
         Capacity: {maxParallel} active + {maxMonitoringSessions ?? 2} monitoring. 0 shares the active slots.
       </p>
@@ -375,6 +365,17 @@ function MemoryField({
 }
 
 /** The tri-state select value for a nullable boolean default: null means "inherit". */
+const TRI_STATE_OPTIONS = [
+  { value: 'inherit', label: 'Inherit environment' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+]
+
+/** One option per whole number from `min` to `max`, for the count selects. */
+function countOptions(min: number, max: number) {
+  return Array.from({ length: max - min + 1 }, (_, i) => ({ value: String(min + i), label: String(min + i) }))
+}
+
 function triStateValue(value: boolean | null): 'inherit' | 'on' | 'off' {
   return value === null ? 'inherit' : value ? 'on' : 'off'
 }
@@ -401,17 +402,14 @@ function ComposerDefaultsField({
       <div className="grid gap-4 sm:grid-cols-2" data-slot="resources-composer-defaults">
         <label className="grid gap-1.5 text-sm sm:grid-cols-1">
           <span className={SETTINGS_LABEL_CLASS}>Autonomous by default</span>
-          <SettingsSelect
+          <OptionSelect
             aria-label="Autonomous by default"
             value={triStateValue(composerDefaults.autonomous)}
             disabled={saveIsPending}
-            onChange={(event) => saveComposerDefault('autonomous', event.target.value)}
-            className="rounded-md border border-input bg-card px-3 py-1.5 shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <option value="inherit">Inherit environment</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
-          </SettingsSelect>
+            onValueChange={(next) => saveComposerDefault('autonomous', next)}
+            className="settings-select max-w-full bg-card"
+            options={TRI_STATE_OPTIONS}
+          />
           <span className="text-xs text-muted-foreground">
             Inherited: {composerDefaults.inheritedAutonomous === 'source-dependent'
               ? 'Source-dependent — skills on, workflows off'
@@ -420,17 +418,14 @@ function ComposerDefaultsField({
         </label>
         <label className="grid gap-1.5 text-sm sm:grid-cols-1">
           <span className={SETTINGS_LABEL_CLASS}>Use a worktree by default</span>
-          <SettingsSelect
+          <OptionSelect
             aria-label="Use a worktree by default"
             value={triStateValue(composerDefaults.worktree)}
             disabled={saveIsPending}
-            onChange={(event) => saveComposerDefault('worktree', event.target.value)}
-            className="rounded-md border border-input bg-card px-3 py-1.5 shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <option value="inherit">Inherit environment</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
-          </SettingsSelect>
+            onValueChange={(next) => saveComposerDefault('worktree', next)}
+            className="settings-select max-w-full bg-card"
+            options={TRI_STATE_OPTIONS}
+          />
           <span className="text-xs text-muted-foreground">
             Inherited: {composerDefaults.inheritedWorktree ? 'On' : 'Off'}
           </span>

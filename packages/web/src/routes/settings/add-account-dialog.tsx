@@ -1,4 +1,4 @@
-import { SettingsSelect } from './settings-select'
+import { OptionSelect } from '@/components/option-select'
 import { useState } from 'react'
 
 import { useCreateAgentProfile } from '@/api/queries'
@@ -110,19 +110,14 @@ export function AddAccountDialog({
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-[13px]">
             <span className="text-muted-foreground">Agent</span>
-            <SettingsSelect
+            <OptionSelect
               aria-label="Agent"
               data-slot="add-account-provider"
               value={provider}
-              onChange={(event) => setProvider(event.target.value as ProviderId)}
-              className="rounded-md border border-input bg-card px-2 py-1 text-[13px] outline-none focus-visible:border-ring"
-            >
-              {providers.map((id) => (
-                <option key={id} value={id}>
-                  {runnerDisplayName(runners, id)}
-                </option>
-              ))}
-            </SettingsSelect>
+              onValueChange={(next) => setProvider(next as ProviderId)}
+              className="settings-select max-w-full bg-card text-[13px]"
+              options={providers.map((id) => ({ value: id, label: runnerDisplayName(runners, id) }))}
+            />
           </label>
           <label className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
             <span className="shrink-0 text-muted-foreground">Name</span>

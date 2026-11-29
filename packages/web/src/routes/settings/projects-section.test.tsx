@@ -7,6 +7,7 @@ import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, ProjectsResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
 /**
@@ -201,7 +202,7 @@ const confirmButton = () => document.querySelector<HTMLButtonElement>('[data-act
 const deletes = () => requests.filter((r) => r.method === 'DELETE')
 const patches = () => requests.filter((r) => r.method === 'PATCH')
 const maxParallelSelect = (id: string) =>
-  row(id)?.querySelector<HTMLSelectElement>('[data-slot="project-max-parallel"]')
+  row(id)?.querySelector<HTMLButtonElement>('[data-slot="project-max-parallel"]')
 const tagInput = (id: string) =>
   row(id)?.querySelector<HTMLInputElement>('[data-slot="project-tag-input"]')
 const tagChips = (id: string) =>
@@ -387,18 +388,18 @@ describe('Global settings → Projects', () => {
     expect(select!.textContent).toContain('Inherit workspace (2)')
 
     // Choosing a number PATCHes the per-project ceiling…
-    fireEvent.change(select!, { target: { value: '1' } })
+    await chooseOption(select!, '1')
     await waitFor(() =>
       expect(patches()).toEqual([
         { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { maxParallel: 1 } },
       ]),
     )
     // …and the row reflects the persisted value after the query refreshes, with a quiet cue.
-    await waitFor(() => expect(maxParallelSelect('shop-backend')!.value).toBe('1'))
+    await waitFor(() => expect(selectedValue(maxParallelSelect('shop-backend')!)).toBe('1'))
     expect(row('shop-backend')!.querySelector('[data-slot="project-max-parallel-field"] [data-slot="settings-saved-cue"]')?.textContent).toBe('Saved')
 
     // Selecting "Inherit" clears the override with an explicit null.
-    fireEvent.change(maxParallelSelect('shop-backend')!, { target: { value: '' } })
+    await chooseOption(maxParallelSelect('shop-backend')!, /^Inherit workspace/)
     await waitFor(() =>
       expect(patches().at(-1)).toEqual({
         method: 'PATCH',
@@ -406,7 +407,7 @@ describe('Global settings → Projects', () => {
         body: { maxParallel: null },
       }),
     )
-    await waitFor(() => expect(maxParallelSelect('shop-backend')!.value).toBe(''))
+    await waitFor(() => expect(selectedValue(maxParallelSelect('shop-backend')!)).toBe(''))
   })
 
   /**
@@ -647,8 +648,8 @@ describe('Global settings → Projects', () => {
       renderProjects()
       await waitFor(() => expect(rows()).toHaveLength(3))
 
-      fireEvent.change(maxParallelSelect('shop-backend')!, { target: { value: '3' } })
-      await waitFor(() => expect(maxParallelSelect('shop-backend')!.value).toBe('3'))
+      await chooseOption(maxParallelSelect('shop-backend')!, '3')
+      await waitFor(() => expect(selectedValue(maxParallelSelect('shop-backend')!)).toBe('3'))
 
       fireEvent.change(tagInput('shop-backend')!, { target: { value: 'storefront' } })
       fireEvent.keyDown(tagInput('shop-backend')!, { key: 'Enter' })
@@ -656,7 +657,7 @@ describe('Global settings → Projects', () => {
       await waitFor(() => expect(tagChips('shop-backend')).toEqual(['storefront']))
       // The tags PATCH named only `tags`, so the ceiling survived it.
       expect(patches().at(-1)!.body).toEqual({ tags: ['storefront'] })
-      expect(maxParallelSelect('shop-backend')!.value).toBe('3')
+      expect(selectedValue(maxParallelSelect('shop-backend')!)).toBe('3')
     })
   })
 

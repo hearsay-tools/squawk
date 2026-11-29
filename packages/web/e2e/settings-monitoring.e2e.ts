@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
+import { chooseSelectOption } from './settings-control'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor } from './poll'
 // fixture-server starts: 1
@@ -132,16 +133,7 @@ async function waitForPut(
 }
 
 function choose(selector: string, value: string): void {
-  browser.waitForFunction(
-    `document.querySelector(${JSON.stringify(`${selector}:not([disabled])`)}) instanceof HTMLSelectElement`,
-  )
-  browser.evaluate(`(() => {
-    const element = document.querySelector(${JSON.stringify(selector)})
-    if (!(element instanceof HTMLSelectElement)) throw new Error('select not found')
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
-    setter?.call(element, ${JSON.stringify(value)})
-    element.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
+  chooseSelectOption(browser, selector, value)
 }
 
 function gotoResources(): void {
@@ -219,7 +211,7 @@ describe('global Resources monitoring controls', () => {
     expect(restored.monitoringWakeIntervalMinutes, mutationFailure('cold GET interval', restored)).toBe(7)
 
     gotoResources()
-    expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-max-monitoring"]').value`))).toBe('3')
+    expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-max-monitoring"]').getAttribute('data-value')`))).toBe('3')
     expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-monitoring-wake-mode"]').getAttribute('aria-checked')`))).toBe('true')
     expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-monitoring-wake-interval"]').value`))).toBe('7')
     expect(browser.text('[data-slot="resources-section"]')).toContain('Capacity:')

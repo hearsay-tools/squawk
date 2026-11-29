@@ -173,6 +173,9 @@ export function modelCatalogStatus(
   return undefined
 }
 
+/** The value of the disabled option that shows {@link catalogQueryStatus} inside a model select. */
+export const CATALOG_STATUS_VALUE = '__catalog-status'
+
 /** {@link modelCatalogStatus} for a runner's catalog query. */
 export function catalogQueryStatus(
   runner: Runner,

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, readTestEnv, servedRoot } from './agent-browser'
 import { waitForConfig } from './poll'
-import { waitForSettingsControl } from './settings-control'
+import { chooseSelectOption, selectOptionValues, waitForSettingsControl } from './settings-control'
 
 /**
  * Settings → Agent defaults (R6 Step 1.5) end-to-end against the shared dry-run environment: edit each
@@ -53,16 +53,7 @@ interface ConfigAnswer {
 }
 
 
-/** Set a native <select> the way a user would, through React's synthetic change — the native
- *  value setter defeats React's value tracker so the dispatched event is not deduped away. */
-function setSelect(selector: string, value: string) {
-  waitForSettingsControl(browser, selector)
-  browser.evaluate(`(() => {
-    const el = document.querySelector(${JSON.stringify(selector)})
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)})
-    el.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
-}
+const setSelect = (selector: string, value: string) => chooseSelectOption(browser, selector, value)
 
 function setTextarea(selector: string, value: string) {
   waitForSettingsControl(browser, selector)
@@ -104,7 +95,7 @@ describe('settings → agents against the live dry-run server', () => {
 
   it('per-runner model preset: select writes the runner key, others untouched', async () => {
     gotoAgents()
-    browser.waitForFunction(`document.querySelector('select[data-slot="agents-model"][data-runner="claude"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="agents-model"][data-runner="claude"]') !== null`)
     const before = await waitForConfig<ConfigAnswer>(baseUrl, () => true, 'any answer')
     setSelect('[data-slot="agents-model"][data-runner="claude"]', 'opus')
     const config = await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.defaultModels.claude === 'opus', 'defaultModels.claude opus')
@@ -125,10 +116,7 @@ describe('settings → agents against the live dry-run server', () => {
 
   it('base branch: picking a real branch persists; clearing goes back to the checkout', async () => {
     // Whatever branch the dry-run repo actually has, first option after "follow checked-out branch".
-    waitForSettingsControl(browser, '[data-slot="agents-base-branch"]')
-    const branch = String(
-      browser.evaluate(`document.querySelector('[data-slot="agents-base-branch"]').options[1]?.value ?? ''`),
-    )
+    const branch = selectOptionValues(browser, '[data-slot="agents-base-branch"]')[1] ?? ''
     expect(branch).not.toBe('')
     setSelect('[data-slot="agents-base-branch"]', branch)
     await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.baseBranch === branch, `baseBranch ${branch}`)
@@ -147,7 +135,7 @@ describe('settings → agents against the live dry-run server', () => {
     expect(browser.count('[data-slot="agents-runner"] [data-value="codex"][aria-checked="true"]')).toBe(1)
     waitForSettingsControl(browser, '[data-slot="agents-model"][data-runner="claude"]', { enabled: false })
     expect(
-      String(browser.evaluate(`document.querySelector('[data-slot="agents-model"][data-runner="claude"]').value`)),
+      String(browser.evaluate(`document.querySelector('[data-slot="agents-model"][data-runner="claude"]').getAttribute('data-value')`)),
     ).toBe('opus')
     waitForSettingsControl(browser, '[data-slot="agents-system-prompt"]', { enabled: false })
     expect(

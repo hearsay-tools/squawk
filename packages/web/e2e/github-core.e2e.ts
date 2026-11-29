@@ -186,7 +186,7 @@ describe('the GitHub tab against the live dry-run server', () => {
     expect(browser.text('[data-slot="gh-merge-box"]')).toContain('→ main')
     browser.screenshot(`${artifactsDir}/github-merge-ready.png`)
 
-    browser.click('[data-slot="gh-merge-box"] select + button')
+    browser.click('[data-slot="gh-merge-box"] [aria-label="Merge method"] + button')
     browser.waitForFunction(`document.querySelector('[data-slot="gh-merge-confirm"]') !== null`)
     expect(browser.text('[data-slot="gh-merge-confirm"]')).toContain(`pull request #${pr.number}`)
     expect(browser.text('[data-slot="gh-merge-confirm"]')).toContain('into main')

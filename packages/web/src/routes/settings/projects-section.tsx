@@ -1,4 +1,4 @@
-import { SettingsSelect } from './settings-select'
+import { OptionSelect } from '@/components/option-select'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FoldersIcon, XIcon } from '@/components/design-icons'
 
@@ -679,13 +679,12 @@ export function MaxParallelSelect({
   // `''` is the inherit sentinel; a number is an explicit per-project ceiling.
   const value = project.maxParallel === undefined ? '' : String(project.maxParallel)
   return (
-    <SettingsSelect
+    <OptionSelect
       aria-label={`Max parallel tasks for ${project.name}`}
       data-slot="project-max-parallel"
       value={value}
       disabled={update.isPending}
-      onChange={(event) => {
-        const raw = event.target.value
+      onValueChange={(raw) => {
         const next = raw === '' ? null : Number(raw)
         update.mutate(
           { id: project.id, maxParallel: next },
@@ -695,17 +694,14 @@ export function MaxParallelSelect({
           },
         )
       }}
-      className="block w-full rounded-md border border-input bg-card px-2 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-    >
-      <option value="">Inherit workspace ({workspaceMax})</option>
-      {Array.from(
-        { length: MAX_PARALLEL_MAX - MAX_PARALLEL_MIN + 1 },
-        (_, i) => i + MAX_PARALLEL_MIN,
-      ).map((n) => (
-        <option key={n} value={n}>
-          {n}
-        </option>
-      ))}
-    </SettingsSelect>
+      className="settings-select w-full max-w-full bg-card"
+      options={[
+        { value: '', label: `Inherit workspace (${workspaceMax})` },
+        ...Array.from(
+          { length: MAX_PARALLEL_MAX - MAX_PARALLEL_MIN + 1 },
+          (_, i) => i + MAX_PARALLEL_MIN,
+        ).map((n) => ({ value: String(n), label: String(n) })),
+      ]}
+    />
   )
 }

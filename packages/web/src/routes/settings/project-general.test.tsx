@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { chooseOption } from '@/test/option-select.testkit'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -160,7 +161,7 @@ describe('the General page', () => {
     const select = await screen.findByLabelText('Max parallel tasks for demo-project')
     expect(select.textContent).toContain('Inherit workspace (4)')
 
-    fireEvent.change(select, { target: { value: '3' } })
+    await chooseOption(select, '3')
 
     await waitFor(() => {
       const patch = requests.find((r) => r.method === 'PATCH')
