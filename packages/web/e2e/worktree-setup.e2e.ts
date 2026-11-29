@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
 import { waitForConfig, waitForStatus } from './poll'
+import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 /**
@@ -93,10 +94,13 @@ describe('worktree setup from Settings to the task thread', () => {
     // An edit brings up the page's save bar, whose Save must stay a 44px phone target.
     browser.fill('[data-slot="worktree-setup-commands"]', 'npm ci')
     browser.waitForFunction(`document.querySelector('[data-action="settings-save"]') !== null`)
-    const fits = browser.waitForValue(
-      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]').getBoundingClientRect(); const save = document.querySelector('[data-action="settings-save"]').getBoundingClientRect(); return box.right <= innerWidth && save.height >= 44 ? { right: box.right, saveHeight: save.height } : null })()`,
-    )
-    expect(fits).toBeTruthy()
+    // Measure the settled layout, then assert: a readiness matcher would accept the first passing frame.
+    const fits = waitForSettledSample(
+      browser,
+      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]').getBoundingClientRect(); const save = document.querySelector('[data-action="settings-save"]').getBoundingClientRect(); return { right: Math.round(box.right), width: innerWidth, saveHeight: Math.round(save.height) } })()`,
+    ) as { right: number; width: number; saveHeight: number }
+    expect(fits.right).toBeLessThanOrEqual(fits.width)
+    expect(fits.saveHeight).toBeGreaterThanOrEqual(44)
     browser.evaluate(`document.querySelector('[data-slot="worktree-setup-commands"]').scrollIntoView({ block: 'center' }) ?? true`)
     browser.screenshot(`${artifactsDir}/worktree-setup-settings-phone.png`)
     browser.setViewport(1440, 900)
