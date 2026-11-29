@@ -71,12 +71,20 @@ jobs:
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # GITHUB_TOKEN pushes and deletes refresh branches; the App token does PR work.
+    timeout-minutes: 10
+    # GITHUB_TOKEN pushes and deletes refresh branches and reads the arming
+    # evidence; the App tokens do PR work.
     permissions:
       contents: write
+      checks: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # arm-check.mjs needs the Node release developers use.
+      - name: Install Node.js from nodejs.org
+        uses: ./.github/actions/node-dist
+        with:
+          node-version-file: .node-version
       # The existing release App opens, replaces and arms the PR so native PR CI
       # runs. A PR created with GITHUB_TOKEN would not start it.
       - name: Create refresh PR token
@@ -88,7 +96,8 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-pull-requests: write
       # A queued refresh PR is landing: leave it. Any other open one is stale or
-      # conflicting, so this newer measurement replaces it.
+      # conflicting, so this newer measurement replaces it. Only a same-repository
+      # PR the App opened counts: a fork PR could name any branch of origin.
       - name: Replace stale refresh PRs
         id: existing
         env:
@@ -99,7 +108,7 @@ jobs:
             query($owner: String!, $repo: String!, $endCursor: String) {
               repository(owner: $owner, name: $repo) {
                 pullRequests(states: OPEN, baseRefName: "main", first: 100, after: $endCursor) {
-                  nodes { number headRefName isInMergeQueue }
+                  nodes { number headRefName isInMergeQueue isCrossRepository author { login } }
                   pageInfo { hasNextPage endCursor }
                 }
               }
@@ -107,7 +116,9 @@ jobs:
         run: |
           test "${APP_SLUG}[bot]" = "$EXPECTED_LOGIN"
           open=$(gh api graphql --paginate -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" \
-            -f query="$OPEN_PRS_QUERY" --jq '.data.repository.pullRequests.nodes[] | select(.headRefName | startswith("ci/test-duration-refresh-"))
+            -f query="$OPEN_PRS_QUERY" --jq '.data.repository.pullRequests.nodes[]
+              | select(.isCrossRepository == false and .author.login == env.APP_SLUG)
+              | select(.headRefName | startswith("ci/test-duration-refresh-"))
               | "\(.number) \(.headRefName) \(.isInMergeQueue)"')
           queued=false
           while read -r number branch in_queue; do
@@ -162,19 +173,38 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
+      # Review apps post threads after CI starts. CodeRabbit skips bot PRs, and its
+      # check run says so. Wait until that run completes, then let arm-check.mjs (the
+      # agents' arming guard) read every thread; never arm while a review can still post.
       - name: Arm auto-merge
         if: steps.existing.outputs.queued == 'false'
         env:
-          GH_TOKEN: ${{ steps.arm-app.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          ARM_TOKEN: ${{ steps.arm-app.outputs.token }}
           BRANCH: ci/test-duration-refresh-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
+          if [ -z "$ARM_TOKEN" ]; then
             echo '::warning::The release App has no contents: write grant, so the refresh PR is not armed. See docs/publishing.md#release-app-setup.'
             exit 0
           fi
-          # GitHub may still be computing a new PR's mergeability; retry briefly.
-          for attempt in 1 2 3; do
-            gh pr merge "$BRANCH" --repo "$GITHUB_REPOSITORY" --auto --squash && exit 0
-            [ "$attempt" = 3 ] || sleep 10
+          pr=$(gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" --json number,headRefOid --jq '"\(.number) \(.headRefOid)"')
+          read -r number head <<< "$pr"
+          deadline=$((SECONDS + 240))
+          while :; do
+            # Count the review runs before the guard reads them, so a run that
+            # appears in between is one the guard sees.
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=CodeRabbit&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "coderabbitai")] | length')
+            if verdict=$(node .ai/skills/auto-merge/arm-check.mjs --pr "$number" --head "$head" --repo "$GITHUB_REPOSITORY"); then
+              [ "$runs" -gt 0 ] && break
+            elif ! grep -q '^WAIT$' <<< "$verdict"; then
+              echo "::warning::Not arming refresh PR #$number: $verdict"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::Not arming refresh PR #$number: CodeRabbit did not finish on $head in time."
+              exit 0
+            fi
+            sleep 10
           done
-          exit 1
+          GH_TOKEN="$ARM_TOKEN" gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"

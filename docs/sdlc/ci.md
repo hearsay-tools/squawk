@@ -462,12 +462,16 @@ and appears in the summary. The initial unit backlog therefore converges through
 normal reviewed PRs; this browser fix leaves the unit data unchanged.
 An open refresh PR in the merge queue
 stops the run, because that PR is landing. The run closes any other open refresh
-PR, deletes its branch and opens a new one, so a PR that conflicts with `main`
-never blocks later refreshes. The existing release App creates the PR so native
-PR CI runs, then arms squash auto-merge with a second token that needs the App's
-**Contents: Read and write** grant
-([release App setup](../publishing.md#release-app-setup)). Without that grant
-the run warns and the PR waits for a human to queue it.
+PR that the App opened from this repository, deletes its branch and opens a new
+one, so a PR that conflicts with `main` never blocks later refreshes. The
+existing release App creates the PR so native PR CI runs. The run then waits up
+to four minutes for CodeRabbit's check run on the head to complete (CodeRabbit
+skips bot PRs), and for `.ai/skills/auto-merge/arm-check.mjs` to print `ARM`.
+Then it arms squash auto-merge for that head with a second token that needs the
+App's **Contents: Read and write** grant
+([release App setup](../publishing.md#release-app-setup)). Without that grant,
+or when CodeRabbit is still reviewing or a thread is open, the run warns and the
+PR waits for a human to queue it.
 `change-surface.cjs` lists both manifests as infra-only: a PR that changes only
 them skips the Vitest and browser shards. The sequencers balance shards with the
 manifests and select no test by them, and `refresh-test-durations.test.cjs`
