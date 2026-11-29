@@ -51,8 +51,9 @@ export interface ForgeRouteDeps {
  * (spec 2026-11-28-forge-plugin-seam, decision 6). They stay in core so that no forge plugin needs
  * the GitHub feature; their `/github` URLs get a forge-neutral name in step 6 of the plugin core
  * roadmap (hearsay-tools/squawk#4478). Comments of a PR use the required project-client
- * call; every other route uses an optional member and answers `available: false` in its own
- * shape when the project has no forge or its forge lacks the member.
+ * call. Every other route uses an optional member and answers `available: false` in its own
+ * shape when the project has no forge or its forge lacks the member, with two exceptions: merge
+ * answers 409 with `{ error }`, and ref status falls back to the required `readPullRequest`.
  */
 export function createForgeRoutes(deps: ForgeRouteDeps) {
   const projectForge = deps.projectForge ?? resolveProjectForge;

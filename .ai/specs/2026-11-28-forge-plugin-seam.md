@@ -88,8 +88,9 @@ The owner accepted these eight product decisions on 2026-11-28.
    as with other blockers. Archive-on-merge works on every forge, because the merged-PR lookup is
    required.
 6. **The forge routes stay in core, in `src/server/forge-routes.ts`.** They dispatch through
-   the matched forge: comments use the required call, and list, search, diff and merge use
-   optional methods and answer `available: false` when they are missing. They hold no GitHub
+   the matched forge: comments use the required call, and list, search and diff use optional
+   methods and answer `available: false` when they are missing. Merge uses the optional
+   `mergePR` and answers HTTP 409 with `{ error }` when it is missing. They hold no GitHub
    code, so no forge plugin needs the GitHub feature (owner decision, 2026-11-29,
    hearsay-tools/squawk#4478). Their `/api/v1/github/*` URLs get a forge-neutral name in step 6
    of the roadmap.
