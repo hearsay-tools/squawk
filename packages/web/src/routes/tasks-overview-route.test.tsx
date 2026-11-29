@@ -264,6 +264,44 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(sidebarRow('auto')).toBeNull()
   })
 
+  it('mounts the Active/Archived tabs with the project name already before them (hearsay-tools/squawk#4433)', async () => {
+    vi.setSystemTime(new Date('2026-07-20T12:00:00.000Z'))
+    let releaseProjects!: () => void
+    const projectsHeld = new Promise<void>((resolve) => { releaseProjects = resolve })
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/projects') {
+        await projectsHeld
+        return json({
+          projects: [{ id: 'boot', name: 'Alpha', root: '/alpha', addedAt: '2026-07-01T00:00:00.000Z', lastOpenedAt: '2026-07-20T12:00:00.000Z', source: 'local', status: 'ok' }],
+          bootProject: 'boot',
+          projectsDir: '/projects',
+        })
+      }
+      return json([])
+    })
+    // Record each header state the tabs ever showed in: a tab painted before the name would move.
+    const shown = new Set<string>()
+    const observer = new MutationObserver(() => {
+      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent ?? 'no name')
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    try {
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await waitFor(() => expect(tableRow('act')).not.toBeNull())
+      releaseProjects()
+      await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent).toBe('Alpha'))
+      expect([...shown]).toEqual(['Alpha'])
+    } finally { observer.disconnect() }
+  })
+
   it('adopts persisted workspace choices, updates optimistically, and reloads the server answer', async () => {
     let workspaceState = {
       taskTable: {

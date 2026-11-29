@@ -498,27 +498,52 @@ export function TaskControlStrip({
   )
 }
 
+/**
+ * Tier 1 of a task list header: the desktop scope label, then the Active/Archived tabs. The
+ * label sits before the tabs, so the tabs mount only once the label is known: a label that
+ * landed later would move mounted tabs under a tap (hearsay-tools/squawk#4433). Until then a
+ * placeholder keeps the row's height.
+ */
+export function TaskHeaderStatus({
+  scope,
+  scopePending,
+  children,
+}: {
+  scope: ReactNode
+  scopePending?: boolean | undefined
+  children: ReactNode
+}) {
+  if (scopePending) return <div data-slot="tasks-header-status" aria-busy="true" className="min-h-11 md:min-h-8" />
+  return (
+    <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {scope ? (
+        <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
+          <span aria-hidden="true" className="text-soft-foreground">·</span>
+          <span data-slot="tasks-project-scope">{scope}</span>
+        </span>
+      ) : null}
+      {children}
+    </div>
+  )
+}
+
 export function tasksOverviewHeader({
   projectName,
+  projectScopePending,
   status,
   secondaryActions,
 }: {
   projectName: string | undefined
+  projectScopePending: boolean | undefined
   status: ReactNode
   secondaryActions: ReactNode
 }) {
   return {
     title: 'Project tasks',
     status: (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {projectName ? (
-          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
-            <span aria-hidden="true" className="text-soft-foreground">·</span>
-            <span data-slot="tasks-project-scope">{projectName}</span>
-          </span>
-        ) : null}
+      <TaskHeaderStatus scope={projectName} scopePending={projectScopePending}>
         {status}
-      </div>
+      </TaskHeaderStatus>
     ),
     secondaryActions,
     primaryAction: (

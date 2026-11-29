@@ -155,6 +155,7 @@ export function TasksOverview({
   onToggleColumn = () => undefined,
   columnsPending = false,
   projectName,
+  projectScopePending,
   runners,
   error,
   onRetry,
@@ -181,6 +182,8 @@ export function TasksOverview({
   showTokens?: boolean
   showCost?: boolean
   projectName?: string | undefined
+  /** True while the project's name is still on its way; the header tabs wait for it. */
+  projectScopePending?: boolean
   runners?: RunnersResponse | undefined
   expandedColumns?: NormalizedExpandedColumns
   onToggleColumn?: (id: TaskColumnId) => void
@@ -239,6 +242,7 @@ export function TasksOverview({
         bodyClassName="gap-3"
         header={tasksOverviewHeader({
           projectName,
+          projectScopePending,
           status: (
             <TaskViewTabs
               view={view}
@@ -1133,6 +1137,9 @@ export function TasksOverviewRoute() {
   const repoBase = useProjectRepoBase(undefined, { retryOnMount: false })
   const projects = useProjects({ retryOnMount: false })
   const projectName = projects.data?.projects?.find((project) => project.id === projectId)?.name
+  // The project id waits on health outside a project URL; the name waits on the registry.
+  const projectScopePending =
+    projectName === undefined && (projects.isPending || (projectId === undefined && health.isPending))
   const hasAutomationTasks = [...(runs.data ?? []), ...(archived.pages?.runs ?? [])].some(
     (run) => run.automationId !== undefined,
   )
@@ -1164,6 +1171,7 @@ export function TasksOverviewRoute() {
         runs={runs.data}
         runners={runners.data}
         projectName={projectName}
+        projectScopePending={projectScopePending}
         error={runs.error?.message}
         onRetry={() => void runs.refetch()}
         view={view}

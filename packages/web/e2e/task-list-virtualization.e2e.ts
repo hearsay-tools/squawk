@@ -135,13 +135,14 @@ it.each([['summary', 2], ['detailed', 2], ['phone', 34], ['global', 8]] as const
   try {
     browser.setViewport(presentation === 'phone' ? 360 : 1440, presentation === 'phone' ? 640 : 900)
     browser.goto(`${archived.origin}${presentation === 'global' ? '/tasks' : '/p/boot/'}?tasks=virtual`)
-    browser.waitForFunction(`document.querySelector('[data-view="archived"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-view="archived"]') !== null && window.__cezIdle`)
     if (presentation === 'detailed') {
       browser.click('[data-slot="task-columns-trigger"]')
       browser.click('[data-slot="popover-content"] button')
       browser.press('Escape')
     }
     browser.click('[data-view="archived"]')
+    browser.waitForFunction(`document.querySelector('[data-view="archived"]')?.getAttribute('aria-pressed') === 'true'`)
     const footer = presentation === 'global' ? '[data-slot="task-list-items"]' : '[data-route="tasks"] button.self-center'
     browser.waitForFunction(`document.querySelector('${footer}') !== null && window.__cezIdle`)
     const before = browser.evaluate(`(() => {const e=document.querySelector('${footer}');e.scrollIntoView({block:'end'});return e.getBoundingClientRect().bottom})()`) as number
