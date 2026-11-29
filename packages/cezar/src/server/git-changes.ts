@@ -1,5 +1,6 @@
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { imageMimeType } from '@open-mercato/cezar-contract/image-path';
+import { COMMIT_SHA_PATTERN, isRepoRelativePath } from '@open-mercato/cezar-contract/repo';
 import { git, GIT_OVERFLOW_REASON, type GitResult } from '../git-command.ts';
 import { rmSync } from 'node:fs';
 import { lstat, open, readFile, readdir, realpath, stat } from 'node:fs/promises';
@@ -581,6 +582,54 @@ export async function readWorktreePath(
   if (info.isDirectory()) return listWorktreeDirectory(target, display);
   if (!info.isFile()) return { kind: 'invalid', error: `not a regular file: ${display}` };
   return readWorktreeFile(target, display, info.size, contentCap);
+}
+
+/** A file read as the `worktreeFileEntrySchema` body every file route answers with. */
+export function fileEntryJson(result: Extract<FilesResult, { kind: 'file' }>) {
+  return {
+    type: 'file' as const,
+    path: result.path,
+    size: result.size,
+    binary: result.binary,
+    tooLarge: result.tooLarge,
+    ...(result.content !== undefined ? { content: result.content } : {}),
+  };
+}
+
+/** A file-text read as a route answers it: the file's body, or the 409 reason (a folder, a path or
+ *  commit git does not have, a refused name). */
+export type FileReadAnswer = { ok: true; body: ReturnType<typeof fileEntryJson> } | { ok: false; error: string };
+export function fileReadAnswer(result: FilesResult): FileReadAnswer {
+  if (result.kind === 'file') return { ok: true, body: fileEntryJson(result) };
+  return { ok: false, error: result.kind === 'dir' ? `not a file: ${result.path}` : result.error };
+}
+
+/**
+ * One file as commit `sha` holds it (`git cat-file`), for the commit diffs' expandable context:
+ * the Files view's shape, caps and binary flag. A hash or path that fails the contract's rules is
+ * `invalid`; a commit or path git does not have is `missing`; a folder is `invalid`.
+ */
+export async function readCommitFile(
+  dir: string,
+  sha: string,
+  relPath: string,
+  contentCap = FILE_CONTENT_CAP,
+): Promise<FilesResult> {
+  if (!COMMIT_SHA_PATTERN.test(sha)) return { kind: 'invalid', error: `not a commit hash: ${sha}` };
+  if (!isRepoRelativePath(relPath)) return { kind: 'invalid', error: `not a path inside the repository: ${relPath}` };
+  const object = `${sha}:${relPath}`;
+  const type = await git(dir, ['cat-file', '-t', object]);
+  if (!type.ok) return { kind: 'missing', error: `no such file in commit ${sha}: ${relPath}` };
+  if (type.stdout.trim() !== 'blob') return { kind: 'invalid', error: `not a regular file: ${relPath}` };
+  const sized = await git(dir, ['cat-file', '-s', object]);
+  const size = Number(sized.stdout.trim());
+  if (!sized.ok || !Number.isFinite(size)) return { kind: 'missing', error: `no such file in commit ${sha}: ${relPath}` };
+  if (size > contentCap) return { kind: 'file', path: relPath, size, binary: false, tooLarge: true };
+  const blob = await git(dir, ['cat-file', 'blob', object]);
+  if (!blob.ok) return { kind: 'missing', error: `no such file in commit ${sha}: ${relPath}` };
+  // The same test as `sniffBinary`: a NUL byte in the first 8 KB.
+  if (blob.stdout.slice(0, 8192).includes('\0')) return { kind: 'file', path: relPath, size, binary: true, tooLarge: false };
+  return { kind: 'file', path: relPath, size, binary: false, tooLarge: false, content: blob.stdout };
 }
 
 // ---- branches -------------------------------------------------------------

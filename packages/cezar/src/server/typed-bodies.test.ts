@@ -147,6 +147,11 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedInput<'/api/v1/github/prs/:number/changes', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/changes', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/repo/commit/:sha', '$get', 'query'>>,
+    Assert<HasTypedInput<'/api/v1/repo/files', '$get', 'query'>>,
+    Assert<HasTypedInput<'/api/v1/repo/commit/:sha/file', '$get', 'query'>>,
+    Assert<HasTypedInput<'/api/v1/repo/commit/:sha/file', '$get', 'param'>>,
+    Assert<HasTypedInput<'/api/v1/runs/:id/commit/:sha/file', '$get', 'query'>>,
+    Assert<HasTypedInput<'/api/v1/runs/:id/commit/:sha/file', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/workspace/activity', '$get', 'query'>>,
   ];
 

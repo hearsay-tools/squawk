@@ -21,6 +21,7 @@ import {
   gitReason,
   patchByPath,
   pushCurrentBranch,
+  readCommitFile,
   readWorktreePath,
   WORKTREE_CHAIN_MAX,
   splitPatch,
@@ -540,6 +541,54 @@ describe('readWorktreePath — Files tab browsing', () => {
   });
 });
 
+describe('readCommitFile — a file as one commit holds it', () => {
+  let dir: string;
+  let first: string;
+  let second: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'cez-commit-file-'));
+    initRepo(dir);
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'src', 'a.ts'), 'one\n');
+    writeFileSync(join(dir, 'bin.dat'), Buffer.from([0, 1, 2, 0]));
+    g(dir, 'add', '-A');
+    g(dir, 'commit', '-qm', 'first');
+    first = g(dir, 'rev-parse', 'HEAD').trim();
+    writeFileSync(join(dir, 'src', 'a.ts'), 'one\ntwo\n');
+    g(dir, 'commit', '-qam', 'second');
+    second = g(dir, 'rev-parse', 'HEAD').trim();
+    // The working tree moves on; a commit's file never does.
+    writeFileSync(join(dir, 'src', 'a.ts'), 'uncommitted\n');
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('reads the text each commit holds, not the working tree', async () => {
+    expect(await readCommitFile(dir, first, 'src/a.ts')).toEqual({ kind: 'file', path: 'src/a.ts', size: 4, binary: false, tooLarge: false, content: 'one\n' });
+    expect(await readCommitFile(dir, second.slice(0, 7), 'src/a.ts')).toMatchObject({ kind: 'file', content: 'one\ntwo\n' });
+  });
+
+  it('flags a binary file and a file past the cap, and withholds their content', async () => {
+    const binary = await readCommitFile(dir, first, 'bin.dat');
+    expect(binary).toMatchObject({ kind: 'file', binary: true, tooLarge: false, size: 4 });
+    expect(binary).not.toHaveProperty('content');
+    const large = await readCommitFile(dir, second, 'src/a.ts', 3);
+    expect(large).toMatchObject({ kind: 'file', binary: false, tooLarge: true, size: 8 });
+    expect(large).not.toHaveProperty('content');
+  });
+
+  it('answers missing for a path the commit does not hold, and invalid for a folder or a bad name', async () => {
+    expect((await readCommitFile(dir, first, 'src/nope.ts')).kind).toBe('missing');
+    expect((await readCommitFile(dir, 'f'.repeat(40), 'src/a.ts')).kind).toBe('missing');
+    expect((await readCommitFile(dir, first, 'src')).kind).toBe('invalid');
+    expect((await readCommitFile(dir, '--output=x', 'src/a.ts')).kind).toBe('invalid');
+    for (const path of ['', '../outside', 'src/../../x', '/etc/passwd', 'a\0b']) {
+      expect((await readCommitFile(dir, first, path)).kind).toBe('invalid');
+    }
+  });
+});
+
 describe('readWorktreePath — single-child folder chains', () => {
   let dir: string;
 
@@ -856,6 +905,31 @@ describe('session git API routes', () => {
     const evil = await apiRequest(app, `/api/v1/runs/${run.id}/files?path=${encodeURIComponent('../../etc/passwd')}`);
     expect(evil.status).toBe(409);
     expect(((await evil.json()) as { error: string }).error).toContain('escapes the worktree');
+  });
+
+  it('GET …/commit/:sha/file and /repo/files read a commit\'s file and the main checkout\'s, refusing bad input by shape', async () => {
+    writeFileSync(join(worktree, 'base.txt'), 'base\nmore\n');
+    g(worktree, 'commit', '-qam', 'grow base');
+    const sha = g(worktree, 'rev-parse', 'HEAD').trim();
+    writeFileSync(join(worktree, 'base.txt'), 'uncommitted\n');
+
+    const atCommit = await apiRequest(app, `/api/v1/runs/${run.id}/commit/${sha}/file?path=base.txt`);
+    expect(atCommit.status).toBe(200);
+    expect(await atCommit.json()).toEqual({ type: 'file', path: 'base.txt', size: 10, binary: false, tooLarge: false, content: 'base\nmore\n' });
+    expect((await apiRequest(app, `/api/v1/runs/${run.id}/commit/${sha}/file?path=gone.txt`)).status).toBe(409);
+    // Shape refusals come from the validators: a non-hash sha, a path that leaves the repository.
+    expect((await apiRequest(app, `/api/v1/runs/${run.id}/commit/HEAD~1/file?path=base.txt`)).status).toBe(400);
+    expect((await apiRequest(app, `/api/v1/runs/${run.id}/commit/${sha}/file?path=${encodeURIComponent('../x')}`)).status).toBe(400);
+    expect((await apiRequest(app, `/api/v1/runs/nope/commit/${sha}/file?path=base.txt`)).status).toBe(404);
+
+    const repoAtCommit = await apiRequest(app, `/api/v1/repo/commit/${repoBaseSha}/file?path=root-base.txt`);
+    expect(await repoAtCommit.json()).toMatchObject({ type: 'file', content: 'base\n' });
+    writeFileSync(join(repoRoot, 'root-base.txt'), 'edited in the main checkout\n');
+    const live = await apiRequest(app, '/api/v1/repo/files?path=root-base.txt');
+    expect(await live.json()).toMatchObject({ type: 'file', content: 'edited in the main checkout\n' });
+    // A folder is not a file-text read.
+    expect((await apiRequest(app, '/api/v1/repo/files?path=wt')).status).toBe(409);
+    expect((await apiRequest(app, '/api/v1/repo/files')).status).toBe(400);
   });
 
   // 1×1 transparent PNG — real bytes, so the sniffer and the wire agree it is binary.

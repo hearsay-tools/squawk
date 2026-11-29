@@ -2,9 +2,11 @@ import { FileDiffIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { useMemo, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
+import { getRepoFile } from '@/api/client'
 import { useRepoChanges } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -105,9 +107,10 @@ export function RepoChangesSection() {
               viewRef={diffRef}
               mode={effectiveMode}
               wrap={wrap}
-              // No file route serves the main checkout, so the preview shows the patch's new side
-              // and no image: `loadFileText` and `imageSrc` stay unwired here.
+              // The main checkout's file text expands the unchanged-line gaps and fills the Markdown
+              // preview. No raw route serves its images, so `imageSrc` stays unwired.
               preview={preview}
+              loadFileText={(path) => fileTextOf(() => getRepoFile(path))}
               // The toolbar above shows the animated total; the diff does not repeat it.
               totals={false}
               className="min-w-0 flex-1"

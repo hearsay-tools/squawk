@@ -6,11 +6,13 @@ import { useParams } from 'react-router'
 
 import { Link } from '@/lib/project-router'
 
+import { getRepoCommitFile } from '@/api/client'
 import { useRepoCommit } from '@/api/queries'
 import type { LogEntry, RepoInfo, RepoResponse, RepoTracking } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { CommitDetail } from '@/components/diff/commit-detail'
+import { fileTextOf } from '@/components/diff/file-text'
 import { CommitDiffPanel } from '@/components/diff/commit-diff-panel'
 
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -177,7 +179,7 @@ function IncomingBar({ info, tracking }: { info: RepoInfo; tracking: RepoTrackin
 }
 
 function RepoCommitDetail({ sha }: { sha: string }) {
-  return <CommitDetail commit={useRepoCommit(sha)} sha={sha} slot="repo-commit-preview" />
+  return <CommitDetail commit={useRepoCommit(sha)} sha={sha} slot="repo-commit-preview" loadFileText={(path) => fileTextOf(() => getRepoCommitFile(sha, path))} />
 }
 
 /** A phone's single-column commit page, with its way back to the list. */
@@ -189,6 +191,7 @@ function CommitDiffView({ sha }: { sha: string }) {
       backTo={GIT_PHONE_MAIN_PATH}
       backLabel="All recent commits"
       slot="repo-commit"
+      loadFileText={(path) => fileTextOf(() => getRepoCommitFile(sha, path))}
     />
   )
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelDiscoveryRunnerSchema } from './model-choices.ts';
+import { isRepoRelativePath } from './repo.ts';
 
 /**
  * Query schemas for the READ routes — deliberately permissive.
@@ -40,3 +41,9 @@ export const browseQuerySchema = z.object({ path: queryValue, showHidden: queryV
 export const worktreeFilesQuerySchema = z.object({ path: queryValue, raw: queryValue });
 
 export const commitQuerySchema = z.object({ structured: queryValue });
+
+/** `?path=` of a file-text read (`GET /repo/files`, `GET …/commit/:sha/file`): one repository-relative
+ *  path. A repeated key takes its first value. */
+export const fileTextQuerySchema = z.object({
+  path: z.union([z.string(), z.array(z.string()).transform((v) => v[0] as string)]).pipe(z.string().refine(isRepoRelativePath, 'a path inside the repository')),
+});

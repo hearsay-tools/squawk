@@ -28,6 +28,7 @@ import type {
   repoCommitPayloadSchema,
   repoResponseSchema,
   worktreeEntrySchema,
+  worktreeFileEntrySchema,
   worktreesResponseSchema,
 } from '@open-mercato/cezar-contract';
 import { githubItemResponseSchema, githubProjectsDataSchema } from '@open-mercato/cezar-contract/github';
@@ -115,6 +116,10 @@ describe('src/contract github + repo schemas match the routes exactly', () => {
     ArrayBuffer
   >;
 
+  type RepoFiles200 = InferResponseType<typeof client.api.v1.repo.files.$get, 200>;
+  type RepoCommitFile200 = InferResponseType<(typeof client.api.v1.repo.commit)[':sha']['file']['$get'], 200>;
+  type RunCommitFile200 = InferResponseType<(typeof client.api.v1.runs)[':id']['commit'][':sha']['file']['$get'], 200>;
+
   type Worktrees200 = InferResponseType<typeof client.api.v1.worktrees.$get, 200>;
   type ReclaimWorktrees200 = InferResponseType<typeof client.api.v1.worktrees.reclaim.$post, 200>;
   type ReclaimWorktree200 = InferResponseType<(typeof client.api.v1.worktrees)[':runId']['reclaim']['$post'], 200>;
@@ -145,6 +150,9 @@ describe('src/contract github + repo schemas match the routes exactly', () => {
     Assert<Exact<z.infer<typeof repoCommitPayloadSchema>, RepoCommit200>>,
     Assert<Exact<z.infer<typeof repoCommitPayloadSchema>, RunCommit200>>,
     Assert<Exact<z.infer<typeof worktreeEntrySchema>, RunFiles200>>,
+    Assert<Exact<z.infer<typeof worktreeFileEntrySchema>, RepoFiles200>>,
+    Assert<Exact<z.infer<typeof worktreeFileEntrySchema>, RepoCommitFile200>>,
+    Assert<Exact<z.infer<typeof worktreeFileEntrySchema>, RunCommitFile200>>,
     Assert<Exact<z.infer<typeof worktreesResponseSchema>, Worktrees200>>,
     Assert<Exact<z.infer<typeof reclaimWorktreesResponseSchema>, ReclaimWorktrees200>>,
     Assert<Exact<z.infer<typeof reclaimWorktreeResponseSchema>, ReclaimWorktree200>>,

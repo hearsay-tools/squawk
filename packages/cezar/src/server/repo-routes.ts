@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { Hono } from 'hono';
 import type { Capabilities } from '@open-mercato/cezar-contract';
-import { commitQuerySchema } from '@open-mercato/cezar-contract/query-requests';
-import { deleteBranchesInputSchema, repoPullInputSchema } from '@open-mercato/cezar-contract/repo';
+import { commitQuerySchema, fileTextQuerySchema } from '@open-mercato/cezar-contract/query-requests';
+import { commitShaParamsSchema, deleteBranchesInputSchema, repoPullInputSchema } from '@open-mercato/cezar-contract/repo';
 import { reclaimBodySchema, reclaimRunParamsSchema, reclaimWorktreeBodySchema, repoBranchSchema } from '@open-mercato/cezar-contract/repo-requests';
 import { openProjectInSchema } from '@open-mercato/cezar-contract/workspace';
 import { loadConfig, resolveWorktreeRetention } from '../config.ts';
@@ -13,7 +13,7 @@ import { COMMIT_FORMATS, negotiate } from './accept-negotiation.ts';
 import { memoizeRead } from './bounded-read-cache.ts';
 import type { ProjectForgeResolver } from './project-forge.ts';
 import { getCommit, getDiff, getRepoInfo, getStatus } from '../core/git.ts';
-import { collectChanges, collectCommitChanges, createOrSwitchBranch } from './git-changes.ts';
+import { collectChanges, collectCommitChanges, createOrSwitchBranch, fileReadAnswer, readCommitFile, readWorktreePath, type FileReadAnswer, type FilesResult } from './git-changes.ts';
 import { agentCliRunner, detectOpenTargets, type openInApp } from './open-in-app.ts';
 import { projectBranchForge } from './repo-branch-forge.ts';
 import {
@@ -247,6 +247,20 @@ export function createRepoRoutes(deps: RepoRouteDeps) {
       }
     })
 
+    // The file as commit `sha` holds it: the commit diff's expandable context (hearsay-tools/squawk#4378).
+    .get('/repo/commit/:sha/file', paramZodValidator(commitShaParamsSchema), queryZodValidator(fileTextQuerySchema), async (c) => {
+      const { sha } = c.req.valid('param');
+      const { path } = c.req.valid('query');
+      const answer = await readInRepo(c.get('project').root, (root) => readCommitFile(root, sha, path));
+      return answer.ok ? c.json(answer.body) : c.json({ error: answer.error }, 409);
+    })
+
+    // One file of the main checkout's working tree: Uncommitted changes' expandable context.
+    .get('/repo/files', queryZodValidator(fileTextQuerySchema), async (c) => {
+      const answer = await readInRepo(c.get('project').root, (root) => readWorktreePath(root, c.req.valid('query').path));
+      return answer.ok ? c.json(answer.body) : c.json({ error: answer.error }, 409);
+    })
+
     .get('/repo/changes', async (c) => {
       const { root: repoRoot } = c.get('project');
       const info = await getRepoInfo(repoRoot);
@@ -298,4 +312,10 @@ export function createRepoRoutes(deps: RepoRouteDeps) {
         release();
       }
     });
+}
+
+/** A file-text read in the project's repository, or the refusal outside one. */
+async function readInRepo(repoRoot: string, read: (root: string) => Promise<FilesResult>): Promise<FileReadAnswer> {
+  const info = await getRepoInfo(repoRoot);
+  return info ? fileReadAnswer(await read(info.root)) : { ok: false, error: 'not a git repository' };
 }

@@ -8,6 +8,7 @@ import { queryKeys, useHealth, useRepo, useRun, useRunChanges } from '@/api/quer
 import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
 import { toast } from '@/components/ui/toaster'
@@ -306,7 +307,7 @@ function ChangesLayout({
         // The preview's full text reloads only when this diff's coordinated read changes a
         // file's patch, so it adds no polling of its own.
         preview={preview}
-        loadFileText={(path) => loadWorktreeText(runId, path)}
+        loadFileText={(path) => fileTextOf(() => getRunFile(runId, path))}
         imageSrc={(path) => runFileRawUrl(runId, path)}
         onOpenInApp={localHandoff ? (path) => onOpenInApp(path) : undefined}
         // The toolbar above already shows the animated total; the diff does not repeat it.
@@ -315,16 +316,4 @@ function ChangesLayout({
       />
     </CodeWorkbench>
   )
-}
-
-/** The facade's expandable-context source: the file's current text from the worktree, or
- *  null wherever the server can't honestly serve it (dir, binary, too large, gone). */
-export async function loadWorktreeText(runId: string, path: string): Promise<string | null> {
-  try {
-    const entry = await getRunFile(runId, path)
-    if (entry.type !== 'file' || entry.binary || entry.tooLarge) return null
-    return entry.content ?? null
-  } catch {
-    return null
-  }
 }

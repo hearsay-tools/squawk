@@ -215,6 +215,18 @@ describe('the Git view Uncommitted changes section (/git/changes)', () => {
     )
   })
 
+  it('expands unchanged lines from the main checkout\'s file text', async () => {
+    const sent = stubFetch({
+      'GET /api/v1/repo/files?path=src%2Futil%2Fa.ts': () =>
+        jsonResponse({ type: 'file', path: 'src/util/a.ts', size: 40, binary: false, tooLarge: false, content: 'context\none\ntwo\nthree\ntail one\ntail two\n' }),
+    })
+    renderAt('/git/changes')
+    const gap = await screen.findByRole('button', { name: 'Expand unchanged lines to end of file' })
+    fireEvent.click(gap)
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="src/util/a.ts"]')?.textContent).toContain('tail two'))
+    expect(sent.some((r) => r.path === '/api/v1/repo/files?path=src%2Futil%2Fa.ts')).toBe(true)
+  })
+
   it('a clean tree renders the honest empty state', async () => {
     stubFetch({
       'GET /api/v1/repo/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }),
@@ -458,6 +470,22 @@ describe('the Git view Recently on main section', () => {
     // Its ± stat ends the metadata line, not the back link's row.
     expect(document.querySelector('[data-slot="commit-back"]')?.parentElement?.querySelector('[data-slot="commit-stat"]')).toBeNull()
     expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe(GIT_PHONE_MAIN_PATH)
+  })
+
+  it('expands a commit diff\'s unchanged lines from the file as that commit holds it', async () => {
+    const modified = {
+      ...COMMIT,
+      files: [{ path: 'notes.md', status: 'modified', adds: 1, dels: 1, binary: false, patch: 'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -3,1 +3,1 @@\n-old\n+new\n' }],
+    }
+    const sent = stubFetch({
+      'GET /api/v1/repo/commit/abc1234?structured=1': () => jsonResponse(modified),
+      'GET /api/v1/repo/commit/abc1234/file?path=notes.md': () =>
+        jsonResponse({ type: 'file', path: 'notes.md', size: 20, binary: false, tooLarge: false, content: 'first\nsecond\nnew\n' }),
+    })
+    renderAt('/git/commits/abc1234')
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand 2 unchanged lines' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit-preview"] [data-slot="diff-file"]')?.textContent).toContain('second'))
+    expect(sent.some((r) => r.path === '/api/v1/repo/commit/abc1234/file?path=notes.md')).toBe(true)
   })
 
   it('opens a commit link on its own page when the log is empty', async () => {
