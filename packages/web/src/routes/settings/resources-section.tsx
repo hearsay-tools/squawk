@@ -35,6 +35,8 @@ const MAX_PARALLEL_MAX = 16
 const MAX_MONITORING_MAX = 16
 const WAKE_INTERVAL_MIN = 1
 const WAKE_INTERVAL_MAX = 60
+/** The interval a newly switched-on wake-up starts from. */
+const WAKE_INTERVAL_DEFAULT = 5
 /** Below this a limit would pause almost any real agent immediately — reject it as a footgun. */
 const MEMORY_MIN_MB = 256
 
@@ -76,19 +78,24 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
   // The wake switch saves on change; the interval it reveals is a typed draft for the save bar.
   const configuredWake = config.resources.monitoringWakeIntervalMinutes ?? null
   const wakeMode: 'park' | 'interval' = configuredWake === null ? 'park' : 'interval'
-  const [wakeInterval, setWakeInterval] = useSavedDraft(String(configuredWake ?? 5))
+  const [wakeInterval, setWakeInterval] = useSavedDraft(String(configuredWake ?? WAKE_INTERVAL_DEFAULT))
   const wakeNum = Number(wakeInterval)
   const wakeInvalid = !Number.isInteger(wakeNum) || wakeNum < WAKE_INTERVAL_MIN || wakeNum > WAKE_INTERVAL_MAX
   const showInvalid = wakeMode === 'interval' && wakeInvalid
-  const setWakeMode = (mode: 'park' | 'interval') => saveNow(
-    { resources: { monitoringWakeIntervalMinutes: mode === 'park' ? null : wakeInvalid ? 5 : wakeNum } },
-    wakeModeCue.flash,
-  )
+  // The switch never saves a typed interval: only the bar does. Parking drops an unsaved interval
+  // edit, and switching wake-ups on starts from the default interval.
+  const setWakeMode = (mode: 'park' | 'interval') => {
+    setWakeInterval(String(WAKE_INTERVAL_DEFAULT))
+    saveNow(
+      { resources: { monitoringWakeIntervalMinutes: mode === 'park' ? null : WAKE_INTERVAL_DEFAULT } },
+      wakeModeCue.flash,
+    )
+  }
   useSettingsDraft({
     dirty: configuredWake !== null && wakeInterval !== String(configuredWake),
     invalid: wakeInvalid,
     save: () => save.mutateAsync({ resources: { monitoringWakeIntervalMinutes: wakeNum } }),
-    discard: () => setWakeInterval(String(configuredWake ?? 5)),
+    discard: () => setWakeInterval(String(configuredWake ?? WAKE_INTERVAL_DEFAULT)),
   })
   // Shipped ON: a server that predates the key answers without it, and reading that as "off"
   // would silently disable the feature on the one client that cannot tell the difference.

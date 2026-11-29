@@ -259,6 +259,21 @@ describe('Global settings → Resources', () => {
     expect(saveBar()).toBeNull()
   })
 
+  it('parking drops an unsaved interval edit, so switching back on saves the default, not the typed value', async () => {
+    const state = serve({ monitoringWakeIntervalMinutes: 10 })
+    renderResources()
+    await waitFor(() => expect(wakeInterval()).not.toBeNull())
+    fireEvent.change(wakeInterval()!, { target: { value: '20' } })
+    fireEvent.click(wakeMode()!)
+    await waitFor(() => expect(wakeMode()!.getAttribute('aria-checked')).toBe('false'))
+    await waitFor(() => expect(wakeMode()!.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(wakeMode()!)
+    await waitFor(() => expect(puts().at(-1)?.body).toEqual({ resources: { monitoringWakeIntervalMinutes: 5 } }))
+    await waitFor(() => expect(wakeInterval()?.value).toBe('5'))
+    expect(state.resources.monitoringWakeIntervalMinutes).toBe(5)
+    expect(saveBar()).toBeNull()
+  })
+
   it('shows auto-resume on by default and saves the opt-out on change', async () => {
     serve()
     renderResources()
