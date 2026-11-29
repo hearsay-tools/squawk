@@ -1,4 +1,3 @@
-import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { worktreeInfoSchema } from '@open-mercato/cezar-api-client/contract/repo'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -7,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
-import { queryKeys } from '@/api/queries'
-import type { ChangesPayload, GithubData, HealthResponse, RepoBranchEntry, RepoBranchesResponse, RepoCommitPayload, RepoResponse } from '@open-mercato/cezar-api-client'
+import { queryKeys, useHealth } from '@/api/queries'
+import type { ChangesPayload, HealthResponse, RepoBranchEntry, RepoBranchesResponse, RepoCommitPayload, RepoResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 
 import { GIT_PHONE_MAIN_PATH } from './git-sections'
@@ -79,32 +78,13 @@ const COMMIT: RepoCommitPayload = {
   stat: { adds: 2, dels: 0, files: 1 },
 }
 
-const GITHUB: GithubData = {
-  available: true,
-  repo: 'acme/demo',
-  issues: [],
-  prs: [
-    {
-      kind: githubItemSchema.shape.kind.enum.pr,
-      number: 7,
-      title: 'Improve everything',
-      author: 'ada',
-      createdAt: '2026-07-15T08:00:00.000Z',
-      labels: [],
-      body: '',
-      url: 'https://github.com/acme/demo/pull/7',
-      comments: 0,
-      checks: 'passing',
-    },
-  ],
-}
-
 function branch(partial: Partial<RepoBranchEntry> & Pick<RepoBranchEntry, 'name' | 'class'>): RepoBranchEntry {
   return {
     runId: null,
     title: null,
     runStatus: null,
     ahead: 0,
+    behind: 0,
     lastCommit: { sha: 'f00dfeed1234', subject: 'last commit', at: '2026-09-27T12:00:00Z' },
     diffStat: null,
     pr: null,
@@ -117,9 +97,9 @@ const BRANCHES: RepoBranchesResponse = {
   prStateKnown: true,
   branches: [
     branch({ name: 'main', class: 'active' }),
-    branch({ name: 'feature', class: 'other' }),
+    branch({ name: 'feature', class: 'other', ahead: 2, behind: 5, pr: { number: 7, url: 'https://github.com/acme/demo/pull/7', state: 'draft', checks: 'passing' } }),
     branch({ name: 'cez/51ab2d7e', class: 'not-landed', runId: 'run-51', title: 'Retention sweep for archived runs', runStatus: 'done', ahead: 4, diffStat: { additions: 212, deletions: 40 } }),
-    branch({ name: 'cez/7c1e09aa', class: 'not-landed', runId: 'run-7c', title: 'Webhook retries on 5xx', runStatus: 'done', ahead: 2, diffStat: { additions: 88, deletions: 12 }, pr: { number: 705, url: 'https://github.com/acme/demo/pull/705', state: 'open' } }),
+    branch({ name: 'cez/7c1e09aa', class: 'not-landed', runId: 'run-7c', title: 'Webhook retries on 5xx', runStatus: 'done', ahead: 2, diffStat: { additions: 88, deletions: 12 }, pr: { number: 705, url: 'https://github.com/acme/demo/pull/705', state: 'open', checks: 'failing' } }),
     branch({ name: 'cez/9d04c1f2', class: 'orphan', ahead: 3, diffStat: { additions: 140, deletions: 22 }, lastCommit: { sha: '9d04c1f2abcd', subject: 'feat(git): worktree sizes in the panel', at: '2026-09-25T12:00:00Z' } }),
     branch({ name: 'cez/aaaaaaaa', class: 'merged', runId: 'run-aa', title: 'Merged one', pr: { number: 690, url: 'https://github.com/acme/demo/pull/690', state: 'merged' } }),
     branch({ name: 'cez/bbbbbbbb', class: 'merged' }),
@@ -148,7 +128,6 @@ const GET_FIXTURES = new Map<string, () => unknown>([
   ['/api/v1/repo/commit/abc1234?structured=1', () => COMMIT],
   ['/api/v1/repo/commit/def5678?structured=1', () => ({ ...COMMIT, sha: 'def5678'.padEnd(40, '0'), subject: 'fix: tidy up' })],
   ['/api/v1/health', () => HEALTH],
-  ['/api/v1/github?limit=20', () => GITHUB],
 ])
 
 /** Fetch stub in the house style (task-changes.test.tsx): records requests, serves the repo
@@ -170,6 +149,12 @@ function stubFetch(overrides: Record<string, () => Response | Promise<Response>>
   return sent
 }
 
+/** The app shell always reads health; a Switch patches that cache. */
+function HealthReader() {
+  useHealth()
+  return null
+}
+
 /** Cold-load the repo view at a URL, with the same route map routes.tsx registers. */
 function renderAt(entry: string) {
   const client = createQueryClient()
@@ -186,6 +171,7 @@ function renderAt(entry: string) {
           <Route path="/git/changes" element={<RepoGitRoute section="changes" />} />
           <Route path="/tasks/:id" element={<p data-testid="task-page">task</p>} />
         </Routes>
+        <HealthReader />
         <Toaster />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -556,7 +542,6 @@ describe('the Git view All branches section', () => {
       // The checkout is in use by definition; its Current badge says so once.
       ['main', undefined],
     ])
-    expect(document.querySelector('[data-slot="branch-create-base"]')?.textContent).toBe('Create from main.')
     // A task branch opens through its task, never through Switch.
     expect(document.querySelector('[data-branch="cez/51ab2d7e"] [data-action="switch-branch"]')).toBeNull()
     expect(document.querySelector('[data-branch="feature"] [data-action="switch-branch"]')).not.toBeNull()
@@ -613,7 +598,6 @@ describe('the Git view All branches section', () => {
     stubFetch({
       'GET /api/v1/p/beta/repo': () => jsonResponse({ ...REPO, info: { ...REPO.info!, root: '/home/alice/other/demo' } }),
       'GET /api/v1/p/beta/repo/branches': () => jsonResponse(BRANCHES),
-      'GET /api/v1/p/beta/github?limit=20': () => jsonResponse(GITHUB),
       'GET /api/v1/health': () => jsonResponse(hostedHealth),
       'POST /api/v1/p/beta/repo/branch': () => jsonResponse({ branch: 'feature', created: false }),
     })
@@ -625,6 +609,7 @@ describe('the Git view All branches section', () => {
             <Routes>
               <Route path="/p/beta/git/branches" element={<RepoGitRoute section="branches" />} />
             </Routes>
+            <HealthReader />
             <Toaster />
           </ProjectScopeProvider>
         </MemoryRouter>
@@ -669,33 +654,81 @@ describe('the Git view All branches section', () => {
     )
   })
 
-  it('the create form POSTs the new name and clears on success', async () => {
+  it('shows each local branch\'s commits ahead of and behind the base, its PR and the CI status of an open PR', async () => {
+    stubFetch({
+      'GET /api/v1/repo': () => jsonResponse({ ...REPO, branches: ['feature', 'main', 'origin/release'] }),
+      'GET /api/v1/repo/branches': () => jsonResponse({ ...BRANCHES, branches: [
+        ...BRANCHES.branches,
+        branch({ name: 'cez/dddddddd', class: 'not-landed', runId: 'run-dd', pr: { number: 9, url: 'ftp://example.com/acme/demo/pull/9', state: 'closed' } }),
+      ] }),
+    })
+    renderAt('/git/branches')
+    await waitFor(() => expect(document.querySelector('[data-branch="feature"] [data-slot="branch-counts"]')).not.toBeNull())
+    const row = (name: string) => document.querySelector(`[data-slot="branch-row"][data-branch="${name}"]`)
+
+    expect(row('feature')?.querySelector('[data-slot="branch-counts"]')?.textContent).toBe('↑2 ↓52 commits ahead of main, 5 commits behind')
+    const draft = row('feature')?.querySelector('[data-slot="branch-pr"]')
+    expect(draft?.getAttribute('href')).toBe('https://github.com/acme/demo/pull/7')
+    expect(draft?.textContent).toBe('#7draft')
+    expect(row('feature')?.querySelector('[data-slot="pr-checks"]')?.getAttribute('data-checks')).toBe('passing')
+    expect(row('cez/7c1e09aa')?.querySelector('[data-slot="pr-checks"]')?.getAttribute('data-checks')).toBe('failing')
+    // A merged PR shows its state and no CI status.
+    expect(row('cez/aaaaaaaa')?.querySelector('[data-slot="branch-pr"]')?.getAttribute('data-pr-state')).toBe('merged')
+    expect(row('cez/aaaaaaaa')?.querySelector('[data-slot="pr-checks"]')).toBeNull()
+    // A PR URL that is not http(s) renders inert.
+    const inert = row('cez/dddddddd')?.querySelector('[data-slot="branch-pr"]')
+    expect(inert?.tagName).toBe('SPAN')
+    expect(inert?.textContent).toBe('#9closed')
+    // A remote-only name has no local head: no counts, no PR.
+    expect(row('origin/release')).not.toBeNull()
+    expect(row('origin/release')?.querySelector('[data-slot="branch-facts"]')).toBeNull()
+  })
+
+  it('has no Open pull requests card and never fetches the GitHub list', async () => {
+    const sent = stubFetch()
+    renderAt('/git/branches')
+    await waitFor(() => expect(document.querySelector('[data-slot="branch-pr"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="repo-prs"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('Open pull requests')
+    expect(document.querySelector('[data-slot="branch-create"]')).toBeNull()
+    expect(sent.some((r) => r.path.startsWith('/api/v1/github'))).toBe(false)
+  })
+
+  const openNewBranch = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'New branch' }))
+    return (await screen.findByLabelText('Branch name')) as HTMLInputElement
+  }
+  const createButton = () => document.querySelector<HTMLButtonElement>('[data-action="create-branch"]')!
+  const dialog = () => document.querySelector('[data-slot="new-branch-dialog"]')
+
+  it('New branch in the header opens a dialog that creates from the checkout, then closes and toasts', async () => {
     const sent = stubFetch({
       'POST /api/v1/repo/branch': () => jsonResponse({ branch: 'fresh-idea', created: true }),
     })
     renderAt('/git/branches')
-    const input = (await screen.findByLabelText('New branch name')) as HTMLInputElement
-
-    // Empty name → the button stays disabled; nothing fires.
-    expect((document.querySelector('[data-action="create-branch"]') as HTMLButtonElement).disabled).toBe(true)
+    await screen.findByRole('button', { name: 'New branch' })
+    expect(document.querySelector('[data-slot="page-header-primary"] [data-action="new-branch"]')).not.toBeNull()
+    const input = await openNewBranch()
+    expect(document.querySelector('[data-slot="new-branch-base"]')?.textContent).toContain('Create from main')
+    // Empty name → Create stays disabled; nothing fires.
+    expect(createButton().disabled).toBe(true)
 
     fireEvent.change(input, { target: { value: 'fresh-idea' } })
-    fireEvent.click(document.querySelector('[data-action="create-branch"]')!)
+    fireEvent.click(createButton())
     await waitFor(() => {
       const post = sent.find((r) => r.method === 'POST' && r.path === '/api/v1/repo/branch')
       expect(post?.body).toEqual({ name: 'fresh-idea' })
     })
     await waitFor(() => expect(document.body.textContent).toContain('Created and switched to fresh-idea'))
-    await waitFor(() => expect(input.value).toBe(''))
+    await waitFor(() => expect(dialog()).toBeNull())
   })
 
-  it('validates the new name live: a hint and a disabled button until git would accept it', async () => {
+  it('validates the new name live: a hint and a disabled Create until git would accept it', async () => {
     const sent = stubFetch({
       'POST /api/v1/repo/branch': () => jsonResponse({ branch: 'feature/ok', created: true }),
     })
     renderAt('/git/branches')
-    const input = (await screen.findByLabelText('New branch name')) as HTMLInputElement
-    const create = () => document.querySelector<HTMLButtonElement>('[data-action="create-branch"]')!
+    const input = await openNewBranch()
     const hint = () => document.querySelector('[data-slot="branch-name-hint"]')
 
     expect(hint()).toBeNull()
@@ -703,63 +736,54 @@ describe('the Git view All branches section', () => {
     expect(hint()?.textContent).toContain('spaces')
     expect(input.getAttribute('aria-invalid')).toBe('true')
     expect(input.getAttribute('aria-describedby')).toBe(hint()?.id)
-    expect(create().disabled).toBe(true)
+    expect(createButton().disabled).toBe(true)
     fireEvent.submit(input.closest('form')!)
 
     for (const bad of ['a..b', 'a~1', 'a:b', 'trail/', 'name.lock', 'ends.']) {
       fireEvent.change(input, { target: { value: bad } })
       expect(hint()).not.toBeNull()
-      expect(create().disabled).toBe(true)
+      expect(createButton().disabled).toBe(true)
     }
 
     fireEvent.change(input, { target: { value: 'feature/ok' } })
     expect(hint()).toBeNull()
     expect(input.getAttribute('aria-invalid')).toBeNull()
-    expect(create().disabled).toBe(false)
+    expect(createButton().disabled).toBe(false)
     expect(sent.some((request) => request.method === 'POST' && request.path === '/api/v1/repo/branch')).toBe(false)
 
-    fireEvent.click(create())
+    fireEvent.click(createButton())
     await waitFor(() => {
       const post = sent.find((request) => request.method === 'POST' && request.path === '/api/v1/repo/branch')
       expect(post?.body).toEqual({ name: 'feature/ok' })
     })
   })
 
-  it('forge available: the PR rows render with links and checks badges', async () => {
-    stubFetch()
-    renderAt('/git/branches')
-    await waitFor(() => expect(document.querySelector('[data-slot="repo-prs"]')).not.toBeNull())
-
-    await waitFor(() => expect(document.querySelector('[data-slot="pr-row"]')).not.toBeNull())
-    const link = document.querySelector('[data-slot="pr-row"] a')
-    expect(link?.getAttribute('href')).toBe('https://github.com/acme/demo/pull/7')
-    expect(link?.textContent).toContain('#7')
-    expect(link?.textContent).toContain('Improve everything')
-    const badge = document.querySelector('[data-slot="pr-checks"]')
-    expect(badge?.getAttribute('data-checks')).toBe('passing')
-  })
-
-  it('no forge driver: the PR section does not render and /api/v1/github is never fetched', async () => {
-    const sent = stubFetch({
-      'GET /api/v1/health': () => jsonResponse({ ...HEALTH, forge: null }),
-    })
-    renderAt('/git/branches')
-    await waitFor(() => expect(document.querySelector('[data-slot="repo-branch-list"]')).not.toBeNull())
-    // Give the health query time to settle, then assert the honest absence.
-    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
-    expect(document.querySelector('[data-slot="repo-prs"]')).toBeNull()
-    expect(sent.some((r) => r.path.startsWith('/api/v1/github'))).toBe(false)
-  })
-
-  it('forge detected but unreachable: the section renders the reason instead of rows', async () => {
+  it('a create 409 keeps the dialog open with git\'s reason, and keeps the name', async () => {
     stubFetch({
-      'GET /api/v1/health': () =>
-        jsonResponse({ ...HEALTH, forge: { kind: 'github', available: false, reason: 'gh not logged in' } }),
+      'POST /api/v1/repo/branch': () => jsonResponse({ error: "fatal: a branch named 'feature' already exists" }, 409),
     })
     renderAt('/git/branches')
-    await waitFor(() => expect(document.querySelector('[data-slot="repo-branch-list"]')).not.toBeNull())
-    // available:false gates the section off entirely — PR links would all be dead ends.
-    expect(document.querySelector('[data-slot="repo-prs"]')).toBeNull()
+    const input = await openNewBranch()
+    fireEvent.change(input, { target: { value: 'feature' } })
+    fireEvent.click(createButton())
+    await waitFor(() => expect(document.querySelector('[data-slot="branch-create-refusal"]')?.textContent).toContain("a branch named 'feature' already exists"))
+    expect(dialog()).not.toBeNull()
+    expect(input.value).toBe('feature')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it.each([
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })],
+  ])('%s closes the dialog and drops the name', async (_how, close) => {
+    const sent = stubFetch()
+    renderAt('/git/branches')
+    const input = await openNewBranch()
+    fireEvent.change(input, { target: { value: 'half-typed' } })
+    close()
+    await waitFor(() => expect(dialog()).toBeNull())
+    expect((await openNewBranch()).value).toBe('')
+    expect(sent.some((r) => r.method === 'POST')).toBe(false)
   })
 })
 

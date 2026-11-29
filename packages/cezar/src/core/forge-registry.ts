@@ -157,6 +157,13 @@ export interface ForgeHeadPullRequests {
   incomplete: ReadonlySet<string>;
 }
 
+/** The open PRs of the repository whose head branch lives in the repository itself (no fork PRs),
+ *  from one listing. `available` is false once the forge did not answer. */
+export interface ForgeOpenPullRequests {
+  available: boolean;
+  prs: ForgeBranchPullRequest[];
+}
+
 export type ForgeRefStatuses = Pick<Extract<GithubRefStatusData, { available: true }>, 'prs' | 'issues'>;
 
 /**
@@ -184,6 +191,9 @@ export interface ForgeProjectClientOptional {
   branchPushed?(numbers: readonly number[]): void;
   /** Every PR whose head is one of `heads` (branch classification). */
   branchPullRequests?(heads: readonly string[]): Promise<ForgeHeadPullRequests>;
+  /** The repository's open PRs from its own branches, in one listing (the All branches rows of
+   *  branches outside `cez/*`). */
+  openPullRequests?(): Promise<ForgeOpenPullRequests>;
   prDiff?(number: number, options?: { refresh?: boolean }): Promise<ForgePrDiffResult>;
   prMergeState?(number: number, options?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
   readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;

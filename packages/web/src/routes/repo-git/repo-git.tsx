@@ -13,6 +13,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { GitScreen } from './git-screen'
 import { gitSectionLabel } from './git-section-list'
 import { fetchedAgo, type GitSection } from './git-sections'
+import { NewBranchAction } from './new-branch-dialog'
 import { RepoBackLink } from './repo-back-link'
 import { allBranchNames, RepoBranchesSection } from './repo-branches'
 import { RepoChangesSection } from './repo-changes'
@@ -32,7 +33,7 @@ import { WorktreesPanel } from './worktrees-panel'
  * - Not landed (`/git/not-landed`, issue 08): finished tasks whose commits are not on the base.
  * - Cleanup (`/git/cleanup`): the worktrees on disk (moved here from Settings) and the branches
  *   safe to delete.
- * - All branches (`/git/branches`): the branch list with switch/create.
+ * - All branches (`/git/branches`): the branch list with Switch, and New branch in the header.
  * - Uncommitted changes (`/git/changes`): the main tree's diff, reached from the checkout block.
  *
  * Every section is a URL, so each deep-links and survives a refresh.
@@ -112,6 +113,7 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
         headerSlot: 'repo-header',
         subtitle: commitPage ? <>Commit {commitPage.shortSha} on {info.branch}</> : <SectionMeta repo={repo} info={info} section={section} />,
         subtitleSlot: 'repo-meta',
+        ...(section === 'branches' ? { primaryAction: <NewBranchAction from={info.branch} /> } : {}),
       }}
     >
       {section === 'main' ? (

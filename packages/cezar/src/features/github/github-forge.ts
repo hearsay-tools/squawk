@@ -78,6 +78,7 @@ function openProject(driverFactory: GithubDriverFactory, { repoRoot, remote }: {
     cachedRefStatuses: numbers => driver.cachedRefStatuses(numbers),
     branchPushed: numbers => driver.branchPushed(numbers),
     branchPullRequests: heads => githubBranchForge.prsForHeads(repoRoot, heads),
+    openPullRequests: () => githubBranchForge.openPrs(repoRoot),
     ...optionalDriverMembers(driver),
   };
 }

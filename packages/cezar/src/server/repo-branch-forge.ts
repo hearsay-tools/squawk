@@ -7,7 +7,7 @@ import type { BranchPrState } from '@open-mercato/cezar-contract';
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import { readQueue } from './bounded-read-cache.ts';
-import type { ForgeBranchPullRequest, ForgeHeadPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
+import type { ForgeBranchPullRequest, ForgeHeadPullRequests, ForgeOpenPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
 import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 
 export type ForgePr = ForgeBranchPullRequest;
@@ -16,6 +16,9 @@ export type ForgePr = ForgeBranchPullRequest;
  *  full. `available` is false once the forge did not answer, which a classification must report
  *  as unknown PR state. */
 export type HeadPrs = ForgeHeadPullRequests;
+
+/** The CI status a branch row shows for an open or draft PR. */
+export type BranchPrChecks = 'passing' | 'failing' | 'pending';
 
 /**
  * What the classifier asks the forge. Both calls degrade to `available: false` instead of throwing;
@@ -27,6 +30,12 @@ export interface BranchForge {
   /** Every PR whose head is one of `heads`, with the base and head a `merged` verdict is checked
    *  against. */
   prsForHeads(repoRoot: string, heads: readonly string[]): Promise<HeadPrs>;
+  /** The repository's open PRs from its own branches, in one listing: the PRs of branches outside
+   *  `cez/*`. Display only. Absent, those rows show no PR. */
+  openPrs?(repoRoot: string): Promise<ForgeOpenPullRequests>;
+  /** The CI status of each PR in `numbers` that has one. A PR without checks, and every PR of a
+   *  failed or unavailable query, is left out: no status, never "failing". Display only. */
+  prChecks?(repoRoot: string, numbers: readonly number[]): Promise<Record<number, BranchPrChecks>>;
 }
 
 function prStateOf(status: ReferenceStatus): BranchPrState {
@@ -56,9 +65,17 @@ export async function clientPrStates(
   return { available: true, states };
 }
 
+/** The glyphs a checks answer holds; nothing when the query did not answer. */
+function knownChecks(data: Awaited<ReturnType<Required<ForgeProjectClient>['checks']>>): Record<number, BranchPrChecks> {
+  const out: Record<number, BranchPrChecks> = {};
+  if (!data.available) return out;
+  for (const [n, glyph] of Object.entries(data.checks)) if (glyph) out[Number(n)] = glyph;
+  return out;
+}
+
 /**
  * The branch forge of a project's matched forge: created-PR states from its `refStatus`, head PRs
- * from its `branchPullRequests`. A project without a forge, or a forge without the method,
+ * from its `branchPullRequests`, open PRs from its `openPullRequests`, CI status from its `checks`. A project without a forge, or a forge without the method,
  * answers unavailable, and the classifier falls back to ancestry.
  */
 export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjectForge): BranchForge {
@@ -72,6 +89,16 @@ export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjec
       if (heads.length === 0) return { available: true, prs: [], incomplete: new Set() };
       const client = (await resolve(repoRoot))?.client;
       return client?.branchPullRequests ? client.branchPullRequests(heads) : { available: false, prs: [], incomplete: new Set(heads) };
+    },
+    async openPrs(repoRoot) {
+      const client = (await resolve(repoRoot))?.client;
+      const none = { available: false, prs: [] };
+      return client?.openPullRequests ? client.openPullRequests().catch(() => none) : none;
+    },
+    async prChecks(repoRoot, numbers) {
+      if (numbers.length === 0) return {};
+      const client = (await resolve(repoRoot))?.client;
+      return client?.checks ? client.checks([...numbers]).then(knownChecks, () => ({})) : {};
     },
   };
 }

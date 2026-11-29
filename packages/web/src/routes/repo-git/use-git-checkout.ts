@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { createRepoBranch, pullRepo, putConfig } from '@/api/client'
@@ -22,6 +22,42 @@ export function patchHealthRepoBranch(
   return { ...current, repo: { ...current.repo, branch } }
 }
 
+/** Every read a branch switch or pull changes for project `scope`. The project registry carries
+ *  each project's checked-out branch too (the sidebar project header reads it there). */
+function refreshCheckout(queryClient: QueryClient, scope: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: [scope, 'repo'] }),
+    queryClient.invalidateQueries({ queryKey: [scope, 'health'] }),
+    queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects }),
+  ])
+}
+
+/**
+ * `POST /repo/branch` for project `scope`: switch to a branch, or create it from the checkout and
+ * switch to it. A success toasts and refreshes the checkout; `onError` shows a refusal, or the
+ * caller shows it per call.
+ */
+export function useSwitchBranch(scope: string, onError?: (error: Error) => void) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => createRepoBranch({ name }, scope),
+    onSuccess: async (result) => {
+      toast(result.created ? `Created and switched to ${result.branch}` : `Switched to ${result.branch}`)
+      // Refresh the rest of both payloads first, then keep the mutation's authoritative checkout
+      // even if a read races and briefly returns the previous HEAD.
+      await refreshCheckout(queryClient, scope)
+      queryClient.setQueryData<RepoResponse>([scope, 'repo'], (current) =>
+        current?.info ? { ...current, info: { ...current.info, branch: result.branch } } : current,
+      )
+      // Health is workspace-level, so only patch it when it describes this project.
+      queryClient.setQueryData<HealthResponse>([scope, 'health'], (current) =>
+        patchHealthRepoBranch(current, scope, result.branch),
+      )
+    },
+    ...(onError ? { onError } : {}),
+  })
+}
+
 /**
  * The checkout block's three actions (issue 06 §3): pull the checked-out branch (`POST
  * /repo/pull`, with its risk confirmation), switch or create a branch (`POST /repo/branch`) and
@@ -33,18 +69,10 @@ export function patchHealthRepoBranch(
 export function useGitCheckout(scope: string, info: RepoInfo) {
   const queryClient = useQueryClient()
   const repoKey = [scope, 'repo'] as const
-  const healthKey = [scope, 'health'] as const
   const [confirmation, setConfirmation] = useState<RepoPullConfirmation | null>(null)
   const onError = (error: Error) => toast(error.message, { tone: 'danger' })
 
-  // The project registry carries each project's checked-out branch too (the sidebar project
-  // header reads it there), so a switch or pull refreshes it along with this project's reads.
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: repoKey }),
-      queryClient.invalidateQueries({ queryKey: healthKey }),
-      queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects }),
-    ])
+  const refresh = () => refreshCheckout(queryClient, scope)
 
   const pullMutation = useMutation({
     mutationFn: (input: { branch: string; confirm?: true }) => pullRepo(input, scope),
@@ -69,23 +97,7 @@ export function useGitCheckout(scope: string, info: RepoInfo) {
     }
   }
 
-  const switchBranch = useMutation({
-    mutationFn: (name: string) => createRepoBranch({ name }, scope),
-    onSuccess: async (result) => {
-      toast(result.created ? `Created and switched to ${result.branch}` : `Switched to ${result.branch}`)
-      // Refresh the rest of both payloads first, then keep the mutation's authoritative checkout
-      // even if a read races and briefly returns the previous HEAD.
-      await refresh()
-      queryClient.setQueryData<RepoResponse>(repoKey, (current) =>
-        current?.info ? { ...current, info: { ...current.info, branch: result.branch } } : current,
-      )
-      // Health is workspace-level, so only patch it when it describes this project.
-      queryClient.setQueryData<HealthResponse>(healthKey, (current) =>
-        patchHealthRepoBranch(current, scope, result.branch),
-      )
-    },
-    onError,
-  })
+  const switchBranch = useSwitchBranch(scope, onError)
 
   const setBase = useMutation({
     mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, scope),

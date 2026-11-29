@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BranchClass } from '@open-mercato/cezar-contract';
+import type { BranchClass, RepoBranchesResponse } from '@open-mercato/cezar-contract';
 import { createOwnedWorkspace } from '../delegation/workspace.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { getTracking } from '../core/git.ts';
@@ -308,6 +308,57 @@ describe('the branch classifier (issue 08 §A)', () => {
       class: 'not-landed', pr: { number: 11, state: 'open' },
     });
     expect(payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).not.toHaveProperty('keptReason');
+  });
+
+  describe('the PR a row shows and its CI status (hearsay-tools/squawk#4378)', () => {
+    const openPr = (number: number, branch: string, tip: string, state: ForgePr['state'] = 'open'): ForgePr =>
+      ({ ...mergedPr(number, branch, tip, ''), mergeCommitOid: null, state });
+    const row = (payload: RepoBranchesResponse, name: string) => payload.branches.find((b) => b.name === name);
+
+    it('gives a user branch its open PR from the one open-PR listing, and no closed or merged one', async () => {
+      const tip = await taskBranch(root, 'feature/login', 1);
+      const other = await taskBranch(root, 'feature/old', 1);
+      const { forge, calls } = fakeForge({ open: [openPr(21, 'feature/login', tip, 'draft'), openPr(22, 'feature/old', other, 'merged')] });
+      const { payload } = await classesOf({ forge });
+      expect(row(payload, 'feature/login')).toMatchObject({ class: 'other', pr: { number: 21, url: 'https://github.com/acme/demo/pull/21', state: 'draft' } });
+      expect(row(payload, 'feature/old')).toMatchObject({ pr: null });
+      expect(calls.openPrs).toBe(1);
+    });
+
+    it('attaches the CI status to open and draft PRs only', async () => {
+      const open = await taskBranch(root, 'cez/aaaaaaaa', 1);
+      await taskBranch(root, 'cez/bbbbbbbb', 1);
+      const runs = [
+        runRecord('aaaaaaaa-1', 'done', { pullRequestUrl: 'https://github.com/acme/demo/pull/11' }),
+        runRecord('bbbbbbbb-1', 'done', { pullRequestUrl: 'https://github.com/acme/demo/pull/12' }),
+      ];
+      const { forge, calls } = fakeForge({ states: { 11: 'open', 12: 'closed' }, prs: [openPr(11, 'cez/aaaaaaaa', open)], checks: { 11: 'failing', 12: 'passing' } });
+      const { payload } = await classesOf({ runs, forge });
+      expect(row(payload, 'cez/aaaaaaaa')).toMatchObject({ pr: { number: 11, state: 'open', checks: 'failing' } });
+      expect(row(payload, 'cez/bbbbbbbb')).toMatchObject({ pr: { number: 12, state: 'closed' } });
+      expect(row(payload, 'cez/bbbbbbbb')?.pr).not.toHaveProperty('checks');
+      expect(calls.prChecks).toEqual([[11]]);
+    });
+
+    it('leaves the CI status absent when the checks query fails or knows none', async () => {
+      const tip = await taskBranch(root, 'feature/login', 1);
+      for (const checks of ['fail', {}] as const) {
+        const { payload } = await classesOf({ forge: fakeForge({ open: [openPr(21, 'feature/login', tip)], checks }).forge });
+        expect(row(payload, 'feature/login')).toMatchObject({ pr: { number: 21, state: 'open' } });
+        expect(row(payload, 'feature/login')?.pr).not.toHaveProperty('checks');
+      }
+    });
+
+    it('asks no listing and no checks for the counts or without a remote', async () => {
+      const tip = await taskBranch(root, 'feature/login', 1);
+      const counted = fakeForge({ open: [openPr(21, 'feature/login', tip)], checks: { 21: 'passing' } });
+      await classifyBranches(input({ forge: counted.forge }), { diffStats: false });
+      expect(counted.calls).toMatchObject({ openPrs: 0, prChecks: [] });
+      const offline = fakeForge({ open: [openPr(21, 'feature/login', tip)], checks: { 21: 'passing' } });
+      const { payload } = await classesOf({ forge: offline.forge, hasRemote: false });
+      expect(row(payload, 'feature/login')).toMatchObject({ pr: null });
+      expect(offline.calls).toMatchObject({ openPrs: 0, prChecks: [] });
+    });
   });
 
   it.each(['closed', 'open', 'draft'] as const)('a %s PR cannot prove landing even with exact tip and base evidence', async (state) => {

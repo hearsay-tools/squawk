@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { __clearPrListCacheForTests, createGithubBranchForge, fetchHeadBatch, githubBranchForge, HEADS_PER_QUERY } from './github-branch-forge.ts';
+import { __clearPrListCacheForTests, createGithubBranchForge, fetchHeadBatch, fetchOpenPrs, githubBranchForge, HEADS_PER_QUERY } from './github-branch-forge.ts';
 import { classifyBranches } from '../../server/repo-branches.ts';
 import { commit, git, owners, runRecord, taskBranch } from '../../server/repo-branches.testkit.ts';
 
@@ -118,6 +118,50 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
 
     const noHandle = createGithubBranchForge({ handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
     expect(await noHandle.prsForHeads('/other', ['cez/x'])).toEqual({ available: false, prs: [], incomplete: new Set(['cez/x']) });
+  });
+});
+
+describe('the open-PR listing of branch rows (hearsay-tools/squawk#4378)', () => {
+  afterEach(() => {
+    __clearPrListCacheForTests();
+    vi.unstubAllEnvs();
+  });
+
+  const reply = (nodes: unknown[]) => JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
+
+  it('lists open PRs from the repository\'s own branches and leaves fork PRs out', async () => {
+    const answer = await fetchOpenPrs(async () => reply([
+      node(1, 'feature/a', { state: 'OPEN', mergeCommit: null, isCrossRepository: false }),
+      node(2, 'feature/b', { state: 'OPEN', isDraft: true, mergeCommit: null, isCrossRepository: false }),
+      node(3, 'main', { state: 'OPEN', mergeCommit: null, isCrossRepository: true }),
+    ]), 'acme', 'demo');
+    expect(answer.available).toBe(true);
+    expect(answer.prs.map((pr) => [pr.number, pr.headRefName, pr.state])).toEqual([[1, 'feature/a', 'open'], [2, 'feature/b', 'draft']]);
+  });
+
+  it('answers unavailable for a failed or unreadable reply', async () => {
+    expect(await fetchOpenPrs(async () => { throw new Error('offline'); }, 'o', 'n')).toEqual({ available: false, prs: [] });
+    expect(await fetchOpenPrs(async () => 'not json', 'o', 'n')).toEqual({ available: false, prs: [] });
+    expect(await fetchOpenPrs(async () => JSON.stringify({ data: { repository: null } }), 'o', 'n')).toEqual({ available: false, prs: [] });
+  });
+
+  it('lists once per minute, and asks again after a failed listing', async () => {
+    vi.stubEnv('CEZ_DRY_RUN', '');
+    let calls = 0;
+    let fail = true;
+    const forge = createGithubBranchForge({
+      handle: async () => ({ owner: 'acme', name: 'demo' }),
+      graphql: () => async () => {
+        calls++;
+        if (fail) throw new Error('offline');
+        return reply([node(1, 'feature/a', { state: 'OPEN', mergeCommit: null, isCrossRepository: false })]);
+      },
+    });
+    expect((await forge.openPrs('/repo')).available).toBe(false);
+    fail = false;
+    expect((await forge.openPrs('/repo')).prs).toHaveLength(1);
+    expect((await forge.openPrs('/repo')).prs).toHaveLength(1);
+    expect(calls).toBe(2);
   });
 });
 

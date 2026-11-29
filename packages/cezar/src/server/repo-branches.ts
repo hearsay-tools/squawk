@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join as joinPath, resolve as resolvePath } from 'node:path';
 import type { BranchClass, BranchPrState, RepoBranchCountsResponse, RepoBranchEntry, RepoBranchesResponse } from '@open-mercato/cezar-contract';
-import { git as runGit, type GitResult } from '../git-command.ts';
+import { git } from './repo-branch-git.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { withWorktreeMutation, type WorktreeGitResult } from '../git-worktree-lock.ts';
 import { branchesInUse, ownedCleanupProtection, parseShortstat, retainingRef } from '../git-worktree.ts';
@@ -20,36 +20,9 @@ import type { RunQueries } from '../runs/ports.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { refNumberFromUrl } from '@open-mercato/cezar-contract/run-search';
 import { getBranches, getRepoInfo, type LogEntryWithParents } from '../core/git.ts';
-import type { BranchForge, ForgePr } from './repo-branch-forge.ts';
+import type { BranchForge, BranchPrChecks, ForgePr } from './repo-branch-forge.ts';
 
 export { projectBranchForge, type BranchForge, type ForgePr } from './repo-branch-forge.ts';
-
-/** How many `git` processes this module runs at once, across every repository and request. A
- *  repository with thousands of branches otherwise gets one process per branch at the same
- *  moment (hearsay-tools/cezarion#2029). */
-const GIT_CONCURRENCY = 6;
-let gitRunning = 0;
-const gitWaiters: Array<() => void> = [];
-
-async function gitSlot(): Promise<() => void> {
-  if (gitRunning < GIT_CONCURRENCY) gitRunning++;
-  else await new Promise<void>((resolve) => gitWaiters.push(resolve));
-  // A released slot passes straight to the next waiter, so `gitRunning` never drops under it.
-  return () => {
-    const next = gitWaiters.shift();
-    if (next) next();
-    else gitRunning--;
-  };
-}
-
-async function git(cwd: string, args: string[]): Promise<GitResult> {
-  const release = await gitSlot();
-  try {
-    return await runGit(cwd, args);
-  } finally {
-    release();
-  }
-}
 
 const TASK_PREFIX = 'cez/';
 const FINISHED: ReadonlySet<RunStatus> = new Set<RunStatus>(['done', 'failed', 'cancelled']);
@@ -135,31 +108,43 @@ async function localHeads(root: string): Promise<HeadRow[]> {
     .filter((row) => row.name && row.sha);
 }
 
-/** Commits on each branch that the base cannot reach. One `for-each-ref` on git ≥ 2.41
- *  (`%(ahead-behind:…)`); a `rev-list --count` per branch otherwise. */
-async function aheadCounts(root: string, heads: HeadRow[], baseSha: string | null): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+/** Commits on each branch that the base cannot reach (`ahead`) and on the base that the branch
+ *  cannot reach (`behind`). One `for-each-ref` on git ≥ 2.41 (`%(ahead-behind:…)`); a
+ *  `rev-list --left-right --count` per branch otherwise. */
+type Counts = { ahead: number; behind: number };
+
+async function aheadCounts(root: string, heads: HeadRow[], baseSha: string | null): Promise<Map<string, Counts>> {
+  const out = new Map<string, Counts>();
   if (baseSha) {
     const batch = await git(root, ['for-each-ref', 'refs/heads', `--format=%(refname:lstrip=2)%00%(ahead-behind:${baseSha})`]);
     if (batch.ok) {
       for (const line of batch.stdout.split('\n')) {
         const [name, counts = ''] = line.split('\0');
-        const ahead = Number(counts.split(' ')[0]);
-        if (name && counts && Number.isFinite(ahead)) out.set(name, ahead);
+        const [ahead, behind] = counts.split(' ').map((part) => (part === '' ? Number.NaN : Number(part)));
+        if (name && Number.isFinite(ahead) && Number.isFinite(behind)) out.set(name, { ahead: ahead as number, behind: behind as number });
       }
     }
   }
   await Promise.all(
     heads
       .filter((head) => !out.has(head.name))
-      .map(async (head) => {
-        const res = await git(root, ['rev-list', '--count', baseSha ? `${baseSha}..${head.sha}` : head.sha]);
-        const n = Number(res.stdout.trim());
-        // An unreadable count is never "0" — that would read as merged and become bulk-deletable.
-        out.set(head.name, res.ok && Number.isFinite(n) ? n : Number.POSITIVE_INFINITY);
-      }),
+      .map(async (head) => out.set(head.name, await revListCounts(root, head.sha, baseSha))),
   );
   return out;
+}
+
+/** One branch's counts from `rev-list`. Without a base, everything on the branch is ahead. An
+ *  unreadable count is never "0" — an ahead of 0 would read as merged and become bulk-deletable. */
+async function revListCounts(root: string, tip: string, baseSha: string | null): Promise<Counts> {
+  const unreadable = { ahead: Number.POSITIVE_INFINITY, behind: Number.POSITIVE_INFINITY };
+  if (!baseSha) {
+    const res = await git(root, ['rev-list', '--count', tip]);
+    const n = res.ok && res.stdout.trim() !== '' ? Number(res.stdout.trim()) : Number.NaN;
+    return Number.isFinite(n) ? { ahead: n, behind: 0 } : unreadable;
+  }
+  const res = await git(root, ['rev-list', '--left-right', '--count', `${baseSha}...${tip}`]);
+  const [behind, ahead] = res.ok ? res.stdout.trim().split(/\s+/).map(Number) : [];
+  return Number.isFinite(ahead) && Number.isFinite(behind) ? { ahead: ahead as number, behind: behind as number } : unreadable;
 }
 
 /** Whether a worktree uses a branch, by git's own `branch -D` guard; every branch when the
@@ -426,7 +411,7 @@ function diffStatReader(root: string, baseSha: string | null): (tip: string) => 
   };
 }
 
-interface Draft { head: HeadRow; run?: BranchOwner; cls: BranchClass | null; ahead: number }
+interface Draft { head: HeadRow; run?: BranchOwner; cls: BranchClass | null; ahead: number; behind: number }
 
 const settled = (state: BranchPrState | undefined) => state === 'merged' || state === 'closed';
 
@@ -507,6 +492,38 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   return { prByBranch, mergedByPr, incomplete: list.incomplete, prStateKnown: available && list.available };
 }
 
+/** One open-PR listing per full scan, asked beside the classification's own lookups; none for the
+ *  counts or a delete, or without a remote. */
+function startOpenListing(input: ClassifyInput, options: ClassifyOptions | undefined): Promise<{ prs: readonly ForgePr[] }> | null {
+  if (options?.diffStats === false || !input.hasRemote || !input.forge.openPrs) return null;
+  return input.forge.openPrs(input.root).catch(() => ({ prs: [] }));
+}
+
+const isOpenPr = (pr: RepoBranchEntry['pr']): pr is NonNullable<RepoBranchEntry['pr']> => pr?.state === 'open' || pr?.state === 'draft';
+
+/** What a full scan shows beyond the classes: the open PR of each branch outside `cez/*` that has
+ *  none yet, from the open-PR listing, and the CI status of every open or draft PR. Nothing without
+ *  a listing (the counts, a delete, no remote). Display only:
+ *  a failed listing or checks query leaves rows without a PR or a status, never "failing". */
+async function attachDisplayPrs(input: ClassifyInput, drafts: Draft[], prByBranch: Map<string, RepoBranchEntry['pr']>,
+  openListing: Promise<{ prs: readonly ForgePr[] }> | null) {
+  if (!openListing) return;
+  const byHead = new Map<string, ForgePr[]>();
+  for (const pr of (await openListing).prs) byHead.set(pr.headRefName, [...(byHead.get(pr.headRefName) ?? []), pr]);
+  for (const d of drafts) {
+    if (d.head.name.startsWith(TASK_PREFIX) || d.head.symbolic || prByBranch.get(d.head.name)) continue;
+    const pr = pickPr((byHead.get(d.head.name) ?? []).filter((candidate) => isOpenPr(candidate)), d.head.sha);
+    if (pr) prByBranch.set(d.head.name, { number: pr.number, url: pr.url, state: pr.state });
+  }
+  const numbers = [...new Set([...prByBranch.values()].filter(isOpenPr).map((pr) => pr.number))];
+  if (numbers.length === 0 || !input.forge.prChecks) return;
+  const checks = await input.forge.prChecks(input.root, numbers).catch(() => ({} as Record<number, BranchPrChecks>));
+  for (const [name, pr] of prByBranch) {
+    const glyph = isOpenPr(pr) ? checks[pr.number] : undefined;
+    if (pr && glyph) prByBranch.set(name, { ...pr, checks: glyph });
+  }
+}
+
 /** The same PR, whatever case or trailing slash its URL was recorded with. */
 const prKey = (url: string) => url.trim().replace(/\/+$/, '').toLowerCase();
 
@@ -546,7 +563,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
     const runs = runsByBranch.get(head.name);
     const run = representative(runs);
     const task = head.name.startsWith(TASK_PREFIX);
-    const count = ahead.get(head.name) ?? Number.POSITIVE_INFINITY;
+    const counts = ahead.get(head.name) ?? { ahead: Number.POSITIVE_INFINITY, behind: Number.POSITIVE_INFINITY };
     const inUse =
       head.name === input.currentBranch ||
       head.name === base ||
@@ -557,7 +574,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
     // A symbolic alias is never a task branch, whatever its name says: deleting it by name would
     // follow it to the branch it points at, which was classified (and protected) on its own.
     const cls: BranchClass | null = inUse ? 'active' : task && !head.symbolic ? null : 'other';
-    return { head, ...(run ? { run } : {}), cls, ahead: count };
+    return { head, ...(run ? { run } : {}), cls, ...counts };
   });
 
   // Empty before merged: a run whose branch still sits on its fork point never committed.
@@ -578,6 +595,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
   const byPrUrl = new Map<string, BranchOwner>();
   for (const run of input.runs) if (run.pullRequestUrl) byPrUrl.set(prKey(run.pullRequestUrl), run);
   const named = byPrUrl.size > 0 ? drafts.filter((d) => d.cls === 'other' && !d.head.symbolic) : [];
+  const openListing = startOpenListing(input, options);
   const { prByBranch, mergedByPr, incomplete, prStateKnown } = await branchPrState(input, drafts, pending, named, prBase, baseSha, options);
   for (const d of pending) {
     if (mergedByPr.has(d.head.name)) d.cls = 'merged';
@@ -595,6 +613,8 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
     prByBranch.set(d.head.name, { number: pr.number, url: pr.url, state: pr.state });
   }
 
+  await attachDisplayPrs(input, drafts, prByBranch, openListing);
+
   const statOf = diffStatReader(root, baseSha);
   const branches: RepoBranchEntry[] = await Promise.all(
     drafts.map(async (d) => {
@@ -610,6 +630,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
         title: d.run ? d.run.title ?? d.run.id : null,
         runStatus: d.run?.status ?? null,
         ahead: Number.isFinite(d.ahead) ? d.ahead : 0,
+        behind: Number.isFinite(d.behind) ? d.behind : 0,
         lastCommit: { sha: d.head.sha, subject: d.head.subject, at: d.head.at },
         diffStat: stat,
         pr: prByBranch.get(d.head.name) ?? null,
