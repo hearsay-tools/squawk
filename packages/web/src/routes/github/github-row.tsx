@@ -174,9 +174,10 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
         {body ? (
           // The real Markdown parser in block mode, so paragraphs keep their breaks and fences
           // and reference links parse as Markdown does. About three lines show; headings, code,
-          // images and tables are left to the detail page. Inert: links past the crop would
-          // otherwise sit in the tab order before the row's actions; the detail page has them.
-          <div data-slot="gh-row-excerpt" inert className={ROW_EXCERPT_CLASS}><Markdown>{body}</Markdown></div>
+          // images and tables are left to the detail page. Document mode fetches no image: opening
+          // a row must not load remote content. Inert: links past the crop would otherwise sit in
+          // the tab order before the row's actions; the detail page has them.
+          <div data-slot="gh-row-excerpt" inert className={ROW_EXCERPT_CLASS}><Markdown document>{body}</Markdown></div>
         ) : thread.isPending ? (
           <Skeleton className="h-4 w-2/3" />
         ) : thread.isError || thread.data?.available === false ? (

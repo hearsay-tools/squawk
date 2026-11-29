@@ -115,7 +115,7 @@ describe('the GitHub tab lists', () => {
 
   it('a row summary keeps the body’s paragraph breaks and parses fences as Markdown', async () => {
     stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({
-      available: true, comments: [], detail: { body: '## Context / Why\nFirst paragraph ends.\n\n````markdown\n```sh\nnot prose\n```\n````\n\nSecond paragraph.' },
+      available: true, comments: [], detail: { body: '## Context / Why\nFirst paragraph ends.\n\n````markdown\n```sh\nnot prose\n```\n````\n\nSecond paragraph.\n\n![shot](https://example.com/shot.png)' },
     }) })
     renderAt('/github')
     await waitFor(() => expect(rows()).toHaveLength(2))
@@ -131,6 +131,9 @@ describe('the GitHub tab lists', () => {
     expect(excerpt.querySelectorAll('[data-streamdown="code-block"], pre')).not.toHaveLength(0)
     // A preview, not a second copy of the links: nothing in it takes focus before the row's actions.
     expect(excerpt.hasAttribute('inert')).toBe(true)
+    // Opening a row loads no remote image: the image stays inert text.
+    expect(excerpt.querySelector('img')).toBeNull()
+    expect(excerpt.textContent).toContain('[Image: shot]')
   })
 
   it('a row summary tells a failed description read from an empty description', async () => {

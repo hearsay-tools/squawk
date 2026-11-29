@@ -618,7 +618,8 @@ function GithubListRows({ items, rows, paging }: {
     if (revealed.current || !scrollOwner) return
     revealed.current = true
     const index = items.findIndex((item) => item.url === rows.expandedUrl)
-    if (index >= 0) virtualizer.current?.scrollToIndex(index, { align: 'center' })
+    // Start, not center: an open summary taller than the view would push its row above it.
+    if (index >= 0) virtualizer.current?.scrollToIndex(index, { align: 'start' })
   }, [scrollOwner, items, rows.expandedUrl])
   // The item wrapper carries what the old `ul > li` selectors did: a virtualizer puts
   // its own element around each child, so a sibling selector cannot reach the next row.
@@ -709,7 +710,7 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
     if (revealed.current) return
     revealed.current = true
     const open = list.current?.querySelector('[data-slot="gh-row"][aria-expanded="true"]')
-    open?.scrollIntoView({ block: 'center' })
+    open?.scrollIntoView({ block: 'start' })
   }, [])
   return (
     <div data-slot="gh-search-hits">
