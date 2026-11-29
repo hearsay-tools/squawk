@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
+import type { Node as BabelNode } from '@babel/types';
 import { describe, expect, it } from 'vitest';
-import { sourceFiles, testFiles } from './service-sources.testkit.ts';
+import { visit } from '../lint/babel-walk.ts';
+import { mayHold, sourceFiles, testFiles } from './service-sources.testkit.ts';
 
 /**
  * A lifecycle listener that throws is logged and the delivery goes on (`runs/lifecycle.ts`), so an
@@ -17,11 +19,11 @@ const src = join(import.meta.dirname, '..');
 type Node = { type: string; [key: string]: unknown };
 const isNode = (value: unknown): value is Node => typeof value === 'object' && value !== null && typeof (value as Node).type === 'string';
 
-function* walk(value: unknown): Generator<Node> {
-  if (Array.isArray(value)) { for (const child of value) yield* walk(child); return; }
-  if (!isNode(value)) return;
-  yield value;
-  for (const [key, child] of Object.entries(value)) if (key !== 'loc' && typeof child === 'object') yield* walk(child);
+/** `node` and every syntax node under it, parents first. */
+function nodesOf(node: unknown): Node[] {
+  const nodes: Node[] = [];
+  visit(node as BabelNode, (child) => { nodes.push(child as unknown as Node); });
+  return nodes;
 }
 
 const isListenerFunction = (node: unknown): node is Node => isNode(node) && (/Function/.test(node.type) || node.type === 'ObjectMethod');
@@ -84,11 +86,14 @@ function listenersOf(nodes: readonly Node[], bindings: readonly Binding[]): Set<
 }
 
 /** Each `expect(…)` call inside a lifecycle listener, in `source`. */
+/** Whether `source` can hold a finding: it names `expect` and `onRunWrite` or `subscribe`. */
+export const mayHoldListenerAssertion = (source: string): boolean => mayHold(source, /\bexpect\b/, /\b(?:onRunWrite|subscribe)\b/);
+
 export function assertionsInListeners(source: string, file: string): string[] {
-  const nodes = [...walk(parse(source, { sourceType: 'module', plugins: ['typescript'] }).program)];
+  const nodes = nodesOf(parse(source, { sourceType: 'module', plugins: ['typescript'] }).program);
   const lines = new Set<number>();
   for (const listener of listenersOf(nodes, bindingsOf(nodes))) {
-    for (const node of walk(listener.body)) {
+    for (const node of nodesOf(listener.body)) {
       if (node.type === 'CallExpression' && nameOf(node.callee as Node) === 'expect') {
         lines.add((node.loc as { start: { line: number } }).start.line);
       }
@@ -173,10 +178,21 @@ describe('assertions in lifecycle listeners', () => {
     expect(assertionsInListeners(source, 'any.ts')).toEqual([]);
   });
 
+  it('parses only a file that names expect and a listener registration, or holds an escape', () => {
+    expect(mayHoldListenerAssertion('onRunWrite(store.lifecycle, (run) => { seen.push(run); });')).toBe(false);
+    expect(mayHoldListenerAssertion("store.subscribe({ 'run.event': onEvent }); expect(seen).toEqual([]);")).toBe(true);
+    expect(mayHoldListenerAssertion('expect(toSubscribe).toBe(onRunWrites);')).toBe(false);
+    const escaped = 'onRunWrite(store.lifecycle, (run) => { \\u0065xpect(run).toBeDefined(); });';
+    expect(mayHoldListenerAssertion(escaped)).toBe(true);
+    expect(assertionsInListeners(escaped, 'any.ts')).toEqual(['any.ts:1 expect inside a lifecycle listener']);
+  });
+
   it('is kept by every test and testkit of the service', () => {
     const files = [...testFiles(src), ...sourceFiles(src)].filter((path) => /\.(test|testkit)\.ts$/.test(path));
     expect(files.length).toBeGreaterThan(1000);
-    const found = files.flatMap((path) => assertionsInListeners(readFileSync(path, 'utf8'), relative(src, path)));
+    const candidates = files.map((path) => ({ path, source: readFileSync(path, 'utf8') })).filter(({ source }) => mayHoldListenerAssertion(source));
+    expect(candidates.map(({ path }) => relative(src, path))).toContain(join('runs', 'store-lifecycle.test.ts'));
+    const found = candidates.flatMap(({ path, source }) => assertionsInListeners(source, relative(src, path)));
     expect(found).toEqual([]);
   });
 });

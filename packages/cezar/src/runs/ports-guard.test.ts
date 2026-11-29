@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
-import { sourceFiles } from './service-sources.testkit.ts';
+import { mayHold, sourceFiles } from './service-sources.testkit.ts';
 
 /**
  * A caller of the run store takes a port from `runs/ports.ts`, never a `Pick<RunStore, …>` or a
@@ -25,6 +25,9 @@ const isNode = (value: unknown): value is Node => typeof value === 'object' && v
 const isRunStore = (node: unknown): boolean => isNode(node) && (
   (node.type === 'TSTypeReference' && (node.typeName as Node).name === 'RunStore') ||
   (node.type === 'TSImportType' && (node.qualifier as Node | null)?.name === 'RunStore'));
+
+/** Whether `source` can hold a finding: it names `RunStore`. */
+export const mayHoldPortBypass = (source: string): boolean => mayHold(source, /RunStore/);
 
 /** Each `Pick<RunStore, …>`-style type, and each `RunStore[…]` outside the files that may write one, in `source`. */
 export function portBypasses(source: string, file: string): string[] {
@@ -91,10 +94,20 @@ describe('run store ports', () => {
     expect(portBypasses(source, 'any.ts')).toEqual([]);
   });
 
+  it('parses only a file that names RunStore, or holds an escape', () => {
+    expect(mayHoldPortBypass("export type A = Pick<RunReads, 'getRun'>;")).toBe(false);
+    const escaped = "export type A = Pick<Run\\u0053tore, 'getRun'>;";
+    expect(mayHoldPortBypass(escaped)).toBe(true);
+    expect(portBypasses(escaped, 'any.ts')).toEqual(['any.ts:1 Pick<RunStore, …>']);
+  });
+
   it('is kept by every non-test file of the service', () => {
     const files = sourceFiles(src);
     expect(files.length).toBeGreaterThan(500);
-    const found = files.flatMap((path) => portBypasses(readFileSync(path, 'utf8'), relative(src, path)));
+    const found = files.flatMap((path) => {
+      const source = readFileSync(path, 'utf8');
+      return mayHoldPortBypass(source) ? portBypasses(source, relative(src, path)) : [];
+    });
     expect(found).toEqual([]);
   });
 });
