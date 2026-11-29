@@ -12,6 +12,7 @@ import {
   filterCounts,
   formatCount,
   githubFilterPath,
+  githubListNarrows,
   issueNumbersWithTask,
   linkedIssueTasks,
   parseGithubFilter,
@@ -51,6 +52,19 @@ describe('githubFilterPath', () => {
     expect(githubFilterPath('prs', null, 9)).toBe('/github/prs/9')
     expect(githubFilterPath('issues', null)).toBe('/github')
     expect(githubFilterPath('prs', 'mine', 9, '/changes')).toBe('/github/prs/9/changes?filter=mine')
+  })
+  it('appends the list narrows after the filter, or alone when there is no filter', () => {
+    expect(githubFilterPath('issues', 'all', 14, '', 'q=crash&label=bug')).toBe('/github/issues/14?filter=all&q=crash&label=bug')
+    expect(githubFilterPath('issues', null, undefined, '', 'board=P1')).toBe('/github?board=P1')
+    expect(githubFilterPath('prs', 'mine', 9, '/changes', 'q=a')).toBe('/github/prs/9/changes?filter=mine&q=a')
+  })
+})
+
+describe('githubListNarrows', () => {
+  it('keeps only the narrow keys, in key order, and drops empty values', () => {
+    const params = new URLSearchParams('board=P1&filter=assigned&label=bug&tab=x&q=two words&label=&label=ui&assignee=bob')
+    expect(githubListNarrows(params)).toBe('q=two+words&label=bug&label=ui&assignee=bob&board=P1')
+    expect(githubListNarrows(new URLSearchParams('filter=all'))).toBe('')
   })
 })
 

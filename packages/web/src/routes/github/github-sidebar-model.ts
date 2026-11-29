@@ -56,12 +56,27 @@ export function parseGithubFilter(view: GithubListView, raw: string | null): Git
   return allowed.includes(raw) ? (raw as GithubFilter) : 'all'
 }
 
+/** The list narrows the URL carries beside `?filter=` (hearsay-tools/squawk#4390): the search
+ *  text, each label, each assignee and the board. A reload or a copied link keeps them. */
+export const GITHUB_NARROW_KEYS = ['q', 'label', 'assignee', 'board'] as const
+
+/** The URL's narrows as a query string, for links that stay on the same list. Empty values drop. */
+export function githubListNarrows(params: URLSearchParams): string {
+  const narrows = new URLSearchParams()
+  for (const key of GITHUB_NARROW_KEYS) {
+    for (const value of params.getAll(key)) if (value !== '') narrows.append(key, value)
+  }
+  return narrows.toString()
+}
+
 /** The list (or, with `number`, detail) path. A filter is always written explicitly so a bare
- *  `/github` keeps its own meaning (remembered tab on desktop, the filter screen on a phone). */
-export function githubFilterPath(view: GithubListView, filter: GithubFilter | null, number?: number, tail = ''): string {
+ *  `/github` keeps its own meaning (remembered tab on desktop, the filter screen on a phone).
+ *  `narrows` (from `githubListNarrows`) follows it, so the link opens the same narrowed list. */
+export function githubFilterPath(view: GithubListView, filter: GithubFilter | null, number?: number, tail = '', narrows = ''): string {
   const base = view === 'issues' ? '/github' : '/github/prs'
   const path = `${number === undefined ? base : `${view === 'issues' ? '/github/issues' : '/github/prs'}/${number}`}${tail}`
-  return filter === null ? path : `${path}?filter=${encodeURIComponent(filter)}`
+  const search = [filter === null ? '' : `filter=${encodeURIComponent(filter)}`, narrows].filter(Boolean).join('&')
+  return search === '' ? path : `${path}?${search}`
 }
 
 export function rowIdOf(view: GithubListView, filter: GithubFilter | null): GithubRowId {

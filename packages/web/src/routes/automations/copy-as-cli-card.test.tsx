@@ -30,7 +30,7 @@ describe('CopyAsCliCard', () => {
   it('prints the line and copies it, saying so', async () => {
     const writeText = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
-    renderInProject(<CopyAsCliCard draft={draft} />)
+    renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={draft} />)
     expect(screen.getByText(cliLines(line), { normalizer: (text) => text })).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(cliLines(line)))
@@ -42,7 +42,7 @@ describe('CopyAsCliCard', () => {
   it('folds the command behind Show command and wraps it when open', async () => {
     const writeText = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
-    renderInProject(<CopyAsCliCard draft={draft} />)
+    renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={draft} />)
     const toggle = screen.getByRole('button', { name: 'Show command' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(toggle.textContent).toBe('Show')
@@ -63,9 +63,19 @@ describe('CopyAsCliCard', () => {
     expect(pre.className).not.toContain('overflow-x-auto')
   })
 
+  // hearsay-tools/squawk#4511.
+  it.each([
+    { saveLabel: 'Save paused', editing: false, text: 'The definition Save paused would create.' },
+    { saveLabel: 'Save and enable', editing: false, text: 'The definition Save and enable would create.' },
+    { saveLabel: 'Save changes', editing: true, text: 'The definition Save changes would save.' },
+  ])('names $saveLabel under the box', ({ saveLabel, editing, text }) => {
+    renderInProject(<CopyAsCliCard saveLabel={saveLabel} editing={editing} draft={draft} />)
+    expect(screen.getByRole('status').textContent).toContain(text)
+  })
+
   it('says so when the clipboard refuses', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => { throw new Error('denied') }) } })
-    renderInProject(<CopyAsCliCard draft={draft} />)
+    renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={draft} />)
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/could not copy/i))
   })
@@ -73,17 +83,17 @@ describe('CopyAsCliCard', () => {
   // hearsay-tools/cezarion#1465.
   it('once emits --at --tz --latest-start', () => {
     const once = fromDefinition({ name: 'Check', kind: 'schedule', schedule: { type: 'once', at: '2030-01-15T09:00', timeZone: 'Europe/Warsaw', latestStartMinutes: 360 }, task: { prompt: 'Go', workflow: 'quick-task', worktree: true } })
-    renderInProject(<CopyAsCliCard draft={once} />)
+    renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={once} />)
     expect(shownLine()).toBe(cliLines(`${address}${productCommand()} automation add --name 'Check' --at '2030-01-15T09:00' --tz 'Europe/Warsaw' --latest-start '6h' --workflow 'quick-task' --prompt 'Go'`))
   })
 
   it('emits --no-workers and --no-messaging when task access is off', () => {
-    renderInProject(<CopyAsCliCard draft={{ ...draft, allowWorkers: false, allowMessaging: false }} />)
+    renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={{ ...draft, allowWorkers: false, allowMessaging: false }} />)
     expect(shownLine()).toBe(cliLines(`${address}${productCommand()} automation add --name 'Nightly' --cron '0 4 * * *' --workflow 'quick-task' --no-autonomous --no-workers --no-messaging --prompt 'Bump what'\\''s stale'`))
   })
 
   it('falls back to the JSON form for what flags cannot say', () => {
-    renderInProject(<CopyAsCliCard draft={{ ...draft, description: 'Nightly bumps' }} />)
+    renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={{ ...draft, description: 'Nightly bumps' }} />)
     expect(shownLine()).toContain(`${productCommand()} automation create \\\n  --json '`)
   })
 })

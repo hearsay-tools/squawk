@@ -15,7 +15,7 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubCommentsData, GithubItem, GithubPrChangesData, GithubPrMergeState, GithubPrMergeStateResponse, GithubTimelineEvent } from '@open-mercato/cezar-api-client'
 
 import { chooseOption, openOptions, selectedValue } from '@/test/option-select.testkit'
-import { GithubItemDetail } from './github-item-detail'
+import { GithubItemDetail, threadCountLabel } from './github-item-detail'
 
 const PR_42: GithubItem = {
   kind: githubItemSchema.shape.kind.enum.pr,
@@ -83,6 +83,17 @@ function renderDetail(item: GithubItem, onRunAgent?: () => void, props: Partial<
     </QueryClientProvider>,
   )
 }
+
+describe('threadCountLabel', () => {
+  it('counts comments alone, as the row badge does, and names reviews apart (hearsay-tools/squawk#4390)', () => {
+    const comment = { kind: 'comment' as const }
+    const review = { kind: 'review' as const }
+    expect(threadCountLabel([comment, comment])).toBe('2 comments')
+    expect(threadCountLabel([comment])).toBe('1 comment')
+    expect(threadCountLabel([comment, review])).toBe('1 comment · 1 review')
+    expect(threadCountLabel([review, review])).toBe('0 comments · 2 reviews')
+  })
+})
 
 describe('GithubItemDetail outside the GitHub view', () => {
   it('renders no back link when backLink is null', () => {
@@ -577,7 +588,7 @@ describe('PR changed files', () => {
   const renderChanges = (client = createQueryClient(), item = PR_42, probe: ReactNode = null) => render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <GithubItemDetail item={item} colors={{}} backLink={null} subNav={{ filter: null, changes: true }} />
+        <GithubItemDetail item={item} colors={{}} backLink={null} subNav={{ filter: null, narrows: '', changes: true }} />
         {probe}
         <Toaster />
       </MemoryRouter>

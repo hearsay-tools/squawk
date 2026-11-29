@@ -36,12 +36,15 @@ import { cn } from '@/lib/utils'
 import {
   WB_MAX_STEPS,
   draftFromPlan,
+  hasBlankTextStep,
   insertStep,
   moveStep,
   removeStep,
   saveBody,
+  setStepText,
   skillStep,
   stepCountLabel,
+  textStep,
   workflowSlug,
   workflowYaml,
 } from '@/lib/workflow-builder'
@@ -51,7 +54,6 @@ import {
   type DragItem,
   StepCardBody,
   WbActionsRow,
-  WbAddStepDialog,
   WbAside,
   WbAutoPanel,
   WbConfirmDialogs,
@@ -60,6 +62,7 @@ import {
   WbMetadata,
 } from './workflows-builder-sections'
 import { useWorkflowDraft } from './use-workflow-draft'
+import { type AddStepKind, WbAddStepDialog } from './workflows-step-authoring'
 import { WorkflowsLoading } from './workflows-loading'
 
 /**
@@ -100,6 +103,13 @@ function draftFrom(workflow: WorkflowDef): Draft {
   }
 }
 
+/** Why Save is off, when it is: nothing changed, or a Prompt or Command step has blank text the
+ *  server would refuse (hearsay-tools/squawk#4451). */
+function saveCueText(unchanged: boolean, steps: readonly WorkflowStepDef[]): string | undefined {
+  if (unchanged) return 'No unsaved changes'
+  return hasBlankTextStep(steps) ? 'A step has no text' : undefined
+}
+
 export function WorkflowsRoute() {
   const { name } = useParams<{ name: string }>()
   // Key the builder by the deep-linked name: navigating between /workflows/:name links resets
@@ -119,6 +129,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const [addOpen, setAddOpen] = useState(false)
   const [addQuery, setAddQuery] = useState('')
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null)
+  const [addKind, setAddKind] = useState<AddStepKind>('skill')
+  const [addText, setAddText] = useState('')
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
   const [importError, setImportError] = useState('')
@@ -255,16 +267,18 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   // A saved file whose canvas still matches it has nothing to save; any edit, a new name or an
   // unsaved canvas turns Save back on.
   const unchanged = savedFile !== undefined && workflowYaml(savedFile.name, savedFile.description ?? '', savedFile.steps ?? []) === yaml
+  const saveCue = saveCueText(unchanged, steps)
 
   /** Palette → canvas, at `at` (or the end). One rule for drop, click and keyboard: the
    *  server's 8-step limit answers a toast, never a silent no-op. */
-  const addSkill = (skill: string, at = steps.length) => {
+  const addStep = (step: WorkflowStepDef, at = steps.length) => {
     if (steps.length >= WB_MAX_STEPS) {
       toast(`A workflow holds at most ${WB_MAX_STEPS} steps.`, { tone: 'danger' })
       return
     }
-    setSteps(insertStep(steps, skillStep(skill, steps), at))
+    setSteps(insertStep(steps, step, at))
   }
+  const addSkill = (skill: string, at = steps.length) => addStep(skillStep(skill, steps), at)
 
   const handleDragStart = (event: DragStartEvent) => {
     const data = event.active.data.current as DragItem | undefined
@@ -337,9 +351,9 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       header={{
         title: 'Workflows',
         subtitle: 'Portable skill chains. Steps run from top to bottom.',
-        status: unchanged ? (
+        status: saveCue ? (
           <span id={saveCueId} data-slot="wb-save-cue" className="whitespace-nowrap text-xs text-muted-foreground">
-            No unsaved changes
+            {saveCue}
           </span>
         ) : undefined,
         secondaryActions: (
@@ -358,8 +372,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
             type="button"
             variant="primary"
             data-slot="wb-save"
-            disabled={save.isPending || unchanged}
-            aria-describedby={unchanged ? saveCueId : undefined}
+            disabled={save.isPending || saveCue !== undefined}
+            aria-describedby={saveCue ? saveCueId : undefined}
             onClick={runSave}
           >
             <CheckIcon aria-hidden="true" className="size-4" />
@@ -448,13 +462,14 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
                 overId={overId}
                 activeStepId={dragging?.type === 'step' ? dragging.step.id : null}
                 onRemove={(index) => setSteps(removeStep(steps, index))}
+                onTextChange={(index, text) => setSteps(setStepText(steps, index, text))}
                 onMove={(from, to) => setSteps(moveStep(steps, from, to))}
               />
               <Button
                 ref={addStepButton}
                 variant="outline"
                 className="mt-4 min-h-11"
-                onClick={() => { setSelectedSkill(null); setAddQuery(''); setAddOpen(true) }}
+                onClick={() => { setSelectedSkill(null); setAddQuery(''); setAddKind('skill'); setAddText(''); setAddOpen(true) }}
               >
                 <PlusIcon aria-hidden="true" className="size-4" />
                 Add step
@@ -494,10 +509,15 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
         error={skillsQuery.isError ? skillsQuery.error.message : null}
         selectedSkill={selectedSkill}
         onSelectSkill={setSelectedSkill}
+        kind={addKind}
+        onKindChange={setAddKind}
+        text={addText}
+        onTextChange={setAddText}
         stepsCount={steps.length}
         onCloseAutoFocus={(event) => { event.preventDefault(); addStepButton.current?.focus() }}
         onCancel={() => setAddOpen(false)}
         onAdd={(skill) => { addSkill(skill); setAddOpen(false) }}
+        onAddText={(kind, text) => { addStep(textStep(kind, text, steps)); setAddOpen(false) }}
       />
 
       <WbConfirmDialogs
@@ -529,6 +549,7 @@ function Canvas({
   overId,
   activeStepId,
   onRemove,
+  onTextChange,
   onMove,
 }: {
   steps: WorkflowStepDef[]
@@ -540,6 +561,7 @@ function Canvas({
   /** The id of the step BEING dragged — never draw an insert line against itself. */
   activeStepId: string | null
   onRemove: (index: number) => void
+  onTextChange: (index: number, text: string) => void
   onMove: (from: number, to: number) => void
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: CANVAS_ID })
@@ -549,6 +571,8 @@ function Canvas({
     <div
       ref={setNodeRef}
       data-slot="wb-steps"
+      // Step text fields edit the draft, which reports unsaved edits through useWorkflowDraft.
+      data-reports-dirty=""
       data-dragging={dragging || undefined}
       className={cn(
         'relative mt-3 rounded-lg transition-colors',
@@ -578,6 +602,7 @@ function Canvas({
                 // being dragged (dropping onto itself is a no-op, so no line).
                 insertBefore={dragging && overId === step.id && activeStepId !== step.id}
                 onRemove={() => onRemove(index)}
+                onTextChange={(text) => onTextChange(index, text)}
                 onMoveUp={index > 0 ? () => onMove(index, index - 1) : undefined}
                 onMoveDown={index < steps.length - 1 ? () => onMove(index, index + 1) : undefined}
               />
@@ -603,6 +628,7 @@ function StepCard({
   index,
   insertBefore,
   onRemove,
+  onTextChange,
   onMoveUp,
   onMoveDown,
 }: {
@@ -614,6 +640,7 @@ function StepCard({
   /** The drop indicator sits in the gap above this card. */
   insertBefore: boolean
   onRemove: () => void
+  onTextChange: (text: string) => void
   onMoveUp?: (() => void) | undefined
   onMoveDown?: (() => void) | undefined
 }) {
@@ -641,6 +668,7 @@ function StepCard({
         index={index}
         skills={stepSkills.data ?? []}
         onRemove={onRemove}
+        onTextChange={onTextChange}
         onMoveUp={onMoveUp}
         onMoveDown={onMoveDown}
         gripProps={{ ...attributes, ...listeners }}

@@ -3,7 +3,7 @@ import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { expect, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
@@ -242,6 +242,15 @@ export function stubFetch(
   return sent
 }
 
+/** The router's current path and query, for tests that read what the route wrote to the URL. */
+function LocationProbe() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="location" hidden>{`${pathname}${search}`}</output>
+}
+
+/** The URL the router shows now (`pathname` + `search`). */
+export const currentUrl = () => document.querySelector('[data-testid="location"]')?.textContent ?? ''
+
 export function renderAt(entry: string) {
   const client = createQueryClient()
   render(
@@ -260,6 +269,7 @@ export function renderAt(entry: string) {
           <Route path="/p/:projectId/github/prs/:n" element={<GithubRoute view="prs" />} />
           <Route path="/p/:projectId/github/prs/:n/changes" element={<GithubRoute view="prs" changes />} />
         </Routes>
+        <LocationProbe />
         <Toaster />
       </MemoryRouter>
     </QueryClientProvider>,

@@ -5,7 +5,7 @@ import { SIDEBAR_LIST_BODY_CLASS } from '@/components/nav-row-styles'
 import { stripProjectPrefix } from '@/lib/project-router'
 
 import { GithubFilterList } from './github-filter-list'
-import { parseGithubFilter, rowIdOf, type GithubListView } from './github-sidebar-model'
+import { githubListNarrows, parseGithubFilter, rowIdOf, type GithubListView } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 
 /** The view a `/github…` pathname shows: `/github/prs…` is pull requests, everything else issues. */
@@ -16,7 +16,7 @@ export function githubViewOf(pathname: string): GithubListView {
 /**
  * The GitHub view's desktop sidebar list (#622): saved-style filters with counts. Selecting one
  * only sets the main list's `?filter=` — the list, detail pane and Hand to agent stay in the main
- * area. `scope` is the explicit project scope (see `useGithubFilterModel`).
+ * area. A row of the current view keeps the list's narrows; a row of the other view starts clean. `scope` is the explicit project scope (see `useGithubFilterModel`).
  */
 export function GithubSidebar({ scope }: { scope: string }) {
   const model = useGithubFilterModel(scope)
@@ -28,7 +28,7 @@ export function GithubSidebar({ scope }: { scope: string }) {
   return (
     <div data-slot="github-sidebar" role="region" aria-label="GitHub" // The board's body is 12px all round (the shared class says 8px horizontally).
     className={SIDEBAR_LIST_BODY_CLASS}>
-      <GithubFilterList model={model} variant="sidebar" activeId={active} onNavigate={onNavigate} />
+      <GithubFilterList model={model} variant="sidebar" activeId={active} onNavigate={onNavigate} keep={{ view, narrows: githubListNarrows(params) }} />
     </div>
   )
 }
