@@ -20,6 +20,7 @@ import { isHttpUrl } from '@/lib/utils'
 
 import { finishTitle } from './run-actions'
 import { useContinuationProvider } from './continuation-provider'
+import { reviewNotesDraft, useReviewNotesDraft } from './review-notes-drafts'
 import { useFinishRun } from './use-finish-run'
 
 /**
@@ -85,13 +86,22 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
   const writer = useRunCacheWriter()
   const queryClient = useQueryClient()
   const notesRef = useRef<HTMLTextAreaElement>(null)
-  const [notes, setNotes] = useState('')
   // The notes box stays folded until Send back asks for it: one empty text box (the composer)
-  // on screen, not two competing ones. Once open it stays open until the run leaves review.
-  const [notesOpen, setNotesOpen] = useState(false)
+  // on screen, not two competing ones. The open box and its notes outlive this panel, which
+  // unmounts on every tab switch, until Send back, Accept, Draft PR or Cancel clears them
+  // (hearsay-tools/squawk#4381).
+  const draft = useReviewNotesDraft(run.id)
+  const { notes, open: notesOpen, clear: clearDraft } = draft
+  const setNotes = (next: string) => draft.update({ notes: next })
   const [notesError, setNotesError] = useState<string | null>(null)
   const [manual, setManual] = useState<string | null>(null)
-  const finish = useFinishRun(run.id, { projectId, onSuccess: onResolved })
+  const finish = useFinishRun(run.id, {
+    projectId,
+    onSuccess: () => {
+      clearDraft()
+      onResolved?.()
+    },
+  })
   const continuation = useContinuationProvider(run, null, projectId)
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
 
@@ -108,9 +118,11 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
     },
     // Capture the run's project at the start: navigation must not retarget the refresh.
     onMutate: () => runAddress(run.id, { projectId }),
-    onSuccess: (result, _text, address) => {
+    onSuccess: (result, text, address) => {
       if (result === null) return
-      setNotes('')
+      // Notes typed while the request ran are a new draft: only the notes that were sent clear.
+      // Read the store, not this render's notes: the panel may have unmounted meanwhile.
+      if (reviewNotesDraft(run.id).notes.trim() === text) clearDraft()
       void writer.invalidateAfter('continue', address)
       onResolved?.()
     },
@@ -121,6 +133,7 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
     mutationFn: () => createRunPr(run.id, projectId),
     onSuccess: (result) => {
       toast(`Draft PR created — ${result.url}`)
+      clearDraft()
       invalidate() // the run completed as done with `pullRequestUrl` — refetch shows PR ↗
       onResolved?.()
     },
@@ -130,13 +143,12 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
     },
   })
 
-  useEffect(() => {
-    if (notesOpen) notesRef.current?.focus()
-  }, [notesOpen])
-
   const submitNotes = () => {
     if (!notesOpen) {
-      setNotesOpen(true)
+      draft.update({ open: true })
+      // Focus only on the click that unfolds the box: a box kept open across a tab switch
+      // must not steal focus when the panel mounts again.
+      requestAnimationFrame(() => notesRef.current?.focus())
       return
     }
     const text = notes.trim()
@@ -272,16 +284,31 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
             }}
             className="min-h-11 text-base md:text-[13px]"
           />
-          {notesError !== null ? (
-            <p
-              id="review-notes-error"
-              data-slot="review-notes-error"
-              role="alert"
-              className="text-xs font-medium text-semantic-red"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {notesError !== null ? (
+              <p
+                id="review-notes-error"
+                data-slot="review-notes-error"
+                role="alert"
+                className="text-xs font-medium text-semantic-red"
+              >
+                {notesError}
+              </p>
+            ) : <span />}
+            <Button
+              data-slot="review-notes-cancel"
+              variant="ghost"
+              size="sm"
+              className="min-h-11"
+              title="Fold the notes box and drop the notes"
+              onClick={() => {
+                setNotesError(null)
+                clearDraft()
+              }}
             >
-              {notesError}
-            </p>
-          ) : null}
+              Cancel
+            </Button>
+          </div>
         </div>
       ) : null}
       {manual !== null ? <ManualMergeLine command={manual} /> : null}

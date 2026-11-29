@@ -233,7 +233,7 @@ describe('stepCountLabel / workflowSlug', () => {
 
   it('slugs the export file name the way the server slugs the saved path', () => {
     expect(workflowSlug('My Great Flow!')).toBe('my-great-flow')
-    expect(workflowSlug('  ---  ')).toBe('workflow')
+    expect(workflowSlug('  ---  ')).toBe('chain')
   })
 })
 

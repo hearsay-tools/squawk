@@ -78,19 +78,22 @@ const EDITABLE = [
 
 const typedInto = new WeakSet<EventTarget>()
 
-/** One token per mounted component that holds unsent input. */
+/** One token per holder of unsent input: a mounted component, or a store that outlives one. */
 const unsentDrafts = new Set<symbol>()
+
+/** Report input a reload would lose until the returned release runs. For a store that keeps
+ *  drafts after the component that showed them unmounts; components use `useUnsentDraft`. */
+export function holdUnsentDraft(): () => void {
+  const token = Symbol('unsent-draft')
+  unsentDrafts.add(token)
+  return () => {
+    unsentDrafts.delete(token)
+  }
+}
 
 /** Report that this component holds input a reload would lose, for as long as `unsent` is true. */
 export function useUnsentDraft(unsent: boolean): void {
-  useEffect(() => {
-    if (!unsent) return
-    const token = Symbol('unsent-draft')
-    unsentDrafts.add(token)
-    return () => {
-      unsentDrafts.delete(token)
-    }
-  }, [unsent])
+  useEffect(() => (unsent ? holdUnsentDraft() : undefined), [unsent])
 }
 
 /** What each field showed when the user first focused it: the saved value an edit departs from. */
