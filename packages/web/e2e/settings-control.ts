@@ -25,6 +25,8 @@ export function chooseSelectOption(browser: AgentBrowser, trigger: string, value
   browser.waitForFunction(
     `document.querySelector(${JSON.stringify(trigger)})?.getAttribute('data-value') === ${JSON.stringify(value)}`,
   )
+  // The list fades out over the page and blocks its pointer events until it unmounts.
+  browser.waitForFunction(`document.querySelector('[role="listbox"]') === null && getComputedStyle(document.body).pointerEvents !== 'none'`)
 }
 
 /** The `data-value` of every option a shared Radix select offers, read while it is open. */
@@ -36,6 +38,6 @@ export function selectOptionValues(browser: AgentBrowser, trigger: string): stri
     `[...document.querySelectorAll('[role="listbox"] [role="option"]')].map(option => option.getAttribute('data-value'))`,
   ) as string[]
   browser.press('Escape')
-  browser.waitForFunction(`document.querySelector('[role="listbox"]') === null`)
+  browser.waitForFunction(`document.querySelector('[role="listbox"]') === null && getComputedStyle(document.body).pointerEvents !== 'none'`)
   return values
 }

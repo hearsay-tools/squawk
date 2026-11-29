@@ -211,7 +211,7 @@ describe('global Resources monitoring controls', () => {
     expect(restored.monitoringWakeIntervalMinutes, mutationFailure('cold GET interval', restored)).toBe(7)
 
     gotoResources()
-    expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-max-monitoring"]').value`))).toBe('3')
+    expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-max-monitoring"]').getAttribute('data-value')`))).toBe('3')
     expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-monitoring-wake-mode"]').getAttribute('aria-checked')`))).toBe('true')
     expect(String(browser.evaluate(`document.querySelector('[data-slot="resources-monitoring-wake-interval"]').value`))).toBe('7')
     expect(browser.text('[data-slot="resources-section"]')).toContain('Capacity:')
