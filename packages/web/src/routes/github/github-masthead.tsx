@@ -89,7 +89,7 @@ export function GithubNothingSelected({ view, number }: { view: GithubView; numb
           : // Since #730 a closed or merged item IS reachable — type its number into the
             // search box and the tab asks GitHub directly — so the honest advice is to
             // search, not the old "it may be closed" shrug.
-            `#${number} is not among the open ${view === 'issues' ? 'issues' : 'pull requests'}. Search for ${number} above to look it up on GitHub, closed and merged included.`
+            `#${number} is not among the open ${view === 'issues' ? 'issues' : 'pull requests'}. Go back to the list and search for ${number} to look it up on GitHub, closed and merged included.`
       }
     />
   )

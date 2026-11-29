@@ -113,6 +113,16 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-row-summary"]')).toBeNull()
   })
 
+  it('a row summary tells a failed description read from an empty description', async () => {
+    stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({ available: false, reason: 'gh is offline' }) })
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('139')
+    await waitFor(() => expect(summary.querySelector('[data-slot="gh-row-body-unavailable"]')?.textContent)
+      .toBe('Description unavailable. Open the issue to retry.'))
+    expect(summary.textContent).not.toContain('(no description)')
+  })
+
   it('a row summary’s Hand to agent opens the detail with the prompt focused', async () => {
     stubFetch()
     renderAt('/github')
@@ -277,7 +287,7 @@ describe('the GitHub tab lists', () => {
     // Since #730 the advice is actionable — a closed or merged item IS reachable through the
     // search box — so the copy must point there rather than shrug "it may be closed".
     expect(document.querySelector('[data-slot="gh-detail"]')?.textContent).toContain(
-      'Search for 9999 above',
+      'Go back to the list and search for 9999',
     )
     // The not-found page keeps its way back to the list.
     expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')).toBe('/github')
