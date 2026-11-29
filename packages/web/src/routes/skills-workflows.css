@@ -168,9 +168,3 @@
 }
 [data-slot="wb-yaml-toggle"] svg { margin-inline-end: 0; }
 [data-slot="wb-description"] { field-sizing: content; padding: 9px 12px; font-size: 13px; line-height: 20px; color: var(--foreground); }
-
-/* The header's workflow switcher matches the header buttons: 36px, 44px on phones and touch. */
-[data-slot="page-shell-header-actions"] [data-slot="wb-load-picker"] { height: 36px; }
-@media (width < 48rem), (any-pointer: coarse) {
-  [data-slot="page-shell-header-actions"] [data-slot="wb-load-picker"] { height: 44px; }
-}

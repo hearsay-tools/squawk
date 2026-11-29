@@ -69,6 +69,8 @@ export function WbWorkflowSwitcher({
     <OptionSelect
       id="workflow-load"
       data-slot="wb-load-picker"
+      // The page shell sizes every header action alike: 36px, 44px on phones and touch.
+      data-page-shell-action=""
       aria-label="Workflow"
       value={workflows.some((w) => w.name === trimmedName) ? trimmedName : ''}
       placeholder="Choose a workflow"
@@ -77,7 +79,7 @@ export function WbWorkflowSwitcher({
         if (workflow) onLoadWorkflow(workflow)
       }}
       options={workflows.map((workflow) => ({ value: workflow.name, label: workflow.name }))}
-      className="w-56 max-w-full min-w-0 rounded-lg border-border bg-card px-3 text-[13px] font-medium text-foreground max-md:w-full"
+      className="w-56 max-w-full min-w-0 border-border bg-card font-medium text-foreground max-md:w-full"
     />
   )
 }
