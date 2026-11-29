@@ -12,10 +12,17 @@ Must degrade gracefully: no `gh`, no remote, offline all return `{ available: fa
 
 ## Forge dispatch
 
+[ADR 0074](../adr/0074-put-the-git-forge-behind-the-plugin-api.md) records the forge seam.
 Server code reaches a project's forge through `server/project-forge.ts`: the `origin` remote,
 the first forge in the registry (`core/forge-registry.ts`) whose `matchRemote` accepts it, and
 the project client that the forge's `open` returns. Tests inject `projectForge`
 (`server/forge-fixture.testkit.ts`).
+
+A host plugin in `<config>/plugins/` can add a forge for another host with `registerForge`
+([plugins § Outside forges](../plugins.md#outside-forges)). Code outside `features/github/`
+must work with a forge that has only the required members:
+`plugin/external-forge-plugin.test.ts` drives one through Draft PR, PR state and comments, a
+merge wait and archive-on-merge.
 
 The GitHub forge is the bundled feature `features/github/`. Its `index.ts` registers it through
 `SquawkPluginApi.registerForge` only, and no non-test file outside the folder imports it
@@ -24,8 +31,9 @@ The GitHub forge is the bundled feature `features/github/`. Its `index.ts` regis
 contract's `CHECKS_MAX` and `REFERENCE_STATUS_MAX`. A test that needs a `github.com` project to
 have a forge imports `built-in-forges.testkit.ts`.
 
-- The GitHub routes answer `{ available: false, reason }` in their own response shape when the
-  project has no forge or its forge lacks the optional member. PR comments use the required
+- The GitHub read routes answer `{ available: false, reason }` in their own response shape when
+  the project has no forge or its forge lacks the optional member. The merge route answers
+  HTTP 409 with `{ error }`. PR comments use the required
   `pullRequestComments`.
 - A forge without `refStatus` gets PR state from `readPullRequest`
   (`server/forge-pr-states.ts`). Issue statuses stay unknown.

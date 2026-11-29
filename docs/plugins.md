@@ -2,7 +2,7 @@
 
 A plugin adds a runner, an agent tool, a wait kind, a workflow step kind, a CLI command, an HTTP
 route or Hono route bundle, a server lifecycle hook, a `/api/v1/health` capability, a launch part,
-a run removal slot or a run-lifecycle listener to Squawk. Squawk loads plugins from one folder on the
+a run removal slot, a run-lifecycle listener or a git forge to Squawk. Squawk loads plugins from one folder on the
 host: `<config>/plugins/` (see the [platform roots](migration.md#home-directories); with
 `HSQ_HOME` set, `$HSQ_HOME/config/plugins/`). Nothing needs to be configured: a folder that is
 not there loads nothing.
@@ -12,7 +12,9 @@ runner kit design; [ADR 0071](adr/0071-keep-runner-folders-self-contained.md) re
 self-contained runner folder rules; [ADR 0072](adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)
 records the launch slot and bundled feature plugins; [ADR 0073](adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)
 records the server slots (`registerHttpRoute` bundles, `registerServerHook`, `registerCapability`),
-typed client composition, and `automations` as a bundled feature.
+typed client composition, and `automations` as a bundled feature;
+[ADR 0074](adr/0074-put-the-git-forge-behind-the-plugin-api.md) records the forge registry
+(`registerForge`) and GitHub as a bundled forge.
 
 ## Trust: a plugin runs as Squawk
 
@@ -61,7 +63,7 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 (`packages/cezar/src/plugin/index.ts`). The API object has `registerRunner`,
 `registerAgentTool`, `registerWaitKind`, `registerStepKind`, `registerCliCommand`,
 `registerHttpRoute`, `registerServerHook`, `registerCapability`, `registerRemovalSlots`,
-`registerLaunchPart` and `onRunLifecycle`. The setup function may be `async`.
+`registerLaunchPart`, `registerForge` and `onRunLifecycle`. The setup function may be `async`.
 
 A plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
 `/runtime`, `/model-settings`, `/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to its own running
@@ -95,6 +97,35 @@ A runner plugin folder is self-contained and needs no `npm install` or `node_mod
   `antigravity`) follow these rules and load unchanged when their built `dist/runners/<id>/`
   folders are copied into `<config>/plugins/` with no `node_modules` ancestor
   (`packages/cezar/test/e2e/runner-copy-out.test.ts`).
+
+### Outside forges
+
+A forge plugin lets Squawk open and follow pull requests on a host that the bundled GitHub forge
+does not serve, such as a self-hosted Forgejo or Gitea. `registerForge` takes one definition
+object for every project on that forge; the types are `ForgeDefinition` and its members in
+`@hearsay-tools/squawk/plugin`.
+
+- **Matching.** A project's forge is the first definition whose `matchRemote({ host, owner, repo })`
+  returns `true` for the project's `origin` remote. The bundled GitHub forge (`github.com` only)
+  asks first, then host plugins by folder name. `matchRemote` is synchronous; a throw counts as
+  no match.
+- **Required members.** `id`, `label`, `matchRemote`, `parsePullRequestUrl`, `pullRequestUrl`,
+  `readPullRequest`, `mergedPullRequests` and `open({ repoRoot, remote })`. `open` returns the
+  project client: `detect`, `webUrl`, `createPullRequest` and `pullRequestComments`. With these
+  Squawk opens a draft PR (it pushes the branch itself, then calls `createPullRequest`), shows PR
+  links, state and comments, archives a task family on merge, and serves `cezar_wait` with
+  `until: "merge"`.
+- **Optional members.** Every other member adds one ability, such as `readChecks` for
+  `until: "checks"`, `mergeProgress` for `until: "merge_or_blocked"`, or `mergePR` for auto-merge.
+  Without it, a read route answers `{ available: false, reason }`, the merge route answers
+  HTTP 409 with `{ error }`, auto-merge blocks with "forge `<id>` cannot merge pull
+  requests", and the wait is refused with `unsupported_host`.
+- **PR URLs.** Squawk accepts `https://<host>/<owner>/<repo>/pull/N` and `/pulls/N`.
+- **Errors.** Throw `ForgeRateLimitedError` for a rate limit (pollers pause) and `PrWaitError` to
+  choose a PR wait error code. Any other error from a PR wait read is a retried `command_failed`.
+
+`packages/cezar/src/plugin/__fixtures__/external-forge/` is a complete forge plugin in plain
+JavaScript with only the required members.
 
 ## Load order and failures
 
