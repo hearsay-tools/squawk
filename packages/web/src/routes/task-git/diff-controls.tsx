@@ -1,16 +1,18 @@
 import { FileTextIcon, Rows2Icon, WrapTextIcon } from 'lucide-react'
-import { GitBranchIcon, Columns2Icon } from '@/components/design-icons'
+import { ChevronDownIcon, Columns2Icon, GitBranchIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 
 import type { DiffMode } from '@/components/diff'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 
 /**
  * The diff view's local controls, extracted from the Changes toolbar (R5 1.7) so the repo
  * view renders the SAME unified/split + wrap toggles and branch chip rather than a fork.
- * Layout preferences, not git actions — no policy involvement. Below `md` the unified/split
- * group hides itself (phones force unified: a 390px screen has no room for two columns), but
- * the wrap switch stays, so a phone reader can still trade wrapped rows for a side scroll.
+ * Layout preferences, not git actions — no policy involvement. `DiffViewToggles` is the desktop
+ * set: the unified/split group and a labelled wrap switch, hidden below `md`. A phone gets one
+ * `View` menu instead (`DiffViewMenu`, hearsay-tools/squawk#4378): wrap and the Markdown preview
+ * as checkable items. Phones force unified, so the menu has no layout choice.
  */
 export function DiffViewToggles({
   mode,
@@ -27,18 +29,70 @@ export function DiffViewToggles({
   disabled?: boolean
 }) {
   return (
-    <>
+    <span className="flex items-center gap-1.5 max-md:hidden">
       <span
         data-slot="diff-mode-toggle"
         role="group"
         aria-label="Diff layout"
-        className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 max-md:hidden"
+        className="inline-flex items-center rounded-lg border border-border bg-card p-0.5"
       >
         <ModeButton current={mode} value="unified" onModeChange={onModeChange} disabled={disabled} />
         <ModeButton current={mode} value="split" onModeChange={onModeChange} disabled={disabled} />
       </span>
-      <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={disabled} />
-    </>
+      <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={disabled} labelled className="h-11 w-auto min-w-11 gap-1.5 rounded-lg px-3 text-xs font-medium" />
+    </span>
+  )
+}
+
+/**
+ * A phone's diff controls in one labelled `View` menu: wrap, and the Markdown preview when the
+ * diff holds Markdown (`onPreviewChange` present). Hidden from `md` up, where the toggles show.
+ */
+export function DiffViewMenu({
+  wrap,
+  onWrapChange,
+  preview = false,
+  onPreviewChange,
+  disabled = false,
+}: {
+  wrap: boolean
+  onWrapChange: (wrap: boolean) => void
+  preview?: boolean
+  onPreviewChange?: ((preview: boolean) => void) | undefined
+  /** True while the Markdown preview is on: wrap shapes the diff only. */
+  disabled?: boolean
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" data-slot="diff-view-menu" className="h-11 gap-1.5 rounded-lg px-3 text-xs font-medium md:hidden">
+          <SlidersHorizontalIcon size={16} aria-hidden="true" className="size-4" />
+          View
+          <ChevronDownIcon size={16} aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" data-slot="diff-view-menu-content">
+        <DropdownMenuCheckboxItem
+          data-slot="diff-view-wrap"
+          className="min-h-11"
+          checked={wrap}
+          disabled={disabled}
+          onCheckedChange={(checked) => onWrapChange(checked === true)}
+        >
+          Wrap long lines
+        </DropdownMenuCheckboxItem>
+        {onPreviewChange ? (
+          <DropdownMenuCheckboxItem
+            data-slot="diff-view-preview"
+            className="min-h-11"
+            checked={preview}
+            onCheckedChange={(checked) => onPreviewChange(checked === true)}
+          >
+            Preview Markdown
+          </DropdownMenuCheckboxItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -55,12 +109,14 @@ export function MarkdownPreviewHint() {
 }
 
 /** The wrap switch on its own: the diff toolbars and the Files viewer header share one button.
- *  `className` sizes it; the default is the toolbar's 44px square. */
-export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg', disabled = false }: {
+ *  `className` sizes it; the default is a 44px square. `labelled` adds the visible "Wrap" text the
+ *  desktop diff toolbars show; the Files viewer header keeps the icon alone. */
+export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg', disabled = false, labelled = false }: {
   wrap: boolean
   onWrapChange: (wrap: boolean) => void
   className?: string
   disabled?: boolean
+  labelled?: boolean
 }) {
   return (
     <Button
@@ -78,6 +134,7 @@ export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg
       onClick={() => onWrapChange(!wrap)}
     >
       <WrapTextIcon aria-hidden="true" />
+      {labelled ? <span aria-hidden="true">Wrap</span> : null}
     </Button>
   )
 }

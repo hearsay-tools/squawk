@@ -15,14 +15,15 @@ import {
 import type { GitAction, GitActionBar, GitActionId } from '@/lib/git-actions'
 import { cn, isHttpUrl } from '@/lib/utils'
 
-import { BranchChip, DiffViewToggles, MarkdownPreviewHint, MarkdownPreviewToggle, WrapToggle } from './diff-controls'
+import { BranchChip, DiffViewMenu, DiffViewToggles, MarkdownPreviewHint, MarkdownPreviewToggle } from './diff-controls'
 
 /**
  * The Changes tab's toolbar (spec #390). Deliberately DUMB about git: it renders whatever
  * `gitActionPolicy` returned — primary CTA, secondary buttons, overflow menu — plus the
- * branch chip, the animated aggregate ± stat, and the local view toggles (unified/split
- * ≥md only, where phones force unified; wrap at every width; the Markdown preview switch at
- * every width, when the parent passes `onPreviewChange`). Every disabled action shows the
+ * branch chip, the animated aggregate ± stat, and the local view controls: from md up the
+ * unified/split group, the labelled wrap switch and the Markdown preview switch (when the parent
+ * passes `onPreviewChange`); below md one `View` menu with wrap and the preview, since phones force
+ * unified. Every disabled action shows the
  * policy's own reason as its tooltip. No git conditionals live here — that is the policy
  * module's contract.
  */
@@ -70,13 +71,11 @@ export function GitToolbar({
       {/* Its own row item, not more buttons in the group below: at 360px the group already
           fills a line, and one 44px button more pushed the overflow menu off the screen. As a
           sibling it wraps up beside the branch chip instead; on a desktop it sits right before
-          the group. Phones get the wrap switch here too, since the group's toggles are ≥md. */}
+          the group. Phones get their one View menu here, since the group's toggles are ≥md. */}
       <span className={cn('ml-auto flex items-center gap-1.5', !onPreviewChange && 'md:hidden')}>
-        <span className="flex md:hidden">
-          <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={previewActive} />
-        </span>
+        <DiffViewMenu wrap={wrap} onWrapChange={onWrapChange} preview={preview} onPreviewChange={onPreviewChange} disabled={previewActive} />
         {previewActive ? <MarkdownPreviewHint /> : null}
-        {onPreviewChange ? <MarkdownPreviewToggle preview={preview} onPreviewChange={onPreviewChange} /> : null}
+        {onPreviewChange ? <span className="max-md:hidden"><MarkdownPreviewToggle preview={preview} onPreviewChange={onPreviewChange} /></span> : null}
       </span>
 
       {/* Below md the action row takes a full line of its own and spans the content gutter
@@ -84,11 +83,9 @@ export function GitToolbar({
           so the row lines up with the branch chip above and the Changed files card below. */}
       <span className={cn('flex items-center gap-2 max-md:w-full', !onPreviewChange && 'md:ml-auto')}>
         {/* View toggles — layout preferences, not git actions, so not the policy's business.
-            Hidden below md: phones force unified (the parent owns that rule), and their wrap
-            switch sits beside the branch chip above. */}
-        <span className="hidden items-center gap-1.5 md:flex">
-          <DiffViewToggles mode={mode} wrap={wrap} onModeChange={onModeChange} onWrapChange={onWrapChange} disabled={previewActive} />
-        </span>
+            Hidden below md: phones force unified (the parent owns that rule), and their View menu
+            sits beside the branch chip above. */}
+        <DiffViewToggles mode={mode} wrap={wrap} onModeChange={onModeChange} onWrapChange={onWrapChange} disabled={previewActive} />
         <span aria-hidden="true" className="hidden h-5 w-px bg-border md:block" />
 
         <span data-slot="git-toolbar-actions" className="flex items-center gap-1.5 max-md:flex-1 max-md:[&>*]:flex-1">

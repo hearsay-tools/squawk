@@ -237,17 +237,22 @@ describe('the Changes tab against a live dry run', () => {
     expect(
       browser.evaluate(`document.querySelector('[data-slot="diff-mode-toggle"]').checkVisibility()`),
     ).toBe(false)
-    // Lines wrap by default, and the phone keeps one wrap switch: pressed, a 44px target, on screen.
+    // Lines wrap by default, and the phone groups its view controls in one View menu: a 44px
+    // target on screen, with no loose wrap switch beside it, whose wrap item is checked.
     expect(
       browser.waitForValue(`(() => {
-        const toggles = [...document.querySelectorAll('[data-slot="wrap-toggle"]')].filter((el) => el.checkVisibility())
+        const menus = [...document.querySelectorAll('[data-slot="diff-view-menu"]')].filter((el) => el.checkVisibility())
+        const loose = [...document.querySelectorAll('[data-slot="wrap-toggle"]')].filter((el) => el.checkVisibility())
         const bodies = [...document.querySelectorAll('[data-slot="diff-file-body"]')]
-        if (toggles.length !== 1 || bodies.length === 0) return null
-        const box = toggles[0].getBoundingClientRect()
-        return toggles[0].getAttribute('aria-pressed') === 'true' && box.width >= 44 && box.height >= 44
+        if (menus.length !== 1 || bodies.length === 0) return null
+        const box = menus[0].getBoundingClientRect()
+        return loose.length === 0 && box.width >= 44 && box.height >= 44
           && box.left >= 0 && box.right <= innerWidth && bodies.every((body) => body.dataset.wrap === 'true')
       })()`, (value) => value !== null),
     ).toBe(true)
+    browser.click('[data-slot="diff-view-menu"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="diff-view-wrap"]')?.getAttribute('aria-checked') === 'true'`)
+    browser.press('Escape')
     // The file tree folds into a 44px disclosure bar above the diff, closed until tapped.
     browser.waitForFunction(`document.querySelector('[data-slot="changes-tree-toggle"]') !== null`)
     expect(

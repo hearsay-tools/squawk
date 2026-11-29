@@ -143,13 +143,14 @@ describe('the Markdown preview in the Changes views', () => {
     browser.screenshot(`${artifactsDir}/markdown-preview-task-${theme}.png`, { viewport: true })
   })
 
-  it('task Changes at 360px: the toggle stays, the per-file switch is a 44px target, nothing overflows', () => {
+  it('task Changes at 360px: the View menu stays, the per-file switch is a 44px target, nothing overflows', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/changes`)}`)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(`${guideCard} [data-slot="diff-line"]`)}) !== null`)
     const before = browser.waitForValue<{ toggleHeight: number; overflow: number; wide: string[] }>(
       `(() => {
-        const rect = document.querySelector('[data-slot="markdown-preview-toggle"]')?.getBoundingClientRect()
+        // The phone's preview switch lives in the View menu.
+        const rect = document.querySelector('[data-slot="diff-view-menu"]')?.getBoundingClientRect()
         return rect && rect.width > 0 ? { toggleHeight: Math.round(rect.height), ...${OVERFLOW} } : null
       })()`,
     )

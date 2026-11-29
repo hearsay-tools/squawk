@@ -11,7 +11,7 @@ import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/comp
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { ChangesTree } from '../task-git/changes-tree'
-import { DiffViewToggles, MarkdownPreviewHint, MarkdownPreviewToggle } from '../task-git/diff-controls'
+import { DiffViewMenu, DiffViewToggles, MarkdownPreviewHint, MarkdownPreviewToggle } from '../task-git/diff-controls'
 import { buildFileTree } from '../task-git/file-tree'
 import { AnimatedDiffStat } from '../task-git/git-toolbar'
 
@@ -79,14 +79,11 @@ export function RepoChangesSection() {
           <div data-slot="repo-changes-toolbar" className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-4 [&_button]:min-h-11">
             {changes.data ? <AnimatedDiffStat stat={changes.data.stat} /> : null}
             <span className="ml-auto flex items-center gap-2">
-              {/* Every width, like the task toolbar's — see `MarkdownPreviewToggle`. */}
               {hasMarkdown && preview ? <MarkdownPreviewHint /> : null}
-              {hasMarkdown ? <MarkdownPreviewToggle preview={preview} onPreviewChange={setPreview} /> : null}
-              {/* Same rule as the task toolbar: unified/split exists ≥md only (phones force
-                  unified); the wrap switch stays at every width. */}
-              <span className="flex items-center gap-1.5">
-                <DiffViewToggles mode={mode} wrap={wrap} onModeChange={setMode} onWrapChange={setWrap} disabled={hasMarkdown && preview} />
-              </span>
+              {/* Same rule as the task toolbar: the toggles from md up, one View menu below. */}
+              {hasMarkdown ? <span className="max-md:hidden"><MarkdownPreviewToggle preview={preview} onPreviewChange={setPreview} /></span> : null}
+              <DiffViewToggles mode={mode} wrap={wrap} onModeChange={setMode} onWrapChange={setWrap} disabled={hasMarkdown && preview} />
+              <DiffViewMenu wrap={wrap} onWrapChange={setWrap} preview={preview} onPreviewChange={hasMarkdown ? setPreview : undefined} disabled={hasMarkdown && preview} />
             </span>
           </div>
           {/* Same deal as the task Changes tab: sticky AND its own scroller, so a long file list
