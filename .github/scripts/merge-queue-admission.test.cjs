@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { fixture, secondEntry, SHA, BASE, HEAD, MAIN } = require('./merge-queue.testkit.cjs');
+const { fixture, secondEntry, pastUnbuilt, SHA, BASE, HEAD, MAIN } = require('./merge-queue.testkit.cjs');
 const { admissionFailure } = require('./merge-queue-admission.cjs');
 test('request failures name the API route, error and HTTP status without credentials', async () => {
   const h = fixture();
@@ -46,6 +46,9 @@ for (const [label, mutate] of Object.entries({
   'entry 1 with an entry behind': s => { s.entries = [s.entry, { ...s.entry, id: 'next', position: 2, headCommit: { oid: MAIN }, baseCommit: { oid: SHA } }]; },
   'entry 2 built on entry 1': secondEntry,
   'entry 2 at build concurrency 2': s => { secondEntry(s); s.rules[0].parameters.max_entries_to_build = 2; },
+  // hearsay-tools/squawk#4370: GitHub built hearsay-tools/squawk#3452 on hearsay-tools/squawk#3451 past a conflicted hearsay-tools/squawk#3437 with no head commit.
+  'entry 3 built on entry 1 past an unbuilt entry 2': s => { pastUnbuilt(s); s.rules[0].parameters.max_entries_to_build = 2; },
+  'entry 2 behind an unbuilt entry 1': s => { pastUnbuilt(s); s.entries = [{ ...s.unbuilt, position: 1 }, { ...s.entry, position: 2 }]; },
 })) test(`admission accepts: ${label}`, async () => {
   const h = fixture(); mutate(h.s); assert.equal((await h.run()).pullNumber, 7);
 });
@@ -59,6 +62,23 @@ test('entry 2 that moves to position 1 before the final reread is admitted', asy
   // Entry 1 merged between the reads: entry 2 is now first, and its base is main.
   assert.equal((await h.run()).pullNumber, 7); assert.equal(reads, 2);
 });
+test('entry 3 past an unbuilt entry is admitted when the entries ahead leave before the final reread', async () => {
+  const h = fixture(); pastUnbuilt(h.s); let reads = 0;
+  h.s.onRead = (route, args) => {
+    if (route === 'POST /graphql' && args.query.includes('mergeQueue(') && ++reads === 2) {
+      h.s.entries = [h.s.entry]; h.s.entry.position = 1;
+    }
+  };
+  // Entry 1 merged and the conflicted entry 2 left in the same second, as on 2026-11-12.
+  assert.equal((await h.run()).pullNumber, 7); assert.equal(reads, 2);
+});
+test('admission evidence names each entry ahead with its state', async () => {
+  const h = fixture(); pastUnbuilt(h.s); h.s.unbuilt.state = 'UNMERGEABLE'; h.s.first.headCommit.oid = MAIN;
+  const diagnostics = {}; const { mergeQueueAdmission } = require('./merge-queue-admission.cjs');
+  await assert.rejects(() => mergeQueueAdmission({ github: h.github, owner: 'o', repo: 'r', group: h.s.group, diagnostics }), /does not match group/);
+  assert.deepEqual(diagnostics.observedEntries.map(e => [e.pullNumber, e.position, e.head, e.state]),
+    [[6, 1, MAIN, null], [5, 2, null, 'UNMERGEABLE'], [7, 3, SHA, null]]);
+});
 for (const [label, mutate] of Object.entries({
   'missing entry': s => { s.entries = []; },
   'duplicate entry': s => { s.entries = [s.entry, s.entry]; },
@@ -68,6 +88,11 @@ for (const [label, mutate] of Object.entries({
   'third position': s => { secondEntry(s); s.entry.position = 3; },
   'second entry not built on the first': s => { secondEntry(s); s.first.headCommit.oid = MAIN; },
   'second entry beside two firsts': s => { secondEntry(s); s.entries = [s.first, { ...s.first, id: 'other' }, s.entry]; },
+  'nearest built entry ahead is not the group base': s => { pastUnbuilt(s); s.first.headCommit.oid = MAIN; },
+  'more built entries ahead than two builds allow': s => { pastUnbuilt(s); s.rules[0].parameters.max_entries_to_build = 2;
+    s.unbuilt.headCommit = { oid: BASE }; s.first.headCommit.oid = MAIN; },
+  'a position ahead is missing': s => { pastUnbuilt(s); s.entries = [s.first, s.entry]; },
+  'an entry ahead reports no headCommit field': s => { pastUnbuilt(s); delete s.unbuilt.headCommit; },
   'stale group': s => { secondEntry(s); s.entry.headCommit.oid = HEAD; },
   'changed PR head': s => { s.pr.head.sha = SHA; },
   'closed': s => { s.pr.state = 'closed'; },

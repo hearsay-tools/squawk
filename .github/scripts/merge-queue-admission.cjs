@@ -12,12 +12,14 @@ function admissionFailure(error, diagnostics = {}) {
   // never raw API fields. Preserve validated SHAs that sanitize would redact.
   return `${errorMessage(error)}\nEvidence: ${JSON.stringify(diagnostics)}`;
 }
+// MergeQueueEntryState values in GitHub's GraphQL schema.
+const QUEUE_STATES = ['QUEUED', 'AWAITING_CHECKS', 'MERGEABLE', 'UNMERGEABLE', 'LOCKED'];
 const shaOrNull = sha => validSha(sha) ? sha : null;
 const numberOrNull = n => positive(n) ? n : null;
 function queueIdentity(entry) {
   return { pullNumber: numberOrNull(entry?.pullRequest?.number), position: numberOrNull(entry?.position),
     head: shaOrNull(entry?.headCommit?.oid), base: shaOrNull(entry?.baseCommit?.oid),
-    pullHead: shaOrNull(entry?.pullRequest?.headRefOid) };
+    pullHead: shaOrNull(entry?.pullRequest?.headRefOid), state: QUEUE_STATES.includes(entry?.state) ? entry.state : null };
 }
 function startDiagnostics(diagnostics, group) {
   diagnostics.group = { head: shaOrNull(group?.head_sha), base: shaOrNull(group?.base_sha) };
@@ -48,17 +50,18 @@ function diagnosticGithub(github, diagnostics) {
 }
 const QUEUE_QUERY = `query($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
-    mergeQueue(branch: "main") { entries(first: 2) {
-      nodes { id position headCommit { oid } baseCommit { oid } pullRequest { number headRefOid } }
+    mergeQueue(branch: "main") { entries(first: 100) {
+      nodes { id position state headCommit { oid } baseCommit { oid } pullRequest { number headRefOid } }
       pageInfo { hasNextPage }
     } }
   }
 }`;
+const BUILD_CONCURRENCY = [1, 2];
 function requireQueueRules(rules) {
   if (!Array.isArray(rules)) throw new Error('Missing effective rules');
   const queues = rules.filter(r => r.type === 'merge_queue');
   const p = queues[0]?.parameters;
-  if (queues.length !== 1 || p?.merge_method !== 'SQUASH' || ![1, 2].includes(p.max_entries_to_build)
+  if (queues.length !== 1 || p?.merge_method !== 'SQUASH' || !BUILD_CONCURRENCY.includes(p.max_entries_to_build)
     || p.min_entries_to_merge !== 1 || p.max_entries_to_merge !== 1
     || p.grouping_strategy !== 'ALLGREEN' || p.check_response_timeout_minutes !== 45) throw new Error('Unsupported queue settings');
   if (!rules.some(r => r.type === 'required_status_checks' && r.parameters?.required_status_checks?.some(
@@ -68,7 +71,7 @@ function requireQueueRules(rules) {
   }
 }
 function entryFrom(data, group) {
-  // The build window holds at most two entries; this build's entry is the one with the group's head.
+  // This build's entry is the one with the group's head. Entries ahead that GitHub could not build come before it.
   const nodes = data?.repository?.mergeQueue?.entries?.nodes;
   const matches = Array.isArray(nodes) ? nodes.filter(n => n?.headCommit?.oid === group.head_sha) : [];
   const e = matches[0];
@@ -76,11 +79,28 @@ function entryFrom(data, group) {
     || e.baseCommit?.oid !== group.base_sha || !positive(e.pullRequest?.number) || !validSha(e.pullRequest?.headRefOid)) throw new Error('Queue entry does not match group');
   return e;
 }
-// Entry 2 is built on entry 1's group head; entry 1 is built on main.
+// GitHub skips an entry it cannot build, such as one with a merge conflict, and
+// reports it with no headCommit (hearsay-tools/squawk#4370). A build therefore
+// sits on the nearest built entry ahead, or on main when every entry ahead is
+// unbuilt. Two builds at most leave one built entry ahead, whatever the live
+// setting, so in-flight builds stay valid when the owner sets it back to 1.
+const MAX_BUILT_AHEAD = Math.max(...BUILD_CONCURRENCY) - 1;
+function entriesAhead(nodes, entry) {
+  if (!positive(entry.position) || entry.position > nodes.length) return null;
+  const ahead = [];
+  for (let position = 1; position < entry.position; position++) {
+    const at = nodes.filter(n => n?.position === position);
+    if (at.length !== 1) return null;
+    ahead.push(at[0]);
+  }
+  return ahead;
+}
 function onChain(nodes, entry, group) {
-  if (entry.position === 1) return true;
-  const first = nodes.filter(n => n?.position === 1);
-  return entry.position === 2 && first.length === 1 && first[0].headCommit?.oid === group.base_sha;
+  const ahead = entriesAhead(nodes, entry);
+  // A missing headCommit field is not proof that the entry is unbuilt.
+  const built = ahead?.filter(n => n.headCommit !== null);
+  if (!built || built.length > MAX_BUILT_AHEAD) return false;
+  return built.length === 0 || built.at(-1).headCommit?.oid === group.base_sha;
 }
 function validPull(pr, fullName, entry) {
   return pr?.number === entry.pullRequest.number && pr.state === 'open' && pr.draft === false
@@ -137,7 +157,7 @@ async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now,
   const queue = async () => {
     const data = await graphql(QUEUE_QUERY, { owner, repo });
     const nodes = data?.repository?.mergeQueue?.entries?.nodes;
-    diagnostics.observedEntries = Array.isArray(nodes) ? nodes.slice(0, 2).map(queueIdentity) : null;
+    diagnostics.observedEntries = Array.isArray(nodes) ? nodes.slice(0, 10).map(queueIdentity) : null;
     return data;
   };
   diagnostics.check = 'queue membership';
