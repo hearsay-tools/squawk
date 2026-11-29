@@ -27,8 +27,7 @@
 .settings-panel [data-slot="projects-checkout-root"] { width: 100%; max-width: none; }
 .settings-panel button:not([role=switch]):not([data-slot=project-tag-suggestion]) { min-height: 40px; }
 .settings-panel [data-slot="resources-composer-defaults"] { grid-template-columns: 1fr; gap: 24px; }
-.settings-panel [data-slot="prompt-template-row"] { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: transparent; gap: 6px; margin-block-end: 0; }
-.settings-panel [data-slot="prompt-template-new"] { padding-block: 20px; padding-inline: 0; border: 0; border-radius: 0; gap: 12px; border-block-end: 1px solid var(--border); }
+.settings-panel [data-slot="prompt-template-row"] { gap: 6px; }
 .settings-panel [data-slot="agent-config-agents"] { padding: 4px; background: color-mix(in oklch, var(--muted) 60%, transparent); border: 1px solid var(--border); border-radius: 8px; gap: 4px; width: fit-content; max-width: 100%; }
 .settings-panel [data-slot="agent-config-agent"] { border: 1px solid transparent; }
 .settings-panel [data-slot="agent-config-agent"][aria-selected=true] { background: var(--card); border-color: var(--border); color: var(--foreground); box-shadow: var(--shadow-xs); }
@@ -104,7 +103,7 @@
 /* One box per template, no inner dividers: label, instructions and skills read as one flat form. */
 .settings-panel [data-slot=prompt-template-row] > label,
 .settings-panel [data-slot=prompt-template-row] > p,
-.settings-panel [data-slot=prompt-template-new] > label:not(:first-of-type) { margin-block-start: 6px; }
+.settings-panel [data-slot=prompt-template-row] > label { margin-block-start: 6px; }
 .settings-panel [data-slot=prompt-template-row] textarea { min-height: 44px; }
 /* A selected skill is a bordered pill; hover turns it red because a click removes it. */
 .settings-panel [data-slot=prompt-template-skill-chip] { min-height: 28px; padding-block: 2px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); font-size: 12px; }
