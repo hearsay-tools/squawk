@@ -9,14 +9,18 @@ import type { WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import {
   WB_MAX_STEPS,
   draftFromPlan,
+  hasBlankTextStep,
   insertStep,
   moveStep,
   removeStep,
   retryLinks,
   saveBody,
+  setStepText,
   skillStack,
   skillStep,
   stepCountLabel,
+  textStep,
+  textStepKind,
   workflowSlug,
   workflowYaml,
 } from './workflow-builder'
@@ -89,6 +93,56 @@ describe('skillStep / insertStep (palette → canvas add)', () => {
     expect(insertStep(steps, stackStep('c'), -5).map((s) => s.id)).toEqual(['c', 'a', 'b'])
     // Immutable: the input list is untouched.
     expect(steps.map((s) => s.id)).toEqual(['a', 'b'])
+  })
+})
+
+// ---- prompt and command steps (hearsay-tools/squawk#4451) ------------------------------------
+
+describe('textStep / textStepKind / setStepText / hasBlankTextStep', () => {
+  it('builds trimmed prompt and command steps with unique ids', () => {
+    let steps: WorkflowStepDef[] = []
+    steps = insertStep(steps, textStep('prompt', '  Review {{task}}\n', steps), steps.length)
+    steps = insertStep(steps, textStep('prompt', 'Again', steps), steps.length)
+    steps = insertStep(steps, textStep('command', ' npm test ', steps), steps.length)
+    expect(steps).toEqual([
+      { id: 'prompt', prompt: 'Review {{task}}' },
+      { id: 'prompt-2', prompt: 'Again' },
+      { id: 'command', command: 'npm test' },
+    ])
+    expect(skillStack(steps)).toBeNull()
+  })
+
+  it('tells prompt and command steps from skill and plugin steps, blank text included', () => {
+    expect(textStepKind({ id: 'p', prompt: '' })).toBe('prompt')
+    expect(textStepKind({ id: 'c', command: '' })).toBe('command')
+    expect(textStepKind(CHECK)).toBe('command')
+    expect(textStepKind(stackStep('om-fix'))).toBeUndefined()
+    expect(textStepKind({ id: 'd', kind: STEP_KIND.plugin, pluginKind: 'deploy' })).toBeUndefined()
+  })
+
+  it('edits only the text field of the step at the index, immutably', () => {
+    const steps: WorkflowStepDef[] = [{ id: 'p', prompt: 'old' }, CHECK, stackStep('om-fix')]
+    expect(setStepText(steps, 0, 'new')[0]).toEqual({ id: 'p', prompt: 'new' })
+    expect(setStepText(steps, 1, 'npm run lint')[1]).toEqual({ ...CHECK, command: 'npm run lint' })
+    expect(setStepText(steps, 2, 'ignored')).toEqual(steps)
+    expect(setStepText(steps, 9, 'ignored')).toEqual(steps)
+    expect(steps[0]).toEqual({ id: 'p', prompt: 'old' })
+  })
+
+  it('finds a prompt or command step whose text is blank', () => {
+    expect(hasBlankTextStep([stackStep('a'), CHECK])).toBe(false)
+    expect(hasBlankTextStep([{ id: 'p', prompt: ' \n' }])).toBe(true)
+    expect(hasBlankTextStep([{ ...CHECK, command: '' }])).toBe(true)
+  })
+
+  it('round-trips edited multi-line text, a leading space on the first line included', () => {
+    const steps: WorkflowStepDef[] = [
+      { id: 'p', prompt: '  indented first\nsecond: line' },
+      { id: 'c', command: 'echo "a"\nnpm test' },
+    ]
+    const parsed = parse(workflowYaml('edited', '', steps)) as { steps: WorkflowStepDef[] }
+    expect(parsed.steps[0]?.prompt).toBe('  indented first\nsecond: line')
+    expect(parsed.steps[1]?.command).toBe('echo "a"\nnpm test\n')
   })
 })
 

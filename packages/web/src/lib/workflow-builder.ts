@@ -35,10 +35,48 @@ export function skillStack(steps: readonly WorkflowStepDef[]): string[] | null {
 /** One palette drop → one agent step. Ids stay unique by suffixing (`skill`, `skill-2`, …) —
  *  the same rule as the server's `skillsToSteps`. */
 export function skillStep(skill: string, steps: readonly WorkflowStepDef[]): WorkflowStepDef {
+  return { id: uniqueStepId(skill, steps), name: skill, skill, prompt: '{{task}}' }
+}
+
+/** `base`, else the first free `base-2`, `base-3`, … among the steps' ids. */
+function uniqueStepId(base: string, steps: readonly WorkflowStepDef[]): string {
   const used = new Set(steps.map((s) => s.id))
-  let id = skill
-  for (let n = 2; used.has(id); n++) id = `${skill}-${n}`
-  return { id, name: skill, skill, prompt: '{{task}}' }
+  let id = base
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+  return id
+}
+
+/** The step kinds whose body is one text the builder edits: an agent prompt or a shell command. */
+export type TextStepKind = 'prompt' | 'command'
+
+/** A new Prompt or Command step from the Add step dialog: trimmed text, id `prompt`/`command`
+ *  suffixed like skill steps (hearsay-tools/squawk#4451). */
+export function textStep(kind: TextStepKind, text: string, steps: readonly WorkflowStepDef[]): WorkflowStepDef {
+  return { id: uniqueStepId(kind, steps), [kind]: text.trim() }
+}
+
+/** `command` for a check step, `prompt` for an agent step with no skill, else undefined. Blank
+ *  text still counts, so a step being edited keeps its kind. */
+export function textStepKind(step: WorkflowStepDef): TextStepKind | undefined {
+  if (step.kind === 'plugin' || step.skill) return undefined
+  if (step.command !== undefined) return 'command'
+  return step.prompt === undefined ? undefined : 'prompt'
+}
+
+/** The step at `index` with its prompt or command replaced; any other step leaves the list as it is. */
+export function setStepText(steps: readonly WorkflowStepDef[], index: number, text: string): WorkflowStepDef[] {
+  const step = steps[index]
+  const kind = step && textStepKind(step)
+  if (!step || !kind) return [...steps]
+  return steps.map((s, i) => (i === index ? { ...s, [kind]: text } : s))
+}
+
+/** A Prompt or Command step with blank text: the server rejects it, so Save waits. */
+export function hasBlankTextStep(steps: readonly WorkflowStepDef[]): boolean {
+  return steps.some((step) => {
+    const kind = textStepKind(step)
+    return kind !== undefined && !step[kind]?.trim()
+  })
 }
 
 /** Insert `step` at `at`, immutably. `at` clamps into range so a stale drop index cannot
@@ -115,7 +153,9 @@ function yamlScalar(v: unknown): string {
 
 function yamlBlock(key: string, text: string, indent: number): string[] {
   const pad = ' '.repeat(indent)
-  if (!text.includes('\n')) return [`${pad}${key}: ${yamlScalar(text)}`]
+  // A block scalar reads its indent from the first line, so a leading blank or indented line
+  // takes the quoted form instead.
+  if (!text.includes('\n') || /^\s/.test(text)) return [`${pad}${key}: ${yamlScalar(text)}`]
   return [`${pad}${key}: |`, ...text.split('\n').map((l) => `${pad}  ${l}`)]
 }
 

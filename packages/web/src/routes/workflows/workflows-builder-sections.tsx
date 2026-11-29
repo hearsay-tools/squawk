@@ -34,12 +34,14 @@ import {
 import { OptionSelect } from '@/components/option-select'
 import { PageShellActionButton } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { isProjectSkill, searchSkills } from '@/lib/skills'
 import { cn } from '@/lib/utils'
-import { WB_MAX_STEPS, type RetryLink, type StepRetry } from '@/lib/workflow-builder'
+import { type RetryLink, type StepRetry, textStepKind } from '@/lib/workflow-builder'
+
+import { StepEditToggle, StepTextField } from './workflows-step-authoring'
 
 /**
  * The workflow builder's presentational sections and step-card helpers. Each section renders
@@ -443,67 +445,6 @@ export function WbDragPreview({
   return null
 }
 
-/** The Add step picker dialog: filter → radio list → append to the canvas. */
-export function WbAddStepDialog({
-  open,
-  onOpenChange,
-  query,
-  onQueryChange,
-  matches,
-  skillsCount,
-  error,
-  selectedSkill,
-  onSelectSkill,
-  stepsCount,
-  onCloseAutoFocus,
-  onCancel,
-  onAdd,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  query: string
-  onQueryChange: (query: string) => void
-  matches: RunnerSkill[]
-  skillsCount: number
-  error: string | null
-  selectedSkill: string | null
-  onSelectSkill: (skill: string | null) => void
-  stepsCount: number
-  onCloseAutoFocus: (event: Event) => void
-  onCancel: () => void
-  onAdd: (skill: string) => void
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-slot="wb-add-dialog" onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] overflow-y-auto sm:max-w-[660px] [&_button]:min-h-11">
-        <DialogHeader>
-          <DialogTitle className="text-xl font-normal">Add step</DialogTitle>
-          <DialogDescription className="sr-only">Choose a skill to append to this workflow.</DialogDescription>
-        </DialogHeader>
-        <Input aria-label="Filter skills" placeholder="Filter skills…" value={query} onChange={(event) => onQueryChange(event.target.value)} />
-        {error !== null ? <p role="alert" className="text-sm text-danger">Could not load skills: {error}</p> : (
-          <div role="radiogroup" aria-label="Available skills" className="grid max-h-80 gap-2 overflow-y-auto">
-            {matches.map((skill) => (
-              <label key={JSON.stringify([skill.id, skill.path])} className="flex cursor-pointer items-start gap-3 rounded-lg py-2 has-[:checked]:bg-accent-strong/10 has-[:focus-visible]:outline-2">
-                <input type="radio" name="workflow-add-skill" className="sr-only" value={skill.id} checked={selectedSkill === skill.id} onChange={() => onSelectSkill(skill.id)} />
-                <span className="min-w-0 break-words text-sm"><span className="block">{skill.name}</span><span className="mt-2 block text-xs text-muted-foreground">{skill.description}</span>{skill.path ? <span className="block break-all text-xs">{skill.path}</span> : null}</span>
-              </label>
-            ))}
-            {matches.length === 0 ? <p className="text-sm text-muted-foreground">{skillsCount === 0 ? 'No skills available in this project.' : 'No matching skills.'}</p> : null}
-          </div>
-        )}
-        {query.trim() && !matches.some((skill) => skill.id === query.trim()) ? <Button onClick={() => onSelectSkill(query.trim())}>Use skill id “{query.trim()}” (unchecked)</Button> : null}
-        <div className="flex flex-wrap gap-3">
-          <Button variant="outline" onClick={onCancel}>Cancel</Button>
-          <Button variant="primary" disabled={!selectedSkill || stepsCount >= WB_MAX_STEPS} onClick={() => { if (selectedSkill) onAdd(selectedSkill) }}>Add selected skill</Button>
-        </div>
-        <p className="text-xs text-muted-foreground">Append the selected skill, then reorder it in the existing canvas.</p>
-        {stepsCount >= WB_MAX_STEPS ? <p role="status" className="text-sm text-muted-foreground">A workflow can contain up to {WB_MAX_STEPS} steps. Remove a step before adding another.</p> : null}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 /** Save-over (409 `exists`) and delete confirms — legacy `confirm()`, as dialogs. */
 export function WbConfirmDialogs({
   trimmedName,
@@ -599,7 +540,7 @@ function stepSkillSummary(step: WorkflowStepDef, known: RunnerSkill | undefined)
 
 /** The card's summary line: the command, the skill description, or the raw prompt. */
 function stepDescription(step: WorkflowStepDef, known: RunnerSkill | undefined): string {
-  if (step.command) return stepCommandSummary(step)
+  if (step.command !== undefined) return stepCommandSummary(step)
   if (step.skill) return stepSkillSummary(step, known)
   return step.prompt ?? ''
 }
@@ -611,7 +552,7 @@ function stepBadge(step: WorkflowStepDef, known: RunnerSkill | undefined): 'unkn
 
 /** The one-word kind line under the summary. */
 function stepKindLabel(step: WorkflowStepDef): string {
-  if (step.command) return 'Command step'
+  if (step.command !== undefined) return 'Command step'
   return step.skill ? 'Skill step' : 'Prompt step'
 }
 
@@ -717,15 +658,18 @@ function StepCardHeading({
 /** Move up/down for narrow screens — the no-drag reorder path. */
 function StepMoveButtons({
   index,
+  inRow = false,
   onMoveUp,
   onMoveDown,
 }: {
   index: number
+  /** Sits in a row that already carries the top margin (beside Edit). */
+  inRow?: boolean
   onMoveUp?: (() => void) | undefined
   onMoveDown?: (() => void) | undefined
 }) {
   return (
-    <div className="mt-3 flex flex-wrap gap-2 @min-[900px]:hidden">
+    <div className={cn('flex flex-wrap gap-2 @min-[900px]:hidden', !inRow && 'mt-3')}>
       <Button
         variant="outline"
         size="sm"
@@ -766,12 +710,15 @@ export function StepCardBody({
   onMoveUp,
   onMoveDown,
   retry,
+  onTextChange,
   overlay = false,
 }: {
   step: WorkflowStepDef
   index: number
   skills: readonly RunnerSkill[]
   onRemove?: (() => void) | undefined
+  /** Edits a Prompt or Command step's text; the drag overlay passes none, so it never edits. */
+  onTextChange?: ((text: string) => void) | undefined
   onMoveUp?: (() => void) | undefined
   onMoveDown?: (() => void) | undefined
   gripProps?: Record<string, unknown>
@@ -783,6 +730,8 @@ export function StepCardBody({
   const title = stepTitle(step)
   const description = stepDescription(step, known)
   const badge = stepBadge(step, known)
+  const textKind = onTextChange && !overlay ? textStepKind(step) : undefined
+  const [editing, setEditing] = useState(false)
 
   return (
     <div
@@ -797,7 +746,8 @@ export function StepCardBody({
       )}
     >
       <StepCardHeading index={index} title={title} badge={badge} onRemove={onRemove} gripProps={gripProps} />
-      {description ? (
+      {/* While its text is open for editing, the textarea is the summary. */}
+      {description && !(textKind && editing) ? (
         <div
           data-slot="wb-step-summary"
           className="mt-1.5 break-words text-xs leading-relaxed text-muted-foreground"
@@ -819,7 +769,15 @@ export function StepCardBody({
           {retry.sources.length > 0 ? <StepRetryTarget sources={retry.sources} /> : null}
         </div>
       ) : null}
-      {!overlay ? (
+      {textKind && onTextChange ? (
+        <>
+          <StepTextField kind={textKind} text={step[textKind] ?? ''} index={index} editing={editing} onTextChange={onTextChange} />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <StepEditToggle kind={textKind} index={index} editing={editing} onEditingChange={setEditing} />
+            <StepMoveButtons index={index} inRow onMoveUp={onMoveUp} onMoveDown={onMoveDown} />
+          </div>
+        </>
+      ) : !overlay ? (
         <StepMoveButtons index={index} onMoveUp={onMoveUp} onMoveDown={onMoveDown} />
       ) : null}
     </div>
