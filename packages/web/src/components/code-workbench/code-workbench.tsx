@@ -129,8 +129,9 @@ function WorkbenchDivider({ width, max, onResize }: { width: number; max: number
       onPointerCancel={endDrag}
       onKeyDown={onKeyDown}
       onDoubleClick={() => onResize(DEFAULT_WORKBENCH_TREE_WIDTH)}
-      // A 20px strip in place of the old gap. `touch-none` stops a touch drag from panning.
-      className="group relative hidden w-5 shrink-0 cursor-col-resize touch-none self-stretch rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:block"
+      // A 20px strip in place of the old gap; on a touch screen it reserves the 44px target
+      // (styles/accessibility.css). `touch-none` stops a touch drag from panning the page.
+      className="group relative hidden w-5 shrink-0 cursor-col-resize touch-none self-stretch rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 any-pointer-coarse:w-11 md:block"
     >
       <span
         aria-hidden="true"
