@@ -78,9 +78,10 @@ function setAll(key: string, values: readonly string[]): SearchParamsUpdate {
 export function useGithubListFilters(
   view: GithubView,
   gh: GithubData | undefined,
-  { filter, activeFilter, setFilterParam, url, writeNarrows }: GithubFilterParam,
+  { rawFilterParam, filter, activeFilter, setFilterParam, narrows, url, writeNarrows }: GithubFilterParam,
 ) {
-  const search = useGithubQueryParam(url.query, writeNarrows)
+  // The bare entry (no list key) is another screen: the phone's filter screen or the redirect.
+  const search = useGithubQueryParam(url.query, rawFilterParam !== null || narrows !== '', writeNarrows)
   const { query, setQuery } = search
   const labelFilter = url.labels
   const assigneeFilter = url.assignees
@@ -123,10 +124,10 @@ const QUERY_WRITE_DEBOUNCE_MS = 250
 
 /** The search box: its own state, so typing never waits on a navigation, seeded from `q` and
  *  written back after a pause. A `q` the box did not write (Back, a link) replaces the text, and
- *  so does a move to another page (a tab, a detail): the paused write would land on the page the
- *  user left, so it is dropped with the text. */
-function useGithubQueryParam(urlQuery: string, writeSearchParams: (update: SearchParamsUpdate) => void) {
-  const { pathname } = useLocation()
+ *  so does a move to another page (a tab, a detail, Back to filters): the paused write would land
+ *  on the page the user left, so it is dropped with the text. */
+function useGithubQueryParam(urlQuery: string, listInUrl: boolean, writeSearchParams: (update: SearchParamsUpdate) => void) {
+  const pathname = `${useLocation().pathname}${listInUrl ? '' : '#entry'}`
   const [query, setQueryState] = useState(urlQuery)
   const written = useRef(urlQuery)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -172,7 +173,8 @@ function useGithubBoardFilter(gh: GithubData | undefined, projectFilter: string,
   // A refresh can revoke metadata or unlink a board. Do not leave an invisible active filter.
   const projectsPending = gh?.projectsState === 'refreshing' || gh?.projectsState === 'unavailable'
   const activeProject = projectsPending || gh?.projects?.some(p => p.id === projectFilter) ? projectFilter : ''
-  const stale = !!gh && !projectsPending && projectFilter !== '' && activeProject === ''
+  // Only a payload that answered can say a board is gone; an unavailable one knows no boards.
+  const stale = gh?.available === true && !projectsPending && projectFilter !== '' && activeProject === ''
   useEffect(() => {
     if (stale) writeSearchParams((current) => {
       const params = new URLSearchParams(current)

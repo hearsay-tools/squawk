@@ -98,6 +98,26 @@ describe('GitHub filters in the URL', () => {
     expect(currentUrl()).toBe('/github/prs')
   })
 
+  it('drops a search write still waiting when the user goes Back to filters', async () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
+    renderAt('/github?filter=all')
+    await waitFor(() => expect(listed()).toHaveLength(2))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search issues' }), { target: { value: 'login' } })
+    fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-back-filters"]')!)
+    await waitFor(() => expect(currentUrl()).toBe('/github'))
+    // Real time on purpose: the test proves the 250 ms search write never lands, so it lets that
+    // pause pass in full.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
+    expect(currentUrl()).toBe('/github')
+  })
+
+  it('keeps the board in the URL while GitHub is unavailable', async () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ available: false, reason: 'gh is offline', issues: [], prs: [] }) })
+    renderAt('/github?board=P1')
+    await screen.findByText('GitHub is unavailable here')
+    expect(currentUrl()).toBe('/github?board=P1')
+  })
+
   it.each([
     ['Clear filters', '/github?q=login'],
     ['the last label', '/github?label=bug'],
