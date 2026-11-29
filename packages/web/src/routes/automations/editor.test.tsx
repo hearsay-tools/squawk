@@ -522,3 +522,30 @@ it('warns about unsupported placeholders when switching triggers', () => {
   fireEvent.click(screen.getByRole('button', { name: 'On a schedule' }))
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+// hearsay-tools/squawk#4511: the Copy as CLI card names the action the primary button performs.
+describe('Copy as CLI names the save action', () => {
+  const sentence = () => within(screen.getByRole('region', { name: 'Copy as CLI' })).getByRole('status').textContent
+
+  it('names Save paused on a new automation with the enable switch off', () => {
+    stubFetch(() => json(saved, 201))
+    mount()
+    expect(screen.getByRole('button', { name: 'Save paused' })).not.toBeNull()
+    expect(sentence()).toContain('The definition Save paused would create.')
+  })
+
+  it('names Save and enable once the enable switch is on', () => {
+    stubFetch(() => json(saved, 201))
+    mount()
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable after saving' }))
+    expect(screen.getByRole('button', { name: 'Save and enable' })).not.toBeNull()
+    expect(sentence()).toContain('The definition Save and enable would create.')
+  })
+
+  it('names Save changes on an existing automation', () => {
+    stubFetch(() => json({ automation: stored }))
+    mount({ automation: stored })
+    expect(screen.getByRole('button', { name: 'Save changes' })).not.toBeNull()
+    expect(sentence()).toContain('The definition Save changes would save.')
+  })
+})
