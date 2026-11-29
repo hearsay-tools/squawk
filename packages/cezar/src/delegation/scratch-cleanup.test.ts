@@ -1,3 +1,4 @@
+import '../features/jobs/jobs.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

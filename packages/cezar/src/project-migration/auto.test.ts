@@ -1,5 +1,5 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import '../built-in-server-hooks.testkit.ts';
+import '../features/automations/server-hook.testkit.ts';
 import { reportsIndex } from '../artifacts/reports-index.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

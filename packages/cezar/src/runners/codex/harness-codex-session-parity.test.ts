@@ -1,3 +1,4 @@
+import '../../features/automations/agent-tools.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { describeHarnessParity } from '../../core/harness-parity-session.cells.testkit.ts';
 import { CodexAppServerRunner } from './codex-app-server-runner.ts';

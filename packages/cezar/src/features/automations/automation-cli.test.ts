@@ -3,7 +3,7 @@ import '../../core/register-all-runners.testkit.ts';
 import { automationCheckSchema } from '@open-mercato/cezar-contract/automations';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startTestCockpit, type TestCockpit } from '../../task-cli/cockpit.testkit.ts';
+import { startAutomationsTestCockpit, type AutomationsTestCockpit } from './cockpit.testkit.ts';
 import { EXIT } from '../../task-cli/cli.ts';
 import { fetchJson, TaskCliError, type Cockpit, type HttpResult } from '../../task-cli/http.ts';
 import { automationPageUrl, bodyFromAddFlags, parseEvery, runAutomationCommand, type AutomationIo } from './automation-cli.ts';
@@ -16,7 +16,7 @@ import { SCHEDULED_TASK_NOTE, resolveDelay } from '@open-mercato/cezar-contract/
  * exit code — never the routes, which have their own tests.
  */
 describe('cez automation', () => {
-  let harness: TestCockpit;
+  let harness: AutomationsTestCockpit;
   let cockpit: Cockpit;
   let out: string[];
   let discoveries: number;
@@ -24,7 +24,7 @@ describe('cez automation', () => {
 
   beforeEach(async () => {
     vi.stubEnv('CEZ_AUTOMATIONS', '1');
-    harness = await startTestCockpit();
+    harness = await startAutomationsTestCockpit();
     cockpit = harness.cockpit;
     out = [];
     discoveries = 0;

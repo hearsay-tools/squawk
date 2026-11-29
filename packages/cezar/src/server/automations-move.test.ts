@@ -1,6 +1,6 @@
 import '../features/github/built-in-forges.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
-import '../built-in-http-routes.testkit.ts';
+import '../features/automations/http-routes.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';

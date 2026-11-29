@@ -1,3 +1,4 @@
+import '../../features/automations/agent-tools.testkit.ts';
 import '../../ci-wait/tools.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';

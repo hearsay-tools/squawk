@@ -1,3 +1,4 @@
+import '../features/automations/agent-tools.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from './runner-registry.testkit.ts';

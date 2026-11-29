@@ -1,4 +1,4 @@
-import '../built-in-capabilities.testkit.ts';
+import '../features/automations/capability.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { Home } from '../home/home.ts';

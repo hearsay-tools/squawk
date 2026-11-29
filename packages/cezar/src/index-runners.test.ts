@@ -66,6 +66,10 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
     mkdirSync(account.configDir);
     Home.seed(legacy, legacy.workspaceConfig, { agentProfiles: [account],
       projects: [{ root: '/project', agentProfile: { claude: 'work' } }] });
+    // The boot loads every bundled feature, so their parts are in the tables cli-boot seals.
+    await import('./packages/cezar/src/features/automations/boot.testkit.ts');
+    await import('./packages/cezar/src/features/jobs/jobs.testkit.ts');
+    await import('./packages/cezar/src/features/mcp/cli-command.testkit.ts');
     await import('./packages/cezar/src/cli-boot.testkit.ts');
     const env = { HSQ_URL: 'http://127.0.0.1:1' };
     assert.equal(await runSubcommand(['remote-settings', 'status'], env,

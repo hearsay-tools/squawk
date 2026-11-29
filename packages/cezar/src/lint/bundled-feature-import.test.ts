@@ -1,39 +1,12 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { checkRule, ruleCases } from './ast-rule.testkit.ts';
-import {
-  bundledFeatureImport,
-  bundledFeatureImportBaselineFile,
-  bundledFeatureImports,
-  bundledFeatureImportVisitors,
-  featureFolder,
-  featureTarget,
-  staleBundledFeatureImports,
-} from './bundled-feature-import.ts';
+import { bundledFeatureImport, featureFolder, featureTarget } from './bundled-feature-import.ts';
 
 const core = 'packages/cezar/src/workflows/run/run-settlement.ts';
 const shell = 'packages/cezar/src/built-in-run-slots.ts';
 const feature = 'packages/cezar/src/features/jobs/removal-slot.ts';
 const sharedTestkit = 'packages/cezar/src/server/forge-fixture.testkit.ts';
 const githubTestkit = 'packages/cezar/src/features/github/forge-fixture.testkit.ts';
-
-const dirs: string[] = [];
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function tempRepo(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'cez-bundled-feature-'));
-  dirs.push(root);
-  for (const [relative, content] of Object.entries(files)) {
-    const path = join(root, relative);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
-  }
-  return root;
-}
 
 describe('bundled-feature-import (hearsay-tools/squawk#4314)', () => {
   it('finds the feature folder of a path, but not of the features root or a path outside it', () => {
@@ -123,46 +96,14 @@ describe('bundled-feature-import (hearsay-tools/squawk#4314)', () => {
     expect(crossFeature?.message).toContain('packages/cezar/src/features/github/index.ts is inside packages/cezar/src/features/github/');
   });
 
-  it('honors the testkit baseline for testkits only and never for non-testkit source files', () => {
-    const rule = {
-      ...bundledFeatureImport,
-      create: (report: Parameters<typeof bundledFeatureImportVisitors>[0], { file }: { file: string }) =>
-        bundledFeatureImportVisitors(report, file, [
-          { file: sharedTestkit, target: 'packages/cezar/src/features/github/index.ts', count: 1 },
-          { file: core, target: 'packages/cezar/src/features/jobs/job.ts', count: 1 },
-        ]),
-    };
-    expect(checkRule(rule, sharedTestkit, "import { githubForge } from '../features/github/index.ts';\n")).toEqual([]);
-    expect(checkRule(rule, sharedTestkit, "import { githubForge } from '../features/github/index.ts';\nimport type { GithubForge } from '../features/github/index.ts';\n")).toHaveLength(1);
-    expect(checkRule(rule, core, "import { jobRunsIn } from '../../features/jobs/job.ts';\n")).toHaveLength(1);
-  });
-
-  it('reports stale, duplicate, and non-testkit entries in the baseline', () => {
-    const root = tempRepo({
-      [bundledFeatureImportBaselineFile]: JSON.stringify({
-        entries: [
-          { file: sharedTestkit, target: 'packages/cezar/src/features/jobs/index.ts', count: 1 },
-          { file: sharedTestkit, target: 'packages/cezar/src/features/jobs/index.ts', count: 1 },
-          { file: 'packages/cezar/src/gone.testkit.ts', target: 'packages/cezar/src/features/jobs/index.ts', count: 1 },
-          { file: core, target: 'packages/cezar/src/features/jobs/job.ts', count: 1 },
-        ],
-      }),
-      [sharedTestkit]: "import { jobCliCommand } from '../features/jobs/index.ts';\n",
-      [core]: "import { jobRunsIn } from '../../features/jobs/job.ts';\n",
-    });
-    expect(staleBundledFeatureImports(root)).toEqual([
-      `${bundledFeatureImportBaselineFile} cez/bundled-feature-import: stale or invalid entry ${sharedTestkit} → packages/cezar/src/features/jobs/index.ts (lists 1, the file has 1); lower the count or remove the entry`,
-      `${bundledFeatureImportBaselineFile} cez/bundled-feature-import: stale or invalid entry packages/cezar/src/gone.testkit.ts → packages/cezar/src/features/jobs/index.ts (lists 1, the file has 0); lower the count or remove the entry`,
-      `${bundledFeatureImportBaselineFile} cez/bundled-feature-import: stale or invalid entry ${core} → packages/cezar/src/features/jobs/job.ts (lists 1, the file has 1); lower the count or remove the entry`,
-    ]);
-  });
-
-  it('counts expression-free template literal require calls and ignores interpolated ones', () => {
+  it('reports expression-free template literal require calls and ignores interpolated ones', () => {
     const source = [
       'const a = require(`../features/jobs/job.js`);',
       'const b = (id: string) => require(`../features/${id}/job.js`);',
     ].join('\n');
-    expect(bundledFeatureImports(sharedTestkit, source)).toEqual(['packages/cezar/src/features/jobs/job.ts']);
+    const findings = checkRule(bundledFeatureImport, sharedTestkit, source);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('packages/cezar/src/features/jobs/job.ts is inside packages/cezar/src/features/jobs/');
   });
 
   it('applies to non-test sources and testkits, and stays out of tests, specs, type declarations and fixtures', () => {

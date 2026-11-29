@@ -1,17 +1,18 @@
-import '../ci-wait/tools.testkit.ts';
+import './agent-tools.testkit.ts';
+import '../../ci-wait/tools.testkit.ts';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 
-import { testHome } from '../home/test-home.testkit.ts';
-import { createAutomationService, type AutomationServiceProject } from '../features/automations/service.ts';
-import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService, type AutomationToolService } from '../features/automations/tool-adapter.ts';
-import { AutomationStore } from '../features/automations/store.ts';
-import type { GithubPoller } from '../features/automations/github-poller.ts';
-import { describeWaitCells, nativeWire, waitOfKind, fireTimer } from './waits-parity-fixture.testkit.ts';
-import { manager, root, store, until, restart } from './worker-wait-core.testkit.ts';
-import { toolCall } from './waits-parity.testkit.ts';
-import { QUICK_TASK_WORKFLOW } from './types.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { createAutomationService, type AutomationServiceProject } from './service.ts';
+import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService, type AutomationToolService } from './tool-adapter.ts';
+import { AutomationStore } from './store.ts';
+import type { GithubPoller } from './github-poller.ts';
+import { describeWaitCells, nativeWire, waitOfKind, fireTimer } from '../../workflows/waits-parity-fixture.testkit.ts';
+import { manager, root, store, until, restart } from '../../workflows/worker-wait-core.testkit.ts';
+import { toolCall } from '../../workflows/waits-parity.testkit.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
 
 /** These cells use HARNESS_ADAPTERS through the wait fixture. Every tool call crosses the
  * runner's native mock wire and the real bundled MCP adapter or extension and controller. */

@@ -1,4 +1,5 @@
 import '../../built-in-wait-kinds.testkit.ts';
+import '../../features/automations/agent-tools.testkit.ts';
 import '../tools.testkit.ts';
 import { CiToolController } from '../controller.ts';
 const controller = await CiToolController.start();

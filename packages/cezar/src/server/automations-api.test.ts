@@ -39,7 +39,7 @@ import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import '../built-in-http-routes.testkit.ts';
+import '../features/automations/http-routes.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
