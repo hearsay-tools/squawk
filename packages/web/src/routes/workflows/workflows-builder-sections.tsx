@@ -161,7 +161,7 @@ export function WbHeaderActions({
   onDeleteRequest: () => void
 }) {
   return (
-    <div data-slot="wb-actions" className="flex flex-wrap items-center gap-2">
+    <div data-slot="wb-actions" className="contents">
       <PageShellActionButton type="button" variant="outline" data-slot="wb-import" onClick={onImportToggle}>
         <UploadIcon aria-hidden="true" className="size-4" />
         Import
