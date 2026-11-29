@@ -124,6 +124,19 @@ describe('Settings → Appearance: Saved cues', () => {
     expect(cueOf('Theme')).toBe('Saved')
   })
 
+  it('shows no cue when the browser refuses to store the theme', async () => {
+    renderSection(['cezar'])
+    const theme = await screen.findByRole('radiogroup', { name: 'Theme' })
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    try {
+      const target = [...theme.querySelectorAll<HTMLElement>('[role="radio"]')].find((radio) => radio.getAttribute('aria-checked') !== 'true')!
+      fireEvent.click(target)
+      expect(cueOf('Theme')).toBe('')
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+
   it('shows the cue after a density change once the workspace write lands', async () => {
     renderSection(['cezar'])
     const density = await screen.findByRole('radiogroup', { name: 'Density' })

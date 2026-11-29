@@ -144,7 +144,8 @@ export function AppearanceSection() {
   const { theme, setTheme } = useTheme()
   const { accent, density, width, setAccent, setDensity, setWidth } = useAppearance()
   // Accent, density and width are workspace writes, so each shows the cue once its write lands.
-  // Theme is stored in this browser, so its write is done once setTheme returns.
+  // Theme is stored in this browser: its write is done once setTheme returns, and a browser that
+  // refuses storage keeps the theme for this page only, so it shows no cue.
   const themeCue = useSavedCue()
   const accentCue = useSavedCue()
   const densityCue = useSavedCue()
@@ -165,8 +166,7 @@ export function AppearanceSection() {
           value={theme}
           options={THEME_OPTIONS}
           onChange={(next) => {
-            setTheme(next)
-            themeCue.flash()
+            if (setTheme(next)) themeCue.flash()
           }}
         />
       </SettingsField>
