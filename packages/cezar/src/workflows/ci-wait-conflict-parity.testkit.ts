@@ -24,7 +24,7 @@ const resources = { github: undefined as GithubCiClient | undefined,
 function acquireReplayCiResources(workspace: object) {
   const shared = acquireCiResources(workspace);
   // Each restart owns a fresh supervisor. The initial fixture chooses its wire later.
-  let selected = resources.github ? new CiWatcherSupervisor({ github: resources.github }) : undefined;
+  let selected = resources.github ? new CiWatcherSupervisor({ port: resources.github }) : undefined;
   const current = () => selected ??= resources.supervisor!;
   // The manager holds this forwarding boundary before the test chooses its GitHub wire.
   const supervisor = {
@@ -76,7 +76,7 @@ describe('native conflict observation durability and wake parity', { timeout: 35
       const gate = join(root, 'release-checks'), log = join(root, 'gh-queries.ndjson');
       resources.github = new GithubCiClient({ command: { file: process.execPath,
         args: [fileURLToPath(new URL('./ci-conflict-gh.testkit.mjs', import.meta.url)), gate, log] } });
-      const supervisor = new CiWatcherSupervisor({ github: resources.github });
+      const supervisor = new CiWatcherSupervisor({ port: resources.github });
       resources.supervisor = supervisor;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => store.getRun(run.id)?.status === 'waiting');

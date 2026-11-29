@@ -4,6 +4,7 @@ import { waitErrorCodeSchema, type Wait, type WaitRegistrationReceipt } from '@o
 import { squawkWaitRequestSchema, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { SquawkToolHandlers, WaitRegistration } from '../../ci-wait/controller.ts';
 import { waitErrorMessage } from '../../ci-wait/errors.ts';
+import { PrWaitRefusal } from '../../core/forge-pr-wait.ts';
 import { openWaitList, waitAnswerKind } from '../waits.ts';
 import type { ToolHost } from './squawk-tools.ts';
 import { registrationIdentity, replayRegistration } from './wait-registration.ts';
@@ -22,7 +23,8 @@ function refused(host: ToolHost, runId: string, request: SquawkWaitRequestInput,
   if (!code.success) throw error;
   const retained = 'retainedWait' in fields ? openWaitList([fields.retainedWait as Wait])[0] : undefined;
   return { answer: { ok: false, effect: 'refused', operation_id: request.operation_id, code: code.data,
-    message: waitErrorMessage(code.data), open_waits: openWaitList(host.store.getRun(runId)?.waits ?? []),
+    // A PR wait refusal names the forge and what it lacks (spec 2026-11-28-forge-plugin-seam, decision 4).
+    message: error instanceof PrWaitRefusal ? error.message : waitErrorMessage(code.data), open_waits: openWaitList(host.store.getRun(runId)?.waits ?? []),
     ...(retained ? { retained_wait: retained } : {}) } };
 }
 // Serialize only overlapping retries of one operation. Different operations retain their

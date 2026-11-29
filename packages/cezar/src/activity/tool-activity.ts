@@ -5,7 +5,7 @@ import type { ToolStatus, UiEvent, UiToolItem } from '../core/ui-events.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { RunLifecycleSource, RunLookup, RunRedaction } from '../runs/ports.ts';
 import type { ToolActivitySource } from './read-model.ts';
-import { clampText } from './text.ts';
+import { clampText } from '../core/clamp-text.ts';
 
 const TERMINAL: ReadonlySet<ToolStatus> = new Set(['completed', 'failed', 'declined']);
 /** How many completed tool item ids an entry remembers. */

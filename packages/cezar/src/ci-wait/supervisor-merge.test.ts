@@ -52,7 +52,7 @@ class ScriptedGithub extends GithubCiClient {
 const services: CiWatcherSupervisor[] = [];
 const controllers: AbortController[] = [];
 function start(github: GithubCiClient, over: Partial<CiWait> = {}, supervisor?: CiWatcherSupervisor) {
-  const service = supervisor ?? new CiWatcherSupervisor({github});
+  const service = supervisor ?? new CiWatcherSupervisor({port: github});
   if (!supervisor) services.push(service);
   const controller = new AbortController(); controllers.push(controller);
   return {service, controller, result: service.watch(wait(over), controller.signal)};
@@ -134,7 +134,7 @@ it.each(['merge', 'merge_or_blocked'] as const)('reports %s cancellation when th
 
 it('holds no watcher slot, so a checks wait settles beside many open merge waits', async () => {
   vi.useFakeTimers(); const github = new ScriptedGithub();
-  const supervisor = new CiWatcherSupervisor({github}); services.push(supervisor);
+  const supervisor = new CiWatcherSupervisor({port: github}); services.push(supervisor);
   const merges = Array.from({length: 5}, () => start(github, {}, supervisor));
   await vi.advanceTimersByTimeAsync(1);
   const checks = start(github, {until: 'checks'}, supervisor);

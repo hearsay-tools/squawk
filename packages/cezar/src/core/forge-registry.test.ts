@@ -47,6 +47,11 @@ describe('forge registry (hearsay-tools/squawk#4471)', () => {
       expect(() => reg.checkForgeRegistration(broken), member).toThrow(new RegExp(`'broken' ${member} must be a function`));
     }
     expect(() => reg.checkForgeRegistration(null as unknown as ForgeDefinition)).toThrow(/must be an object/);
+    // hearsay-tools/squawk#4474: an optional PR wait member is a function when set.
+    for (const member of ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress'] as const) {
+      const broken = { ...forge('optional', () => true), [member]: 'yes' } as unknown as ForgeDefinition;
+      expect(() => reg.checkForgeRegistration(broken), member).toThrow(new RegExp(`'optional' ${member} must be a function when set`));
+    }
     const asyncMatcher = (async () => true) as unknown as () => boolean;
     expect(() => reg.checkForgeRegistration(forge('async', asyncMatcher))).toThrow(/'async' matchRemote must be synchronous/);
   });

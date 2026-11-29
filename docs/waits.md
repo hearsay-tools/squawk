@@ -1,7 +1,7 @@
 # Waiting for PR checks, merges and timers
 
 An agent waits on something outside its turn with `cezar_wait`. With `kind: "pr"` and
-a GitHub PR URL in `pr`, Squawk watches the PR outside the model: its checks
+a PR URL in `pr`, Squawk watches the PR outside the model: its checks
 (`until: "checks"`, the default), its eventual merge (`until: "merge"`), or a merge
 the agent has requested (`until: "merge_or_blocked"`). The last target wakes when
 the PR merges, closes, conflicts, or is neither queued nor scheduled for auto-merge.
@@ -16,9 +16,14 @@ conflicts. Only `merged` confirms success. The optional
 `timeout_seconds` defaults to 1,800 and accepts 1–7,200. With `kind: "timer"`,
 `seconds` (60–7,200) and an optional `note`, Squawk wakes the agent at that time and
 hands the note back. No authored configuration or worker delegation permission is
-needed. A PR wait requires `gh`, access to the repository, and a supported GitHub
-host; GitHub Enterprise hosts must already be recognized by the forge/auth
-configuration. Tool startup itself makes no GitHub request. With **Monitoring
+needed. A PR wait reads the PR through the forge that serves the URL's host: the
+bundled GitHub forge serves `github.com` and needs `gh` and access to the repository;
+a forge plugin can add another host, with `/pull/N` or `/pulls/N` URLs. A host that no
+forge serves is refused with `unsupported_host`. `until: "merge"` works on every forge.
+`until: "checks"` needs a forge that reports checks, and `until: "merge_or_blocked"`
+one that reports merge progress; a forge without them refuses the wait with
+`unsupported_host` and names itself. A forge read that fails is retried inside the
+deadline. Tool startup itself makes no forge request. With **Monitoring
 wake-up** turned off in **Settings → Resources**, `cezar_wait` refuses a timer
 (`timers_disabled`); once the automatic-wake budget of 40 is spent, it refuses one
 with `wake_budget_spent`, and a run with nothing else to wait on waits for you. The

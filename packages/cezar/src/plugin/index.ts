@@ -21,6 +21,18 @@ export type {
 } from '../core/forge-registry.ts';
 /** Throw it from a forge method to report a rate limit: pollers pause instead of failing. */
 export { ForgeRateLimitedError } from '../core/forge-registry.ts';
+export type {
+  ForgeCheck,
+  ForgeChecksObservation,
+  ForgeMergeProgress,
+  ForgeMergeRequest,
+  ForgeMergeState,
+  ForgePrWaitMethods,
+  ForgeRunFailure,
+  ForgeWorkflowRuns,
+} from '../core/forge-pr-wait.ts';
+/** Throw it from a forge's PR wait method to choose the wait error code. */
+export { PrWaitError } from '../core/forge-pr-wait.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
 export type {
   HttpBundleRouteDefinition,

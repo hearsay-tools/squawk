@@ -9,7 +9,7 @@ import type { z } from 'zod';
 /** Safe diagnostics shared by the manager and private transport. Never forward raw errors. */
 const messages: Record<CiWaitErrorCode, string> = {
   wait_conflict: 'A different CI wait is already active for this run.',
-  unsupported_host: 'GitHub Enterprise host is not recognized; use a host configured with the existing GitHub authentication.',
+  unsupported_host: 'No forge serves the host of this pull request URL. Squawk waits on pull requests of github.com and of the hosts its forge plugins add.',
   gh_missing: 'Install GitHub CLI (gh) to wait for CI.',
   authentication: 'Authenticate GitHub CLI with gh auth login and retry.',
   inaccessible_pr: 'The pull request is inaccessible; check its URL and GitHub permissions.',
@@ -196,7 +196,7 @@ export function doneInvalidInput(error?: z.ZodError): string {
 const WAIT_FIELD_RULES: Record<string, string> = {
   // hearsay-tools/cezarion#1425: an agent still sending kind "ci" learns the new spelling here.
   kind: 'must be "pr", "worker", "request", "peer", "timer" or "process" (kind "ci" was replaced by kind "pr"); ask the user with cezar_ask',
-  pr: 'must be an HTTPS GitHub pull request URL (kind "pr")',
+  pr: 'must be an HTTPS pull request URL (kind "pr")',
   until: 'must be "checks", "merge" or "merge_or_blocked" (kind "pr")',
   wake_on_conflict: 'must be true or false (kind "pr")',
   checks: 'must be "required" or "all" (kind "pr")',

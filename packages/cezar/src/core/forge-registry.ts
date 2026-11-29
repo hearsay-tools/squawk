@@ -18,6 +18,7 @@ import type {
   GithubSearchData,
 } from '@open-mercato/cezar-contract/github';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
+import { PR_WAIT_METHODS, type ForgePrWaitMethods } from './forge-pr-wait.ts';
 import type { RepoHandleDiscovery } from './repo-handle-discovery.ts';
 import { createKeyedRegistry } from './registry.ts';
 
@@ -214,8 +215,11 @@ export interface ForgeProjectClient extends ForgeProjectClientOptional {
   pullRequestComments(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;
 }
 
-/** What `SquawkPluginApi.registerForge` takes. One object serves every project of its forge. */
-export interface ForgeDefinition {
+/**
+ * What `SquawkPluginApi.registerForge` takes. One object serves every project of its forge. The
+ * optional PR wait members (`ForgePrWaitMethods`) serve `cezar_wait` with `kind: "pr"`.
+ */
+export interface ForgeDefinition extends ForgePrWaitMethods {
   /** Forge id, such as `github`. Health `forge.kind` and the project list's `forge` carry it. */
   readonly id: string;
   /** Display name. */
@@ -245,6 +249,9 @@ function checkShape(definition: ForgeDefinition): void {
   if (typeof definition.label !== 'string' || definition.label.length === 0) throw new Error(`Forges: '${definition.id}' needs a label.`);
   for (const member of DEFINITION_FUNCTIONS) {
     if (typeof definition[member] !== 'function') throw new Error(`Forges: '${definition.id}' ${member} must be a function.`);
+  }
+  for (const member of PR_WAIT_METHODS) {
+    if (definition[member] !== undefined && typeof definition[member] !== 'function') throw new Error(`Forges: '${definition.id}' ${member} must be a function when set.`);
   }
   if (definition.matchRemote.constructor?.name === 'AsyncFunction') throw new Error(`Forges: '${definition.id}' matchRemote must be synchronous.`);
 }

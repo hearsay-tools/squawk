@@ -1,8 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
-import { githubRequestGate, RequestPermits } from '../core/github-request-gate.ts';
-import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState, type GithubPrMetadata, type GithubWorkflowRuns } from './github.ts';
-import type { GithubMergeRequest } from './merge-progress.ts';
+import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult, type PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
+import { RequestPermits } from '../core/github-request-gate.ts';
+import { PrWaitError, type ForgeCheck, type ForgeMergeProgress, type ForgeMergeRequest, type ForgeMergeState, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
 import { CiProgressRegistry } from './progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { stripTerminal } from './text.ts';
@@ -25,29 +25,45 @@ function safeLink(value: string): string {
     return url.href.length <= 2048 ? url.href : '';
   } catch { return ''; }
 }
-function transientQuery(error: unknown): error is CiGithubError {
-  return error instanceof CiGithubError && (error.code === 'command_failed' || error.code === 'query_timeout');
+function transientQuery(error: unknown): error is PrWaitError {
+  return error instanceof PrWaitError && (error.code === 'command_failed' || error.code === 'query_timeout');
 }
 function failureDiagnostic(error: unknown): string {
-  return error instanceof CiGithubError ? `${error.code}: ${error.message}` : 'unavailable: CI watcher failed; register a new wait.';
+  return error instanceof PrWaitError ? `${error.code}: ${error.message}` : 'unavailable: CI watcher failed; register a new wait.';
+}
+/** The mergeability fields a read reported, for a result. */
+function mergeability(state: Pick<ForgeMergeState, 'mergeable' | 'mergeStateStatus'> | undefined): Pick<ForgeMergeState, 'mergeable' | 'mergeStateStatus'> {
+  return { ...(state?.mergeable ? { mergeable: state.mergeable } : {}), ...(state?.mergeStateStatus !== undefined ? { mergeStateStatus: state.mergeStateStatus } : {}) };
+}
+/** One merge wait read: the merge progress for `merge_or_blocked`, else the PR's merge state. */
+async function readMerge(wait: CiWait, port: PrWaitPort, signal: AbortSignal): Promise<{ last: ForgeMergeState; progress?: ForgeMergeProgress }> {
+  if (wait.until === 'merge_or_blocked' && port.mergeProgress) {
+    const progress = await port.mergeProgress(wait, signal);
+    return { last: progress, progress };
+  }
+  return { last: await port.readPullRequest(wait, signal) };
+}
+/** What a `merged` result carries of the merge. */
+function mergedFields(state: ForgeMergeState): ObservationExtra {
+  return { ...(state.mergedAt ? { mergedAt: state.mergedAt } : {}), ...(state.mergeCommitSha ? { mergeCommitSha: state.mergeCommitSha } : {}) };
 }
 /**
  * The checks that decide a cancellation or an early failure (hearsay-tools/squawk#3972): the
  * required ones. A head with no required check (no branch protection or ruleset) counts every check.
  */
-function deciding(checks: GithubCheck[]): GithubCheck[] {
+function deciding(checks: ForgeCheck[]): ForgeCheck[] {
   const required = checks.filter(c => c.required);
   return required.length ? required : checks;
 }
 /** The outcome of settled checks. A cancelled check that is not required never decides it. */
-function settledOutcome(checks: GithubCheck[]): 'failed' | 'cancelled' | 'passed' | 'skipped' {
+function settledOutcome(checks: ForgeCheck[]): 'failed' | 'cancelled' | 'passed' | 'skipped' {
   if (checks.some(c => c.bucket === 'fail')) return 'failed';
   if (deciding(checks).some(c => c.bucket === 'cancel')) return 'cancelled';
   if (checks.some(c => c.bucket === 'pass')) return 'passed';
   return 'skipped';
 }
 /** The outcome the workflow runs of the head force on settled checks, with its diagnostic. */
-function runsOutcome(runs: GithubWorkflowRuns): { outcome: 'startup_failure' | 'failed'; diagnostic: string } | undefined {
+function runsOutcome(runs: ForgeWorkflowRuns): { outcome: 'startup_failure' | 'failed'; diagnostic: string } | undefined {
   const failure = runs.failures.find(run => run.conclusion === 'startup_failure') ?? runs.failures[0];
   if (!failure) return undefined;
   const workflow = `Workflow "${clean(failure.workflow, 256)}" run ${failure.id}`;
@@ -59,7 +75,7 @@ function runsOutcome(runs: GithubWorkflowRuns): { outcome: 'startup_failure' | '
  * Check records that have a conclusion while their status still reads as running, within `budget`
  * UTF-8 bytes, so the diagnostic beside them stays under the result's 4096-byte limit.
  */
-function staleDiagnostic(checks: GithubCheck[], budget: number): string | undefined {
+function staleDiagnostic(checks: ForgeCheck[], budget: number): string | undefined {
   return nameList('Stale check records (a conclusion, but a status other than completed): ', checks.filter(c => c.stale).map(c => clean(c.name, 256)), budget);
 }
 /** `prefix` and `items` joined by "; " within `budget` UTF-8 bytes, or undefined with no item. */
@@ -77,7 +93,7 @@ function nameList(prefix: string, items: string[], budget: number): string | und
  * covers only the required checks and leaves others out; `required` on a PR with no required check
  * covers every check, as `all` does.
  */
-function checksScope(wait: CiWait, rows: GithubCheck[]): { scoped: GithubCheck[]; narrowed: boolean } {
+function checksScope(wait: CiWait, rows: ForgeCheck[]): { scoped: ForgeCheck[]; narrowed: boolean } {
   const narrowed = wait.checks === 'required' && rows.some(c => c.required);
   return { scoped: narrowed ? rows.filter(c => c.required) : rows, narrowed };
 }
@@ -86,14 +102,14 @@ function checksScope(wait: CiWait, rows: GithubCheck[]): { scoped: GithubCheck[]
  * "N more." tail and the joining space under 4096 bytes; the scope note is left out when `text`
  * leaves too little room for it.
  */
-function scopeNoted(wait: CiWait, rows: GithubCheck[], narrowed: boolean, text: string): { diagnostic?: string } {
+function scopeNoted(wait: CiWait, rows: ForgeCheck[], narrowed: boolean, text: string): { diagnostic?: string } {
   const room = 4000 - Buffer.byteLength(text);
   const scope = room >= 256 ? scopeDiagnostic(wait, rows, narrowed, room) : undefined;
   const joined = [text, scope].filter(Boolean).join(' ');
   return joined ? { diagnostic: joined } : {};
 }
 /** What the result says about the scope: the checks it left out that are not done, or the fallback. */
-function scopeDiagnostic(wait: CiWait, rows: GithubCheck[], narrowed: boolean, budget: number): string | undefined {
+function scopeDiagnostic(wait: CiWait, rows: ForgeCheck[], narrowed: boolean, budget: number): string | undefined {
   if (wait.checks !== 'required') return undefined;
   if (!narrowed) return 'No check is required on this PR, so this wait covered every check.';
   const open = rows.filter(c => !c.required && c.bucket !== 'pass' && c.bucket !== 'skipping')
@@ -102,17 +118,17 @@ function scopeDiagnostic(wait: CiWait, rows: GithubCheck[], narrowed: boolean, b
 }
 type ObservationExtra = Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic' | 'mergeable' | 'mergeStateStatus' | 'mergedAt' | 'mergeCommitSha' | 'mergeBlock'>>;
 /** The queue removed the PR because it merged; GitHub can still read the PR as `OPEN` for a moment. */
-function queueMerged(request: GithubMergeRequest): boolean {
+function queueMerged(request: ForgeMergeRequest): boolean {
   return request.event?.kind === 'queue_removal' && request.event.reason?.toLowerCase() === 'merged';
 }
-function blockedMerge(state: GithubPrMergeState, request: GithubMergeRequest): ObservationExtra | undefined {
+function blockedMerge(state: ForgeMergeState, request: ForgeMergeRequest): ObservationExtra | undefined {
   const conflict = state.mergeable === 'CONFLICTING';
   if (!conflict && (request.isInMergeQueue || request.autoMergeEnabled || queueMerged(request))) return undefined;
   return { mergeBlock: { ...request, reason: conflict ? 'conflict' : 'no_pending_merge' },
     diagnostic: conflict ? 'The initiated merge conflicts with its base. Inspect the PR before taking action.'
       : 'No merge is pending: the PR is neither queued nor scheduled for auto-merge. Inspect the external evidence before taking action.' };
 }
-function observation(wait: CiWait, result: CiWaitResult['outcome'], rows: GithubCheck[], extra: ObservationExtra = {}): CiWaitResult {
+function observation(wait: CiWait, result: CiWaitResult['outcome'], rows: ForgeCheck[], extra: ObservationExtra = {}): CiWaitResult {
   const checks = rows.slice(0, 100).map(row => ({name:clean(row.name,256),state:clean(row.state,256),link:safeLink(row.link)}));
   const value: CiWaitResult = { outcome: result, headSha: wait.headSha, observedAt: new Date().toISOString(), checks, totalChecks: rows.length, truncated: rows.length > checks.length || rows.some((row,i) => i < checks.length && (row.name !== checks[i]!.name || row.state !== checks[i]!.state || row.link !== checks[i]!.link)), ...extra };
   while (Buffer.byteLength(JSON.stringify(value)) > CI_RESULT_LIMIT && checks.length) { checks.pop(); value.truncated = true; }
@@ -124,23 +140,32 @@ function malformedWait(wait: CiWait): CiWaitResult {
   return observation({ ...wait, headSha }, 'error', [], { diagnostic: 'malformed_data: Persisted CI wait is invalid; an all-zero head denotes an unavailable original identity. Register a new wait.' });
 }
 
-/** One shared instance per workspace; queues watchers FIFO without extending their deadlines. */
+/**
+ * One shared instance per workspace; queues watchers FIFO without extending their deadlines. Each
+ * wait reads its PR through the port of the forge its URL names (hearsay-tools/squawk#4474).
+ */
 export class CiWatcherSupervisor {
   private readonly lifetime = new AbortController();
   private readonly slots = new RequestPermits(CI_WATCHER_LIMIT);
-  private readonly github: GithubCiClient;
+  private readonly portFor: (url: string) => PrWaitPort;
   private readonly current = new Map<string, Promise<CiWaitResult>>();
   /** The check progress of each watched wait, for the activity view. It never decides an outcome. */
   private readonly progress: CiProgressRegistry;
-  constructor(options: { github?: GithubCiClient; progress?: CiProgressRegistry } = {}) {
-    this.github = options.github ?? new GithubCiClient({ gate: githubRequestGate });
+  /** `port` serves every URL, for a test; the default is the forge that serves the URL's host. */
+  constructor(options: { port?: PrWaitPort; progress?: CiProgressRegistry } = {}) {
+    const { port } = options;
+    this.portFor = port ? () => port : forgePrWaitPort;
     this.progress = options.progress ?? new CiProgressRegistry();
   }
 
-  async resolve(pr: string, signal?: AbortSignal): Promise<CiPrIdentity> {
+  /** A PR URL's identity, or the refusal of decision 4 when its forge cannot serve `until`. */
+  async resolve(pr: string, signal?: AbortSignal, until: PrWaitUntil = 'checks'): Promise<CiPrIdentity> {
+    const port = this.portFor(pr);
+    const refusal = prWaitRefusal(port, until);
+    if (refusal) throw refusal;
     const bounded = AbortSignal.any([this.lifetime.signal, ...(signal ? [signal] : []), AbortSignal.timeout(10_000)]);
-    try { return await this.github.resolve(pr, bounded); }
-    catch (error) { if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) throw new CiGithubError('query_timeout', 'PR registration exceeded ten seconds; retry when GitHub is available.'); throw error; }
+    try { return await port.resolve(pr, bounded); }
+    catch (error) { if (bounded.aborted && !this.lifetime.signal.aborted && !signal?.aborted) throw new PrWaitError('query_timeout', `PR registration exceeded ten seconds; retry when ${port.label} is available.`); throw error; }
   }
   watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult> {
     const existing = this.current.get(wait.id);
@@ -161,13 +186,13 @@ export class CiWatcherSupervisor {
    * removal for a merge reads again on the retry schedule until GitHub reports the merge.
    * Transient failures retry inside the deadline, which then names the last one.
    */
-  private async runMerge(wait: CiWait, caller: AbortSignal, signal: AbortSignal): Promise<CiWaitResult> {
-    let last: GithubPrMergeState | undefined;
-    let lastQueryError: CiGithubError | undefined;
+  private async runMerge(wait: CiWait, port: PrWaitPort, caller: AbortSignal, signal: AbortSignal): Promise<CiWaitResult> {
+    let last: ForgeMergeState | undefined;
+    let lastQueryError: PrWaitError | undefined;
     let retry = 0;
     let settle = 0;
     const observe = (result: CiWaitResult['outcome'], extra: ObservationExtra = {}) => observation(wait, result, [], {
-      ...(last ? { mergeable: last.mergeable, mergeStateStatus: last.mergeStateStatus } : {}),
+      ...mergeability(last),
       ...(last && last.headSha !== wait.headSha ? { observedHeadSha: last.headSha } : {}),
       ...extra,
     });
@@ -178,11 +203,12 @@ export class CiWatcherSupervisor {
     };
     while (!signal.aborted) {
       try {
-        const progress = wait.until === 'merge_or_blocked' ? await this.github.mergeProgress(wait, signal) : undefined;
-        last = progress ?? await this.github.mergeState(wait, signal);
+        const read = await readMerge(wait, port, signal);
+        const { progress } = read;
+        last = read.last;
         signal.throwIfAborted();
         retry = 0; lastQueryError = undefined;
-        if (last.state === 'MERGED') return observe('merged', { ...(last.mergedAt ? { mergedAt: last.mergedAt } : {}), ...(last.mergeCommitSha ? { mergeCommitSha: last.mergeCommitSha } : {}) });
+        if (last.state === 'MERGED') return observe('merged', mergedFields(last));
         if (last.state === 'CLOSED') return observe('closed', {diagnostic: 'The pull request was closed without merging.'});
         const blocked = progress && blockedMerge(last, progress.mergeRequest);
         if (blocked) return observe('blocked', blocked);
@@ -207,16 +233,16 @@ export class CiWatcherSupervisor {
   }
 
   /**
-   * Own one gh checks watcher until it exits, including abort cleanup, while taking a full snapshot
+   * Own one checks watcher until it exits, including abort cleanup, while taking a full snapshot
    * every `CI_PROBE_MS`: a check whose record keeps a running status after it concluded never ends
-   * the watcher (hearsay-tools/squawk#3972).
+   * the watcher (hearsay-tools/squawk#3972). A forge without `watchChecks` only takes the snapshots.
    */
-  private async watchChecks(wait: CiWait, signal: AbortSignal, snapshot: () => Promise<CiWaitResult | undefined>,
+  private async watchChecks(wait: CiWait, reads: PrChecksReads, signal: AbortSignal, snapshot: () => Promise<CiWaitResult | undefined>,
     queuedDeadline: number): Promise<CiWaitResult | undefined> {
     const watchAbort = new AbortController();
     const watchSignal = AbortSignal.any([signal, watchAbort.signal]);
     // Attach a rejection handler immediately; the watcher may finish during a head probe.
-    const watcher = this.github.watch(wait, watchSignal).then(() => ({ done: true as const }), error => ({ done: true as const, error }));
+    const watcher = reads.watchChecks(wait, watchSignal).then(() => ({ done: true as const }), error => ({ done: true as const, error }));
     try {
       while (!signal.aborted) {
         const tick = new AbortController();
@@ -250,17 +276,17 @@ export class CiWatcherSupervisor {
     if (!ciWaitSchema.safeParse(wait).success) return malformedWait(wait);
     const deadline = AbortSignal.timeout(Math.max(0, Math.min(remaining, 7_200_000)));
     const signal = AbortSignal.any([caller, this.lifetime.signal, deadline]);
-    let rows: GithubCheck[] = [];
+    let rows: ForgeCheck[] = [];
     let workflowActive = false;
     /** GitHub has shown the watched head as the PR's head at least once. */
     let headSeen = !wait.callerHead;
     let release: (() => void) | undefined;
     let retry = 0;
-    let lastQueryError: CiGithubError | undefined;
+    let lastQueryError: PrWaitError | undefined;
     const discoveryDeadline = Math.min(Date.parse(wait.deadline), Date.now() + CI_DISCOVERY_MS);
-    let metadata: GithubPrMetadata | undefined;
+    let metadata: Pick<ForgeMergeState, 'headSha' | 'mergeable' | 'mergeStateStatus'> | undefined;
     const observe = (result: CiWaitResult['outcome'], extra: Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic'>> = {}) =>
-      observation(wait, result, rows, { ...(metadata ? { mergeable: metadata.mergeable, mergeStateStatus: metadata.mergeStateStatus } : {}), ...extra });
+      observation(wait, result, rows, { ...mergeability(metadata), ...extra });
     const queued = new QueuedCheckClock();
     // A PR the agent does not own may conflict without ending its wait (hearsay-tools/cezarion#1425).
     const conflict = () => wait.wakeOnConflict !== false && metadata?.mergeable === 'CONFLICTING'
@@ -277,16 +303,20 @@ export class CiWatcherSupervisor {
     // A head the caller pushed may reach GitHub after the registration (hearsay-tools/squawk#3972).
     const awaitingHead = () => !headSeen && Date.now() < Date.parse(wait.registeredAt) + CI_DISCOVERY_MS;
     if (remaining <= 0 || signal.aborted) return stopped();
+    // A stored wait finds its forge again; with the forge or the method gone it ends with an error.
+    const armed = armedPort(this.portFor, wait.prUrl, wait.until);
+    if ('failure' in armed) return observe('error', { diagnostic: failureDiagnostic(armed.failure) });
+    const reads = checksReads(armed.port, wait.until);
     // A merge wait polls the PR's state and holds no watcher slot (hearsay-tools/cezarion#1425).
-    if (wait.until !== 'checks') return this.runMerge(wait, caller, signal);
+    if (!reads) return this.runMerge(wait, armed.port, caller, signal);
     /**
      * One observation: the PR head and the watched commit's checks in one query, then, once the
      * checks have settled or none exist, the head's workflow runs (hearsay-tools/squawk#3972).
      */
     const snapshot = async (): Promise<CiWaitResult | undefined> => {
-      const seen = await this.github.observe(wait, signal);
+      const seen = await reads.readChecks(wait, signal);
       signal.throwIfAborted();
-      metadata = { headSha: seen.headSha, mergeable: seen.mergeable, mergeStateStatus: seen.mergeStateStatus };
+      metadata = { headSha: seen.headSha, ...mergeability(seen) };
       if (seen.headSha !== wait.headSha.toLowerCase()) {
         return awaitingHead() ? undefined : observe('head_changed', { observedHeadSha: seen.headSha });
       }
@@ -303,7 +333,7 @@ export class CiWatcherSupervisor {
       if (deciding(rows).some(c => c.bucket === 'fail')) return observe('failed', noted());
       workflowActive = false;
       if (scoped.some(c => c.bucket === 'pending')) return undefined;
-      const runs = await this.github.workflowRuns(wait, signal);
+      const runs = await reads.workflowRuns(wait, signal);
       signal.throwIfAborted();
       // A narrowed wait ignores a running workflow and a failed run: its settled required checks decide.
       workflowActive = runs.active && !narrowed;
@@ -331,7 +361,7 @@ export class CiWatcherSupervisor {
             await delay(Math.min(CI_PROBE_MS, discoveryDeadline - Date.now()), undefined, { signal });
             continue;
           }
-          const final = await this.watchChecks(wait, signal, snapshot, queued.deadline());
+          const final = await this.watchChecks(wait, reads, signal, snapshot, queued.deadline());
           if (final) return final;
         } catch (error) {
           if (signal.aborted) return stopped();

@@ -31,6 +31,12 @@ describe('the GitHub forge definition (hearsay-tools/squawk#4471)', () => {
     expect(githubForge.parsePullRequestUrl(url)).toEqual(expected);
   });
 
+  it('supplies every optional PR wait member (hearsay-tools/squawk#4474)', () => {
+    for (const member of ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress'] as const) {
+      expect(githubForge[member], member).toBeTypeOf('function');
+    }
+  });
+
   it('builds the PR web URL and the project web URLs', () => {
     expect(githubForge.pullRequestUrl(identity)).toBe('https://github.com/acme/demo/pull/7');
     const client = githubForge.open({ repoRoot: '/repo', remote });

@@ -5,6 +5,8 @@ import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merg
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
 import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../core/github-request-gate.ts';
 import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
+import { PrWaitError, type ForgeCheck, type ForgePrWaitMethods, type ForgeRunFailure, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import type { PrWaitPort } from './pr-wait-port.ts';
 
 export const CI_QUERY_TIMEOUT_MS = 10_000;
 /** `gh pr checks --watch --interval`, in seconds. Not the query timeout. */
@@ -13,8 +15,9 @@ export const CI_QUERY_LIMIT = GITHUB_REQUEST_LIMIT;
 export const CI_OUTPUT_LIMIT = 64 * 1024;
 export const CI_TERMINATE_MS = 2_000;
 
-export class CiGithubError extends Error {
-  constructor(readonly code: CiWaitErrorCode, message: string, readonly transient = false) { super(message); }
+/** A GitHub PR wait failure. */
+export class CiGithubError extends PrWaitError {
+  constructor(code: CiWaitErrorCode, message: string, transient = false) { super(code, message, transient); }
 }
 
 // The helper owns gh's process group and observes the controller-owned stdin pipe.
@@ -101,15 +104,13 @@ const mergeStateSchema = z.object({
 });
 export type GithubPrMergeState = GithubPrMetadata & { state: 'OPEN' | 'CLOSED' | 'MERGED'; mergedAt?: string; mergeCommitSha?: string };
 const METADATA_FIELDS = 'url,number,headRefOid,mergeable,mergeStateStatus';
-const checkBucketSchema = z.enum(['pass', 'fail', 'pending', 'skipping', 'cancel']);
 /**
  * One check of the watched commit: the newest run of its name in its workflow (hearsay-tools/squawk#3972).
  * `bucket` follows the conclusion whenever GitHub has one, so a run whose status stayed `in_progress`
  * after it concluded is settled; `stale` marks that record. `required` is GitHub's required flag for
  * this PR; a test double may leave it out.
  */
-export type GithubCheck = { name: string; state: string; link: string; bucket: z.infer<typeof checkBucketSchema>;
-  workflow?: string; startedAt?: string; required?: boolean; stale?: boolean };
+export type GithubCheck = ForgeCheck;
 /** One page of `checksQueryArgs`, compacted by its `--jq` program. */
 const checksPageSchema = z.object({
   head: z.string().regex(/^[0-9a-f]{40}$/i),
@@ -143,9 +144,9 @@ export function activeWorkflowRunsArgs(pr: Pick<CiPrIdentity, 'repository' | 'he
 }
 
 /** A workflow whose newest run on the head ended without success: no job (`startup_failure`) or `failure`. */
-export type GithubRunFailure = { id: number; workflow: string; conclusion: 'startup_failure' | 'failure' };
+export type GithubRunFailure = ForgeRunFailure;
 /** The workflow runs of one head: whether any still runs, and each workflow whose newest run failed. */
-export type GithubWorkflowRuns = { active: boolean; failures: GithubRunFailure[] };
+export type GithubWorkflowRuns = ForgeWorkflowRuns;
 
 export function parseWorkflowRuns(text: string): GithubWorkflowRuns {
   // Compact tuples keep 1000 ordinary runs below the output cap while retaining
@@ -217,7 +218,10 @@ export function parseChecksObservation(text: string): GithubChecksObservation {
   return { headSha: head.toLowerCase(), mergeable, mergeStateStatus, checks: [...newest.values()].map(entry => entry.row) };
 }
 
-export class GithubCiClient {
+/** The GitHub PR wait reads (hearsay-tools/squawk#4474). A test passes the client as the watcher's port. */
+export class GithubCiClient implements PrWaitPort {
+  readonly forge = 'github';
+  readonly label = 'GitHub';
   private readonly gate: GithubRequestGate;
   private readonly command: CiCommandOptions;
   private readonly env: NodeJS.ProcessEnv;
@@ -306,10 +310,31 @@ export class GithubCiClient {
     if (result.code !== 0) throw commandError(result);
     return parseChecksObservation(result.stdout);
   }
+  /** The merge wait read of the port. */
+  readPullRequest(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubPrMergeState> { return this.mergeState(pr, signal); }
+  /** The checks read of the port. */
+  readChecks(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubChecksObservation> { return this.observe(pr, signal); }
+  /** The checks watch of the port. */
+  watchChecks(pr: CiPrIdentity, signal: AbortSignal): Promise<void> { return this.watch(pr, signal); }
   /** The long `--watch` passes the gate's pause but holds no permit: four watches must not starve every query. */
   async watch(pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
     const result = await this.gate.run(() => runCiCommand({file:this.command.file,args:[...this.command.args, 'pr', 'checks', String(pr.prNumber), '--repo', `github.com/${pr.repository}`, '--watch', '--interval', String(CI_WATCH_INTERVAL_SECONDS)]}, signal, true, this.env, this.cwd),
       { signal, permit: false, rateLimited: rateLimitedReply });
     if (![0,1,8].includes(result.code) || result.stderr.trim()) throw commandError(result);
   }
+}
+
+/**
+ * The GitHub forge definition's PR wait members, each on a client that `client` builds per call,
+ * so the client reads `HSQ_DRY_RUN` when the wait reads.
+ */
+export function githubPrWaitMethods(client: () => GithubCiClient): Required<ForgePrWaitMethods> {
+  return {
+    resolvePullRequest: (url, signal) => client().resolve(url, signal),
+    readMergeState: (pr, signal) => client().mergeState(pr, signal),
+    readChecks: (pr, signal) => client().observe(pr, signal),
+    watchChecks: (pr, signal) => client().watch(pr, signal),
+    workflowRuns: (pr, signal) => client().workflowRuns(pr, signal),
+    mergeProgress: (pr, signal) => client().mergeProgress(pr, signal),
+  };
 }
