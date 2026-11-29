@@ -5,54 +5,54 @@
     "root": "packages/web/e2e",
     "runs": [
       {
-        "id": 46147758579,
-        "headSha": "0e790c79c4bb3ee22f43f7ea1965c303c2e6d008",
+        "id": 46302478797,
+        "headSha": "3d121116c826cbe37acf425f91d4bb7694b66cce",
         "jobs": [
-          140987497042,
-          140987497044,
-          140987497053,
-          140987497069,
-          140987497092,
-          140987497098,
-          140987497111,
-          140987497248
+          141470337840,
+          141470337854,
+          141470337855,
+          141470337865,
+          141470337871,
+          141470337874,
+          141470337889,
+          141470337898
         ]
       },
       {
-        "id": 46139150718,
-        "headSha": "a0b8d04f98a56715df3c99cdb1076085c6d49207",
+        "id": 46282804851,
+        "headSha": "2bd9414b5997384f8e43bc99dc32798835a9dc1a",
         "jobs": [
-          140961091925,
-          140961091933,
-          140961091939,
-          140961091953,
-          140961091961,
-          140961091963,
-          140961091996,
-          140961092013
+          141408645032,
+          141408645051,
+          141408645052,
+          141408645054,
+          141408645066,
+          141408645067,
+          141408645075,
+          141408645093
         ]
       },
       {
-        "id": 46137114461,
-        "headSha": "450b477facfe673be763c1e35c9a96f3b291bee5",
+        "id": 46269943505,
+        "headSha": "ce283aaee7be16becaebd3ee8477807fb3b21bfe",
         "jobs": [
-          140954833370,
-          140954833371,
-          140954833382,
-          140954833400,
-          140954833420,
-          140954833423,
-          140954833445,
-          140954833485
+          141368424829,
+          141368424846,
+          141368424854,
+          141368424869,
+          141368424870,
+          141368424900,
+          141368424910,
+          141368424936
         ]
       }
     ],
     "estimatedFiles": [],
-    "baselineCommit": "0e790c79c4bb3ee22f43f7ea1965c303c2e6d008",
+    "baselineCommit": "3d121116c826cbe37acf425f91d4bb7694b66cce",
     "updatedFiles": [
-      "page-shell.e2e.ts",
-      "pending-question.e2e.ts",
-      "reports.e2e.ts"
+      "automations-absent.e2e.ts",
+      "new-task.e2e.ts",
+      "task-list-virtualization.e2e.ts"
     ],
     "remainingChanges": 0
   },
@@ -97,7 +97,7 @@
     "mobile-task-controls.e2e.ts": 35248,
     "new-task-hierarchy.e2e.ts": 51825,
     "new-task-picker-layout.e2e.ts": 33396,
-    "new-task.e2e.ts": 16487,
+    "new-task.e2e.ts": 21628,
     "page-headings.e2e.ts": 11209,
     "peer-conversation.e2e.ts": 8345,
     "pending-question.e2e.ts": 45954,
@@ -139,7 +139,7 @@
     "task-files.e2e.ts": 13596,
     "task-github-items.e2e.ts": 13607,
     "task-handoff.e2e.ts": 12886,
-    "task-list-virtualization.e2e.ts": 176138,
+    "task-list-virtualization.e2e.ts": 127606,
     "task-list-workload.e2e.ts": 28812,
     "task-pr-collection.e2e.ts": 24058,
     "task-status-groups.e2e.ts": 11763,
@@ -156,6 +156,7 @@
     "worktree-setup.e2e.ts": 5612,
     "agents-settings-mobile.e2e.ts": 5596,
     "settings-session-context.e2e.ts": 16165,
-    "page-shell.e2e.ts": 43362
+    "page-shell.e2e.ts": 43362,
+    "automations-absent.e2e.ts": 4555
   }
 }
