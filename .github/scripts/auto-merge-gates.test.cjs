@@ -74,7 +74,7 @@ const BOT_WORKFLOWS = {
   'report-workflow-failure.yml': 'files workflow failure issues',
   'main-ci-escalation.yml': 'escalates a red main',
   'workaround-expiry.yml': 'files expired workaround issues',
-  'refresh-test-durations.yml': 'opens a pull request with shard timings',
+  'refresh-test-durations.yml': 'opens and arms a pull request with shard timings',
   'transcript-facts-responsiveness.yml': 'measures transcript lag',
   'test-env-windows.yml': 'probes the Windows test environment',
   'worker-scope-native.yml': 'probes worker process scopes in a delegated cgroup',

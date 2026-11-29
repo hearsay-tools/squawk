@@ -460,9 +460,18 @@ the baseline manifest's measurements. A later run proposes the next batch after
 the current PR lands. An entry that cannot fit leaves that manifest unchanged
 and appears in the summary. The initial unit backlog therefore converges through
 normal reviewed PRs; this browser fix leaves the unit data unchanged.
-It leaves an existing refresh
-PR for normal CI and review instead of pushing over it. The existing release
-App creates the PR so native PR CI runs. It does not merge the PR.
+An open refresh PR in the merge queue
+stops the run, because that PR is landing. The run closes any other open refresh
+PR, deletes its branch and opens a new one, so a PR that conflicts with `main`
+never blocks later refreshes. The existing release App creates the PR so native
+PR CI runs, then arms squash auto-merge with a second token that needs the App's
+**Contents: Read and write** grant
+([release App setup](../publishing.md#release-app-setup)). Without that grant
+the run warns and the PR waits for a human to queue it.
+`change-surface.cjs` lists both manifests as infra-only: a PR that changes only
+them skips the Vitest and browser shards. The sequencers balance shards with the
+manifests and select no test by them, and `refresh-test-durations.test.cjs`
+checks the committed manifests in the unconditional `Unit tests (scripts)` job.
 A manual dispatch defaults to `dry_run: true`; branch dispatches and PR proofs
 cannot publish. Use `gh workflow run refresh-test-durations.yml --ref <branch>`
 for a read-only proof, and cite the run summary. Required checks never depend

@@ -41,9 +41,14 @@ const testReadDocuments = [
 // harness that executes product suites runs the suites it affects).
 // Engine-script tests stay covered: they run under `npm run test:unit` inside
 // the unconditional build-and-package job.
+// The shard duration manifests are data, not harness code: the sequencers balance
+// shards with them and select no test by them. The unconditional `Unit tests
+// (scripts)` job checks their shape (refresh-test-durations.test.cjs), so the daily
+// refresh PR skips the suites it cannot change.
 const infraAllowlisted = [
   /^\.github\/workflows\/(?:report-workflow-failure|sweep-ci-failures|npm-preview-cleanup|publish-pr-snapshot|issue-intake)\.yml$/,
   /^\.github\/scripts\/(?:ci-sweep-api|ci-sweep-collect|ci-sweep-patterns|ci-sweep-report|apply-issue-intake|issue-intake-candidates|jev-issue-intake|jev-intake-replay)(?:\.test)?\.cjs$/,
+  /^\.github\/(?:cockpit-)?test-durations\.json$/,
 ];
 
 function isSafePath(path) {

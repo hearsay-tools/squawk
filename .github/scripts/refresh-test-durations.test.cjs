@@ -152,3 +152,20 @@ test('live Vitest discovery can generate complete positive browser and unit mani
     assert.equal(Object.values(manifest.durationsMs).every(value => value > 0 && Number.isFinite(value)), true);
   }
 });
+
+// A PR that changes only these manifests skips Vitest and browser E2E
+// (change-surface.cjs), so this unconditional check is what rejects a broken one.
+test('the committed manifests give every listed file a positive finite weight', () => {
+  const { readFileSync } = require('node:fs');
+  const { join } = require('node:path');
+  for (const file of ['.github/test-durations.json', '.github/cockpit-test-durations.json']) {
+    const { durationsMs } = JSON.parse(readFileSync(join(__dirname, '../..', file), 'utf8'));
+    assert.equal(Object.prototype.toString.call(durationsMs), '[object Object]', file);
+    const entries = Object.entries(durationsMs);
+    assert.ok(entries.length > 0, file);
+    for (const [key, value] of entries) {
+      assert.ok(key.length > 0 && !key.startsWith('/') && !key.split('/').includes('..'), `${file}: ${key}`);
+      assert.ok(Number.isFinite(value) && value > 0, `${file}: ${key}`);
+    }
+  }
+});

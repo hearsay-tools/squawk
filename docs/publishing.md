@@ -349,13 +349,18 @@ the same App and degrades quietly when a permission is missing:
   rate limit, away from the repository's `GITHUB_TOKEN` budget. Without them,
   the reads use `GITHUB_TOKEN`.
 
+**Repository permissions → Contents → Read and write** lets
+`refresh-test-durations.yml` arm auto-merge on its refresh PR. Without it, that
+workflow warns and leaves the PR for a human to queue. The `main` ruleset has
+no bypass actors, so this grant cannot push to `main` or skip its checks.
+
 The release job validates the settings and mints a repository-scoped token before
 npm publication. Missing settings, failed token creation, or a mismatched bot
 login stop the job before publishing. The `existing` release mode needs no App,
 because it opens no bump PR. Keep the key in GitHub Secrets and rotate it there
 when needed; the token action revokes each installation token at job completion.
 
-Only `pulls.create` uses the App client. Branch pushes, PR lookups, CI lookups,
+In the release job, only `pulls.create` uses the App client. Branch pushes, PR lookups, CI lookups,
 tags, and GitHub Releases retain the normal workflow credentials. The App token
 is never passed to checkout, build commands, or CI verification. The release
 job needs only Actions read permission to observe native CI. Both CI and review

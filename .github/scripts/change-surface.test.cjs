@@ -97,6 +97,12 @@ test('classifies every infra allowlisted path as infra-only', () => {
     assert.equal(classifyPaths([script]), 'infra-only', script);
     assert.equal(classifyPaths([`${script.replace(/\.cjs$/, '')}.test.cjs`]), 'infra-only', script);
   }
+  const manifests = ['.github/test-durations.json', '.github/cockpit-test-durations.json'];
+  for (const manifest of manifests) assert.equal(classifyPaths([manifest]), 'infra-only', manifest);
+  assert.equal(classifyPaths(manifests), 'infra-only');
+  assert.equal(classifyPaths([...manifests, 'packages/cezar/src/cli.ts']), 'full-matrix');
+  assert.equal(classifyPaths(['.github/test-durations.json', 'README.md']), 'full-matrix');
+  assert.equal(classifyPaths(['packages/web/e2e/test-durations.json']), 'full-matrix');
   // Release verification (#467's runner-label edit) and the nightly build run
   // `npm test` themselves, so they stay full-matrix — issue #468 constraint #5.
   assert.equal(classifyPaths(['.github/workflows/release.yml']), 'full-matrix');

@@ -72,27 +72,59 @@ jobs:
         (github.event_name == 'workflow_dispatch' && inputs.dry_run == false))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # GITHUB_TOKEN pushes and deletes refresh branches; the App token does PR work.
     permissions:
       contents: write
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Find an existing refresh PR
+      # The existing release App opens, replaces and arms the PR so native PR CI
+      # runs. A PR created with GITHUB_TOKEN would not start it.
+      - name: Create refresh PR token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
+      # A queued refresh PR is landing: leave it. Any other open one is stale or
+      # conflicting, so this newer measurement replaces it.
+      - name: Replace stale refresh PRs
         id: existing
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          EXPECTED_LOGIN: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+          OPEN_PRS_QUERY: |
+            query($owner: String!, $repo: String!, $endCursor: String) {
+              repository(owner: $owner, name: $repo) {
+                pullRequests(states: OPEN, baseRefName: "main", first: 100, after: $endCursor) {
+                  nodes { number headRefName isInMergeQueue }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
         run: |
-          count=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 1000 \
-            --json headRefName --jq '[.[] | select(.headRefName | startswith("ci/test-duration-refresh-"))] | length')
-          echo "count=$count" >> "$GITHUB_OUTPUT"
+          test "${APP_SLUG}[bot]" = "$EXPECTED_LOGIN"
+          open=$(gh api graphql --paginate -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" \
+            -f query="$OPEN_PRS_QUERY" --jq '.data.repository.pullRequests.nodes[] | select(.headRefName | startswith("ci/test-duration-refresh-"))
+              | "\(.number) \(.headRefName) \(.isInMergeQueue)"')
+          queued=false
+          while read -r number branch in_queue; do
+            [ -n "$number" ] || continue
+            if [ "$in_queue" = true ]; then queued=true; continue; fi
+            gh pr close "$number" --repo "$GITHUB_REPOSITORY" --comment 'A newer measurement replaces this refresh.'
+            git push origin --delete "$branch" || echo "::warning::Branch $branch was already gone."
+          done <<< "$open"
+          echo "queued=$queued" >> "$GITHUB_OUTPUT"
       - name: Download refreshed manifests
-        if: steps.existing.outputs.count == '0'
+        if: steps.existing.outputs.queued == 'false'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: refreshed-test-durations
           path: .github
       - name: Push the refresh branch
-        if: steps.existing.outputs.count == '0'
+        if: steps.existing.outputs.queued == 'false'
         env:
           BRANCH: ci/test-duration-refresh-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
@@ -102,32 +134,47 @@ jobs:
           git add .github/cockpit-test-durations.json .github/test-durations.json
           git commit -m 'ci: refresh measured test durations'
           git push origin "$BRANCH"
-      # The existing release App creates the PR so native PR CI runs.
-      # A PR created with GITHUB_TOKEN would not start it.
-      - name: Create refresh PR token
-        id: app
-        if: steps.existing.outputs.count == '0'
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-pull-requests: write
       - name: Open the refresh PR
-        if: steps.existing.outputs.count == '0'
+        if: steps.existing.outputs.queued == 'false'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
-          EXPECTED_LOGIN: ${{ vars.RELEASE_APP_BOT_LOGIN }}
           BRANCH: ci/test-duration-refresh-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          test "${APP_SLUG}[bot]" = "$EXPECTED_LOGIN"
           cat > "$RUNNER_TEMP/refresh-pr.md" <<'BODY'
           Refresh browser and Vitest shard weights from three recent successful eight-shard CI runs. Each manifest records its source runs, any estimates, the baseline commit and the entries updated in this bounded batch.
 
-          The refresh opens a PR when files are added or removed, or when a per-file median changes by at least 25% and 5 seconds. Required CI and review apply. This workflow does not enable auto-merge.
+          The refresh opens a PR when files are added or removed, or when a per-file median changes by at least 25% and 5 seconds. CI skips Vitest and browser E2E for a PR that changes only these manifests. This workflow arms auto-merge, so the PR merges once required CI passes and no review thread is open.
 
           Refs hearsay-tools/cezarion#3356.
           BODY
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
             --title 'ci: refresh measured test durations' --body-file "$RUNNER_TEMP/refresh-pr.md"
+      # Arming needs contents: write on the App. Without that grant the PR stays
+      # open for a human to queue, and the run warns instead of failing.
+      - name: Create auto-merge token
+        id: arm-app
+        if: steps.existing.outputs.queued == 'false'
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Arm auto-merge
+        if: steps.existing.outputs.queued == 'false'
+        env:
+          GH_TOKEN: ${{ steps.arm-app.outputs.token }}
+          BRANCH: ci/test-duration-refresh-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo '::warning::The release App has no contents: write grant, so the refresh PR is not armed. See docs/publishing.md#release-app-setup.'
+            exit 0
+          fi
+          # GitHub may still be computing a new PR's mergeability; retry briefly.
+          for attempt in 1 2 3; do
+            gh pr merge "$BRANCH" --repo "$GITHUB_REPOSITORY" --auto --squash && exit 0
+            [ "$attempt" = 3 ] || sleep 10
+          done
+          exit 1
