@@ -349,6 +349,18 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: null })
   })
 
+  it('Discard dismisses the offer to replace an invalid value on disk, and an edit brings it back', async () => {
+    serve({ worktreeSetup: null, worktreeSetupIssue: 'commands: Invalid input' })
+    renderAt('/settings/worktrees', LOCAL)
+    await waitFor(() => expect(commandsBox()).not.toBeNull())
+    expect(saveButton()).not.toBeNull()
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-action="settings-discard"]')!)
+    expect(saveButton()).toBeNull()
+    expect(setupPuts()).toHaveLength(0)
+    fireEvent.change(commandsBox()!, { target: { value: 'npm ci' } })
+    expect(saveButton()!.disabled).toBe(false)
+  })
+
   it('more than 20 commands disables Save', async () => {
     serve()
     renderAt('/settings/worktrees', LOCAL)

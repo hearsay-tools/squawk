@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, putConfig } from '@/api/client'
@@ -123,16 +124,20 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
             },
     })
 
+  // An invalid value on disk is a change to offer even when the box matches "nothing saved". Discard
+  // dismisses that offer for this issue; a later edit, or a different issue, offers it again.
+  const [dismissedIssue, setDismissedIssue] = useState<string | null>(null)
+  const offersReplacement = issue !== null && issue !== dismissedIssue
   useSettingsDraft({
-    // An invalid value on disk is a change to make even when the box matches "nothing saved",
-    // but only text the user typed holds back a reload.
-    dirty: editable && (issue !== null || !matchesSaved),
+    dirty: editable && (offersReplacement || !matchesSaved),
+    // Only text the user typed holds back a reload.
     holdsReload: editable && !matchesSaved,
     invalid: invalid !== null,
     save: submit,
     discard: () => {
       setText(savedCommands.join('\n'))
       setTimeoutText(String(savedTimeout))
+      setDismissedIssue(issue)
     },
   })
 
