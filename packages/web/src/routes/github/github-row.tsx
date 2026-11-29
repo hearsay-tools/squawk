@@ -166,13 +166,16 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
 }) {
   // The detail tier carries the body (hearsay-tools/cezarion#1183); the list row does not.
   const thread = useGithubComments(item.kind, item.number)
-  const body = summaryExcerpt(thread.data?.detail?.body ?? item.body ?? '')
+  const body = (thread.data?.detail?.body ?? item.body)?.trim()
   const noun = item.kind === 'pr' ? 'PR' : 'issue'
   return (
     <div id={id} data-slot="gh-row-summary" className="flex flex-col gap-3 px-3 pb-4 md:pl-[34px]">
       <div data-slot="gh-row-body" className="text-[13px] leading-relaxed text-soft-foreground">
         {body ? (
-          <div className="line-clamp-3 [overflow-wrap:anywhere]"><Markdown inline>{body}</Markdown></div>
+          // The real Markdown parser in block mode, so paragraphs keep their breaks and fences
+          // and reference links parse as Markdown does. About three lines show; headings, code,
+          // images and tables are left to the detail page.
+          <div data-slot="gh-row-excerpt" className={ROW_EXCERPT_CLASS}><Markdown>{body}</Markdown></div>
         ) : thread.isPending ? (
           <Skeleton className="h-4 w-2/3" />
         ) : thread.isError || thread.data?.available === false ? (
@@ -222,26 +225,11 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
   )
 }
 
-/**
- * The body as one run of prose for the row summary. Inline Markdown unwraps every block and puts
- * nothing between them, so a heading ran into its paragraph ("Context / Whyhearsay…") and two
- * paragraphs ran together ("suite.Measured"). Section headings, code fences and their contents go;
- * list and quote markers go; every remaining line is joined with a space.
- */
-export function summaryExcerpt(body: string): string {
-  const lines: string[] = []
-  let fenced = false
-  for (const raw of body.split(/\r?\n/)) {
-    const line = raw.trim()
-    if (/^(```|~~~)/.test(line)) {
-      fenced = !fenced
-      continue
-    }
-    if (fenced || line === '' || /^#{1,6}(\s|$)/.test(line)) continue
-    lines.push(line.replace(/^(>\s*)+/, '').replace(/^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, ''))
-  }
-  return lines.join(' ')
-}
+const ROW_EXCERPT_CLASS = cn(
+  'max-h-[calc(3lh)] overflow-hidden [overflow-wrap:anywhere]',
+  '[&_*]:!my-0 [&_p+*]:!mt-1 [&_ul]:list-inside [&_ol]:list-inside',
+  '[&_:is(h1,h2,h3,h4,h5,h6,pre,img,table,hr,[data-streamdown="code-block"])]:hidden',
+)
 
 /** The separator between a list row's meta facts; decorative, so screen readers skip it. */
 function MetaDot() {

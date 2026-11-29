@@ -113,6 +113,24 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-row-summary"]')).toBeNull()
   })
 
+  it('a row summary keeps the body’s paragraph breaks and parses fences as Markdown', async () => {
+    stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({
+      available: true, comments: [], detail: { body: '## Context / Why\nFirst paragraph ends.\n\n````markdown\n```sh\nnot prose\n```\n````\n\nSecond paragraph.' },
+    }) })
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('139')
+    const excerpt = await waitFor(() => {
+      const el = summary.querySelector<HTMLElement>('[data-slot="gh-row-excerpt"]')
+      if (!el) throw new Error('the summary has no excerpt yet')
+      return el
+    })
+    // Paragraphs stay separate blocks, never "ends.See".
+    await waitFor(() => expect([...excerpt.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['First paragraph ends.', 'Second paragraph.']))
+    // The four-backtick example stays one code block, which the excerpt leaves to the detail page.
+    expect(excerpt.querySelectorAll('[data-streamdown="code-block"], pre')).not.toHaveLength(0)
+  })
+
   it('a row summary tells a failed description read from an empty description', async () => {
     stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({ available: false, reason: 'gh is offline' }) })
     renderAt('/github')
