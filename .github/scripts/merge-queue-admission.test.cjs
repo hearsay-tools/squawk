@@ -46,7 +46,7 @@ for (const [label, mutate] of Object.entries({
   'entry 1 with an entry behind': s => { s.entries = [s.entry, { ...s.entry, id: 'next', position: 2, headCommit: { oid: MAIN }, baseCommit: { oid: SHA } }]; },
   'entry 2 built on entry 1': secondEntry,
   'entry 2 at build concurrency 2': s => { secondEntry(s); s.rules[0].parameters.max_entries_to_build = 2; },
-  // hearsay-tools/squawk#4370: GitHub built #3452 on #3451 past a conflicted #3437 with no head commit.
+  // hearsay-tools/squawk#4370: GitHub built hearsay-tools/squawk#3452 on hearsay-tools/squawk#3451 past a conflicted hearsay-tools/squawk#3437 with no head commit.
   'entry 3 built on entry 1 past an unbuilt entry 2': s => { pastUnbuilt(s); s.rules[0].parameters.max_entries_to_build = 2; },
   'entry 2 behind an unbuilt entry 1': s => { pastUnbuilt(s); s.entries = [{ ...s.unbuilt, position: 1 }, { ...s.entry, position: 2 }]; },
 })) test(`admission accepts: ${label}`, async () => {
