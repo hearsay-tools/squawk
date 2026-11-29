@@ -752,6 +752,8 @@ describe('the agent defaults form', () => {
         provider: 'claude',
         profileId: 'klaudiusz',
       })
+      // An account-only change still shows the field's quiet Saved cue once it lands.
+      await waitFor(() => expect(rowFor('claude', 'klaudiusz')!.closest('.settings-field')?.querySelector('[data-slot="settings-saved-cue"]')?.textContent).toBe('Saved'))
       // claude was ALREADY the default runner, so nothing needed saying to the repo config…
       expect(puts()).toHaveLength(0)
       // …nor to the project registry, whose schema a downgraded Squawk would rewrite.

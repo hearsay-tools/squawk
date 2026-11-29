@@ -201,6 +201,7 @@ function AgentsForm({
         providerStatus={providerStatus}
         saving={save.isPending}
         saved={runnerCue.saved}
+        onSaved={runnerCue.flash}
         onPick={(runner) => saveNow({ defaultRunner: runner }, runnerCue.flash)}
       />
 
@@ -210,7 +211,7 @@ function AgentsForm({
         hint={
           config.modelsLocked
             ? 'Models are locked to the defaults configured in the native coding-agent settings.'
-            : 'The model preselected in the composer for each runner. Auto lets the runner decide per task.'
+            : 'The model preselected in the composer for each runner. Runner default lets the runner decide per task.'
         }
         saved={config.modelsLocked ? undefined : modelCue.saved}
       >
@@ -336,12 +337,15 @@ function DefaultAgentField({
   providerStatus,
   saving,
   saved,
+  onSaved,
   onPick,
 }: {
   defaultRunner: Runner
   providerStatus: ReturnType<typeof useProviderStatus>
   saving: boolean
   saved: boolean
+  /** Flash the field's cue once an account choice is saved. */
+  onSaved: () => void
   onPick: (runner: Runner) => void
 }) {
   const profiles = useAgentProfiles()
@@ -382,7 +386,7 @@ function DefaultAgentField({
           if (hasAccountChoice) {
             select.mutate(
               { projectId, provider: runner, profileId: account },
-              { onError: (error: Error) => toast(error.message, { tone: 'danger' }) },
+              { onSuccess: onSaved, onError: (error: Error) => toast(error.message, { tone: 'danger' }) },
             )
           }
         }}
