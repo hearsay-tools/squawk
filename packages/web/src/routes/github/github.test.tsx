@@ -119,7 +119,7 @@ describe('the GitHub tab lists', () => {
     await waitFor(() => expect(rows()).toHaveLength(2))
     const summary = await expandRow('139')
     await waitFor(() => expect(summary.querySelector('[data-slot="gh-row-body-unavailable"]')?.textContent)
-      .toBe('Description unavailable. Open the issue to retry.'))
+      .toBe('Description unavailable. Use Refresh to try again.'))
     expect(summary.textContent).not.toContain('(no description)')
   })
 

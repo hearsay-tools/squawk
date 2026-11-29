@@ -177,7 +177,7 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
           <Skeleton className="h-4 w-2/3" />
         ) : thread.isError || thread.data?.available === false ? (
           // A failed read says so; only an answered, empty body is "no description".
-          <p data-slot="gh-row-body-unavailable" className="text-muted-foreground">Description unavailable. Open the {noun} to retry.</p>
+          <p data-slot="gh-row-body-unavailable" className="text-muted-foreground">Description unavailable. Use Refresh to try again.</p>
         ) : (
           <p className="text-muted-foreground">(no description)</p>
         )}
