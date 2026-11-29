@@ -79,7 +79,7 @@ no saved host, every slice leaves shipped behavior unchanged.
 - **Verification:** unit tests with a fake `ssh` program for every state and for each row of the
   spec's Lock and Process exits tables, including two `ensure` calls at once that end with
   exactly one server, an `ensure` killed after the spawn and before the server listens followed
-  by a retry that starts no second server, an interrupted archive copy, and a stopped host that stays
+  by a retry that ends with exactly one serving server, an interrupted archive copy, and a stopped host that stays
   stopped past the retry interval and a restart; the unpacked runtime starts on a machine with
   no other `node_modules`, built from a global npm install, an `npx` install and a pnpm
   checkout; one live run against a real machine that reaches `connected`, survives the end of
