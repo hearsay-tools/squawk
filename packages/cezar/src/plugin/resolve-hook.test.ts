@@ -46,7 +46,7 @@ it('gives a plugin outside the repository the running copy of @hearsay-tools/squ
     mkdirSync(join(outside, 'plugin'));
     writeFileSync(
       join(outside, 'plugin', 'index.mjs'),
-      "export { ForgeRateLimitedError, productEnv, z } from '@hearsay-tools/squawk/plugin';\nexport { nativeMockPath, readNdjson } from '@hearsay-tools/squawk/plugin/runtime';\nexport { AcpEvents, AcpRpcError, AcpSession, AcpTransport } from '@hearsay-tools/squawk/plugin/acp';\n",
+      "export { ForgeRateLimitedError, PrWaitError, productEnv, z } from '@hearsay-tools/squawk/plugin';\nexport { nativeMockPath, readNdjson } from '@hearsay-tools/squawk/plugin/runtime';\nexport { AcpEvents, AcpRpcError, AcpSession, AcpTransport } from '@hearsay-tools/squawk/plugin/acp';\n",
     );
     writeFileSync(join(outside, 'plugin', 'subpath.mjs'), "export * from '@hearsay-tools/squawk/plugin/runner-kit';\n");
     const hook = pathToFileURL(fileURLToPath(new URL('./resolve-hook.ts', import.meta.url))).href;
@@ -67,6 +67,7 @@ it('gives a plugin outside the repository the running copy of @hearsay-tools/squ
       console.log(JSON.stringify({
         same: fromPlugin.productEnv === running.productEnv
           && typeof fromPlugin.ForgeRateLimitedError === 'function' && fromPlugin.ForgeRateLimitedError === running.ForgeRateLimitedError
+          && typeof fromPlugin.PrWaitError === 'function' && fromPlugin.PrWaitError === running.PrWaitError
           && fromPlugin.z === running.z
           && fromPlugin.readNdjson === runningRuntime.readNdjson
           && fromPlugin.nativeMockPath === runningRuntime.nativeMockPath
