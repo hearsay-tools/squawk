@@ -7,7 +7,7 @@ import type { BackendCheck, HealthResponse } from '@open-mercato/cezar-api-clien
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 import { runnerIds } from '@/api/runners'
 import { StatusDot } from '@/components/status-dot'
-import { TOOL_SETTINGS_PATH, toolHint, toolSetupPath } from '@/lib/tool-status'
+import { TOOL_SETTINGS_PATH, toolHint, toolRecovery } from '@/lib/tool-status'
 import { toolAvailabilityPresentation } from '@/lib/status-semantics'
 import {
   DropdownMenu,
@@ -126,7 +126,7 @@ export function ToolsMenu({
           Installed tools
         </DropdownMenuLabel>
         {health.checks.map((check) =>
-          check.available ? <AvailableToolRow key={check.name} check={check} /> : <UnavailableToolRow key={check.name} check={check} />
+          check.available ? <AvailableToolRow key={check.name} check={check} /> : <UnavailableToolRow key={check.name} check={check} runners={runners} />
         )}
         {forgeNote(health) ? (
           <>
@@ -190,42 +190,51 @@ function AvailableToolRow({ check }: { check: BackendCheck }) {
 
 /**
  * A missing tool: canonical availability dot + "Not installed", the server's `hint` verbatim as
- * the secondary line (degradation doctrine — the server writes those for people), and "Set up →"
- * into global Settings → Agents.
+ * the secondary line (degradation doctrine — the server writes those for people), and the row's
+ * recovery link (`toolRecovery`): "Set up →" into a runner's card on global Settings → Agents, or
+ * "Install guide ↗" for `git` and `gh` in a new tab. A tool with no known fix is a plain row.
  */
-function UnavailableToolRow({ check }: { check: BackendCheck }) {
+function UnavailableToolRow({ check, runners }: { check: BackendCheck; runners: RunnersResponse | undefined }) {
   const hint = toolHint(check)
   const status = toolAvailabilityPresentation(check)
+  const recovery = toolRecovery(check, runners)
+  const rowProps = { 'data-slot': 'tool-row', 'data-tool': check.name, 'data-available': 'false' } as const
+  const body = (
+    <>
+      <span className="flex items-center gap-2">
+        <StatusDot tone={status.availability.tone} shape={status.availability.shape} />
+        <span className="font-mono text-[13px] font-medium">{check.name}</span>
+        <span
+          data-slot="tool-version"
+          className="ml-auto text-xs font-medium text-muted-foreground"
+        >
+          {status.availability.label}
+        </span>
+      </span>
+      <span className="flex items-end justify-between gap-3 pl-[15px]">
+        {hint ? (
+          <span data-slot="tool-hint" className="min-w-0 text-xs leading-snug text-muted-foreground">
+            {hint}
+          </span>
+        ) : null}
+        {recovery ? (
+          <span data-slot="tool-setup" className="ml-auto shrink-0 text-xs font-semibold text-accent-text">
+            {recovery.label} {recovery.kind === 'external' ? '↗' : '→'}
+          </span>
+        ) : null}
+      </span>
+    </>
+  )
+  if (!recovery) {
+    return <div {...rowProps} className="flex flex-col items-stretch gap-1 rounded-sm px-2 py-1.5 text-sm">{body}</div>
+  }
   return (
     <DropdownMenuItem asChild>
-      <RouterLink
-        to={toolSetupPath(check.name)}
-        data-slot="tool-row"
-        data-tool={check.name}
-        data-available="false"
-        className="flex-col items-stretch gap-1"
-      >
-        <span className="flex items-center gap-2">
-          <StatusDot tone={status.availability.tone} shape={status.availability.shape} />
-          <span className="font-mono text-[13px] font-medium">{check.name}</span>
-          <span
-            data-slot="tool-version"
-            className="ml-auto text-xs font-medium text-muted-foreground"
-          >
-            {status.availability.label}
-          </span>
-        </span>
-        <span className="flex items-end justify-between gap-3 pl-[15px]">
-          {hint ? (
-            <span data-slot="tool-hint" className="min-w-0 text-xs leading-snug text-muted-foreground">
-              {hint}
-            </span>
-          ) : null}
-          <span data-slot="tool-setup" className="ml-auto shrink-0 text-xs font-semibold text-accent-text">
-            Set up →
-          </span>
-        </span>
-      </RouterLink>
+      {recovery.kind === 'settings' ? (
+        <RouterLink to={recovery.to} {...rowProps} className="flex-col items-stretch gap-1">{body}</RouterLink>
+      ) : (
+        <a href={recovery.href} target="_blank" rel="noreferrer" {...rowProps} className="flex-col items-stretch gap-1">{body}</a>
+      )}
     </DropdownMenuItem>
   )
 }
