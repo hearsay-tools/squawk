@@ -9,6 +9,7 @@ import { ApiError } from '@/api/client'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { ReadingPage } from '@/components/page-shell'
 import { RunHeader } from '../task-thread/run-header'
 import { TaskFileScope } from '../task-thread/task-file-scope'
@@ -65,14 +66,19 @@ function FilesView({ run }: { run: ApiRun }) {
       </label>
       <Button type="submit" variant="outline" className="h-11 shrink-0" disabled={!filePath.trim()}>Open file</Button>
     </form>
-    <div className="flex min-h-0 flex-col items-stretch gap-5 px-4 py-[22px] [--diff-sticky-top:1rem] md:flex-row md:items-start md:px-9">
-      <aside ref={memory.tree} data-slot="files-tree-pane" className="w-full shrink-0 rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:w-60 md:overflow-y-auto md:overscroll-contain lg:w-72">
+    <CodeWorkbench
+      className="flex-none gap-5 px-4 py-[22px] [--diff-sticky-top:1rem] md:gap-0 md:px-9"
+      treeRef={memory.tree}
+      treeSlot="files-tree-pane"
+      treeClassName="rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto md:overscroll-contain"
+      tree={<>
         <h2 className="sr-only">Worktree files</h2>
         {root.isPending ? <p data-slot="files-loading" className="py-4 text-xs">Loading files…</p> : root.isError ? <CenteredState icon={refused ? <FolderTreeIcon /> : <TriangleAlertIcon size={16} />} tone={refused ? 'neutral' : 'danger'} heading="h2" title={refused ? 'No files to browse' : 'Could not load the files'} subtitle={root.error.message} /> : <FolderMemoryContext.Provider value={memory.folders}><FilesTree runId={run.id} selected={selected} onSelect={path => select('path', path)} /></FolderMemoryContext.Provider>}
         <PublishedArtifactsSection artifacts={artifacts} artifactId={artifactId} onSelect={id => select('artifact', id)} />
-      </aside>
+      </>}
+    >
       {conflict ? <p role="alert" className="p-4">Invalid file link: choose either a path or a published artifact.</p> : selected !== null || artifactId !== null || root.isSuccess ? <LinkedFilePreview runId={run.id} path={selected} artifactId={artifactId} worktreePath={run.worktreePath} /> : null}
-    </div>
+    </CodeWorkbench>
     <p className="px-4 pb-6 text-xs text-muted-foreground md:px-9">Browsing files is read-only. Worktree contents may differ from your main checkout. Published files are snapshots.</p>
   </ReadingPage>
 }

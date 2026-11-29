@@ -22,6 +22,7 @@ import {
   patchByPath,
   pushCurrentBranch,
   readWorktreePath,
+  WORKTREE_CHAIN_MAX,
   splitPatch,
   type ChangesPayload,
 } from './git-changes.ts';
@@ -536,6 +537,72 @@ describe('readWorktreePath — Files tab browsing', () => {
     if (viaLink.kind === 'invalid') expect(viaLink.error).toContain('escapes the worktree');
 
     rmSync(outside, { recursive: true, force: true });
+  });
+});
+
+describe('readWorktreePath — single-child folder chains', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'cez-chain-'));
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const dirEntries = async (path: string) => {
+    const res = await readWorktreePath(dir, path);
+    if (res.kind !== 'dir') throw new Error(`expected a dir listing, got ${res.kind}`);
+    return res.entries;
+  };
+
+  it('names the chain of folders that each hold only one folder', async () => {
+    mkdirSync(join(dir, 'packages', 'web', 'src'), { recursive: true });
+    writeFileSync(join(dir, 'packages', 'web', 'src', 'main.ts'), '');
+    mkdirSync(join(dir, 'docs'));
+    writeFileSync(join(dir, 'docs', 'a.md'), '');
+
+    expect(await dirEntries('')).toEqual([
+      { name: 'docs', type: 'dir' },
+      { name: 'packages', type: 'dir', chain: 'packages/web/src' },
+    ]);
+  });
+
+  it('stops the chain at a folder that holds a file, two entries or nothing', async () => {
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    writeFileSync(join(dir, 'a', 'b', 'x.ts'), '');
+    writeFileSync(join(dir, 'a', 'b', 'y.ts'), '');
+    mkdirSync(join(dir, 'c', 'd'), { recursive: true });
+    writeFileSync(join(dir, 'c', 'note.md'), '');
+    mkdirSync(join(dir, 'e', 'f'), { recursive: true });
+
+    expect(await dirEntries('')).toEqual([
+      { name: 'a', type: 'dir', chain: 'a/b' },
+      { name: 'c', type: 'dir' },
+      { name: 'e', type: 'dir', chain: 'e/f' },
+    ]);
+  });
+
+  it('never follows a symlinked folder or .git into the chain', async () => {
+    mkdirSync(join(dir, 'g'));
+    symlinkSync(tmpdir(), join(dir, 'g', 'link'));
+    mkdirSync(join(dir, 'h', '.git'), { recursive: true });
+
+    expect(await dirEntries('')).toEqual([
+      { name: 'g', type: 'dir' },
+      { name: 'h', type: 'dir' },
+    ]);
+  });
+
+  it('caps a chain at the depth limit, and the listing of the deepest folder goes on from there', async () => {
+    const segments = Array.from({ length: WORKTREE_CHAIN_MAX + 4 }, (_, index) => `d${index}`);
+    mkdirSync(join(dir, ...segments), { recursive: true });
+    writeFileSync(join(dir, ...segments, 'leaf.ts'), '');
+
+    const [top] = await dirEntries('');
+    const chain = top?.chain ?? '';
+    expect(chain.split('/')).toHaveLength(WORKTREE_CHAIN_MAX);
+    const [next] = await dirEntries(chain);
+    expect(next?.chain?.split('/')).toEqual(segments.slice(WORKTREE_CHAIN_MAX));
   });
 });
 

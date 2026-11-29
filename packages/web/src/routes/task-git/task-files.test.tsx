@@ -167,6 +167,27 @@ async function openFile(path: string) {
 // ---- the route -------------------------------------------------------------------------------
 
 describe('the Files tab route', () => {
+  it('draws a single-child folder chain as one row that lists its deepest folder', async () => {
+    const sent = stubFetch({
+      'GET /api/v1/runs/r1/files?path=': () => jsonResponse({ ...ROOT, entries: [{ name: 'packages', type: 'dir', chain: 'packages/web/src' }] }),
+      'GET /api/v1/runs/r1/files?path=packages%2Fweb%2Fsrc': () =>
+        jsonResponse({ type: 'dir', path: 'packages/web/src', entries: [{ name: 'a-very-long-component-name.test.tsx', type: 'file', size: 3 }] }),
+    })
+    renderFilesRoute()
+
+    const chain = await waitFor(() => { const dir = treeButton('files-dir', 'packages/web/src'); expect(dir).not.toBeNull(); return dir! })
+    expect(chain.textContent).toBe('packages/web/src')
+    fireEvent.click(chain)
+    const file = await waitFor(() => { const row = treeButton('files-file', 'packages/web/src/a-very-long-component-name.test.tsx'); expect(row).not.toBeNull(); return row! })
+    // The name's extension sits in its own part, outside the truncating stem.
+    const name = file.querySelector<HTMLElement>('[data-slot="middle-truncated-name"]')!
+    expect(name.lastElementChild?.textContent).toBe('.test.tsx')
+    expect(name.title).toBe('packages/web/src/a-very-long-component-name.test.tsx')
+    // The chain's middle folders are never listed on their own.
+    expect(sent).not.toContain('GET /api/v1/runs/r1/files?path=packages')
+    expect(sent).not.toContain('GET /api/v1/runs/r1/files?path=packages%2Fweb')
+  })
+
   it('reopens the tree where it was on Back from the reader: same folders open, same pane scroll', async () => {
     stubFetch()
     renderFilesRoute('?path=hello.ts')

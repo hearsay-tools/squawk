@@ -7,6 +7,7 @@ import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, push
 import { queryKeys, useHealth, useRepo, useRun, useRunChanges } from '@/api/queries'
 import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
 import { toast } from '@/components/ui/toaster'
@@ -245,53 +246,57 @@ function ChangesLayout({
   onOpenInApp: (path: string) => void
 }) {
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false)
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-stretch gap-4 px-4 pb-9 pt-0 [--diff-sticky-top:0px] md:flex-row md:items-start md:gap-5 md:px-9">
-      {/* The tree column: sticky under the header so long diffs scroll beside it, and its OWN
-          scroller. On mobile (<md), collapses into a compact disclosure bar so the diff starts
-          high on the screen. */}
-      <aside
-        data-slot="changes-tree-pane"
-        className="w-full shrink-0 rounded-xl border border-border bg-card md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)] md:w-60 md:overflow-y-auto md:overscroll-contain md:p-3.5 lg:w-[288px]"
+  // The tree column: sticky under the header so long diffs scroll beside it, and its OWN
+  // scroller. On mobile (<md), collapses into a compact disclosure bar so the diff starts high on
+  // the screen.
+  const treePane = (
+    <>
+      <button
+        type="button"
+        data-slot="changes-tree-toggle"
+        aria-expanded={mobileTreeOpen}
+        onClick={() => setMobileTreeOpen((open) => !open)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-foreground md:hidden"
       >
-        <button
-          type="button"
-          data-slot="changes-tree-toggle"
-          aria-expanded={mobileTreeOpen}
-          onClick={() => setMobileTreeOpen((open) => !open)}
-          className="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-foreground md:hidden"
-        >
-          <span>
-            Changed files{' '}
-            <span className="font-normal text-muted-foreground">({files.length})</span>
-          </span>
-          <ChevronDownIcon
-            size={16}
-            aria-hidden="true"
-            className={cn(
-              'size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',
-              mobileTreeOpen && 'rotate-180',
-            )}
-          />
-        </button>
-        <h2 className="mb-3 hidden border-b border-border pb-3 text-xs font-semibold md:block">Changed files</h2>
-        <div
+        <span>
+          Changed files{' '}
+          <span className="font-normal text-muted-foreground">({files.length})</span>
+        </span>
+        <ChevronDownIcon
+          size={16}
+          aria-hidden="true"
           className={cn(
-            mobileTreeOpen
-              ? 'border-t border-border px-3.5 py-3 md:border-t-0 md:p-0'
-              : 'hidden md:block',
+            'size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',
+            mobileTreeOpen && 'rotate-180',
           )}
-        >
-          <ChangesTree
-            root={tree}
-            selected={selected}
-            onSelect={(path) => {
-              selectFile(path)
-              setMobileTreeOpen(false)
-            }}
-          />
-        </div>
-      </aside>
+        />
+      </button>
+      <h2 className="mb-3 hidden border-b border-border pb-3 text-xs font-semibold md:block">Changed files</h2>
+      <div
+        className={cn(
+          mobileTreeOpen
+            ? 'border-t border-border px-3.5 py-3 md:border-t-0 md:p-0'
+            : 'hidden md:block',
+        )}
+      >
+        <ChangesTree
+          root={tree}
+          selected={selected}
+          onSelect={(path) => {
+            selectFile(path)
+            setMobileTreeOpen(false)
+          }}
+        />
+      </div>
+    </>
+  )
+  return (
+    <CodeWorkbench
+      className="px-4 pb-9 pt-0 [--diff-sticky-top:0px] md:px-9"
+      treeSlot="changes-tree-pane"
+      treeClassName="rounded-xl border border-border bg-card md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)] md:overflow-y-auto md:overscroll-contain md:p-3.5"
+      tree={treePane}
+    >
       <Diff
         files={files}
         viewRef={diffRef}
@@ -308,7 +313,7 @@ function ChangesLayout({
         totals={false}
         className="min-w-0 flex-1"
       />
-    </div>
+    </CodeWorkbench>
   )
 }
 

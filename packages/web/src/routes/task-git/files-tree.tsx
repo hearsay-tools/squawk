@@ -4,6 +4,7 @@ import { ChevronRightIcon, FileCodeIcon, FolderIcon } from '@/components/design-
 import { useContext, useEffect, useState } from 'react'
 
 import { useRunFile } from '@/api/queries'
+import { MiddleTruncatedName } from '@/components/code-workbench/middle-truncated-name'
 import { cn } from '@/lib/utils'
 
 import { FolderMemoryContext } from './files-view-memory'
@@ -85,11 +86,12 @@ function DirChildren({
     <>
       {entry.data.entries.map((child) =>
         child.type === 'dir' ? (
+          // A single-child folder chain is one row (`packages/web/src`) that opens its deepest folder.
           <DirNode
             key={child.name}
             runId={runId}
-            name={child.name}
-            path={path === '' ? child.name : `${path}/${child.name}`}
+            name={child.chain ?? child.name}
+            path={path === '' ? (child.chain ?? child.name) : `${path}/${child.chain ?? child.name}`}
             depth={depth}
             selected={selected}
             onSelect={onSelect}
@@ -145,7 +147,7 @@ function DirNode({
           className={cn('order-last ml-auto size-3.5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-90')}
         />
         <FolderIcon size={16} aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate font-normal">{name}</span>
+        <span title={path} className="min-w-0 truncate font-normal">{name}</span>
       </button>
       {open ? (
         <ul className="flex flex-col gap-px">
@@ -188,7 +190,7 @@ function FileNode({
         style={{ paddingLeft: `${6 + depth * 14}px` }}
       >
         <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate">{name}</span>
+        <MiddleTruncatedName name={name} path={path} />
         {size !== undefined ? (
           <span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-soft-foreground">
             {formatFileSize(size)}

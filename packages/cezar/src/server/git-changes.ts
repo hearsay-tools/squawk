@@ -431,7 +431,13 @@ export interface DirEntry {
   name: string;
   type: 'dir' | 'file';
   size?: number;
+  /** A folder that holds only one folder: the path from the listed folder down through each such
+   *  folder, so the tree draws `packages/web/src` as one row. Absent when the chain is the name. */
+  chain?: string;
 }
+
+/** The most folders one listed chain spans. The listing of the deepest folder carries on from it. */
+export const WORKTREE_CHAIN_MAX = 16;
 
 export type FilesResult =
   | { kind: 'dir'; path: string; entries: DirEntry[] }
@@ -489,7 +495,8 @@ async function listWorktreeDirectory(target: string, display: string): Promise<F
   for (const d of dirents) {
     if (d.name === '.git') continue;
     if (d.isDirectory()) {
-      entries.push({ name: d.name, type: 'dir' });
+      const chain = await folderChain(target, d.name);
+      entries.push({ name: d.name, type: 'dir', ...(chain !== d.name ? { chain } : {}) });
     } else if (d.isFile()) {
       const size = await stat(join(target, d.name))
         .then((s) => s.size)
@@ -500,6 +507,19 @@ async function listWorktreeDirectory(target: string, display: string): Promise<F
   }
   entries.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
   return { kind: 'dir', path: display, entries };
+}
+
+/** `name`, then each next folder while the current one holds exactly one entry and that entry is
+ *  a real folder (no symlink, no `.git`). An unreadable folder ends the chain where it stands. */
+async function folderChain(parent: string, name: string): Promise<string> {
+  const segments = [name];
+  while (segments.length < WORKTREE_CHAIN_MAX) {
+    const only = await readdir(join(parent, ...segments), { withFileTypes: true }).catch(() => []);
+    const [child] = only;
+    if (only.length !== 1 || !child?.isDirectory() || child.name === '.git') break;
+    segments.push(child.name);
+  }
+  return segments.join('/');
 }
 
 /** Regular-file content, or the binary/too-large flags the Files tab shows instead. */
