@@ -36,8 +36,8 @@ forge behind the plugin API. After it:
 
 - A first-party Forgejo, Gitea or GitLab forge: host plugins in `<config>/plugins/` add them.
 - GitHub Enterprise hosts in the bundled GitHub forge: hearsay-tools/squawk#4477 (decision 2).
-- Moving `src/server/github-routes.ts` into the plugin as a typed route bundle:
-  hearsay-tools/squawk#4478, after ADR 0073 of hearsay-tools/squawk#4420 (decision 6).
+- Renaming the forge routes' `/api/v1/github/*` URLs and the contract's `github*` names:
+  step 6 of the roadmap, with the cockpit views (decision 6).
 - Automations GitHub polling, repository cloning and `create-project` on other forges: later
   forge follow-ups. They stay GitHub-only and keep working on `github.com`.
 - Moving the GitHub cockpit views into a plugin: step 6 of the roadmap.
@@ -87,10 +87,13 @@ The owner accepted these eight product decisions on 2026-11-28.
    with the visible reason "forge `<id>` cannot merge pull requests", and the task stays visible
    as with other blockers. Archive-on-merge works on every forge, because the merged-PR lookup is
    required.
-6. **`src/server/github-routes.ts` stays in `server/`.** It dispatches through the matched
-   forge: comments use the required call, and list, search, diff and merge use optional methods
-   and answer `available: false` when they are missing. hearsay-tools/squawk#4478 moves the
-   routes as a typed bundle after ADR 0073.
+6. **The forge routes stay in core, in `src/server/forge-routes.ts`.** They dispatch through
+   the matched forge: comments use the required call, and list, search and diff use optional
+   methods and answer `available: false` when they are missing. Merge uses the optional
+   `mergePR` and answers HTTP 409 with `{ error }` when it is missing. They hold no GitHub
+   code, so no forge plugin needs the GitHub feature (owner decision, 2026-11-29,
+   hearsay-tools/squawk#4478). Their `/api/v1/github/*` URLs get a forge-neutral name in step 6
+   of the roadmap.
 7. **PR URL shapes.** Squawk accepts `https://<host>/<owner>/<repo>/pull/N` and
    `https://<host>/<owner>/<repo>/pulls/N`. A PR identity without `host` means `github.com`, so
    no `runs.db` migration runs.

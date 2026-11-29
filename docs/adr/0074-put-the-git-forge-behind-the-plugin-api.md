@@ -91,8 +91,10 @@ forge for another host. Paths below are under `packages/cezar/` unless noted.
 - No non-test file outside the folder imports it (`cez/bundled-feature-import`, no baseline).
   `lint/layers.json` names the folder `feature:github`; `feature:forge` and
   `feature:merge-observations` are gone, and the PR wait scheduler in `ci-wait/` is core.
-- `src/server/github-routes.ts` stays in `server/` and dispatches through the matched forge
-  (decision 6); hearsay-tools/squawk#4478 moves it as a typed route bundle.
+- The forge routes stay in core, in `src/server/forge-routes.ts`, and dispatch through the
+  matched forge (decision 6). They hold no GitHub code, so no forge plugin needs the GitHub
+  feature (hearsay-tools/squawk#4478). Their `/api/v1/github/*` URLs get a forge-neutral name in
+  step 6.
 - `hsq plugins` prints a `forges:` line per plugin and `--json` adds `contributions.forges`
   (decision 8). Health `forge.kind` and the project list's `forge` carry the forge id as an open
   string. The cockpit shows the GitHub page only when `project.forge === 'github'` (decision 3);
@@ -111,6 +113,6 @@ forge for another host. Paths below are under `packages/cezar/` unless noted.
 - **Without `features/github/`** boot succeeds, `github.com` projects have no forge, their PR
   features hide and tasks complete (`src/workflows/absent-github-feature.test.ts`).
 - **Deferred work.** Automations GitHub polling, repository cloning and `create-project` stay
-  GitHub-only; GitHub Enterprise (hearsay-tools/squawk#4477); the GitHub routes as a route bundle
-  (hearsay-tools/squawk#4478); the GitHub cockpit views wait for step 6; the plugin API stays
+  GitHub-only; GitHub Enterprise (hearsay-tools/squawk#4477); the GitHub cockpit views and the
+  forge-neutral rename of the `/api/v1/github/*` URLs wait for step 6; the plugin API stays
   unstable until Squawk installs plugin packages from npm or git (ADR 0070 section 7).

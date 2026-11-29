@@ -69,7 +69,7 @@ import { registerBrandFileRoutes } from './brand-file-routes.ts';
 import { createProjectsRoutes } from './projects-routes.ts';
 import { createAgentProfilesRoutes, createProvidersRoutes } from './providers-routes.ts';
 import { WorkspaceEventBus, type ProjectApiEnv } from './server-types.ts';
-import { createGithubRoutes } from './github-routes.ts';
+import { createForgeRoutes } from './forge-routes.ts';
 import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from './repo-routes.ts';
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
 import { createSessionContextRoutes } from './session-context-routes.ts';
@@ -863,7 +863,7 @@ export function createApp(deps: ServerDeps) {
     workspaceEvents,
   });
 
-  const githubRoutes = createGithubRoutes({ projectForge: resolveProjectForge });
+  const forgeRoutes = createForgeRoutes({ projectForge: resolveProjectForge });
 
   const repoRoutes = createRepoRoutes({ home: deps.home, projectForge: resolveProjectForge, branchForge: deps.branchForge });
 
@@ -884,7 +884,7 @@ export function createApp(deps: ServerDeps) {
     .route('/', openTargetsRoutes)
     .route('/', worktreesRoutes)
     .route('/', sseRoutes)
-    .route('/', githubRoutes)
+    .route('/', forgeRoutes)
     .route('/', repoRoutes)
     .route('/', configRoutes)
     .route('/', agentConfigRoutes)

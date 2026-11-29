@@ -41,18 +41,21 @@ function parseRefNumbers(raw: string | undefined): number[] | null {
   return numbers;
 }
 
-export interface GithubRouteDeps {
+export interface ForgeRouteDeps {
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
 }
 
 /**
- * The GitHub tab's routes, dispatched through the project's matched forge (spec
- * 2026-11-28-forge-plugin-seam, decision 6). Comments of a PR use the required project-client
- * call; every other route uses an optional member and answers `available: false` in its own
- * shape when the project has no forge or its forge lacks the member.
+ * The forge routes behind the cockpit's PR views, dispatched through the project's matched forge
+ * (spec 2026-11-28-forge-plugin-seam, decision 6). They stay in core so that no forge plugin needs
+ * the GitHub feature; their `/github` URLs get a forge-neutral name in step 6 of the plugin core
+ * roadmap (hearsay-tools/squawk#4478). Comments of a PR use the required project-client
+ * call. Every other route uses an optional member and answers `available: false` in its own
+ * shape when the project has no forge or its forge lacks the member, with two exceptions: merge
+ * answers 409 with `{ error }`, and ref status falls back to the required `readPullRequest`.
  */
-export function createGithubRoutes(deps: GithubRouteDeps) {
+export function createForgeRoutes(deps: ForgeRouteDeps) {
   const projectForge = deps.projectForge ?? resolveProjectForge;
 
   return new Hono<ProjectApiEnv>()
