@@ -238,6 +238,30 @@ it('a 400 renders under the section and keeps the draft', async () => {
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
 })
 
+it('puts the run, completion, access and enable switches in the right rail, ahead of Next 5 runs (hearsay-tools/squawk#4449)', () => {
+  stubFetch(() => json({}))
+  mount()
+  const execution = screen.getByRole('group', { name: 'Execution settings' })
+  const rail = execution.closest('aside')!
+  expect(rail).not.toBeNull()
+  expect(rail.firstElementChild).toBe(execution)
+  expect(execution.compareDocumentPosition(within(rail).getByRole('list', { name: 'Next 5 runs' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  for (const name of ['Autonomous', 'Archive when Done', 'Auto-merge PR', 'Allow Squawk workers', 'Allow task messaging', 'Enable after saving']) {
+    expect(within(execution).getByRole('switch', { name })).toBeTruthy()
+  }
+  expect(within(screen.getByRole('group', { name: 'What to run' })).queryAllByRole('switch')).toHaveLength(0)
+  expect(screen.queryByRole('group', { name: 'Enable' })).toBeNull()
+})
+
+it('an autonomous refusal renders under Execution settings', async () => {
+  stubFetch(() => json({ error: 'autonomous must be a boolean' }, 400))
+  mount()
+  fill()
+  fireEvent.click(screen.getByRole('button', { name: 'Save paused' }))
+  const alert = await screen.findByRole('alert')
+  expect(within(screen.getByRole('group', { name: 'Execution settings' })).getByRole('alert')).toBe(alert)
+})
+
 const stored = {
   id: 'a1', revision: 4, name: 'Digest', description: '', kind: 'schedule', enabled: false, schedule: { type: 'daily', hour: 4, minute: 0 },
   task: { prompt: 'Go', workflow: 'quick-task' }, createdAt: '', updatedAt: '',
@@ -279,6 +303,23 @@ it('saves an edit with the revision it read, then enables a paused automation th
   expect(put?.path).toMatch(/\/automations\/a1$/)
   expect(put?.body).toMatchObject({ expectedRevision: 4, enabled: false, kind: 'schedule' })
   expect(calls.some((call) => call.path.endsWith('/a1/enable'))).toBe(true)
+})
+
+it('a failed enable step renders under Execution settings', async () => {
+  stubFetch((call) => (call.path.endsWith('/enable') ? json({ error: 'Preview the poll first.' }, 409) : json({ automation: stored })))
+  mount({ automation: stored })
+  fireEvent.click(screen.getByRole('switch', { name: 'Enabled' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Preview the poll first.')
+  expect(within(screen.getByRole('group', { name: 'Execution settings' })).getByRole('alert')).toBe(alert)
+})
+
+it('places Delete after the rail, so a one-column page ends with it', () => {
+  stubFetch(() => json({}))
+  mount({ automation: stored })
+  const rail = screen.getByRole('group', { name: 'Execution settings' }).closest('aside')!
+  expect(rail.compareDocumentPosition(screen.getByRole('button', { name: 'Delete' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('does not let an existing automation change its kind', () => {

@@ -5,7 +5,7 @@ import type { AutomationDefinition, AutomationKind, Runner } from '@open-mercato
 import { ApiError, createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from '@/api/client'
 import { useConfig, useRunnerModels, useWorkflows } from '@/api/queries'
 import { runnerPickerLabel, useResolvedRunner, useRunners } from '@/api/runners'
-import { CpuIcon, TerminalIcon, WorkflowIcon } from '@/components/design-icons'
+import { CpuIcon, SlidersHorizontalIcon, TerminalIcon, WorkflowIcon } from '@/components/design-icons'
 import { CompletionControls } from '@/components/completion-controls'
 import { FormPage, PageShellActionButton } from '@/components/page-shell'
 import { TaskAccessControls } from '@/components/task-access-controls'
@@ -26,7 +26,7 @@ import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 
-type Section = 'name' | 'when' | 'run' | 'enable' | 'form'
+type Section = 'name' | 'when' | 'run' | 'execution' | 'form'
 type Failure = { section: Section; message: string; conflict?: boolean }
 
 const KIND_LABEL: Record<AutomationKind, string> = { schedule: 'On a schedule', github: 'When GitHub changes' }
@@ -36,7 +36,8 @@ const KIND_LABEL: Record<AutomationKind, string> = { schedule: 'On a schedule', 
 function sectionOf(message: string): Section {
   // A one-time schedule's own refusals name a zone or the due time, whatever else they say.
   if (/time zone|due time/i.test(message)) return 'when'
-  if (/placeholder|prompt|workflow|runner|model|task|autonomous/i.test(message)) return 'run'
+  if (/autonomous/i.test(message)) return 'execution'
+  if (/placeholder|prompt|workflow|runner|model|task/i.test(message)) return 'run'
   if (/\bname\b/i.test(message)) return 'name'
   if (/schedule|github|event|filter|label|interval|remote|forge|lookback|records?|hour|minute|poll|kind|archived/i.test(message)) return 'when'
   return 'form'
@@ -44,12 +45,15 @@ function sectionOf(message: string): Section {
 
 function Section({
   title,
+  icon,
   hideLegend = false,
   failure,
   section,
   children,
 }: {
   title: string
+  /** A rail card's heading: an icon and the rail's larger type, as New Task's settings card. */
+  icon?: ReactNode
   hideLegend?: boolean
   failure?: Failure | undefined
   section: Section
@@ -62,7 +66,9 @@ function Section({
       aria-labelledby={hideLegend ? undefined : headingId}
       className="grid min-w-0 gap-3.5 rounded-xl border border-card-edge bg-card shadow-card p-5"
     >
-      {hideLegend ? null : <h2 id={headingId} className="text-sm font-semibold text-foreground">{title}</h2>}
+      {hideLegend ? null : icon ? (
+        <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-foreground">{icon}{title}</h2>
+      ) : <h2 id={headingId} className="text-sm font-semibold text-foreground">{title}</h2>}
       {children}
       {failure?.section === section && !failure.conflict ? <p role="alert" className="text-sm break-words text-destructive">{failure.message}</p> : null}
     </section>
@@ -113,12 +119,10 @@ function KindFields({ draft, patch, forge, timeZone, automation }: {
     : <GithubFields draft={draft} onChange={patch} {...(forge.available ? {} : { disabledReason: forge.reason ?? 'no GitHub access' })} />
 }
 
-/** The task a run launches: the prompt with its placeholders, engine pills and access controls. */
-function TaskFields({ draft, patch, saving, automation }: {
+/** The task a run launches: the prompt with its placeholders and the engine pills. */
+function TaskFields({ draft, patch }: {
   draft: AutomationDraft
   patch: (next: Partial<AutomationDraft>) => void
-  saving: boolean
-  automation?: AutomationDefinition | undefined
 }) {
   const allowed = draft.kind === 'schedule'
     ? ['date', 'time', 'project', 'automation']
@@ -144,36 +148,55 @@ function TaskFields({ draft, patch, saving, automation }: {
       </div>
       {unsupported.length ? <p role="alert" className="text-sm break-words text-destructive">{`Unavailable for this trigger: ${unsupported.map((name) => `{{${name}}}`).join(', ')}`}</p> : null}
       <EnginePills draft={draft} patch={patch} />
-      <label className="flex min-h-11 items-center gap-3 text-sm">
-        <Switch aria-label="Autonomous" checked={draft.autonomous} onCheckedChange={(autonomous) => patch({ autonomous })} />
-        <span>Autonomous <span className="text-muted-foreground">· runs without waiting for answers</span></span>
-      </label>
-      <p className="text-xs break-words text-muted-foreground">Each run is an ordinary task in its own worktree, queued behind the parallel cap.</p>
-      <CompletionControls archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={patch} disabled={saving} />
-      <TaskAccessControls allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={patch} disabled={saving} />
-      {automation ? <p className="text-xs text-muted-foreground">These settings apply to future tasks. Existing tasks keep their settings.</p> : null}
     </>
   )
 }
 
-/** The enable switch, with the sentence that says what switching it on means for this kind. */
-function EnableFields({ draft, patch, automation }: {
+/** One rail row in the embedded settings style: label and help on the left, the switch on the
+ *  right. The row is a `<label>`, so a click on its text flips the switch. */
+function ToggleRow({ label, help, checked, onChange }: {
+  label: string
+  help: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  const id = useId()
+  return (
+    <label htmlFor={id} className="completion-control flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-md text-sm">
+      <span className="min-w-0 break-words">
+        <span id={`${id}-label`}>{label}</span>
+        <span id={`${id}-help`} className="completion-control-help">{help}</span>
+      </span>
+      <Switch id={id} className="completion-switch shrink-0" checked={checked}
+        aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`} onCheckedChange={onChange} />
+    </label>
+  )
+}
+
+/** The right rail's switches, as New Task's Execution settings card holds them: how a run goes,
+ *  what happens after Done, what its agents may use, and whether the automation is on. */
+function ExecutionFields({ draft, patch, saving, automation }: {
   draft: AutomationDraft
   patch: (next: Partial<AutomationDraft>) => void
+  saving: boolean
   automation?: AutomationDefinition | undefined
 }) {
   const isSchedule = draft.kind === 'schedule'
+  const enableLabel = automation ? 'Enabled' : 'Enable after saving'
+  const enableHelp = isSchedule && draft.schedule.type === 'once'
+    ? 'It runs once at the time set under When, then moves to Archived with its task.'
+    : isSchedule ? 'The first run is the next occurrence in Next 5 runs.' : historySentence(draft.filters.includeExisting)
   return (
     <>
-      <label className="flex min-h-11 items-center gap-3 text-sm">
-        <Switch aria-label={automation ? 'Enabled' : 'Enable after saving'} checked={draft.enabled} onCheckedChange={(enabled) => patch({ enabled })} />
-        <span>{automation ? 'Enabled' : 'Enable after saving'}</span>
-      </label>
-      <p className="text-xs break-words text-muted-foreground">
-        {isSchedule && draft.schedule.type === 'once'
-          ? 'It runs once at the time set above, then moves to Archived with its task.'
-          : isSchedule ? 'The first run is the next occurrence shown beside the schedule.' : historySentence(draft.filters.includeExisting)}
-      </p>
+      <p className="text-xs break-words text-muted-foreground">Each run is an ordinary task in its own worktree, queued behind the parallel cap.</p>
+      {/* One gap-free stack, so every row sits between the same dividers. */}
+      <div data-embedded="" className="grid min-w-0">
+        <ToggleRow label="Autonomous" help="Runs without waiting for answers." checked={draft.autonomous} onChange={(autonomous) => patch({ autonomous })} />
+        <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={patch} disabled={saving} />
+        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={patch} disabled={saving} />
+        <ToggleRow label={enableLabel} help={enableHelp} checked={draft.enabled} onChange={(enabled) => patch({ enabled })} />
+      </div>
+      {automation ? <p className="text-xs break-words text-muted-foreground">These settings apply to future tasks. Existing tasks keep their settings.</p> : null}
     </>
   )
 }
@@ -189,9 +212,6 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
   const [revision, setRevision] = useState(automation?.revision)
   const [failure, setFailure] = useState<Failure>()
   const [saving, setSaving] = useState(false)
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
   const patch = (next: Partial<AutomationDraft>) => setDraft((current) => ({ ...current, ...next }))
 
   const submit = async (event: FormEvent) => {
@@ -228,24 +248,10 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
       if (step === 'save' && automation && cause instanceof ApiError && cause.status === 409 && /revision conflict/i.test(message)) {
         setFailure({ section: 'form', message: 'Edited elsewhere — reload to see the latest version', conflict: true })
       } else {
-        setFailure({ section: step === 'enable' ? 'enable' : sectionOf(message), message })
+        setFailure({ section: step === 'enable' ? 'execution' : sectionOf(message), message })
       }
     } finally {
       setSaving(false)
-    }
-  }
-
-  const remove = async () => {
-    if (!automation || deleting) return
-    setDeleting(true)
-    setDeleteError('')
-    try {
-      await deleteAutomation(automation.id)
-      onSaved()
-    } catch (cause) {
-      setDeleteError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setDeleting(false)
     }
   }
 
@@ -258,7 +264,9 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
       density={draft.name.trim() === '' && draft.prompt.trim() === '' ? 'sparse' : 'full'}
       header={automationEditorHeader({ automation, draft, formId, saveHintId, saving })}
     >
-      <form id={formId} className="automation-editor grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_320px] md:items-start" onSubmit={submit}>
+      {/* One column on a phone stacks the rail between the fields and the form's own end (its
+          error and Delete); from md the rail spans both rows beside them. */}
+      <form id={formId} className="automation-editor grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_1fr] md:items-start" onSubmit={submit}>
         <div className="grid min-w-0 gap-3.5">
           <Section title="Name" hideLegend section="name" failure={failure}>
             <div className="grid gap-1.5">
@@ -273,38 +281,14 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
           </Section>
 
           <Section title="What to run" section="run" failure={failure}>
-            <TaskFields draft={draft} patch={patch} saving={saving} automation={automation} />
+            <TaskFields draft={draft} patch={patch} />
           </Section>
-
-          <Section title="Enable" section="enable" failure={failure}>
-            <EnableFields draft={draft} patch={patch} automation={automation} />
-          </Section>
-
-          {failure?.section === 'form' ? (
-            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
-              <span className="break-words">{failure.message}</span>
-              {failure.conflict && onReload ? <Button type="button" variant="outline" onClick={onReload}>Reload</Button> : null}
-            </div>
-          ) : null}
-          {automation ? (
-            <div className="grid justify-items-start gap-2 border-t pt-4">
-              {confirmingDelete ? (
-                <>
-                  <p className="text-sm break-words">{`Delete “${automation.name}”? It will stop running and cannot be restored.`}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="danger-ghost" data-action="automation-delete-confirm" disabled={deleting} onClick={() => void remove()}>Delete automation</Button>
-                    <Button type="button" variant="outline" disabled={deleting} onClick={() => { setConfirmingDelete(false); setDeleteError('') }}>Keep</Button>
-                  </div>
-                </>
-              ) : (
-                <Button type="button" variant="outline" data-action="automation-delete" onClick={() => setConfirmingDelete(true)}>Delete</Button>
-              )}
-              {deleteError ? <p role="alert" className="text-sm break-words text-destructive">{deleteError}</p> : null}
-            </div>
-          ) : null}
         </div>
 
-        <aside className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 md:sticky md:top-4">
+        <aside className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 md:sticky md:top-4 md:col-start-2 md:row-span-2 md:row-start-1">
+          <Section title="Execution settings" icon={<SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />} section="execution" failure={failure}>
+            <ExecutionFields draft={draft} patch={patch} saving={saving} automation={automation} />
+          </Section>
           {isSchedule
             ? <NextRunsPreview schedule={draft.schedule} timeZone={timeZone} />
             : (
@@ -315,8 +299,56 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
             )}
           <CopyAsCliCard draft={draft} />
         </aside>
+
+        {failure?.section === 'form' || automation ? (
+          <div className="grid min-w-0 gap-3.5 md:col-start-1">
+            {failure?.section === 'form' ? (
+              <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+                <span className="break-words">{failure.message}</span>
+                {failure.conflict && onReload ? <Button type="button" variant="outline" onClick={onReload}>Reload</Button> : null}
+              </div>
+            ) : null}
+            {automation ? <DeleteAutomation automation={automation} onDeleted={onSaved} /> : null}
+          </div>
+        ) : null}
       </form>
     </FormPage>
+  )
+}
+
+/** Delete behind an inline confirm; a failed delete keeps the editor open and says why. */
+function DeleteAutomation({ automation, onDeleted }: { automation: AutomationDefinition; onDeleted: () => void }) {
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+  const remove = async () => {
+    if (deleting) return
+    setDeleting(true)
+    setError('')
+    try {
+      await deleteAutomation(automation.id)
+      onDeleted()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setDeleting(false)
+    }
+  }
+  return (
+    <div className="grid justify-items-start gap-2 border-t pt-4">
+      {confirming ? (
+        <>
+          <p className="text-sm break-words">{`Delete “${automation.name}”? It will stop running and cannot be restored.`}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="danger-ghost" data-action="automation-delete-confirm" disabled={deleting} onClick={() => void remove()}>Delete automation</Button>
+            <Button type="button" variant="outline" disabled={deleting} onClick={() => { setConfirming(false); setError('') }}>Keep</Button>
+          </div>
+        </>
+      ) : (
+        <Button type="button" variant="outline" data-action="automation-delete" onClick={() => setConfirming(true)}>Delete</Button>
+      )}
+      {error ? <p role="alert" className="text-sm break-words text-destructive">{error}</p> : null}
+    </div>
   )
 }
 

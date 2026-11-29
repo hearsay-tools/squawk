@@ -19,7 +19,14 @@
   gap: 10px;
 }
 
-[data-route='automations'] .automation-editor fieldset > legend {
+/* Embedded rows draw their own dividers and padding, as on New Task. */
+[data-route='automations'] .automation-editor fieldset[data-embedded] {
+  gap: 0;
+}
+
+/* A visible legend only: an embedded control group (the Execution settings rail) keeps its legend
+ * screen-reader-only, and a 100% width would push that 1px box past a phone's edge. */
+[data-route='automations'] .automation-editor fieldset > legend:not(.sr-only) {
   float: left;
   width: 100%;
   padding: 0;
