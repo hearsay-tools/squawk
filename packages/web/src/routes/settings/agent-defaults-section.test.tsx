@@ -12,7 +12,7 @@ import type {
   RepoResponse,
   Runner,
 } from '@open-mercato/cezar-api-client'
-import { chooseOption, optionValues, selectedValue } from '@/test/option-select.testkit'
+import { chooseOption, openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -473,7 +473,7 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(selectedValue(claude)).toBe('opus'))
     expect(selectedValue(screen.getByLabelText('Default model for codex'))).toBe('gpt-5-codex')
 
-    await chooseOption(claude, 'Native agent default')
+    await chooseOption(claude, 'Runner default')
     await waitFor(() => expect(puts()).toHaveLength(2))
     expect(puts()[1]?.body).toEqual({ defaultModels: { claude: null } })
     await waitFor(() => expect(selectedValue(claude)).toBe(''))
@@ -617,11 +617,12 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
     const select = await waitFor(() => {
-      const found = document.querySelector<HTMLSelectElement>('select[data-slot="agents-model"]')
+      const found = document.querySelector<HTMLElement>('[data-slot="agents-model"]')
       expect(found).not.toBeNull()
       return found!
     })
-    expect(select.querySelector('option[value=""]')?.textContent).toBe('Runner default')
+    await openOptions(select)
+    expect((await screen.findByRole('option', { name: 'Runner default' })).getAttribute('data-value')).toBe('')
   })
 
   it('shows the prompt caption and no save bar while the prompt is clean', async () => {
