@@ -9,7 +9,7 @@ import { runHistoryQuerySchema, runIdParamSchema } from '@open-mercato/cezar-con
 import { imageMimeType } from '@open-mercato/cezar-contract/image-path';
 import { permissionDecisionSchema } from '@open-mercato/cezar-contract/permissions';
 import { fileTextQuerySchema, worktreeFilesQuerySchema } from '@open-mercato/cezar-contract/query-requests';
-import { commitShaParamsSchema } from '@open-mercato/cezar-contract/repo';
+import { runCommitShaParamsSchema } from '@open-mercato/cezar-contract/repo';
 import { gitCommitSchema } from '@open-mercato/cezar-contract/repo-requests';
 import { ARCHIVED_RUNS_PAGE_DEFAULT } from '@open-mercato/cezar-contract/run-limits';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
@@ -687,8 +687,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     // The file as this commit holds it: the commit diff's expandable context (hearsay-tools/squawk#4378).
-    .get('/runs/:id/commit/:sha/file', paramZodValidator(commitShaParamsSchema), queryZodValidator(fileTextQuerySchema), async (c) => {
-      const checkout = runCheckout(c.get('project'), c.req.param('id'), 'read', { directory: 'working-directory' });
+    .get('/runs/:id/commit/:sha/file', paramZodValidator(runCommitShaParamsSchema), queryZodValidator(fileTextQuerySchema), async (c) => {
+      const checkout = runCheckout(c.get('project'), c.req.valid('param').id, 'read', { directory: 'working-directory' });
       if ('body' in checkout) return c.json(checkout.body, checkout.status);
       const result = await readCommitFile(checkout.directory, c.req.valid('param').sha, c.req.valid('query').path);
       if (result.kind !== 'file') return c.json({ error: 'error' in result ? result.error : 'not a file' }, 409);

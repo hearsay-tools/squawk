@@ -316,6 +316,8 @@ export type WorktreeEntry = z.infer<typeof worktreeEntrySchema>;
  *  option or a revision expression. */
 export const COMMIT_SHA_PATTERN = /^[0-9a-f]{4,40}$/i;
 export const commitShaParamsSchema = z.object({ sha: z.string().regex(COMMIT_SHA_PATTERN) });
+/** A run's commit: an unknown run id stays the run checkout's 404, not a shape refusal. */
+export const runCommitShaParamsSchema = commitShaParamsSchema.extend({ id: z.string().min(1) });
 
 /** A path inside the repository as the file-text reads take it: not empty, not absolute, no NUL,
  *  and no `.` or `..` segment. */
