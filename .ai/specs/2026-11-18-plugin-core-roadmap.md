@@ -369,6 +369,11 @@ Then a plugin panel is HTML in the sandboxed frame that the report reader uses
 ([ADR 0057](../../docs/adr/0057-run-report-scripts-in-a-nested-opaque-frame.md)). No outside
 React component loads into the cockpit bundle.
 
+When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
+forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
+`github*` schema names. The routes serve every forge, so no forge plugin may need the GitHub
+feature (owner decision, 2026-11-29, hearsay-tools/squawk#4478).
+
 ### Track: remote execution
 
 A runner says which agent CLI runs. An execution host says where it runs. Today the second
