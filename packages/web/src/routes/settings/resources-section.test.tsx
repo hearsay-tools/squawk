@@ -7,6 +7,7 @@ import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { chooseOption, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { AppRoutes } from '@/routes'
 
@@ -94,13 +95,13 @@ function renderResources() {
 }
 
 const parallelSelect = () =>
-  document.querySelector<HTMLSelectElement>('[data-slot="resources-max-parallel"]')
+  document.querySelector<HTMLButtonElement>('[data-slot="resources-max-parallel"]')
 const memoryInput = () =>
   document.querySelector<HTMLInputElement>('[data-slot="resources-memory-limit"]')
 const saveMemory = () =>
   document.querySelector<HTMLButtonElement>('[data-action="resources-save-memory"]')
 const puts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')
-const monitoringSelect = () => document.querySelector<HTMLSelectElement>('[data-slot="resources-max-monitoring"]')
+const monitoringSelect = () => document.querySelector<HTMLButtonElement>('[data-slot="resources-max-monitoring"]')
 const wakeMode = () => document.querySelector<HTMLButtonElement>('[data-slot="resources-monitoring-wake-mode"]')
 const wakeInterval = () => document.querySelector<HTMLInputElement>('[data-slot="resources-monitoring-wake-interval"]')
 const saveWake = () => document.querySelector<HTMLButtonElement>('[data-action="resources-save-monitoring-wake"]')
@@ -139,7 +140,7 @@ describe('Global settings → Resources', () => {
     renderResources()
 
     await waitFor(() => expect(parallelSelect()).not.toBeNull())
-    expect(parallelSelect()!.value).toBe('5')
+    expect(selectedValue(parallelSelect()!)).toBe('5')
     expect(memoryInput()!.value).toBe('4096')
   })
 
@@ -148,7 +149,7 @@ describe('Global settings → Resources', () => {
     renderResources()
     await waitFor(() => expect(parallelSelect()).not.toBeNull())
 
-    fireEvent.change(parallelSelect()!, { target: { value: '6' } })
+    await chooseOption(parallelSelect()!, '6')
 
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ resources: { maxParallel: 6 } })
@@ -169,7 +170,7 @@ describe('Global settings → Resources', () => {
     renderResources()
     await waitFor(() => expect(monitoringSelect()).not.toBeNull())
     expect(screen.getByText(/Capacity: 4 active \+ 2 monitoring/)).not.toBeNull()
-    fireEvent.change(monitoringSelect()!, { target: { value: '3' } })
+    await chooseOption(monitoringSelect()!, '3')
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ resources: { maxMonitoringSessions: 3 } })
   })
@@ -179,11 +180,11 @@ describe('Global settings → Resources', () => {
     renderResources()
     await waitFor(() => expect(monitoringSelect()).not.toBeNull())
 
-    expect(Array.from(parallelSelect()!.options, (option) => option.value))
+    expect(await optionValues(parallelSelect()!))
       .toEqual(Array.from({ length: 16 }, (_, i) => String(i + 1)))
-    expect(Array.from(monitoringSelect()!.options, (option) => option.value))
+    expect(await optionValues(monitoringSelect()!))
       .toEqual(Array.from({ length: 17 }, (_, i) => String(i)))
-    expect(monitoringSelect()!.value).toBe('0')
+    expect(selectedValue(monitoringSelect()!)).toBe('0')
     expect(screen.getByText(/Capacity: 2 active \+ 0 monitoring/)).toBeTruthy()
   })
 
@@ -304,10 +305,10 @@ describe('Global settings → Resources', () => {
     let resolveSave!: (response: Response) => void
     const pending = new Promise<Response>((resolve) => { resolveSave = resolve })
     vi.mocked(fetch).mockReturnValueOnce(pending)
-    fireEvent.change(parallelSelect()!, { target: { value: '6' } })
+    await chooseOption(parallelSelect()!, '6')
 
     const controls = document.querySelector('[data-slot="resources-section"]')!
-      .querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')
     await waitFor(() => expect(Array.from(controls).every((control) => control.disabled)).toBe(true))
     await act(async () => resolveSave(new Response(JSON.stringify({
       ...state,
@@ -315,7 +316,7 @@ describe('Global settings → Resources', () => {
     }), { headers: { 'content-type': 'application/json' } })))
 
     await waitFor(() => expect(parallelSelect()!.disabled).toBe(false))
-    expect(parallelSelect()!.value).toBe('6')
+    expect(selectedValue(parallelSelect()!)).toBe('6')
     expect(saveWake()!.disabled).toBe(false)
     expect(saveMemory()!.disabled).toBe(false)
   })
@@ -328,12 +329,12 @@ describe('Global settings → Resources', () => {
       status: 400,
       headers: { 'content-type': 'application/json' },
     }))
-    fireEvent.change(parallelSelect()!, { target: { value: '6' } })
+    await chooseOption(parallelSelect()!, '6')
 
     const message = await screen.findByText('Cannot save resource settings')
     expect(message.closest('[role="status"]')?.getAttribute('data-tone')).toBe('danger')
     await waitFor(() => expect(parallelSelect()!.disabled).toBe(false))
-    expect(parallelSelect()!.value).toBe('2')
+    expect(selectedValue(parallelSelect()!)).toBe('2')
   })
 
   it('saves a memory limit, and an empty field clears it back to "no limit"', async () => {
@@ -401,14 +402,14 @@ describe('Global settings → Resources', () => {
     renderResources()
     const autonomous = await screen.findByLabelText('Autonomous by default')
     const worktree = screen.getByLabelText('Use a worktree by default')
-    expect((autonomous as HTMLSelectElement).value).toBe('inherit')
+    expect(selectedValue(autonomous)).toBe('inherit')
     expect(screen.getByText(/Source-dependent — skills on, workflows off/)).toBeTruthy()
 
-    fireEvent.change(autonomous, { target: { value: 'off' } })
+    await chooseOption(autonomous, 'Off')
     await waitFor(() => expect(puts().at(-1)?.body).toEqual({
       composerDefaults: { autonomous: false },
     }))
-    fireEvent.change(worktree, { target: { value: 'on' } })
+    await chooseOption(worktree, 'On')
     await waitFor(() => expect(puts().at(-1)?.body).toEqual({
       composerDefaults: { worktree: true },
     }))
@@ -426,8 +427,8 @@ describe('Global settings → Resources', () => {
 
     const autonomous = await screen.findByLabelText('Autonomous by default')
     const worktree = screen.getByLabelText('Use a worktree by default')
-    expect((autonomous as HTMLSelectElement).value).toBe(value ? 'on' : 'off')
-    expect((worktree as HTMLSelectElement).value).toBe(value ? 'on' : 'off')
+    expect(selectedValue(autonomous)).toBe(value ? 'on' : 'off')
+    expect(selectedValue(worktree)).toBe(value ? 'on' : 'off')
     expect(within(autonomous.closest('label')!).getByText(`Inherited: ${value ? 'On' : 'Off'}`)).toBeTruthy()
     expect(within(worktree.closest('label')!).getByText(`Inherited: ${value ? 'On' : 'Off'}`)).toBeTruthy()
   })
@@ -435,14 +436,14 @@ describe('Global settings → Resources', () => {
   it.each(['Autonomous by default', 'Use a worktree by default'])('saves on, off and inherit for %s', async (label) => {
     serve()
     renderResources()
-    const select = await screen.findByLabelText<HTMLSelectElement>(label)
+    const select = await screen.findByLabelText<HTMLButtonElement>(label)
     const key = label === 'Autonomous by default' ? 'autonomous' : 'worktree'
 
-    for (const [option, value] of [['on', true], ['off', false], ['inherit', null]] as const) {
-      fireEvent.change(select, { target: { value: option } })
+    for (const [option, value, name] of [['on', true, 'On'], ['off', false, 'Off'], ['inherit', null, 'Inherit environment']] as const) {
+      await chooseOption(select, name)
       await waitFor(() => expect(puts().at(-1)?.body).toEqual({ composerDefaults: { [key]: value } }))
       await waitFor(() => expect(select.disabled).toBe(false))
-      expect(select.value).toBe(option)
+      expect(selectedValue(select)).toBe(option)
     }
     expect(puts()).toHaveLength(3)
   })

@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, within, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 
 import { createQueryClient } from '@/api/query-client'
 import type { WorkflowDef, WorkflowsResponse } from '@open-mercato/cezar-api-client'
@@ -131,7 +132,7 @@ describe('canvas seeding', () => {
     await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
     expect(nameInput().value).toBe('ship-it')
     // The selector reflects the loaded file; YAML retains the compact skill stack.
-    expect((screen.getByLabelText('Load an existing workflow') as HTMLSelectElement).value).toBe('ship-it')
+    expect(selectedValue('Load an existing workflow')).toBe('ship-it')
     expect(yamlText()).toContain('skills:')
     expect(yamlText()).toContain('- om-fix')
     expect(screen.getByText('2 skills')).toBeTruthy()
@@ -519,7 +520,7 @@ describe('design workflow controls', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     const description = screen.getByLabelText('Description') as HTMLTextAreaElement
     expect(description).not.toBeNull()
-    fireEvent.change(screen.getByLabelText('Load an existing workflow'), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     expect(nameInput().value).toBe('quick-task')
     expect(description.value).toBe('One agent run on your task — no ceremony.')
     expect(yamlText()).toContain('One agent run on your task — no ceremony.')
@@ -549,7 +550,7 @@ describe('draft editing and cancelled actions', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.change(nameInput(), { target: { value: 'unsaved' } })
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
-    fireEvent.change(screen.getByLabelText('Load an existing workflow'), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('')

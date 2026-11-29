@@ -6,6 +6,7 @@ import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
 import { SkillsRoute } from './skills'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { chooseOption } from '@/test/option-select.testkit'
 
 const skills = [
   { id: 'plugin:check', name: 'Check', description: 'Check changes', scope: 'repo', plugin: 'plugin', path: '.agents/skills/check/SKILL.md' },
@@ -60,8 +61,7 @@ it('reads the runner the server runs instead when the stored default is not regi
 
 it('does not send an account picked for another runner with the resolved runner', async () => {
   const requests = mount()
-  await screen.findByRole('option', { name: 'Work' })
-  fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'work' } })
+  await chooseOption('Account', 'Work')
   await waitFor(() => expect(requests).toContain('/api/v1/runner-skills?runner=codex&account=work'))
   fireEvent.click(screen.getByRole('button', { name: 'Pi' }))
   await waitFor(() => expect(requests).toContain('/api/v1/runner-skills?runner=pi'))
@@ -77,8 +77,7 @@ it('still reads the stored default runner when the runners list fails', async ()
 it('reads the selected runner and account and re-reads with refresh=1', async () => {
   const requests = mount()
   await waitFor(() => expect(screen.getByRole('button', { name: 'Codex' }).getAttribute('aria-pressed')).toBe('true'))
-  await screen.findByRole('option', { name: 'Work' })
-  fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'work' } })
+  await chooseOption('Account', 'Work')
   await waitFor(() => expect(requests).toContain('/api/v1/runner-skills?runner=codex&account=work'))
   await waitFor(() => expect((screen.getByRole('button', { name: 'Re-read' }) as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'Re-read' }))

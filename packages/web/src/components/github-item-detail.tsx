@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, ChevronLeftIcon, ExternalLinkIcon, MessageSquareIcon } from 'lucide-react'
+import { ChevronLeftIcon, ExternalLinkIcon, MessageSquareIcon } from 'lucide-react'
 import { ArrowLeftIcon, ChevronRightIcon } from '@/components/design-icons'
 import { useMemo, useState, type ReactNode } from 'react'
 
@@ -17,6 +17,7 @@ import { RelativeTime, Sha } from '@/components/data-primitives'
 import { Diff, type DiffFileChange } from '@/components/diff'
 import { ChangeCounts } from '@/components/diff/change-counts'
 import { GithubMergeBox } from '@/components/github-merge-box'
+import { OptionSelect } from '@/components/option-select'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -371,12 +372,9 @@ function GithubPrChanges({ item }: { item: GithubItem }) {
       <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="min-w-0">
           <input aria-label="Filter changed files" value={filter} onChange={(e) => changeFilter(e.target.value)} placeholder="Filter files…" className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm" />
-          <div className="relative mt-2 lg:hidden">
-            <select aria-label="Select changed file" value={activePath ?? ''} onChange={(e) => setSelected(e.target.value)} className="min-h-11 w-full appearance-none rounded-md border border-input bg-background py-2 pr-8 pl-3 text-sm">
-              {files.map((file) => <option key={file.path}>{file.path}</option>)}
-            </select>
-            <ChevronDownIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          </div>
+          <OptionSelect aria-label="Select changed file" value={activePath ?? ''} onValueChange={setSelected}
+            options={files.map((file) => ({ value: file.path, label: file.path }))}
+            className="mt-2 w-full min-w-0 bg-background lg:hidden" contentClassName="max-w-[calc(100vw-2rem)]" />
           <ul className="mt-2 hidden max-h-[60vh] overflow-auto lg:block">
             {files.map((file) => <li key={file.path}><button type="button" onClick={() => setSelected(file.path)} className={cn('min-h-11 w-full truncate rounded px-2 text-left text-xs', activePath === file.path && 'bg-muted font-medium')} title={file.path}>{file.status} · {file.path} <ChangeCounts adds={file.additions} dels={file.deletions} /></button></li>)}
           </ul>

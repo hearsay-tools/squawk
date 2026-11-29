@@ -71,16 +71,16 @@ it.each([
         const review = [...box.querySelectorAll('li')].find(el => el.textContent === 'Reviews: Not required');
         return Boolean(review?.querySelector('[data-slot="gh-merge-status-passing"]')) &&
           !box.querySelector('input[type="checkbox"]') &&
-          [...box.querySelectorAll('button')].some(el => el.textContent === 'Squash and merge' && !el.disabled);
+          [...box.querySelectorAll('button:not([role="combobox"])')].some(el => el.textContent === 'Squash and merge' && !el.disabled);
       })()`)).toBe(true)
     }
     if (state === 'unknown') {
       expect(stateBrowser.evaluate(`document.querySelector('[data-slot="gh-merge-box"] input[type="checkbox"]').checked`)).toBe(false)
-      expect(stateBrowser.evaluate(`[...document.querySelectorAll('[data-slot="gh-merge-box"] button')].find(el => el.textContent === 'Squash and merge').disabled`)).toBe(true)
+      expect(stateBrowser.evaluate(`[...document.querySelectorAll('[data-slot="gh-merge-box"] button:not([role="combobox"])')].find(el => el.textContent === 'Squash and merge').disabled`)).toBe(true)
     }
     stateBrowser.screenshot(`${artifactsDir}/revised-pr-${state}-${width}-${theme}.png`, { viewport: true })
     if (ready) {
-      stateBrowser.evaluate(`[...document.querySelectorAll('[data-slot="gh-merge-box"] button')].find(el => el.textContent === 'Squash and merge').click()`)
+      stateBrowser.evaluate(`[...document.querySelectorAll('[data-slot="gh-merge-box"] button:not([role="combobox"])')].find(el => el.textContent === 'Squash and merge').click()`)
       stateBrowser.waitForFunction(`document.querySelector('[data-slot="gh-merge-confirm"]') !== null`)
       expect(stateBrowser.text('[data-slot="gh-merge-confirm"]')).toContain('exact reviewed head')
       stateBrowser.screenshot(`${artifactsDir}/revised-pr-confirm-${width}-${theme}.png`, { viewport: true })

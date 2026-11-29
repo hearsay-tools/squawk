@@ -1,4 +1,4 @@
-import { SettingsSelect } from './settings-select'
+import { OptionSelect } from '@/components/option-select'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BotIcon } from '@/components/design-icons'
 
@@ -33,7 +33,7 @@ import {
   hasAgentAccounts,
   providerChoice,
 } from '@/components/default-agent-picker'
-import { catalogQueryStatus, modelsForRunner } from '@/routes/new-task-form'
+import { CATALOG_STATUS_VALUE, catalogQueryStatus, modelsForRunner } from '@/routes/new-task-form'
 import { ProviderSettings } from './provider-settings'
 
 import { SettingsAgentPicker } from './settings-agent-picker'
@@ -158,29 +158,29 @@ function AgentsForm({
             {configuredModelLabel}
           </output>
         ) : (
-          <SettingsSelect
+          <OptionSelect
             aria-label={`Default model for ${runner.pickerLabel}`}
             data-slot="agents-model"
             data-runner={runner.id}
             value={configuredModel}
             title={providerReason ?? runner.pickerDescription}
             disabled={save.isPending || !providerConnected}
-            onChange={(event) =>
+            onValueChange={(next) =>
               save.mutate({
-                defaultModels: { [runner.id]: event.target.value || null } as Partial<
+                defaultModels: { [runner.id]: next || null } as Partial<
                   Record<Runner, string | null>
                 >,
               })
             }
-            className="block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-          >
-            {modelOptions.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.id === '' ? 'Native agent default' : model.label}
-              </option>
-            ))}
-            {catalogStatus ? <option disabled>{catalogStatus}</option> : null}
-          </SettingsSelect>
+            className="settings-select max-w-full bg-card"
+            options={[
+              ...modelOptions.map((model) => ({
+                value: model.id,
+                label: model.id === '' ? 'Native agent default' : model.label,
+              })),
+              ...(catalogStatus ? [{ value: CATALOG_STATUS_VALUE, label: catalogStatus, disabled: true }] : []),
+            ]}
+          />
         )}
       </label>
     )
@@ -284,21 +284,18 @@ function AgentsForm({
           hint="New task worktrees branch from this and draft PRs target it. Also settable from the Git view."
         >
           {repo.data?.info ? (
-            <SettingsSelect
+            <OptionSelect
               aria-label="Base branch"
               data-slot="agents-base-branch"
               value={config.baseBranch ?? ''}
               disabled={save.isPending}
-              onChange={(event) => save.mutate({ baseBranch: event.target.value || null })}
-              className="block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-            >
-              <option value="">follow checked-out branch (default)</option>
-              {repo.data.branches.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </SettingsSelect>
+              onValueChange={(next) => save.mutate({ baseBranch: next || null })}
+              className="settings-select max-w-full bg-card"
+              options={[
+                { value: '', label: 'follow checked-out branch (default)' },
+                ...repo.data.branches.map((name) => ({ value: name, label: name })),
+              ]}
+            />
           ) : (
             <p data-slot="agents-base-branch-unavailable" className="text-[13px] text-soft-foreground">
               {repo.isPending ? 'Loading branches…' : 'Not a git repository — tasks run in place, no branching.'}

@@ -166,7 +166,11 @@ describe('workflow builder against the live dry-run server', () => {
     expect(doc).toEqual({ name: FLOW, skills: [BETA, ALPHA] })
 
     // The catalog refetched: the new chain is selectable, and Delete now exists for it.
-    browser.waitForFunction(`document.querySelector('[data-slot="wb-load-option"][data-name="${FLOW}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="wb-load-picker"]')?.getAttribute('data-value') === '${FLOW}'`)
+    browser.click('[data-slot="wb-load-picker"]')
+    browser.waitForFunction(`document.querySelector('[role="option"][data-value="${FLOW}"]') !== null`)
+    browser.press('Escape')
+    browser.waitForFunction(`document.querySelector('[role="listbox"]') === null`)
     browser.waitForFunction(`document.querySelector('[data-slot="wb-delete"]') !== null`)
     // The canvas now matches the saved file: Save is off and says why.
     browser.waitForFunction(`document.querySelector('[data-slot="wb-save"]').disabled && document.querySelector('[data-slot="wb-save-cue"]')?.textContent === 'No unsaved changes'`)

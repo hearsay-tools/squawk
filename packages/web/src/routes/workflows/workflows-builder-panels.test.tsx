@@ -3,6 +3,7 @@ import { createRef } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { WorkflowDef } from '@open-mercato/cezar-api-client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 
 import { WB_MAX_STEPS } from '@/lib/workflow-builder'
 import { WbAddStepDialog, WbAside, WbAutoPanel, WbConfirmDialogs, WbImportDialog, WbMetadata } from './workflows-builder-sections'
@@ -18,23 +19,25 @@ afterEach(() => {
 })
 
 describe('workflow metadata', () => {
-  it('keeps draft fields when editing and loads the selected workflow', () => {
+  it('keeps draft fields when editing and loads the selected workflow', async () => {
     const draft = { name: 'draft', description: 'Description', steps: saved.steps }
     const onDraft = vi.fn()
     const onLoadWorkflow = vi.fn()
     const props = { workflows: [{ ...saved, name: 'other' }, saved], draft, trimmedName: 'unsaved', nameRef: createRef<HTMLInputElement>(), onDraft, onLoadWorkflow }
     const { rerender } = render(<WbMetadata {...props} />)
-    const picker = screen.getByLabelText('Load an existing workflow') as HTMLSelectElement
-    expect(picker.value).toBe('')
+    const picker = screen.getByRole('combobox', { name: 'Load an existing workflow' })
+    expect(selectedValue(picker)).toBe('')
+    expect(picker.textContent).toContain('Choose a workflow')
     fireEvent.change(screen.getByLabelText('Workflow name'), { target: { value: 'renamed' } })
     expect(onDraft).toHaveBeenLastCalledWith({ ...draft, name: 'renamed' })
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Updated' } })
     expect(onDraft).toHaveBeenLastCalledWith({ ...draft, description: 'Updated' })
-    fireEvent.change(picker, { target: { value: 'saved' } })
+    await chooseOption(picker, 'saved')
     expect(onLoadWorkflow).toHaveBeenCalledExactlyOnceWith(saved)
     rerender(<WbMetadata {...props} trimmedName="saved" />)
-    expect(picker.value).toBe('saved')
-    fireEvent.change(picker, { target: { value: '' } })
+    expect(selectedValue(picker)).toBe('saved')
+    // Choosing the loaded workflow again is no change, so nothing reloads.
+    await chooseOption(picker, 'saved')
     expect(onLoadWorkflow).toHaveBeenCalledOnce()
   })
 })

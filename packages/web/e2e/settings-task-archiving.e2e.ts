@@ -7,7 +7,8 @@ import { waitForSettledSample } from './visual-ready'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const field = '[data-slot="archive-on-merge-field"]'
-const select = `${field} select`
+const select = `${field} [role="combobox"]`
+const VALUES = ['inherit', 'enabled', 'disabled']
 let browser: AgentBrowser, base: string
 let previousProject: boolean | null, previousGlobal: boolean | null
 const patch = (path: string, archiveOnMerge: boolean | null) => fetch(`${base}/api/v1/${path}`, {
@@ -28,14 +29,22 @@ afterAll(async () => {
 function choose(index: number) {
   // The config write can be persisted while its UI save is still pending, and the select stays disabled.
   browser.waitForFunction(`document.querySelector('${select}')?.disabled === false`)
-  browser.click(select); browser.press('Home')
-  for (let i = 0; i < index; i++) browser.press('ArrowDown')
+  // Open the list from the keyboard and walk it. Radix moves focus on a timer after each key, so
+  // wait for the focused option before the next key: a key sent early acts on the old option.
+  const focused = (value: string) => browser.waitForFunction(`document.activeElement?.getAttribute('data-value') === ${JSON.stringify(value)}`)
+  browser.evaluate(`document.querySelector('${select}').focus()`)
+  browser.press('Enter')
+  browser.waitForFunction(`document.activeElement?.getAttribute('role') === 'option'`)
+  browser.press('Home')
+  focused(VALUES[0]!)
+  for (let i = 1; i <= index; i++) { browser.press('ArrowDown'); focused(VALUES[i]!) }
   browser.press('Enter')
   // Enabled alone can still be the pre-save render. Wait for the saved controlled value too.
-  const value = ['inherit', 'enabled', 'disabled'][index]
+  const value = VALUES[index]
   browser.waitForFunction(`(() => {
     const control = document.querySelector('${select}');
-    return control?.disabled === false && control.value === ${JSON.stringify(value)};
+    return control?.disabled === false && control.getAttribute('data-value') === ${JSON.stringify(value)}
+      && document.querySelector('[role="listbox"]') === null;
   })()`)
 }
 it('persists project overrides and inheritance at 360px in both themes', async () => {

@@ -5,7 +5,7 @@ import { getRunnerSkills } from '@/api/client'
 import { useResolvedRunner, useRunners } from '@/api/runners'
 import { useAgentAccounts } from '@/api/agent-accounts'
 import { queryKeys, useConfig, useRunnerSkills } from '@/api/queries'
-import { ChevronDownIcon, RefreshCwIcon, SearchIcon, SparklesIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { RefreshCwIcon, SearchIcon, SparklesIcon, TriangleAlertIcon } from '@/components/design-icons'
 import {
   PageShellActionButton,
   PageShellEmptyState,
@@ -13,6 +13,7 @@ import {
   TablePage,
   pageShellDensity,
 } from '@/components/page-shell'
+import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
@@ -142,14 +143,9 @@ function AccountSelect({ runner, account, onChange }: { runner: Runner; account:
   const accounts = useAgentAccounts().accounts.filter((entry) => entry.provider === runner)
   if (accounts.length === 0) return null
   return (
-    <div className="relative inline-flex items-center">
-      <select aria-label="Account" value={account ?? ''} onChange={(event) => onChange(event.target.value || null)}
-        className="h-[38px] appearance-none rounded-lg border border-border bg-card pr-8 pl-3 text-[13px] text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-        <option value="">Account: project default</option>
-        {accounts.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
-      </select>
-      <ChevronDownIcon aria-hidden="true" className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" />
-    </div>
+    <OptionSelect aria-label="Account" value={account ?? ''} onValueChange={(next) => onChange(next || null)}
+      options={[{ value: '', label: 'Account: project default' }, ...accounts.map((entry) => ({ value: entry.id, label: entry.label }))]}
+      className="rounded-lg border-border bg-card text-[13px] text-foreground md:data-[size=default]:h-[38px]" />
   )
 }
 
