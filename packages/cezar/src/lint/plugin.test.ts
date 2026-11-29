@@ -182,9 +182,10 @@ const APPROVED: Record<string, string> = {
   // runner-core-import: the runner kit's package entry, and a test that reaches outside its runner folder.
   'packages/cezar/src/runners/pi/kit-reader.ts': "import { productEnv } from '@hearsay-tools/squawk/plugin';\n",
   'packages/cezar/src/runners/pi/kit-reader.test.ts': "import { productEnv } from '../../core/product-env.ts';\n",
-  // bundled-feature-import: a feature that imports its own folder, and a test that reaches into one.
+  // bundled-feature-import: a feature and its own testkit, and a test that reaches into one.
   'packages/cezar/src/features/jobs/inner.ts': "import { jobRunsIn } from './job.ts';\n",
-  'packages/cezar/src/server/feature-reach.test.ts': "import { jobRunsIn } from '../features/jobs/job.ts';\n",
+  'packages/cezar/src/features/github/inner.testkit.ts': "import { githubForge } from './index.ts';\n",
+  'packages/cezar/src/server/feature-reach.test.ts': "import { jobRunsIn } from '../features/jobs/job.ts';\nimport { githubForge } from '../features/github/index.ts';\n",
   // runner-folder-escape: node:*, kit subpaths, intra-folder URL/join/import, non-import.meta.url URLs, and .mjs runner files.
   'packages/cezar/src/runners/pi/self-contained.ts': "import { join } from 'node:path';\nimport { productEnv } from '@hearsay-tools/squawk/plugin/runtime';\nimport './pi-args.ts';\nconst ext = new URL('./extensions/x.mjs', import.meta.url);\nconst sub = join(here, 'extensions', 'x.mjs');\nconst other = new URL('../../dist/ci-wait/client.js', clientUrl);\n",
   'packages/cezar/src/runners/pi/extensions/self-contained.mjs': "import { existsSync } from 'node:fs';\nconst local = new URL('./helper.mjs', import.meta.url);\nexport default { existsSync, local };\n",
@@ -225,6 +226,12 @@ describe('the cez rules under oxlint', () => {
   it('passes every approved exception', () => {
     expect(problems.filter((p) => Object.keys(APPROVED).some((file) => p.startsWith(`${file}:`)))).toEqual([]);
   });
+
+  it.each(fixtureCases([
+    ['packages/cezar/src/server/feature-reach.testkit.ts', "import { githubForge } from '../../features/github/index.ts';\n"],
+  ]))('oxlint refuses shared testkit imports into a bundled feature in %s', (file) => {
+    expect(findingsFor(file)).toEqual([expect.stringContaining('cez(bundled-feature-import)')]);
+  }, OXLINT_TIMEOUT_MS);
 
   it.each(fixtureCases([
     'readFileSync(this.eventsPath(id))',
@@ -414,6 +421,9 @@ describe('stale entries', () => {
     'packages/cezar/src/lint/layers.json': JSON.stringify({ layers: {} }),
     'packages/cezar/src/lint/layer-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [] }),
+    'packages/cezar/src/lint/bundled-feature-import.baseline.json': JSON.stringify({
+      entries: [{ file: 'packages/cezar/src/gone.testkit.ts', target: 'packages/cezar/src/features/github/index.ts', count: 1 }],
+    }),
     'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json': JSON.stringify({
       entries: [{ file: 'packages/cezar/src/runners/pi/gone.ts', kind: 'package', target: 'zod', count: 1 }],
     }),
@@ -430,6 +440,7 @@ describe('stale entries', () => {
       'packages/cezar/src/lint/contract-root-import.baseline.json cez/contract-root-import: packages/web/src/gone.ts no longer imports a contract root at runtime; remove its exemption',
       'packages/cezar/src/lint/resume-time-readers.json cez/run-fact-reader: packages/web/src/lib/stopped.ts no longer reads autoResumeAt; remove it from the list',
       'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json cez/runner-folder-escape: stale or invalid entry packages/cezar/src/runners/pi/gone.ts [package] → zod (lists 1, the file has 0); lower the count or remove the entry',
+      'packages/cezar/src/lint/bundled-feature-import.baseline.json cez/bundled-feature-import: stale or invalid entry packages/cezar/src/gone.testkit.ts → packages/cezar/src/features/github/index.ts (lists 1, the file has 0); lower the count or remove the entry',
       'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json cez/test-unpinned-clock-date: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/web/src/test/search-params-discipline.baseline.json cez/raw-query-setter: routes/x.tsx no longer has [query, setQuery] = useSearchParams(); remove the entry',
       'packages/web/src/test/card-2-contrast.baseline.json cez/card-2-contrast: stale entry gone.tsx: <p className="bg-card-2 text-danger">. Fix new sites; remove fixed entries from the baseline. Never add allowances. (hearsay-tools/cezarion#1133, hearsay-tools/cezarion#2423).',

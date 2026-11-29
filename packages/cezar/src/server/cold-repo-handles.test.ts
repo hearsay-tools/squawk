@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGithubDriver } from '../features/github/github.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const resolveRepoHandle = vi.fn();
 const projectForge = githubProjectForge((root) => ({ ...createGithubDriver(root, null), resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(root, signal) }));
 import { ColdRepoHandles } from './cold-repo-handles.ts';

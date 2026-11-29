@@ -12,7 +12,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { takeRunExitViolations } from '../runs/run-exits.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { fakeForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
 
@@ -45,7 +45,7 @@ describe('the Draft PR route', () => {
     mkdirSync(join(dir, '.ai/cezar'), { recursive: true });
     mkdirSync(join(dir, 'worktree'));
     store = RunStore.open(join(dir, '.ai/cezar'));
-    app = createApp({ home: testHome(), repoRoot: dir, store, manager, version: '0.0.0-test', projectForge: githubProjectForge() });
+    app = createApp({ home: testHome(), repoRoot: dir, store, manager, version: '0.0.0-test', projectForge: projectForgeOf(fakeForge()) });
   });
   afterEach(() => {
     store.close();

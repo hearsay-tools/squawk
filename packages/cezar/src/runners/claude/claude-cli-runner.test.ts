@@ -519,13 +519,25 @@ it('steers non-human input behind a queued human turn', async () => {
   // bound: waitFor defaults to 10s; Vitest's 5s testTimeout cut this cell off before
   // (hearsay-tools/cezarion#976).
   const { driveSeam, waitFor } = await import('../../core/harness-parity-core.testkit.ts');
-  await driveSeam('claude', 'hold', {
-    whileOpen: async (session, { v1 }) => {
-      expect(session.sendMessage([{ type: 'text', text: 'mock:cezar-ask' }])).toBe(true);
-      await waitFor(() => v1.filter(event => event.type === 'turn-end').length === 1);
-      expect(session.sendAgentMessage([{ type: 'text', text: 'steered while busy' }])).not.toBe(false);
-    },
-  });
+  const gate = mkdtempSync(join(tmpdir(), 'cez-claude-steer-ask-'));
+  const release = join(gate, 'release');
+  try {
+    await driveSeam('claude', 'hold', {
+      spec: { env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '', CEZ_MOCK_RELEASE_FILE: release } },
+      whileOpen: async (session, { v1 }) => {
+        try {
+          // Hold the queued human turn on `release` so it cannot end before waitFor observes the first turn-end.
+          expect(session.sendMessage([{ type: 'text', text: 'mock:hold-cezar-ask' }])).toBe(true);
+          await waitFor(() => v1.filter(event => event.type === 'turn-end').length === 1);
+          expect(session.sendAgentMessage([{ type: 'text', text: 'steered while busy' }])).not.toBe(false);
+        } finally {
+          writeFileSync(release, '');
+        }
+      },
+    });
+  } finally {
+    rmSync(gate, { force: true, recursive: true });
+  }
 }, 25_000);
 
 describe('Claude non-human stdin acknowledgement boundary', () => {

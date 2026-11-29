@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import '../features/github/built-in-forges.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { parityRunners } from '../core/parity-classes.testkit.ts';
 import { CiGithubError, GithubCiClient } from '../features/github/ci-wait/github.ts';

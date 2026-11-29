@@ -1,4 +1,4 @@
-import '../../built-in-forges.testkit.ts';
+import '../github/built-in-forges.testkit.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

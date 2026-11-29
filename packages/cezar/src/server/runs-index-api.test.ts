@@ -23,7 +23,7 @@ import { runsSearchResponseSchema } from '@open-mercato/cezar-contract/runs';
 import { runsIndexResponseSchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { setRunStatus, readPersistedText, seedRuns } from '../runs/run-store.testkit.ts';
 import { createGithubDriver } from '../features/github/github.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const resolveRepoHandle = vi.fn();
 const cachedRefStatuses = vi.fn(() => ({ prs: {}, issues: {} }));
 const projectForge = githubProjectForge((root: string) => ({

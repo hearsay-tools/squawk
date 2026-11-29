@@ -9,6 +9,6 @@ export function expectWaitRowCoverage(groups: Record<string, readonly string[]>,
   const calls = readdirSync(new URL('.', import.meta.url)).filter(file => file.startsWith(prefix) && file.endsWith('-parity.test.ts'))
     .map(file => readFileSync(new URL(file, import.meta.url), 'utf8'))
     .filter(source => source.includes(`from './${helper}'`))
-    .flatMap(source => [...source.matchAll(/registerGroup\('([^']+)'\)/g)].map(match => match[1]));
+    .flatMap(source => [...source.matchAll(/registerGroup\('([^']+)'\s*[,)]/g)].map(match => match[1]));
   expect(calls.sort()).toEqual(Object.keys(groups).sort());
 }
