@@ -123,6 +123,18 @@ describe('the GitHub tab lists', () => {
     expect(summary.textContent).not.toContain('(no description)')
   })
 
+  it('Back from a detail returns to the list with the row it opened still open', async () => {
+    stubFetch()
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('139')
+    fireEvent.click(summary.querySelector('[data-action="gh-row-open"]')!)
+    await waitFor(() => expect(detail()?.textContent).toContain('Add --json flag'))
+    fireEvent.click(document.querySelector('[data-slot="gh-back"]')!)
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    expect(rows().map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
+  })
+
   it('a row summary’s Hand to agent opens the detail with the prompt focused', async () => {
     stubFetch()
     renderAt('/github')
