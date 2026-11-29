@@ -55,7 +55,8 @@ When `providerConfig.template` changes, Squeal replaces the tracked VM on the ne
 
 ## Interaction with `squeal.config.json`
 
-`squeal.config.json` configures two Squeal 0.1.656 settings alongside this template:
+`squeal.config.json` configures three Squeal settings alongside this template:
 
 - `remote.setup` (`.ai/scripts/squeal-remote-setup.sh`): verifies pinned `agent-browser` and headless `google-chrome` once per VM (re-runs only when the script changes). On `squawk-runner`, this finishes in under two seconds. If `.ai/scripts/test-env.inputs.json` bumps `agentBrowserVersion` before the image is rebuilt, the script downloads the new pinned binary into `~/.cache/agent-tools/agent-browser/<version>/`. On a generic Linux VM with root or passwordless `sudo`, it installs `google-chrome-stable`.
 - `requires.commands` (`{ "packages/web/e2e/*.e2e.ts": ["google-chrome"] }`): routes browser specs to the remote VM when `google-chrome` is present there, and keeps only `packages/web/e2e/*.e2e.ts` local on a remote that lacks Chrome (such as `squeal-runner` before `remote.json` is updated), without blocking unit tests on that remote.
+- `remote.alwaysLocal` (`["packages/web/e2e/*.e2e.ts"]`): runs browser specs on the local host for now, and overrides `requires.commands`. A browser run writes Git-ignored files under `.ai/qa/` on the VM, such as `.ai/qa/cez-home/config/install.json`. Squeal then refuses the remote for every later file, unit files too. `runtimeFiles` accepts only exact paths, not globs, so it cannot declare that tree (hearsay-tools/squeal#313). Remove this entry when that issue is fixed.
