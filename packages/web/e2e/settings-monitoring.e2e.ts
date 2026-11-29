@@ -195,8 +195,8 @@ describe('global Resources monitoring controls', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="resources-monitoring-wake-interval"]:not([disabled])') !== null`)
     browser.fill('[data-slot="resources-monitoring-wake-interval"]', '7')
     browser.waitForFunction(`document.querySelector('[data-slot="resources-monitoring-wake-interval"]').value === '7'`)
-    browser.waitForFunction(`document.querySelector('[data-action="resources-save-monitoring-wake"]:not([disabled])') !== null`)
-    browser.click('[data-action="resources-save-monitoring-wake"]')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:not([disabled])') !== null`)
+    browser.click('[data-action="settings-save"]')
     await waitForPut((parsed) => {
       const resources = (parsed as { resources?: { monitoringWakeIntervalMinutes?: number | null } }).resources
       return resources?.monitoringWakeIntervalMinutes === 7

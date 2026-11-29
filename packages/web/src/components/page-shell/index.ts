@@ -18,4 +18,5 @@ export {
   PageShellEmptyState,
   PageShellSparseFooter,
   PageShellSplitPane,
+  useSplitCapacity,
 } from './page-shell-states'

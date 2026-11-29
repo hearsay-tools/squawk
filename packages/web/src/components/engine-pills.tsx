@@ -5,6 +5,7 @@ import { useConfig, useProviderStatus, useRunnerModels } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { CreateRunInput, Runner } from '@open-mercato/cezar-api-client'
 import { PickerPill, PickerPillGroup, RunnerPill, type RunnerAccountChoice } from '@/components/picker-pill'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 import {
   effortOptionsForModel,
   modelsForRunner,
@@ -169,6 +170,11 @@ export function engineRunBody(
   }
 }
 
+/** The model pill's label: the preset's own, or the one canonical name for the empty value. */
+function modelLabel(models: readonly { id: string; label: string }[], model: string): string {
+  return models.find((m) => m.id === model)?.label ?? (model === '' ? RUNNER_DEFAULT_LABEL : model)
+}
+
 /** Shown when there is a choice to make: more than one runner, or — where accounts are offered —
  *  more than one login for one of them — or a missing CLI to point at its Settings card. */
 function runnerPillShown(resolved: ResolvedEngine, accountChoices: readonly RunnerAccountChoice[]): boolean {
@@ -273,9 +279,9 @@ export function EnginePills({
       fieldLabel
       slot="model-pill"
       ariaLabel="Model"
-      // `resolveModel` only ever returns a member of `models` ('' is the auto preset), so
-      // the lookup cannot miss.
-      label={model === '' ? 'Default' : models.find((m) => m.id === model)!.label}
+      // `resolveModel` returns a member of `models` ('' is the runner-default preset); a caller's
+      // list without that preset still names the empty value the one canonical way.
+      label={modelLabel(models, model)}
       value={model}
       disabled={unavailable}
       readOnly={modelsLocked === true}
@@ -299,7 +305,7 @@ export function EnginePills({
       fieldLabel
       slot="effort-pill"
       ariaLabel="Effort"
-      label={effortOptions.find((option) => option.value === effort)?.label ?? 'auto'}
+      label={effortOptions.find((option) => option.value === effort)?.label ?? RUNNER_DEFAULT_LABEL}
       value={effort}
       disabled={unavailable}
       readOnly={modelsLocked === true}

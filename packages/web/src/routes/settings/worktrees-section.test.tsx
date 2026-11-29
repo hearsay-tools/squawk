@@ -128,7 +128,10 @@ function renderAt(entry: string, capabilities?: SeededCapabilities) {
 const retentionInput = () =>
   document.querySelector<HTMLInputElement>('[data-slot="resources-worktree-retention"]')
 const saveButton = () =>
-  document.querySelector<HTMLButtonElement>('[data-action="resources-save-retention"]')
+  document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')
+/** The page's one save bar is absent while nothing is dirty, so a missing bar reads as "Save off". */
+const saveDisabled = () => saveButton()?.disabled ?? true
+const barState = () => document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? null
 const puts = () =>
   requests.filter(
     (r) => r.method === 'PUT' && r.url === '/api/v1/config' && (r.body as { worktreeRetention?: unknown })?.worktreeRetention !== undefined,
@@ -153,14 +156,13 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
     expect(requests.some((request) => request.url.endsWith('/worktrees'))).toBe(false)
   })
 
-  it('renders the configured value and disables Save until it changes', async () => {
+  it('renders the configured value and shows no save bar until it changes', async () => {
     serve({ worktreeRetention: 7 })
     renderAt('/settings/worktrees')
     await waitFor(() => expect(retentionInput()).not.toBeNull())
     expect(retentionInput()!.value).toBe('7')
-    expect(saveButton()!.disabled).toBe(true)
-    // A quiet cue says why Save is greyed: nothing changed, not "not allowed".
-    expect(saveButton()!.parentElement?.querySelector('[data-slot="settings-save-cue"]')?.textContent).toBe('No unsaved changes')
+    expect(saveDisabled()).toBe(true)
+    expect(barState()).toBeNull()
   })
 
   it('saves the entered count through PUT /api/v1/config', async () => {
@@ -170,7 +172,6 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 
     fireEvent.change(retentionInput()!, { target: { value: '3' } })
     expect(saveButton()!.disabled).toBe(false)
-    expect(saveButton()!.parentElement?.querySelector('[data-slot="settings-save-cue"]')).toBeNull()
     fireEvent.click(saveButton()!)
 
     await waitFor(() => expect(puts()).toHaveLength(1))
@@ -196,7 +197,7 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 
     for (const bad of ['-1', '1001', '2.5', '']) {
       fireEvent.change(retentionInput()!, { target: { value: bad } })
-      expect(saveButton()!.disabled).toBe(true)
+      expect(saveDisabled()).toBe(true)
       expect(document.querySelector('[data-slot="resources-retention-invalid"]')).not.toBeNull()
     }
     expect(puts()).toHaveLength(0)
@@ -211,7 +212,6 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 describe('Project settings → Worktrees: worktree setup commands (#917)', () => {
   const commandsBox = () => document.querySelector<HTMLTextAreaElement>('[data-slot="worktree-setup-commands"]')
   const timeoutInput = () => document.querySelector<HTMLInputElement>('[data-slot="worktree-setup-timeout"]')
-  const saveSetup = () => document.querySelector<HTMLButtonElement>('[data-action="worktree-setup-save"]')
   const setupPuts = () =>
     requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config' && r.body !== undefined && 'worktreeSetup' in (r.body as object))
   const LOCAL = { localHandoff: true }
@@ -230,7 +230,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(commandsBox()!.placeholder).toBe(localHandoff ? 'One command per line, for example: npm ci' : '')
     expect(commandsBox()!.placeholder).not.toBe('npm ci')
     expect(screen.getByText('No setup commands configured. No commands will run in new worktrees.')).toBeTruthy()
-    expect(saveSetup()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
   })
 
   it('remote mode names the active host project config, rather than the boot project', async () => {
@@ -250,7 +250,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(commandsBox()!.value).toBe('npm ci\ncp a b')
     expect(screen.queryByText('No setup commands configured. No commands will run in new worktrees.')).toBeNull()
     expect(timeoutInput()!.value).toBe('600')
-    expect(saveSetup()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
   })
 
   it('saving sends trimmed commands and omits the default timeout', async () => {
@@ -260,10 +260,10 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(timeoutInput()!.value).toBe('900')
     fireEvent.change(commandsBox()!, { target: { value: '  npm ci  \n\n cp a b\n' } })
     expect(screen.getByText('No setup commands configured. No commands will run in new worktrees.')).toBeTruthy()
-    fireEvent.click(saveSetup()!)
+    fireEvent.click(saveButton()!)
     await waitFor(() => expect(setupPuts()).toHaveLength(1))
     expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: { commands: ['npm ci', 'cp a b'] } })
-    await waitFor(() => expect(screen.getByText('Worktree setup saved')).toBeTruthy())
+    await waitFor(() => expect(barState()).toBe('saved'))
     expect(screen.queryByText('No setup commands configured. No commands will run in new worktrees.')).toBeNull()
   })
 
@@ -272,7 +272,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     renderAt('/settings/worktrees', LOCAL)
     await waitFor(() => expect(timeoutInput()).not.toBeNull())
     fireEvent.change(timeoutInput()!, { target: { value: '60' } })
-    fireEvent.click(saveSetup()!)
+    fireEvent.click(saveButton()!)
     await waitFor(() => expect(setupPuts()).toHaveLength(1))
     expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 60 } })
   })
@@ -282,10 +282,10 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     renderAt('/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     fireEvent.change(commandsBox()!, { target: { value: '  \n' } })
-    fireEvent.click(saveSetup()!)
+    fireEvent.click(saveButton()!)
     await waitFor(() => expect(setupPuts()).toHaveLength(1))
     expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: null })
-    await waitFor(() => expect(screen.getByText('Worktree setup cleared')).toBeTruthy())
+    await waitFor(() => expect(barState()).toBe('saved'))
   })
 
   it('a hosted cockpit shows the field read-only', async () => {
@@ -296,7 +296,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(commandsBox()!.value).toBe('npm ci')
     expect(screen.queryByText('No setup commands configured. No commands will run in new worktrees.')).toBeNull()
     expect(timeoutInput()!.readOnly).toBe(true)
-    expect(saveSetup()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
     const readonly = document.querySelector('[data-slot="worktree-setup-readonly"]')?.textContent
     expect(readonly).toContain('/host/boot/.ai/cezar/config.json')
     expect(readonly).toContain(`${productCommand()} remote-settings enable`)
@@ -313,7 +313,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
       `These commands run on the machine running Squawk`,
     )
     fireEvent.change(commandsBox()!, { target: { value: 'npm ci\npnpm build' } })
-    fireEvent.click(saveSetup()!)
+    fireEvent.click(saveButton()!)
     await waitFor(() => expect(setupPuts()).toHaveLength(1))
     expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: { commands: ['npm ci', 'pnpm build'] } })
   })
@@ -342,6 +342,23 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(document.querySelector('[data-slot="worktree-setup-issue"]')?.textContent).toBe(
       'config.json has an invalid worktreeSetup (commands: Invalid input) — saving replaces it.',
     )
+    // Saving the empty box replaces the invalid value: the bar offers it with nothing typed.
+    expect(saveButton()!.disabled).toBe(false)
+    fireEvent.click(saveButton()!)
+    await waitFor(() => expect(setupPuts()).toHaveLength(1))
+    expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: null })
+  })
+
+  it('Discard dismisses the offer to replace an invalid value on disk, and an edit brings it back', async () => {
+    serve({ worktreeSetup: null, worktreeSetupIssue: 'commands: Invalid input' })
+    renderAt('/settings/worktrees', LOCAL)
+    await waitFor(() => expect(commandsBox()).not.toBeNull())
+    expect(saveButton()).not.toBeNull()
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-action="settings-discard"]')!)
+    expect(saveButton()).toBeNull()
+    expect(setupPuts()).toHaveLength(0)
+    fireEvent.change(commandsBox()!, { target: { value: 'npm ci' } })
+    expect(saveButton()!.disabled).toBe(false)
   })
 
   it('more than 20 commands disables Save', async () => {
@@ -349,7 +366,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     renderAt('/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     fireEvent.change(commandsBox()!, { target: { value: Array.from({ length: 21 }, (_, i) => `echo ${i}`).join('\n') } })
-    expect(saveSetup()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
     expect(document.querySelector('[data-slot="worktree-setup-invalid"]')?.textContent).toContain('20')
   })
 
@@ -358,7 +375,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     renderAt('/settings/worktrees', LOCAL)
     await waitFor(() => expect(timeoutInput()).not.toBeNull())
     fireEvent.change(timeoutInput()!, { target: { value: '7201' } })
-    expect(saveSetup()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
     expect(document.querySelector('[data-slot="worktree-setup-invalid"]')).not.toBeNull()
   })
 })
@@ -370,7 +387,6 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 describe('Project settings → Worktrees: worktree teardown commands (hearsay-tools/squawk#914)', () => {
   const commandsBox = () => document.querySelector<HTMLTextAreaElement>('[data-slot="worktree-teardown-commands"]')
   const timeoutInput = () => document.querySelector<HTMLInputElement>('[data-slot="worktree-teardown-timeout"]')
-  const saveTeardown = () => document.querySelector<HTMLButtonElement>('[data-action="worktree-teardown-save"]')
   const configPuts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config')
   const EMPTY = 'No teardown commands configured. Destroy runs no commands in worker worktrees.'
   const LOCAL = { localHandoff: true }
@@ -382,7 +398,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
     expect(commandsBox()!.value).toBe('')
     expect(screen.getByText(EMPTY)).toBeTruthy()
     expect(screen.getByText('Stop worker services before destroy')).toBeTruthy()
-    expect(saveTeardown()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
   })
 
   it('shows configured commands and the timeout apart from setup', async () => {
@@ -404,15 +420,15 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     fireEvent.change(commandsBox()!, { target: { value: ' make stop \n' } })
     fireEvent.change(timeoutInput()!, { target: { value: '120' } })
-    fireEvent.click(saveTeardown()!)
+    fireEvent.click(saveButton()!)
     await waitFor(() => expect(configPuts()).toHaveLength(1))
     expect(configPuts()[0]?.body).toEqual({ worktreeTeardown: { commands: ['make stop'], timeoutSeconds: 120 } })
-    await waitFor(() => expect(screen.getByText('Worktree teardown saved')).toBeTruthy())
+    await waitFor(() => expect(barState()).toBe('saved'))
     fireEvent.change(commandsBox()!, { target: { value: '' } })
-    fireEvent.click(saveTeardown()!)
+    fireEvent.click(saveButton()!)
     await waitFor(() => expect(configPuts()).toHaveLength(2))
     expect(configPuts()[1]?.body).toEqual({ worktreeTeardown: null })
-    await waitFor(() => expect(screen.getByText('Worktree teardown cleared')).toBeTruthy())
+    await waitFor(() => expect(barState()).toBe('saved'))
   })
 
   it('a hosted cockpit shows the field read-only and names the key to edit', async () => {
@@ -421,7 +437,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.readOnly).toBe(true)
     expect(timeoutInput()!.readOnly).toBe(true)
-    expect(saveTeardown()!.disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
     const readonly = document.querySelector('[data-slot="worktree-teardown-readonly"]')?.textContent
     expect(readonly).toContain('worktreeTeardown.commands')
     expect(readonly).toContain(`${productCommand()} remote-settings enable`)
@@ -457,7 +473,7 @@ describe('Project settings → Worktrees: reload guard dirty reporting (hearsay-
       expect(hasUnsentInput()).toBe(true)
 
       fireEvent.click(saveButton()!)
-      await waitFor(() => expect(saveButton()!.disabled).toBe(true))
+      await waitFor(() => expect(barState()).toBe('saved'))
       expect(hasUnsentInput()).toBe(false)
 
       fireEvent.change(retentionInput()!, { target: { value: '10' } })
@@ -469,14 +485,13 @@ describe('Project settings → Worktrees: reload guard dirty reporting (hearsay-
 
       // Setup commands: edit -> Save -> type old command back -> revert.
       const setupBox = document.querySelector<HTMLTextAreaElement>('[data-slot="worktree-setup-commands"]')!
-      const saveSetup = document.querySelector<HTMLButtonElement>('[data-action="worktree-setup-save"]')!
       setupBox.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
       fireEvent.change(setupBox, { target: { value: 'pnpm install' } })
       setupBox.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
-      fireEvent.click(saveSetup)
-      await waitFor(() => expect(saveSetup.disabled).toBe(true))
+      fireEvent.click(saveButton()!)
+      await waitFor(() => expect(barState()).toBe('saved'))
       expect(hasUnsentInput()).toBe(false)
 
       fireEvent.change(setupBox, { target: { value: 'npm ci' } })

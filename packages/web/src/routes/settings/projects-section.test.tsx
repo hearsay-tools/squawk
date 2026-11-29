@@ -80,6 +80,7 @@ function serve(answers: Answers = {}) {
     projectsDir: '~/squawk/projects',
   }
   const config: WorkspaceConfigResponse = {
+    homeDir: '/home/piotr',
     agentDefaults: {},
     browseRoot: '~/',
     projectsDir: '~/squawk/projects',
@@ -180,14 +181,22 @@ function renderProjects() {
   return client
 }
 
-const rows = () => document.querySelectorAll('[data-slot="project-row"]')
-const row = (id: string) => document.querySelector<HTMLElement>(`[data-slot="project-row"][data-project="${id}"]`)
+/** One compact row per project; only the picked project renders its detail. */
+const rows = () => document.querySelectorAll('[data-slot="project-list-row"]')
+/** Pick project `id` (once; a second click folds a narrow row) and return its detail, or null when
+ *  the registry no longer lists it. */
+const row = (id: string) => {
+  const button = document.querySelector<HTMLElement>(`[data-slot="project-list-row"][data-key="${id}"]`)
+  if (!button) return null
+  if (button.getAttribute('aria-pressed') !== 'true') fireEvent.click(button)
+  return document.querySelector<HTMLElement>(`[data-slot="project-row"][data-project="${id}"]`)
+}
 const removeButton = (id: string) => row(id)?.querySelector<HTMLButtonElement>('[data-action="project-remove"]')
 const rootInput = () => document.querySelector<HTMLInputElement>('[data-slot="projects-checkout-root"]')
-const saveRoot = () => document.querySelector<HTMLButtonElement>('[data-action="projects-save-checkout-root"]')
+const saveRoot = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')
 const inlineError = () => document.querySelector<HTMLElement>('[data-slot="projects-checkout-root-error"]')
 const browseInput = () => document.querySelector<HTMLInputElement>('[data-slot="projects-browse-root"]')
-const saveBrowse = () => document.querySelector<HTMLButtonElement>('[data-action="projects-save-browse-root"]')
+const saveBrowse = saveRoot
 const browseError = () => document.querySelector<HTMLElement>('[data-slot="projects-browse-root-error"]')
 const confirmButton = () => document.querySelector<HTMLButtonElement>('[data-action="projects-confirm-remove"]')
 const deletes = () => requests.filter((r) => r.method === 'DELETE')
@@ -218,7 +227,13 @@ describe('Global settings → Projects', () => {
     serve()
     renderProjects()
     await waitFor(() => expect(rows()).toHaveLength(3))
-    expect(row('shop-backend')?.textContent).toContain('/home/piotr/cezar/projects/shop-backend')
+    // The compact row names the project, its status and where it lives.
+    const compact = document.querySelector('[data-slot="project-list-row"][data-key="old-spike"]')!
+    expect(compact.textContent).toContain('folder not found')
+    // Under the server user's home the root reads `~/…`; the full path stays in the tooltip.
+    expect(row('shop-backend')?.textContent).toContain('~/cezar/projects/shop-backend')
+    expect(row('shop-backend')?.textContent).not.toContain('/home/piotr/')
+    expect(row('shop-backend')?.querySelector('[data-slot="path"]')?.getAttribute('title')).toBe('/home/piotr/cezar/projects/shop-backend')
     expect(row('shop-backend')?.textContent).toContain('checkout')
     // Status and source sit in one compact pill, not a bordered box that reads as a text field.
     expect(row('shop-backend')?.querySelector('[data-slot="project-status-pill"]')?.textContent).toBe('ok·checkout')
@@ -242,7 +257,7 @@ describe('Global settings → Projects', () => {
     expect(inlineError()!.textContent).toContain(reason)
     expect(inlineError()!.textContent).toContain('setting unchanged')
     // Inline, NOT a toast that scrolls away from the field it is about.
-    expect(screen.queryByRole('status')?.textContent ?? '').not.toContain('not writable')
+    expect(screen.queryAllByRole('status').map((status) => status.textContent).join(' ')).not.toContain('not writable')
     // The field keeps what the user typed, and the input is flagged for assistive tech.
     expect(rootInput()!.value).toBe('/opt/checkouts')
     expect(rootInput()!.getAttribute('aria-invalid')).toBe('true')
@@ -279,10 +294,8 @@ describe('Global settings → Projects', () => {
     serve()
     renderProjects()
     await waitFor(() => expect(rootInput()).not.toBeNull())
-    expect(saveRoot()!.disabled).toBe(true) // unchanged
-    expect(saveRoot()!.parentElement?.querySelector('[data-slot="settings-save-cue"]')?.textContent).toBe('No unsaved changes')
+    expect(saveRoot()).toBeNull() // unchanged: no save bar
     fireEvent.change(rootInput()!, { target: { value: '~/code' } })
-    expect(saveRoot()!.parentElement?.querySelector('[data-slot="settings-save-cue"]')).toBeNull()
     fireEvent.click(saveRoot()!)
     await waitFor(() =>
       expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toEqual([
@@ -359,7 +372,7 @@ describe('Global settings → Projects', () => {
     await waitFor(() => expect(confirmButton()).not.toBeNull())
     fireEvent.click(confirmButton()!)
 
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain(error))
+    await waitFor(() => expect(screen.getAllByRole('status').map((status) => status.textContent).join(' ')).toContain(error))
     // Refused means untouched — the row is still there.
     expect(row('shop-backend')).not.toBeNull()
   })
@@ -381,8 +394,9 @@ describe('Global settings → Projects', () => {
         { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { maxParallel: 1 } },
       ]),
     )
-    // …and the row reflects the persisted value after the query refreshes.
+    // …and the row reflects the persisted value after the query refreshes, with a quiet cue.
     await waitFor(() => expect(selectedValue(maxParallelSelect('shop-backend')!)).toBe('1'))
+    expect(row('shop-backend')!.querySelector('[data-slot="project-max-parallel-field"] [data-slot="settings-saved-cue"]')?.textContent).toBe('Saved')
 
     // Selecting "Inherit" clears the override with an explicit null.
     await chooseOption(maxParallelSelect('shop-backend')!, /^Inherit workspace/)

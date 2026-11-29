@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react'
 
+import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
 /**
@@ -86,6 +87,33 @@ export function PageShellSparseFooter({
  * in `page-shell.css`.
  */
 export const PAGE_SHELL_SPLIT_MIN_WIDTH = 660
+
+/**
+ * Tracks whether a host element is wide enough for the side-by-side master-detail layout
+ * (`PAGE_SHELL_SPLIT_MIN_WIDTH`). Falls back to `useIsDesktop()` when no layout box exists (jsdom).
+ */
+export function useSplitCapacity(hostRef: RefObject<HTMLElement | null>): boolean {
+  const desktop = useIsDesktop()
+  const [fits, setFits] = useState(false)
+
+  useLayoutEffect(() => {
+    const el = hostRef.current
+    if (!el) return
+    const sync = (width: number) => {
+      setFits(width > 0 ? width >= PAGE_SHELL_SPLIT_MIN_WIDTH : desktop)
+    }
+    sync(el.getBoundingClientRect().width)
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(entries => {
+      const width = entries[0]?.contentRect.width ?? el.getBoundingClientRect().width
+      sync(width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hostRef, desktop])
+
+  return fits
+}
 
 /**
  * Responsive master-detail layout for `Split` template screens (e.g. Reports list + preview).

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import { NotificationsSection } from './notifications-section'
+import { NotificationsField } from './notifications-section'
 
 /**
  * Settings → Notifications (R6 Step 1.7): the toggle's persistence round-trip against a stubbed
@@ -53,7 +53,7 @@ function stubNotification(permission: NotificationPermission, answer: Notificati
 function renderSection() {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <NotificationsSection />
+      <NotificationsField />
     </QueryClientProvider>,
   )
 }
@@ -103,6 +103,8 @@ describe('the notifications section', () => {
     fireEvent.click(toggle())
     expect(requestPermission).not.toHaveBeenCalled()
     await waitFor(() => expect(putBody()).toEqual({ notifications: { enabled: true } }))
+    // The write landed: the switch says so with a quiet cue, no toast.
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-saved-cue"]')?.textContent).toBe('Saved'))
   })
 
   it('permission denied degrades: the preference still persists and the section says the browser blocks delivery', async () => {

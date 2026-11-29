@@ -21,12 +21,10 @@ import type { RunnerEntry } from '@open-mercato/cezar-api-client/contract/runner
 import { runnerEntries, runnerIds, useRunners } from '@/api/runners'
 import type { ConfigResponse, Runner, SetConfigInput } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
-import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { providerStatusFor } from '@/lib/provider-status'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { useSavedDraft } from '@/lib/saved-draft'
 import {
   agentPickerRows,
@@ -37,7 +35,10 @@ import { CATALOG_STATUS_VALUE, catalogQueryStatus, modelsForRunner } from '@/rou
 import { ProviderSettings } from './provider-settings'
 
 import { SettingsAgentPicker } from './settings-agent-picker'
-import { SaveRow } from './save-cue'
+import { SavedCue, useSavedCue } from './save-cue'
+import { useSettingsDraft } from './settings-save-bar'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
+import { SettingsField } from './settings-field'
 
 /**
  * Settings → Agent defaults (R6 Step 1.5, spec §"Settings"): today's scattered `PUT /api/config` knobs
@@ -120,15 +121,21 @@ function AgentsForm({
   const trimmedPrompt = prompt.trim()
   const promptSaved = trimmedPrompt === (config.systemPrompt ?? '')
   const promptOverLimit = trimmedPrompt.length > SYSTEM_PROMPT_MAX
-  useUnsentDraft(!promptSaved)
-  const savePrompt = () =>
-    save.mutate(
-      { systemPrompt: trimmedPrompt === '' ? null : trimmedPrompt },
-      {
-        onSuccess: () =>
-          toast(trimmedPrompt === '' ? 'System prompt cleared' : 'System prompt saved'),
-      },
-    )
+  useSettingsDraft({
+    dirty: !promptSaved,
+    invalid: promptOverLimit,
+    // The pickers share this write: while one runs, the bar's Save waits for it.
+    busy: save.isPending,
+    save: () => save.mutateAsync({ systemPrompt: trimmedPrompt === '' ? null : trimmedPrompt }),
+    discard: () => setPrompt(config.systemPrompt ?? ''),
+  })
+  // Each instant control has its own `Saved` cue, beside what changed.
+  const runnerCue = useSavedCue()
+  const modelCue = useSavedCue()
+  const liveTitleCue = useSavedCue()
+  const reviewGateCue = useSavedCue()
+  const baseBranchCue = useSavedCue()
+  const saveNow = (patch: SetConfigInput, flash: () => void) => save.mutate(patch, { onSuccess: flash })
 
   const renderModel = (runner: RunnerEntry) => {
     const { providerConnected, providerReason } = providerChoice(providerStatus, runner.id)
@@ -141,7 +148,7 @@ function AgentsForm({
     const configuredModelLabel =
       modelOptions.find((model) => model.id === configuredModel)?.label ??
       configuredModel ??
-      'auto (default)'
+      RUNNER_DEFAULT_LABEL
     return (
       <label key={runner.id} className="settings-option-row">
         <div>
@@ -166,17 +173,17 @@ function AgentsForm({
             title={providerReason ?? runner.pickerDescription}
             disabled={save.isPending || !providerConnected}
             onValueChange={(next) =>
-              save.mutate({
+              saveNow({
                 defaultModels: { [runner.id]: next || null } as Partial<
                   Record<Runner, string | null>
                 >,
-              })
+              }, modelCue.flash)
             }
             className="settings-select max-w-full bg-card"
             options={[
               ...modelOptions.map((model) => ({
                 value: model.id,
-                label: model.id === '' ? 'Native agent default' : model.label,
+                label: model.label,
               })),
               ...(catalogStatus ? [{ value: CATALOG_STATUS_VALUE, label: catalogStatus, disabled: true }] : []),
             ]}
@@ -195,21 +202,26 @@ function AgentsForm({
         defaultRunner={config.defaultRunner}
         providerStatus={providerStatus}
         saving={save.isPending}
-        onPick={(runner) => save.mutate({ defaultRunner: runner })}
+        saved={runnerCue.saved}
+        onSaved={runnerCue.flash}
+        onPick={(runner) => saveNow({ defaultRunner: runner }, runnerCue.flash)}
       />
 
-      <Field
+      <SettingsField
+        wide
         title="Default model"
         hint={
           config.modelsLocked
             ? 'Models are locked to the defaults configured in the native coding-agent settings.'
-            : 'The model preselected in the composer for each runner. Auto lets the runner decide per task.'
+            : 'The model preselected in the composer for each runner. Runner default lets the runner decide per task.'
         }
+        saved={config.modelsLocked ? undefined : modelCue.saved}
       >
         <div data-slot="agents-model-rows" className="flex flex-col gap-2.5">{runnerEntries(runners).map(renderModel)}</div>
-      </Field>
+      </SettingsField>
 
-      <Field
+      <SettingsField
+        wide
         title="System prompt"
         hint="Extra instructions for every run in this project."
         reportsDirty
@@ -222,20 +234,15 @@ function AgentsForm({
           placeholder="Extra rules for every agent run — conventions, tone, review requirements…"
           className="min-h-48 w-full"
         />
-        <SystemPromptActions
-          length={trimmedPrompt.length}
-          overLimit={promptOverLimit}
-          saved={promptSaved}
-          pending={save.isPending}
-          onSave={savePrompt}
-        />
-      </Field>
+        <SystemPromptHelp length={trimmedPrompt.length} overLimit={promptOverLimit} />
+      </SettingsField>
 
       <section data-slot="agents-task-runs" className="settings-field flex flex-col gap-5">
         <h2 className="text-sm font-semibold text-foreground">Task runs</h2>
         <OptionRow
           title="Live title updates"
           hint="Refresh a task's short title through the namer model as the run progresses. A manual rename always wins and stops updates for that task."
+          saved={liveTitleCue.saved}
         >
           <label className="flex w-fit items-center gap-3">
             <Switch
@@ -244,10 +251,7 @@ function AgentsForm({
               checked={config.liveTitleUpdates ?? true}
               disabled={save.isPending}
               onCheckedChange={(checked) =>
-                save.mutate(
-                  { liveTitleUpdates: checked },
-                  { onSuccess: () => toast(checked ? 'Live title updates on' : 'Live title updates off') },
-                )
+                saveNow({ liveTitleUpdates: checked }, liveTitleCue.flash)
               }
             />
             <span className="text-[13px] text-muted-foreground">
@@ -259,6 +263,7 @@ function AgentsForm({
         <OptionRow
           title="Review changes before finishing"
           hint="When on, a task with changes pauses so you can Accept, Send back, or open a Draft PR. Autonomous tasks always skip this and finish on their own. Default: off — tasks finish without asking."
+          saved={reviewGateCue.saved}
         >
           <label className="flex w-fit items-center gap-3">
             <Switch
@@ -267,10 +272,7 @@ function AgentsForm({
               checked={config.reviewGate ?? false}
               disabled={save.isPending}
               onCheckedChange={(checked) =>
-                save.mutate(
-                  { reviewGate: checked },
-                  { onSuccess: () => toast(checked ? 'Review gate on' : 'Review gate off') },
-                )
+                saveNow({ reviewGate: checked }, reviewGateCue.flash)
               }
             />
             <span className="text-[13px] text-muted-foreground">
@@ -282,6 +284,7 @@ function AgentsForm({
         <OptionRow
           title="Base branch"
           hint="New task worktrees branch from this and draft PRs target it. Also settable from the Git view."
+          saved={baseBranchCue.saved}
         >
           {repo.data?.info ? (
             <OptionSelect
@@ -289,7 +292,7 @@ function AgentsForm({
               data-slot="agents-base-branch"
               value={config.baseBranch ?? ''}
               disabled={save.isPending}
-              onValueChange={(next) => save.mutate({ baseBranch: next || null })}
+              onValueChange={(next) => saveNow({ baseBranch: next || null }, baseBranchCue.flash)}
               className="settings-select max-w-full bg-card"
               options={[
                 { value: '', label: 'follow checked-out branch (default)' },
@@ -335,11 +338,16 @@ function DefaultAgentField({
   defaultRunner,
   providerStatus,
   saving,
+  saved,
+  onSaved,
   onPick,
 }: {
   defaultRunner: Runner
   providerStatus: ReturnType<typeof useProviderStatus>
   saving: boolean
+  saved: boolean
+  /** Flash the field's cue once an account choice is saved. */
+  onSaved: () => void
   onPick: (runner: Runner) => void
 }) {
   const profiles = useAgentProfiles()
@@ -359,9 +367,10 @@ function DefaultAgentField({
   const hasAccounts = hasAgentAccounts(rows, registered)
 
   return (
-    <Field
+    <SettingsField
       title="Default runner"
       hint="Project defaults. A task can override these choices."
+      saved={saved}
     >
       <SettingsAgentPicker
         rows={rows}
@@ -379,7 +388,7 @@ function DefaultAgentField({
           if (hasAccountChoice) {
             select.mutate(
               { projectId, provider: runner, profileId: account },
-              { onError: (error: Error) => toast(error.message, { tone: 'danger' }) },
+              { onSuccess: onSaved, onError: (error: Error) => toast(error.message, { tone: 'danger' }) },
             )
           }
         }}
@@ -397,44 +406,26 @@ function DefaultAgentField({
           that account’s folder.
         </p>
       ) : null}
-    </Field>
+    </SettingsField>
   )
 }
 
-/** The Appearance section's field chassis — same rhythm, so Settings reads as one surface. */
-function Field({ title, hint, reportsDirty, children }: { title: string; hint: string; reportsDirty?: boolean; children: ReactNode }) {
-  return (
-    <section data-reports-dirty={reportsDirty ? '' : undefined} className="settings-field flex flex-col gap-2">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">{hint}</p>
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function OptionRow({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function OptionRow({ title, hint, saved, children }: { title: string; hint: string; saved: boolean; children: ReactNode }) {
   return (
     <section className="settings-option-row">
       <div>
         <h3>{title}</h3>
-        <p>{hint}</p>
+        <p>
+          {hint} <SavedCue saved={saved} />
+        </p>
       </div>
       {children}
     </section>
   )
 }
 
-/** The system prompt's caption, then its action row. The caption sits above the row, so Save prompt
- *  and its "No unsaved changes" cue share one line, as on every other settings page. */
-function SystemPromptActions({ length, overLimit, saved, pending, onSave }: {
-  length: number
-  overLimit: boolean
-  saved: boolean
-  pending: boolean
-  onSave: () => void
-}) {
+/** The system prompt's caption: its length limit, or how to clear it. */
+function SystemPromptHelp({ length, overLimit }: { length: number; overLimit: boolean }) {
   return (
     <>
       {overLimit ? (
@@ -446,20 +437,6 @@ function SystemPromptActions({ length, overLimit, saved, pending, onSave }: {
           Leave empty and save to clear. Applied to new runs only.
         </p>
       )}
-      <div className="settings-form-actions">
-        <SaveRow show={saved && !overLimit && !pending}>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            data-action="agents-save-prompt"
-            disabled={saved || overLimit || pending}
-            onClick={onSave}
-          >
-            Save prompt
-          </Button>
-        </SaveRow>
-      </div>
     </>
   )
 }

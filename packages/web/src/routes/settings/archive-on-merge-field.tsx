@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { putConfig, putWorkspaceConfig } from '@/api/client'
 import { queryKeys, useConfig, useWorkspaceConfig, workspaceQueryKeys } from '@/api/queries'
 import type { ConfigResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
+import { SavedCue, useSavedCue } from './save-cue'
 
 type Preference = Pick<ConfigResponse, 'archiveOnMerge' | 'effectiveArchiveOnMerge' | 'archiveOnMergeSource'>
 
@@ -14,16 +15,18 @@ export function ArchiveOnMergeField() {
   return <ArchivePreference config={config.data} scope="project" />
 }
 
-export function TasksSection() {
+/** The global default, one field of Global settings → Preferences. */
+export function GlobalArchiveOnMergeField() {
   const config = useWorkspaceConfig()
-  if (config.isPending) return <p role="status" className="p-4 text-sm">Loading task settings…</p>
-  if (config.isError) return <p role="alert" className="p-4 text-sm text-danger">Task settings did not load: {config.error.message}</p>
-  return <div className="flex w-full flex-col gap-4"><ArchivePreference config={config.data} scope="global" /></div>
+  if (config.isPending) return <p role="status" className="text-sm">Loading task settings…</p>
+  if (config.isError) return <p role="alert" className="text-sm text-danger">Task settings did not load: {config.error.message}</p>
+  return <ArchivePreference config={config.data} scope="global" />
 }
 
 function ArchivePreference({ config, scope }: { config: Preference; scope: 'project' | 'global' }) {
   const id = useId()
   const client = useQueryClient()
+  const cue = useSavedCue()
   const save = useMutation({
     mutationFn: async ({ archiveOnMerge, projectKey }: { archiveOnMerge: boolean | null; projectKey: typeof queryKeys.config }): Promise<ConfigResponse | WorkspaceConfigResponse> => scope === 'project' ? putConfig({ archiveOnMerge }, projectKey[0]) : putWorkspaceConfig({ archiveOnMerge }),
     onSuccess: (result, { projectKey }) => {
@@ -32,12 +35,13 @@ function ArchivePreference({ config, scope }: { config: Preference; scope: 'proj
         client.setQueryData(workspaceQueryKeys.config, result)
         void client.invalidateQueries({ predicate: query => query.queryKey.at(-1) === 'config' && query.queryKey !== workspaceQueryKeys.config })
       }
+      cue.flash()
     },
   })
-  return <section data-slot="archive-on-merge-field" className="flex min-w-0 flex-col gap-3">
+  return <section data-slot="archive-on-merge-field" className="settings-field flex min-w-0 flex-col gap-3">
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-semibold text-foreground">Archive tasks after PRs merge</label>
-      <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">Automatically archive a settled task and its workers once all their associated pull requests merge. History stays available in Archived.</p>
+      <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">Automatically archive a settled task and its workers once all their associated pull requests merge. History stays available in Archived. <SavedCue saved={cue.saved} /></p>
     </div>
     <OptionSelect
       id={id}

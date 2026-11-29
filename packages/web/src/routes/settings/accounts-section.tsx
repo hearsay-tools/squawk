@@ -1,11 +1,10 @@
 import { OptionSelect, type SelectOption } from '@/components/option-select'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { IdCardIcon } from 'lucide-react'
 import { CpuIcon } from '@/components/design-icons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { ApiError, putWorkspaceConfig } from '@/api/client'
+import { ApiError } from '@/api/client'
 
 import {
   useAgentProfiles,
@@ -18,7 +17,6 @@ import {
   useRunnerModelCatalogs,
   useUpdateAgentProfile,
   useWorkspaceConfig,
-  workspaceQueryKeys,
 } from '@/api/queries'
 import {
   agentAccountRouteId,
@@ -58,6 +56,10 @@ import { ManagedCli } from './managed-cli'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
 
 import { SettingsAgentPicker } from './settings-agent-picker'
+import { SavedCue, useSavedCue } from './save-cue'
+import { shortPath, type PathBases } from '@/lib/short-path'
+import { usePathBases } from './use-path-bases'
+import { useWorkspaceConfigSave } from './use-workspace-config-save'
 
 /**
  * Global settings → Agents (spec `.ai/specs/2026-07-29-agent-profiles.md`,
@@ -123,12 +125,12 @@ export function GlobalAgentsSection() {
   return <AgentsPane data={profiles.data!} runners={runners.data!} />
 }
 
-/** A config folder for display: the home folder as `~`, and a long path cut to its last three
- *  segments. The full path stays in the element's `title`. */
-function shortPath(path: string): string {
-  const home = path.replace(/^\/(?:home|Users)\/[^/]+/, '~')
-  const parts = home.split('/')
-  return parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : home
+/** A config folder for display: the home folder as `~` (`shortPath`), and a long path cut to its
+ *  last three segments. The full path stays in the element's `title`. */
+function accountFolder(path: string, bases: PathBases): string {
+  const short = shortPath(path, bases)
+  const parts = short.split('/')
+  return parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : short
 }
 
 /** Scroll to the card a link named (`#agent-<id>`) once the cards exist. The router does not
@@ -431,16 +433,13 @@ function AgentCard({
  */
 function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
   const [modelRunner, setModelRunner] = useState<Runner | null>(null)
-  const queryClient = useQueryClient()
   const config = useWorkspaceConfig()
   const providerStatus = useProviderStatus()
   // Keep each host catalog available while the model-agent chooser switches (#794).
   const catalogs = useRunnerModelCatalogs(runnerIds(runners))
-  const save = useMutation({
-    mutationFn: (patch: SetWorkspaceConfigInput) => putWorkspaceConfig(patch),
-    onSuccess: (result) => queryClient.setQueryData(workspaceQueryKeys.config, result),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-  })
+  const save = useWorkspaceConfigSave()
+  const cue = useSavedCue()
+  const saveNow = (patch: SetWorkspaceConfigInput) => save.mutate(patch, { onSuccess: cue.flash })
 
   if (config.data === undefined) return null
 
@@ -458,7 +457,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
         <h3 className="text-[13px] font-semibold text-foreground">Defaults for new projects</h3>
         <p className="text-[13px] text-muted-foreground">
           What a project runs when it has not chosen for itself — set once instead of per
-          repository. A project that has chosen keeps its own.
+          repository. A project that has chosen keeps its own. <SavedCue saved={cue.saved} />
         </p>
       </div>
 
@@ -469,7 +468,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
         providerStatus={providerStatus}
         disabled={save.isPending}
         onPick={(picked) => {
-          if (picked !== runner) save.mutate({ agentDefaults: { runner: picked } })
+          if (picked !== runner) saveNow({ agentDefaults: { runner: picked } })
         }}
       />
 
@@ -495,7 +494,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
               value={models[entry.id] ?? ''}
               disabled={save.isPending}
               onValueChange={(next) =>
-                save.mutate({
+                saveNow({
                   // `null` clears the key back to "no opinion" — absence cannot say that in a
                   // partial patch, and a stale value would keep seeding every unconfigured project.
                   agentDefaults: {
@@ -509,7 +508,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
               options={[
                 ...modelsForRunner(entry.id, runners, catalogs[entry.id]?.data, [models[entry.id]]).map((model) => ({
                   value: model.id,
-                  label: model.id === '' ? 'Native default' : model.label,
+                  label: model.label,
                 })),
                 ...catalogStatusOptions(entry.id, runners, catalogs[entry.id]),
               ]}
@@ -605,6 +604,7 @@ function AccountRow({ account, runners, editable, onRemove, agent }: {
 }) {
   const routeId = agentAccountRouteId(account)
   const recheck = useRecheckAgentAccount()
+  const bases = usePathBases()
   // The listing carries a status whenever the server has one cached — which, after its boot warm,
   // is the normal case. Only ask for a probe when it does not: an account added mid-session, or a
   // cache that has aged out. Either way the row renders immediately.
@@ -661,7 +661,7 @@ function AccountRow({ account, runners, editable, onRemove, agent }: {
   )
   const path = account.configDir ? (
     <span data-slot="account-path" className="settings-account-path" title={account.path}>
-      {shortPath(account.configDir)}
+      {accountFolder(account.configDir, bases)}
     </span>
   ) : null
   const guidance = advisory ? (
@@ -741,6 +741,7 @@ function AccountManagement({ account, onRemove }: { account: AgentProfile; onRem
               />
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
                 data-action="account-rename-save"
                 disabled={rename.isPending || draft.trim() === '' || draft.trim() === account.label}

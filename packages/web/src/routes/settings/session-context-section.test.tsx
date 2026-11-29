@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +15,7 @@ import type {
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { SessionContextSection } from './session-context-section'
+import { SettingsDraftScope } from './settings-save-bar'
 
 /**
  * Settings → Session context (hearsay-tools/squawk#4308, hearsay-tools/squawk#4341). The server contract is pinned in
@@ -109,7 +111,9 @@ function serve(server: FakeServer) {
 function renderSection(client = createQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
-      <SessionContextSection />
+      <SettingsDraftScope>
+        <SessionContextSection />
+      </SettingsDraftScope>
       <Toaster />
     </QueryClientProvider>,
   )
@@ -156,7 +160,7 @@ describe('SessionContextSection', () => {
     await waitFor(() => expect(saveButton().disabled).toBe(false))
     fireEvent.click(saveButton())
     await waitFor(() => expect(server.puts).toEqual([{ content: editor().value, version: null }]))
-    expect(await screen.findByText('Saved .ai/squawk/context.local.yaml')).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state')).toBe('saved'))
   })
 
   it('shows combined preview and read-only tracked shared context.yaml when only shared rules exist', async () => {
@@ -272,7 +276,9 @@ describe('SessionContextSection', () => {
     expect(((await screen.findByLabelText('context.local.yaml on disk')) as HTMLTextAreaElement).value).toBe('version: 1\n# edited elsewhere\n')
     fireEvent.click(screen.getByRole('button', { name: 'Overwrite it' }))
     await waitFor(() => expect(server.puts.at(-1)).toEqual({ content: mine, version: 'v-disk' }))
-    expect(await screen.findByText('Saved .ai/squawk/context.local.yaml')).toBeTruthy()
+    // The overwrite saved the draft, so the page holds nothing unsaved and no failure.
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')).toBeNull())
+    expect(screen.queryByText('Not saved: the file changed on disk')).toBeNull()
   })
 
   it('keeps what the user typed while a save was on its way', async () => {
@@ -289,9 +295,77 @@ describe('SessionContextSection', () => {
     const later = VALID.replace('Hello', 'First and later')
     type(later)
     release()
-    expect(await screen.findByText('Saved .ai/squawk/context.local.yaml')).toBeTruthy()
+    // The later text is still a draft: the bar stays, ready to save it.
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    expect(server.puts).toHaveLength(1)
     expect(editor().value).toBe(later)
     expect(screen.getByText('Unsaved')).toBeTruthy()
+  })
+
+  it('settles the save bar when the section unmounts while its save is on its way', async () => {
+    let release!: () => void
+    const server: FakeServer = { state: stateOf(), holdPut: new Promise<void>((resolve) => { release = resolve }), puts: [], previews: [] }
+    serve(server)
+    function Page() {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>Leave</button>
+          {shown ? <SessionContextSection /> : null}
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SettingsDraftScope>
+          <Page />
+        </SettingsDraftScope>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('context.local.yaml rules')
+    type(VALID.replace('Hello', 'Leaving'))
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(server.puts).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    await act(async () => release())
+    // The write still settles, so the bar leaves its Saving… state instead of waiting forever.
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? 'gone').not.toBe('saving'))
+  })
+
+  it('refetches nothing when a save the user left behind comes back refused', async () => {
+    let release!: () => void
+    const server: FakeServer = { state: stateOf(), holdPut: new Promise<void>((resolve) => { release = resolve }), puts: [], previews: [] }
+    serve(server)
+    function Page() {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>Leave</button>
+          {shown ? <SessionContextSection /> : null}
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SettingsDraftScope>
+          <Page />
+        </SettingsDraftScope>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('context.local.yaml rules')
+    type(VALID.replace('Hello', 'Leaving'))
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(server.puts).toHaveLength(1))
+    // The file changes on disk, so the held PUT answers 409 once released.
+    server.state = stateOf({ local: { content: 'version: 1\n# edited elsewhere\n', version: 'v-disk' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes('session-context') && (init?.method ?? 'GET') === 'GET').length
+    const before = reads()
+    await act(async () => release())
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? 'gone').not.toBe('saving'))
+    expect(reads()).toBe(before)
   })
 
   it('keeps the draft when the disk version cannot be read after a refused save', async () => {

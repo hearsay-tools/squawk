@@ -86,10 +86,10 @@ try {
   assert.ok(Number(browser.evaluate('window.__realBranchCount')) > 0, 'actual server supplied real branches')
   browser.click('[data-slot="agents-system-prompt"]')
   browser.fill('[data-slot="agents-system-prompt"]', 'Always add tests. (e2e)')
-  browser.waitForFunction(`document.querySelector('[data-action="agents-save-prompt"]')?.disabled === false`)
-  browser.evaluate(`document.querySelector('[data-action="agents-save-prompt"]').click()`)
+  browser.waitForFunction(`document.querySelector('[data-action="settings-save"]')?.disabled === false`)
+  browser.evaluate(`document.querySelector('[data-action="settings-save"]').click()`)
   await waitForConfig<{ systemPrompt: string | null }>(env.baseUrl, config => config.systemPrompt === 'Always add tests. (e2e)', 'original prompt persisted')
-  browser.waitForFunction(`document.querySelector('[data-slot="toaster"]')?.textContent.includes('System prompt saved')`)
+  browser.waitForFunction(`(() => { const bar = document.querySelector('[data-slot="settings-save-bar"]'); return bar === null || bar.dataset.state === 'saved' })()`)
   assert.equal(browser.count(selector), 0, 'config-save invalidation did not invent cold repo data')
   browser.evaluate(`(() => {
     const nativeQuery = document.querySelector.bind(document);

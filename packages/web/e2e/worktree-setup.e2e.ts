@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
 import { waitForConfig, waitForStatus } from './poll'
+import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 /**
@@ -73,8 +74,8 @@ describe('worktree setup from Settings to the task thread', () => {
       `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]'); return box !== null && !box.readOnly })()`,
     )
     browser.fill('[data-slot="worktree-setup-commands"]', command)
-    browser.waitForFunction(`document.querySelector('[data-action="worktree-setup-save"]:not([disabled])') !== null`)
-    browser.click('[data-action="worktree-setup-save"]')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:not([disabled])') !== null`)
+    browser.click('[data-action="settings-save"]')
     const saved = await waitForConfig<ConfigAnswer>(
       baseUrl,
       (config) => config.worktreeSetup?.commands[0] === command,
@@ -87,11 +88,19 @@ describe('worktree setup from Settings to the task thread', () => {
   it('reads well on a 360px phone', () => {
     browser.setViewport(360, 640)
     browser.goto(`${baseUrl}/settings/worktrees`)
-    browser.waitForFunction(`document.querySelector('[data-slot="worktree-setup-commands"]') !== null`)
-    const fits = browser.waitForValue(
-      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]').getBoundingClientRect(); const save = document.querySelector('[data-action="worktree-setup-save"]').getBoundingClientRect(); return box.right <= innerWidth && save.height >= 44 ? { right: box.right, saveHeight: save.height } : null })()`,
+    browser.waitForFunction(
+      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]'); return box !== null && !box.readOnly })()`,
     )
-    expect(fits).toBeTruthy()
+    // An edit brings up the page's save bar, whose Save must stay a 44px phone target.
+    browser.fill('[data-slot="worktree-setup-commands"]', 'npm ci')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]') !== null`)
+    // Measure the settled layout, then assert: a readiness matcher would accept the first passing frame.
+    const fits = waitForSettledSample(
+      browser,
+      `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]').getBoundingClientRect(); const save = document.querySelector('[data-action="settings-save"]').getBoundingClientRect(); return { right: Math.round(box.right), width: innerWidth, saveHeight: Math.round(save.height) } })()`,
+    ) as { right: number; width: number; saveHeight: number }
+    expect(fits.right).toBeLessThanOrEqual(fits.width)
+    expect(fits.saveHeight).toBeGreaterThanOrEqual(44)
     browser.evaluate(`document.querySelector('[data-slot="worktree-setup-commands"]').scrollIntoView({ block: 'center' }) ?? true`)
     browser.screenshot(`${artifactsDir}/worktree-setup-settings-phone.png`)
     browser.setViewport(1440, 900)

@@ -82,7 +82,6 @@ describe('settings → session context', () => {
           '[data-slot="session-context-scope"][data-scope="local"]',
           '[data-slot="session-context-scope"][data-scope="shared"]',
           '[data-slot="session-context-add-rule"]',
-          '[data-slot="session-context-save"]',
         ]
         if (phone) targets.push('[data-slot="session-context-pane"]', '[data-slot="session-context-line"]')
         for (const selector of targets) {

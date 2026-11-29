@@ -67,6 +67,7 @@ const PROVIDERS = {
 function serve({ agentDefaults = {} }: { agentDefaults?: WorkspaceConfigResponse['agentDefaults'] } = {}) {
   requests = []
   const state: WorkspaceConfigResponse = {
+    homeDir: '/home/piotr',
     browseRoot: '~/',
     projectsDir: '~/cezar/projects',
     archiveOnMerge: null,
@@ -234,7 +235,7 @@ describe('Agents → Defaults for new projects', () => {
     await waitFor(() => expect(select()).not.toBeNull())
     expect(selectedValue(select()!)).toBe('opus')
 
-    await chooseOption(select()!, 'Native default')
+    await chooseOption(select()!, 'Runner default')
     await waitFor(() => expect(configPuts()).toHaveLength(1))
     // `null`, not an absent key: a partial patch cannot say "forget this" by omission, and a stale
     // value would keep seeding every unconfigured repo.
@@ -250,7 +251,7 @@ describe('Agents → Defaults for new projects', () => {
     const model = await waitFor(() => document.querySelector<HTMLButtonElement>('[data-slot="accounts-default-model"][data-runner="codex"]')!)
     expect(selectedValue(model)).toBe('gpt-5.2-codex')
     expect(configPuts()).toHaveLength(0)
-    await chooseOption(model, 'Native default')
+    await chooseOption(model, 'Runner default')
     await waitFor(() => expect(configPuts()).toHaveLength(1))
     expect(configPuts()[0]?.body).toEqual({ agentDefaults: { models: { codex: null } } })
     expect(repoConfigWrites()).toHaveLength(0)

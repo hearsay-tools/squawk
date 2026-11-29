@@ -5,7 +5,7 @@ import { sidebarLimitsSchema, normalizeSidebarLimits, type SidebarLimits } from 
 import { putUiState } from '@/api/client'
 import { useProjectUiState } from '@/api/queries'
 import { Button } from '@/components/ui/button'
-import { useUnsentDraft } from '@/lib/version-reload'
+import { ImplicitSubmit, useSettingsDraft } from './settings-save-bar'
 
 const fields = [
   ['overall', 'Overall'], ['needsYou', 'Needs You'], ['finished', 'Finished'], ['working', 'Working'],
@@ -32,7 +32,7 @@ function SidebarForm({ scope, initial }: { scope: string; initial: SidebarLimits
   const parsed = sidebarLimitsSchema.safeParse(Object.fromEntries(fields.map(([key]) => [key, values[key] === null ? null : Number(values[key])])))
   const invalid = (key: keyof SidebarLimits) => values[key] !== null && (values[key]!.trim() === '' || !Number.isSafeInteger(Number(values[key])) || Number(values[key]) <= 0)
   const dirty = fields.some(([key]) => values[key] !== saved[key])
-  useUnsentDraft(dirty)
+  const anyInvalid = !parsed.success || fields.some(([key]) => invalid(key))
   const save = useMutation({
     onMutate: () => queryClient.cancelQueries({ queryKey: [scope, 'ui-state'], exact: true }),
     mutationFn: (limits: SidebarLimits) => putUiState({ sidebarLimits: limits }, scope),
@@ -44,6 +44,15 @@ function SidebarForm({ scope, initial }: { scope: string; initial: SidebarLimits
       setForm({ values: next, saved: next, received: next })
     },
   })
+  const submit = () => (parsed.success ? save.mutateAsync(parsed.data) : Promise.reject(new Error('invalid sidebar limits')))
+  useSettingsDraft({
+    dirty,
+    invalid: anyInvalid,
+    // Enter saves the form on its own: while that write runs, the bar's Save waits for it.
+    busy: save.isPending,
+    save: submit,
+    discard: () => setForm(current => ({ ...current, values: current.saved })),
+  })
   // Adopt refreshed preferences before painting a pristine form. Dirty drafts survive;
   // their baseline still follows the latest saved state. A pending save owns its result.
   if (!save.isPending && !sameValues(form.received, incoming)) {
@@ -51,7 +60,8 @@ function SidebarForm({ scope, initial }: { scope: string; initial: SidebarLimits
   }
   return <form data-slot="sidebar-settings" data-reports-dirty="" className="flex w-full max-w-2xl flex-col gap-5 p-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:p-6" onSubmit={event => {
     event.preventDefault()
-    if (parsed.success && !fields.some(([key]) => invalid(key)) && !save.isPending) save.mutate(parsed.data)
+    // Enter in a limit saves, as the save bar's Save does.
+    if (dirty && !anyInvalid && !save.isPending) void submit().catch(() => {})
   }}>
     <p id="sidebar-limits-help" className="text-sm text-muted-foreground">
       Limits apply to this project on desktop and mobile. The overall budget is shared in section order: Needs You, Finished, then Working. Each section also respects its own limit. Unlimited removes only that constraint.
@@ -74,11 +84,8 @@ function SidebarForm({ scope, initial }: { scope: string; initial: SidebarLimits
       </div>
       {invalid(key) && <p id={`sidebar-${key}-error`} className="text-sm text-danger">Enter a positive whole number or choose Unlimited.</p>}
     </div>)}
-    <Button type="submit" className="min-h-[44px] self-start" variant="primary" disabled={!dirty || !parsed.success || fields.some(([key]) => invalid(key)) || save.isPending}>
-      {save.isPending ? 'Saving…' : 'Save sidebar limits'}
-    </Button>
     {save.isError && <p role="alert" className="text-sm text-danger">Could not save sidebar limits: {save.error.message}</p>}
-    {save.isSuccess && !dirty && <p role="status" className="text-sm text-muted-foreground">Sidebar limits saved.</p>}
+    <ImplicitSubmit />
   </form>
 }
 

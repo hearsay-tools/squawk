@@ -78,8 +78,8 @@ describe('remote settings administration', () => {
     expect(browser.waitForValue(commandsReadOnly, value => value === false)).toBe(false)
     expect(browser.waitForValue(notice, value => typeof value === 'string')).toContain(`These commands run on the machine running Squawk`)
     browser.fill('[data-slot="worktree-setup-commands"]', 'npm ci')
-    browser.click('[data-action="worktree-setup-save"]')
-    expect(browser.waitForValue(`document.querySelector('[data-action="worktree-setup-save"]')?.disabled`, value => value === true)).toBe(true)
+    browser.click('[data-action="settings-save"]')
+    expect(browser.waitForValue(`(() => { const bar = document.querySelector('[data-slot="settings-save-bar"]'); return bar === null || bar.dataset.state === 'saved' })()`, value => value === true)).toBe(true)
 
     hostSwitch('disable')
     openSection('agent-config')

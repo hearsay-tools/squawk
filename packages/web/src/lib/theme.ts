@@ -44,11 +44,14 @@ export function readStoredTheme(): Theme {
  * `'dark' | 'light'`; retired in R7, but the key and value set stay so existing
  * browsers keep their choice). Storing a resolved `'dark'`/`'light'` instead
  * would silently destroy the user's `system` preference. */
-export function writeStoredTheme(theme: Theme): void {
+/** Store the theme for later page loads; `false` when the browser refused storage. */
+export function writeStoredTheme(theme: Theme): boolean {
   try {
     localStorage.setItem(THEME_STORAGE_KEY, theme)
+    return true
   } catch {
     // Private mode / storage disabled — the theme still applies for this page.
+    return false
   }
 }
 

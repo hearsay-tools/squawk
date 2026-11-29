@@ -21,6 +21,7 @@ import {
 } from '@/routes/new-task-form'
 import { useContinuationProvider } from './continuation-provider'
 import { isStoppedBeforeStarting, runActionFlags } from './run-actions'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 
 /** What the thread needs to offer Continue from its composer. */
 export interface ContinueAction {
@@ -138,8 +139,8 @@ function continueStartsNewConversation(
 
 function continueLabels({ models, model, effortOptions, effort }: ContinueModel) {
   return {
-    modelLabel: models.find((m) => m.id === model)?.label ?? 'auto',
-    effortLabel: effortOptions.find((option) => option.value === effort)?.label ?? 'auto',
+    modelLabel: models.find((m) => m.id === model)?.label ?? RUNNER_DEFAULT_LABEL,
+    effortLabel: effortOptions.find((option) => option.value === effort)?.label ?? RUNNER_DEFAULT_LABEL,
   }
 }
 
