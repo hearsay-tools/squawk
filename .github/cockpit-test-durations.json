@@ -5,59 +5,65 @@
     "root": "packages/web/e2e",
     "runs": [
       {
-        "id": 46147758579,
-        "headSha": "0e790c79c4bb3ee22f43f7ea1965c303c2e6d008",
+        "id": 46260670420,
+        "headSha": "eada948b65958b5825ef042f49b58ea5843afac9",
         "jobs": [
-          140987497042,
-          140987497044,
-          140987497053,
-          140987497069,
-          140987497092,
-          140987497098,
-          140987497111,
-          140987497248
+          141339460274,
+          141339460277,
+          141339460289,
+          141339460292,
+          141339460305,
+          141339460308,
+          141339460321,
+          141339460330
         ]
       },
       {
-        "id": 46139150718,
-        "headSha": "a0b8d04f98a56715df3c99cdb1076085c6d49207",
+        "id": 46256780443,
+        "headSha": "3e85c5e2e22b164d3878c4c7c8c9d29e01a23db4",
         "jobs": [
-          140961091925,
-          140961091933,
-          140961091939,
-          140961091953,
-          140961091961,
-          140961091963,
-          140961091996,
-          140961092013
+          141327150641,
+          141327150657,
+          141327150674,
+          141327150678,
+          141327150680,
+          141327150688,
+          141327150692,
+          141327150702
         ]
       },
       {
-        "id": 46137114461,
-        "headSha": "450b477facfe673be763c1e35c9a96f3b291bee5",
+        "id": 46256657613,
+        "headSha": "7a518e22678e8773167706448ba22e7b9b35ef9f",
         "jobs": [
-          140954833370,
-          140954833371,
-          140954833382,
-          140954833400,
-          140954833420,
-          140954833423,
-          140954833445,
-          140954833485
+          141326776847,
+          141326776851,
+          141326776858,
+          141326776863,
+          141326776865,
+          141326776880,
+          141326776905,
+          141326776986
         ]
       }
     ],
     "estimatedFiles": [],
-    "baselineCommit": "0e790c79c4bb3ee22f43f7ea1965c303c2e6d008",
+    "baselineCommit": "eada948b65958b5825ef042f49b58ea5843afac9",
     "updatedFiles": [
-      "page-shell.e2e.ts",
-      "pending-question.e2e.ts",
-      "reports.e2e.ts"
+      "automations-absent.e2e.ts",
+      "activity.e2e.ts",
+      "automations.e2e.ts",
+      "composer.e2e.ts",
+      "new-task.e2e.ts",
+      "sidebar-limits.e2e.ts",
+      "sidebar-project-header.e2e.ts",
+      "task-github-items.e2e.ts",
+      "task-list-virtualization.e2e.ts"
     ],
     "remainingChanges": 0
   },
   "durationsMs": {
-    "activity.e2e.ts": 4724,
+    "activity.e2e.ts": 10224,
     "agent-browser-tabs.e2e.ts": 3513,
     "agents-dock.e2e.ts": 18155,
     "artifact-project-links.e2e.ts": 9299,
@@ -65,13 +71,13 @@
     "assistant-reply-copy.e2e.ts": 8584,
     "automations-disabled.e2e.ts": 2528,
     "automations-github.e2e.ts": 4387,
-    "automations.e2e.ts": 7563,
+    "automations.e2e.ts": 13115,
     "chat-code-fence.e2e.ts": 10173,
     "command-palette.e2e.ts": 4125,
     "commit-list.e2e.ts": 7205,
     "completion-controls.e2e.ts": 35434,
     "composer-defaults.e2e.ts": 11854,
-    "composer.e2e.ts": 14544,
+    "composer.e2e.ts": 21123,
     "create-project.e2e.ts": 7163,
     "diff-scroll.e2e.ts": 9350,
     "empty-states.e2e.ts": 3999,
@@ -97,7 +103,7 @@
     "mobile-task-controls.e2e.ts": 35248,
     "new-task-hierarchy.e2e.ts": 51825,
     "new-task-picker-layout.e2e.ts": 33396,
-    "new-task.e2e.ts": 16487,
+    "new-task.e2e.ts": 25231,
     "page-headings.e2e.ts": 11209,
     "peer-conversation.e2e.ts": 8345,
     "pending-question.e2e.ts": 45954,
@@ -129,17 +135,17 @@
     "settings-skills.e2e.ts": 3750,
     "settings-task-archiving.e2e.ts": 3820,
     "sidebar-ellipsis-click.e2e.ts": 2586,
-    "sidebar-limits.e2e.ts": 13470,
-    "sidebar-project-header.e2e.ts": 11362,
+    "sidebar-limits.e2e.ts": 18485,
+    "sidebar-project-header.e2e.ts": 16826,
     "sidebar-reference-status.e2e.ts": 55869,
     "skill-search-ranking.e2e.ts": 5643,
     "smoke.e2e.ts": 24002,
     "tab-coordination.e2e.ts": 88323,
     "task-changes.e2e.ts": 12338,
     "task-files.e2e.ts": 13596,
-    "task-github-items.e2e.ts": 13607,
+    "task-github-items.e2e.ts": 20072,
     "task-handoff.e2e.ts": 12886,
-    "task-list-virtualization.e2e.ts": 176138,
+    "task-list-virtualization.e2e.ts": 121698,
     "task-list-workload.e2e.ts": 28812,
     "task-pr-collection.e2e.ts": 24058,
     "task-status-groups.e2e.ts": 11763,
@@ -156,6 +162,7 @@
     "worktree-setup.e2e.ts": 5612,
     "agents-settings-mobile.e2e.ts": 5596,
     "settings-session-context.e2e.ts": 16165,
-    "page-shell.e2e.ts": 43362
+    "page-shell.e2e.ts": 43362,
+    "automations-absent.e2e.ts": 5766
   }
 }
