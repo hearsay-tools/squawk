@@ -7,7 +7,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
-import { waitForSettledSample } from './visual-ready'
+import { clickInView, waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
 import { revealControl } from './control-ready'
@@ -161,13 +161,14 @@ const currentJs = (container: string) => `(() => {
   return [...box.querySelectorAll('[data-gh-filter][aria-current="page"]')].map((row) => row.getAttribute('data-gh-filter'));
 })()`
 
-/** Open #`number` from the list: click its row, then the Open link in the summary it opens. */
+/** Open #`number` from the list: click its row, then the Open link in the summary it opens. Each
+ *  click waits for a settled in-view box first: a scroll followed at once by a click races the
+ *  virtualized list's layout. */
 function openRow(browser: AgentBrowser, number: number): void {
   const open = `[data-slot="gh-row"][data-number="${number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`
-  browser.click(`[data-slot="gh-row"][data-number="${number}"]`)
+  clickInView(browser, `[data-slot="gh-row"][data-number="${number}"]`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(open)}) !== null`)
-  revealControl(browser, open)
-  browser.click(open)
+  clickInView(browser, open)
 }
 
 /** Rows actually on screen: the list may stay mounted under the phone's filter index. */

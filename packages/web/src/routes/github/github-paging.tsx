@@ -9,8 +9,8 @@ import type { GithubView } from './github'
  * Scroll-driven paging for the GitHub list (hearsay-tools/cezarion#1183, port of
  * open-mercato/cezar#1374).
  *
- * Which element scrolls the list depends on the layout: from `md` up the list pane (`gh-list`,
- * `md:overflow-y-auto`) scrolls on its own; below it the shell's `main` does. The virtualizer and
+ * The list is one column in the page (hearsay-tools/squawk#4417), so the shell's `main` scrolls
+ * it; `resolveListScrollOwner` still asks the layout rather than assume it. The virtualizer and
  * the load-more observer must both follow the element that really scrolls, or the virtualizer
  * never sees a scroll and leaves only its first window of rows mounted.
  */
@@ -54,7 +54,7 @@ export function useListScrollOwner(list: HTMLElement | null): HTMLElement | null
 
 /**
  * The distance from `owner`'s content start down to `container`, which the virtualizer needs as
- * `startMargin` when the owner scrolls more than the list (the phone's `main`, with the repo line,
+ * `startMargin` when the owner scrolls more than the list (`main`, with the repo line,
  * tabs and search above the rows). Measured the same way as the thread and the diff.
  */
 export function useStartMargin(container: HTMLElement | null, owner: HTMLElement | null): number {
@@ -110,8 +110,7 @@ export type GithubListPaging = ReturnType<typeof useGithubListPaging>
 
 /**
  * Scroll-driven paging for the route (#1183, port of open-mercato/cezar#1374). The rows virtualize
- * against the element that really scrolls them (the list pane from `md` up, the shell's `main`
- * below it), and the next page loads when the sentinel nears that element's bottom. No automatic
+ * against the element that really scrolls them (the shell's `main`), and the next page loads when the sentinel nears that element's bottom. No automatic
  * paging under a text, label, assignee or board narrow: a narrowed list would keep the sentinel
  * in view and crawl every page, so the next page waits for the user's Load more. The
  * list-backed presets keep paging, so their counts read `N+` until a side is done; the

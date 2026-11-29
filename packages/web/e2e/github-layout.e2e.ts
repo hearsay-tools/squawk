@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { clickInView, settleVisual, waitForSettledSample } from './visual-ready'
 import { dismissWithEscape } from './contrast'
 import { clearWithKeyboard } from './clear-field'
 import { artifactsDir, createGitHubFixture, DESKTOP } from './github-fixture'
@@ -99,14 +99,15 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
 
-    browser.click(`[data-slot="gh-row"][data-number="${first.number}"]`)
+    // On a phone the issue filters push the first row below the fold: scroll, settle, then click.
+    clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"]`)
     expect(waitForSettledSample(browser, ROW_SUMMARY(first.number))).toEqual({
       expanded: true, insideList: true, actionsTall: true, overflow: false,
     })
     settleVisual(browser, '[data-route="github"]', { theme, idle: true })
     browser.screenshot(`${artifactsDir}/github-single-column-${view}-${width}-${theme}.png`, { viewport: true })
 
-    browser.click(`[data-slot="gh-row"][data-number="${first.number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`)
+    clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`)
     const detailPath = scoped(`/github/${view}/${first.number}`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(detailPath)}`)
     expect(waitForSettledSample(browser, DETAIL_PAGE)).toEqual({ fullWidth: true, noList: true, backVisible: true, overflow: false })
