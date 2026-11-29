@@ -24,6 +24,15 @@ type Health = {
  *  from the server's `GET /api/v1/runners` in `beforeAll`. */
 let runnerIds = new Set<string>()
 
+/** Where a missing tool's row links: a runner to its card on global Settings → Agents, `git` and
+ *  `gh` to their install guides (Agents has no card for them), any other tool nowhere. */
+function expectedRecovery(name: string): string | null {
+  if (runnerIds.has(name)) return `/settings/global/agents#agent-${name}`
+  if (name === 'git') return 'https://git-scm.com/downloads'
+  if (name === 'gh') return 'https://cli.github.com/'
+  return null
+}
+
 /** What (if anything) keeps the aggregate dot from green, derived from the live health answer the
  *  same way `toolsBlocker()` derives it: the dot is amber only when cez cannot start a task at all,
  *  not merely because an optional tool is absent. */
@@ -128,7 +137,7 @@ describe('tools menu', () => {
       } else {
         expect(row?.version).toBe('Not installed')
         if (check.hint) expect(row?.hint).toBe(check.hint)
-        expect(row?.setupHref).toBe(`/settings/global/agents#agent-${check.name}`)
+        expect(row?.setupHref).toBe(expectedRecovery(check.name))
       }
     }
 
