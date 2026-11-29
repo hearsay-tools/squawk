@@ -49,7 +49,6 @@ import {
   areAllGroupsCollapsed,
   awaitingFirstAnswer,
   headingTone,
-  setParam,
   tasksOverviewDensity,
   tasksOverviewHeader,
   tasksOverviewRootProps,
@@ -89,13 +88,12 @@ import {
   matchesOrigin,
   originAutomationFlag,
   originCounts,
-  parseOrigin,
   rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
 import { useAutomationsAvailable } from '@/lib/capabilities'
-import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
+import { useTasksUrlState, type TasksQueryWriter } from './tasks-overview-url-state'
 import { useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 import {
   filterRuns,
@@ -329,8 +327,6 @@ export function TasksOverview({
 
 /** Hands the search text to the page; the page calls `written` with each trimmed text its
  *  debounced write puts in the URL. */
-type TasksQueryWriter = (query: string, written: (query: string) => void) => void
-
 function useUrlQuery(urlQuery: string, onQueryChange: TasksQueryWriter | undefined) {
   const [query, setQuery] = React.useState(urlQuery)
   const shown = React.useRef(urlQuery)
@@ -1205,52 +1201,3 @@ export function TasksOverviewRoute() {
     </ReferenceStatusProvider>
   )
 }
-
-function useTasksUrlState() {
-  const [searchParams, write] = useSearchParamsWriter()
-  const urlView: ListView = searchParams.get('archived') === '1' ? 'archived' : 'active'
-  const urlOrigin = parseOrigin(searchParams.get('origin'))
-  const [view, setViewState] = React.useState(urlView)
-  const [origin, setOriginState] = React.useState(urlOrigin)
-  React.useEffect(() => setViewState(urlView), [urlView])
-  React.useEffect(() => setOriginState(urlOrigin), [urlOrigin])
-  const urlQuery = searchParams.get('q') ?? ''
-  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  React.useEffect(() => {
-    const pending = timer
-    return () => clearTimeout(pending.current)
-  }, [])
-  const writeQuery = React.useCallback<TasksQueryWriter>(
-    (query, written) => {
-      clearTimeout(timer.current)
-      const trimmed = query.trim()
-      timer.current = setTimeout(
-        () =>
-          write((current) => {
-            const previousQuery = current.get('q')
-            const next = setParam('q', trimmed === '' ? null : trimmed)(current)
-            if (next.get('q') !== previousQuery) written(trimmed)
-            return next
-          }),
-        QUERY_DEBOUNCE_MS,
-      )
-    },
-    [write],
-  )
-  return {
-    view,
-    setView: (next: ListView) => {
-      setViewState(next)
-      write(setParam('archived', next === 'archived' ? '1' : null))
-    },
-    origin,
-    setOrigin: (next: TaskOrigin) => {
-      setOriginState(next)
-      write(setParam('origin', next === 'all' ? null : next))
-    },
-    urlQuery,
-    writeQuery,
-  }
-}
-
-const QUERY_DEBOUNCE_MS = 250
