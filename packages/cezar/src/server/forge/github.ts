@@ -1,9 +1,7 @@
-import { refNumberFromUrl } from '@open-mercato/cezar-contract/run-search';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from '../../merge-observations.ts';
-import { createDraftPr } from './draft-pr.ts';
-import { gh } from './github-cli.ts';
-import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from './github-repo-handle.ts';
+import { gh } from '../github-cli.ts';
+import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../github-repo-handle.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
 import { fetchGithub, fetchGithubProjects, searchGithubItems, viewGithubItem } from './github-list.ts';
@@ -19,10 +17,9 @@ import {
 } from './github-shared.ts';
 import type { ForgeDriver, ForgePrStatus, ForgeRefKind } from './types.ts';
 
-export type { RepoHandleDiscovery } from './repo-handle-discovery.ts';
-export { createDraftPr, buildPrBody } from './draft-pr.ts';
-export { parseOwnerName } from './github-cli.ts';
-export { __clearRepoHandleCacheForTests, discoverRepoHandle, forgetRepoHandle, resolveRepoHandle } from './github-repo-handle.ts';
+export type { RepoHandleDiscovery } from '../../core/repo-handle-discovery.ts';
+export { parseOwnerName } from '../github-cli.ts';
+export { __clearRepoHandleCacheForTests, discoverRepoHandle, forgetRepoHandle, resolveRepoHandle } from '../github-repo-handle.ts';
 export { normalizeMergeState } from './github-merge-state.ts';
 export {
   fetchTimelinePages,
@@ -154,15 +151,6 @@ export function createGithubDriver(repoRoot: string, repoRef: GithubRepoRef | nu
     searchItems: (kind, query, opts) => searchGithubItems(repoRoot, kind, query, opts?.limit),
     viewItem: (kind, number) => viewGithubItem(repoRoot, kind, number),
     prDiff: (number, opts) => fetchGithubPrDiff(repoRoot, number, opts?.refresh),
-
-    createPR: async (input) => {
-      const outcome = await createDraftPr(input);
-      if (outcome.ok) {
-        const createdNumber = refNumberFromUrl(outcome.url);
-        if (createdNumber !== null) forgetRefStatus(repoRoot, createdNumber);
-      }
-      return outcome;
-    },
 
     prStatus: async (branch) => {
       if (productEnv('DRY_RUN') === '1') return null;

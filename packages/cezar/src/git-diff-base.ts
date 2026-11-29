@@ -9,6 +9,8 @@ import { isSafeGitRef } from './git-refs.ts';
 export interface GitRunResult {
   ok: boolean;
   stdout: string;
+  /** True when git wrote more than the runner's buffer limit (`git-command.ts`). */
+  overflow?: boolean;
 }
 
 /** A caller-supplied `git` invocation, already bound to a working directory (and env). */
@@ -103,6 +105,38 @@ async function changedLines(runGit: GitRunner, ref: string): Promise<number | nu
 }
 
 /**
+ * A task diff anchor as `resolveTaskDiffAnchor` returns it. With `viaMergeBase`, the anchor is the
+ * merge-base of `base` and HEAD, not yet computed: `diffFromMergeBase` lets git compute it inside
+ * the diff, so a caller with one diff to run starts one git process instead of two.
+ */
+export interface TaskDiffAnchor extends TaskDiffBase {
+  viaMergeBase: boolean;
+}
+
+/** `git merge-base <base> HEAD`, or `base` itself when git finds none. */
+async function mergeBaseOf(runGit: GitRunner, base: string): Promise<string> {
+  const res = await runGit(['merge-base', base, 'HEAD']);
+  return res.ok && res.stdout.trim() ? res.stdout.trim() : base;
+}
+
+/**
+ * `git diff <diffArgs> $(git merge-base <base> HEAD)`, with the two-step fallback to `base` itself
+ * when there is no merge-base. One git process when git can answer `--merge-base` (git 2.30+ and
+ * exactly one merge-base); otherwise git fails, and the two-step form gives the same answer it
+ * always gave. Every turn end runs this (hearsay-tools/squawk#4430).
+ */
+export async function diffFromMergeBase<R extends GitRunResult>(
+  runGit: (args: string[]) => Promise<R>,
+  base: string,
+  diffArgs: readonly string[],
+): Promise<R> {
+  const direct = await runGit(['diff', ...diffArgs, '--merge-base', base]);
+  // An overflow means git was already writing the diff: the two-step form would only repeat it.
+  if (direct.ok || direct.overflow) return direct;
+  return runGit(['diff', ...diffArgs, await mergeBaseOf(runGit, base)]);
+}
+
+/**
  * Resolve a task diff anchor. Without a task branch, use the merge-base; without a usable
  * repoint baseline, use HEAD. Failed git calls fall back to the base name.
  */
@@ -111,13 +145,18 @@ export async function resolveTaskDiffBase(
   baseBranch: string,
   opts: { taskBranch?: string | undefined; runStartedAt?: string | undefined } = {},
 ): Promise<TaskDiffBase> {
-  const base = await freshestBaseRef(runGit, baseBranch);
-  const mergeBase = async (): Promise<string> => {
-    const res = await runGit(['merge-base', base, 'HEAD']);
-    return res.ok && res.stdout.trim() ? res.stdout.trim() : base;
-  };
+  const { viaMergeBase, ...anchor } = await resolveTaskDiffAnchor(runGit, baseBranch, opts);
+  return viaMergeBase ? { base: await mergeBaseOf(runGit, anchor.base) } : anchor;
+}
 
-  if (!opts.taskBranch) return { base: await mergeBase() };
+/** `resolveTaskDiffBase`, with the plain merge-base anchor left to the caller's diff. */
+export async function resolveTaskDiffAnchor(
+  runGit: GitRunner,
+  baseBranch: string,
+  opts: { taskBranch?: string | undefined; runStartedAt?: string | undefined } = {},
+): Promise<TaskDiffAnchor> {
+  const base = await freshestBaseRef(runGit, baseBranch);
+  if (!opts.taskBranch) return { base, viaMergeBase: true };
 
   const headBranchResult = await runGit(['rev-parse', '--abbrev-ref', 'HEAD']);
   const headBranch = headBranchResult.ok ? headBranchResult.stdout.trim() : '';
@@ -125,21 +164,21 @@ export async function resolveTaskDiffBase(
   // repoint — fall through to the merge-base anchor rather than narrowing on a
   // guess. A detached HEAD, on the other hand, is by definition not the task's
   // branch and takes the repointed path below.
-  if (!headBranch || headBranch === opts.taskBranch) return { base: await mergeBase() };
+  if (!headBranch || headBranch === opts.taskBranch) return { base, viaMergeBase: true };
 
   const repointedHead = { headBranch, taskBranch: opts.taskBranch };
   const baseline = await checkoutBaseline(runGit, headBranch, opts.runStartedAt);
-  if (!baseline) return { base: 'HEAD', repointedHead };
+  if (!baseline) return { base: 'HEAD', repointedHead, viaMergeBase: false };
 
   // Two defensible anchors, so report the tighter one: the number must never
   // claim more than the least either measure attributes to this task. The
   // baseline is usually it — but not when the run merged the base branch in
   // afterwards, which drags the whole upstream delta past a pre-merge baseline
   // and leaves the merge-base as the only anchor that still measures the task.
-  const anchor = await mergeBase();
+  const anchor = await mergeBaseOf(runGit, base);
   const viaBaseline = await changedLines(runGit, baseline);
-  if (viaBaseline === null) return { base: anchor, repointedHead };
+  if (viaBaseline === null) return { base: anchor, repointedHead, viaMergeBase: false };
   const viaMergeBase = await changedLines(runGit, anchor);
-  if (viaMergeBase === null || viaBaseline <= viaMergeBase) return { base: baseline, repointedHead };
-  return { base: anchor, repointedHead };
+  if (viaMergeBase === null || viaBaseline <= viaMergeBase) return { base: baseline, repointedHead, viaMergeBase: false };
+  return { base: anchor, repointedHead, viaMergeBase: false };
 }

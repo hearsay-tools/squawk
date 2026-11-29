@@ -58,8 +58,9 @@ import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { taskWebhooks as taskWebhookList } from '../workspace/webhooks.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
-import { forgeWebRoot, resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
-import { getRepoInfo } from '../core/git.ts';
+import { createDraftPr } from './draft-pr.ts';
+import { forgetPullRequestStatuses } from './forge-pr-states.ts';
+import { projectForgeWebRoot, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, pushCurrentBranch, readWorktreePath } from './git-changes.ts';
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';
@@ -137,7 +138,8 @@ function withUsage(run: RunRecord, finishBlocked?: string | null): ApiRun {
 
 export interface RunsRouteDeps {
   home: Home;
-  forgeFactory?: ForgeFactory | undefined;
+  /** A project's forge; defaults to the forge registry. */
+  projectForge?: ProjectForgeResolver | undefined;
   delegation?: DelegationController | undefined;
   workerCleanup?: WorkerCleanupFactory | undefined;
   previewHost?: PreviewHost | undefined;
@@ -158,7 +160,7 @@ export interface RunsRouteDeps {
 export function createRunsRoutes(deps: RunsRouteDeps) {
   const {
     home,
-    forgeFactory,
+    projectForge = resolveProjectForge,
     previewHost,
     capabilities,
     modelCatalog,
@@ -813,8 +815,12 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { run } = checkout;
       const result = await pushCurrentBranch(checkout.directory);
       if (!result.ok) return c.json({ error: result.error }, 409);
-      const repoBase = forgeWebRoot((await getRepoInfo(repoRoot))?.remote) ?? undefined;
-      resolveForgeRoot(repoRoot, forgeFactory).branchPushed(ownPullRequestNumbers(run, repoBase));
+      const forge = await projectForge(repoRoot);
+      if (forge) {
+        const own = ownPullRequestNumbers(run, projectForgeWebRoot(forge));
+        forge.client.branchPushed?.(own);
+        forgetPullRequestStatuses(forge, own);
+      }
       return c.json({
         pushed: true,
         branch: result.branch,
@@ -833,13 +839,16 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         const prepared = await preparePublishCheckout(c.get('project'), id);
         if ('status' in prepared) return c.json(prepared.body, prepared.status);
         const { run } = prepared;
-        const outcome = await resolveForgeRoot(repoRoot, forgeFactory).createPR({
-          repoRoot,
-          run,
-          handoffText: readHandoff(store.claims.sourceDataDir(id), id),
-        });
+        const forge = await projectForge(repoRoot);
+        const outcome = await createDraftPr({ run, handoffText: readHandoff(store.claims.sourceDataDir(id), id), projectForge: forge });
         if (!outcome.ok) {
           return c.json({ error: outcome.error, manual: `git merge ${run.branch}` }, 409);
+        }
+        // A new PR changes the branch's cached status, in a dry run too.
+        const created = forge?.forge.parsePullRequestUrl(outcome.url)?.number;
+        if (forge && created !== undefined) {
+          forge.client.branchPushed?.([created]);
+          forgetPullRequestStatuses(forge, [created]);
         }
         store.move(id, 'draft-pr', { pullRequestUrl: outcome.url });
         store.eventLog.appendEvent(id, {

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
-import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../server/forge/github-request-gate.ts';
+import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../core/github-request-gate.ts';
 import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
 
 export const CI_QUERY_TIMEOUT_MS = 10_000;

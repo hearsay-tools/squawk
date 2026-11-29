@@ -8,7 +8,7 @@ import { AutomationStore } from './store.ts';
 import { AutomationCandidateChangedError, GithubPoller, type GithubCandidate, type GithubPollOptions, type GithubPollResult } from './github-poller.ts';
 import type { GithubAutomationDefinition, ScheduleAutomationDefinition } from './types.ts';
 import * as scheduleRunner from './schedule-runner.ts';
-import { GithubRateLimitedError } from '../../server/forge/github-request-gate.ts';
+import { GithubRateLimitedError } from '../../core/github-request-gate.ts';
 import { type ProjectAutomationHandle, LeaseHeldError, ProjectAutomationScheduler, WORKSPACE_TIMER_CAP_MS, WorkspaceAutomationScheduler } from './scheduler.ts';
 
 const dirs: string[] = [];

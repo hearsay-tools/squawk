@@ -1,3 +1,4 @@
+import '../../built-in-forges.testkit.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { automationFailureNotice } from '@open-mercato/cezar-contract/automations';
 import { GithubPoller, type GithubCandidate } from './github-poller.ts';
 import { githubRepository, readUnderCanonicalName, type GithubRepository } from './github-repository.ts';
-import { isRepositoryNameMiss } from '../../server/forge/github-repo-handle.ts';
+import { isRepositoryNameMiss } from '../../server/github-repo-handle.ts';
 import { ProjectAutomationScheduler } from './scheduler.ts';
 import { AutomationStore } from './store.ts';
 import type { GithubAutomationDefinition } from './types.ts';

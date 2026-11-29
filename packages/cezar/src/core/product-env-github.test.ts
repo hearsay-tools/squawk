@@ -1,7 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { resolveCockpit } from '../task-cli/discovery.ts';
 import { TaskCliError } from '../task-cli/http.ts';
-import type { DraftPrInput } from '../server/forge/types.ts';
+import type { DraftPrInput } from '../server/draft-pr.ts';
+import { openedForge, TEST_GITHUB_REMOTE } from '../server/forge-fixture.testkit.ts';
+import { githubForge } from '../server/forge/github-forge.ts';
+
+const projectForge = () => openedForge(githubForge, '/repo', TEST_GITHUB_REMOTE);
 
 const tools = vi.hoisted(() => ({ output: vi.fn<(bin: string, args: string[]) => string>() }));
 vi.mock('node:child_process', async importOriginal => {
@@ -18,7 +22,7 @@ vi.mock('../autosave-commit.ts', async importOriginal => ({
 }));
 vi.mock('../task-branch-head.ts', () => ({ headLeftTaskBranch: async () => undefined }));
 
-import { createDraftPr } from '../server/forge/draft-pr.ts';
+import { createDraftPr } from '../server/draft-pr.ts';
 import { fetchGithubPrDiff, fetchGithubChecks } from '../server/forge/github.ts';
 
 afterEach(() => { vi.unstubAllEnvs(); tools.output.mockReset(); });
@@ -27,7 +31,7 @@ it('preferred dry-run generates GitHub results without running gh or pushing', a
   vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('CEZ_DRY_RUN', '0');
   expect((await fetchGithubPrDiff('/repo/preferred-dry', 128)).available).toBe(true);
   expect((await fetchGithubChecks('/repo/preferred-dry', [128])).available).toBe(true);
-  const result = await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env' } } as DraftPrInput);
+  const result = await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env' }, projectForge: projectForge() } as DraftPrInput);
   expect(result).toMatchObject({ ok: true, dryRun: true });
   expect(tools.output).not.toHaveBeenCalled();
 });
@@ -51,7 +55,7 @@ it('an empty preferred dry-run permits actual diff and checks queries over a leg
 it('an empty preferred dry-run publishes through git and gh over the legacy dry-run setting', async () => {
   vi.stubEnv('HSQ_DRY_RUN', ''); vi.stubEnv('CEZ_DRY_RUN', '1');
   tools.output.mockImplementation((bin, args) => bin === 'git' ? 'origin' : args[0] === 'pr' ? 'https://github.com/owner/repo/pull/71' : '');
-  expect(await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env', task: 'test', title: 'test', baseBranch: 'origin/main' }, handoffText: '' } as DraftPrInput))
+  expect(await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env', task: 'test', title: 'test', baseBranch: 'origin/main' }, handoffText: '', projectForge: projectForge() } as DraftPrInput))
     .toEqual({ ok: true, url: 'https://github.com/owner/repo/pull/71', dryRun: false });
   expect(tools.output.mock.calls.map(([bin, args]) => [bin, ...args.slice(0, 2)])).toEqual([
     ['git', 'remote', 'get-url'], ['git', 'push', '-u'], ['gh', 'pr', 'create'],

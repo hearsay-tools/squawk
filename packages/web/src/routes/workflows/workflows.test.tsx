@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, within, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 
 import { createQueryClient } from '@/api/query-client'
 import type { WorkflowDef, WorkflowsResponse } from '@open-mercato/cezar-api-client'
@@ -132,7 +133,7 @@ describe('canvas seeding', () => {
     await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
     expect(nameInput().value).toBe('ship-it')
     // The selector reflects the loaded file; YAML retains the compact skill stack.
-    expect((screen.getByLabelText('Load an existing workflow') as HTMLSelectElement).value).toBe('ship-it')
+    expect(selectedValue('Load an existing workflow')).toBe('ship-it')
     expect(yamlText()).toContain('skills:')
     expect(yamlText()).toContain('- om-fix')
     expect(screen.getByText('2 skills')).toBeTruthy()
@@ -515,7 +516,6 @@ describe('delete and “+ new”', () => {
 
 describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
   const dialog = () => document.querySelector('[data-slot="discard-changes-dialog"]')
-  const picker = () => screen.getByLabelText('Load an existing workflow') as HTMLSelectElement
 
   async function editShipIt() {
     stubFetch()
@@ -527,18 +527,18 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
 
   it('asks before another workflow replaces the edits; Keep editing keeps them', async () => {
     await editShipIt()
-    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     await waitFor(() => expect(dialog()?.textContent).toContain('ship-it'))
     expect(hasUnsentInput()).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
     await waitFor(() => expect(dialog()).toBeNull())
     expect(stepIds()).toEqual(['om-review', 'om-fix'])
-    expect(picker().value).toBe('ship-it')
+    expect(selectedValue('Load an existing workflow')).toBe('ship-it')
   })
 
   it('Discard changes loads the picked workflow and leaves nothing unsaved', async () => {
     await editShipIt()
-    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(nameInput().value).toBe('quick-task'))
     expect(hasUnsentInput()).toBe(false)
@@ -559,7 +559,7 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     expect(hasUnsentInput()).toBe(false)
-    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     expect(nameInput().value).toBe('quick-task')
     // An untouched built-in is not an edit either.
     fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
@@ -601,7 +601,7 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.click(screen.getByLabelText('Move step 1 down'))
     fireEvent.click(screen.getByRole('button', { name: 'Save workflow' }))
-    fireEvent.change(picker(), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(nameInput().value).toBe('quick-task'))
     answer(jsonResponse({ path: '.ai/cezar/workflows/ship-it.yaml', name: 'ship-it' }, 201))
@@ -652,7 +652,7 @@ describe('design workflow controls', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     const description = screen.getByLabelText('Description') as HTMLTextAreaElement
     expect(description).not.toBeNull()
-    fireEvent.change(screen.getByLabelText('Load an existing workflow'), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     expect(nameInput().value).toBe('quick-task')
     expect(description.value).toBe('One agent run on your task — no ceremony.')
     expect(yamlText()).toContain('One agent run on your task — no ceremony.')
@@ -682,7 +682,7 @@ describe('draft editing and cancelled actions', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.change(nameInput(), { target: { value: 'unsaved' } })
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
-    fireEvent.change(screen.getByLabelText('Load an existing workflow'), { target: { value: 'quick-task' } })
+    await chooseOption('Load an existing workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     expect(nameInput().value).toBe('quick-task')
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()

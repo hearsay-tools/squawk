@@ -16,12 +16,11 @@
 }
 .settings-panel .settings-field h2 { font-size: 14px; font-weight: 400; }
 .settings-panel .settings-field h2 + p { margin-block-start: 8px; line-height: 1.6; }
-.settings-panel :is(input:not([type=checkbox]):not([type=radio]), select, textarea:not([data-slot="code-editor-input"])) {
+.settings-panel :is(input:not([type=checkbox]):not([type=radio]), .settings-select, textarea:not([data-slot="code-editor-input"])) {
   min-width: 0; max-width: 100%; min-height: 44px;
   background: var(--background); box-shadow: none; font-size: 13px;
 }
-.settings-panel .settings-field > :is(input, select, textarea:not([data-slot="code-editor-input"])),
-.settings-panel .settings-field > .settings-select, .settings-panel .settings-field > .settings-select > select,
+.settings-panel .settings-field > :is(input, .settings-select, textarea:not([data-slot="code-editor-input"])),
 .settings-panel [data-slot="agents-default-runner"],
 .settings-panel [data-slot="projects-browse-root"],
 .settings-panel [data-slot="projects-checkout-root"] { width: 100%; max-width: none; }
@@ -127,7 +126,7 @@
 .settings-panel [data-slot=prompt-template-skill-chip]:hover { background: color-mix(in oklch, var(--danger) 10%, transparent); color: var(--danger); }
 .settings-panel [data-slot=prompt-template-skills-trigger] { border-radius: 6px; }
 .settings-panel [data-slot=accounts-defaults] { margin-block-start: 8px; }
-.settings-panel [data-slot=accounts-defaults] select { max-width: none; }
+.settings-panel [data-slot=accounts-defaults] .settings-select { max-width: none; }
 .settings-panel [data-slot=account-details] { background: var(--background); }
 .settings-route [data-slot=project-general] { gap: 20px; }
 .settings-route [data-slot=project-general] > section { padding: 20px; border-radius: 10px; }
@@ -168,12 +167,12 @@
 
 @media (max-width: 767px) {
   .settings-panel .settings-resource-controls input { flex-basis: 100%; }
-  .settings-panel [data-slot=resources-composer-defaults] :is(.settings-select, select) { width: 100%; }
+  .settings-panel [data-slot=resources-composer-defaults] .settings-select { width: 100%; }
 }
 
 .settings-model-control { position: relative; }
 .settings-model-control > svg { position: absolute; inset-inline-start: 12px; inset-block-start: 50%; transform: translateY(-50%); pointer-events: none; }
-.settings-panel .settings-model-control :is(select,output) { padding-inline-start: 36px; }
+.settings-panel .settings-model-control :is(.settings-select, output) { padding-inline-start: 36px; }
 
 /* Confirmed S01–S13 controls: violet actions, regular labels and white switch thumbs.
    Scoped here so framework behavior and other route families remain untouched. */
@@ -200,34 +199,31 @@
 .settings-panel [data-slot=accounts-defaults] > div:first-child > p { margin-block-start: 8px; font-size: 12px; }
 .settings-account-models { padding: 14px; background: var(--background); border: 1px solid var(--border); border-radius: 8px; }
 .settings-panel .settings-account-model { position: relative; padding-block: 10px; padding-inline: 12px; background: var(--background); border: 1px solid var(--border); border-radius: 8px; }
-.settings-panel .settings-account-model select { border: 0; padding: 0 36px 0 0; min-height: 24px; font-size: 13px; background: transparent; box-shadow: none; }
+.settings-panel .settings-account-model .settings-select { border: 0; padding-inline: 0; font-size: 13px; background: transparent; box-shadow: none; }
 @media (max-width: 767px) {
   .settings-config-agent-choice { margin-inline-start: 0; }
   .settings-config-file-row { gap: 8px; }
   .settings-config-file-row button { padding-inline: 12px; }
   .settings-panel [data-slot=accounts-defaults] .settings-account-model { flex-direction: row; align-items: center; flex-wrap: wrap; }
-  .settings-panel .settings-account-model select { flex: 1; min-width: 100px; }
+  .settings-panel .settings-account-model .settings-select { flex: 1; min-width: 100px; }
 }
 .settings-panel [data-slot=agent-config-path] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .settings-config-scopes [data-slot=agent-config-nav] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 20px; }
 .settings-config-scopes [data-slot=agent-config-file] { font-size: 12px; padding: 8px; }
 .settings-panel [data-slot=accounts-defaults] .settings-model-agent-choice { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
-.settings-panel .settings-model-agent-choice select { width: 16rem; max-width: 100%; }
+.settings-panel .settings-model-agent-choice .settings-select { width: 16rem; max-width: 100%; }
 .settings-config-scopes [data-slot=agent-config-group] > ul > li { width: 100%; min-width: 0; }
 .settings-config-scopes [data-slot=agent-config-file] { min-width: 0; max-width: 100%; }
 .settings-panel [data-slot=settings-config-editor] [data-slot=code-editor] { background: var(--background); }
 
-/* Uniform styled selects: native arrow replaced by a right-hand chevron; one width for stacked rows. */
-.settings-panel select { appearance: none; padding-inline: 12px 36px; border: 1px solid var(--border); border-radius: 8px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
-.settings-panel .settings-select > select { background-image: none; }
+/* Uniform styled selects: the shared trigger draws its own chevron; one width for stacked rows. */
+.settings-panel .settings-select { padding-inline: 12px; border: 1px solid var(--border); border-radius: 8px; }
 .settings-panel .settings-option-row { align-items: center; }
-.settings-panel .settings-option-row :is(select, output) { width: 16rem; min-width: 0; max-width: 100%; }
-.settings-panel .settings-field > select { width: 16rem; max-width: 100%; }
-/* A count select holds one or two digits: a natural 8rem measure, never the field's full width. The
-   select sits in SettingsSelect's wrapper, so the wrapper takes the width and the select fills it. */
-.settings-panel .settings-field > .settings-select:has(> select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"])) { width: 8rem; }
+.settings-panel .settings-option-row :is(.settings-select, output) { width: 16rem; min-width: 0; max-width: 100%; }
+/* A count select holds one or two digits: a natural 8rem measure, never the field's full width. */
+.settings-panel .settings-field > .settings-select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"]) { width: 8rem; }
 .settings-panel .settings-resource-controls input[data-slot="resources-memory-limit"], .settings-panel .settings-resource-controls input[data-slot="resources-monitoring-wake-interval"] { flex: none; width: 9rem; }
-.settings-panel [data-slot="resources-composer-defaults"] select { width: 16rem; max-width: 100%; }
+.settings-panel [data-slot="resources-composer-defaults"] .settings-select { width: 16rem; max-width: 100%; }
 
 /* Archive-on-merge reads as one more settings card: the same 14px regular title and hint rhythm. */
 .settings-panel [data-slot=archive-on-merge-field] > div:first-child > label { font-size: 14px; font-weight: 400; }
@@ -268,10 +264,10 @@
    textareas the subtle --input, so Prompt templates read far brighter than Worktrees or Projects.
    Every text control, select and code editor now draws --border; focus and invalid keep their
    own colours. This file is unlayered, so it outranks the utilities and must restate them. */
-.settings-panel :is(input:not([type=checkbox]):not([type=radio]), select, textarea:not([data-slot="code-editor-input"])),
+.settings-panel :is(input:not([type=checkbox]):not([type=radio]), .settings-select, textarea:not([data-slot="code-editor-input"])),
 .settings-panel [data-slot=code-editor] { border-color: var(--border); }
-.settings-panel :is(input:not([type=checkbox]):not([type=radio]), select, textarea:not([data-slot="code-editor-input"])):focus-visible { border-color: var(--ring); }
-.settings-panel :is(input:not([type=checkbox]):not([type=radio]), select, textarea:not([data-slot="code-editor-input"]))[aria-invalid=true] { border-color: var(--destructive); }
+.settings-panel :is(input:not([type=checkbox]):not([type=radio]), .settings-select, textarea:not([data-slot="code-editor-input"])):focus-visible { border-color: var(--ring); }
+.settings-panel :is(input:not([type=checkbox]):not([type=radio]), .settings-select, textarea:not([data-slot="code-editor-input"]))[aria-invalid=true] { border-color: var(--destructive); }
 .settings-panel [data-slot=code-editor]:focus-within { border-color: var(--ring); }
 /* Placeholders read as examples, in the field's own font: a monospace command box keeps monospace. */
 .settings-panel :is(input, textarea)::placeholder { color: var(--soft-foreground); opacity: 1; }
@@ -304,10 +300,10 @@
 }
 
 /* Per-project Max parallel tasks (pass 9): 15rem holds "Inherit workspace (16)" whole with room to
-   spare; a phone gives it the full card width. The wrapper takes the width and the select fills it. */
-.settings-panel .settings-select:has(> select[data-slot=project-max-parallel]) { width: 15rem; max-width: 100%; }
+   spare; a phone gives it the full card width. */
+.settings-panel .settings-select[data-slot=project-max-parallel] { width: 15rem; max-width: 100%; }
 @media (max-width: 767px) {
-  .settings-panel .settings-select:has(> select[data-slot=project-max-parallel]) { width: 100%; }
+  .settings-panel .settings-select[data-slot=project-max-parallel] { width: 100%; }
 }
 
 /* The empty-file example overlays the code editor, so it follows the editor's 16px touch floor

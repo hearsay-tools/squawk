@@ -1,15 +1,18 @@
 import type { GithubData, GithubProjectsData, GithubItemResponse, GithubCommentCountsData } from '@open-mercato/cezar-contract/github';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
 import type { GithubChecksData, GithubRefStatusData, ReferenceStatus, RepoHandleDiscovery } from './github.ts';
-import type { RunRecord } from '../../runs/store.ts';
+import type {
+  ForgeListOptions,
+  ForgeMergeInput,
+  ForgeMergeResult,
+  ForgePrDiffResult,
+  ForgePrMergeStateResult,
+} from '../../core/forge-registry.ts';
 
 /**
- * Forge-driver seam (cockpit-ui redesign spec §"Forge-driver seam"): every
- * code-forge integration (GitHub today, GitLab later) implements `ForgeDriver`.
- * The interface is shaped strictly around what the cockpit already does via
- * `gh` — issue/PR listing for the GitHub tab, draft-PR creation for the review
- * gate, a per-branch PR probe, and web-URL building. Adding a forge = one new
- * driver file behind `resolveForge`, no route or UI changes.
+ * The GitHub driver's interface. The GitHub forge (`github-forge.ts`) builds its project client
+ * from it; other forges implement `ForgeDefinition` in `core/forge-registry.ts` instead
+ * (spec 2026-11-28-forge-plugin-seam).
  */
 
 /** A forge id (`github`). An open string: a plugin can add a forge. */
@@ -119,18 +122,6 @@ export interface ForgeCommentsData {
   detail?: { body: string; additions?: number; deletions?: number };
 }
 
-export interface ForgeListOptions {
-  /** Bypass the driver's short cache. */
-  refresh?: boolean;
-  /** Max items to fetch (driver-capped). */
-  limit?: number;
-  /** Opaque cursors from a previous page's `issuesNextCursor`/`prsNextCursor`. */
-  issuesCursor?: string | undefined;
-  prsCursor?: string | undefined;
-  /** That side answered `nextCursor: null`: fetch none of its rows, only its total. */
-  issuesDone?: boolean;
-  prsDone?: boolean;
-}
 
 /** The `GET /api/github/search` payload (#730). The list tier (`listIssues`/`listPRs`) only ever
  *  returns OPEN items, so the tab's in-memory filter structurally cannot find a closed or merged
@@ -147,7 +138,6 @@ export interface ForgePrStatus {
   checks: 'passing' | 'failing' | 'pending' | null;
 }
 
-export type ForgeMergeMethod = 'merge' | 'squash' | 'rebase';
 
 export interface ForgePrCheck {
   name: string;
@@ -156,75 +146,9 @@ export interface ForgePrCheck {
   url?: string;
 }
 
-export type ForgePrMergeState = import('@open-mercato/cezar-contract').GithubPrMergeState;
 
-export type ForgePrMergeStateResult =
-  | { available: true; mergeState: ForgePrMergeState }
-  | { available: false; reason: string };
 
-export interface ForgeMergeInput {
-  method: ForgeMergeMethod;
-  expectedHeadSha: string;
-  overrideRules?: boolean;
-  /** Automated completion requires at least one check and every check passing; forbids overrides. */
-  requirePassingChecks?: boolean;
-  /** Confirm this PR still belongs to the task branch before mutation. */
-  expectedHeadRef?: string;
-  /** Internal coordinator guard; rechecked after reads and before mutation. Never serialized. */
-  canProceed?: () => boolean;
-}
-
-export type ForgeMergeResult =
-  | {
-      merged: true;
-      number: number;
-      url: string;
-      method: ForgeMergeMethod;
-      mergeCommitSha?: string;
-    }
-  | {
-      merged: false;
-      status: 403 | 404 | 409 | 502;
-      error: string;
-      code?: string;
-      current?: ForgePrMergeState;
-    };
-
-export interface ForgePrChange {
-  path: string;
-  previousPath?: string;
-  status: 'added' | 'modified' | 'removed' | 'renamed' | 'copied' | 'changed';
-  additions: number;
-  deletions: number;
-  patch?: string;
-  patchUnavailableReason?: 'binary' | 'too-large' | 'not-provided';
-  truncated?: boolean;
-}
-
-export type ForgePrDiffResult =
-  | {
-      available: true;
-      number: number;
-      headSha: string;
-      files: ForgePrChange[];
-      additions: number;
-      deletions: number;
-      truncated: boolean;
-      reason?: string;
-    }
-  | { available: false; reason: string };
 export type ForgeRefKind = 'repo' | 'issue' | 'pr' | 'branch' | 'commit';
-
-export type DraftPrOutcome =
-  | { ok: true; url: string; dryRun: boolean }
-  | { ok: false; error: string };
-
-export interface DraftPrInput {
-  repoRoot: string;
-  run: RunRecord;
-  /** The task's handoff.md — becomes the PR body (goal + progress skim). */
-  handoffText: string;
-}
 
 export interface ForgeDriver {
   discoverRepository(signal?: AbortSignal): Promise<RepoHandleDiscovery>;
@@ -260,8 +184,6 @@ export interface ForgeDriver {
   /** One issue/PR by number, in any state (#692). `null` when the forge has no such item;
    *  throws on transport failure. Optional like `searchItems`. */
   viewItem?(kind: 'issue' | 'pr', number: number): Promise<ForgeItem | null>;
-  /** Draft-PR creation for the review gate (spec 009). Never throws. */
-  createPR(input: DraftPrInput): Promise<DraftPrOutcome>;
   /** The branch's open/merged PR, or null when none (or the forge is down). */
   prStatus(branch: string): Promise<ForgePrStatus | null>;
   prMergeState?(number: number, opts?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
@@ -274,4 +196,14 @@ export interface ForgeDriver {
 }
 
 export type { GithubData } from '@open-mercato/cezar-contract/github';
+export type {
+  ForgeListOptions,
+  ForgeMergeInput,
+  ForgeMergeMethod,
+  ForgeMergeResult,
+  ForgePrChange,
+  ForgePrDiffResult,
+  ForgePrMergeState,
+  ForgePrMergeStateResult,
+} from '../../core/forge-registry.ts';
 export type { GithubChecksData, GithubRefStatusData, ReferenceStatus, RepoHandleDiscovery } from './github.ts';

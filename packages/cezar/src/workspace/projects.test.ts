@@ -176,6 +176,15 @@ describe('workspace projects', () => {
       expect(entry).toMatchObject({ status: 'ok', forge: 'github' });
     });
 
+    it('classifies a github.com remote before the first commit (unborn HEAD)', async () => {
+      const root = makeDir('empty-clone');
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+      execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:acme/empty.git'], { cwd: root });
+      await registerProject(root, undefined, testHome());
+      const [entry] = await listProjects(testHome());
+      expect(entry).toMatchObject({ status: 'ok', forge: 'github', repoUrl: 'https://github.com/acme/empty' });
+    });
+
     it('omits forge for a non-github remote and for a remote-less repo', async () => {
       const gitlab = makeRepo('lab');
       execFileSync('git', ['remote', 'add', 'origin', 'git@gitlab.com:acme/lab.git'], { cwd: gitlab });

@@ -10,12 +10,33 @@
 
 Must degrade gracefully: no `gh`, no remote, offline all return `{ available: false, reason }` — never an error. `gh … --json` output is zod-validated at the boundary. `GITHUB_TOKEN` is the fallback when `gh` isn't authenticated. `createDraftPr` never throws; failures map to one-line human errors. `HSQ_DRY_RUN=1` (`CEZ_DRY_RUN` fallback) fakes the PR URL.
 
+## Forge dispatch
+
+Server code reaches a project's forge through `server/project-forge.ts`: the `origin` remote,
+the first forge in the registry (`core/forge-registry.ts`) whose `matchRemote` accepts it, and
+the project client that the forge's `open` returns. Tests inject `projectForge`
+(`server/forge-fixture.testkit.ts`).
+
+- The GitHub routes answer `{ available: false, reason }` in their own response shape when the
+  project has no forge or its forge lacks the optional member. PR comments use the required
+  `pullRequestComments`.
+- A forge without `refStatus` gets PR state from `readPullRequest`
+  (`server/forge-pr-states.ts`). Issue statuses stay unknown.
+- Draft PR (`server/draft-pr.ts`) saves, pushes, then calls the forge's `createPullRequest`.
+  The run records the URL only when the forge's `parsePullRequestUrl` reads it back.
+- Archive-on-merge asks each PR host's forge, one batch per host
+  (`mergedPullRequestsByHost`). A host with no forge keeps its family visible. A
+  `ForgeRateLimitedError` pauses the poller without a failure backoff.
+- Auto-merge PR on a forge without `prMergeState` and `mergePR` (or without `readyPR` for a
+  draft) blocks with "forge `<id>` cannot merge pull requests".
+- PR URLs that `runs/` builds come from the forge of the PR's host (`pullRequestWebUrl`).
+
 ## One request gate for the pollers
 
 Three pollers ask GitHub about pull requests: the PR wait (`ci-wait/github.ts`),
-automations (`automations/github-poller.ts`) and archive-on-merge
+automations (`features/automations/github-poller.ts`) and archive-on-merge
 (`lookupMergedPullRequests` in `server/forge/github.ts`). Their `gh` requests go through
-one gate, `githubRequestGate` in `server/forge/github-request-gate.ts`. It needs no setting.
+one gate, `githubRequestGate` in `core/github-request-gate.ts`. It needs no setting.
 
 - At most `GITHUB_REQUEST_LIMIT` (4) requests run at once across the three pollers. The
   PR wait's long `gh pr checks --watch` takes no permit.

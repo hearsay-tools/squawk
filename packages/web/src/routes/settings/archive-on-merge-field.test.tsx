@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { ArchiveOnMergeField, TasksSection } from './archive-on-merge-field'
@@ -26,27 +27,32 @@ function mount(global = false) {
 afterEach(() => { cleanup(); vi.resetAllMocks(); setApiScope(null) })
 it('shows effective inheritance and saves explicit project false and reset', async () => {
   vi.mocked(putConfig).mockResolvedValue(config as Awaited<ReturnType<typeof putConfig>>)
-  mount()
+  const view = mount()
+  const field = () => screen.getByLabelText('Archive tasks after PRs merge')
   expect(screen.getByText(/Currently disabled.*default/i)).not.toBeNull()
-  fireEvent.change(screen.getByLabelText('Archive tasks after PRs merge'), { target: { value: 'disabled' } })
+  await chooseOption(field(), 'Disabled')
   await waitFor(() => expect(putConfig).toHaveBeenCalledWith({ archiveOnMerge: false }, 'default'))
-  await waitFor(() => expect((screen.getByLabelText('Archive tasks after PRs merge') as HTMLSelectElement).disabled).toBe(false))
-  fireEvent.change(screen.getByLabelText('Archive tasks after PRs merge'), { target: { value: 'inherit' } })
+  await waitFor(() => expect((field() as HTMLButtonElement).disabled).toBe(false))
+  // The saved answer is what the field shows next; a select reports only a change of value.
+  vi.mocked(useConfig).mockReturnValue({ isPending: false, isError: false, data: { ...config, archiveOnMerge: false } } as ReturnType<typeof useConfig>)
+  view.rerender(<QueryClientProvider client={createQueryClient()}><ArchiveOnMergeField /></QueryClientProvider>)
+  await waitFor(() => expect(selectedValue(field())).toBe('disabled'))
+  await chooseOption(field(), 'Inherit global setting')
   await waitFor(() => expect(putConfig).toHaveBeenLastCalledWith({ archiveOnMerge: null }, 'default'))
 })
 it('saves global preference and reports a failed write without changing selection', async () => {
   vi.mocked(putWorkspaceConfig).mockRejectedValue(new Error('disk is read-only'))
   mount(true)
-  fireEvent.change(screen.getByLabelText('Archive tasks after PRs merge'), { target: { value: 'enabled' } })
+  await chooseOption(screen.getByLabelText('Archive tasks after PRs merge'), 'Enabled')
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('disk is read-only'))
-  expect((screen.getByLabelText('Archive tasks after PRs merge') as HTMLSelectElement).value).toBe('inherit')
+  expect(selectedValue(screen.getByLabelText('Archive tasks after PRs merge'))).toBe('inherit')
   expect(putWorkspaceConfig).toHaveBeenCalledWith({ archiveOnMerge: true })
 })
 it('disables the control until a save settles', async () => {
   vi.mocked(putConfig).mockReturnValue(new Promise(() => {}))
   mount()
-  fireEvent.change(screen.getByLabelText('Archive tasks after PRs merge'), { target: { value: 'enabled' } })
-  await waitFor(() => expect((screen.getByLabelText('Archive tasks after PRs merge') as HTMLSelectElement).disabled).toBe(true))
+  await chooseOption(screen.getByLabelText('Archive tasks after PRs merge'), 'Enabled')
+  await waitFor(() => expect((screen.getByLabelText('Archive tasks after PRs merge') as HTMLButtonElement).disabled).toBe(true))
   expect(screen.getByRole('status').textContent).toContain('Saving')
 })
 it('keeps a delayed project save in its originating cache after switching projects', async () => {
@@ -57,7 +63,7 @@ it('keeps a delayed project save in its originating cache after switching projec
   let finish!: (value: Awaited<ReturnType<typeof putConfig>>) => void
   vi.mocked(putConfig).mockReturnValue(new Promise(resolve => { finish = resolve }))
   render(<QueryClientProvider client={client}><ArchiveOnMergeField /></QueryClientProvider>)
-  fireEvent.change(screen.getByLabelText('Archive tasks after PRs merge'), { target: { value: 'enabled' } })
+  await chooseOption(screen.getByLabelText('Archive tasks after PRs merge'), 'Enabled')
   setApiScope('b')
   const destinationKey = queryKeys.config
   client.setQueryData(destinationKey, { ...config, baseBranch: 'b' })

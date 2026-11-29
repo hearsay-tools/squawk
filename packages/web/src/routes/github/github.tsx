@@ -88,9 +88,9 @@ export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/g
  * `useGithubChecks` and `useGithubCommentCounts`. A cheap React-Query prefetch on row hover/focus
  * warms the thread so an opened item is usually instant.
  *
- * Gating: the nav item is hidden by the shell when health reports no forge — but the URL
- * stays reachable (pasted links), so an unavailable payload renders the honest explainer
- * with the server's own reason, never an error.
+ * Gating: the shell shows the nav item only when the project's forge is `github` — but the URL
+ * stays reachable (pasted links), so an unavailable payload (no forge, or another forge without
+ * the list method) renders the honest explainer with the server's own reason, never an error.
  */
 
 type GithubListResize = {

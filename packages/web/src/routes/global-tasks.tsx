@@ -7,8 +7,10 @@ import './task-lists.css'
 import {
   TaskBulkActions,
   TaskControlStrip,
+  TaskHeaderStatus,
   TaskViewTabs,
   areAllGroupsCollapsed,
+  awaitingFirstAnswer,
   headingTone,
 } from './task-list-parts'
 import {
@@ -197,11 +199,13 @@ function selectBulkScopeTasks(
 
 function globalTasksHeader({
   projectCount,
+  projectsPending,
   bootProject,
   status,
   secondaryActions,
 }: {
   projectCount: number
+  projectsPending: boolean
   bootProject: string | undefined
   status: React.ReactNode
   secondaryActions: React.ReactNode
@@ -209,17 +213,18 @@ function globalTasksHeader({
   return {
     title: 'All tasks',
     status: (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {projectCount > 0 ? (
-          <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground tabular-nums md:inline-flex">
-            <span aria-hidden="true" className="text-soft-foreground">·</span>
-            <span data-slot="tasks-project-scope">
+      <TaskHeaderStatus
+        scope={
+          projectCount > 0 ? (
+            <span className="tabular-nums">
               {projectCount} {projectCount === 1 ? 'project' : 'projects'}
             </span>
-          </span>
-        ) : null}
+          ) : null
+        }
+        scopePending={projectsPending}
+      >
         {status}
-      </div>
+      </TaskHeaderStatus>
     ),
     secondaryActions,
     primaryAction: (
@@ -525,6 +530,7 @@ export function GlobalTasksRoute() {
       bodyClassName="gap-3"
       header={globalTasksHeader({
         projectCount: registry.length,
+        projectsPending: awaitingFirstAnswer(projects),
         bootProject: projects.data?.bootProject,
         status: (
           <TaskViewTabs

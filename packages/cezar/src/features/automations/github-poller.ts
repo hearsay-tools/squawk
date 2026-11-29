@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { GITHUB_COMMAND_TIMEOUT_MS, HISTORY_REQUEST_CAP, TIMELINE_PAGE_CAP } from '../../core/github-request-limits.ts';
-import { githubRequestGate, type GithubRequestGate } from '../../server/forge/github-request-gate.ts';
+import { githubRequestGate, type GithubRequestGate } from '../../core/github-request-gate.ts';
 import type { AutomationEvent, AutomationRuntimeState, GithubAutomationDefinition } from './types.ts';
 
 const execFileAsync = promisify(execFile);

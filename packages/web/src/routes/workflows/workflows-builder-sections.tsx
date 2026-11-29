@@ -7,7 +7,6 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   CheckIcon,
-  ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
   FileCodeIcon,
@@ -30,6 +29,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -86,32 +86,18 @@ export function WbMetadata({
         <label htmlFor="workflow-load" className="text-xs font-medium text-foreground">
           Load an existing workflow
         </label>
-        <div className="relative flex min-w-0 items-center">
-          <select
-            id="workflow-load"
-            value={workflows.some((w) => w.name === trimmedName) ? trimmedName : ''}
-            onChange={(event) => {
-              const workflow = workflows.find((w) => w.name === event.target.value)
-              if (workflow) onLoadWorkflow(workflow)
-            }}
-            className="h-10 w-full min-w-0 appearance-none rounded-lg border border-border bg-card pr-9 pl-3.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:h-11"
-          >
-            <option value="" disabled>
-              Choose a workflow
-            </option>
-            {workflows.map((workflow) => (
-              <option
-                key={workflow.name}
-                value={workflow.name}
-                data-slot="wb-load-option"
-                data-name={workflow.name}
-              >
-                {workflow.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDownIcon aria-hidden="true" className="pointer-events-none absolute right-3 size-4 text-muted-foreground" />
-        </div>
+        <OptionSelect
+          id="workflow-load"
+          data-slot="wb-load-picker"
+          value={workflows.some((w) => w.name === trimmedName) ? trimmedName : ''}
+          placeholder="Choose a workflow"
+          onValueChange={(next) => {
+            const workflow = workflows.find((w) => w.name === next)
+            if (workflow) onLoadWorkflow(workflow)
+          }}
+          options={workflows.map((workflow) => ({ value: workflow.name, label: workflow.name }))}
+          className="w-full min-w-0 rounded-lg border-border bg-card px-3.5 text-xs font-medium text-foreground md:data-[size=default]:h-10"
+        />
       </div>
       <div className="flex min-w-0 flex-col gap-1.5">
         <label htmlFor="workflow-name" className="text-xs font-medium text-foreground">

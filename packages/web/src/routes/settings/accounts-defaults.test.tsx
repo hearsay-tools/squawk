@@ -11,6 +11,7 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
 /**
@@ -229,11 +230,11 @@ describe('Agents → Defaults for new projects', () => {
     renderAccounts()
 
     const select = () =>
-      document.querySelector<HTMLSelectElement>('[data-slot="accounts-default-model"][data-runner="claude"]')
+      document.querySelector<HTMLButtonElement>('[data-slot="accounts-default-model"][data-runner="claude"]')
     await waitFor(() => expect(select()).not.toBeNull())
-    expect(select()!.value).toBe('opus')
+    expect(selectedValue(select()!)).toBe('opus')
 
-    fireEvent.change(select()!, { target: { value: '' } })
+    await chooseOption(select()!, 'Native default')
     await waitFor(() => expect(configPuts()).toHaveLength(1))
     // `null`, not an absent key: a partial patch cannot say "forget this" by omission, and a stale
     // value would keep seeding every unconfigured repo.
@@ -245,11 +246,11 @@ describe('Agents → Defaults for new projects', () => {
     serve({ agentDefaults: { runner: 'claude', models: { claude: 'opus', codex: 'gpt-5.2-codex' } } })
     renderAccounts()
     const chooser = await screen.findByLabelText('Model agent')
-    fireEvent.change(chooser, { target: { value: 'codex' } })
-    const model = document.querySelector<HTMLSelectElement>('[data-slot="accounts-default-model"][data-runner="codex"]')!
-    expect(model.value).toBe('gpt-5.2-codex')
+    await chooseOption(chooser, 'Codex')
+    const model = await waitFor(() => document.querySelector<HTMLButtonElement>('[data-slot="accounts-default-model"][data-runner="codex"]')!)
+    expect(selectedValue(model)).toBe('gpt-5.2-codex')
     expect(configPuts()).toHaveLength(0)
-    fireEvent.change(model, { target: { value: '' } })
+    await chooseOption(model, 'Native default')
     await waitFor(() => expect(configPuts()).toHaveLength(1))
     expect(configPuts()[0]?.body).toEqual({ agentDefaults: { models: { codex: null } } })
     expect(repoConfigWrites()).toHaveLength(0)

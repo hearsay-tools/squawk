@@ -8,9 +8,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setRunStatus, readPersistedText } from '../runs/run-store.testkit.ts';
 
-import { resolveForgeRoot } from './forge/index.ts';
+import { createGithubDriver } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 const discoverRepoHandle = vi.fn();
-const forgeFactory = (root: string) => ({ ...resolveForgeRoot(root), discoverRepository: (signal?: AbortSignal) => discoverRepoHandle(root, signal) });
+const projectForge = githubProjectForge((root) => ({ ...createGithubDriver(root, null), discoverRepository: (signal?: AbortSignal) => discoverRepoHandle(root, signal) }));
 
 import { ProjectContexts } from './project-context.ts';
 import type { RepoHandleDiscovery } from './forge/github.ts';
@@ -40,7 +41,7 @@ describe('project repository discovery lifetime', () => {
       discoverRepoHandle.mockReturnValueOnce(new Promise<RepoHandleDiscovery>((resolve) => { release = resolve; }));
       discoverRepoHandle.mockResolvedValue({ status: 'resolved', handle });
       contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(),
-        forgeFactory,
+        projectForge,
         listProjects: async () => [{ id: 'project', root, status: 'not-git' }],
       });
       // Context construction must finish while the first lookup is still pending.
@@ -52,7 +53,8 @@ describe('project repository discovery lifetime', () => {
 
       const current = await contexts.context('project');
       // The new context still discovers its repository and repairs old references.
-      expect(current.store.getRun(task.id)?.referencedPullRequestUrl).toBeUndefined();
+      // bound: the discovery settles in a few microtasks; the default waitFor timeout only ends a hang.
+      await vi.waitFor(() => expect(current.store.getRun(task.id)?.referencedPullRequestUrl).toBeUndefined());
       current.store.updateRun(task.id, { title: 'updated by current context' });
       const added = current.store.createRun({ title: 'new task', workflow: 'w', task: 'new task', steps: [] });
       setRunStatus(current.store, added.id, RUN_STATUS.done);

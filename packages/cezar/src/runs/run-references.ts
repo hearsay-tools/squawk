@@ -7,7 +7,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { RunEvent, RunPullRequest } from '@open-mercato/cezar-contract';
-import { mergePullRequests, parsePullRequestUrl } from './pull-requests.ts';
+import { mergePullRequests, parsePullRequestUrl, repositoryWebRoot } from './pull-requests.ts';
 import { extractTaskRefs, isOwnRepoUrl, isRepoScopedRef, MAX_REF } from './task-refs.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
@@ -200,7 +200,7 @@ export function rescopeRun(run: RunRecord, handle?: RepoHandle | null): boolean 
       // Revoke an uncorroborated URL, preserving the accepted declaration and its order.
       return { number: entry.number, source: entry.source };
     });
-    const next = mergePullRequests(undefined, entries, `https://github.com/${handle.owner}/${handle.name}`);
+    const next = mergePullRequests(undefined, entries, repositoryWebRoot(handle));
     if (!isDeepStrictEqual(next, run.pullRequests)) { run.pullRequests = next; changed = true; }
   }
   if (

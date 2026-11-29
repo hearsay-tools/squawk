@@ -6,6 +6,7 @@ import type { ComponentProps } from 'react'
 import { createPath, MemoryRouter, NavigationType, Router, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { ListViewProvider } from '@/components/list-view'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
@@ -262,6 +263,103 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(tableRow('arc')).not.toBeNull()
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('auto')).toBeNull()
+  })
+
+  it('mounts the Active/Archived tabs with the project name already before them (hearsay-tools/squawk#4433)', async () => {
+    vi.setSystemTime(new Date('2026-07-20T12:00:00.000Z'))
+    let releaseProjects!: () => void
+    const projectsHeld = new Promise<void>((resolve) => { releaseProjects = resolve })
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/projects') {
+        await projectsHeld
+        return json({
+          projects: [{ id: 'boot', name: 'Alpha', root: '/alpha', addedAt: '2026-07-01T00:00:00.000Z', lastOpenedAt: '2026-07-20T12:00:00.000Z', source: 'local', status: 'ok' }],
+          bootProject: 'boot',
+          projectsDir: '/projects',
+        })
+      }
+      return json([])
+    })
+    // Record each header state the tabs ever showed in: a tab painted before the name would move.
+    const shown = new Set<string>()
+    const observer = new MutationObserver(() => {
+      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent ?? 'no name')
+    })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    try {
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await waitFor(() => expect(tableRow('act')).not.toBeNull())
+      releaseProjects()
+      await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent).toBe('Alpha'))
+      expect([...shown]).toEqual(['Alpha'])
+    } finally { observer.disconnect() }
+  })
+
+  it.each([
+    ['a registry that fails and then never answers its retry', 'failing'],
+    ['a registry without this project', 'unnamed'],
+    ['a registry that never answers', 'silent'],
+  ] as const)('still mounts the Active/Archived tabs, without a name, for %s (hearsay-tools/squawk#4433)', async (_case, registry) => {
+    let projectCalls = 0
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/projects') {
+        projectCalls += 1
+        if (registry === 'unnamed') return json({ projects: [], bootProject: 'other', projectsDir: '/projects' })
+        if (registry === 'silent') return new Promise<Response>(() => undefined)
+        // The first attempt fails; the retry hangs, as a stalled server would.
+        return projectCalls === 1 ? json({ error: 'registry unreadable' }, 500) : new Promise<Response>(() => undefined)
+      }
+      return json([])
+    })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    // bound: a silent registry holds the tabs for the header's 1 s scope wait.
+    await waitFor(() => expect(overviewTab('archived')).not.toBeNull(), { timeout: 5_000 })
+    expect(overviewTab('active')).not.toBeNull()
+    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+  })
+
+  it('keeps tabs that mounted after a failed registry answer in place when the retry brings the name (hearsay-tools/squawk#4433)', async () => {
+    let projectCalls = 0
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/projects') {
+        projectCalls += 1
+        if (projectCalls === 1) return json({ error: 'registry unreadable' }, 500)
+        return json({ projects: [{ id: 'boot', name: 'Alpha', root: '/alpha', addedAt: 'added', lastOpenedAt: 'opened', source: 'local', status: 'ok' }], bootProject: 'boot', projectsDir: '/projects' })
+      }
+      return json([])
+    })
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+    // bound: TanStack's one retry waits 1 s before it asks again.
+    await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined(), { timeout: 5_000 })
+    await act(async () => undefined)
+    expect(overviewTab('archived')).not.toBeNull()
+    // A name inserted before mounted tabs would move them under a tap.
+    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
   })
 
   it('adopts persisted workspace choices, updates optimistically, and reloads the server answer', async () => {

@@ -9,6 +9,7 @@ import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { GithubData } from './forge/types.ts';
 import { createApp } from './server.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 
 /**
@@ -36,7 +37,7 @@ describe('the paged github list and comment counts API', () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-ghcounts-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test' });
+    app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', projectForge: githubProjectForge() });
   });
 
   afterEach(() => {

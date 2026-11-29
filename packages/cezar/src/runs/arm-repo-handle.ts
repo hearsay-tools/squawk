@@ -7,8 +7,14 @@ export type RepoDiscovery =
   | { status: 'unknown' }
   | { status: 'retryable' }
   | { status: 'cancelled' };
-/** The forge for one repository root, as far as this module uses it: the caller picks the forge. */
-export type ResolveRepoForge = (repoRoot: string) => { discoverRepository(signal?: AbortSignal): Promise<RepoDiscovery> };
+/** The forge client for one repository root, as far as this module uses it: the caller picks the
+ *  forge. Null, or a client without discovery, answers `unknown`. */
+export type ResolveRepoForge = (repoRoot: string) => Promise<{ discoverRepository?(signal?: AbortSignal): Promise<RepoDiscovery> } | null>;
+
+async function discover(resolveForge: ResolveRepoForge, repoRoot: string, signal?: AbortSignal): Promise<RepoDiscovery> {
+  const client = await resolveForge(repoRoot);
+  return client?.discoverRepository ? client.discoverRepository(signal) : { status: 'unknown' };
+}
 
 const RETRY_DELAYS_MS = [1_000, 5_000] as const;
 
@@ -34,7 +40,7 @@ export function armRepoHandle(store: RunRepoHandle, repoRoot: string, resolveFor
     timer = undefined;
     if (signal?.aborted) return;
     // A future unexpected rejection must not become an unhandled boot failure either.
-    const result = await resolveForge(repoRoot).discoverRepository(signal).catch(() => ({ status: 'retryable' as const }));
+    const result = await discover(resolveForge, repoRoot, signal).catch(() => ({ status: 'retryable' as const }));
     if (signal?.aborted) return;
     if (result.status === 'resolved' || result.status === 'unknown') {
       finish();

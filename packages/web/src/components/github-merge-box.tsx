@@ -13,6 +13,7 @@ import type {
   GithubPrMergeStateResponse,
 } from '@open-mercato/cezar-api-client'
 import { shortSha } from '@/components/data-primitives'
+import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -229,14 +230,13 @@ function GithubMergeBoxBody({
         ) : null}
         {state.state === 'open' && state.methods.length > 0 ? (
           <div className="mt-4 flex flex-col flex-wrap gap-2 sm:flex-row">
-            <select
+            <OptionSelect
               aria-label="Merge method"
               value={selectedMethod ?? ''}
-              onChange={(event) => onMethodChange(event.target.value as GithubMergeMethod)}
-              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm"
-            >
-              {state.methods.map((candidate) => <option key={candidate} value={candidate}>{mergeLabels[candidate]}</option>)}
-            </select>
+              onValueChange={(next) => onMethodChange(next as GithubMergeMethod)}
+              options={state.methods.map((candidate) => ({ value: candidate, label: mergeLabels[candidate] }))}
+              className="w-full min-w-0 flex-1 bg-background sm:w-auto"
+            />
             <Button disabled={!mergeEnabled} onClick={onConfirm}>
               {mergeMethodLabel(selectedMethod)}
             </Button>
