@@ -84,6 +84,36 @@ describe('GitHub filters in the URL', () => {
       .toBe('/github?filter=all&label=bug&board=P1'))
   })
 
+  it('drops a search write still waiting when the user leaves for the other tab', async () => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
+    renderAt('/github?filter=all')
+    await waitFor(() => expect(listed()).toHaveLength(2))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search issues' }), { target: { value: 'login' } })
+    fireEvent.click(screen.getByRole('link', { name: /Pull requests ·/ }))
+    await waitFor(() => expect(currentUrl()).toBe('/github/prs'))
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search prs' }).value).toBe('')
+    // Real time on purpose: the test proves the 250 ms search write never lands, so it lets that
+    // pause pass in full.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
+    expect(currentUrl()).toBe('/github/prs')
+  })
+
+  it.each([
+    ['Clear filters', '/github?q=login'],
+    ['the last label', '/github?label=bug'],
+  ])('keeps an explicit list in the URL after removing %s', async (what, entry) => {
+    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
+    renderAt(entry)
+    await waitFor(() => expect(listed().length).toBeGreaterThan(0))
+    if (what === 'Clear filters') fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    else {
+      fireEvent.click(screen.getByRole('button', { name: 'Labels · 1' }))
+      fireEvent.click(await screen.findByText('Clear 1 filter'))
+    }
+    await waitFor(() => expect(currentUrl()).toBe('/github?filter=all'))
+    expect(document.querySelector('[data-slot="gh-tabs"]')).not.toBeNull()
+  })
+
   it('drops a board the payload no longer links from the URL', async () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
     renderAt('/github?board=GONE&label=bug')

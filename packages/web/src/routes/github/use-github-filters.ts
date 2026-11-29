@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { useGithubSearch, useProjectRuns } from '@/api/queries'
@@ -51,7 +52,15 @@ export function useGithubFilterParam(view: GithubView) {
       board: view === 'issues' ? params.get('board') ?? '' : '',
     }
   }, [narrows, view])
-  return { rawFilterParam, filter, activeFilter, setFilterParam, narrows, url, writeSearchParams }
+  // A list the URL names stays named: removing its last narrow leaves `?filter=all`, never the
+  // bare `/github`, which means the phone's filter screen or the remembered-tab redirect.
+  const writeNarrows = useCallback((update: SearchParamsUpdate) => writeSearchParams((current) => {
+    const next = update(current)
+    const named = current.has('filter') || githubListNarrows(current) !== ''
+    if (named && !next.has('filter') && githubListNarrows(next) === '') next.set('filter', 'all')
+    return next
+  }), [writeSearchParams])
+  return { rawFilterParam, filter, activeFilter, setFilterParam, narrows, url, writeNarrows }
 }
 
 /** Replace every value of `key` with `values` (none deletes it). */
@@ -69,27 +78,27 @@ function setAll(key: string, values: readonly string[]): SearchParamsUpdate {
 export function useGithubListFilters(
   view: GithubView,
   gh: GithubData | undefined,
-  { filter, activeFilter, setFilterParam, url, writeSearchParams }: GithubFilterParam,
+  { filter, activeFilter, setFilterParam, url, writeNarrows }: GithubFilterParam,
 ) {
-  const search = useGithubQueryParam(url.query, writeSearchParams)
+  const search = useGithubQueryParam(url.query, writeNarrows)
   const { query, setQuery } = search
   const labelFilter = url.labels
   const assigneeFilter = url.assignees
-  const setLabelFilter = (next: readonly string[]) => writeSearchParams(setAll('label', next))
-  const { setProjectFilter, activeProject } = useGithubBoardFilter(gh, url.board, writeSearchParams)
+  const setLabelFilter = (next: readonly string[]) => writeNarrows(setAll('label', next))
+  const { setProjectFilter, activeProject } = useGithubBoardFilter(gh, url.board, writeNarrows)
   // `?filter=assigned` is the sidebar's "Assigned to me": the viewer as the one selected assignee,
   // in the same predicate the Assignees control drives. Without a known login it cannot be applied
   // (the gate below says so) rather than silently showing everything.
   const isAssignedFilter = view === 'issues' && activeFilter === 'assigned'
   const effectiveAssignees = isAssignedFilter ? (gh?.viewerLogin ? [gh.viewerLogin] : []) : assigneeFilter
   const changeAssignees = (next: string[]) => {
-    writeSearchParams(setAll('assignee', next))
+    writeNarrows(setAll('assignee', next))
     // Editing the selection by hand leaves the preset: the URL stops claiming "assigned".
     if (isAssignedFilter) setFilterParam('all')
   }
   const clearFilters = () => {
     search.clear()
-    writeSearchParams((current) => {
+    writeNarrows((current) => {
       const next = new URLSearchParams(current)
       for (const key of GITHUB_NARROW_KEYS) next.delete(key)
       if (filter !== null && filter !== 'all') next.set('filter', 'all')
@@ -113,17 +122,22 @@ export function useGithubListFilters(
 const QUERY_WRITE_DEBOUNCE_MS = 250
 
 /** The search box: its own state, so typing never waits on a navigation, seeded from `q` and
- *  written back after a pause. A `q` the box did not write (Back, a link) replaces the text. */
+ *  written back after a pause. A `q` the box did not write (Back, a link) replaces the text, and
+ *  so does a move to another page (a tab, a detail): the paused write would land on the page the
+ *  user left, so it is dropped with the text. */
 function useGithubQueryParam(urlQuery: string, writeSearchParams: (update: SearchParamsUpdate) => void) {
+  const { pathname } = useLocation()
   const [query, setQueryState] = useState(urlQuery)
   const written = useRef(urlQuery)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const page = useRef(pathname)
   useEffect(() => {
-    if (urlQuery === written.current) return
+    if (urlQuery === written.current && pathname === page.current) return
     clearTimeout(timer.current)
+    page.current = pathname
     written.current = urlQuery
     setQueryState(urlQuery)
-  }, [urlQuery])
+  }, [urlQuery, pathname])
   useEffect(() => () => clearTimeout(timer.current), [])
   const setQuery = (next: string) => {
     setQueryState(next)
