@@ -17,7 +17,7 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { GithubIcon } from '@/components/icons'
-import { GithubItemDetail } from '@/components/github-item-detail'
+import { GithubItemBackLink, GithubItemDetail } from '@/components/github-item-detail'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
@@ -725,6 +725,12 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
       data-slot="gh-detail"
       className="flex w-full min-w-0 flex-col rounded-lg border border-card-edge bg-card shadow-card"
     >
+      {/* Every state of the page keeps its way back; the item's own detail renders it itself. */}
+      {selected ? null : (
+        <div className="px-4 pt-4 md:px-7 md:pt-5">
+          <GithubItemBackLink backLink={{ to: listPath }} />
+        </div>
+      )}
       {selected ? (
         <GithubSelectedDetail
           item={selected}

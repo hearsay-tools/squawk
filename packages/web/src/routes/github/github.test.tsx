@@ -279,6 +279,8 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-detail"]')?.textContent).toContain(
       'Search for 9999 above',
     )
+    // The not-found page keeps its way back to the list.
+    expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')).toBe('/github')
   })
 
   it('dragging a row carries the hand-to-agent prompt as text/plain', async () => {

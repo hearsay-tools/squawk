@@ -50,7 +50,8 @@ function itemHasDiffStat(kind: GithubItem['kind'], additions: number | undefined
   return kind === 'pr' && Boolean(additions || deletions)
 }
 
-function GithubItemBackLink({ backLink }: { backLink: { to: string } | null }) {
+/** The detail page's way back to its list; `null` renders nothing. */
+export function GithubItemBackLink({ backLink }: { backLink: { to: string } | null }) {
   if (!backLink) return null
   return (
     <Link
