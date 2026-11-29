@@ -55,7 +55,7 @@ The run engine does not change. No run state, wait, hold or cleanup proof gets a
 
 ## Done when
 
-- **Outcome:** The five slices of [the plan](2026-11-30-multi-host-cockpit-plan.md) are merged.
+- **Outcome:** The six slices of [the plan](2026-11-30-multi-host-cockpit-plan.md) are merged.
   A user adds a machine by SSH alias, opens its projects in the cockpit, starts a task there,
   answers its question and reads its diff. The All tasks page shows local and remote tasks in one
   list. This spec is `Status: done`, the plan file is deleted and an ADR records the shape.
@@ -69,7 +69,8 @@ The run engine does not change. No run state, wait, hold or cleanup proof gets a
   gateway answers `404` for an unknown host id, `502` with `code: "host-unreachable"` while the
   tunnel is down and `409` with `code: "host-version-mismatch"` when the versions differ. A
   remote server that is not in hosted mode is refused. A machine whose home identity changed is
-  refused until the operator confirms it.
+  refused until the operator confirms it. A host stopped with `hsq host stop` stays stopped: no
+  retry and no gateway call starts its server again.
 
 ## Decisions
 
@@ -105,9 +106,10 @@ Decisions 1 to 4 are the owner's (task `a3af5a68`). The rest are design decision
 9. **The tunnel ends at a loopback TCP port on the main machine.** A local process on the main
    machine can already call the main server's own port. The tunnel port gives it the same reach
    to the host, and no more. A private Unix socket is a possible later hardening.
-10. **The main server never stops a remote server by itself.** T3 Code's desktop app stops the
-    remote server it started when the app quits, which cuts running turns. Here only
-    `hsq host stop` and `hsq host update` stop one.
+10. **The main server never stops a remote server by itself, and never restarts one the operator
+    stopped.** T3 Code's desktop app stops the remote server it started when the app quits,
+    which cuts running turns. Here only `hsq host stop` and `hsq host update` stop one.
+    `hsq host stop` also pauses the host; only `hsq host start` connects it again.
 11. **The host is part of the URL.** A remote project lives under `/h/<hostId>/`. A host switch
     is a page load, so no cached data of one host is shown for another.
 12. **The feature is a bundled feature, `features/hosts/`.** It uses the existing server slots
@@ -126,6 +128,8 @@ interface HostEntry {
   kind: 'ssh'
   sshAlias: string   // passed to ssh as is; options belong in ~/.ssh/config
   installId?: string // the remote home's install id, recorded at the first connect
+  port?: number      // pins one server when the machine runs several; unset: see section 2
+  paused?: boolean   // set by `hsq host stop`, cleared by `hsq host start`
   addedAt: string
 }
 ```
@@ -133,7 +137,7 @@ interface HostEntry {
 - With no file there are no hosts and nothing changes. A file that cannot be parsed gives no
   hosts and a warning in `hsq host list` and in the cockpit. The feature parses the file before
   each write and never overwrites a file it cannot parse.
-- `hsq host add|list|remove|test|stop|update` is the host-operator CLI. The routes
+- `hsq host add|list|remove|test|start|stop|update` is the host-operator CLI. The routes
   `GET /api/v1/hosts` (every session; id, label and state only) and
   `POST|PATCH|DELETE /api/v1/hosts…` (`settingsAdmin`, else `409`) serve the cockpit.
 - The identity of a machine is the install id of its Squawk home
@@ -141,6 +145,9 @@ interface HostEntry {
   returns `{ installId, version }`. The main server records the id at the first connect and
   compares it at each later connect. A different id gives the state `identity-changed`: the
   alias now points to another machine or another home.
+- The registry belongs to the main home. Several cockpits of one home share the file and the
+  same hosts. Each cockpit reads an entry again before it acts on it, as the remote-settings
+  grant is read on each request.
 
 ### 2. Bootstrap over SSH
 
@@ -149,32 +156,62 @@ keeps the first line of `stderr` as the reason.
 
 1. **Probe.** Read the Node.js version. Below the package's `engines.node`, or missing: state
    `needs-node`.
-2. **Install.** If the runtime folder for the main server's version is missing, stream the main
-   server's own package folder (`dist`, `web/dist`, `node_modules`, `package.json`) as a tar
-   archive and unpack it to `runtime/<version>/` under the remote Squawk data root. The package
-   holds no native module, so one archive fits every platform. Old runtime folders are removed
-   when no server runs from them.
-3. **Adopt or start.** Run `hsq host-server ensure --json` from that runtime. It reads the live
-   cockpit leases of the remote home (`home/leases.ts`).
-   - A live server exists: return its port, version and mode. A server that the main server did
-     not start is used but never stopped or replaced.
-   - None exists: start `hsq serve` in hosted mode on a loopback port, with no boot project,
-     write the managed record and return the same data. The start uses `systemd-run --user`
-     when the machine has a user systemd, and a new session with no terminal otherwise. The
-     server must outlive the SSH session ([Process exits](#process-exits-remote-server-and-tunnel)).
+2. **Install.** If the machine has no complete runtime for the main server's version, build a
+   runtime archive and unpack it under the remote Squawk data root.
+   - The archive holds the package (`dist`, `web/dist`, `package.json`) and its production
+     dependency closure. The closure is resolved the way Node.js resolves it from the running
+     package, because the dependencies are inside the package folder only for some install
+     methods: an `npx` or local install keeps them in an enclosing `node_modules`, and a pnpm
+     checkout links them from a store. The spike copied a global npm install, where they are
+     inside.
+   - A dependency with a native module would make the archive platform-specific. The package
+     has none today. The archive build fails with a named error when it finds one.
+   - The archive is unpacked to a temporary folder beside `runtime/`, checked by running its
+     own `hsq --version`, and then renamed to `runtime/<version>/`. Only a renamed folder
+     counts as installed. An interrupted copy leaves a temporary folder that the next install
+     removes. Two installs at once each use their own temporary folder, and the second rename
+     finds the folder present and discards its copy.
+   - Old runtime folders are removed when no server runs from them.
+3. **Adopt or start.** Run `hsq host-server ensure --json` from that runtime.
+   - Cockpit leases (`home/leases.ts`) only report which servers are live. They do not make a
+     start exclusive, and a home may run several cockpits. So `ensure` serializes starts with a
+     **start claim**: one row in `host-server.db` in the remote state root, written in one
+     committed `BEGIN IMMEDIATE` transaction that reads, decides and writes, as `claimJob` does
+     (`features/jobs/job.ts`). The row holds `{ pid, startToken, phase, port, version,
+     starterInstallId }`. A claim is live while its recorded process is live.
+   - A live claim in phase `running` names the **managed server**: the one a main server
+     started. `ensure` returns it.
+   - A live claim in phase `starting` means another `ensure` is starting the server. `ensure`
+     waits for it with a deadline and reads again.
+   - With no live claim, `ensure` reads the leases. One live server: return it. It is
+     **unmanaged**: used, but never stopped or replaced. Several live servers: return the one
+     on the entry's `port`; with no `port`, the state is `several-servers` and names the ports.
+   - With no live claim and no live server, `ensure` writes a `starting` claim with its own
+     process, starts `hsq serve` in hosted mode on a loopback port with no boot project, waits
+     for the server's lease, and rewrites the claim to the server's process in phase `running`.
+     The start uses `systemd-run --user` when the machine has a user systemd, and a new session
+     with no terminal otherwise. The server must outlive the SSH session
+     ([Process exits](#process-exits-remote-server-and-tunnel)).
+   - If `ensure` dies after the server started and before the rewrite, its claim is not live.
+     The next `ensure` finds the server through its lease and treats it as unmanaged: the safe
+     side, because an unmanaged server is never stopped.
 4. **Tunnel.** Start `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote>` as a child of the main
    server, with `ExitOnForwardFailure=yes` and keep-alives.
 5. **Verify.** Call the identity route through the tunnel. The install id must match the entry
    and the version must equal the main server's.
 
 `hsq serve` today registers its working folder as the boot project, even a folder that is not a
-repository (measured). The start in step 3 therefore needs a way to start with no boot project.
-A fresh host has no project. The user adds one in the cockpit under the host prefix, by path or
-by clone URL, as on any hosted cockpit.
+repository (measured). The start in step 3 therefore needs a server with no boot project. That
+is a change of its own: the boot project is a required part of the server's plugin context
+(`core/server-hook-registry.ts`), and about 60 places in the service and 19 cockpit files read
+it. Slice S2 makes it optional before the bootstrap slice uses it. A fresh host has no project.
+The user adds one in the cockpit under the host prefix, by path or by clone URL, as on any
+hosted cockpit.
 
 One supervisor per host owns reconnects: jittered, capped backoff, reset after a connection that
 stays up. A gateway call for a host whose tunnel is down asks the supervisor for one immediate
-attempt.
+attempt. A paused host is the exception: the supervisor does nothing for it, and a gateway call
+does not wake it.
 
 ### 3. The gateway
 
@@ -182,15 +219,19 @@ The hosts feature registers `ALL /api/v1/hosts/:hostId/api/v1/*`. The route sits
 global `/api/*` request-origin guard (`core/http-route-registry.ts`), so the main server checks
 `Host`, `Origin` and `Sec-Fetch-Site` before the gateway runs.
 
-- It forwards the method, the path after the prefix, the query and the body as a stream.
+- It forwards the method, the path after the prefix, the query and the body as a stream. The
+  global body limit is skipped today only for exact plugin paths (`server/server.ts:345-347`),
+  so slice S4 extends that rule to the gateway's path pattern. The remote server applies its
+  own limit.
 - It forwards a fixed list of request headers (content type, accept, range and cache
   validators, `Last-Event-ID`). It sends no `Origin`, no `Cookie` and no `Authorization`, and
   sets `Host` to the remote loopback authority. A remote server in hosted mode accepts a write
   with no `Origin` and refuses one whose `Origin` differs from its `Host` (both measured).
 - It streams the response, including server-sent events (measured).
 - It answers `404` for an unknown host, `502` with `code: "host-unreachable"` when the tunnel is
-  down, and `409` with `code: "host-version-mismatch"`, `"host-not-hosted"` or
-  `"host-identity-changed"` for a host in that state.
+  down, and `409` with `code: "host-version-mismatch"`, `"host-not-hosted"`,
+  `"host-identity-changed"`, `"host-several-servers"` or `"host-paused"` for a host in that
+  state.
 - It forwards no WebSocket upgrade. See the next section.
 
 ### 4. The cockpit under a host prefix
@@ -206,8 +247,11 @@ and the router's basename to `/h/<hostId>`.
 - The topic WebSocket (`packages/web/src/api/topic-socket.ts`) and the preview socket use the
   page's own host. Under a host prefix the cockpit does not open them and hides preview.
 - Client state that belongs to one server is stored per host
-  ([State restore cases](#state-restore-cases-client-state-per-host)). Appearance settings stay
-  shared.
+  ([State restore cases](#state-restore-cases-client-state-per-host)).
+- Appearance has one owner: the main server. Today the cockpit takes appearance from the
+  server it talks to and overwrites the browser's copy
+  (`packages/web/src/components/appearance-provider.tsx`). Under a host prefix it reads and
+  writes appearance through the main server's API, so a host switch does not change the theme.
 - The project rail reads `GET /api/v1/hosts/projects` from the main server, at the root and
   under every prefix. It lists the local projects and each host with its state and projects. A
   link to another host is a normal link, so the page loads again.
@@ -228,6 +272,11 @@ At the root, the All tasks page, search and the attention marks cover every host
 - The cockpit computes attention from the rows with `deriveAttention`
   (`packages/contract/src/attention.ts`), as it does today.
 - A row of a remote task links to `/h/<hostId>/p/<projectId>/tasks/<runId>`.
+- Every action on a row goes to the row's host. The bulk actions of the All tasks page (mark
+  all read, archive finished) group their rows by host and project and send one call per group
+  through that host's gateway. Today they address projects on the local API only
+  (`packages/web/src/routes/global-tasks.tsx`), so a remote row with the id of a local project
+  would change local tasks.
 - In the composer at the root, **Run on** lists the hosts that have a project with the same
   repository identity. A choice opens that host's composer with the draft text.
 
@@ -242,11 +291,18 @@ At the root, the All tasks page, search and the attention marks cover every host
 | `version-mismatch` | A server runs there with another version | `409 host-version-mismatch` |
 | `not-hosted` | The server there reports `localHandoff: true` | `409 host-not-hosted` |
 | `identity-changed` | The install id differs from the saved one | `409 host-identity-changed` |
+| `several-servers` | Several unmanaged servers run there and the entry pins none | `409 host-several-servers` |
+| `paused` | The operator ran `hsq host stop`; nothing connects until `hsq host start` | `409 host-paused` |
 
-`hsq host update <id>` replaces a server that the main server started: it stops the server and
-starts the main server's version. It refuses while tasks run there unless `--now` is given; the
-count comes from the remote server's own CLI over SSH. A server that the main server did not
-start is never replaced: the state names both versions and the user aligns them.
+`hsq host stop <id>` first sets `paused` in the entry, then closes the tunnel, then stops the
+managed server if the start claim names one that this home started. For an unmanaged server it
+only pauses and closes the tunnel. `hsq host start <id>` clears `paused` and connects. Both
+need `settingsAdmin`.
+
+`hsq host update <id>` replaces a managed server: it stops the server and starts the main
+server's version. It refuses while tasks run there unless `--now` is given; the count comes
+from the remote server's own CLI over SSH. An unmanaged server is never replaced: the state
+names both versions and the user aligns them.
 
 After an upgrade of the main server, every managed host is in `version-mismatch` until it is
 updated. Its tasks continue to run meanwhile.
@@ -328,7 +384,7 @@ lives only on it.
   (`docs/internals/01_architecture.md`, `05_remote.md`).
 - Over SSH the client installs its exact version under `~/.t3/runtime`, starts the server with
   `nohup` on loopback, opens `ssh -L` and adopts a server that already runs
-  (`packages/ssh/src/tunnel.ts`, about 3,900 lines).
+  (`packages/ssh/src/`, about 3,900 lines outside tests; `tunnel.ts` has 2,378 of them).
 - History lives only on each server. The client keeps a cache of the thread list and of opened
   idle threads. No code provisions or destroys a machine.
 - Its client state package has about 72,700 lines, because the browser connects to every server
@@ -336,17 +392,18 @@ lives only on it.
 
 ## Plan
 
-Five slices in order. `main` stays usable at shipped defaults after each one: with no saved
+Six slices in order. `main` stays usable at shipped defaults after each one: with no saved
 host, nothing changes. Details and shared files are in
 [the working plan](2026-11-30-multi-host-cockpit-plan.md).
 
 | Slice | Scope | Proves |
 | --- | --- | --- |
 | S1 | `features/hosts/`: registry file, `hsq host add\|list\|remove`, host routes with the ADR 0055 gate, identity route | Trust rules; no host, no change |
-| S2 | SSH bootstrap, tunnel supervisor, host states, `hsq host test\|stop\|update`, start with no boot project | A real machine reaches `connected`; the server outlives the SSH session |
-| S3 | Gateway route, cockpit under `/h/<hostId>`, per-host client state, project rail with hosts, offline banner | The spike's task flow in product code |
-| S4 | Merged task index, search and attention at the root | One list over all hosts |
-| S5 | **Run on** in the composer, live acceptance on a real machine, ADR, docs | Done when |
+| S2 | A server with no boot project: the plugin context, the routes and the cockpit accept zero projects | A hosted server starts with an empty project list |
+| S3 | SSH bootstrap: runtime archive, start claim, tunnel supervisor, host states, `hsq host test\|start\|stop\|update` | A real machine reaches `connected`; the server outlives the SSH session; a stopped host stays stopped |
+| S4 | Gateway route, cockpit under `/h/<hostId>`, per-host client state, project rail with hosts, offline banner | The spike's task flow in product code |
+| S5 | Merged task index, search, attention and row actions at the root | One list over all hosts; an action reaches the row's host |
+| S6 | **Run on** in the composer, live acceptance on a real machine, ADR, docs | Done when |
 
 ## Case tables
 
@@ -355,26 +412,28 @@ host, nothing changes. Details and shared files are in
 | Path | Locks or claims taken, in order | Owner check and its result for a missing or unreadable record |
 | --- | --- | --- |
 | Write `<config>/hosts.json` | `HomeStore` write (the home lock) | Missing file: written new. File that cannot be parsed: the write is refused and the file is kept. |
-| Start a remote server (`hsq host-server ensure`) | 1. The remote home lock (`withHomeLock`) around reading the cockpit leases. 2. The server's own cockpit lease when it listens. | No live lease: start. A live lease: adopt, never start a second server. A lease that cannot be read: refuse with the lease path; never remove it. |
-| Managed record on the remote machine | Written by `ensure` after the lease shows the new server | Missing: the server counts as not started by the main server and is never stopped. Unreadable: the same. A record whose process is not live: removed. |
-| Stop or update a remote server | 1. The host supervisor's single operation slot on the main server. 2. The managed record on the remote machine. | Managed record missing or not matching the live lease: refuse. Tasks running there without `--now`: refuse. |
-| Two main servers add the same machine | None shared | Each has its own tunnel. Both adopt the one remote server. Neither may stop a server the other started: the managed record names the starter's install id. |
+| Start a remote server (`hsq host-server ensure`) | 1. The start claim: one `BEGIN IMMEDIATE` transaction in `host-server.db`. 2. The server's own cockpit lease when it listens. 3. The start claim again, rewritten to the server's process. | No claim row, or a row whose process is not live: this `ensure` may claim. A live `starting` claim: wait, never start. A database that cannot be read: refuse with its path; never delete it. |
+| Two `ensure` calls at once on a fresh machine | The start claim | One transaction wins and starts the server. The other finds a live `starting` claim, waits and adopts. |
+| Stop or update a remote server | 1. `paused` written to the host entry (stop only). 2. The host supervisor's single operation slot on the main server. 3. The start claim on the remote machine. | No live `running` claim, or a claim whose `starterInstallId` is another home's: refuse; the server is unmanaged for this home. Tasks running there and no `--now` (update): refuse. |
+| Two cockpits of one main home use the same host | The shared `hosts.json`; one tunnel per cockpit | They share the entry and the one managed server. A stop by either pauses the host for both, because each reads the entry before it acts. This is one owner, the home, not two. |
+| Two main homes add the same machine | None shared on the main side; the start claim on the remote side | Both adopt the one server. Only the home whose install id is the claim's `starterInstallId` may stop or update it. |
 | Tunnel local port | The operating system picks the port; the supervisor holds the child | The port is not stored. After a restart of the main server, a new tunnel gets a new port. |
 
 ### Process exits (remote server and tunnel)
 
 | Case | What stops it | Behavior at shipped defaults |
 | --- | --- | --- |
-| Remote server, normal stop | `hsq host stop <id>`, `hsq host update <id>`, or the machine's own operator | The main server sends the stop only for a server its managed record names. Running tasks there end as they do on any server stop. |
-| The SSH command that started the server is interrupted before the server listens | The remote process may or may not have started | The next `ensure` reads the leases: a live server is adopted, none is started. No second server starts, because the lease decides. |
+| Remote server, normal stop | `hsq host stop <id>`, `hsq host update <id>`, or the machine's own operator | The main server sends the stop only for the managed server that the start claim names for this home. Running tasks there end as they do on any server stop. |
+| After `hsq host stop <id>` | Nothing starts it again | The entry is `paused`. The supervisor does not retry and a gateway call answers `409 host-paused`, also after the retry interval and after a restart of the main server. Only `hsq host start <id>` connects again. |
+| The SSH command that started the server is interrupted before the server listens | The remote `ensure` may die with it | Its `starting` claim is then not live. The next `ensure` claims and starts again, or finds a server that did start through its lease and uses it as unmanaged. |
 | The SSH command or the SSH session ends after the server started | Nothing | The server continues to run: a user systemd unit, or its own session with no terminal. The slice tests session end under `KillUserProcesses=yes` and names the result. |
 | The main server stops or restarts | Nothing stops the remote server | The tunnel child ends with the main server. Tasks on the host continue. After the restart the supervisor connects again. |
 | The remote machine restarts | The machine | No server runs there. The next connect starts one. Tasks that ran there recover as on any server start. |
-| The managed record is deleted or forged | — | Deleted: the server is no longer stopped by the main server. Forged: a stop reaches only the process that the live cockpit lease names, and the lease is written by the server itself. |
-| Tunnel child exits | A network break, or `hsq host stop` | The supervisor marks the host `unreachable` and retries with backoff. No remote process is touched. |
+| The start claim is deleted or forged | — | Deleted: the server counts as unmanaged and the main server no longer stops it. Forged: a stop reaches only a process that both the claim and a live cockpit lease name, and the server writes its own lease. |
+| Tunnel child exits | A network break | The supervisor marks the host `unreachable` and retries with backoff. No remote process is touched. |
 
-The remote server's ownership is its existing cockpit lease, taken under the home lock. This
-spec adds no new lock file.
+The start claim is a row in a `node:sqlite` store, decided in one write transaction, with
+liveness from the recorded process. This spec adds no lock file with takeover rules.
 
 ### State restore cases (client state per host)
 
@@ -389,7 +448,7 @@ project, list folds and the follow-up selection.
 | Saved location points to a project that the host no longer has | The saved location | The host's project list with the existing "not registered here" notice. |
 | Open `/h/b/…` and host `b` was removed | The saved values stay stored | A "host not found" page that lists the saved hosts. Nothing is sent to another host. |
 | Open `/h/b/…` and host `b` is offline | The saved values | The page with the offline banner; data the cockpit still holds is marked as not live. |
-| Appearance (theme, accent, density, sidebar width) | One value for all hosts | The same on every host. |
+| Appearance (theme, accent, density, width) on a host whose own saved appearance differs | The main server's value | The main server's value on every host. The host's own value is not read and not changed. |
 
 One storage helper derives the host scope from the same value that sets the API base. No
 component reads the path for it.
@@ -398,17 +457,32 @@ component reads the path for it.
 
 The roadmap is edited in the same change as this spec.
 
-| Paragraph in `2026-11-18-plugin-core-roadmap.md` | Disposition |
+One row for each retired paragraph, list item and table row of
+`2026-11-18-plugin-core-roadmap.md`. "The track" is its section *Track: remote execution*.
+
+| Retired text | Disposition |
 | --- | --- |
-| Track, first paragraph ("A runner says which agent CLI runs. An execution host says where it runs…") | Moved to the same place with "execution host" reworded to "host": the term now means a machine with a full server. |
-| Track, "Two shapes give remote execution, and one does not exclude the other" and its first bullet ("Several Squawk hosts…") | Moved to the track's new paragraphs: the shape is decided, and the MCP server facts stay. "One cockpit view over several hosts is not designed" is dropped because this spec designs it. |
-| Track, second bullet ("An execution host. One cockpit and one run store…") | Moved to the track's "not planned" paragraph and to this spec's Out of scope. |
-| Track, "The plugin API does not give the second shape…" with its four bullets | Dropped because the second shape is not planned. The reasons are in this spec's Evidence. |
-| Track, the count paragraph ("A text search at `259ec2f8c`…") | Dropped because it sized the seam that is not planned. |
-| Track, "The missing seam for the second shape is an execution host…" with its four bullets | Dropped because the seam is not planned. |
-| Track, "The hardest design problem of the second shape is a third outcome…" | Dropped because no run state changes in this shape. |
-| Track, "The track is not filed beyond the MCP server. Its first deliverable is a spec with a new measurement…" | Moved to this spec, which is that deliverable, and to the track's link to it. |
-| Open decisions, the four "Remote execution" rows | Moved to the same rows as "Decided on 2026-11-30", with the decision and a link to this spec. |
+| The track: "A runner says which agent CLI runs. An execution host says where it runs…" | Moved to the same place, with "execution host" reworded to "host". |
+| The track: "Two shapes give remote execution, and one does not exclude the other:" | Dropped because the owner chose one shape. |
+| The track, list item "Several Squawk hosts…" | Moved to the track's paragraphs "The shape is decided…" and "The orchestrator MCP server…". |
+| The track, list item "An execution host. One cockpit and one run store…" | Moved to the track's paragraph "The other shape… is not planned". |
+| The track: "The plugin API does not give the second shape…" | Dropped because the second shape is not planned. |
+| The track, list item "The worktree, the handoff file, the artifact directory and the temp directory are paths on it." | Dropped because the second shape is not planned. |
+| The track, list item "The agent tools reach the run engine through a local socket." | Dropped because the second shape is not planned. |
+| The track, list item "`hsq worker` accepts a loopback address only…" | Dropped because the second shape is not planned. |
+| The track, list item "The proofs before a cleanup… read process ids and `/proc`." | Dropped because the second shape is not planned. |
+| The track: "A text search at `259ec2f8c` on 2026-11-27 counts…" | Dropped because it sized the seam that is not planned. |
+| The track: "The missing seam for the second shape is an execution host…" | Dropped because the seam is not planned. |
+| The track, list item "A lint rule with a shrink-only list draws the line…" | Dropped because the seam is not planned. |
+| The track, list item "The local host is the built-in implementation…" | Dropped because the seam is not planned. |
+| The track, list item "Another kind of host registers through the plugin API…" | Dropped because the seam is not planned. |
+| The track, list item "The run engine, the run store, the waits and the cockpit stay on the host that runs Squawk." | Dropped because the seam is not planned. |
+| The track: "The hardest design problem of the second shape is a third outcome…" | Dropped because no run state changes in the chosen shape. |
+| The track: "The track is not filed beyond the MCP server. Its first deliverable is a spec with a new measurement…" | Moved to this spec, which is that deliverable. |
+| Open decisions, row "Which shape comes next after the MCP server…" | Moved to the same row, as decided, and to Decision 1. |
+| Open decisions, row "How the cockpit reaches an execution host, and who may add one" | Moved to the same row, as decided, and to Decisions 2 and 5. |
+| Open decisions, row "What a task does while its host is unreachable" | Moved to the same row, as decided, and to section 6. |
+| Open decisions, row "Where the agent logins live for a remote task" | Moved to the same row, as decided, and to Decision 4. |
 
 ### Not applicable case tables
 
