@@ -31,10 +31,10 @@ function forgeName(forge: { id: string }): string {
   return `\`${stripTerminal(forge.id).slice(0, 64)}\``;
 }
 
-/** A plain error from a forge method is a transient `command_failed`; a `PrWaitError` keeps its code. */
+/** A plain error from a forge method is a transient `command_failed` that names the forge; a `PrWaitError` keeps its code. */
 function forgeFailure(forge: ForgeDefinition, error: unknown): unknown {
   if (error instanceof PrWaitError || (error instanceof Error && error.name === 'AbortError')) return error;
-  return new PrWaitError('command_failed', `Forge ${forgeName(forge)} could not read the pull request; retry when it is available.`, true);
+  return new PrWaitRefusal('command_failed', `Forge ${forgeName(forge)} could not read the pull request; retry when it is available.`, true);
 }
 
 function guarded<A extends unknown[], T>(forge: ForgeDefinition, read: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
@@ -45,12 +45,12 @@ function guarded<A extends unknown[], T>(forge: ForgeDefinition, read: (...args:
 
 function identityOf(forge: ForgeDefinition, url: string) {
   const identity = forge.parsePullRequestUrl(url);
-  if (!identity) throw new PrWaitError('invalid_request', `Forge ${forgeName(forge)} does not read this pull request URL; use the URL the forge shows for the pull request.`);
+  if (!identity) throw new PrWaitRefusal('invalid_request', `Forge ${forgeName(forge)} does not read this pull request URL; use the URL the forge shows for the pull request.`);
   return identity;
 }
 
 function headOf(forge: ForgeDefinition, pr: ForgePullRequest): string {
-  if (typeof pr.headSha !== 'string' || !SHA.test(pr.headSha)) throw new PrWaitError('malformed_data', `Forge ${forgeName(forge)} returned no valid head commit for the pull request.`);
+  if (typeof pr.headSha !== 'string' || !SHA.test(pr.headSha)) throw new PrWaitRefusal('malformed_data', `Forge ${forgeName(forge)} returned no valid head commit for the pull request.`);
   return pr.headSha.toLowerCase();
 }
 
@@ -60,7 +60,7 @@ async function resolveByRead(forge: ForgeDefinition, url: string, signal: AbortS
   const pr = await forge.readPullRequest(identity, signal);
   const parsed = ciPrIdentitySchema.safeParse({ prUrl: forge.pullRequestUrl(identity), repository: `${identity.owner}/${identity.repo}`,
     prNumber: identity.number, headSha: headOf(forge, pr) });
-  if (!parsed.success) throw new PrWaitError('malformed_data', `Forge ${forgeName(forge)} returned an invalid pull request URL.`);
+  if (!parsed.success) throw new PrWaitRefusal('malformed_data', `Forge ${forgeName(forge)} returned an invalid pull request URL.`);
   return parsed.data;
 }
 

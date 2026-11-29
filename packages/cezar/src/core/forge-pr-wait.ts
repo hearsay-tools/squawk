@@ -89,9 +89,10 @@ export interface ForgePrWaitMethods {
 export const PR_WAIT_METHODS = ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress'] as const satisfies readonly (keyof ForgePrWaitMethods)[];
 
 /**
- * A PR wait failure with its wait error code. A forge throws it to choose the code; `transient`
- * failures with `command_failed` or `query_timeout` retry inside the deadline. Any other error a
- * forge method throws counts as a transient `command_failed`.
+ * A PR wait failure with its wait error code. A forge throws it to choose the code. The code alone
+ * decides a retry: the watcher retries `command_failed` and `query_timeout` inside the deadline,
+ * whatever `transient` says, and ends the wait on any other code. Any other error a forge method
+ * throws counts as a transient `command_failed`.
  */
 export class PrWaitError extends Error {
   readonly code: CiWaitErrorCode;
@@ -103,5 +104,5 @@ export class PrWaitError extends Error {
   }
 }
 
-/** A refusal whose message Squawk wrote for the agent: the registration answer quotes it. */
+/** A failure whose message Squawk wrote for the agent, such as one that names the forge: the registration answer quotes it. */
 export class PrWaitRefusal extends PrWaitError {}

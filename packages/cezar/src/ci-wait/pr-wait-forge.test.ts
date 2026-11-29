@@ -85,6 +85,8 @@ describe('registration', () => {
   it('refuses a plain read error with command_failed naming the forge', async () => {
     vi.spyOn(forge, 'readPullRequest').mockRejectedValue(new Error('connection reset'));
     const error = await refusalOf(supervisor().resolve(URL_7, signal(), 'merge'));
+    // The registration answer quotes a refusal's message (wait-registration-tool.test.ts).
+    expect(error).toBeInstanceOf(PrWaitRefusal);
     expect(error).toMatchObject({ code: 'command_failed', transient: true });
     expect((error as Error).message).toMatch(/Forge `fake` could not read the pull request/);
   });
