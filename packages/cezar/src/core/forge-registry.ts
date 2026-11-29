@@ -194,8 +194,11 @@ export interface ForgeProjectClientOptional {
  * backoff, because the forge, not the request, decides when the next one may run.
  */
 export class ForgeRateLimitedError extends Error {
-  constructor(message: string, readonly until?: number, options?: ErrorOptions) {
+  /** When the forge takes requests again (ms since the epoch), when it says. */
+  readonly until: number | undefined;
+  constructor(message: string, until?: number, options?: ErrorOptions) {
     super(message, options);
+    this.until = until;
   }
 }
 
