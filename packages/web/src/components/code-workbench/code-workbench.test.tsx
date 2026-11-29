@@ -77,6 +77,11 @@ describe('CodeWorkbench', () => {
     expect(treeWidth()).toBe(`${DEFAULT_WORKBENCH_TREE_WIDTH}px`)
   })
 
+  it('reserves a 44px touch target on a coarse pointer', () => {
+    renderWorkbench()
+    expect(screen.getByRole('separator', { name: 'Resize the file tree' }).className).toContain('any-pointer-coarse:w-11')
+  })
+
   it('leaves keys it does not handle to the browser', () => {
     renderWorkbench()
     const divider = screen.getByRole('separator', { name: 'Resize the file tree' })
