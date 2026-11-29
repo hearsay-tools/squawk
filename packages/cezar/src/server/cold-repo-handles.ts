@@ -1,4 +1,4 @@
-import { resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
+import { hostedRepoHandle, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { RepoHandle } from '../runs/store.ts';
 
 const MAX_ACTIVE = 4;
@@ -21,7 +21,7 @@ export class ColdRepoHandles {
   private readonly queue = new Map<string, Entry>();
   private active = 0;
 
-  constructor(private readonly forgeFactory?: ForgeFactory) {}
+  constructor(private readonly projectForge: ProjectForgeResolver = resolveProjectForge) {}
 
   retainRoots(roots: ReadonlySet<string>): void {
     for (const [root, entry] of this.entries) {
@@ -57,6 +57,15 @@ export class ColdRepoHandles {
     }
   }
 
+  /** The forge's repository of a root; null when no forge serves it or the forge cannot say. */
+  private async resolveRepository(root: string, signal: AbortSignal): Promise<RepoHandle | null> {
+    const projectForge = await this.projectForge(root);
+    const resolve = projectForge?.client.resolveRepository;
+    if (!projectForge || !resolve) return null;
+    const handle = await resolve.call(projectForge.client, signal);
+    return handle && hostedRepoHandle(projectForge, handle);
+  }
+
   private async discover(root: string, entry: Entry): Promise<void> {
     const controller = new AbortController();
     entry.controller = controller;
@@ -70,7 +79,7 @@ export class ColdRepoHandles {
       controller.signal.addEventListener('abort', onAbort, { once: true });
     });
     try {
-      const handle = await Promise.race([resolveForgeRoot(root, this.forgeFactory).resolveRepository(controller.signal), aborted]);
+      const handle = await Promise.race([this.resolveRepository(root, controller.signal), aborted]);
       if (!controller.signal.aborted && this.entries.get(root) === entry && handle) {
         entry.handle = handle;
       }

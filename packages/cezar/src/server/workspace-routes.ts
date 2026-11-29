@@ -27,7 +27,8 @@ import type { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { mergeWriteWorkspaceUiState, readWorkspaceUiState } from '../workspace/ui-state.ts';
 import { projectAdmissionRefusal } from './cockpit-ownership.ts';
 import { ColdRepoHandles } from './cold-repo-handles.ts';
-import { resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
+import { cachedPullRequestStatuses } from './forge-pr-states.ts';
+import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import { browseDirectory, resolveBrowseRoot } from './fs-browse.ts';
 import { probeWritableDir } from './probe-writable-dir.ts';
 import type { ProjectContext, ProjectContexts } from './project-context.ts';
@@ -205,7 +206,8 @@ export function createWorkspaceEventsRoutes(deps: WorkspaceEventsRouteDeps) {
 
 export interface RunsIndexRouteDeps {
   loadPreparedProjects: (projects: ProjectListEntry[]) => Promise<ProjectListEntry[]>;
-  forgeFactory?: ForgeFactory | undefined;
+  /** A project's forge; defaults to the forge registry. */
+  projectForge?: ProjectForgeResolver | undefined;
   bootContext: ProjectContext;
   contexts: ProjectContexts;
   workspaceProjects: WorkspaceProjects;
@@ -231,7 +233,7 @@ function mentionedReferenceNumbers(run: RunSummary): number[] {
 export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
   const {
     loadPreparedProjects,
-    forgeFactory,
+    projectForge = resolveProjectForge,
     bootContext,
     contexts,
     workspaceProjects,
@@ -240,7 +242,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     withLiveUsage,
   } = deps;
   const { resolveBootProject } = workspaceProjects;
-  const coldRepoHandles = new ColdRepoHandles(forgeFactory);
+  const coldRepoHandles = new ColdRepoHandles(projectForge);
 
   const projectRunSources = async (): Promise<Array<{
     project: ProjectListEntry; store: RunStore | undefined; dataDir: string; handle: RepoHandle | null | undefined;
@@ -289,7 +291,9 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
           mentioned.push(...mentionedReferenceNumbers(run));
         }
         if (mentioned.length > 0) {
-          const cached = resolveForgeRoot(project.root, forgeFactory).cachedRefStatuses(mentioned);
+          const forge = await projectForge(project.root);
+          const cached = !forge ? { prs: {}, issues: {} }
+            : forge.client.cachedRefStatuses ? forge.client.cachedRefStatuses(mentioned) : cachedPullRequestStatuses(forge, mentioned);
           if (Object.keys(cached.prs).length > 0 || Object.keys(cached.issues).length > 0) {
             referenceStatuses[project.id] = cached;
           }

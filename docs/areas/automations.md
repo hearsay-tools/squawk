@@ -38,7 +38,7 @@ github.com/<origin owner>/<origin name>` reports (`features/automations/github-r
 not the `origin` URL text, because the issue search answers `422` for a renamed
 repository's old name. It names `origin` explicitly: an unqualified `gh repo view`
 picks gh's default repository, which is `upstream` in a fork. The name is memoized
-per project (`server/forge/github-repo-handle.ts`). A `404` or `422` forgets it,
+per project (`server/github-repo-handle.ts`). A `404` or `422` forgets it,
 resolves again, and retries once, with a fresh acceptor, when the name changed.
 Receipts match without the repository name (issues by node ID, pull requests by
 the rest of the event ID), so a rename does not relaunch an old item.

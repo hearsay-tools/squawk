@@ -40,6 +40,10 @@ setInterval(() => {}, 1000);
 `);
   chmodSync(fakeGh, 0o755);
   try {
+    // Discovery asks the project's forge, so the project needs a github.com origin.
+    await exec('git', ['init', '-q', root]);
+    await exec('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/acme/service.git']);
+    await exec('git', ['-C', root, '-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-q', '--allow-empty', '-m', 'base']);
     const result = await exec(process.execPath, [
       '--import', 'tsx', fileURLToPath(new URL('./index.ts', import.meta.url)),
       'run', 'mock:cezar-done', '--repo', root,

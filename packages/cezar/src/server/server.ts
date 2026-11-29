@@ -50,7 +50,7 @@ import { ProjectContexts, type ProjectContext, type ProjectRunManager, type RunM
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
 import type { PreviewHost } from '../preview/host.ts';
-import { resolveForge, type ForgeFactory } from './forge/index.ts';
+import { openRemoteForge, resolveProjectForge as resolveRegistryForge, type ProjectForgeResolver } from './project-forge.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
@@ -77,8 +77,8 @@ import { createAgentConfigRoutes, createAgentWebhooksRoutes, createConfigRoutes,
 import { createRunsRoutes, withLiveUsage } from './runs-routes.ts';
 export interface ServerDeps extends ActivityServerDeps {
   home: Home;
-  /** Per-repository forge injection for embedded servers and tests. */
-  forgeFactory?: ForgeFactory;
+  /** A project's forge; defaults to the forge registry. Embedded servers and tests inject one. */
+  projectForge?: ProjectForgeResolver;
   /** CLI lifetime ownership, shared with secondary project contexts. */
   ownership?: CockpitOwnership;
   /** The task-webhook subscribers (#589). Boot creates it and attaches the boot store BEFORE
@@ -246,7 +246,7 @@ const GLOBAL_BODY_LIMIT = 32 * 1024 * 1024; // 32 MiB
 // with nothing to offer. See the `routed` assembly at the end of the function.
 export function createApp(deps: ServerDeps) {
   const { version, update, bindHost, bootProjectId } = deps;
-  const resolveProjectForge = (info: Awaited<ReturnType<typeof getRepoInfo>>) => resolveForge(info, deps.forgeFactory);
+  const resolveProjectForge = deps.projectForge ?? resolveRegistryForge;
   // Boot singletons keep DELIBERATELY distinct names (`boot*`): every
   // project-scoped handler must resolve its `{store, manager, root, dataDir}`
   // from `c.get('project')` — a bare `store`/`repoRoot` in a
@@ -548,8 +548,9 @@ export function createApp(deps: ServerDeps) {
       workspaceSummary(),
     ]);
     bootRepoRoot = repo?.root;
+    // The registry match reads the remote health already has, so health reads Git once.
+    const projectForge = deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote);
     // Callers outside the cockpit read this JSON.
-    const forge = resolveProjectForge(repo);
     const caps = capabilities();
     return {
       version,
@@ -567,7 +568,7 @@ export function createApp(deps: ServerDeps) {
       defaultRunner: config.defaultRunner as string,
       // Non-blocking: cached availability or null-until-warm — health must never pay a `gh`
       // shell-out. See detectGithubCached.
-      forge: forge ? { kind: forge.kind, ...forge.detectCached() } : null,
+      forge: projectForge ? { kind: projectForge.forge.id, ...projectForge.client.detectCached?.() } : null,
       capabilities: caps,
       // Workspace enumeration (multi-project spec) — additive, id+name ONLY.
       // NEVER `projects[].root` here: health is the one CORS-open route, and
@@ -815,7 +816,10 @@ export function createApp(deps: ServerDeps) {
       },
       ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
       ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
-      resolveProjectForge: async (root) => resolveProjectForge(await getRepoInfo(root)),
+      resolveProjectForge: async (root) => {
+        const projectForge = await resolveProjectForge(root);
+        return projectForge && { kind: projectForge.forge.id, detect: () => projectForge.client.detect() };
+      },
     },
   });
   serverPluginHost.runOnAppCreated();
@@ -829,7 +833,7 @@ export function createApp(deps: ServerDeps) {
 
   const runsRoutes = createRunsRoutes({
     home: deps.home,
-    forgeFactory: deps.forgeFactory,
+    projectForge: resolveProjectForge,
     delegation: deps.delegation,
     workerCleanup: deps.workerCleanup,
     previewHost: deps.previewHost,
@@ -859,9 +863,9 @@ export function createApp(deps: ServerDeps) {
     workspaceEvents,
   });
 
-  const githubRoutes = createGithubRoutes({ forgeFactory: deps.forgeFactory, resolveProjectForge });
+  const githubRoutes = createGithubRoutes({ projectForge: resolveProjectForge });
 
-  const repoRoutes = createRepoRoutes({ home: deps.home, forgeFactory: deps.forgeFactory, branchForge: deps.branchForge });
+  const repoRoutes = createRepoRoutes({ home: deps.home, projectForge: resolveProjectForge, branchForge: deps.branchForge });
 
   const configRoutes = createConfigRoutes({ home: deps.home, capabilities, archiveOnMergeChanged: deps.archiveOnMergeChanged });
   const agentConfigRoutes = createAgentConfigRoutes(capabilities);
@@ -892,7 +896,7 @@ export function createApp(deps: ServerDeps) {
 
   const runsIndexRoutes = createRunsIndexRoutes({
     loadPreparedProjects: (projects) => prepareProjects(projects, { ownership: deps.ownership, homes: [deps.home] }),
-    forgeFactory: deps.forgeFactory,
+    projectForge: resolveProjectForge,
     bootContext,
     contexts,
     workspaceProjects,

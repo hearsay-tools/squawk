@@ -2,7 +2,7 @@ import { reportsIndex } from '../artifacts/reports-index.ts';
 import { noticeLegacyProject, projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
-import { resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
+import { projectRepositoryDiscovery, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
@@ -88,7 +88,8 @@ export type RunManagerFactory = (
 ) => ProjectRunManager;
 
 export interface ProjectContextDeps {
-  forgeFactory?: ForgeFactory | undefined;
+  /** A project's forge; defaults to the forge registry. */
+  projectForge?: ProjectForgeResolver | undefined;
   /** CLI process ownership, acquired before opening any secondary store. */
   ownership?: CockpitOwnership | undefined;
   /** Install controller session capabilities before recovery starts any backend. */
@@ -580,7 +581,7 @@ export class ProjectContexts {
       // ended — scheduling a `runs.json` write from a context nobody owns any more.
       const repoHandleController = new AbortController();
       this.repoHandleControllers.set(store, repoHandleController);
-      armRepoHandle(store.repoScope, project.root, (root) => resolveForgeRoot(root, this.deps.forgeFactory), repoHandleController.signal);
+      armRepoHandle(store.repoScope, project.root, (root) => projectRepositoryDiscovery(this.deps.projectForge ?? resolveProjectForge, root), repoHandleController.signal);
       reportsIndex(store).start();
       return { home: this.deps.home, id: project.id, root: project.root, dataDir, store, manager, state: createProjectPluginState() };
     } catch (err) {

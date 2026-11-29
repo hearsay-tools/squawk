@@ -212,7 +212,7 @@ describe('early recovery of an unfinished project migration', () => {
 
     const completion: string[] = [];
     const deps = ticks(completed.root, completion);
-    await new CompletionActionCoordinator({ projects: deps.projects, forge: async () => undefined, head: async () => undefined,
+    await new CompletionActionCoordinator({ projects: deps.projects, forge: async () => null, head: async () => undefined,
       withStore: (project, work) => deps.withStore(project, (store, _active, valid) => { completion.push('store'); return work(store, valid); }) }, 0).tick();
     expect(completion).toEqual(['store']);
     expect(existsSync(completed.journal)).toBe(false);

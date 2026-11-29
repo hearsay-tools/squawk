@@ -1,24 +1,26 @@
-import { Home } from '../../home/home.ts';
-import { testHome, useTestHome } from '../../home/test-home.testkit.ts';
+import { Home } from '../home/home.ts';
+import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDraftPr } from './github.ts';
+import { createDraftPr } from './draft-pr.ts';
+import { openedForge, TEST_GITHUB_REMOTE } from './forge-fixture.testkit.ts';
+import { githubForge } from './forge/github-forge.ts';
 
 // Runs inside the pre-PR autosave, before its first Git call: a checkout there comes after any
 // HEAD read that publish makes before the save.
 const duringAutosave = vi.hoisted(() => ({ hook: undefined as undefined | (() => Promise<void>) }));
-vi.mock('../../autosave-commit.ts', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../autosave-commit.ts')>();
+vi.mock('../autosave-commit.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../autosave-commit.ts')>();
   return { ...actual, autosaveCommit: async (...args: Parameters<typeof actual.autosaveCommit>) => {
     await duringAutosave.hook?.();
     return actual.autosaveCommit(...args);
   } };
 });
-import type { RunRecord } from '../../runs/store.ts';
+import type { RunRecord } from '../runs/store.ts';
 
 const run = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
@@ -36,7 +38,7 @@ describe('createDraftPr pre-PR autosave (#471 follow-up)', () => {
   const git = (args: string[]) => run('git', args, { cwd: repo });
 
   const input = () => ({
-    repoRoot: repo,
+    projectForge: openedForge(githubForge, repo, TEST_GITHUB_REMOTE),
     handoffText: '# Goal\n\nship it\n',
     run: { worktreePath: repo, branch: 'cez/abc123', task: 'do the thing' } as RunRecord,
   });

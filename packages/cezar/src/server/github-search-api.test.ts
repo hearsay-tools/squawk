@@ -1,6 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { resolveForgeRoot } from './forge/index.ts';
+import { createGithubDriver } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +43,7 @@ describe('the github search API', () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-ghsearch-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test' });
+    app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', projectForge: githubProjectForge() });
   });
 
   afterEach(() => {
@@ -89,16 +90,16 @@ describe('the github search API', () => {
   it('degrades when the driver omits searchItems', async () => {
     const withoutCapability = createApp({ home: testHome(),
       repoRoot, store, manager: {} as RunManager, version: 'test',
-      forgeFactory: (root) => {
-        const driver = resolveForgeRoot(root);
+      projectForge: githubProjectForge((root) => {
+        const driver = createGithubDriver(root, null);
         delete driver.searchItems;
         return driver;
-      },
+      }),
     });
     for (const mount of ['/api/v1', '/api/v1/p/default']) {
       const response = await apiRequest(withoutCapability, `${mount}/github/search?kind=pr&q=128`);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ available: false, reason: 'GitHub is unavailable', items: [] });
+      expect(await response.json()).toEqual({ available: false, reason: 'Forge `github` cannot search issues and pull requests.', items: [] });
     }
   });
 

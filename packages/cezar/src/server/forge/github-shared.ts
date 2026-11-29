@@ -1,8 +1,8 @@
 import { probeGh } from '../../core/backend-detect.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { z } from 'zod';
-import { gh, githubContext, type GithubContext } from './github-cli.ts';
-import { sharedRepoHandle } from './github-repo-handle.ts';
+import { gh, githubContext, type GithubContext } from '../github-cli.ts';
+import { sharedRepoHandle } from '../github-repo-handle.ts';
 import type { ForgeAvailability, ForgeItem } from './types.ts';
 
 /** Short cache TTL shared across GitHub list, diff, comment, check, and ref-status reads. */

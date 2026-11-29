@@ -16,15 +16,9 @@ import {
   prChangesQuery,
 } from '@open-mercato/cezar-contract/github-requests';
 import { refreshQuery } from '@open-mercato/cezar-contract/query-requests';
-import {
-  GH_CHECKS_MAX,
-  GH_REF_STATUS_MAX,
-  GithubPrNotFoundError,
-  resolveForgeRoot,
-  type ForgeFactory,
-  type resolveForge,
-} from './forge/index.ts';
-import { getRepoInfo } from '../core/git.ts';
+import { GH_CHECKS_MAX, GH_REF_STATUS_MAX, GithubPrNotFoundError } from './forge/index.ts';
+import { pullRequestRefStatuses } from './forge-pr-states.ts';
+import { missingForgeAbility, NO_FORGE_REASON, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
@@ -46,22 +40,29 @@ function parseRefNumbers(raw: string | undefined): number[] | null {
 }
 
 export interface GithubRouteDeps {
-  forgeFactory?: ForgeFactory | undefined;
-  resolveProjectForge: (info: Awaited<ReturnType<typeof getRepoInfo>>) => ReturnType<typeof resolveForge>;
+  /** A project's forge; defaults to the forge registry. */
+  projectForge?: ProjectForgeResolver | undefined;
 }
 
+/**
+ * The GitHub tab's routes, dispatched through the project's matched forge (spec
+ * 2026-11-28-forge-plugin-seam, decision 6). Comments of a PR use the required project-client
+ * call; every other route uses an optional member and answers `available: false` in its own
+ * shape when the project has no forge or its forge lacks the member.
+ */
 export function createGithubRoutes(deps: GithubRouteDeps) {
-  const { forgeFactory, resolveProjectForge } = deps;
+  const projectForge = deps.projectForge ?? resolveProjectForge;
 
   return new Hono<ProjectApiEnv>()
     .get(
       '/github',
       queryZodValidator(githubListQuerySchema),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
+        const forge = await projectForge(c.get('project').root);
+        if (!forge?.client.list) return c.json({ available: false, reason: missingForgeAbility(forge, 'list issues and pull requests'), issues: [], prs: [] });
         const query = c.req.valid('query');
         const limit = Number.parseInt(query.limit ?? '', 10);
-        return c.json(await resolveForgeRoot(repoRoot, forgeFactory).list({
+        return c.json(await forge.client.list({
           refresh: query.refresh === '1',
           limit: Number.isFinite(limit) ? limit : 30,
           issuesCursor: query.issuesCursor,
@@ -72,31 +73,38 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
       },
     )
     .get('/github/projects', queryZodValidator(githubProjectsQuerySchema), async (c) => {
-      return c.json(await resolveForgeRoot(c.get('project').root, forgeFactory).projects(c.req.valid('query').generation));
+      const { generation } = c.req.valid('query');
+      const forge = await projectForge(c.get('project').root);
+      if (!forge?.client.projects) return c.json({ generation, state: 'unavailable' as const, reason: missingForgeAbility(forge, 'list projects') });
+      return c.json(await forge.client.projects(generation));
     })
     .get('/github/comments/:kind/:number', queryZodValidator(refreshQuery), async (c) => {
-      const { root: repoRoot } = c.get('project');
       const parsed = commentsParams.safeParse({
         kind: c.req.param('kind'),
         number: c.req.param('number'),
       });
       if (!parsed.success) return c.json({ error: 'invalid kind or number' }, 400);
-      return c.json(
-        await resolveForgeRoot(repoRoot, forgeFactory).comments(parsed.data.kind, parsed.data.number, { refresh: c.req.valid('query').refresh === '1' }),
-      );
+      const { kind: itemKind, number } = parsed.data;
+      const options = { refresh: c.req.valid('query').refresh === '1' };
+      const forge = await projectForge(c.get('project').root);
+      if (!forge) return c.json({ available: false, reason: NO_FORGE_REASON, comments: [] });
+      // A PR's comments are required of every forge; an issue's are optional.
+      const read = itemKind === 'issue' ? forge.client.issueComments : forge.client.pullRequestComments;
+      if (!read) return c.json({ available: false, reason: missingForgeAbility(forge, 'read issue comments'), comments: [] });
+      return c.json(await read.call(forge.client, number, options));
     })
     .get(
       '/github/items/:kind/:number',
       paramZodValidator(githubItemParamsSchema, { message: 'invalid kind or number' }),
       queryZodValidator(refreshQuery),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
         const { kind, number } = c.req.valid('param');
-        return c.json(await resolveForgeRoot(repoRoot, forgeFactory).item(kind, number, { refresh: c.req.valid('query').refresh === '1' }));
+        const forge = await projectForge(c.get('project').root);
+        if (!forge?.client.item) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read issues and pull requests') });
+        return c.json(await forge.client.item(kind, number, { refresh: c.req.valid('query').refresh === '1' }));
       },
     )
     .get('/github/checks', queryZodValidator(githubChecksQuerySchema, { message: 'missing prs query' }), async (c) => {
-      const { root: repoRoot } = c.get('project');
       const raw = c.req.valid('query').prs;
       const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
       if (parts.length === 0 || parts.length > GH_CHECKS_MAX) return c.json({ error: 'invalid prs query' }, 400);
@@ -106,11 +114,15 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
         if (!Number.isInteger(n) || n <= 0 || String(n) !== part) return c.json({ error: 'invalid prs query' }, 400);
         numbers.push(n);
       }
-      return c.json(await resolveForgeRoot(repoRoot, forgeFactory).checks(numbers));
+      const forge = await projectForge(c.get('project').root);
+      if (!forge?.client.checks) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read checks') });
+      return c.json(await forge.client.checks(numbers));
     })
     .get('/github/comment-counts', queryZodValidator(githubCommentCountsQuerySchema, { message: 'invalid comment-counts query' }), async (c) => {
       const { kind, numbers, refresh } = c.req.valid('query');
-      return c.json(await resolveForgeRoot(c.get('project').root, forgeFactory).commentCounts(kind, numbers.split(',').map(Number), { refresh: refresh === '1' }));
+      const forge = await projectForge(c.get('project').root);
+      if (!forge?.client.commentCounts) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'count comments') });
+      return c.json(await forge.client.commentCounts(kind, numbers.split(',').map(Number), { refresh: refresh === '1' }));
     })
     .get(
       '/github/search',
@@ -119,18 +131,16 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
         { message: 'invalid search query' },
       ),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
         const { kind, q, limit } = c.req.valid('query');
-        const forge = resolveForgeRoot(repoRoot, forgeFactory);
-        if (!forge.searchItems) return c.json({ available: false, reason: 'GitHub is unavailable', items: [] });
-        return c.json(await forge.searchItems(kind, q, limit === undefined ? {} : { limit }));
+        const forge = await projectForge(c.get('project').root);
+        if (!forge?.client.searchItems) return c.json({ available: false, reason: missingForgeAbility(forge, 'search issues and pull requests'), items: [] });
+        return c.json(await forge.client.searchItems(kind, q, limit === undefined ? {} : { limit }));
       },
     )
     .get(
       '/github/ref-status',
       queryZodValidator(githubRefsQuerySchema),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
         const { prs, issues } = c.req.valid('query');
         const parsedPrs = parseRefNumbers(prs);
         const parsedIssues = parseRefNumbers(issues);
@@ -138,7 +148,11 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
         if (parsedPrs.length === 0 && parsedIssues.length === 0) {
           return c.json({ error: 'missing prs or issues query' }, 400);
         }
-        return c.json(await resolveForgeRoot(repoRoot, forgeFactory).refStatus({ prs: parsedPrs, issues: parsedIssues }));
+        const forge = await projectForge(c.get('project').root);
+        if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON, recheckAfterMs: null });
+        // A forge without `refStatus` still shows PR state, read through `readPullRequest`.
+        if (!forge.client.refStatus) return c.json(await pullRequestRefStatuses(forge, parsedPrs));
+        return c.json(await forge.client.refStatus({ prs: parsedPrs, issues: parsedIssues }));
       },
     )
     .get(
@@ -146,11 +160,10 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
       paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' }),
       queryZodValidator(refreshQuery),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
-        const parsed = { data: c.req.valid('param') };
-        const forge = resolveProjectForge(await getRepoInfo(repoRoot));
-        if (!forge?.prMergeState) return c.json({ available: false, reason: 'GitHub merge state is unavailable' });
-        return c.json(await forge.prMergeState(parsed.data.number, { refresh: c.req.valid('query').refresh === '1' }));
+        const { number } = c.req.valid('param');
+        const forge = await projectForge(c.get('project').root);
+        if (!forge?.client.prMergeState) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read merge state') });
+        return c.json(await forge.client.prMergeState(number, { refresh: c.req.valid('query').refresh === '1' }));
       },
     )
     .post(
@@ -158,12 +171,11 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
       paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' }),
       jsonZodValidator(() => mergeBodySchema, { message: 'invalid merge request' }),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
-        const parsedNumber = { data: c.req.valid('param') };
-        const body = { data: c.req.valid('json') };
-        const forge = resolveProjectForge(await getRepoInfo(repoRoot));
-        if (!forge?.mergePR) return c.json({ error: 'GitHub merge is unavailable' }, 409);
-        const result = await forge.mergePR(parsedNumber.data.number, body.data);
+        const { number } = c.req.valid('param');
+        const body = c.req.valid('json');
+        const forge = await projectForge(c.get('project').root);
+        if (!forge?.client.mergePR) return c.json({ error: missingForgeAbility(forge, 'merge pull requests') }, 409);
+        const result = await forge.client.mergePR(number, body);
         if (result.merged) {
           return c.json(result);
         }
@@ -182,14 +194,11 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
       paramZodValidator(prChangesParams, { message: 'invalid pull request number or refresh flag' }),
       queryZodValidator(prChangesQuery, { message: 'invalid pull request number or refresh flag' }),
       async (c) => {
-        const { root: repoRoot } = c.get('project');
-        const parsed = { data: c.req.valid('param') };
-        const forge = resolveForgeRoot(repoRoot, forgeFactory);
-        if (!forge.prDiff) return c.json({ available: false, reason: 'GitHub is unavailable' });
+        const { number } = c.req.valid('param');
+        const forge = await projectForge(c.get('project').root);
+        if (!forge?.client.prDiff) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'show pull request changes') });
         try {
-          return c.json(
-            await forge.prDiff(parsed.data.number, { refresh: c.req.valid('query').refresh === '1' }),
-          );
+          return c.json(await forge.client.prDiff(number, { refresh: c.req.valid('query').refresh === '1' }));
         } catch (err) {
           if (err instanceof GithubPrNotFoundError) return c.json({ error: err.message }, 404);
           throw err;

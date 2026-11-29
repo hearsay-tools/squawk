@@ -175,20 +175,33 @@ describe('sidebar wiring', () => {
   // reachable forge, so the ONLY thing deciding the Automations item here is the capability:
   // before the flag, every project with a GitHub remote saw that tab.
   const WITH_FORGE = { ...HEALTH, forge: { kind: 'github' as const, available: true } }
+  const GITHUB_PROJECTS = { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' }
 
   it('drops the Automations nav item when the server has automations off', async () => {
-    serve({ '/api/v1/health': WITH_FORGE })
+    serve({ '/api/v1/health': WITH_FORGE, '/api/v1/projects': GITHUB_PROJECTS })
     renderShell()
 
     await waitFor(() => expect(versionChip()).not.toBeNull())
     expect(screen.queryByRole('link', { name: /Automations/ })).toBeNull()
     // The gate owns exactly one item — GitHub is forge-gated, not automations-gated.
-    expect(inSidebar().getByRole('link', { name: /GitHub/ })).toBeTruthy()
+    await waitFor(() => expect(inSidebar().getByRole('link', { name: /GitHub/ })).toBeTruthy())
+  })
+
+  it('hides the GitHub nav item for a project on another forge, whatever health reports', async () => {
+    serve({
+      '/api/v1/health': { ...HEALTH, forge: { kind: 'forgejo', available: true } },
+      '/api/v1/projects': { ...GITHUB_PROJECTS, projects: [{ ...PROJECT, forge: 'forgejo' }] },
+    })
+    renderShell()
+
+    await waitFor(() => expect(versionChip()).not.toBeNull())
+    await waitFor(() => expect(inSidebar().queryByRole('link', { name: /GitHub/ })).toBeNull())
   })
 
   it('shows the Automations nav item once health reports the capability', async () => {
     serve({
       '/api/v1/health': { ...WITH_FORGE, capabilities: { ...HEALTH.capabilities, automations: true } },
+      '/api/v1/projects': GITHUB_PROJECTS,
     })
     renderShell()
 

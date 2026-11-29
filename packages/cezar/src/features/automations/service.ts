@@ -8,7 +8,7 @@ import { SCHEDULED_TASK_NOTE } from '@open-mercato/cezar-contract/scheduled-task
 import { loadConfig } from '../../config.ts';
 import { missingModelChoices, type HostDiscovery } from '../../discovery/choices.ts';
 import type { RunStore } from '../../runs/store.ts';
-import type { ForgeAvailability } from '../../server/forge/index.ts';
+import type { ForgeAvailability } from '../../core/forge-registry.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { githubBaselineState } from './github-baseline.ts';
 import { SCHEDULE_LEASE_HELD_REASON, ScheduleRunner, type ScheduleRunnerHandle } from './schedule-runner.ts';

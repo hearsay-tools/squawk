@@ -19,6 +19,8 @@ export type {
   ForgeRemote,
   ForgeWebRefKind,
 } from '../core/forge-registry.ts';
+/** Throw it from a forge method to report a rate limit: pollers pause instead of failing. */
+export { ForgeRateLimitedError } from '../core/forge-registry.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
 export type {
   HttpBundleRouteDefinition,

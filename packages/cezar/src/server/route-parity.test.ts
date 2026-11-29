@@ -22,6 +22,7 @@ import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-http-routes.testkit.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -93,6 +94,7 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
       version: '0.0.0-test',
       contexts,
       skillCatalog: fixedSkillCatalog(),
+      projectForge: githubProjectForge(),
     });
   });
 

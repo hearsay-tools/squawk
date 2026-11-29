@@ -10,7 +10,7 @@ import { ProjectMigrationRecoveryError } from '../project-migration/recovery.ts'
 import type { ServerDeps } from './server.ts';
 import { ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
 
-type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'semaphore' | 'previewHost' | 'forgeFactory' | 'toolActivity' | 'home'> & {
+type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'semaphore' | 'previewHost' | 'projectForge' | 'toolActivity' | 'home'> & {
   /** Every project's manager builds runners the way the boot manager does. */
   manager: Pick<ServerDeps['manager'], 'createRunner'>;
   delegation?: Pick<NonNullable<ServerDeps['delegation']>, 'attachProject'> & {
@@ -31,7 +31,7 @@ export function createWorkspaceProjectContexts(
     home: deps.home,
     createRunner: deps.manager.createRunner,
     createManager: deps.createManager,
-    forgeFactory: deps.forgeFactory,
+    projectForge: deps.projectForge,
     ...options,
     semaphore: deps.semaphore,
     preview: deps.previewHost,

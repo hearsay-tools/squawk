@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveForgeRoot } from './forge/index.ts';
+import { createGithubDriver } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 const resolveRepoHandle = vi.fn();
-const forgeFactory = (root: string) => ({ ...resolveForgeRoot(root), resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(root, signal) });
+const projectForge = githubProjectForge((root) => ({ ...createGithubDriver(root, null), resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(root, signal) }));
 import { ColdRepoHandles } from './cold-repo-handles.ts';
 import type { RepoHandle } from '../runs/store.ts';
 
@@ -15,9 +16,10 @@ describe('bounded cold repository discovery', () => {
   it('returns immediately, deduplicates concurrent demand and retains the discovered identity', async () => {
     let finish!: (value: RepoHandle) => void;
     resolveRepoHandle.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    const cache = new ColdRepoHandles(forgeFactory);
+    const cache = new ColdRepoHandles(projectForge);
     expect(cache.get('/a')).toBeUndefined();
     expect(cache.get('/a')).toBeUndefined();
+    await settle(); // the forge resolves before the lookup starts
     expect(resolveRepoHandle).toHaveBeenCalledTimes(1);
     finish(handle);
     await settle();
@@ -35,11 +37,12 @@ describe('bounded cold repository discovery', () => {
       peak = Math.max(peak, active);
       return new Promise((resolve) => { finish.push((value) => { active--; resolve(value); }); });
     });
-    const cache = new ColdRepoHandles(forgeFactory);
+    const cache = new ColdRepoHandles(projectForge);
     for (let i = 0; i < 12; i++) {
       cache.get(`/repo-${i}`);
       cache.get(`/repo-${i}`);
     }
+    await settle(); // the forge resolves before the lookup starts
     expect(finish).toHaveLength(4);
     for (let i = 0; i < 12; i++) {
       finish[i]!(handle);
@@ -57,7 +60,7 @@ describe('bounded cold repository discovery', () => {
       if (failure === 'reject') resolveRepoHandle.mockRejectedValueOnce(new Error('offline'));
       if (failure === 'throw') resolveRepoHandle.mockImplementationOnce(() => { throw new Error('offline'); });
       resolveRepoHandle.mockResolvedValue(handle);
-      const cache = new ColdRepoHandles(forgeFactory);
+      const cache = new ColdRepoHandles(projectForge);
       expect(cache.get('/a')).toBeUndefined();
       await settle();
       expect(cache.get('/a')).toBeUndefined();
@@ -77,8 +80,9 @@ describe('bounded cold repository discovery', () => {
       signals.push(signal);
       return new Promise((resolve) => { late = resolve; });
     });
-    const cache = new ColdRepoHandles(forgeFactory);
+    const cache = new ColdRepoHandles(projectForge);
     for (let i = 0; i < 5; i++) cache.get(`/repo-${i}`);
+    await settle(); // the forge resolves before the lookup starts
     const finishOld = late;
     await vi.advanceTimersByTimeAsync(5_000);
     expect(signals.slice(0, 4).every((signal) => signal.aborted)).toBe(true);
@@ -97,8 +101,9 @@ describe('bounded cold repository discovery', () => {
       signals.push(signal);
       return new Promise((resolve) => { finish.push(resolve); });
     });
-    const cache = new ColdRepoHandles(forgeFactory);
+    const cache = new ColdRepoHandles(projectForge);
     for (let i = 0; i < 5; i++) cache.get(`/repo-${i}`);
+    await settle(); // the forge resolves before the lookup starts
     cache.retainRoots(new Set());
     await settle();
     expect(signals.every((signal) => signal.aborted)).toBe(true);

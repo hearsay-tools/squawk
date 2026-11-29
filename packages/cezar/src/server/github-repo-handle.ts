@@ -1,6 +1,6 @@
-import { productEnv } from '../../core/product-env.ts';
+import { productEnv } from '../core/product-env.ts';
 import { gh, githubContext, parseOwnerName } from './github-cli.ts';
-import type { RepoHandleDiscovery } from './repo-handle-discovery.ts';
+import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 
 // The repo handle for the per-commit checks query (#525 Phase 2). Memoized per repoRoot — stable
 // in practice, and keyed per root rather than globally for multi-project forward-compatibility.
