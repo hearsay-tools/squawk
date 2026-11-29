@@ -129,6 +129,8 @@ describe('the GitHub tab lists', () => {
     await waitFor(() => expect([...excerpt.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['First paragraph ends.', 'Second paragraph.']))
     // The four-backtick example stays one code block, which the excerpt leaves to the detail page.
     expect(excerpt.querySelectorAll('[data-streamdown="code-block"], pre')).not.toHaveLength(0)
+    // A preview, not a second copy of the links: nothing in it takes focus before the row's actions.
+    expect(excerpt.hasAttribute('inert')).toBe(true)
   })
 
   it('a row summary tells a failed description read from an empty description', async () => {
