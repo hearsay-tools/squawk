@@ -138,6 +138,21 @@ project's checkout, so a definition-level call had no repository to read.
 S1 types only the required members. The slice that first calls an optional member (S3 for the
 project client, S4 for the PR wait methods) adds its type to `core/forge-registry.ts`.
 
+S3 typed the optional project-client members it calls (`ForgeProjectClientOptional` in
+`core/forge-registry.ts`) and refined three of them:
+
+- `issueComments(number, { refresh? })` holds issue comments. PR comments stay the required
+  `pullRequestComments`, so today's `comments(kind, …)` is split in two.
+- `detectCached()` is the health route's availability read that starts no process. Without it,
+  health reports `forge: { kind }` with no `available`.
+- `branchPullRequests(heads)` is the branch ref status of `server/repo-branch-forge.ts`: every
+  PR whose head is one of the branches.
+
+S3 also added `ForgeRateLimitedError` (forge-neutral; the GitHub gate's error extends it) and
+`forgeForPullRequest` / `pullRequestWebUrl` for PR URLs. These two read an unsealed registry
+as empty instead of throwing, because the run store builds PR URLs in cold commands that never
+seal the forges.
+
 **Optional on the definition:** the four PR wait methods `readChecks`, `watchChecks`,
 `workflowRuns` and `mergeProgress`.
 
@@ -218,12 +233,14 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | Default install, `github.com` remote | `forgeForRemote` | GitHub forge; health, project list and every PR feature unchanged |
 | Remote in SSH form `git@github.com:o/r.git` | `parseRemote` | Same match as the HTTPS form |
 | HTTPS remote with a port, such as `https://git.example.com:3000/o/r` | `parseRemote` | Host keeps its port; a forge matches on it as it chooses. A default port (`:443`, `:80`) and an SSH or git port are dropped |
+| Unborn HEAD (no commit yet) with a `github.com` remote | `resolveProjectForge`, project list | GitHub forge: the remote is read on its own when `getRepoInfo` answers null |
 | No remote, or a remote that does not parse | `forgeForRemote` | No forge; PR features hide, as today without `gh` |
 | Remote that no forge matches | `forgeForRemote` | No forge; same as above |
 | Two forges match one remote | `forgeForRemote` | The first in load order (bundled before host, host by folder name) |
 | `matchRemote` throws | `forgeForRemote` | One warning naming the forge; counts as no match; the next forge is asked |
 | `gh` missing or signed out | GitHub `detect()` | GitHub still matches; `available: false` with today's reason |
 | Read before the seal | any registry read | Throws the unsealed error that names `boot.ts` |
+| PR URL built before the seal (cold commands never seal forges) | `forgeForPullRequest`, `pullRequestWebUrl` | Reads the registry as empty, never throws: the stored URL, else the `github.com` form for a `github.com` identity |
 | Duplicate forge id, or a required member missing | `registerForge` during setup | Refused; the plugin's whole staging is dropped; `hsq plugins` lists it under Skipped |
 | Broken host forge plugin | loader | Skipped and reported; its remotes get no forge |
 | `features/github/` absent (S5 on) | `bootRuntime({ bundledFeaturesDir })` | Boot succeeds; `github.com` projects have no forge; PR features hide; tasks complete |

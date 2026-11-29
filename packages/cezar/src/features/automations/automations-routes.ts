@@ -315,6 +315,11 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
     };
   };
 
+  const githubForgeOf = async (root: string) => {
+    const forge = await context.resolveProjectForge(root);
+    return forge?.kind === 'github' ? forge : null;
+  };
+
   const automationService = createAutomationService({
     home: context.home,
     timeZone: localTimeZone,
@@ -322,11 +327,12 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
     scheduleHandle,
     emitChange: emitAutomationChange,
     changed: automationsChanged,
+    // GitHub polling stays GitHub-only: a project on another forge has no GitHub remote.
     githubAvailability: async (root) => {
-      const forge = await context.resolveProjectForge(root);
+      const forge = await githubForgeOf(root);
       return forge ? forge.detect() : { available: false, reason: 'No GitHub remote is configured' };
     },
-    hasGithubRemote: async (root) => Boolean(await context.resolveProjectForge(root)),
+    hasGithubRemote: async (root) => Boolean(await githubForgeOf(root)),
   });
 
   const automationStateAction = (action: 'enable' | 'pause' | 'cancel') => async (c: Context<ProjectApiEnv>) => {

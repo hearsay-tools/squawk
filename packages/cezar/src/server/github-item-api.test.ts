@@ -12,12 +12,11 @@ import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 
 // Observe route dispatch through the factory while the real driver answers dry-run items.
-import { resolveForgeRoot, resolveForge, forgeRepositoryUrl, type ForgeFactory } from './forge/index.ts';
+import { createGithubDriver, type ForgeDriver } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 const spies = { fetch: vi.fn(), merge: vi.fn() };
-const forgeFactory: ForgeFactory = (root, repoRef) => {
-  const driver = repoRef
-    ? resolveForge({ root, branch: 'main', remote: forgeRepositoryUrl('github', repoRef.owner, repoRef.repo) })!
-    : resolveForgeRoot(root);
+const projectForge = githubProjectForge((root, repoRef): ForgeDriver => {
+  const driver = createGithubDriver(root, repoRef);
   return {
     ...driver,
     item: (kind, number, opts) => spies.fetch(root, kind, number, opts?.refresh),
@@ -26,7 +25,7 @@ const forgeFactory: ForgeFactory = (root, repoRef) => {
       return driver.mergePR!(number, input);
     },
   };
-};
+}, { host: 'github.com', owner: 'acme', repo: 'demo' });
 
 import { createApp } from './server.ts';
 
@@ -50,7 +49,7 @@ describe('the github item API', () => {
   });
 
   beforeEach(() => {
-    spies.fetch.mockReset().mockImplementation((root, kind, number, refresh) => resolveForgeRoot(root).item(kind, number, { refresh }));
+    spies.fetch.mockReset().mockImplementation((root, kind, number, refresh) => createGithubDriver(root, null).item(kind, number, { refresh }));
     spies.merge.mockClear();
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-ghitem-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
@@ -60,7 +59,7 @@ describe('the github item API', () => {
     execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: repoRoot });
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/demo.git'], { cwd: repoRoot });
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', forgeFactory });
+    app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', projectForge });
   });
   afterEach(() => {
     store.persistence.flush();

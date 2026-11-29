@@ -4,11 +4,13 @@
  */
 import { z } from 'zod';
 import type { ForgeDefinition, ForgeProjectClient, ForgePullRequest, ForgePullRequestIdentity, ForgeRemote } from '../../core/forge-registry.ts';
-import { gh } from './github-cli.ts';
-import { githubRequestGate } from './github-request-gate.ts';
-import { createGithubDriver, refNumberFromUrl } from './github.ts';
+import { gh } from '../github-cli.ts';
+import { githubRequestGate } from '../../core/github-request-gate.ts';
+import { createGithubDriver, type GithubRepoRef } from './github.ts';
+import type { ForgeDriver } from './types.ts';
+import { githubBranchForge } from '../repo-branch-forge.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
-import { createGithubPullRequest } from './draft-pr.ts';
+import { createGithubPullRequest } from './github-create-pr.ts';
 
 const GITHUB_HOST = 'github.com';
 const NAME = '[A-Za-z0-9_.-]+';
@@ -52,30 +54,59 @@ async function readPullRequest(identity: ForgePullRequestIdentity, signal?: Abor
   };
 }
 
-function openProject({ repoRoot, remote }: { repoRoot: string; remote: ForgeRemote }): ForgeProjectClient {
-  const driver = createGithubDriver(repoRoot, { owner: remote.owner, repo: remote.repo });
+/** Builds the GitHub driver of one checkout; a test passes a fake. */
+export type GithubDriverFactory = (repoRoot: string, repoRef: GithubRepoRef | null) => ForgeDriver;
+
+function openProject(driverFactory: GithubDriverFactory, { repoRoot, remote }: { repoRoot: string; remote: ForgeRemote }): ForgeProjectClient {
+  const driver = driverFactory(repoRoot, { owner: remote.owner, repo: remote.repo });
   return {
     detect: () => driver.detect(),
+    detectCached: () => driver.detectCached(),
     webUrl: (kind, ref) => driver.viewUrl(kind, ref),
-    createPullRequest: async input => {
-      const outcome = await createGithubPullRequest(repoRoot, input);
-      const number = outcome.ok ? refNumberFromUrl(outcome.url) : null;
-      // A new PR changes the branch's cached status, as `ForgeDriver.createPR` does.
-      if (number !== null) driver.branchPushed([number]);
-      return outcome;
-    },
+    createPullRequest: input => createGithubPullRequest(repoRoot, input),
     pullRequestComments: (number, options) => driver.comments('pr', number, options),
+    issueComments: (number, options) => driver.comments('issue', number, options),
+    discoverRepository: signal => driver.discoverRepository(signal),
+    resolveRepository: signal => driver.resolveRepository(signal),
+    list: options => driver.list(options),
+    projects: generation => driver.projects(generation),
+    item: (kind, number, options) => driver.item(kind, number, options),
+    commentCounts: (kind, numbers, options) => driver.commentCounts(kind, numbers, options),
+    checks: numbers => driver.checks(numbers),
+    refStatus: input => driver.refStatus(input),
+    cachedRefStatuses: numbers => driver.cachedRefStatuses(numbers),
+    branchPushed: numbers => driver.branchPushed(numbers),
+    branchPullRequests: heads => githubBranchForge.prsForHeads(repoRoot, heads),
+    ...optionalDriverMembers(driver),
   };
 }
 
-export const githubForge: ForgeDefinition = {
-  id: 'github',
-  label: 'GitHub',
-  matchRemote: ({ host }) => host === GITHUB_HOST,
-  parsePullRequestUrl: parseGithubPullRequestUrl,
-  pullRequestUrl,
-  readPullRequest,
-  // The lookup names each repository in its query; the working folder only keys gh's context.
-  mergedPullRequests: (identities, signal) => lookupMergedPullRequests(process.cwd(), identities, signal),
-  open: openProject,
-};
+/** The driver's optional members, bound, so a fake driver without one leaves it out. */
+function optionalDriverMembers(driver: ForgeDriver): Partial<ForgeProjectClient> {
+  const { searchItems, viewItem, prDiff, prMergeState, readyPR, mergePR } = driver;
+  return {
+    ...(searchItems ? { searchItems: searchItems.bind(driver) } : {}),
+    ...(viewItem ? { viewItem: viewItem.bind(driver) } : {}),
+    ...(prDiff ? { prDiff: prDiff.bind(driver) } : {}),
+    ...(prMergeState ? { prMergeState: prMergeState.bind(driver) } : {}),
+    ...(readyPR ? { readyPR: readyPR.bind(driver) } : {}),
+    ...(mergePR ? { mergePR: mergePR.bind(driver) } : {}),
+  };
+}
+
+/** The GitHub forge definition. Production registers `githubForge`; a test may pass a fake driver. */
+export function createGithubForge(driverFactory: GithubDriverFactory = createGithubDriver): ForgeDefinition {
+  return {
+    id: 'github',
+    label: 'GitHub',
+    matchRemote: ({ host }) => host === GITHUB_HOST,
+    parsePullRequestUrl: parseGithubPullRequestUrl,
+    pullRequestUrl,
+    readPullRequest,
+    // The lookup names each repository in its query; the working folder only keys gh's context.
+    mergedPullRequests: (identities, signal) => lookupMergedPullRequests(process.cwd(), identities, signal),
+    open: input => openProject(driverFactory, input),
+  };
+}
+
+export const githubForge: ForgeDefinition = createGithubForge();

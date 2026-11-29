@@ -5,14 +5,14 @@ import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../../merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
-import { gh, githubContext } from './github-cli.ts';
+import { gh, githubContext } from '../github-cli.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
 import { fetchGithubMergeRequirements } from './github-merge-requirements.ts';
 import { mergePrSchema, normalizeMergeState } from './github-merge-state.ts';
 import { mergedPullRequestChunk } from './github-merged-pr-chunk.ts';
-import { canonicalRepoRef, forgetRepoHandle } from './github-repo-handle.ts';
-import { githubRequestGate } from './github-request-gate.ts';
+import { canonicalRepoRef, forgetRepoHandle } from '../github-repo-handle.ts';
+import { githubRequestGate } from '../../core/github-request-gate.ts';
 import {
   firstLine,
   ghMergeResultSchema,

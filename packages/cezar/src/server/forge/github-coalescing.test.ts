@@ -1,4 +1,4 @@
-import { REPO_HANDLE_DISCOVERY_STATUSES } from './repo-handle-discovery.ts';
+import { REPO_HANDLE_DISCOVERY_STATUSES } from '../../core/repo-handle-discovery.ts';
 import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const execFileMock = vi.hoisted(() => vi.fn());

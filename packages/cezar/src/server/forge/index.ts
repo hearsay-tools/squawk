@@ -1,69 +1,7 @@
-import { parseRemote } from '../../core/forge-registry.ts';
-import type { RepoInfo } from '../../core/git.ts';
-import { createGithubDriver, type GithubRepoRef } from './github.ts';
-import type { ForgeDriver, ForgeKind } from './types.ts';
-
 /**
- * Forge resolution (cockpit-ui redesign spec §"Forge-driver seam"): map the
- * repo's origin remote to a driver — github.com → the GitHub driver, anything
- * else (GitLab, self-hosted, no remote, not a repo) → null. The health route
- * serializes the result as `forge: {kind, available, reason?} | null`; a null
- * forge means plain-git features only (diffs, commit, push, branches).
+ * The GitHub driver's entry points for code that has not moved onto the forge registry's project
+ * client yet. Server callers resolve a project's forge through `server/project-forge.ts`.
  */
-
-/** Remote host → forge kind. The one host table both `resolveForge` and the
- *  registry probe read; GitLab lands here later as one more row. */
-const FORGE_HOSTS: Record<string, ForgeKind> = { 'github.com': 'github' };
-
-/**
- * Which forge a remote URL belongs to, without building a driver (#698): the
- * registry's per-project probe classifies each root from its remote alone —
- * plain string parsing, no `gh` shell-out — so the sidebar can gate each
- * project's GitHub tab on the project's own remote.
- */
-export function forgeKindOfRemote(remote: string | undefined): ForgeKind | null {
-  const parsed = remote ? parseRemote(remote) : null;
-  return parsed ? (FORGE_HOSTS[parsed.host] ?? null) : null;
-}
-
-/**
- * A remote's web root — `https://github.com/owner/repo` — or null for anything not on a known
- * forge host.
- *
- * Built from the PARSED remote, never by string-editing the raw one, and that is the point: a
- * remote may carry credentials (`https://user:token@github.com/o/r.git`), and this is a value the
- * cockpit renders and links to. Rebuilding it from `{host, owner, repo}` leaves nothing to leak.
- */
-export function forgeWebRoot(remote: string | undefined): string | null {
-  const parsed = remote ? parseRemote(remote) : null;
-  if (!parsed || !(parsed.host in FORGE_HOSTS)) return null;
-  return `https://${parsed.host}/${parsed.owner}/${parsed.repo}`;
-}
-
-/** Remote host → driver | null. GitLab lands here later as one more case. */
-export type ForgeFactory = (repoRoot: string, repoRef: GithubRepoRef | null) => ForgeDriver;
-
-/** Root-scoped operations retain gh's own repository discovery and degradation. */
-export function resolveForgeRoot(repoRoot: string, factory: ForgeFactory = createGithubDriver): ForgeDriver {
-  return factory(repoRoot, null);
-}
-
-export function resolveForge(repoInfo: RepoInfo | null, factory: ForgeFactory = createGithubDriver): ForgeDriver | null {
-  if (!repoInfo?.remote) return null;
-  const parsed = parseRemote(repoInfo.remote);
-  if (!parsed) return null;
-  if (FORGE_HOSTS[parsed.host] === 'github') {
-    return factory(repoInfo.root, { owner: parsed.owner, repo: parsed.repo });
-  }
-  return null;
-}
-
+export { createGithubDriver, type GithubRepoRef } from './github.ts';
 export type { ForgeDriver, ForgeAvailability, ForgeItem, ForgeKind, ForgePrStatus, ForgeRefKind, ReferenceStatus } from './types.ts';
-
-/** Web root for an identity verified by the forge itself. */
-export function forgeRepositoryUrl(kind: ForgeKind, owner: string, repo: string): string | undefined {
-  const host = Object.keys(FORGE_HOSTS).find(host => FORGE_HOSTS[host] === kind);
-  return host ? `https://${host}/${owner}/${repo}` : undefined;
-}
-
 export { refNumberFromUrl, GithubPrNotFoundError, GH_CHECKS_MAX, GH_REF_STATUS_MAX } from './github.ts';

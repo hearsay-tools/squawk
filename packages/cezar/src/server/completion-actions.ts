@@ -2,19 +2,26 @@ import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { archivePullRequests, parsePullRequestUrl, pullRequestKey, sameRepository } from '../runs/pull-requests.ts';
 import type { ArchiveProject } from './archive-on-merge.ts';
-import type { ForgeDriver, ForgePrMergeState, ForgePrMergeStateResult } from './forge/types.ts';
+import type { ForgePrMergeState, ForgePrMergeStateResult, ForgeProjectClient } from '../core/forge-registry.ts';
+import { projectForgeWebRoot, type ProjectForge } from './project-forge.ts';
 
 export interface CompletionActionDeps {
   projects(): Promise<readonly ArchiveProject[]>;
   withStore<T>(project: ArchiveProject, work: (store: RunStore, current: () => boolean) => Promise<T>): Promise<T | undefined>;
-  forge(project: ArchiveProject): Promise<{ driver: ForgeDriver; repository: string } | undefined>;
+  /** The project's forge; null when no forge serves its remote. */
+  forge(project: ArchiveProject): Promise<ProjectForge | null>;
   head(project: ArchiveProject, branch: string): Promise<string | undefined>;
 }
 
-type MergeDriver = ForgeDriver & {
-  prMergeState: NonNullable<ForgeDriver['prMergeState']>;
-  mergePR: NonNullable<ForgeDriver['mergePR']>;
+type MergeDriver = ForgeProjectClient & {
+  prMergeState: NonNullable<ForgeProjectClient['prMergeState']>;
+  mergePR: NonNullable<ForgeProjectClient['mergePR']>;
 };
+
+/** Decision 5 of spec 2026-11-28-forge-plugin-seam: the blocker of a forge without merge methods. */
+export function cannotMergeReason(forgeId: string): string {
+  return `forge \`${forgeId}\` cannot merge pull requests`;
+}
 
 /** Durable task intent drives bounded background work. No browser, agent, or recovery is needed. */
 export class CompletionActionCoordinator {
@@ -137,20 +144,22 @@ export class CompletionActionCoordinator {
 
   private async resolveMergeDriver(
     project: ArchiveProject, current: () => boolean,
-  ): Promise<{ ok: true; driver: MergeDriver; repository: string } | { ok: false; result?: string }> {
+  ): Promise<{ ok: true; driver: MergeDriver; forgeId: string; repository: string } | { ok: false; result?: string }> {
     const resolved = await this.deps.forge(project);
     if (!current()) return { ok: false };
     if (!resolved) return { ok: false, result: 'PR auto-merge is unavailable for this repository. Merge manually or turn it off.' };
-    const { driver, repository } = resolved;
-    if (!driver.prMergeState || !driver.mergePR) return { ok: false, result: 'PR auto-merge is unavailable for this repository. Merge manually or turn it off.' };
-    return { ok: true, driver: driver as MergeDriver, repository };
+    const { client } = resolved;
+    // A forge without the merge state and merge methods blocks with a visible reason, and the
+    // task stays visible.
+    if (!client.prMergeState || !client.mergePR) return { ok: false, result: cannotMergeReason(resolved.forge.id) };
+    return { ok: true, driver: client as MergeDriver, forgeId: resolved.forge.id, repository: projectForgeWebRoot(resolved) };
   }
 
   private async mergeCreatedPullRequest(
     project: ArchiveProject, branch: string, identity: ArchivePullRequestIdentity,
-    resolved: { driver: MergeDriver; repository: string }, head: string, current: () => boolean,
+    resolved: { driver: MergeDriver; forgeId: string; repository: string }, head: string, current: () => boolean,
   ): Promise<string | undefined | true> {
-    const { driver, repository } = resolved;
+    const { driver, forgeId, repository } = resolved;
     let result = await driver.prMergeState(identity.number, { refresh: true });
     if (!current()) return;
     if (!result.available) return result.reason;
@@ -160,7 +169,7 @@ export class CompletionActionCoordinator {
     if (state.state === 'merged') return true; // Reconcile a successful mutation whose response was lost.
     if (state.state !== 'open') return 'The task PR is closed without a merge. Reopen it or turn off Auto-merge PR.';
     if (state.isDraft) {
-      const ready = await this.markDraftReady(driver, identity.number, branch, head, current);
+      const ready = await this.markDraftReady(driver, forgeId, identity.number, branch, head, current);
       if (!ready || typeof ready === 'string') return ready;
       result = ready;
       state = result.mergeState;
@@ -172,9 +181,9 @@ export class CompletionActionCoordinator {
   }
 
   private async markDraftReady(
-    driver: MergeDriver, number: number, branch: string, head: string, current: () => boolean,
+    driver: MergeDriver, forgeId: string, number: number, branch: string, head: string, current: () => boolean,
   ): Promise<Extract<ForgePrMergeStateResult, { available: true }> | string | undefined> {
-    if (!driver.readyPR) return 'The task PR is a draft. Mark it ready or turn off Auto-merge PR.';
+    if (!driver.readyPR) return cannotMergeReason(forgeId);
     const result = await driver.readyPR(number, { expectedHeadSha: head, expectedHeadRef: branch, canProceed: current });
     if (!current()) return;
     if (!result.available) return result.reason;

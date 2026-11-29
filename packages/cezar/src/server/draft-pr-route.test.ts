@@ -5,14 +5,14 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunStatus } from '@open-mercato/cezar-contract';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 import { takeRunExitViolations } from '../runs/run-exits.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { resolveForgeRoot, type ForgeFactory } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
 
@@ -26,8 +26,11 @@ import { createApp } from './server.ts';
 const PR_URL = 'https://github.com/acme/demo/pull/777';
 const FINISHED_AT = '2026-11-01T10:00:00.000Z';
 let claims = 0;
-let published = 0;
-const forgeFactory: ForgeFactory = (root) => ({ ...resolveForgeRoot(root), createPR: async () => { published++; return { ok: true, url: PR_URL, dryRun: false }; } });
+const draft = vi.hoisted(() => ({ published: 0 }));
+// The route under test, not the publish itself: `createDraftPr` has its own suites.
+vi.mock('./draft-pr.ts', () => ({
+  createDraftPr: async () => { draft.published++; return { ok: true, url: 'https://github.com/acme/demo/pull/777', dryRun: false }; },
+}));
 const manager = { isActive: () => false, claimForPublish: () => { claims++; return () => {}; } } as unknown as RunManager;
 
 describe('the Draft PR route', () => {
@@ -37,12 +40,12 @@ describe('the Draft PR route', () => {
 
   beforeEach(() => {
     claims = 0;
-    published = 0;
+    draft.published = 0;
     dir = mkdtempSync(join(tmpdir(), 'cez-draft-pr-'));
     mkdirSync(join(dir, '.ai/cezar'), { recursive: true });
     mkdirSync(join(dir, 'worktree'));
     store = RunStore.open(join(dir, '.ai/cezar'));
-    app = createApp({ home: testHome(), repoRoot: dir, store, manager, version: '0.0.0-test', forgeFactory });
+    app = createApp({ home: testHome(), repoRoot: dir, store, manager, version: '0.0.0-test', projectForge: githubProjectForge() });
   });
   afterEach(() => {
     store.close();
@@ -64,7 +67,7 @@ describe('the Draft PR route', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'no worktree/branch to publish — this task ran in the repo working tree' });
     expect(store.getRun(id)).toEqual(before);
-    expect([claims, published]).toEqual([1, 0]);
+    expect([claims, draft.published]).toEqual([1, 0]);
   });
 
   it('settles a review run done with the PR and a finishedAt', async () => {
@@ -92,6 +95,6 @@ describe('the Draft PR route', () => {
     // The hold's own way out is the thread's Don’t resume, which settles it failed; Stop may leave it.
     expect(await res.json()).toEqual({ error: 'run is waiting on a usage-limit hold — choose Don’t resume in the task’s usage-limit hint, then retry Draft PR' });
     expect(store.getRun(id)).toEqual(before);
-    expect([claims, published]).toEqual([0, 0]);
+    expect([claims, draft.published]).toEqual([0, 0]);
   });
 });

@@ -139,7 +139,6 @@
     "packages/cezar/src/server/forge/github-merge-state.test.ts": 1,
     "packages/cezar/src/server/forge/github-merged-prs.test.ts": 4,
     "packages/cezar/src/server/forge/github-pr-body.test.ts": 1,
-    "packages/cezar/src/server/forge/github-request-gate.test.ts": 1,
     "packages/cezar/src/server/git-changes.test.ts": 5,
     "packages/cezar/src/server/handoff-route.test.ts": 1,
     "packages/cezar/src/server/home-recovery-routes.test.ts": 6,

@@ -1,0 +1,51 @@
+import { execFile, type ExecFileException } from 'node:child_process';
+import { withoutHomeEnv } from '../../core/agent-env.ts';
+import type { ForgeCreatePullRequestInput, ForgeCreatePullRequestOutcome } from '../../core/forge-registry.ts';
+import { gitEnv } from '../../git-command.ts';
+
+// `gh pr create` for the GitHub forge's `createPullRequest`. Squawk already saved and pushed the
+// branch (`server/draft-pr.ts`); gh picks the repository up from the worktree's remote.
+
+const PR_URL_RE = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/;
+const CREATE_TIMEOUT_MS = 60_000;
+
+/**
+ * `gh pr create` for a branch Squawk already pushed, run in `cwd` (gh picks the repo up from its
+ * remote). Every failure maps to a one-line human error. Never throws.
+ */
+export async function createGithubPullRequest(cwd: string, input: ForgeCreatePullRequestInput): Promise<ForgeCreatePullRequestOutcome> {
+  const pr = await execGh(
+    ['pr', 'create', ...(input.draft ? ['--draft'] : []), '--head', input.branch, ...(input.base ? ['--base', input.base] : []), '--title', input.title, '--body', input.body],
+    cwd,
+  );
+  if (!pr.ok) {
+    if (pr.notFound) {
+      return { ok: false, error: 'gh not found — install the GitHub CLI and run `gh auth login`, or merge the branch locally' };
+    }
+    const hint = /auth|log ?in|credential/i.test(pr.stderr) ? ' (try `gh auth login`)' : '';
+    return { ok: false, error: `gh pr create failed — ${tail(pr.stderr) || 'unknown error'}${hint}` };
+  }
+
+  // gh prints the PR URL on stdout; some versions echo it to stderr instead.
+  const match = PR_URL_RE.exec(`${pr.stdout}\n${pr.stderr}`);
+  if (!match) {
+    return { ok: false, error: 'gh pr create returned no PR URL — check `gh pr list` manually' };
+  }
+  return { ok: true, url: match[0] };
+}
+
+/** Last 3 stderr lines, pipe-joined — enough context, toast-sized. */
+function tail(stderr: string): string {
+  return stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 300);
+}
+
+function execGh(args: string[], cwd: string): Promise<{ ok: boolean; stdout: string; stderr: string; notFound: boolean }> {
+  // Nobody can answer a prompt here: a credential helper gh starts must not open /dev/tty.
+  const env = gitEnv({ GIT_TERMINAL_PROMPT: '0' }, withoutHomeEnv(process.env));
+  return new Promise((resolve) => {
+    execFile('gh', args, { cwd, timeout: CREATE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env },
+      (err: ExecFileException | null, stdout: string | undefined, stderr: string | undefined) => resolve({
+        ok: !err, stdout: stdout ?? '', stderr: stderr ?? '', notFound: err?.code === 'ENOENT',
+      }));
+  });
+}

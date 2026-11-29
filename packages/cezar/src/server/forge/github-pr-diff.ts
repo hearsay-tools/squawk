@@ -1,6 +1,6 @@
 import { productEnv } from '../../core/product-env.ts';
 import { z } from 'zod';
-import { gh } from './github-cli.ts';
+import { gh } from '../github-cli.ts';
 import { CACHE_MS, firstLine } from './github-shared.ts';
 import type { ForgePrDiffResult } from './types.ts';
 

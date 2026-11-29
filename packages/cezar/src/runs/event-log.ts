@@ -3,6 +3,7 @@
  * sequence numbers, the live `run.event` fan-out and the reference markers an event carries.
  * `RunStore` keeps one of these as `store.eventLog`; the redaction it applies is `run-redaction.ts`.
  */
+import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { appendFileSync } from 'node:fs';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { RunPullRequest } from '@open-mercato/cezar-contract';
@@ -108,7 +109,7 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
         const matches = (run.referencedPrCandidates ?? []).filter((url) => refUrlNumber(url) === number &&
           (repoHandle ? isRepoScopedRef(url, run.task, repoHandle) : promptNamesRepo(url, run.task)));
         const url = matches.length === 1 ? matches[0] : matches.length === 0 && repoHandle
-          ? `https://github.com/${repoHandle.owner}/${repoHandle.name}/pull/${number}` : undefined;
+          ? pullRequestWebUrl({ host: repoHandle.host, owner: repoHandle.owner, repo: repoHandle.name, number }) : undefined;
         const parsed = runPullRequestSchema.safeParse({ number, ...(url ? { url } : {}), source: 'declared' });
         return parsed.success ? [parsed.data] : [];
       }));

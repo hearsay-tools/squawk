@@ -151,7 +151,7 @@ it('boot, recovery, reconcilers and background sweeps never copy or change a fal
     await merged.tick(); await merged.tick();
     const completions = new CompletionActionCoordinator({
       projects: async () => [project], withStore: async (_project, work) => work(store, () => true),
-      forge: async () => undefined, head: async () => undefined,
+      forge: async () => null, head: async () => undefined,
     });
     await completions.tick();
     store.archive.compressArchivedHistory();

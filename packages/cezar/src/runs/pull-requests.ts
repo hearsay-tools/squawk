@@ -8,6 +8,11 @@ function repository(url: string): string {
   return `${parsed.host}${parsed.pathname.split('/').slice(0, 3).join('/')}`.toLowerCase();
 }
 
+/** A repository handle's web root; a handle without `host` names `github.com`. */
+export function repositoryWebRoot(handle: { host?: string | undefined; owner: string; name: string }): string {
+  return `https://${handle.host ?? DEFAULT_PULL_REQUEST_HOST}/${handle.owner}/${handle.name}`;
+}
+
 /** Stable, immutable union. Numeric declarations belong to the project only when it is known. */
 export function mergePullRequests(
   current: readonly RunPullRequest[] | undefined,

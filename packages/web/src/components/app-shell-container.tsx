@@ -46,7 +46,9 @@ function shellProjectScope(
   const sidebarBoot = sidebarProjectId === bootProjectId
   const isBootProject = projectId !== null && projectId === bootProjectId
   const activeProject = registry?.projects.find((project) => project.id === projectId)
-  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject }
+  // A flat route addresses the boot project.
+  const sidebarProject = registry?.projects.find((project) => project.id === sidebarProjectId)
+  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject }
 }
 
 /** Global settings intentionally has no selected project. Everywhere else the URL id selects
@@ -69,11 +71,10 @@ function shellTitleParts(
   return { globalSettings, projectName, titleRun, pageLabel }
 }
 
-function shellForgeAvailable(
-  activeProject: ProjectListEntry | undefined,
-  health: HealthResponse | undefined,
-): boolean {
-  return activeProject ? activeProject.forge === 'github' : health?.forge?.available === true
+/** The GitHub page and its nav item belong to a project on the GitHub forge (spec
+ *  2026-11-28-forge-plugin-seam, decision 3); other forges keep PR links, state and waits. */
+function shellForgeAvailable(sidebarProject: ProjectListEntry | undefined): boolean {
+  return sidebarProject?.forge === 'github'
 }
 
 /** Views that have their own sidebar list; everything else keeps the task list. */
@@ -162,7 +163,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const workspace = useWorkspaceSignals()
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname)
-  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject } =
+  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject } =
     shellProjectScope(projectId, registry, health.data)
   const needsYou = useProjectRuns(sidebarProjectId, true, sidebarBoot, selectNeedsYou).data ?? false
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
@@ -197,7 +198,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
 
   useDocumentTitle({ projectName, pageLabel })
 
-  const forgeAvailable = shellForgeAvailable(activeProject, health.data)
+  const forgeAvailable = shellForgeAvailable(sidebarProject)
   const flatPathname = stripProjectPrefix(pathname)
   const viewSidebar = shellViewSidebar(
     flatPathname,

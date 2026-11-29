@@ -4,6 +4,7 @@
  * a rate-limit reply to any of them pauses all of them. Each poller keeps its own interval, owner
  * and storage. The gate needs no setting.
  */
+import { ForgeRateLimitedError } from './forge-registry.ts';
 
 /** How many poller requests run at once, process-wide. */
 export const GITHUB_REQUEST_LIMIT = 4;
@@ -21,9 +22,10 @@ export function isGithubRateLimit(text: string): boolean {
 }
 
 /** GitHub rate-limited the pollers. No request runs before `until` (epoch milliseconds). */
-export class GithubRateLimitedError extends Error {
-  constructor(readonly until: number, options?: ErrorOptions) {
-    super(`GitHub rate limit; next request after ${new Date(until).toISOString()}.`, options);
+export class GithubRateLimitedError extends ForgeRateLimitedError {
+  declare readonly until: number;
+  constructor(until: number, options?: ErrorOptions) {
+    super(`GitHub rate limit; next request after ${new Date(until).toISOString()}.`, until, options);
   }
 }
 

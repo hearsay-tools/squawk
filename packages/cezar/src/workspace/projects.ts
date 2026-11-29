@@ -9,7 +9,7 @@ import type { ProjectWebhook, WebhookTrigger } from '@open-mercato/cezar-contrac
 import { projectWebhooks, redactWebhook } from './webhooks.ts';
 import { forgeKindOfRemote, forgeWebRoot } from '../core/forge-registry.ts';
 import { createRootProbeCache } from './root-probe-cache.ts';
-import { getRepoInfo } from '../core/git.ts';
+import { getRepoInfo, getRepoRemote } from '../core/git.ts';
 import {
   mergeWriteWorkspaceConfig,
   loadWorkspaceConfig,
@@ -272,9 +272,11 @@ async function computeProbe(root: string): Promise<RootProbe> {
   // Branch and forge are best-effort garnish: getRepoInfo never throws (null
   // on e.g. an unborn HEAD), and a repo without either is still status ok.
   const info = await getRepoInfo(root);
-  const forge = forgeKindOfRemote(info?.remote);
-  // Free: `getRepoInfo` already ran for the branch, and the remote is already parsed for `forge`.
-  const repoUrl = forgeWebRoot(info?.remote);
+  // An unborn HEAD has no repo info, but its remote still names the forge (a clone of an empty
+  // repository keeps its GitHub tab).
+  const remote = info ? info.remote : await getRepoRemote(root);
+  const forge = forgeKindOfRemote(remote);
+  const repoUrl = forgeWebRoot(remote);
   return {
     status: 'ok',
     ...(info?.branch ? { branch: info.branch } : {}),

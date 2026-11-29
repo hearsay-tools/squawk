@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setRunStatus, seedRuns, readPersistedRuns, blockRunWrites } from '../runs/run-store.testkit.ts';
-import type { ForgeDriver, ForgeMergeInput, ForgePrMergeState, ForgePrMergeStateResult } from './forge/types.ts';
+import type { ForgeDefinition, ForgeMergeInput, ForgePrMergeState, ForgePrMergeStateResult, ForgeProjectClient } from '../core/forge-registry.ts';
+import type { ProjectForge } from './project-forge.ts';
 import { type CompletionActionDeps, CompletionActionCoordinator } from './completion-actions.ts';
 
 const cleanup: Array<() => void> = [];
@@ -28,8 +29,10 @@ function fixture(patch: Partial<RunRecord> = {}, repository = 'https://github.co
   const read = vi.fn(async (): Promise<ForgePrMergeStateResult> => ({ available: true, mergeState: state }));
   const merge = vi.fn(async (_number: number, _input: ForgeMergeInput) => ({ merged: true as const, number: 12, url: state.url, method: 'squash' as const }));
   const ready = vi.fn(async (): Promise<ForgePrMergeStateResult> => { state = { ...state, isDraft: false }; return { available: true, mergeState: state }; });
-  const driver = { prMergeState: read, mergePR: merge, readyPR: ready } as unknown as ForgeDriver;
-  const forge = vi.fn(async () => ({ driver, repository }));
+  const client = { prMergeState: read, mergePR: merge, readyPR: ready } as unknown as ForgeProjectClient;
+  const url = new URL(repository), [owner = '', repo = ''] = url.pathname.split('/').filter(Boolean);
+  const projectForge: ProjectForge = { forge: { id: 'github' } as ForgeDefinition, remote: { host: url.host, owner, repo }, client };
+  const forge = vi.fn(async (): Promise<ProjectForge | null> => projectForge);
   const head = vi.fn(async () => sha as string | undefined);
   const deps: CompletionActionDeps = { projects: async () => [{ id: 'p', root }], forge, head,
     withStore: async (_project, work) => work(store, () => true) };

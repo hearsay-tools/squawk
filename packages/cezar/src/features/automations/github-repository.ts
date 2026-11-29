@@ -1,7 +1,6 @@
-import { parseRemote } from '../../core/forge-registry.ts';
-import { forgeKindOfRemote } from '../../server/forge/index.ts';
-import { canonicalRepoRef, forgetRepoHandle, isRepositoryNameMiss } from '../../server/forge/github-repo-handle.ts';
-import { githubRequestGate } from '../../server/forge/github-request-gate.ts';
+import { forgeKindOfRemote, parseRemote } from '../../core/forge-registry.ts';
+import { canonicalRepoRef, forgetRepoHandle, isRepositoryNameMiss } from '../../server/github-repo-handle.ts';
+import { githubRequestGate } from '../../core/github-request-gate.ts';
 
 export interface GithubRepositoryName { owner: string; repo: string }
 

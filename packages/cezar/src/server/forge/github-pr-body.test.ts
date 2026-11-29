@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderHandoffRecords } from '../../handoff.ts';
-import { buildPrBody } from './github.ts';
+import { buildPrBody } from '../draft-pr.ts';
 
 const FOOTER = `\n\n---\n\n🤖 made with Squawk`;
 const journal = (goal: string, log: string) => `# Handoff\n\n## Goal\n\n${goal}\n\n## Progress log\n\n${log}\n## Resume notes\n\nnext: review\n`;

@@ -5,7 +5,7 @@ import { AutomationCandidateChangedError, type GithubCandidate, type GithubPolle
 import { readUnderCanonicalName, type GithubRepository } from './github-repository.ts';
 import { AutomationProjectUnavailableError, ScheduleRunner, type ScheduleLauncher } from './schedule-runner.ts';
 import { ProjectMigrationFencedError } from '../../project-fence.ts';
-import { GithubRateLimitedError } from '../../server/forge/github-request-gate.ts';
+import { GithubRateLimitedError } from '../../core/github-request-gate.ts';
 import type { AutomationLease, AutomationStore } from './store.ts';
 import { isGithubAutomation, isScheduleAutomation, type AutomationDefinition, type AutomationRuntimeState, type GithubAutomationDefinition } from './types.ts';
 

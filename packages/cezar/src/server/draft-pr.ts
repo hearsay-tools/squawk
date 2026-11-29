@@ -1,26 +1,38 @@
-import { fallbackProjectWriteError } from '../../project-paths.ts';
-import { productEnv } from '../../core/product-env.ts';
-import { withoutHomeEnv } from '../../core/agent-env.ts';
-import { execFile, type ExecFileException } from 'node:child_process';
-import { gitEnv, runGit, type RunGitError } from '../../git-command.ts';
+import { fallbackProjectWriteError } from '../project-paths.ts';
+import { productEnv } from '../core/product-env.ts';
+import { withoutHomeEnv } from '../core/agent-env.ts';
+import { runGit, type RunGitError } from '../git-command.ts';
 import { exactLineIndex, nextLineIndex } from '@open-mercato/cezar-contract/handoff';
-import { autosaveCommit } from '../../autosave-commit.ts';
-import { headLeftTaskBranch } from '../../task-branch-head.ts';
-import type { ForgeCreatePullRequestInput, ForgeCreatePullRequestOutcome } from '../../core/forge-registry.ts';
-import type { DraftPrInput, DraftPrOutcome } from './types.ts';
+import { autosaveCommit } from '../autosave-commit.ts';
+import { headLeftTaskBranch } from '../task-branch-head.ts';
+import type { RunRecord } from '../runs/store.ts';
+import { NO_FORGE_REASON, type ProjectForge } from './project-forge.ts';
 
 // ---- draft-PR creation (review gate, spec 009) ------------------------------
-// Final autosave-commit → `git push -u origin cez/<id8>` → `gh pr create
-// --draft`, all executed in the task worktree (gh picks the repo up from the
-// worktree's remote). Every failure maps to a one-line human error — the GUI
-// shows it as a toast plus the manual `git merge <branch>` fallback. Never throws.
+// Final autosave-commit → `git push -u origin cez/<id8>` → the project forge's
+// `createPullRequest` (spec 2026-11-28-forge-plugin-seam), git executed in the task
+// worktree. Every failure maps to a one-line human error — the GUI shows it as a toast
+// plus the manual `git merge <branch>` fallback. Never throws.
 
-const PR_URL_RE = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/;
 const PUSH_TIMEOUT_MS = 60_000;
 const PROGRESS_LINES_MAX = 10;
+/** The number of the fake PR a dry run reports. */
+const DRY_RUN_PR_NUMBER = 777;
+
+export type DraftPrOutcome =
+  | { ok: true; url: string; dryRun: boolean }
+  | { ok: false; error: string };
+
+export interface DraftPrInput {
+  run: RunRecord;
+  /** The task's handoff.md — becomes the PR body (goal + progress skim). */
+  handoffText: string;
+  /** The project's forge; null when no forge serves the project's remote. */
+  projectForge: ProjectForge | null;
+}
 
 export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome> {
-  const { run } = input;
+  const { run, projectForge } = input;
   const worktree = run.worktreePath;
   const branch = run.branch;
   if (!worktree || !branch) {
@@ -32,19 +44,20 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
 
   const unsaved = await saveFinalWork(worktree, branch);
   if (unsaved) return { ok: false, error: unsaved };
+  if (!projectForge) return { ok: false, error: `${NO_FORGE_REASON} Merge the branch locally.` };
 
-  // DRY-RUN (CEZ_DRY_RUN=1): no push, no gh — simulate success with a fake PR
-  // URL so the whole review → PR flow is testable without GitHub.
+  // DRY-RUN (HSQ_DRY_RUN=1): no push, no forge call — simulate success with the forge's URL of
+  // a fake PR, so the whole review → PR flow is testable without a forge.
   if (productEnv('DRY_RUN') === '1') {
-    return { ok: true, url: 'https://github.com/open-mercato/demo/pull/777', dryRun: true };
+    return { ok: true, url: projectForge.forge.pullRequestUrl({ ...projectForge.remote, number: DRY_RUN_PR_NUMBER }), dryRun: true };
   }
 
-  const remote = await execTool(['remote', 'get-url', 'origin'], worktree, 'git');
+  const remote = await execGit(['remote', 'get-url', 'origin'], worktree);
   if (!remote.ok || !remote.stdout.trim()) {
     return { ok: false, error: 'no git remote — add one (git remote add origin <url>) or merge the branch locally' };
   }
 
-  const push = await execTool(['push', '-u', 'origin', branch], worktree, 'git', PUSH_TIMEOUT_MS);
+  const push = await execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS);
   if (!push.ok) {
     return { ok: false, error: `git push failed — ${tail(push.stderr) || 'unknown error'}` };
   }
@@ -53,38 +66,32 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
   // Target the branch the worktree forked from (config `baseBranch`) — without
   // --base, gh aims at the repo default (main) even when work started on
   // develop. `origin/x` normalizes to `x`; a raw sha (detached-HEAD fork
-  // point) can't be a PR base, so gh falls back to the default branch.
+  // point) can't be a PR base, so the forge falls back to the default branch.
   const prBase = run.baseBranch?.replace(/^origin\//, '');
   const base = prBase && !/^[0-9a-f]{7,40}$/i.test(prBase) ? prBase : undefined;
-  const pr = await createGithubPullRequest(worktree, { branch, ...(base ? { base } : {}), title: run.title, body, draft: true });
-  return pr.ok ? { ...pr, dryRun: false } : pr;
+  const pr = await createForgePullRequest(projectForge, { branch, ...(base ? { base } : {}), title: run.title, body, draft: true });
+  if (!pr.ok) return pr;
+  // The run records only a URL its own forge reads back as a PR.
+  if (!readsBack(projectForge, pr.url)) return { ok: false, error: 'forge returned no PR URL' };
+  return { ok: true, url: pr.url, dryRun: false };
 }
 
-/**
- * `gh pr create` for a branch Squawk already pushed, run in `cwd` (gh picks the repo up from its
- * remote). Every failure maps to a one-line human error. Never throws.
- */
-export async function createGithubPullRequest(cwd: string, input: ForgeCreatePullRequestInput): Promise<ForgeCreatePullRequestOutcome> {
-  const pr = await execTool(
-    ['pr', 'create', ...(input.draft ? ['--draft'] : []), '--head', input.branch, ...(input.base ? ['--base', input.base] : []), '--title', input.title, '--body', input.body],
-    cwd,
-    'gh',
-    PUSH_TIMEOUT_MS,
-  );
-  if (!pr.ok) {
-    if (pr.notFound) {
-      return { ok: false, error: 'gh not found — install the GitHub CLI and run `gh auth login`, or merge the branch locally' };
-    }
-    const hint = /auth|log ?in|credential/i.test(pr.stderr) ? ' (try `gh auth login`)' : '';
-    return { ok: false, error: `gh pr create failed — ${tail(pr.stderr) || 'unknown error'}${hint}` };
-  }
+/** Whether the forge parses `url` as one of its PRs; a parser that throws says no. */
+function readsBack({ forge }: ProjectForge, url: string): boolean {
+  try { return forge.parsePullRequestUrl(url) !== null; } catch { return false; }
+}
 
-  // gh prints the PR URL on stdout; some versions echo it to stderr instead.
-  const match = PR_URL_RE.exec(`${pr.stdout}\n${pr.stderr}`);
-  if (!match) {
-    return { ok: false, error: 'gh pr create returned no PR URL — check `gh pr list` manually' };
+/** The forge's `createPullRequest`, held to its never-throws contract. */
+async function createForgePullRequest(
+  { forge, client }: ProjectForge, input: Parameters<ProjectForge['client']['createPullRequest']>[0],
+): Promise<DraftPrOutcome> {
+  try {
+    const outcome = await client.createPullRequest(input);
+    if (!outcome.ok) return { ok: false, error: outcome.error };
+    return typeof outcome.url === 'string' ? { ok: true, url: outcome.url, dryRun: false } : { ok: false, error: 'forge returned no PR URL' };
+  } catch (error) {
+    return { ok: false, error: `forge \`${forge.id}\` could not create the PR — ${error instanceof Error ? error.message : String(error)}` };
   }
-  return { ok: true, url: match[0] };
 }
 
 /** Why the task branch cannot hold the run's final state, or `undefined` once it does. */
@@ -139,32 +146,16 @@ interface ExecResult {
   ok: boolean;
   stdout: string;
   stderr: string;
-  /** True when the binary itself is missing (ENOENT). */
-  notFound: boolean;
 }
 
-function execTool(args: string[], cwd: string, bin: 'git' | 'gh', timeoutMs = 30_000): Promise<ExecResult> {
+function execGit(args: string[], cwd: string, timeoutMs = 30_000): Promise<ExecResult> {
   // Nobody can answer a prompt here: git opens /dev/tty directly, so
   // piped stdio is not enough to stop it. Without this a `git push` that
   // cannot authenticate hangs for the whole timeout and surfaces as a
   // blank one-minute stall instead of git's own "could not read Username".
   const env = { GIT_TERMINAL_PROMPT: '0' };
   const baseEnv = withoutHomeEnv(process.env);
-  const options = { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 };
-  return new Promise((resolve) => {
-    const done = (err: ExecFileException | null, stdout: string | undefined, stderr: string | undefined): void =>
-      resolve({
-        ok: !err,
-        stdout: stdout ?? '',
-        stderr: stderr ?? '',
-        notFound: err?.code === 'ENOENT',
-      });
-    if (bin === 'git') {
-      runGit(args, { ...options, env, baseEnv })
-        .then(({ stdout, stderr }) => done(null, stdout, stderr), (error: RunGitError) => done(error, error.stdout, error.stderr));
-    } else {
-      execFile(bin, args, { ...options, encoding: 'utf8', env: gitEnv(env, baseEnv) }, done);
-    }
-  });
+  return runGit(args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env, baseEnv })
+    .then(({ stdout, stderr }) => ({ ok: true, stdout: stdout ?? '', stderr: stderr ?? '' }),
+      (error: RunGitError) => ({ ok: false, stdout: error.stdout ?? '', stderr: error.stderr ?? '' }));
 }
-
