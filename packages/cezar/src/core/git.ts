@@ -115,28 +115,38 @@ async function readRepoInfo(dir: string): Promise<{ info: RepoInfo | null; compl
     if (split < 0) return { info: null, complete: true };
     const root = output.slice(0, split);
     const branch = output.slice(split + 1);
-    let remote: string | undefined;
-    let complete = true;
-    try {
-      remote = (await git(root, ['remote', 'get-url', 'origin'])).trim() || undefined;
-    } catch {
-      // No remote named `origin` — fall back to the first configured remote,
-      // so repos whose only remote is named e.g. `github` or `upstream` still
-      // get forge detection. A repo with no remote lists none.
-      try {
-        const names = (await git(root, ['remote'])).split('\n').map((n) => n.trim()).filter(Boolean);
-        if (names[0]) {
-          remote = (await git(root, ['remote', 'get-url', names[0]])).trim() || undefined;
-        }
-      } catch {
-        // `git remote` itself failed: the remote is unknown, not absent.
-        complete = false;
-      }
-    }
+    const { remote, complete } = await readRemote(root);
     return { info: { root, branch, remote }, complete };
   } catch {
     return { info: null, complete: true };
   }
+}
+
+/** The remote forge detection reads, and whether discovery finished. */
+async function readRemote(root: string): Promise<{ remote: string | undefined; complete: boolean }> {
+  try {
+    return { remote: (await git(root, ['remote', 'get-url', 'origin'])).trim() || undefined, complete: true };
+  } catch {
+    // No remote named `origin` — fall back to the first configured remote,
+    // so repos whose only remote is named e.g. `github` or `upstream` still
+    // get forge detection. A repo with no remote lists none.
+    try {
+      const names = (await git(root, ['remote'])).split('\n').map((n) => n.trim()).filter(Boolean);
+      return { remote: names[0] ? (await git(root, ['remote', 'get-url', names[0]])).trim() || undefined : undefined, complete: true };
+    } catch {
+      // `git remote` itself failed: the remote is unknown, not absent.
+      return { remote: undefined, complete: false };
+    }
+  }
+}
+
+/**
+ * The remote `getRepoInfo` reports, read on its own: it also answers for an unborn HEAD (a
+ * repository before its first commit), where `getRepoInfo` answers null. Undefined outside a
+ * repository or without a remote. Not cached: callers ask only when `getRepoInfo` gave null.
+ */
+export async function getRepoRemote(dir: string): Promise<string | undefined> {
+  return (await readRemote(dir)).remote;
 }
 
 /** Resolve an owned branch without depending on a retained worktree. */

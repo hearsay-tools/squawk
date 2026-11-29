@@ -3,7 +3,7 @@
  * matched through the forge registry, and the project client the matched definition opens for
  * the checkout. Every server caller that talks to a forge for one project goes through here.
  */
-import { getRepoInfo } from '../core/git.ts';
+import { getRepoInfo, getRepoRemote } from '../core/git.ts';
 import { forgeForRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeRemote } from '../core/forge-registry.ts';
 import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 import type { RepoHandle } from '../runs/store.ts';
@@ -32,9 +32,16 @@ export function openRemoteForge(repoRoot: string, remote: string | undefined): P
   return { forge: match.forge, remote: match.remote, client: match.forge.open({ repoRoot, remote: match.remote }) };
 }
 
-/** The registry resolver: `origin` from the cached repo info, then the first matching forge. */
+/** The remote a project's forge reads: the cached repo info's, or, on an unborn HEAD (no repo
+ *  info before the first commit), the remote read on its own. */
+export async function projectRemote(repoRoot: string): Promise<string | undefined> {
+  const info = await getRepoInfo(repoRoot);
+  return info ? info.remote : getRepoRemote(repoRoot);
+}
+
+/** The registry resolver: the project's remote, then the first matching forge. */
 export const resolveProjectForge: ProjectForgeResolver = async (repoRoot) =>
-  openRemoteForge(repoRoot, (await getRepoInfo(repoRoot))?.remote);
+  openRemoteForge(repoRoot, await projectRemote(repoRoot));
 
 /** The web root of a project forge's repository: `https://<host>/<owner>/<repo>`, from the parsed
  *  remote, so remote credentials never reach it. */
