@@ -196,9 +196,19 @@ keeps the first line of `stderr` as the reason.
    - Two `ensure` calls at once may both spawn. Only one server commits the claim; the other
      exits. An `ensure` that dies at any point changes nothing: the server it spawned holds its
      own claim, and the next `ensure` waits for it or adopts it.
-   - The start uses `systemd-run --user` when the machine has a user systemd, and a new session
-     with no terminal otherwise. The server must outlive the SSH session
-     ([Process exits](#process-exits-remote-server-and-tunnel)).
+   - The server must outlive every SSH session, also the tunnel's: a network break must not
+     stop the tasks. `ensure` therefore spawns only by a method it has checked on that machine:
+     1. **User systemd with linger on:** `systemd-run --user`. Without linger, the user's
+        systemd and its services stop when the user's last session ends. If linger is off,
+        `ensure` first runs `loginctl enable-linger` for its own user, which needs no other
+        right where the machine's policy allows it.
+     2. **A new session with no terminal,** on a machine with no logind (macOS) or where
+        logind does not end a user's processes with the session (`KillUserProcesses=no`, read
+        from logind). Where logind does end them, a new session does not leave the session
+        scope, so this method is not used.
+     3. **Neither holds:** `ensure` starts nothing. The host state is `cannot-persist` and
+        names the one command the machine's operator runs (`loginctl enable-linger <user>`
+        with the needed right).
 4. **Tunnel.** Start `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote>` as a child of the main
    server, with `ExitOnForwardFailure=yes` and keep-alives.
 5. **Verify.** Call the identity route through the tunnel. The install id must match the entry
@@ -297,6 +307,7 @@ At the root, the All tasks page, search and the attention marks cover every host
 | `identity-changed` | The install id differs from the saved one | `409 host-identity-changed` |
 | `several-servers` | Several unmanaged servers run there and the entry pins none | `409 host-several-servers` |
 | `paused` | The operator ran `hsq host stop`; nothing connects until `hsq host start` | `409 host-paused` |
+| `cannot-persist` | No start method on the machine survives the end of the SSH session; nothing was started | `502 host-unreachable` |
 
 `hsq host stop <id>` first sets `paused` in the entry, then closes the tunnel, then stops the
 managed server if the start claim names one that this home started. For an unmanaged server it
@@ -344,7 +355,8 @@ code was not changed.
 
 Not tested in the spike: a different version on each side, a real agent CLI, `hsq
 server-install`, pasted images, the preview socket, a cockpit under a router basename, and
-`systemd-run --user`. The first slice that touches each one tests it.
+the start methods. The spike started the server by hand in a container, as root, with no
+session end that mattered. The first slice that touches each one tests it.
 
 The findings set these rules: the gateway sends no `Origin` (section 3); the host is in the URL
 and in the storage keys (sections 4 and State restore cases); an offline host is marked
@@ -431,7 +443,8 @@ host, nothing changes. Details and shared files are in
 | Remote server, normal stop | `hsq host stop <id>`, `hsq host update <id>`, or the machine's own operator | The main server sends the stop only for the managed server that the start claim names for this home. Running tasks there end as they do on any server stop. |
 | After `hsq host stop <id>` | Nothing starts it again | The entry is `paused`. The supervisor does not retry and a gateway call answers `409 host-paused`, also after the retry interval and after a restart of the main server. Only `hsq host start <id>` connects again. |
 | The SSH command that started the server is interrupted before the server listens | The remote `ensure` may die with it | A server that was already spawned continues and holds its own claim; the next `ensure` waits for it. If no server was spawned, or the server died before it listened, no claim is live and the next `ensure` spawns one. |
-| The SSH command or the SSH session ends after the server started | Nothing | The server continues to run: a user systemd unit, or its own session with no terminal. The slice tests session end under `KillUserProcesses=yes` and names the result. |
+| The SSH command or the SSH session ends after the server started | Nothing | The server continues to run, because `ensure` starts it only by a method checked to survive: a user systemd unit with linger on, or a new session where logind does not end user processes. On a machine where neither holds, no server was started and the host is `cannot-persist`. |
+| The user's last session ends (the tunnel drops) | Nothing | The same: with linger on, the user's systemd stays; with the second method, the process is not tied to a session. |
 | The main server stops or restarts | Nothing stops the remote server | The tunnel child ends with the main server. Tasks on the host continue. After the restart the supervisor connects again. |
 | The remote machine restarts | The machine | No server runs there. The next connect starts one. Tasks that ran there recover as on any server start. |
 | The start claim is deleted or forged | — | Deleted: the server counts as unmanaged and the main server no longer stops it. Forged: a stop reaches only a process that both the claim and a live cockpit lease name, and the server writes its own lease. |

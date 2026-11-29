@@ -68,9 +68,10 @@ no saved host, every slice leaves shipped behavior unchanged.
 - `hsq host-server ensure|status|stop --json`: the commands the main server runs on the remote
   machine. The server process holds the start claim in `host-server.db` itself, from its first
   action; `ensure` only spawns and reads.
-- The start method: `systemd-run --user` when a user systemd answers, else a new session with
-  no terminal through the existing detached-spawn helper. Test session end under
-  `KillUserProcesses=yes` on a real machine and record the result in the spec's Evidence.
+- The start methods of spec section 2: user systemd with linger on (try
+  `loginctl enable-linger` for the own user first), else a new session with no terminal through
+  the existing detached-spawn helper where logind does not end user processes, else the state
+  `cannot-persist` and no start.
 - One supervisor per host: jittered capped backoff, one immediate attempt on demand, the states
   of spec section 6. A paused host gets no attempt.
 - `hsq host test <id>` (run the bootstrap once and print each step), `hsq host start <id>`,
@@ -82,8 +83,11 @@ no saved host, every slice leaves shipped behavior unchanged.
   by a retry that ends with exactly one serving server, an interrupted archive copy, and a stopped host that stays
   stopped past the retry interval and a restart; the unpacked runtime starts on a machine with
   no other `node_modules`, built from a global npm install, an `npx` install and a pnpm
-  checkout; one live run against a real machine that reaches `connected`, survives the end of
-  the SSH session and is adopted by a second connect.
+  checkout; live runs on real machines, with the results recorded in the spec's Evidence: with
+  linger on, the server survives the end of every session of the user; with
+  `KillUserProcesses=yes` and linger refused, the host is `cannot-persist` and no server
+  process is left; on a machine with no user systemd, the second method survives; a second
+  connect adopts the running server.
 
 ### S4 — Gateway and the cockpit under a host prefix
 
