@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 
 import { WB_MAX_STEPS } from '@/lib/workflow-builder'
-import { WbAddStepDialog, WbAside, WbAutoPanel, WbConfirmDialogs, WbImportDialog, WbMetadata } from './workflows-builder-sections'
+import { WbAddStepDialog } from './workflows-step-authoring'
+import { WbAside, WbAutoPanel, WbConfirmDialogs, WbImportDialog, WbMetadata } from './workflows-builder-sections'
 
 const skill: Skill = { id: 'check', name: 'check', description: 'Check the result', path: '.ai/skills/check.md', scope: 'repo' }
 const saved: WorkflowDef = { name: 'saved', source: 'file', path: '.ai/cezar/workflows/saved.yaml', steps: [{ id: 's', skill: 'check' }] }
@@ -79,7 +80,7 @@ describe('auto chain panel', () => {
 
 describe('workflow skill picker', () => {
   function pickerProps() {
-    return { open: true, onOpenChange: vi.fn(), query: '', onQueryChange: vi.fn(), matches: [skill], skillsCount: 1, error: null, selectedSkill: null, onSelectSkill: vi.fn(), stepsCount: 0, onCloseAutoFocus: vi.fn(), onCancel: vi.fn(), onAdd: vi.fn() }
+    return { open: true, onOpenChange: vi.fn(), query: '', onQueryChange: vi.fn(), matches: [skill], skillsCount: 1, error: null, selectedSkill: null, onSelectSkill: vi.fn(), stepsCount: 0, onCloseAutoFocus: vi.fn(), onCancel: vi.fn(), onAdd: vi.fn(), kind: 'skill' as const, onKindChange: vi.fn(), text: '', onTextChange: vi.fn(), onAddText: vi.fn() }
   }
 
   it('selects a skill, filters, adds the selection and cancels', () => {
@@ -93,7 +94,7 @@ describe('workflow skill picker', () => {
     fireEvent.change(screen.getByLabelText('Filter skills'), { target: { value: 'query' } })
     expect(props.onQueryChange).toHaveBeenCalledWith('query')
     rerender(<WbAddStepDialog {...props} selectedSkill="check" stepsCount={WB_MAX_STEPS - 1} />)
-    expect((screen.getByRole('radio') as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('radio', { name: /check/ }) as HTMLInputElement).checked).toBe(true)
     expect(add.disabled).toBe(false)
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByText(/No matching skills/)).toBeNull()
@@ -121,7 +122,7 @@ describe('workflow skill picker', () => {
     expect(screen.getByText('No matching skills.')).toBeTruthy()
     rerender(<WbAddStepDialog {...props} error="offline" />)
     expect(screen.getByRole('alert').textContent).toContain('offline')
-    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: 'Available skills' })).toBeNull()
   })
 })
 

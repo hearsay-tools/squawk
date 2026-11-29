@@ -84,3 +84,11 @@ export function labelChipStyle(color: string | undefined): CSSProperties {
     color: `color-mix(in srgb, ${solid} 50%, var(--foreground))`,
   }
 }
+
+/** Inline style for a label colour dot: the solid label colour, so a dark label stays a visible
+ *  dot on a dark surface. Its hairline ring comes from the caller's classes. Falls back to the
+ *  neutral border token when no colour is known. */
+export function labelDotStyle(color: string | undefined): CSSProperties {
+  if (!color || !/^[0-9a-fA-F]{6}$/.test(color)) return { backgroundColor: 'var(--border)' }
+  return { backgroundColor: `#${color}` }
+}

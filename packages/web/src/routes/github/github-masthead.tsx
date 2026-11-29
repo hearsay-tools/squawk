@@ -12,11 +12,12 @@ type GithubPageActionsProps = { automationsAvailable: boolean; refreshing: boole
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
-export function githubHeaderProps({ view, activeFilter, isDesktop, rawFilterParam, n, gh, actions }: {
+export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n, gh, actions }: {
   view: GithubView
   activeFilter: GithubFilter
   isDesktop: boolean
-  rawFilterParam: string | null
+  /** The URL names a list (`?filter=` or a narrow), not the bare entry. */
+  listInUrl: boolean
   n: string | undefined
   gh: GithubData
   actions: GithubPageActionsProps
@@ -35,7 +36,7 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, rawFilterPara
       </span>
     ) : undefined,
     secondaryActions: <GithubPageActions {...actions} />,
-    headerExtra: rawFilterParam !== null && n === undefined ? (
+    headerExtra: listInUrl && n === undefined ? (
       <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center gap-3 md:hidden">
         <Link to="/github" data-slot="gh-back-filters" className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
