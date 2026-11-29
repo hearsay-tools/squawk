@@ -172,7 +172,12 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
     <div id={id} data-slot="gh-row-summary" className="flex flex-col gap-3 px-3 pb-4 md:pl-[34px]">
       <div data-slot="gh-row-body" className="text-[13px] leading-relaxed text-soft-foreground">
         {body ? (
-          <div className="line-clamp-3 [overflow-wrap:anywhere]"><Markdown inline>{body}</Markdown></div>
+          // The real Markdown parser in block mode, so paragraphs keep their breaks and fences
+          // and reference links parse as Markdown does. About three lines show; headings, code,
+          // images and tables are left to the detail page. Document mode fetches no image: opening
+          // a row must not load remote content. Inert: links past the crop would otherwise sit in
+          // the tab order before the row's actions; the detail page has them.
+          <div data-slot="gh-row-excerpt" inert className={ROW_EXCERPT_CLASS}><Markdown document>{body}</Markdown></div>
         ) : thread.isPending ? (
           <Skeleton className="h-4 w-2/3" />
         ) : thread.isError || thread.data?.available === false ? (
@@ -221,6 +226,12 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
     </div>
   )
 }
+
+const ROW_EXCERPT_CLASS = cn(
+  'max-h-[calc(3lh)] overflow-hidden [overflow-wrap:anywhere]',
+  '[&_*]:!my-0 [&_p+*]:!mt-1 [&_ul]:list-inside [&_ol]:list-inside',
+  '[&_:is(h1,h2,h3,h4,h5,h6,pre,img,table,hr,[data-streamdown="code-block"],[data-streamdown="table-wrapper"],[data-streamdown="image-wrapper"],[data-streamdown="mermaid-block"])]:hidden',
+)
 
 /** The separator between a list row's meta facts; decorative, so screen readers skip it. */
 function MetaDot() {

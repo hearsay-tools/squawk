@@ -1,9 +1,9 @@
 import './github-layout.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
-import { Virtualizer } from 'virtua'
+import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { Navigate } from '@/lib/project-router'
 
@@ -609,6 +609,18 @@ function GithubListRows({ items, rows, paging }: {
   paging: GithubListPaging
 }) {
   const { setRowsEl, scrollOwner, listEl, scrollOwnerRef, startMargin } = paging
+  const virtualizer = useRef<VirtualizerHandle>(null)
+  // Back from a detail page lands on the row it was opened from (the route kept that row open),
+  // not the top of the list. Once per mount, after the virtualizer exists: the shell's own reset
+  // to the top runs in a layout effect, before this.
+  const revealed = useRef(false)
+  useEffect(() => {
+    if (revealed.current || !scrollOwner) return
+    revealed.current = true
+    const index = items.findIndex((item) => item.url === rows.expandedUrl)
+    // Start, not center: an open summary taller than the view would push its row above it.
+    if (index >= 0) virtualizer.current?.scrollToIndex(index, { align: 'start' })
+  }, [scrollOwner, items, rows.expandedUrl])
   // The item wrapper carries what the old `ul > li` selectors did: a virtualizer puts
   // its own element around each child, so a sibling selector cannot reach the next row.
   const rendered = items.map((item, index) => (
@@ -626,7 +638,7 @@ function GithubListRows({ items, rows, paging }: {
   return (
     <div ref={setRowsEl} data-slot="gh-rows" data-virtualized={scrollOwner ? 'true' : undefined} role="list">
       {scrollOwner ? (
-        <Virtualizer key={scrollOwner === listEl ? 'list' : 'main'} scrollRef={scrollOwnerRef} startMargin={startMargin}>
+        <Virtualizer ref={virtualizer} key={scrollOwner === listEl ? 'list' : 'main'} scrollRef={scrollOwnerRef} startMargin={startMargin}>
           {rendered}
         </Virtualizer>
       ) : rendered}
@@ -691,12 +703,21 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
   searchPayload: GithubSearchData | null
   rows: GithubRowContext
 }) {
+  // A hit sits outside the virtualized rows, so Back reveals its open row by element.
+  const list = useRef<HTMLUListElement>(null)
+  const revealed = useRef(false)
+  useEffect(() => {
+    if (revealed.current) return
+    revealed.current = true
+    const open = list.current?.querySelector('[data-slot="gh-row"][aria-expanded="true"]')
+    open?.scrollIntoView({ block: 'start' })
+  }, [])
   return (
     <div data-slot="gh-search-hits">
       <p className="px-4 pt-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
         Found on GitHub{searchPayload?.truncated ? ' (first matches)' : ''}
       </p>
-      <ul className="flex flex-col gap-0.5 px-2 pb-2">
+      <ul ref={list} className="flex flex-col gap-0.5 px-2 pb-2">
         {hits.map((item) => (
           <li key={item.url}>
             {renderGithubRow(item, rows)}
