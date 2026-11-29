@@ -14,7 +14,6 @@ const srcRoot = fileURLToPath(new URL('.', import.meta.url));
 /** Registry definition modules may call seal. Production boot may not, except boot.ts. */
 const SEAL_ALLOWLIST = new Set([
   'boot.ts',
-  'built-in-forges.ts',
   'built-in-launch-parts.ts',
   'built-in-run-slots.ts',
   'core/capability-registry.ts',
@@ -186,8 +185,11 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['extra', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['github', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['extra', 'host']]);
     expect(report.failed).toEqual([]);
+    // `hsq plugins` names the bundled GitHub forge.
+    expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions.forges).toEqual(['github']);
+    expect((await import('./plugin/cli.ts')).formatPluginReport(report)).toMatch(/^ {2}github {2}bundled {2}.*\n {4}forges: github$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -243,7 +245,7 @@ it('does not load host plugins twice when a failed hook is retried', async () =>
     await boot.bootRuntime({ pluginsDir: dir });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'jobs', 'mcp', 'extra']);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'github', 'jobs', 'mcp', 'extra']);
     expect(report.failed).toEqual([]);
     expect((await import('./core/cli-registry.ts')).cliCommand('extra')?.name).toBe('extra');
   } finally {
@@ -338,7 +340,7 @@ it('boots with no bundled runner when bundledRunnersDir is empty and reuses that
     expect(runners.registeredRunners().map(runner => [runner.id, runner.display.displayName])).toEqual([['claude', 'Host Claude']]);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([emptyBundled, bundledFeaturesDir(), hostDir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['claude', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['github', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['claude', 'host']]);
     expect(report.failed).toEqual([]);
   } finally {
     rmSync(emptyBundled, { recursive: true, force: true });

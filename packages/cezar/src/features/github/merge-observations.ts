@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { archivePullRequestIdentitySchema, mergedPullRequestSchema, type ArchivePullRequestIdentity, type MergedPullRequest } from '@open-mercato/cezar-contract/runs';
-import { archivePullRequests, pullRequestKey } from './runs/pull-requests.ts';
+import { archivePullRequests, pullRequestKey } from '../../runs/pull-requests.ts';
 
 const observationSchema = z.object({
   number: z.number().int().positive(),

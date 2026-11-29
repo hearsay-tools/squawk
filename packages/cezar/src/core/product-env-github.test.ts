@@ -3,7 +3,7 @@ import { resolveCockpit } from '../task-cli/discovery.ts';
 import { TaskCliError } from '../task-cli/http.ts';
 import type { DraftPrInput } from '../server/draft-pr.ts';
 import { openedForge, TEST_GITHUB_REMOTE } from '../server/forge-fixture.testkit.ts';
-import { githubForge } from '../server/forge/github-forge.ts';
+import { githubForge } from '../features/github/github-forge.ts';
 
 const projectForge = () => openedForge(githubForge, '/repo', TEST_GITHUB_REMOTE);
 
@@ -23,7 +23,7 @@ vi.mock('../autosave-commit.ts', async importOriginal => ({
 vi.mock('../task-branch-head.ts', () => ({ headLeftTaskBranch: async () => undefined }));
 
 import { createDraftPr } from '../server/draft-pr.ts';
-import { fetchGithubPrDiff, fetchGithubChecks } from '../server/forge/github.ts';
+import { fetchGithubPrDiff, fetchGithubChecks } from '../features/github/github.ts';
 
 afterEach(() => { vi.unstubAllEnvs(); tools.output.mockReset(); });
 

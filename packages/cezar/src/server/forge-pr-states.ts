@@ -56,7 +56,7 @@ async function readState(projectForge: ProjectForge, number: number): Promise<Fo
   }
 }
 
-/** The ref-status answer from `readPullRequest`. `prs` is at most `GH_REF_STATUS_MAX` long. */
+/** The ref-status answer from `readPullRequest`. `prs` is at most `REFERENCE_STATUS_MAX` long. */
 export async function pullRequestRefStatuses(projectForge: ProjectForge, prs: readonly number[]): Promise<GithubRefStatusData> {
   const states = await Promise.all(prs.map(number => readState(projectForge, number)));
   const out: Record<number, ReferenceStatus> = {};

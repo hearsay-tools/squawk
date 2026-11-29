@@ -2,7 +2,7 @@
  *  remote `/api/v1/health` reports (`repo.remote`), via `useProjectRepoBase`. Handles the scheme forms
  *  (`https://`, `ssh://`, credentials, port) and the scp-like `git@github.com:owner/repo.git`;
  *  undefined for every non-github.com host, local path, or absent remote — the cockpit only knows
- *  how to spell GitHub issue URLs. Mirrors the server's `parseRemote` (`src/server/forge/index.ts`),
+ *  how to spell GitHub issue URLs. Mirrors the server's `parseRemote` (`src/core/forge-registry.ts`),
  *  duplicated rather than imported because that module is server-only. */
 export function githubRepoBase(remote: string | undefined): string | undefined {
   if (!remote) return undefined

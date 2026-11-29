@@ -21,6 +21,8 @@ export type {
 } from '../core/forge-registry.ts';
 /** Throw it from a forge method to report a rate limit: pollers pause instead of failing. */
 export { ForgeRateLimitedError } from '../core/forge-registry.ts';
+/** Throw it from a project client's `prDiff` for a pull request the forge does not have. */
+export { ForgePrNotFoundError } from '../core/forge-registry.ts';
 export type {
   ForgeCheck,
   ForgeChecksObservation,

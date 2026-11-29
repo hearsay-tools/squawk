@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CiWait, CiPrIdentity } from '@open-mercato/cezar-contract';
 import { CiWatcherSupervisor } from './supervisor.ts';
-import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState } from './github.ts';
-import type { GithubMergeRequest } from './merge-progress.ts';
+import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState } from '../features/github/ci-wait/github.ts';
+import type { GithubMergeRequest } from '../features/github/ci-wait/merge-progress.ts';
 
 /** A PR wait with `until: 'merge'` (hearsay-tools/cezarion#1425): it polls the PR's state and ends
  *  only on GitHub's merge or close, a conflict it was asked to wake on, an error, its deadline or

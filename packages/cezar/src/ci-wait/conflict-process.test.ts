@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { GithubCiClient } from './github.ts';
+import { GithubCiClient } from '../features/github/ci-wait/github.ts';
 import { CiWatcherSupervisor } from './supervisor.ts';
 
 // Control the supervisor probe, leaving real child processes and termination clocks intact.

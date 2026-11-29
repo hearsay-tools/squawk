@@ -1,5 +1,5 @@
 import { productEnv } from '../../core/product-env.ts';
-import { githubContext, type GithubContext } from '../github-cli.ts';
+import { githubContext, type GithubContext } from '../../server/github-cli.ts';
 import {
   CACHE_MS,
   firstLine,

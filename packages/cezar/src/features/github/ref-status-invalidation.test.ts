@@ -11,7 +11,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../../runs/store.ts';
 import type { RunManager } from '../../workflows/run.ts';
-import { apiRequest } from '../loopback-request.testkit.ts';
+import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { __seedRefStatusCacheForTests, readCachedRefStatuses, createGithubDriver, fetchGithubItem } from './github.ts';
 const execFileMock = vi.hoisted(() => vi.fn());
 /** `gh` goes to `execFileMock`, which answers through a promisify-style callback; every other
@@ -29,7 +29,7 @@ vi.mock('node:child_process', async original => {
   return { ...actual, execFile };
 });
 
-import { createApp } from '../server.ts';
+import { createApp } from '../../server/server.ts';
 
 /**
  * The two places Squawk changes a pull request itself — and therefore the two places it must stop

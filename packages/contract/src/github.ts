@@ -237,6 +237,10 @@ export type GithubSearchData = z.infer<typeof githubSearchDataSchema>;
  */
 const recheckAfterMsSchema = z.number().nullable();
 
+/** How many PR numbers a single `/github/checks` request may name: the route 400s past it, and
+ *  the cockpit caps its batches to match. */
+export const CHECKS_MAX = 100;
+
 /**
  * `GET /api/v1/github/ref-status?prs=…&issues=…` — batched status for the PR/issue chips a task
  * table is painting. The additive sibling of `/github/checks`: same cache-behind-the-route shape,

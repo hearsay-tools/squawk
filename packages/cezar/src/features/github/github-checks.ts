@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { CHECKS_MAX } from '@open-mercato/cezar-contract/github';
 import { productEnv } from '../../core/product-env.ts';
-import { gh, githubContext, parseOwnerName } from '../github-cli.ts';
+import { gh, githubContext, parseOwnerName } from '../../server/github-cli.ts';
 import {
   CACHE_MS,
   firstLine,
@@ -69,7 +70,7 @@ export type GithubChecksData =
   | { available: false; reason: string };
 
 /** PR numbers per checks query. */
-export const GH_CHECKS_MAX = 100;
+export const GH_CHECKS_MAX = CHECKS_MAX;
 
 function prChecksQuery(numbers: number[]): string {
   const aliases = numbers

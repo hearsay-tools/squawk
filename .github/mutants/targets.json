@@ -236,7 +236,7 @@
       "checkPublicSite"
     ]
   },
-  "packages/cezar/src/server/forge/github-merge-state.ts": {
+  "packages/cezar/src/features/github/github-merge-state.ts": {
     "tier": "logic",
     "guards": [
       "mergeCheckState",

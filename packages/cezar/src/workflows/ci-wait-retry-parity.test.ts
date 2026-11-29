@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { parityRunners } from '../core/parity-classes.testkit.ts';
-import { CiGithubError, GithubCiClient } from '../ci-wait/github.ts';
+import { CiGithubError, GithubCiClient } from '../features/github/ci-wait/github.ts';
 import { manager, store, root, restart, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { ciNativeMessages } from './waits-parity.testkit.ts';

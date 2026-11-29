@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { activityPrProgressSchema } from '@open-mercato/cezar-contract/activity';
-import type { GithubCheck } from './github.ts';
+import type { GithubCheck } from '../features/github/ci-wait/github.ts';
 import { checkProgress, CiProgressRegistry } from './progress.ts';
 
 const row = (name: string, bucket: GithubCheck['bucket']): GithubCheck => ({ name, state: bucket.toUpperCase(), link: '', bucket });

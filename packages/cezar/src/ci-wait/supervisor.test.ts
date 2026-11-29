@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CiWait } from '@open-mercato/cezar-contract';
 import { CiWatcherSupervisor } from './supervisor.ts';
-import { GithubCiClient } from './github.ts';
+import { GithubCiClient } from '../features/github/ci-wait/github.ts';
 const fixture = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url));
 const supervisors: CiWatcherSupervisor[] = [];
 const dirs: string[] = [];

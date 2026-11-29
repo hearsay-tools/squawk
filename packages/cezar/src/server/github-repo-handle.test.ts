@@ -4,7 +4,7 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
-import { __clearRepoHandleCacheForTests, createGithubDriver, evictGithubProjectCaches } from './forge/github.ts';
+import { __clearRepoHandleCacheForTests, createGithubDriver, evictGithubProjectCaches } from '../features/github/github.ts';
 import { canonicalRepoRef, forgetRepoHandle, forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
 
 const root = '/renamed-repo';

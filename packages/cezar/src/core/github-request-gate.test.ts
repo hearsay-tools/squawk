@@ -1,8 +1,8 @@
 import '../built-in-forges.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GithubCiClient, type CiCommandResult } from '../ci-wait/github.ts';
+import { GithubCiClient, type CiCommandResult } from '../features/github/ci-wait/github.ts';
 import { GithubPoller } from '../features/automations/github-poller.ts';
-import { lookupMergedPullRequests } from '../server/forge/github.ts';
+import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,

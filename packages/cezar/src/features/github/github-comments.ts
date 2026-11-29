@@ -6,8 +6,8 @@ import {
 } from '@open-mercato/cezar-contract/github';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { gh, githubContext } from '../github-cli.ts';
-import { resolveRepoHandle } from '../github-repo-handle.ts';
+import { gh, githubContext } from '../../server/github-cli.ts';
+import { resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchTimelinePages, normalizeEvents, TIMELINE_PER_PAGE, type TimelinePages } from './github-timeline.ts';
 import { viewGithubItem } from './github-list.ts';
 import { CHECKS_CACHE_MAX, fetchCommitChecks } from './github-checks.ts';

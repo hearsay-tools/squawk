@@ -1,7 +1,7 @@
 # Shared pull request merge observations
 
 The GitHub driver and CI client share confirmed merge facts in
-`packages/cezar/src/merge-observations.ts`. This implements the information flow
+`packages/cezar/src/features/github/merge-observations.ts`. This implements the information flow
 for hearsay-tools/cezarion#1520. Completion controls in
 hearsay-tools/cezarion#1540 still perform fresh checks before any mutation.
 

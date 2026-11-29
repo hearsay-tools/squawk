@@ -1,6 +1,6 @@
 import '../../built-in-forges.testkit.ts';
 import { describe, expect, it } from 'vitest';
-import { openRemoteForge } from '../project-forge.ts';
+import { openRemoteForge } from '../../server/project-forge.ts';
 
 /** A project's forge: its remote, matched through the forge registry with the GitHub forge. */
 describe('the GitHub forge through the registry', () => {

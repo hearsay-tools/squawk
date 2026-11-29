@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { forgeForPullRequest, pullRequestWebUrl, registerForge, sealForges } from '../core/forge-registry.ts';
-import { githubForge } from '../server/forge/github-forge.ts';
+import { githubForge } from '../features/github/github-forge.ts';
 import { fakeForge, FAKE_FORGE_HOST } from '../server/forge-fixture.testkit.ts';
 import { RunStore } from './store.ts';
 import { seedRuns } from './run-store.testkit.ts';

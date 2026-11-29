@@ -8,8 +8,8 @@ import type {
   ForgeRemote,
 } from '../core/forge-registry.ts';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
-import { createGithubForge, type GithubDriverFactory } from './forge/github-forge.ts';
-import { createGithubDriver } from './forge/github.ts';
+import { createGithubForge, type GithubDriverFactory } from '../features/github/github-forge.ts';
+import { createGithubDriver } from '../features/github/github.ts';
 import type { ProjectForge, ProjectForgeResolver } from './project-forge.ts';
 
 /** The remote a test project's GitHub forge answers for. */

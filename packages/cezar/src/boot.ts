@@ -73,7 +73,6 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   // A test may seal a custom command table before dispatch asks for a full boot.
   if (!cliCommandsSealed()) registerBuiltInCliCommands();
   const { registerBuiltInRunSlots, sealBuiltInRunSlots } = await import('./built-in-run-slots.ts');
-  const { registerBuiltInForges, sealBuiltInForges } = await import('./built-in-forges.ts');
   const { registerBuiltInLaunchParts, sealBuiltInLaunchParts } = await import('./built-in-launch-parts.ts');
   const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await import('./workflows/step-kind-registry.ts');
   const { registerBuiltInTools, sealBuiltInTools } = await import('./built-in-tools.ts');
@@ -83,9 +82,9 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealHttpRoutes } = await import('./core/http-route-registry.ts');
   const { sealServerHooks } = await import('./core/server-hook-registry.ts');
   const { sealCapabilities } = await import('./core/capability-registry.ts');
+  const { sealForges } = await import('./core/forge-registry.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
-  registerBuiltInForges();
   registerBuiltInLaunchParts();
   registerBuiltInStepKinds();
   registerBuiltInTools();
@@ -103,7 +102,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealHttpRoutes();
   sealServerHooks();
   sealCapabilities();
-  sealBuiltInForges();
+  sealForges();
   sealRunners();
   sealBuiltInRunSlots();
   sealBuiltInLaunchParts();

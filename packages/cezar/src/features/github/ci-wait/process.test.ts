@@ -8,7 +8,7 @@ import { CI_PROCESS_WRAPPER, GithubCiClient, runCiCommand } from './github.ts';
 
 /** Hang guard for the waits below: each ends the moment its condition holds, so the bound only ends a hang. */
 const HANG_GUARD_MS = 15_000;
-const fixture=fileURLToPath(new URL('./fixtures/gh.mjs',import.meta.url));
+const fixture=fileURLToPath(new URL('../../../ci-wait/fixtures/gh.mjs',import.meta.url));
 const dirs:string[]=[];
 const aborts:AbortController[]=[];
 afterEach(async()=>{for(const c of aborts.splice(0))c.abort();for(const d of dirs.splice(0))await rm(d,{recursive:true,force:true});});

@@ -203,6 +203,9 @@ export class ForgeRateLimitedError extends Error {
   }
 }
 
+/** A project client's `prDiff` names a pull request the forge does not have. The route answers 404. */
+export class ForgePrNotFoundError extends Error {}
+
 /** The forge operations for one project's repository. `ForgeDefinition.open` returns it. */
 export interface ForgeProjectClient extends ForgeProjectClientOptional {
   /** Availability. Never throws. */

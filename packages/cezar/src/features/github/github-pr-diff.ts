@@ -1,8 +1,9 @@
 import { productEnv } from '../../core/product-env.ts';
 import { z } from 'zod';
-import { gh } from '../github-cli.ts';
+import { gh } from '../../server/github-cli.ts';
 import { CACHE_MS, firstLine } from './github-shared.ts';
 import type { ForgePrDiffResult } from './types.ts';
+import { ForgePrNotFoundError } from '../../core/forge-registry.ts';
 
 export const GH_PR_DIFF_FILE_CAP = 300;
 export const GH_PR_PATCH_CAP = 512 * 1024;
@@ -17,8 +18,6 @@ const ghPrFileSchema = z.object({
   patch: z.string().optional(),
 });
 const ghPrHeadSchema = z.object({ headRefOid: z.string().regex(/^[0-9a-f]{40}$/i) });
-
-export class GithubPrNotFoundError extends Error {}
 
 const prDiffCache = new Map<string, { at: number; data: ForgePrDiffResult }>();
 
@@ -108,7 +107,7 @@ export async function fetchGithubPrDiff(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/HTTP 404|Could not resolve to a PullRequest|no pull requests found/i.test(message)) {
-      throw new GithubPrNotFoundError(`Pull request #${number} was not found`);
+      throw new ForgePrNotFoundError(`Pull request #${number} was not found`);
     }
     return {
       available: false,

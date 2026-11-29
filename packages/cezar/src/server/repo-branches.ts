@@ -18,11 +18,11 @@ import type { BranchOwner } from '../runs/branch-owners.ts';
 import type { RunStatus } from '../runs/store.ts';
 import type { RunQueries } from '../runs/ports.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { refNumberFromUrl } from './forge/index.ts';
+import { refNumberFromUrl } from '@open-mercato/cezar-contract/run-search';
 import { getBranches, getRepoInfo, type LogEntryWithParents } from '../core/git.ts';
 import type { BranchForge, ForgePr } from './repo-branch-forge.ts';
 
-export { __clearPrListCacheForTests, githubBranchForge, projectBranchForge, type BranchForge, type ForgePr } from './repo-branch-forge.ts';
+export { projectBranchForge, type BranchForge, type ForgePr } from './repo-branch-forge.ts';
 
 /** How many `git` processes this module runs at once, across every repository and request. A
  *  repository with thousands of branches otherwise gets one process per branch at the same
