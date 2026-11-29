@@ -207,6 +207,7 @@ function SessionContextWorkspace({ state, refetch }: { state: SessionContextStat
   useSettingsDraft({
     dirty: editor.dirty,
     invalid: !writable || !current || problems.length > 0,
+    busy: editor.saving,
     save: () => editor.save(),
     discard: editor.discard,
   })

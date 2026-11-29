@@ -34,6 +34,9 @@ export interface SettingsDraft {
   save: () => Promise<unknown>
   /** Drop the draft and show the saved value again. */
   discard: () => void
+  /** The field is writing on its own, outside the bar (an "Overwrite it" after a conflict): the
+   *  bar shows Saving… and turns Save and Discard off until that write ends. */
+  busy?: boolean
   /** Whether the draft holds back a version reload; defaults to `dirty`. A change the page
    *  offers but the user did not type (replacing an invalid value on disk) holds nothing. */
   holdsReload?: boolean
@@ -42,12 +45,19 @@ export interface SettingsDraft {
 interface DraftState {
   dirty: number
   invalid: number
+  busy: number
 }
 
-const CLEAN: DraftState = { dirty: 0, invalid: 0 }
+interface DraftFlags {
+  dirty: boolean
+  invalid: boolean
+  busy: boolean
+}
+
+const CLEAN: DraftState = { dirty: 0, invalid: 0, busy: 0 }
 
 class DraftStore {
-  private entries = new Map<string, { dirty: boolean; invalid: boolean; draft: { current: SettingsDraft } }>()
+  private entries = new Map<string, DraftFlags & { draft: { current: SettingsDraft } }>()
   private listeners = new Set<() => void>()
   private snapshot: DraftState = CLEAN
 
@@ -60,8 +70,8 @@ class DraftStore {
 
   getSnapshot = () => this.snapshot
 
-  set(key: string, dirty: boolean, invalid: boolean, draft: { current: SettingsDraft }) {
-    this.entries.set(key, { dirty, invalid, draft })
+  set(key: string, flags: DraftFlags, draft: { current: SettingsDraft }) {
+    this.entries.set(key, { ...flags, draft })
     this.publish()
   }
 
@@ -76,13 +86,16 @@ class DraftStore {
   private publish() {
     let dirty = 0
     let invalid = 0
+    let busy = 0
     for (const entry of this.entries.values()) {
+      if (entry.busy) busy += 1
       if (!entry.dirty) continue
       dirty += 1
       if (entry.invalid) invalid += 1
     }
-    if (dirty === this.snapshot.dirty && invalid === this.snapshot.invalid) return
-    this.snapshot = dirty === 0 && invalid === 0 ? CLEAN : { dirty, invalid }
+    const { snapshot } = this
+    if (dirty === snapshot.dirty && invalid === snapshot.invalid && busy === snapshot.busy) return
+    this.snapshot = dirty === 0 && invalid === 0 && busy === 0 ? CLEAN : { dirty, invalid, busy }
     for (const listener of this.listeners) listener()
   }
 }
@@ -100,9 +113,10 @@ export function useSettingsDraft(draft: SettingsDraft): void {
   })
   const dirty = draft.dirty
   const invalid = draft.invalid === true
+  const busy = draft.busy === true
   useLayoutEffect(() => {
-    store.set(key, dirty, invalid, latest)
-  }, [store, key, dirty, invalid])
+    store.set(key, { dirty, invalid, busy }, latest)
+  }, [store, key, dirty, invalid, busy])
   useLayoutEffect(() => () => store.delete(key), [store, key])
   useUnsentDraft(draft.holdsReload ?? dirty)
 }
@@ -129,7 +143,7 @@ function fieldCount(n: number): string {
 }
 
 function SettingsSaveBar({ store }: { store: DraftStore }) {
-  const { dirty, invalid } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const { dirty, invalid, busy } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(0)
   const { saved: justSaved, flash: flashSaved } = useSavedCue()
@@ -170,7 +184,9 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
     for (const draft of store.dirtyDrafts()) draft.discard()
   }
 
-  if (dirty === 0 && !saving) {
+  // A field's own write (busy) locks the bar the same way the bar's own batch does.
+  const working = saving || busy > 0
+  if (dirty === 0 && !working) {
     if (!justSaved) return null
     return (
       <div data-slot="settings-save-bar" data-state="saved" className="settings-save-bar">
@@ -179,14 +195,14 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
     )
   }
   let message = 'Unsaved changes'
-  if (saving) message = 'Saving…'
+  if (working) message = 'Saving…'
   else if (invalid > 0) message = `Unsaved changes — fix ${fieldCount(invalid)}`
   else if (failed > 0) message = `Unsaved changes — ${fieldCount(failed)} did not save`
   return (
-    <div data-slot="settings-save-bar" data-state={saving ? 'saving' : 'dirty'} className="settings-save-bar">
+    <div data-slot="settings-save-bar" data-state={working ? 'saving' : 'dirty'} className="settings-save-bar">
       <span role="status" className="settings-save-bar-message">{message}</span>
       <span className="settings-save-bar-actions">
-        <Button type="button" variant="outline" size="sm" data-action="settings-discard" disabled={saving} onClick={discard}>
+        <Button type="button" variant="outline" size="sm" data-action="settings-discard" disabled={working} onClick={discard}>
           Discard
         </Button>
         <Button
@@ -194,7 +210,7 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
           variant="primary"
           size="sm"
           data-action="settings-save"
-          disabled={saving || invalid > 0}
+          disabled={working || invalid > 0}
           onClick={() => void save()}
         >
           Save

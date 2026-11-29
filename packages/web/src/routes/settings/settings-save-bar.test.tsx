@@ -200,6 +200,20 @@ describe('Settings save bar', () => {
     setApiScope(null)
   })
 
+  it('locks Save and Discard while a field writes on its own, outside the bar', () => {
+    function Busy({ busy }: { busy: boolean }) {
+      useSettingsDraft({ dirty: true, busy, save: async () => {}, discard: () => {} })
+      return null
+    }
+    const { rerender } = render(<SettingsDraftScope><Busy busy /></SettingsDraftScope>)
+    expect(bar()?.getAttribute('data-state')).toBe('saving')
+    expect(saveButton().disabled).toBe(true)
+    expect(discardButton().disabled).toBe(true)
+    rerender(<SettingsDraftScope><Busy busy={false} /></SettingsDraftScope>)
+    expect(saveButton().disabled).toBe(false)
+    expect(discardButton().disabled).toBe(false)
+  })
+
   it('refuses a field rendered outside a scope', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<Field name="a" />)).toThrow(/SettingsDraftScope/)
