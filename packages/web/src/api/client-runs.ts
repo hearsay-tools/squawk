@@ -45,6 +45,7 @@ import type {
   RunsIndexResponse,
   RunsSearchResponse,
   WorktreeEntry,
+  WorktreeFileEntry,
 } from '@open-mercato/cezar-api-client'
 import { apiPath, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import {
@@ -235,6 +236,17 @@ export async function getRunFile(id: string, path: string, opts?: ReadOptions): 
       init(opts),
     ),
     '/runs/:id/files',
+  )
+}
+
+/** One file as commit `sha` of the run holds it (`GET /runs/:id/commit/:sha/file`). */
+export async function getRunCommitFile(id: string, sha: string, path: string, opts?: ReadOptions): Promise<WorktreeFileEntry> {
+  return unwrap(
+    await cez.api.v1.p[':projectId'].runs[':id'].commit[':sha'].file.$get(
+      { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id), sha: encodeURIComponent(sha) }, query: { path } },
+      init(opts),
+    ),
+    runPath(id, `/commit/${encodeURIComponent(sha)}/file`),
   )
 }
 

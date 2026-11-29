@@ -11,12 +11,13 @@ import { CommitDetail } from './commit-detail'
  * A phone's commit page: the way back to the list, then the same commit pane the desktop draws
  * beside the list, without its card frame.
  */
-export function CommitDiffPanel({ commit, sha, backTo, backLabel, slot }: {
+export function CommitDiffPanel({ commit, sha, backTo, backLabel, slot, loadFileText }: {
   commit: UseQueryResult<RepoCommitPayload, Error>
   sha: string
   backTo: string
   backLabel: string
   slot: string
+  loadFileText: (path: string) => Promise<string | null>
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -28,7 +29,7 @@ export function CommitDiffPanel({ commit, sha, backTo, backLabel, slot }: {
           </Link>
         </Button>
       </div>
-      <CommitDetail commit={commit} sha={sha} slot={slot} className="rounded-none border-0 bg-transparent" />
+      <CommitDetail commit={commit} sha={sha} slot={slot} loadFileText={loadFileText} className="rounded-none border-0 bg-transparent" />
     </div>
   )
 }

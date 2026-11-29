@@ -292,22 +292,36 @@ export type WorktreeDirEntry = z.infer<typeof worktreeDirEntrySchema>;
  * it the property widened to `string` during Hono's route-type inference and the route lost the
  * discriminant, so a consumer narrowing on `entry.type === 'dir'` was left with `never`.
  */
+export const worktreeFileEntrySchema = z.object({
+  type: z.literal('file'),
+  path: z.string(),
+  size: z.number(),
+  binary: z.boolean(),
+  tooLarge: z.boolean(),
+  content: z.string().optional(),
+});
+export type WorktreeFileEntry = z.infer<typeof worktreeFileEntrySchema>;
+
 export const worktreeEntrySchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('dir'),
     path: z.string(),
     entries: z.array(worktreeDirEntrySchema),
   }),
-  z.object({
-    type: z.literal('file'),
-    path: z.string(),
-    size: z.number(),
-    binary: z.boolean(),
-    tooLarge: z.boolean(),
-    content: z.string().optional(),
-  }),
+  worktreeFileEntrySchema,
 ]);
 export type WorktreeEntry = z.infer<typeof worktreeEntrySchema>;
+
+/** A commit hash as the commit routes take it: 4 to 40 hex digits, so it can never read as an
+ *  option or a revision expression. */
+export const COMMIT_SHA_PATTERN = /^[0-9a-f]{4,40}$/i;
+export const commitShaParamsSchema = z.object({ sha: z.string().regex(COMMIT_SHA_PATTERN) });
+
+/** A path inside the repository as the file-text reads take it: not empty, not absolute, no NUL,
+ *  and no `.` or `..` segment. */
+export function isRepoRelativePath(path: string): boolean {
+  return path !== '' && !path.startsWith('/') && !path.includes('\0') && !path.split('/').some((segment) => segment === '.' || segment === '..');
+}
 
 /** Why a finished worktree cannot be reclaimed cleanly without discarding work. */
 export const worktreeReclaimBlockerSchema = z.discriminatedUnion('kind', [

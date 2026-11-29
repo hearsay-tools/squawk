@@ -6,13 +6,14 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from '@/lib/project-router'
 
 import { ApiError } from '@/api/client'
-import { getRunCommit } from '@/api/client-runs'
+import { getRunCommit, getRunCommitFile } from '@/api/client-runs'
 import { queryKeys, useRun, useRunCommit, useRunCommits } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat, RunCommit } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import type { DiffHandle } from '@/components/diff'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { CommitDetail } from '@/components/diff/commit-detail'
+import { fileTextOf } from '@/components/diff/file-text'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
 import { ChangeCounts } from '@/components/diff/change-counts'
 import { Sha } from '@/components/data-primitives'
@@ -129,7 +130,14 @@ function CommitsWorkspace({
       }
     >
       {selectedSha ? (
-        <CommitDetail commit={activeCommit} sha={selectedSha} slot="task-commit-preview" heading="h3" diffRef={diffRef} />
+        <CommitDetail
+          commit={activeCommit}
+          sha={selectedSha}
+          slot="task-commit-preview"
+          heading="h3"
+          diffRef={diffRef}
+          loadFileText={(path) => fileTextOf(() => getRunCommitFile(run.id, selectedSha, path))}
+        />
       ) : null}
     </CodeWorkbench>
   )
@@ -145,6 +153,7 @@ function CommitDiffView({ runId, sha }: { runId: string; sha: string }) {
       backTo={`/tasks/${runId}/commits`}
       backLabel="All commits"
       slot="task-commit"
+      loadFileText={(path) => fileTextOf(() => getRunCommitFile(runId, sha, path))}
     />
   )
 }

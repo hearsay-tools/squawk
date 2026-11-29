@@ -25,6 +25,7 @@ export function CommitDetail({
   slot,
   heading: Heading = 'h2',
   diffRef,
+  loadFileText,
   className,
 }: {
   commit: UseQueryResult<RepoCommitPayload, Error>
@@ -32,6 +33,8 @@ export function CommitDetail({
   slot: string
   heading?: 'h2' | 'h3'
   diffRef?: { current: DiffHandle | null }
+  /** The file as this commit holds it: expands the diff's unchanged-line gaps. */
+  loadFileText?: (path: string) => Promise<string | null>
   className?: string
 }) {
   const desktop = useIsDesktop()
@@ -90,7 +93,12 @@ export function CommitDetail({
             />
           ) : (
             <div className="p-4 [--diff-sticky-top:0px]">
-              <Diff {...(diffRef ? { viewRef: diffRef } : {})} files={commit.data.files} mode={desktop ? mode : 'unified'} wrap={wrap} totals={false} className="min-w-0" />
+              <Diff
+                // A new commit starts with its own expansions and collapses.
+                key={sha}
+                {...(diffRef ? { viewRef: diffRef } : {})}
+                {...(loadFileText ? { loadFileText } : {})}
+                files={commit.data.files} mode={desktop ? mode : 'unified'} wrap={wrap} totals={false} className="min-w-0" />
             </div>
           )}
         </>

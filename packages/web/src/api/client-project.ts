@@ -41,6 +41,7 @@ import type {
   UiState,
   UpdateAutomationInput,
   WorkflowsResponse,
+  WorktreeFileEntry,
   WorktreesResponse,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -225,6 +226,25 @@ export async function getRepoCommit(sha: string, opts?: ReadOptions): Promise<Re
       init(opts),
     ),
     '/repo/commit/:sha',
+  )
+}
+
+/** One file of the main checkout's working tree (`GET /repo/files`). */
+export async function getRepoFile(path: string, opts?: ReadOptions): Promise<WorktreeFileEntry> {
+  return unwrap(
+    await cez.api.v1.p[':projectId'].repo.files.$get({ param: { projectId: opts?.projectId ?? queryScope() }, query: { path } }, init(opts)),
+    '/repo/files',
+  )
+}
+
+/** One file as commit `sha` holds it (`GET /repo/commit/:sha/file`). */
+export async function getRepoCommitFile(sha: string, path: string, opts?: ReadOptions): Promise<WorktreeFileEntry> {
+  return unwrap(
+    await cez.api.v1.p[':projectId'].repo.commit[':sha'].file.$get(
+      { param: { projectId: opts?.projectId ?? queryScope(), sha: encodeURIComponent(sha) }, query: { path } },
+      init(opts),
+    ),
+    '/repo/commit/:sha/file',
   )
 }
 
