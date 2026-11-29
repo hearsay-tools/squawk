@@ -452,6 +452,7 @@ describe('the Git view Recently on main section', () => {
     stubFetch()
     renderAt('/git/commits/abc1234')
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('feat: add the thing'))
+    expect(document.querySelector('[data-slot="repo-meta"]')?.textContent).toBe('Commit abc1234 on main')
     expect(document.querySelector('[data-slot="repo-commit"] [data-slot="commit-meta"]')).not.toBeNull()
     expect(document.querySelector('[data-slot="commit-row"]')).toBeNull()
     // Its ± stat ends the metadata line, not the back link's row.

@@ -88,7 +88,7 @@ export function RepoGitRoute({ section, index = false }: {
 function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo; section: GitSection }) {
   const template = gitSectionTemplate(section)
   const branches = useRepoBranches()
-  const commitPageTitle = useCommitPageTitle(section)
+  const commitPage = useCommitPage(section)
   const sectionCount = section === 'main'
     ? repo.log.length
     : section === 'changes'
@@ -108,9 +108,9 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
       rootProps={{ 'data-git-section': section }}
       beforeHeader={<RepoBackLink />}
       header={{
-        title: commitPageTitle ?? gitSectionLabel(section, info.branch),
+        title: commitPage?.title ?? gitSectionLabel(section, info.branch),
         headerSlot: 'repo-header',
-        subtitle: <SectionMeta repo={repo} info={info} section={section} />,
+        subtitle: commitPage ? <>Commit {commitPage.shortSha} on {info.branch}</> : <SectionMeta repo={repo} info={info} section={section} />,
         subtitleSlot: 'repo-meta',
       }}
     >
@@ -134,13 +134,14 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
 
 /** A phone's commit page is titled by its commit (the subject, or the short sha until it loads).
  *  Desktop keeps the section title: the list it names stays on screen beside the commit. */
-function useCommitPageTitle(section: GitSection): string | undefined {
+function useCommitPage(section: GitSection): { title: string; shortSha: string } | undefined {
   const { sha } = useParams<{ sha: string }>()
   const desktop = useIsDesktop()
   const page = section === 'main' && !desktop ? sha : undefined
   const commit = useRepoCommit(page)
   if (!page) return undefined
-  return commit.data?.subject ?? `Commit ${page.slice(0, SHA_DISPLAY_LENGTH)}`
+  const shortSha = page.slice(0, SHA_DISPLAY_LENGTH)
+  return { title: commit.data?.subject ?? `Commit ${shortSha}`, shortSha }
 }
 
 /** The header's meta line: one fact about the open section, in the soft ink the board uses. */
