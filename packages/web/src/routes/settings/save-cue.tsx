@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { SAVED_CUE_MS } from './settings-save-bar'
+/** How long a `Saved` cue stays up after the last write landed. */
+export const SAVED_CUE_MS = 2000
 
 /**
  * The quiet confirmation an instant-save control shows after its write lands (hearsay-tools/squawk#4380):

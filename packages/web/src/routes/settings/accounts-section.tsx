@@ -1,11 +1,10 @@
 import { SettingsSelect } from './settings-select'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { IdCardIcon } from 'lucide-react'
 import { CpuIcon } from '@/components/design-icons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { ApiError, putWorkspaceConfig } from '@/api/client'
+import { ApiError } from '@/api/client'
 
 import {
   useAgentProfiles,
@@ -18,7 +17,6 @@ import {
   useRunnerModelCatalogs,
   useUpdateAgentProfile,
   useWorkspaceConfig,
-  workspaceQueryKeys,
 } from '@/api/queries'
 import {
   agentAccountRouteId,
@@ -61,6 +59,7 @@ import { SettingsAgentPicker } from './settings-agent-picker'
 import { SavedCue, useSavedCue } from './save-cue'
 import { shortPath, type PathBases } from '@/lib/short-path'
 import { usePathBases } from './use-path-bases'
+import { useWorkspaceConfigSave } from './use-workspace-config-save'
 
 /**
  * Global settings → Agents (spec `.ai/specs/2026-07-29-agent-profiles.md`,
@@ -434,16 +433,11 @@ function AgentCard({
  */
 function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
   const [modelRunner, setModelRunner] = useState<Runner | null>(null)
-  const queryClient = useQueryClient()
   const config = useWorkspaceConfig()
   const providerStatus = useProviderStatus()
   // Keep each host catalog available while the model-agent chooser switches (#794).
   const catalogs = useRunnerModelCatalogs(runnerIds(runners))
-  const save = useMutation({
-    mutationFn: (patch: SetWorkspaceConfigInput) => putWorkspaceConfig(patch),
-    onSuccess: (result) => queryClient.setQueryData(workspaceQueryKeys.config, result),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-  })
+  const save = useWorkspaceConfigSave()
   const cue = useSavedCue()
   const saveNow = (patch: SetWorkspaceConfigInput) => save.mutate(patch, { onSuccess: cue.flash })
 

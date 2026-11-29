@@ -1,8 +1,6 @@
 import {
   createContext,
-  useCallback,
   useContext,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -13,6 +11,7 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { useUnsentDraft } from '@/lib/version-reload'
+import { useSavedCue } from './save-cue'
 
 /**
  * The Settings persistence contract (hearsay-tools/squawk#4380). Pickers and toggles save on
@@ -104,9 +103,6 @@ export function useSettingsDraft(draft: SettingsDraft): void {
   useUnsentDraft(dirty)
 }
 
-/** How long the bar says `Saved` after the last dirty field saved. */
-export const SAVED_CUE_MS = 2000
-
 /** One Settings page's draft scope: the provider every typed field registers with, and its bar. */
 export function SettingsDraftScope({ children }: { children: ReactNode }) {
   const [store] = useState(() => new DraftStore())
@@ -122,23 +118,11 @@ function fieldCount(n: number): string {
   return n === 1 ? '1 field' : `${n} fields`
 }
 
-function useJustSaved(): [boolean, () => void] {
-  const [justSaved, setJustSaved] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const flash = useCallback(() => {
-    clearTimeout(timer.current)
-    setJustSaved(true)
-    timer.current = setTimeout(() => setJustSaved(false), SAVED_CUE_MS)
-  }, [])
-  return [justSaved, flash]
-}
-
 function SettingsSaveBar({ store }: { store: DraftStore }) {
   const { dirty, invalid } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(0)
-  const [justSaved, flashSaved] = useJustSaved()
+  const { saved: justSaved, flash: flashSaved } = useSavedCue()
 
   const save = async () => {
     setSaving(true)

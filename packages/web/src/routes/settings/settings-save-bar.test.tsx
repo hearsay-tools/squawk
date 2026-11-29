@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { hasUnsentInput } from '@/lib/version-reload'
-import { SAVED_CUE_MS, SettingsDraftScope, useSettingsDraft } from './settings-save-bar'
+import { SAVED_CUE_MS } from './save-cue'
+import { SettingsDraftScope, useSettingsDraft } from './settings-save-bar'
 
 afterEach(() => {
   cleanup()

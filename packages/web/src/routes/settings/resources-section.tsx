@@ -1,19 +1,17 @@
 import { SettingsSelect } from './settings-select'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { GaugeIcon } from '@/components/design-icons'
 
 import { Link } from 'react-router'
 
-import { putWorkspaceConfig } from '@/api/client'
-import { useWorkspaceConfig, workspaceQueryKeys } from '@/api/queries'
+import { useWorkspaceConfig } from '@/api/queries'
 import type { SetWorkspaceConfigInput, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Switch } from '@/components/ui/switch'
-import { toast } from '@/components/ui/toaster'
 import { useSavedDraft } from '@/lib/saved-draft'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 import { useSavedCue } from './save-cue'
 import { useSettingsDraft } from './settings-save-bar'
+import { useWorkspaceConfigSave } from './use-workspace-config-save'
 
 /**
  * Global settings → Resources: how hard the MACHINE works. `maxParallel` caps concurrent tasks
@@ -65,13 +63,7 @@ export function ResourcesSection() {
 }
 
 function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
-  const queryClient = useQueryClient()
-
-  const save = useMutation({
-    mutationFn: (patch: SetWorkspaceConfigInput) => putWorkspaceConfig(patch),
-    onSuccess: (result) => queryClient.setQueryData(workspaceQueryKeys.config, result),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-  })
+  const save = useWorkspaceConfigSave()
 
   // Each instant control has its own `Saved` cue, so the cue sits beside what changed.
   const parallelCue = useSavedCue()
