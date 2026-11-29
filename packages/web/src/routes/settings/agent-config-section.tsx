@@ -13,10 +13,13 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
 import { availableRunners } from '@/routes/new-task-form'
 import { cn } from '@/lib/utils'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { agentDescriptors, type AgentDescriptor } from './agent-descriptors'
 import { useQueryClient } from '@tanstack/react-query'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
+import { useSettingsDraft } from './settings-save-bar'
+import { Path } from '@/components/data-primitives'
+import { shortPath } from '@/lib/short-path'
+import { usePathBases } from './use-path-bases'
 
 /**
  * Settings → Agent config (spec #404, regrouped per
@@ -230,20 +233,6 @@ const SCOPE_LABEL: Record<AgentConfigFile['scope'], string> = {
   user: 'User scope',
 }
 
-/** The home folder as `~`. The server sends Claude's state file as an absolute path, while the file
- *  labels already use `~/`: a user-scope file whose label starts with `~/` gives the home folder,
- *  so both read the same way even when the server's home is not under /home or /Users. */
-function homeShortPath(path: string, files: readonly AgentConfigFile[]): string {
-  for (const file of files) {
-    if (!file.label.startsWith('~/')) continue
-    const rest = file.label.slice(1)
-    if (!file.path.endsWith(rest)) continue
-    const home = file.path.slice(0, file.path.length - rest.length)
-    if (home && (path === home || path.startsWith(`${home}/`))) return `~${path.slice(home.length)}`
-  }
-  return path.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~')
-}
-
 function AgentPane({
   agent,
   listing,
@@ -255,6 +244,7 @@ function AgentPane({
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
+  const bases = usePathBases()
   return (
     <>
       {agent.groups.map((g) => {
@@ -308,7 +298,7 @@ function AgentPane({
                 </li>
               ))}
             </ul>
-            {userMcp && <UserMcpBlock userMcp={userMcp} path={homeShortPath(userMcp.path, listing.files)} />}
+            {userMcp && <UserMcpBlock userMcp={userMcp} path={shortPath(userMcp.path, bases)} />}
           </section>
         )
       })}
@@ -358,6 +348,7 @@ export function FileEditor({
   onDirtyChange?: (dirty: boolean) => void
 }) {
   const fileQuery = useAgentConfigFile(file.id)
+  const bases = usePathBases()
   const [draft, setDraft] = useState<string | null>(null)
   const [conflict, setConflict] = useState(false)
   const [formatError, setFormatError] = useState<string | null>(null)
@@ -367,14 +358,14 @@ export function FileEditor({
   const dirty = fileQuery.data ? content !== fileQuery.data.content : false
   const canWrite = file.writable
   const isMcp = file.kind === 'mcp' || file.holdsMcp
+  // The tab and file pickers ask before a switch would drop this edit (hearsay-tools/squawk#4381).
   const unsaved = canWrite && dirty
-  useUnsentDraft(unsaved)
   useEffect(() => {
     onDirtyChange?.(unsaved)
   }, [unsaved, onDirtyChange])
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
-  const { save, isSaving } = useFileSave({
+  const { save } = useFileSave({
     file,
     content,
     loadedVersion,
@@ -382,6 +373,8 @@ export function FileEditor({
     setConflict,
     setFormatError,
   })
+
+  useSettingsDraft({ dirty: canWrite && dirty, save, discard: () => setDraft(null) })
 
   // Seed the draft from the server contents; re-seed when the file's version changes underneath.
   useEffect(() => {
@@ -401,7 +394,7 @@ export function FileEditor({
           {SCOPE_LABEL[file.scope]}
         </Badge>
       </div>
-      <p data-slot="agent-config-path" title={file.path} className="font-mono text-xs text-foreground">{homeShortPath(file.path, [file])}</p>
+      <Path data-slot="agent-config-path" value={file.path} bases={bases} className="text-xs text-foreground" />
       <div className="settings-readout flex flex-wrap items-center gap-2">
         <span className="font-mono text-[13px]">{file.label}</span>
         <Badge variant="outline" className="text-[12px] uppercase">
@@ -432,9 +425,11 @@ export function FileEditor({
 
       <SaveStateMessages formatError={formatError} conflict={conflict} onReload={() => void fileQuery.refetch()} />
 
-      {canWrite && (
-        <FileActions exists={file.exists} dirty={dirty} isSaving={isSaving} onSave={save} onReset={() => setDraft(null)} />
-      )}
+      {canWrite && !file.exists && !dirty ? (
+        <p data-slot="agent-config-save-cue" className="text-xs text-muted-foreground">
+          Enter content above to create this file.
+        </p>
+      ) : null}
       <div className="settings-config-save-help">
       <p data-slot="agent-config-precedence" className="text-xs text-muted-foreground">
         {file.precedence}
@@ -482,39 +477,6 @@ function EditorFrame({
         >
           {placeholderFor(file, isMcp)}
         </pre>
-      )}
-    </div>
-  )
-}
-
-/** Save/Create and Reset, with a quiet cue that says why they are disabled — the same voice as
- *  "No unsaved changes" on every other settings page. */
-function FileActions({
-  exists,
-  dirty,
-  isSaving,
-  onSave,
-  onReset,
-}: {
-  exists: boolean
-  dirty: boolean
-  isSaving: boolean
-  onSave: () => void
-  onReset: () => void
-}) {
-  const cue = dirty ? 'Unsaved changes' : exists ? 'No unsaved changes' : 'Enter content above to create this file'
-  return (
-    <div className="settings-form-actions">
-      <Button size="sm" onClick={onSave} disabled={!dirty || isSaving}>
-        {exists ? 'Save file' : 'Create file'}
-      </Button>
-      <Button size="sm" variant="outline" onClick={onReset} disabled={!dirty || isSaving}>
-        Reset
-      </Button>
-      {!isSaving && (
-        <span data-slot="agent-config-save-cue" className="self-center text-xs text-muted-foreground">
-          {cue}
-        </span>
       )}
     </div>
   )
@@ -590,15 +552,15 @@ function useFileSave({
   const queryClient = useQueryClient()
   const refreshSettingsAdmin = useSettingsAdminRefresh()
 
+  /** Rejects on failure, so the page's save bar keeps the file counted as unsaved. */
   const save = () => {
     setFormatError(null)
     setConflict(false)
-    put.mutate(
+    return put.mutateAsync(
       { content, version: loadedVersion },
       {
         onSuccess: () => {
           setDraft(null)
-          toast(`${file.exists ? 'Saved' : 'Created'} ${file.label}`)
         },
         onError: (err) => {
           // A 409 is a version conflict, or the host withdrew the grant since the page loaded.
@@ -615,5 +577,5 @@ function useFileSave({
     )
   }
 
-  return { save, isSaving: put.isPending }
+  return { save }
 }

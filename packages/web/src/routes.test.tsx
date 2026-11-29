@@ -369,7 +369,7 @@ describe('scoped route map (/p/:projectId)', () => {
 describe('the global settings area (/settings/global)', () => {
   const GLOBAL_CASES: Array<[string, string]> = [
     ['/settings/global/appearance', 'settings-global-appearance'],
-    ['/settings/global/notifications', 'settings-global-notifications'],
+    ['/settings/global/preferences', 'settings-global-preferences'],
     ['/settings/global/resources', 'settings-global-resources'],
     ['/settings/global/projects', 'settings-global-projects'],
     ['/settings/global/agents', 'settings-global-agents'],
@@ -415,7 +415,7 @@ describe('the global settings area (/settings/global)', () => {
   })
 
   // A moved section's old URL, in both spellings a bookmark can have it.
-  for (const id of ['appearance', 'notifications', 'resources']) {
+  for (const id of ['appearance', 'preferences', 'resources']) {
     it(`/settings/${id} carries query AND hash through BOTH redirect hops`, async () => {
       // The legacy flat URL takes two hops — `LegacyPathRedirect` into the boot project, then
       // the moved-section redirect out to the global twin. `settingsSectionPath` returns a bare

@@ -7,6 +7,7 @@ import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { DEFAULT_PROMPT_TEMPLATES } from '@/lib/prompt-templates'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { PromptTemplatesSection } from './prompt-templates-section'
+import { SettingsDraftScope } from './settings-save-bar'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 /**
@@ -60,7 +61,9 @@ function serve(uiState: Record<string, unknown> = {}, skills: unknown[] = SKILLS
 function renderSection() {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <PromptTemplatesSection />
+      <SettingsDraftScope>
+        <PromptTemplatesSection />
+      </SettingsDraftScope>
       <Toaster />
     </QueryClientProvider>,
   )
@@ -70,8 +73,18 @@ const putBody = () =>
   requests.find((r) => r.method === 'PUT' && r.url === '/api/v1/ui-state')?.body as
     | { promptTemplates?: unknown[] }
     | undefined
-const rows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="prompt-template-row"]')]
-const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="prompt-templates-save"]')!
+/** One compact row per template; only the picked one renders its editor. */
+const listRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="prompt-template-list-row"]')]
+/** Pick template `index` (once; a second click folds a narrow row) and return its editor. */
+const editor = (index: number) => {
+  const row = listRows()[index]!
+  if (row.getAttribute('aria-pressed') !== 'true') fireEvent.click(row)
+  return document.querySelector<HTMLElement>(`[data-slot="prompt-template-row"][data-template="${row.dataset.key}"]`)!
+}
+const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')!
+/** The save bar shows only while the list is edited, so no bar reads as "Save off". */
+const saveDisabled = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')?.disabled ?? true
+const barState = () => document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? null
 const addButton = () => document.querySelector<HTMLButtonElement>('[data-action="prompt-template-add"]')!
 const resetButton = () => document.querySelector<HTMLButtonElement>('[data-action="prompt-templates-reset"]')!
 
@@ -86,27 +99,27 @@ describe('the prompt templates section', () => {
     serve()
     renderSection()
 
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
-    expect(rows().map((row) => row.dataset.template)).toEqual(
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    expect(listRows().map((row) => row.dataset.key)).toEqual(
       DEFAULT_PROMPT_TEMPLATES.map((t) => t.id),
     )
-    expect(saveButton().disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
   })
 
   it('a persisted custom list wins over the built-ins at boot', async () => {
     serve({ promptTemplates: [{ id: 'custom-1', label: 'My snippet', text: 'Custom instructions.' }] })
     renderSection()
 
-    await waitFor(() => expect(rows()).toHaveLength(1))
-    expect(rows()[0]?.dataset.template).toBe('custom-1')
+    await waitFor(() => expect(listRows()).toHaveLength(1))
+    expect(listRows()[0]?.dataset.key).toBe('custom-1')
   })
 
   it('editing a template label enables Save; Save PUTs the whole edited list', async () => {
     serve()
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    const firstLabelInput = rows()[0]!.querySelector<HTMLInputElement>(
+    const firstLabelInput = editor(0).querySelector<HTMLInputElement>(
       '[data-slot="prompt-template-label-input"]',
     )!
     fireEvent.change(firstLabelInput, { target: { value: 'Renamed template' } })
@@ -116,65 +129,93 @@ describe('the prompt templates section', () => {
     await waitFor(() => expect(putBody()).toBeDefined())
     expect(putBody()?.promptTemplates).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length)
     expect((putBody()!.promptTemplates![0] as { label: string }).label).toBe('Renamed template')
-    expect(await screen.findByText('Prompt templates saved')).toBeTruthy()
+    await waitFor(() => expect(barState()).toBe('saved'))
   })
 
   it('removing a template drops its row and Save persists the shorter list', async () => {
     serve()
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    fireEvent.click(rows()[0]!.querySelector('[data-action="prompt-template-remove"]')!)
-    expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length - 1)
+    fireEvent.click(editor(0).querySelector('[data-action="prompt-template-remove"]')!)
+    expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length - 1)
 
     fireEvent.click(saveButton())
     await waitFor(() => expect(putBody()?.promptTemplates).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length - 1))
   })
 
-  it('adding a template requires both a label and text before the Add button enables', async () => {
+  it('New template adds a picked draft row that must have a label and text before Save', async () => {
     serve()
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
-
-    expect(addButton().disabled).toBe(true)
-
-    fireEvent.change(screen.getByLabelText('New template label'), { target: { value: 'Ship it' } })
-    expect(addButton().disabled).toBe(true)
-    fireEvent.change(screen.getByLabelText('New template text'), {
-      target: { value: 'Ship the change once green.' },
-    })
-    expect(addButton().disabled).toBe(false)
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
     fireEvent.click(addButton())
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length + 1))
-    expect(screen.getByDisplayValue('Ship it')).toBeTruthy()
-    // The mini-form clears after adding.
-    expect(screen.getByLabelText('New template label')).toHaveProperty('value', '')
+    expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length + 1)
+    const last = listRows().at(-1)!
+    expect(last.getAttribute('aria-pressed')).toBe('true')
+    expect(last.textContent).toContain('Untitled template')
+    expect(saveDisabled()).toBe(true)
+    expect(document.querySelector('[data-slot="prompt-templates-invalid"]')).not.toBeNull()
+
+    const draft = editor(DEFAULT_PROMPT_TEMPLATES.length)
+    fireEvent.change(draft.querySelector('[data-slot="prompt-template-label-input"]')!, { target: { value: 'Ship it' } })
+    fireEvent.change(draft.querySelector('[data-slot="prompt-template-text-input"]')!, {
+      target: { value: 'Ship the change once green.' },
+    })
+    expect(saveButton().disabled).toBe(false)
+    expect(listRows().at(-1)!.textContent).toContain('Ship it')
+    expect(listRows().at(-1)!.textContent).toContain('Ship the change once green.')
 
     fireEvent.click(saveButton())
     await waitFor(() => expect(putBody()?.promptTemplates).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length + 1))
   })
 
+  it('Discard drops a new draft row and every edit', async () => {
+    serve({ promptTemplates: [{ id: 'custom-1', label: 'My snippet', text: 'Custom instructions.' }] })
+    renderSection()
+    await waitFor(() => expect(listRows()).toHaveLength(1))
+    fireEvent.click(addButton())
+    expect(listRows()).toHaveLength(2)
+    fireEvent.click(document.querySelector('[data-action="settings-discard"]')!)
+    expect(listRows()).toHaveLength(1)
+    expect(barState()).toBeNull()
+  })
+
+  it('deleting the picked template picks its neighbour', async () => {
+    serve({
+      promptTemplates: [
+        { id: 'a', label: 'A', text: 'Do A.' },
+        { id: 'b', label: 'B', text: 'Do B.' },
+      ],
+    })
+    renderSection()
+    await waitFor(() => expect(listRows()).toHaveLength(2))
+    fireEvent.click(editor(0).querySelector('[data-action="prompt-template-remove"]')!)
+    expect(listRows().map((row) => row.dataset.key)).toEqual(['b'])
+    expect(listRows()[0]!.getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('[data-slot="prompt-template-row"]')?.getAttribute('data-template')).toBe('b')
+  })
+
   it('clearing a label disables Save again and shows the "needs both" validation message', async () => {
     serve()
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    const firstLabelInput = rows()[0]!.querySelector<HTMLInputElement>(
+    const firstLabelInput = editor(0).querySelector<HTMLInputElement>(
       '[data-slot="prompt-template-label-input"]',
     )!
     fireEvent.change(firstLabelInput, { target: { value: '' } })
-    expect(saveButton().disabled).toBe(true)
+    expect(saveDisabled()).toBe(true)
     expect(document.querySelector('[data-slot="prompt-templates-invalid"]')).not.toBeNull()
   })
 
   it('Reset to defaults restores the built-ins locally (still requires Save to persist)', async () => {
     serve({ promptTemplates: [{ id: 'custom-1', label: 'My snippet', text: 'Custom instructions.' }] })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(1))
+    await waitFor(() => expect(listRows()).toHaveLength(1))
 
     fireEvent.click(resetButton())
-    expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length)
+    expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length)
     expect(saveButton().disabled).toBe(false) // differs from the persisted (custom) list
 
     fireEvent.click(saveButton())
@@ -200,29 +241,29 @@ describe('the prompt templates section', () => {
       }),
     )
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    fireEvent.click(rows()[0]!.querySelector('[data-action="prompt-template-remove"]')!)
+    fireEvent.click(editor(0).querySelector('[data-action="prompt-template-remove"]')!)
     fireEvent.click(saveButton())
     expect(await screen.findByText('disk full')).toBeTruthy()
   })
 
-  it('reports dirty state to the reload guard for edits, saves, C6 reverts, and unsent new-template text', async () => {
+  it('reports dirty state to the reload guard for edits, saves and C6 reverts', async () => {
     const stop = trackTyping()
     try {
       serve({ promptTemplates: [{ id: 'custom-1', label: 'My snippet', text: 'Custom instructions.' }] })
       renderSection()
-      await waitFor(() => expect(rows()).toHaveLength(1))
+      await waitFor(() => expect(listRows()).toHaveLength(1))
       expect(hasUnsentInput()).toBe(false)
 
-      const labelInput = rows()[0]!.querySelector<HTMLInputElement>('[data-slot="prompt-template-label-input"]')!
+      const labelInput = editor(0).querySelector<HTMLInputElement>('[data-slot="prompt-template-label-input"]')!
       labelInput.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
       fireEvent.change(labelInput, { target: { value: 'Updated snippet' } })
       labelInput.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
       fireEvent.click(saveButton())
-      await waitFor(() => expect(saveButton().disabled).toBe(true))
+      await waitFor(() => expect(barState()).toBe('saved'))
       expect(hasUnsentInput()).toBe(false)
 
       // Typing the old label back after Save is still an unsaved edit.
@@ -233,14 +274,6 @@ describe('the prompt templates section', () => {
       fireEvent.change(labelInput, { target: { value: 'Updated snippet' } })
       expect(hasUnsentInput()).toBe(false)
 
-      // Typing into the "New template" fields before clicking Add also holds the reload.
-      const newLabel = screen.getByLabelText<HTMLInputElement>('New template label')
-      fireEvent.change(newLabel, { target: { value: 'Draft' } })
-      newLabel.dispatchEvent(new Event('input', { bubbles: true }))
-      expect(hasUnsentInput()).toBe(true)
-
-      fireEvent.change(newLabel, { target: { value: '' } })
-      expect(hasUnsentInput()).toBe(false)
     } finally {
       stop()
     }
@@ -249,14 +282,14 @@ describe('the prompt templates section', () => {
   it('a saved trailing newline does not leave the form dirty or hold a reload', async () => {
     serve({ promptTemplates: [{ id: 'custom-1', label: 'My snippet', text: 'Custom instructions.' }] })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(1))
+    await waitFor(() => expect(listRows()).toHaveLength(1))
 
-    const textInput = rows()[0]!.querySelector<HTMLTextAreaElement>('[data-slot="prompt-template-text-input"]')!
+    const textInput = editor(0).querySelector<HTMLTextAreaElement>('[data-slot="prompt-template-text-input"]')!
     fireEvent.change(textInput, { target: { value: 'Custom instructions.\n' } })
     expect(hasUnsentInput()).toBe(true)
 
     fireEvent.click(saveButton())
-    await waitFor(() => expect(saveButton().disabled).toBe(true))
+    await waitFor(() => expect(saveDisabled()).toBe(true))
     expect(hasUnsentInput()).toBe(false)
   })
 
@@ -268,8 +301,8 @@ describe('the prompt templates section', () => {
       init?.method === 'PUT' ? new Promise<Response>((resolve) => { answer = () => void served(input, init).then(resolve) }) : served(input, init),
     )
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(1))
-    const textInput = () => rows()[0]!.querySelector<HTMLTextAreaElement>('[data-slot="prompt-template-text-input"]')!
+    await waitFor(() => expect(listRows()).toHaveLength(1))
+    const textInput = () => editor(0).querySelector<HTMLTextAreaElement>('[data-slot="prompt-template-text-input"]')!
 
     fireEvent.change(textInput(), { target: { value: 'B' } })
     fireEvent.click(saveButton())
@@ -311,9 +344,9 @@ describe('assigning a template to a skill', () => {
   it('lists skills project-first, matching every other skill picker (#377)', async () => {
     serve()
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    await openPicker(rows()[0]!)
+    await openPicker(editor(0))
     await waitFor(() =>
       expect(document.querySelectorAll('[data-slot="prompt-template-skill-option"]')).toHaveLength(2),
     )
@@ -326,9 +359,9 @@ describe('assigning a template to a skill', () => {
     // g-review is global but USED — it now leads the unused project skill om-fix.
     serve({ skillUsage: { 'g-review': 3 } })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    await openPicker(rows()[0]!)
+    await openPicker(editor(0))
     await waitFor(() =>
       expect(document.querySelectorAll('[data-slot="prompt-template-skill-option"]')).toHaveLength(2),
     )
@@ -340,9 +373,9 @@ describe('assigning a template to a skill', () => {
     // g-review is promoted into Most used by usage; a query for "fix" must still hide it.
     serve({ skillUsage: { 'g-review': 3 } })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    await openPicker(rows()[0]!)
+    await openPicker(editor(0))
     await waitFor(() =>
       expect(document.querySelectorAll('[data-slot="prompt-template-skill-option"]')).toHaveLength(2),
     )
@@ -361,11 +394,11 @@ describe('assigning a template to a skill', () => {
   it('assigning shows a chip and Save PUTs the skills alongside the template', async () => {
     serve()
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    await assign(rows()[0]!, 'om-fix')
+    await assign(editor(0), 'om-fix')
     await waitFor(() =>
-      expect(rows()[0]!.querySelector('[data-slot="prompt-template-skill-chip"][data-skill="om-fix"]')).not.toBeNull(),
+      expect(editor(0).querySelector('[data-slot="prompt-template-skill-chip"][data-skill="om-fix"]')).not.toBeNull(),
     )
 
     fireEvent.click(saveButton())
@@ -380,11 +413,11 @@ describe('assigning a template to a skill', () => {
       promptTemplates: [{ id: 'a', label: 'A', text: 'Do A.', skills: ['om-fix'] }],
     })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(1))
+    await waitFor(() => expect(listRows()).toHaveLength(1))
 
-    fireEvent.click(rows()[0]!.querySelector('[data-slot="prompt-template-skill-chip"]')!)
+    fireEvent.click(editor(0).querySelector('[data-slot="prompt-template-skill-chip"]')!)
     await waitFor(() =>
-      expect(rows()[0]!.querySelector('[data-slot="prompt-template-skill-chip"]')).toBeNull(),
+      expect(editor(0).querySelector('[data-slot="prompt-template-skill-chip"]')).toBeNull(),
     )
 
     fireEvent.click(saveButton())
@@ -395,24 +428,24 @@ describe('assigning a template to a skill', () => {
   it('assign-then-unassign is not an edit — the form goes back to clean', async () => {
     serve({ promptTemplates: [{ id: 'a', label: 'A', text: 'Do A.' }] })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(1))
-    expect(saveButton().disabled).toBe(true)
+    await waitFor(() => expect(listRows()).toHaveLength(1))
+    expect(saveDisabled()).toBe(true)
 
-    await assign(rows()[0]!, 'om-fix')
+    await assign(editor(0), 'om-fix')
     await waitFor(() => expect(saveButton().disabled).toBe(false))
 
-    await assign(rows()[0]!, 'om-fix')
+    await assign(editor(0), 'om-fix')
     // Back to `{id,label,text}` with no phantom `skills: []` making it look dirty forever.
-    await waitFor(() => expect(saveButton().disabled).toBe(true))
+    await waitFor(() => expect(saveDisabled()).toBe(true))
   })
 
   it('a template can be assigned to several skills at once', async () => {
     serve({ promptTemplates: [{ id: 'a', label: 'A', text: 'Do A.' }] })
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(1))
+    await waitFor(() => expect(listRows()).toHaveLength(1))
 
-    await assign(rows()[0]!, 'om-fix')
-    await assign(rows()[0]!, 'g-review')
+    await assign(editor(0), 'om-fix')
+    await assign(editor(0), 'g-review')
 
     fireEvent.click(saveButton())
     await waitFor(() => expect(putBody()).toBeDefined())
@@ -422,21 +455,21 @@ describe('assigning a template to a skill', () => {
   it('keeps typed skill ids available when the runner lists no skills', async () => {
     serve({}, [])
     renderSection()
-    await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+    await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
 
-    expect(trigger(rows()[0]!).disabled).toBe(false)
-    fireEvent.click(trigger(rows()[0]!))
+    expect(trigger(editor(0)).disabled).toBe(false)
+    fireEvent.click(trigger(editor(0)))
     fireEvent.change(screen.getByPlaceholderText('search skills…'), { target: { value: 'unknown-id' } })
     fireEvent.click(await screen.findByText('Use skill id “unknown-id” (unchecked)'))
-    expect(rows()[0]!.textContent).toContain('unknown-id')
+    expect(editor(0).textContent).toContain('unknown-id')
   })
 })
 
 it('keeps same-name pathless template skills distinct for keyboard selection', async () => {
   serve({}, [{ id: 'first:check', name: 'Check' }, { id: 'second:check', name: 'Check' }])
   renderSection()
-  await waitFor(() => expect(rows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
-  const trigger = rows()[0]!.querySelector<HTMLButtonElement>('[data-slot="prompt-template-skills-trigger"]')!
+  await waitFor(() => expect(listRows()).toHaveLength(DEFAULT_PROMPT_TEMPLATES.length))
+  const trigger = editor(0).querySelector<HTMLButtonElement>('[data-slot="prompt-template-skills-trigger"]')!
   // A short, whole label: no truncated "Apply with…".
   expect(trigger.textContent).toBe('Add skill')
   await waitFor(() => expect(trigger.disabled).toBe(false))

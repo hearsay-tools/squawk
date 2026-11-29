@@ -1,6 +1,6 @@
 import { QueryClientContext } from '@tanstack/react-query'
 import { productCommand } from '@/lib/product-name'
-import { useContext, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 import { useArtifact } from '@/api/queries'
 import { useReports } from '@/api/reports'
@@ -11,51 +11,23 @@ import { SearchIcon } from '@/components/design-icons'
 import { RelativeTime } from '@/components/data-primitives'
 import { HtmlReportFrame } from '@/components/html-report-frame'
 import {
-  PAGE_SHELL_SPLIT_MIN_WIDTH,
   PageShellEmptyState,
   PageShellSparseFooter,
   PageShellSplitPane,
   SplitPage,
   pageShellDensity,
+  useSplitCapacity,
 } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Link } from '@/lib/project-router'
 import { reportTitle } from '@/lib/report-title'
-import { useIsDesktop } from '@/lib/use-desktop'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
 import './reports.css'
 
 // Keep the source entry through both native Back and the reader's fallback navigation.
 const positions = new Map<string, { scroll: number; row: string; pages: number }>()
-
-/**
- * Tracks whether the Reports content area is wide enough for the side-by-side preview pane
- * (`PAGE_SHELL_SPLIT_MIN_WIDTH`). Falls back to `useIsDesktop()` when no layout box exists (jsdom).
- */
-function useSplitPreviewCapacity(hostRef: RefObject<HTMLDivElement | null>): boolean {
-  const desktop = useIsDesktop()
-  const [fits, setFits] = useState(false)
-
-  useLayoutEffect(() => {
-    const el = hostRef.current
-    if (!el) return
-    const sync = (width: number) => {
-      setFits(width > 0 ? width >= PAGE_SHELL_SPLIT_MIN_WIDTH : desktop)
-    }
-    sync(el.getBoundingClientRect().width)
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(entries => {
-      const width = entries[0]?.contentRect.width ?? el.getBoundingClientRect().width
-      sync(width)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [hostRef, desktop])
-
-  return fits
-}
 
 export function ReportsRoute() {
   const location = useLocation()
@@ -76,7 +48,7 @@ export function ReportsRoute() {
     })
   }
   const [previewId, setPreviewId] = useState<string | null>(null)
-  const showPreview = useSplitPreviewCapacity(contentRef)
+  const showPreview = useSplitCapacity(contentRef)
 
   useLayoutEffect(() => {
     if (!result.data || restored.current === key) return

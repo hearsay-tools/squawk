@@ -13,6 +13,7 @@ import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { readDraft, writeDraft } from './new-task-draft'
 import { NewTaskRoute } from './new-task'
 import { TaskPreviewLayout } from './task-thread/preview/task-preview-layout'
+import { WORKSPACE_CONFIG } from '@/test/workspace-config.testkit'
 
 export const HEALTH: HealthResponse = {
   version: '0.1.3',
@@ -123,28 +124,7 @@ export const CONFIG: ConfigResponse = {
   worktreeTeardownIssue: null,
 }
 
-export const WORKSPACE_CONFIG: WorkspaceConfigResponse = {
-  agentDefaults: {},
-  browseRoot: '~/',
-  projectsDir: '~/cezar/projects',
-  archiveOnMerge: null,
-  effectiveArchiveOnMerge: false,
-  archiveOnMergeSource: 'default',
-  composerDefaults: {
-    autonomous: null,
-    worktree: null,
-    inheritedAutonomous: 'source-dependent',
-    inheritedWorktree: true,
-  },
-  resources: {
-    maxParallel: 2,
-    maxMonitoringSessions: 2,
-    monitoringWakeIntervalMinutes: null,
-    autoResumeOnUsageLimit: true,
-    memoryLimitMb: null,
-    worktreeRetentionDefault: 10,
-  },
-}
+export { WORKSPACE_CONFIG }
 
 export const PLAN = {
   steps: [

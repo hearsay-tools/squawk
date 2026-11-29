@@ -18,7 +18,8 @@ type ThemeContextValue = {
   theme: Theme
   /** What is actually painting — `system` collapsed against the OS preference. */
   resolvedTheme: ResolvedTheme
-  setTheme: (theme: Theme) => void
+  /** Applies the theme; `true` when it is also stored for the next page load. */
+  setTheme: (theme: Theme) => boolean
 }
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null)
@@ -52,7 +53,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = React.useCallback((next: Theme) => {
     setThemeState(next)
-    writeStoredTheme(next)
+    return writeStoredTheme(next)
   }, [])
 
   const value = React.useMemo<ThemeContextValue>(

@@ -71,20 +71,20 @@ describe('project settings → worktrees: retention against the live dry-run ser
   })
 
   it('0 saves as unlimited (a real value, not a clear)', async () => {
-    browser.waitForFunction(`document.querySelector('[data-slot="resources-worktree-retention"]:not([disabled])') !== null && document.querySelector('[data-action="resources-save-retention"]:disabled') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="resources-worktree-retention"]:not([disabled])') !== null && document.querySelector('[data-action="settings-save"]') === null`)
     browser.fill('[data-slot="resources-worktree-retention"]', '0')
-    browser.waitForFunction(`document.querySelector('[data-action="resources-save-retention"]:not([disabled])') !== null`)
-    browser.click('[data-action="resources-save-retention"]')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:not([disabled])') !== null`)
+    browser.click('[data-action="settings-save"]')
     const config = await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.worktreeRetention === 0, 'worktreeRetention 0')
     expect(config.worktreeRetention).toBe(0)
   })
 
   it('a cold load renders the persisted count — the field is a view of config.json', async () => {
     // Set a distinctive value, then reload from scratch.
-    browser.waitForFunction(`document.querySelector('[data-slot="resources-worktree-retention"]:not([disabled])') !== null && document.querySelector('[data-action="resources-save-retention"]:disabled') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="resources-worktree-retention"]:not([disabled])') !== null && document.querySelector('[data-action="settings-save"]') === null`)
     browser.fill('[data-slot="resources-worktree-retention"]', '7')
-    browser.waitForFunction(`document.querySelector('[data-action="resources-save-retention"]:not([disabled])') !== null`)
-    browser.click('[data-action="resources-save-retention"]')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:not([disabled])') !== null`)
+    browser.click('[data-action="settings-save"]')
     await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.worktreeRetention === 7, 'worktreeRetention 7')
 
     gotoResources()
@@ -94,10 +94,10 @@ describe('project settings → worktrees: retention against the live dry-run ser
     browser.screenshot(`${artifactsDir}/settings-resources.png`)
 
     // Neutralize for later suites (afterAll restores the file too).
-    browser.waitForFunction(`document.querySelector('[data-slot="resources-worktree-retention"]:not([disabled])') !== null && document.querySelector('[data-action="resources-save-retention"]:disabled') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="resources-worktree-retention"]:not([disabled])') !== null && document.querySelector('[data-action="settings-save"]') === null`)
     browser.fill('[data-slot="resources-worktree-retention"]', '10')
-    browser.waitForFunction(`document.querySelector('[data-action="resources-save-retention"]:not([disabled])') !== null`)
-    browser.click('[data-action="resources-save-retention"]')
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]:not([disabled])') !== null`)
+    browser.click('[data-action="settings-save"]')
     await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.worktreeRetention === 10, 'worktreeRetention 10')
   })
 })

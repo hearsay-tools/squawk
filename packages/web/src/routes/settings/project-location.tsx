@@ -3,11 +3,12 @@ import { CopyIcon } from '@/components/design-icons'
 import { useMutation } from '@tanstack/react-query'
 
 import { openProjectIn } from '@/api/client'
-import { useOpenTargets, useProjects } from '@/api/queries'
+import { useOpenTargets, useProjects, useWorkspaceConfig } from '@/api/queries'
 import { OpenInMenu, cliTargetRunner } from '@/components/open-in-menu'
 import { toast } from '@/components/ui/toaster'
 import { useActiveProjectId } from '@/lib/project-router'
 import { SettingsField } from './settings-field'
+import { Path } from '@/components/data-primitives'
 
 /**
  * "Where is this project?" — the active project's absolute root, inside project settings.
@@ -46,9 +47,11 @@ function copyPath(root: string) {
 
 export function ProjectFolderField() {
   const root = useActiveProjectRoot()
+  const homeDir = useWorkspaceConfig().data?.homeDir ?? null
   if (root === null) return null
   return (
     <SettingsField
+      wide
       title="Project folder"
       hint="Where this project lives on disk. Every task worktree, git command and agent run resolves against it."
     >
@@ -59,12 +62,14 @@ export function ProjectFolderField() {
       >
         {/* `break-all`, not `truncate`: a deep checkout path is exactly the case this row exists
             for, and half of it is not an answer. */}
-        <span
+        <Path
           data-slot="project-location-path"
-          className="w-full min-w-0 rounded-md border border-border bg-background p-3 text-[13px] break-all text-foreground"
-        >
-          {root}
-        </span>
+          value={root}
+          // Home only: against its own root the folder would read as `.`.
+          bases={{ home: homeDir, root: null }}
+          wrap
+          className="w-full min-w-0 rounded-md border border-border bg-background p-3 text-[13px] text-foreground"
+        />
         <div className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-4">
           <button
             type="button"

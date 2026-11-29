@@ -61,14 +61,15 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
       browser.waitForFunction(`!document.querySelector('#sidebar-${key}').disabled`)
       browser.fill(`#sidebar-${key}`, '1')
     }
-    focusWithKeyboard(browser, '[data-slot="sidebar-settings"] button[type="submit"]')
+    // Enter in a typed limit saves the form, as the page's Save does.
+    focusWithKeyboard(browser, '#sidebar-working')
     browser.press('Enter')
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar-settings"] [role="status"]')?.textContent === 'Sidebar limits saved.'`)
+    browser.waitForFunction(`(() => { const bar = document.querySelector('[data-slot="settings-save-bar"]'); return bar === null || bar.dataset.state === 'saved' })()`)
     browser.goto(`${base}/p/${project}/settings/sidebar`)
     browser.waitForFunction(`document.querySelector('#sidebar-overall')?.value === '3' && document.querySelector('#sidebar-working')?.value === '1'`)
     const facts = waitForSettledSample(browser, `(() => {
       const form = document.querySelector('[data-slot="sidebar-settings"]');
-      const targets = [...form.querySelectorAll('input[type="number"], button, label:has(input[type="checkbox"])')];
+      const targets = [...form.querySelectorAll('input[type="number"], button:not([hidden]), label:has(input[type="checkbox"])')];
       return { overflow: document.documentElement.scrollWidth > innerWidth,
         targets: targets.map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })),
         reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -77,8 +78,8 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
     expect(facts.overflow).toBe(false); expect(facts.reduced).toBe(true); expect(facts.moving).toBe(0)
     for (const target of facts.targets) { expect(target.height).toBeGreaterThanOrEqual(44); expect(target.width).toBeGreaterThanOrEqual(44) }
     browser.screenshot(join(artifacts, `settings-${width}-${theme}.png`))
-    browser.evaluate(`document.querySelector('[data-slot="sidebar-settings"] button[type="submit"]').scrollIntoView({ block: 'center' })`)
-    waitForSettledSample(browser, `document.querySelector('[data-slot="sidebar-settings"] button[type="submit"]').getBoundingClientRect().top`)
+    browser.evaluate(`document.querySelector('#sidebar-working').scrollIntoView({ block: 'center' })`)
+    waitForSettledSample(browser, `document.querySelector('#sidebar-working').getBoundingClientRect().top`)
     browser.screenshot(join(artifacts, `settings-controls-${width}-${theme}.png`), { viewport: true })
     browser.goto(`${base}/p/${project}/`)
     if (width === 360) browser.click('button[aria-label^="Open projects"]')

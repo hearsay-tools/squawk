@@ -19,6 +19,7 @@ import { providerStatusFor } from '@/lib/provider-status'
 import { providerStatusPresentation } from '@/lib/status-semantics'
 import { runnerDisplayName, runnerEntries, useRunners } from '@/api/runners'
 import type { RunnerEntry } from '@open-mercato/cezar-api-client/contract/runners'
+import { SavedCue, useSavedCue } from './save-cue'
 
 const STATUS_PRESENTATION = {
   connected: providerStatusPresentation('connected'),
@@ -117,17 +118,21 @@ function ProviderActions({
   refresh: ReturnType<typeof useRefreshProviderStatus>
   connect: UseMutationResult<Awaited<ReturnType<typeof connectProvider>>, Error, ProviderId>
   retry: ReturnType<typeof useRetryProviderAuth>
-  queueToggle: (provider: ProviderId, enabled: boolean) => void
+  queueToggle: (provider: ProviderId, enabled: boolean, onSaved: () => void) => void
 }) {
   const canRefresh = state === 'disconnected' || state === 'unknown'
+  const cue = useSavedCue()
   return (
     <div className="flex items-center gap-2">
       {state !== 'not-installed' ? (
-        <Switch
-          checked={current?.enabled ?? true}
-          aria-label={`Use ${provider.displayName}`}
-          onCheckedChange={(enabled) => queueToggle(provider.id, enabled)}
-        />
+        <>
+          <SavedCue saved={cue.saved} />
+          <Switch
+            checked={current?.enabled ?? true}
+            aria-label={`Use ${provider.displayName}`}
+            onCheckedChange={(enabled) => queueToggle(provider.id, enabled, cue.flash)}
+          />
+        </>
       ) : null}
       {canRefresh ? (
         <Button
@@ -253,7 +258,7 @@ export function ProviderSettings() {
   }, [status.data])
 
   const queueToggle = useCallback(
-    (provider: ProviderId, enabled: boolean) => {
+    (provider: ProviderId, enabled: boolean, onSaved: () => void) => {
       const key = workspaceQueryKeys.providerStatus
       const previous = queryClient.getQueryData<ProviderStatusResponse>(key)
       if (!previous) return
@@ -279,6 +284,7 @@ export function ProviderSettings() {
               key,
               current ? withProviderEnabled(current, provider, confirmedEnabled) : confirmed,
             )
+            onSaved()
           }
         } catch (error: unknown) {
           if (seq === latestWrites.current[provider]) {

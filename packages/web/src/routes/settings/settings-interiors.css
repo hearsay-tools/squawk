@@ -20,33 +20,16 @@
   min-width: 0; max-width: 100%; min-height: 44px;
   background: var(--background); box-shadow: none; font-size: 13px;
 }
-.settings-panel .settings-field > :is(input, .settings-select, textarea:not([data-slot="code-editor-input"])),
+.settings-panel .settings-field-control > :is(input, .settings-select, textarea:not([data-slot="code-editor-input"])),
 .settings-panel [data-slot="agents-default-runner"],
 .settings-panel [data-slot="projects-browse-root"],
 .settings-panel [data-slot="projects-checkout-root"] { width: 100%; max-width: none; }
 .settings-panel button:not([role=switch]):not([data-slot=project-tag-suggestion]) { min-height: 40px; }
 .settings-panel [data-slot="resources-composer-defaults"] { grid-template-columns: 1fr; gap: 24px; }
-.settings-panel [data-slot="prompt-template-row"] { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: transparent; gap: 6px; margin-block-end: 0; }
-.settings-panel [data-slot="prompt-template-new"] { padding-block: 20px; padding-inline: 0; border: 0; border-radius: 0; gap: 12px; border-block-end: 1px solid var(--border); }
+.settings-panel [data-slot="prompt-template-row"] { gap: 6px; }
 .settings-panel [data-slot="agent-config-agents"] { padding: 4px; background: color-mix(in oklch, var(--muted) 60%, transparent); border: 1px solid var(--border); border-radius: 8px; gap: 4px; width: fit-content; max-width: 100%; }
 .settings-panel [data-slot="agent-config-agent"] { border: 1px solid transparent; }
 .settings-panel [data-slot="agent-config-agent"][aria-selected=true] { background: var(--card); border-color: var(--border); color: var(--foreground); box-shadow: var(--shadow-xs); }
-/* Keep the complete table semantics/data while arranging each record as the
-   reference's vertical card, so long paths and tag editors fit at any width. */
-.settings-panel [data-slot="projects-section"] table { display: block; }
-.settings-panel [data-slot="projects-section"] :is(tbody, tr) { display: grid; min-width: 0; }
-.settings-panel [data-slot="projects-section"] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.settings-panel [data-slot="projects-section"] colgroup { display: none; }
-.settings-panel :is([data-slot="project-row"], [data-slot="worktree-row"]) { padding-block: 16px; padding-inline: 0; gap: 8px; }
-.settings-panel :is([data-slot="project-row"], [data-slot="worktree-row"]) > :is(th, td) { display: block; max-width: none; width: 100%; min-width: 0; text-align: start; padding-block: 0; padding-inline: 12px; }
-.settings-panel :is([data-slot="project-row"], [data-slot="worktree-row"]) .truncate { white-space: normal; overflow-wrap: anywhere; }
-.settings-panel :is([data-slot="project-row"], [data-slot="worktree-row"]) td:last-child { border-block-start: 1px solid var(--border); padding-block-start: 12px; }
-.settings-panel .settings-field:has([data-slot="resources-auto-resume"]),
-.settings-panel .settings-field:has([data-slot="resources-monitoring-wake-mode"]) { position: relative; }
-.settings-panel .settings-field:has([data-slot="resources-auto-resume"]) > div:first-child,
-.settings-panel .settings-field:has([data-slot="resources-monitoring-wake-mode"]) > div:first-child { padding-inline-end: 60px; }
-.settings-panel [data-slot="resources-auto-resume"],
-.settings-panel [data-slot="resources-monitoring-wake-mode"] { position: absolute; inset-inline-end: 0; inset-block-start: 24px; }
 .settings-panel [data-slot="agent-config-group"] ul { flex-direction: column; gap: 6px; }
 .settings-panel [data-slot="agent-config-file"] { width: 100%; border: 1px solid var(--border); padding-block: 10px; padding-inline: 12px; color: var(--foreground); }
 .settings-panel [data-slot="agent-config-file"][data-selected=true] { border-color: var(--accent-strong); color: var(--accent-text); }
@@ -119,7 +102,7 @@
 /* One box per template, no inner dividers: label, instructions and skills read as one flat form. */
 .settings-panel [data-slot=prompt-template-row] > label,
 .settings-panel [data-slot=prompt-template-row] > p,
-.settings-panel [data-slot=prompt-template-new] > label:not(:first-of-type) { margin-block-start: 6px; }
+.settings-panel [data-slot=prompt-template-row] > label { margin-block-start: 6px; }
 .settings-panel [data-slot=prompt-template-row] textarea { min-height: 44px; }
 /* A selected skill is a bordered pill; hover turns it red because a click removes it. */
 .settings-panel [data-slot=prompt-template-skill-chip] { min-height: 28px; padding-block: 2px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); font-size: 12px; }
@@ -133,16 +116,12 @@
 .settings-route [data-slot=project-general] [data-slot=project-facts] { border-block-end: 1px solid var(--border); padding-block-end: 16px; }
 /* A wrapped Save row gets its distance from the row gap. A top margin on the button pushed it below
    the "No unsaved changes" cue's centre line. */
-.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-browse-root]) > div:nth-child(2),
-.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-checkout-root]) > div:nth-child(2) { flex-wrap: wrap; row-gap: 8px; }
+.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-browse-root]) .settings-field-control > div:first-child,
+.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-checkout-root]) .settings-field-control > div:first-child { flex-wrap: wrap; row-gap: 8px; }
 /* Every Save button and its cue share one vertical centre: no margin on either side of the row. */
 .settings-panel [data-slot=settings-save-row] { align-items: center; }
 .settings-panel [data-slot=settings-save-row] > * { margin: 0; }
-.settings-panel [data-slot=projects-section] .overflow-x-auto { border: 0; }
-.settings-panel :is([data-slot=project-row],[data-slot=worktree-row]) > :is(th,td) { padding-inline-start: 0; padding-inline-end: 0; }
-.settings-panel :is([data-slot=project-row],[data-slot=worktree-row]) > th { font-size: 14px; }
 
-.settings-panel :is([data-slot=project-row],[data-slot=worktree-row]) > td:last-child { margin-block-start: 8px; padding-block-start: 20px; }
 @media (max-width: 767px) {
   .settings-panel [data-slot=accounts-defaults] label { flex-direction: column; align-items: stretch; }
   .settings-panel [data-slot=accounts-defaults] label > span { width: auto; }
@@ -221,7 +200,7 @@
 .settings-panel .settings-option-row { align-items: center; }
 .settings-panel .settings-option-row :is(.settings-select, output) { width: 16rem; min-width: 0; max-width: 100%; }
 /* A count select holds one or two digits: a natural 8rem measure, never the field's full width. */
-.settings-panel .settings-field > .settings-select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"]) { width: 8rem; }
+.settings-panel .settings-field-control > .settings-select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"]) { width: 8rem; }
 .settings-panel .settings-resource-controls input[data-slot="resources-memory-limit"], .settings-panel .settings-resource-controls input[data-slot="resources-monitoring-wake-interval"] { flex: none; width: 9rem; }
 .settings-panel [data-slot="resources-composer-defaults"] .settings-select { width: 16rem; max-width: 100%; }
 
@@ -286,8 +265,6 @@
 .settings-panel .settings-field h2 + p { margin-block-start: 4px; line-height: 1.55; }
 .settings-panel [data-slot=agents-task-runs] { gap: 16px; }
 .settings-panel [data-slot=agent-cards] { gap: 12px; }
-.settings-panel :is([data-slot="project-row"], [data-slot="worktree-row"]) { padding-block: 12px; gap: 6px; }
-.settings-panel :is([data-slot=project-row],[data-slot=worktree-row]) > td:last-child { margin-block-start: 4px; padding-block-start: 12px; }
 .settings-panel .settings-form-actions { padding-block-start: 16px; }
 
 /* Appearance segments (pass 9): the one segmented grammar the composer, diff, activity, automations,
@@ -311,3 +288,38 @@
 @media (width < 48rem), (any-pointer: coarse) {
   [data-slot=agent-config-placeholder] { font-size: max(16px, 1rem); }
 }
+
+/* The one save bar per page (hearsay-tools/squawk#4380): sticky at the bottom of the scrolling
+   page, above the safe area, so typed edits on a long page are always one click from saved. */
+.settings-save-bar {
+  position: sticky; inset-block-end: max(12px, env(safe-area-inset-bottom)); z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  margin-block-start: 20px; padding-block: 10px; padding-inline: 16px;
+  border: 1px solid var(--border-card); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-card);
+  font-size: 13px; color: var(--foreground);
+}
+.settings-panel > .settings-save-bar { width: auto; margin-block-start: 20px; padding-block: 10px; padding-inline: 16px; }
+.settings-save-bar[data-state=saved] { color: var(--muted-foreground); }
+.settings-save-bar-actions { display: inline-flex; gap: 8px; margin-inline-start: auto; }
+@media (max-width: 767px) {
+  .settings-save-bar-actions { width: 100%; }
+  .settings-save-bar-actions > * { flex: 1; }
+}
+
+/* Compact master-detail lists (hearsay-tools/squawk#4380): Prompt templates and Projects. One
+   scannable row per item; a side pane at the split width, an in-place expansion below it. */
+.settings-list-detail { display: grid; gap: 16px; min-width: 0; }
+.settings-list-detail[data-layout=split] { grid-template-columns: minmax(0, 280px) minmax(0, 1fr); align-items: start; gap: 20px; }
+.settings-list-detail-rows { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.settings-list-detail-row {
+  display: flex; width: 100%; min-height: 44px; align-items: center; gap: 10px; text-align: start;
+  padding-block: 8px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--background); color: var(--foreground); font-size: 13px;
+}
+.settings-list-detail-row:hover { background: var(--card-2); }
+.settings-list-detail-row:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.settings-list-detail-row.is-open { border-color: var(--accent-strong); }
+.settings-list-detail-inline { display: grid; gap: 12px; padding-block: 12px 4px; padding-inline: 4px; }
+.settings-list-detail-pane { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 8px; }
+.settings-list-row-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.settings-list-row-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }

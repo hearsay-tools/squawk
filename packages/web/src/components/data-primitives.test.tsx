@@ -86,4 +86,18 @@ describe('data-primitives', () => {
     expect(paths[1]!.getAttribute('title')).toBe(file)
     expect(paths[1]!.className).toContain('break-all')
   })
+
+  it('shortens a filesystem Path against its bases and keeps the full value in the tooltip', () => {
+    const { container } = render(
+      <>
+        <Path value="/home/alice/code/shop/.claude/settings.json" bases={{ home: '/home/alice', root: '/home/alice/code/shop' }} />
+        <Path value="/home/alice/.codex" bases={{ home: '/home/alice', root: null }} />
+        <Path value="/home/alice/.codex" />
+      </>,
+    )
+    const paths = container.querySelectorAll('[data-slot="path"]')
+    expect([...paths].map((path) => path.textContent)).toEqual(['./.claude/settings.json', '~/.codex', '/home/alice/.codex'])
+    expect(paths[0]!.getAttribute('title')).toBe('/home/alice/code/shop/.claude/settings.json')
+    expect(paths[1]!.getAttribute('title')).toBe('/home/alice/.codex')
+  })
 })

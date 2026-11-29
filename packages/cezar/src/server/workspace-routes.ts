@@ -53,6 +53,7 @@ export function createWorkspaceConfigRoutes(deps: WorkspaceConfigRouteDeps) {
   const { home } = deps;
 
   const workspaceConfigBody = (config: WorkspaceConfig): WorkspaceConfigResponse => ({
+    homeDir: expandTilde('~'),
     browseRoot: config.browseRoot,
     projectsDir: config.projectsDir,
     archiveOnMerge: config.archiveOnMerge ?? null,

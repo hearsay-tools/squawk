@@ -321,7 +321,7 @@ describe('follow-up ContinueAction runner/model selection (#401)', () => {
         stale: false,
       }), { status: 200, headers: { 'content-type': 'application/json' } }))
     })
-    await waitFor(() => expect(effort.textContent).toContain('auto'))
+    await waitFor(() => expect(effort.textContent).toContain('Runner default'))
 
     fireEvent.click(screen.getByRole('button', { name: /continue/i }))
     await waitFor(() => expect(continueBody()).toBeDefined())
@@ -361,7 +361,7 @@ describe('follow-up ContinueAction runner/model selection (#401)', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: /^Model · / }))
     options = await screen.findAllByRole('menuitemradio')
     fireEvent.click(options.find((option) => option.textContent?.includes('gpt-lean')) as HTMLElement)
-    await waitFor(() => expect(effort.textContent).toContain('auto'))
+    await waitFor(() => expect(effort.textContent).toContain('Runner default'))
 
     fireEvent.click(screen.getByRole('button', { name: /continue/i }))
     await waitFor(() => expect(continueBody()).toBeDefined())
@@ -434,7 +434,7 @@ describe('follow-up ContinueAction runner/model selection (#401)', () => {
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /^Model · / }).textContent).toContain('opus'))
-    expect(screen.getByRole('button', { name: /^Effort · / }).textContent).toContain('auto')
+    expect(screen.getByRole('button', { name: /^Effort · / }).textContent).toContain('Runner default')
 
     fireEvent.click(screen.getByRole('button', { name: /continue/i }))
     await waitFor(() => expect(continueBody()).toBeDefined())

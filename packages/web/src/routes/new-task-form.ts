@@ -11,6 +11,7 @@ import type {
   WorkflowDef,
 } from '@open-mercato/cezar-api-client'
 import { runnerEntry, runnerIds, runnerModelListName } from '@/api/runners'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 
 /**
  * The new-task form's picker rules and its POST body, as pure functions — the exact semantics
@@ -57,7 +58,7 @@ function suggestedModels(runners: RunnersResponse | undefined, runner: string): 
 /** Shared effort catalog (#45). `value: ''` is auto — omitted on the wire, harness default.
  * Model discovery may select an ordered subset; missing metadata keeps this complete fallback. */
 export const EFFORT_OPTIONS = [
-  { value: '', label: 'auto', desc: 'Harness default' },
+  { value: '', label: RUNNER_DEFAULT_LABEL, desc: 'Harness default' },
   { value: 'low', label: 'low', desc: 'Less reasoning, faster replies' },
   { value: 'medium', label: 'medium', desc: 'Balanced reasoning' },
   { value: 'high', label: 'high', desc: 'More reasoning for hard tasks' },
@@ -129,7 +130,10 @@ export function modelsForRunner(
 ): readonly ModelPreset[] {
   const discovered = catalog?.runner === runner ? catalog.models : []
   const presets = suggestedModels(runners, runner) ?? suggestedModels(runners, 'claude') ?? []
-  const base = [...(discovered.length ? presets.slice(0, 1) : presets)]
+  // The empty preset reads the same on every picker, whatever label the runner plugin sends.
+  const base = (discovered.length ? presets.slice(0, 1) : presets).map((model) =>
+    model.id === '' ? { ...model, label: RUNNER_DEFAULT_LABEL } : model,
+  )
   const seen = new Set(base.map((model) => model.id))
   for (const model of discovered) {
     if (!model.id || seen.has(model.id)) continue

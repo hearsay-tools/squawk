@@ -6,7 +6,6 @@ const GlobalAgentsSection = lazy(() => import('./accounts-section').then((m) => 
 const AgentConfigSection = lazy(() => import('./agent-config-section').then((m) => ({ default: m.AgentConfigSection })))
 const AgentDefaultsSection = lazy(() => import('./agent-defaults-section').then((m) => ({ default: m.AgentDefaultsSection })))
 const AppearanceSection = lazy(() => import('./appearance').then((m) => ({ default: m.AppearanceSection })))
-const NotificationsSection = lazy(() => import('./notifications-section').then((m) => ({ default: m.NotificationsSection })))
 const ProjectsSection = lazy(() => import('./projects-section').then((m) => ({ default: m.ProjectsSection })))
 const PromptTemplatesSection = lazy(() => import('./prompt-templates-section').then((m) => ({ default: m.PromptTemplatesSection })))
 const ResourcesSection = lazy(() => import('./resources-section').then((m) => ({ default: m.ResourcesSection })))
@@ -14,7 +13,7 @@ const SessionContextSection = lazy(() => import('./session-context-section').the
 const SidebarSection = lazy(() => import('./sidebar-section').then((m) => ({ default: m.SidebarSection })))
 const WorktreesSection = lazy(() => import('./worktrees-section').then((m) => ({ default: m.WorktreesSection })))
 
-const TasksSection = lazy(() => import('./archive-on-merge-field').then((m) => ({ default: m.TasksSection })))
+const PreferencesSection = lazy(() => import('./preferences-section').then((m) => ({ default: m.PreferencesSection })))
 
 /**
  * The Settings section registry (R6 Step 1.3, spec §"Settings"): the ONE place a section is
@@ -25,7 +24,7 @@ const TasksSection = lazy(() => import('./archive-on-merge-field').then((m) => (
  * its `scope`, and that single field decides everything downstream — which URL the section
  * lives at (`/p/<id>/settings/<id>` vs `/settings/global/<id>`), which nav lists it, and which
  * store it writes. The rule of thumb: does the setting describe THIS REPO (agents, worktrees,
- * prompt templates) or the person/machine (appearance, notifications, host
+ * prompt templates) or the person/machine (appearance, preferences, host
  * resources, the project registry)?
  */
 
@@ -39,9 +38,8 @@ export type SettingsSectionId =
   | 'resources'
   | 'worktrees'
   | 'projects'
-  | 'notifications'
+  | 'preferences'
   | 'prompt-templates'
-  | 'tasks'
 
 /** Which settings area a section belongs to — and therefore which store it writes. */
 export type SettingsScope = 'project' | 'global'
@@ -117,11 +115,11 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     scope: 'global',
   },
   {
-    id: 'notifications',
-    title: 'Notifications',
-    description: 'Browser notifications when an agent needs you.',
+    id: 'preferences',
+    title: 'Preferences',
+    description: 'Browser notifications and task archiving after pull requests merge.',
     icon: BellIcon,
-    component: NotificationsSection,
+    component: PreferencesSection,
     scope: 'global',
   },
   {
@@ -132,7 +130,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     component: ResourcesSection,
     scope: 'global',
   },
-  { id: 'tasks', title: 'Tasks', description: 'Automatic task archiving after pull requests merge.', icon: FolderGit2Icon, component: TasksSection, scope: 'global' },
   {
     id: 'agents',
     title: 'Agents',

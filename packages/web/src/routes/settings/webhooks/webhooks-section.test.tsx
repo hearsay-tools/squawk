@@ -8,6 +8,7 @@ import { useProjects, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { ProjectWebhooksField } from './webhooks-section'
+import { SettingsDraftScope } from '../settings-save-bar'
 
 /**
  * Settings → General → Webhooks (hearsay-tools/cezarion#1576): several webhooks per project,
@@ -19,6 +20,8 @@ let webhooks: ProjectWebhook[] = []
 let requests: Array<{ method: string; url: string; body?: unknown }> = []
 /** When set, the next webhook write answers 409 with this error. */
 let refuse: string | null = null
+/** While set, a PATCH waits on it before answering. */
+let holdPatch: Promise<void> | null = null
 /** The query client of the last `renderSection`, to push a registry refresh from another tab. */
 let lastClient: ReturnType<typeof createQueryClient>
 
@@ -82,6 +85,7 @@ function serve() {
         return json({ project: entry(), webhook: created }, 201)
       }
       if (method === 'PATCH') {
+        if (holdPatch) await holdPatch
         const { token, ...rest } = body as Record<string, unknown>
         webhooks = webhooks.map((webhook) =>
           webhook.id === id
@@ -112,7 +116,9 @@ function renderSection() {
   lastClient = client
   return render(
     <QueryClientProvider client={client}>
-      <Live />
+      <SettingsDraftScope>
+        <Live />
+      </SettingsDraftScope>
     </QueryClientProvider>,
   )
 }
@@ -189,24 +195,63 @@ describe('Webhooks', () => {
     expect(document.body.textContent).not.toContain('secret')
   })
 
-  it('saving one webhook leaves the other card’s unsaved edits alone', async () => {
+  it('one save bar click saves the edits of every card', async () => {
     webhooks = [hook('w1'), hook('w2')]
     renderSection()
     const first = open('Team bot')
     const second = open('Release notes')
-    fireEvent.change(second.getByLabelText('Description'), { target: { value: 'Not saved yet' } })
+    fireEvent.change(second.getByLabelText('Description'), { target: { value: 'Saved too' } })
     fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/moved' } })
-    fireEvent.click(first.getByRole('button', { name: 'Save' }))
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => {
-      expect(requests.find((r) => r.method === 'PATCH')).toMatchObject({
-        url: '/api/v1/projects/demo/webhooks/w1',
-        body: { url: 'https://bot.example/moved' },
-      })
-    })
+    await waitFor(() => expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(2))
+    expect(requests.filter((r) => r.method === 'PATCH').map((r) => r.url).sort()).toEqual([
+      '/api/v1/projects/demo/webhooks/w1',
+      '/api/v1/projects/demo/webhooks/w2',
+    ])
     await waitFor(() => expect(card('Team bot').getByText('bot.example/moved')).toBeTruthy())
-    expect((card('Release notes').getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Not saved yet')
-    expect(card('Release notes').getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('keeps Enter saving a saved card through its hidden default submit button', async () => {
+    webhooks = [hook('w1')]
+    renderSection()
+    const first = open('Team bot')
+    const form = first.getByLabelText('URL').closest('form')!
+    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.hidden).toBe(true)
+    fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/entered' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({ url: 'https://bot.example/entered' }))
+  })
+
+  it('starts no second PATCH from Enter while the card is still saving, and locks the bar', async () => {
+    let release!: () => void
+    holdPatch = new Promise<void>((resolve) => { release = resolve })
+    try {
+      webhooks = [hook('w1')]
+      renderSection()
+      const first = open('Team bot')
+      const form = first.getByLabelText('URL').closest('form')!
+      fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/entered' } })
+      fireEvent.submit(form)
+      await waitFor(() => expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(1))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true))
+      fireEvent.submit(form)
+      expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(1)
+      await act(async () => release())
+    } finally {
+      holdPatch = null
+    }
+  })
+
+  it('Discard on the save bar puts every card back to its saved values', async () => {
+    webhooks = [hook('w1')]
+    renderSection()
+    const first = open('Team bot')
+    fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/moved' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect((first.getByLabelText('URL') as HTMLInputElement).value).not.toContain('moved')
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   })
 
   it('keeps every value and says how to recover when the save is refused', async () => {
@@ -216,7 +261,7 @@ describe('Webhooks', () => {
     fireEvent.change(first.getByLabelText('Name'), { target: { value: 'release notes' } })
     fireEvent.change(first.getByLabelText('Token'), { target: { value: 'typed-token' } })
     refuse = 'a webhook named "release notes" already exists'
-    fireEvent.click(first.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     const alert = await first.findByRole('alert')
     expect(alert.textContent).toBe('Not saved: a webhook named "release notes" already exists. Fix the field and select Save again.')
@@ -233,7 +278,7 @@ describe('Webhooks', () => {
     expect(boxes().filter((box) => box.checked).map((box) => box.dataset.trigger)).toEqual(['needs-you', 'failed', 'done', 'cancelled'])
     fireEvent.click(first.getByRole('checkbox', { name: /Waiting on CI/ }))
     fireEvent.click(first.getByRole('checkbox', { name: /^Done/ }))
-    fireEvent.click(first.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
       expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({ triggers: ['needs-you', 'failed', 'cancelled', 'waiting-ci'] })
     })
@@ -274,8 +319,9 @@ describe('Webhooks', () => {
       nameInput.dispatchEvent(new Event('input', { bubbles: true }))
       expect(hasUnsentInput()).toBe(true)
 
-      fireEvent.click(first.getByRole('button', { name: 'Save' }))
-      await waitFor(() => expect(card('Ops bot').getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(card('Ops bot')).toBeTruthy())
+      await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state')).toBe('saved'))
       expect(hasUnsentInput()).toBe(false)
 
       // Typing the old name back after Save still holds the reload.

@@ -3,7 +3,7 @@ import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon, ChevronDownIcon, NotebookPenIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from '@/components/design-icons'
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState } from 'react'
 
 import { putUiState } from '@/api/client'
 import { queryKeys, useRunnerSkills, useUiState } from '@/api/queries'
@@ -29,10 +29,25 @@ import {
 } from '@/lib/prompt-templates'
 import { isProjectSkill, searchSkillsForDisplay, skillKeywords, skillKey } from '@/lib/skills'
 import { cn } from '@/lib/utils'
-import { useUnsentDraft } from '@/lib/version-reload'
 import { sameJson, useSavedDraft } from '@/lib/saved-draft'
-import { SaveRow } from './save-cue'
-import { SETTINGS_LABEL_CLASS } from './settings-field'
+import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
+import { SettingsListDetail } from './settings-list-detail'
+import { useSettingsDraft } from './settings-save-bar'
+
+/** A template's row in the compact list: its label, the first line of its text, its skill count. */
+function TemplateRowSummary({ template }: { template: PromptTemplate }) {
+  const firstLine = template.text.trim().split('\n')[0] ?? ''
+  const skillCount = template.skills?.length ?? 0
+  return (
+    <>
+      <span className="settings-list-row-title">{template.label.trim() || 'Untitled template'}</span>
+      <span className="settings-list-row-meta">
+        {firstLine || 'No instructions yet'}
+        {skillCount > 0 ? ` · ${skillCount} skill${skillCount === 1 ? '' : 's'}` : ''}
+      </span>
+    </>
+  )
+}
 
 /**
  * Settings → Prompt templates (#413): "add the settings pane for editing these prompt templates
@@ -78,8 +93,7 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
   // Already cached by the section gate above; read again here for the picker's #519 tiers.
   const uiState = useUiState()
   const [templates, setTemplates] = useSavedDraft<PromptTemplate[]>(initial, sameJson)
-  const [newLabel, setNewLabel] = useState('')
-  const [newText, setNewText] = useState('')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const save = useMutation({
     mutationFn: (next: PromptTemplate[]) => putUiState({ promptTemplates: next }),
@@ -90,15 +104,18 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
       setTemplates((current) =>
         sameJson(current, submitted) ? normalizePromptTemplates(merged.promptTemplates) : current,
       )
-      toast('Prompt templates saved')
     },
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
 
   const dirty = JSON.stringify(templates) !== JSON.stringify(initial)
-  const hasNewDraft = newLabel.trim() !== '' || newText.trim() !== ''
-  useUnsentDraft(dirty || hasNewDraft)
   const invalid = templates.some((t) => t.label.trim() === '' || t.text.trim() === '')
+  useSettingsDraft({
+    dirty,
+    invalid,
+    save: () => save.mutateAsync(templates),
+    discard: () => setTemplates(initial),
+  })
 
   const updateTemplate = (id: string, patch: Partial<Pick<PromptTemplate, 'label' | 'text'>>) =>
     setTemplates((current) => current.map((t) => (t.id === id ? { ...t, ...patch } : t)))
@@ -119,16 +136,19 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
       }),
     )
 
-  const removeTemplate = (id: string) =>
-    setTemplates((current) => current.filter((t) => t.id !== id))
+  /** Remove a template and pick its neighbour, so the detail never points at a gone row. */
+  const removeTemplate = (id: string) => {
+    const index = templates.findIndex((t) => t.id === id)
+    const rest = templates.filter((t) => t.id !== id)
+    setTemplates(rest)
+    setSelectedId(rest[Math.min(index, rest.length - 1)]?.id ?? null)
+  }
 
+  /** A new template is a draft row: it is invalid until it has a label and text. */
   const addTemplate = () => {
-    const label = newLabel.trim()
-    const text = newText.trim()
-    if (!label || !text) return
-    setTemplates((current) => [...current, { id: makeTemplateId(), label, text }])
-    setNewLabel('')
-    setNewText('')
+    const id = makeTemplateId()
+    setTemplates((current) => [...current, { id, label: '', text: '' }])
+    setSelectedId(id)
   }
 
   const resetToDefaults = () => setTemplates(DEFAULT_PROMPT_TEMPLATES.map((t) => ({ ...t })))
@@ -139,22 +159,29 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
       data-reports-dirty=""
       className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:p-6 md:pb-6"
     >
-      <Field
+      <SettingsField
+      wide
         title="Reusable instructions"
         hint="Insert templates from task composers, or apply them automatically with selected skills when the prompt is empty."
       >
-        <div data-slot="prompt-template-list" className="flex flex-col gap-3">
-          {templates.length === 0 ? (
+        <SettingsListDetail
+          slot="prompt-template-list"
+          label="Prompt templates"
+          items={templates}
+          itemKey={(template) => template.id}
+          selectedKey={selectedId}
+          onSelect={setSelectedId}
+          empty={
             <p data-slot="prompt-templates-empty" className="text-[13px] text-soft-foreground">
-              No templates. Add one below, or reset to the built-ins.
+              No templates. Add one, or reset to the built-ins.
             </p>
-          ) : (
-            templates.map((template) => (
+          }
+          row={(template) => <TemplateRowSummary template={template} />}
+          detail={(template) => (
               <div
-                key={template.id}
                 data-slot="prompt-template-row"
                 data-template={template.id}
-                className="flex flex-col gap-1.5 rounded-md border border-border bg-card p-3"
+                className="flex flex-col gap-1.5"
               >
                 <div className="flex flex-col gap-2">
                   <label htmlFor={`template-label-${template.id}`} className={SETTINGS_LABEL_CLASS}>Template label</label>
@@ -219,64 +246,20 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
                     Delete template
                   </Button>
               </div>
-            ))
           )}
-        </div>
+        />
 
-        <div
-          data-slot="prompt-template-new"
-          className="flex flex-col gap-1.5 rounded-md border border-dashed border-border p-3"
-        >
-          <h3 className="text-lg">New template</h3>
-          <label htmlFor="new-template-label" className={SETTINGS_LABEL_CLASS}>Label</label>
-          <Input
-            id="new-template-label"
-            aria-label="New template label"
-            data-slot="prompt-template-new-label"
-            placeholder="e.g. Review security"
-            value={newLabel}
-            maxLength={80}
-            onChange={(event) => setNewLabel(event.target.value)}
-            className="border-border bg-background"
-          />
-          <label htmlFor="new-template-text" className={SETTINGS_LABEL_CLASS}>Instructions to insert</label>
-          <Textarea
-            id="new-template-text"
-            aria-label="New template text"
-            data-slot="prompt-template-new-text"
-            placeholder="Enter reusable instructions…"
-            value={newText}
-            maxLength={2000}
-            onChange={(event) => setNewText(event.target.value)}
-            className="min-h-14 rounded-md border border-border bg-background text-[13px]"
-          />
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
             variant="outline"
             size="sm"
             data-action="prompt-template-add"
-            disabled={!newLabel.trim() || !newText.trim()}
             onClick={addTemplate}
-            className="self-start"
           >
             <PlusIcon aria-hidden="true" className="size-3.5" />
-            Add template
+            New template
           </Button>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <SaveRow show={!dirty && !invalid && !save.isPending}>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              data-action="prompt-templates-save"
-              disabled={!dirty || invalid || save.isPending}
-              onClick={() => save.mutate(templates)}
-            >
-              Save
-            </Button>
-          </SaveRow>
           <Button
             type="button"
             variant="ghost"
@@ -293,7 +276,7 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
             </p>
           ) : null}
         </div>
-      </Field>
+      </SettingsField>
     </div>
   )
 }
@@ -416,15 +399,3 @@ function TemplateSkillsPicker({
   )
 }
 
-/** The Appearance/Agents sections' field chassis — same rhythm, so Settings reads as one surface. */
-function Field({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
-  return (
-    <section className="settings-field flex flex-col gap-2">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">{hint}</p>
-      </div>
-      {children}
-    </section>
-  )
-}

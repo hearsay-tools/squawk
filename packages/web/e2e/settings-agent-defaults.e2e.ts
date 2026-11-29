@@ -109,8 +109,8 @@ describe('settings → agents against the live dry-run server', () => {
     browser.click('[data-slot="agents-system-prompt"]')
     setTextarea('[data-slot="agents-system-prompt"]', 'Always add tests. (e2e)')
     browser.waitForFunction(`document.querySelector('[data-slot="agents-system-prompt"]')?.value === 'Always add tests. (e2e)'`)
-    browser.waitForFunction(`document.querySelector('[data-action="agents-save-prompt"]')?.disabled === false`)
-    browser.evaluate(`document.querySelector('[data-action="agents-save-prompt"]').click()`)
+    browser.waitForFunction(`document.querySelector('[data-action="settings-save"]')?.disabled === false`)
+    browser.evaluate(`document.querySelector('[data-action="settings-save"]').click()`)
     await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.systemPrompt === 'Always add tests. (e2e)', 'the e2e system prompt')
   })
 

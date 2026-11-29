@@ -10,6 +10,7 @@ import { MaxParallelSelect, STATUS_LABEL } from './projects-section'
 import { RemoveProjectDialog, useProjectRemoval } from './remove-project'
 import { SettingsField } from './settings-field'
 import { ProjectWebhooksField } from './webhooks/webhooks-section'
+import { useSavedCue } from './save-cue'
 
 /**
  * Project settings → General: what THIS project is, and the few knobs that belong to the project
@@ -43,6 +44,7 @@ export function ProjectGeneral() {
   const projectId = useActiveProjectId()
   const projects = useProjects()
   const config = useWorkspaceConfig()
+  const parallelCue = useSavedCue()
 
   if (projects.isPending) {
     return (
@@ -77,6 +79,7 @@ export function ProjectGeneral() {
       <ProjectFacts project={project} />
       <SettingsField
         title="Max parallel tasks"
+        saved={parallelCue.saved}
         hint={
           config.data
             ? `The workspace limit (${config.data.resources.maxParallel}) still applies as an overall ceiling.`
@@ -84,7 +87,7 @@ export function ProjectGeneral() {
         }
       >
         {config.data ? (
-          <MaxParallelSelect project={project} workspaceMax={config.data.resources.maxParallel} />
+          <MaxParallelSelect project={project} workspaceMax={config.data.resources.maxParallel} onSaved={parallelCue.flash} />
         ) : (
           // The select's "Inherit workspace (N)" option has to name N, and guessing it would be
           // the one thing this control must not do.

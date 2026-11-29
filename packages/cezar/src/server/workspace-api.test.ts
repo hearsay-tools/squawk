@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { workspaceConfigPath, workspaceUiStatePath } from '../paths.ts';
+import { expandTilde, workspaceConfigPath, workspaceUiStatePath } from '../paths.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
@@ -95,6 +95,8 @@ describe('the workspace settings API (step 2.7)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as WorkspaceConfigResponse & Record<string, unknown>;
     expect(body).toEqual({
+      // The cockpit shortens paths under the server user's home to `~/…` with this.
+      homeDir: expandTilde('~'),
       browseRoot: '~/',
       projectsDir: '~/squawk/projects',
       archiveOnMerge: null,
@@ -145,6 +147,7 @@ describe('the workspace settings API (step 2.7)', () => {
     });
     expect(res.status).toBe(200);
     expect((await res.json()) as WorkspaceConfigResponse).toEqual({
+      homeDir: expandTilde('~'),
       browseRoot: '~/',
       projectsDir: '~/squawk/projects',
       archiveOnMerge: null,

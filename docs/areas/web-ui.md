@@ -50,6 +50,14 @@ offered, and a saved id it does not name falls to `resolveRunner`'s pick
 (`OPEN_IN_ICONS`) turns the route's `icon` into a component, and an unknown key shows the generic
 glyph. `useRunnerModelCatalogs(runnerIds)` makes one catalog query for each listed runner.
 
+**Settings saves one way.** A picker, switch or segmented control saves on change and shows the
+quiet `Saved` cue (`useSavedCue` and `SavedCue` in `routes/settings/save-cue.tsx`); it gets no
+success toast. A typed field (a number, path, command, prompt or config file) registers its draft
+with `useSettingsDraft` (`routes/settings/settings-save-bar.tsx`), and the page's one sticky
+"Unsaved changes — Discard / Save" bar saves every dirty field in turn. Give a field no Save button
+of its own. An item action (rename, create, remove) stays inline in the secondary style. A list of
+editable records uses `SettingsListDetail` (`routes/settings/settings-list-detail.tsx`).
+
 **Runner setup lives on one page.** Global Settings → Agents (`/settings/global/agents`) has one
 card per registered runner: install state and version from health checks, managed install, accounts,
 sign-in and the defaults for new projects. Each card has the id `agent-<runner>`; link to it with
