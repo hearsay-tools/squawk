@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { AgentBrowser, browserSpawnPlan, readTestEnv } from '../agent-browser'
 import { waitForConfig } from '../poll'
-import { chooseSelectOption, selectOptionValues } from '../settings-control'
+import { chooseSelectOption, selectOptionValues, waitForSettingsControl } from '../settings-control'
 
 const env = readTestEnv()
 const session = `e2e-settings-mounted-${process.pid}`
@@ -110,6 +110,10 @@ try {
   let actionError: unknown
   let branch: string | undefined
   try {
+    // The gate under test: with it a no-op, this direct read meets the unmounted trigger and
+    // throws, before any click could wait for the trigger itself.
+    waitForSettingsControl(browser, selector)
+    browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).getAttribute('data-value')`)
     branch = selectOptionValues(browser, selector)[1] ?? ''
     assert.notEqual(branch, '') // Original nonempty-branch assertion, not part of readiness.
   } catch (error) { actionError = error }
