@@ -12,10 +12,17 @@ Must degrade gracefully: no `gh`, no remote, offline all return `{ available: fa
 
 ## Forge dispatch
 
+[ADR 0074](../adr/0074-put-the-git-forge-behind-the-plugin-api.md) records the forge seam.
 Server code reaches a project's forge through `server/project-forge.ts`: the `origin` remote,
 the first forge in the registry (`core/forge-registry.ts`) whose `matchRemote` accepts it, and
 the project client that the forge's `open` returns. Tests inject `projectForge`
 (`server/forge-fixture.testkit.ts`).
+
+A host plugin in `<config>/plugins/` can add a forge for another host with `registerForge`
+([plugins § Outside forges](../plugins.md#outside-forges)). Code outside `features/github/`
+must work with a forge that has only the required members:
+`plugin/external-forge-plugin.test.ts` drives one through Draft PR, PR state and comments, a
+merge wait and archive-on-merge.
 
 The GitHub forge is the bundled feature `features/github/`. Its `index.ts` registers it through
 `SquawkPluginApi.registerForge` only, and no non-test file outside the folder imports it

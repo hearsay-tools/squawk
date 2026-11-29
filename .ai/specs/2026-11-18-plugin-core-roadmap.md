@@ -51,7 +51,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic filed: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md)), the forge registry and GitHub as a bundled forge plugin. Later epics are not filed |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Later epics are not filed |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -301,6 +301,20 @@ matched forge. GitHub moves to `features/github/`. A measurement at `e1de2a71d` 
 production files outside `server/forge/` that import it and 6 `feature:forge` entries in
 `layer-import.baseline.json`; the epic's proof is that no outside file imports the GitHub
 folder and the baseline holds 70 entries.
+
+[ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md) records the result.
+`registerForge` opens the twelfth register-then-seal registry (`core/forge-registry.ts`). A forge
+definition has a required part (match a remote, parse and build PR URLs, read a PR, look up
+merged PRs, and a project client that creates a PR and reads its comments) and optional members
+for everything else. Draft PR, PR records, PR waits and archive-on-merge reach the forge through
+it. GitHub lives in `features/github/` and registers through `registerForge` only, with zero
+outside non-test imports (`cez/bundled-feature-import`, zero baseline), and
+`layer-import.baseline.json` holds 70 entries (down from 76).
+`plugin/external-forge-plugin.test.ts` loads a plain-JS forge plugin from `<config>/plugins/` that
+serves a custom host with `/pulls/N` URLs: it opens a draft PR, reads the PR state and comments,
+resolves a `cezar_wait` merge wait as `merged`, refuses a checks wait with `unsupported_host`, and
+archives the task family on merge. `workflows/absent-github-feature.test.ts` boots without
+`features/github/`.
 
 ### Step 6: cockpit slots
 

@@ -101,8 +101,9 @@ export interface WaitRegistryFixture {
 }
 
 /** A root run with an open session at its CI generation, its registry and engine, and the tool
- *  handlers over them. */
-export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5 }: { monitoringWakeIntervalMinutes?: number | null } = {}): WaitRegistryFixture {
+ *  handlers over them. `supervisor` replaces the fake PR supervisor, such as with a real one that
+ *  reads the registered forges; `github` then sees no call. */
+export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5, supervisor }: { monitoringWakeIntervalMinutes?: number | null; supervisor?: Supervisor } = {}): WaitRegistryFixture {
   const root = mkdtempSync(join(tmpdir(), 'cez-wait-registry-'));
   let store = RunStore.open(join(root, '.ai/cezar'));
   const run = store.createRun({ title: 'registration', task: 'guard', workflow: 'quick-task', steps: [] });
@@ -117,7 +118,8 @@ export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5 }: { mon
   const github = githubByPr();
   const semaphore = unused<WorkspaceSemaphore>('semaphore', { monitoringWakeIntervalMinutes: () => monitoringWakeIntervalMinutes });
   let disposed = false;
-  let current = modules(store, root, active, github.supervisor, semaphore, () => disposed);
+  const ciSupervisor = supervisor ?? github.supervisor;
+  let current = modules(store, root, active, ciSupervisor, semaphore, () => disposed);
   onTestFinished(() => { current.close(); store.close(); rmSync(root, { recursive: true, force: true }); });
   return {
     root, run, state, session, active, github,
@@ -131,7 +133,7 @@ export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5 }: { mon
       current.close(); store.close();
       store = RunStore.open(join(root, '.ai/cezar'));
       active.clear();
-      current = modules(store, root, active, github.supervisor, semaphore, () => disposed);
+      current = modules(store, root, active, ciSupervisor, semaphore, () => disposed);
     },
   };
 }
