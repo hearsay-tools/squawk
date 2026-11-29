@@ -111,6 +111,16 @@ function useSessionContextDraft(file: SessionContextFile, shared: SessionContext
   const [base, setBase] = useState<{ version: string | null } | null>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
+  // A save can settle after the section unmounted (another page, another project). Its result then
+  // belongs to nothing on screen: it updates no state and refetches nothing, because a refetch
+  // would read the scope the user moved to and cache that project's rules under this one's key.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const setDraft = (text: string) => {
     setBase((pinned) => pinned ?? { version: file.version })
     setDraftText(text)
@@ -173,6 +183,7 @@ function useSessionContextDraft(file: SessionContextFile, shared: SessionContext
     // mid-write, and the save bar would wait on a promise that never settles.
     return put.mutateAsync({ content: sent, version }).then(
       (saved) => {
+        if (!mounted.current) return
         // Text typed while the save was on its way stays as the draft, now based on the saved file.
         const kept = draftRef.current !== null && draftRef.current !== sent
         setDraftText(kept ? draftRef.current : null)
@@ -180,6 +191,7 @@ function useSessionContextDraft(file: SessionContextFile, shared: SessionContext
         setShowDisk(false)
       },
       (error: unknown) => {
+        if (!mounted.current) throw error
         const conflict = error instanceof ApiError && error.status === 409
         setFailure({ kind: conflict ? 'conflict' : 'error', message: error instanceof Error ? error.message : String(error) })
         if (conflict) void refetch()

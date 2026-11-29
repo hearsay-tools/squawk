@@ -333,6 +333,41 @@ describe('SessionContextSection', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? 'gone').not.toBe('saving'))
   })
 
+  it('refetches nothing when a save the user left behind comes back refused', async () => {
+    let release!: () => void
+    const server: FakeServer = { state: stateOf(), holdPut: new Promise<void>((resolve) => { release = resolve }), puts: [], previews: [] }
+    serve(server)
+    function Page() {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>Leave</button>
+          {shown ? <SessionContextSection /> : null}
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SettingsDraftScope>
+          <Page />
+        </SettingsDraftScope>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('context.local.yaml rules')
+    type(VALID.replace('Hello', 'Leaving'))
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(server.puts).toHaveLength(1))
+    // The file changes on disk, so the held PUT answers 409 once released.
+    server.state = stateOf({ local: { content: 'version: 1\n# edited elsewhere\n', version: 'v-disk' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes('session-context') && (init?.method ?? 'GET') === 'GET').length
+    const before = reads()
+    await act(async () => release())
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? 'gone').not.toBe('saving'))
+    expect(reads()).toBe(before)
+  })
+
   it('keeps the draft when the disk version cannot be read after a refused save', async () => {
     const server: FakeServer = { state: stateOf(), puts: [], previews: [] }
     serve(server)
