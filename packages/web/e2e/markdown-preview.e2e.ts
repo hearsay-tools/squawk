@@ -177,7 +177,7 @@ describe('the Markdown preview in the Changes views', () => {
     browser.screenshot(`${artifactsDir}/markdown-preview-task-360.png`, { viewport: true })
   })
 
-  it('repo Changes: the patch new side, labelled as changed sections only', () => {
+  it('repo Changes: the full document from the main checkout, with no changed-sections note', () => {
     browser.setViewport(1440, 900)
     browser.goto(`${baseUrl}${scoped('/git/changes')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="diff-file"][data-path="README.md"]') !== null`)
@@ -189,7 +189,8 @@ describe('the Markdown preview in the Changes views', () => {
         return heading ? { heading, note: preview.textContent.includes('Showing the changed sections only.') } : null
       })()`,
     )
-    expect(preview).toEqual({ heading: 'Setup', note: true })
+    // `GET /repo/files` serves the main checkout's text, so the preview is the whole file.
+    expect(preview).toEqual({ heading: 'Setup', note: false })
     browser.screenshot(`${artifactsDir}/markdown-preview-repo.png`, { viewport: true })
   })
 })
