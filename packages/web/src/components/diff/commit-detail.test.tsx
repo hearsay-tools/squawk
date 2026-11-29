@@ -50,6 +50,13 @@ describe('CommitDetail', () => {
     expect(scrollIntoView.mock.calls[0]?.[0]).toMatchObject({ block: 'start' })
   })
 
+  it('clips its corners without becoming a scroll container, so the file headers can stick', () => {
+    renderPane('a1', 0)
+    const pane = document.querySelector('[data-slot="repo-commit-preview"]')!
+    expect(pane.className).toContain('overflow-clip')
+    expect(pane.className).not.toContain('overflow-hidden')
+  })
+
   it('leaves the scroll alone when the pane top is already visible', () => {
     const { scrollIntoView, select } = renderPane('a1', 40)
     select('b2')
