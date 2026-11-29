@@ -14,11 +14,7 @@
 [data-slot="skill-body"] h1 { font-size: 18px; font-weight: 600; }
 [data-slot="skill-body"] h2 { font-size: 18px; font-weight: 600; }
 [data-slot="skill-body"] h3 { font-size: 14px; font-weight: 600; }
-[data-slot="wb-metadata"] { gap: 14px; }
-[data-slot="wb-load"] label { font-size: 12px; }
 [data-slot="wb-name"] { padding-inline: 12px; }
-[data-slot="wb-actions"] button { padding-inline: 12px; gap: 8px; border-radius: 8px; }
-[data-slot="wb-actions"] svg { width: 16px; height: 16px; }
 [data-slot="wb-auto-panel"] { border-color: color-mix(in oklch, var(--accent-strong) 35%, var(--border)); }
 [data-slot="wb-auto-cancel"] { border: 1px solid var(--border); background: var(--card); }
 /* The Available skills list has the density of the cockpit's other lists: 4px between rows, and
@@ -172,3 +168,9 @@
 }
 [data-slot="wb-yaml-toggle"] svg { margin-inline-end: 0; }
 [data-slot="wb-description"] { field-sizing: content; padding: 9px 12px; font-size: 13px; line-height: 20px; color: var(--foreground); }
+
+/* The header's workflow switcher matches the header buttons: 36px, 44px on phones and touch. */
+[data-slot="page-shell-header-actions"] [data-slot="wb-load-picker"] { height: 36px; }
+@media (width < 48rem), (any-pointer: coarse) {
+  [data-slot="page-shell-header-actions"] [data-slot="wb-load-picker"] { height: 44px; }
+}

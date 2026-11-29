@@ -12,6 +12,7 @@ import {
   insertStep,
   moveStep,
   removeStep,
+  retryLinks,
   saveBody,
   skillStack,
   skillStep,
@@ -275,5 +276,46 @@ describe('draftFromPlan (auto chain creator, #414)', () => {
       { id: 'review', name: 'Review again', prompt: '{{task}}' },
     ]
     expect(draftFromPlan({ steps }, 'x').steps.map((s) => s.id)).toEqual(['review', 'review-2'])
+  })
+})
+
+describe('retryLinks', () => {
+  const agent = (id: string): WorkflowStepDef => ({ id, prompt: '{{task}}' })
+  const check = (id: string, retry: string, max = 2): WorkflowStepDef => ({ id, command: 'npm test', onFail: { retry, max } })
+
+  it('gives steps without onFail no link and no sources', () => {
+    expect(retryLinks([agent('a'), agent('b')])).toEqual([{ sources: [] }, { sources: [] }])
+  })
+
+  it('links a check step to an earlier target and marks the target with its source', () => {
+    expect(retryLinks([agent('fix'), agent('lint'), check('tests', 'fix', 3)])).toEqual([
+      { sources: [2] },
+      { sources: [] },
+      { link: { kind: 'ok', target: 'fix', targetIndex: 0, max: 3 }, sources: [] },
+    ])
+  })
+
+  it('lists every source that retries from the same target', () => {
+    const links = retryLinks([agent('fix'), check('unit', 'fix'), check('e2e', 'fix')])
+    expect(links[0]).toEqual({ sources: [1, 2] })
+  })
+
+  it('reports a target that no step has', () => {
+    expect(retryLinks([agent('a'), check('tests', 'gone')])[1]).toEqual({
+      link: { kind: 'missing', target: 'gone', max: 2 },
+      sources: [],
+    })
+  })
+
+  it('reports a target at or after its source, and marks no target', () => {
+    const links = retryLinks([check('tests', 'fix'), agent('fix'), check('self', 'self')])
+    expect(links[0]).toEqual({ link: { kind: 'not-earlier', target: 'fix', max: 2 }, sources: [] })
+    expect(links[1]).toEqual({ sources: [] })
+    expect(links[2]).toEqual({ link: { kind: 'not-earlier', target: 'self', max: 2 }, sources: [] })
+  })
+
+  it('applies the contract default of two retries when max is absent', () => {
+    const step = { id: 'tests', command: 'npm test', onFail: { retry: 'fix' } } as unknown as WorkflowStepDef
+    expect(retryLinks([agent('fix'), step])[1]?.link).toEqual({ kind: 'ok', target: 'fix', targetIndex: 0, max: 2 })
   })
 })

@@ -12,9 +12,11 @@ import {
   FileCodeIcon,
   GripVerticalIcon,
   PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
   SparklesIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   UploadIcon,
   WandSparklesIcon,
   XIcon,
@@ -30,13 +32,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { OptionSelect } from '@/components/option-select'
+import { PageShellActionButton } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { isProjectSkill, searchSkills } from '@/lib/skills'
 import { cn } from '@/lib/utils'
-import { WB_MAX_STEPS } from '@/lib/workflow-builder'
+import { WB_MAX_STEPS, type RetryLink, type StepRetry } from '@/lib/workflow-builder'
 
 /**
  * The workflow builder's presentational sections and step-card helpers. Each section renders
@@ -52,56 +55,56 @@ export type Draft = {
 
 export type DragItem = { type: 'palette'; skill: string } | { type: 'step'; step: WorkflowStepDef }
 
-/** The workflow picker + name/description form — the editable metadata above the canvas. */
-export function WbMetadata({
+/** The header's workflow switcher: loads a saved workflow onto the canvas. */
+export function WbWorkflowSwitcher({
   workflows,
+  trimmedName,
+  onLoadWorkflow,
+}: {
+  workflows: WorkflowDef[]
+  trimmedName: string
+  onLoadWorkflow: (workflow: WorkflowDef) => void
+}) {
+  return (
+    <OptionSelect
+      id="workflow-load"
+      data-slot="wb-load-picker"
+      aria-label="Workflow"
+      value={workflows.some((w) => w.name === trimmedName) ? trimmedName : ''}
+      placeholder="Choose a workflow"
+      onValueChange={(next) => {
+        const workflow = workflows.find((w) => w.name === next)
+        if (workflow) onLoadWorkflow(workflow)
+      }}
+      options={workflows.map((workflow) => ({ value: workflow.name, label: workflow.name }))}
+      className="w-56 max-w-full min-w-0 rounded-lg border-border bg-card px-3 text-[13px] font-medium text-foreground max-md:w-full"
+    />
+  )
+}
+
+/** The name and description lines below the header: the canvas's editable metadata. */
+export function WbDetails({
   draft,
   trimmedName,
   nameRef,
   onDraft,
-  onLoadWorkflow,
   renamedFrom,
 }: {
-  workflows: WorkflowDef[]
   draft: Draft
   trimmedName: string
   nameRef: RefObject<HTMLInputElement | null>
   onDraft: (draft: Draft) => void
-  onLoadWorkflow: (workflow: WorkflowDef) => void
   /** The loaded workflow's name while the name field holds another one: Save then makes a new
    *  workflow, and the loaded one stays (hearsay-tools/squawk#4381). */
   renamedFrom?: string | undefined
 }) {
   return (
-    // One metadata row: the workflow to load, its name and its description side by side once the
-    // builder is wide enough, so the step cards start higher. Narrower, the description wraps
-    // under the first two; a phone stacks all three.
+    // Two lines, each a label and its field: Name, then Description across the full width.
     // The canvas reports its own unsaved edits, so a saved name or description holds no reload.
-    <section
-      data-slot="wb-metadata"
-      data-reports-dirty=""
-      className="grid min-w-0 grid-cols-1 gap-3 @xl:grid-cols-2 @4xl:grid-cols-[minmax(180px,240px)_minmax(200px,280px)_minmax(0,1fr)] @xl:items-start"
-    >
-      <div data-slot="wb-load" className="flex min-w-0 flex-col gap-1.5">
-        <label htmlFor="workflow-load" className="text-xs font-medium text-foreground">
-          Load an existing workflow
-        </label>
-        <OptionSelect
-          id="workflow-load"
-          data-slot="wb-load-picker"
-          value={workflows.some((w) => w.name === trimmedName) ? trimmedName : ''}
-          placeholder="Choose a workflow"
-          onValueChange={(next) => {
-            const workflow = workflows.find((w) => w.name === next)
-            if (workflow) onLoadWorkflow(workflow)
-          }}
-          options={workflows.map((workflow) => ({ value: workflow.name, label: workflow.name }))}
-          className="w-full min-w-0 rounded-lg border-border bg-card px-3.5 text-xs font-medium text-foreground md:data-[size=default]:h-10"
-        />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
+    <section data-slot="wb-details" data-reports-dirty="" className="flex min-w-0 flex-col gap-3">
+      <div data-slot="wb-details-line" className="grid min-w-0 gap-1.5 @xl:grid-cols-[96px_minmax(0,1fr)] @xl:items-center @xl:gap-x-3">
         <label htmlFor="workflow-name" className="text-xs font-medium text-foreground">
-          Workflow name
+          Name
         </label>
         <Input
           id="workflow-name"
@@ -112,9 +115,9 @@ export function WbMetadata({
           value={draft.name}
           aria-describedby={renamedFrom === undefined ? undefined : 'workflow-rename-note'}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
-          className="h-10 bg-card text-sm max-md:h-11"
+          className="h-10 bg-card text-sm max-md:h-11 @xl:max-w-sm"
         />
-        <p id="workflow-rename-note" aria-live="polite" className="text-xs text-muted-foreground empty:hidden">
+        <p id="workflow-rename-note" aria-live="polite" className="text-xs text-muted-foreground empty:hidden @xl:col-start-2">
           {renamedFrom === undefined ? null : (
             <span data-slot="wb-rename-note">
               Saving creates a new workflow “{trimmedName}”. “{renamedFrom}” stays as it is.
@@ -122,7 +125,7 @@ export function WbMetadata({
           )}
         </p>
       </div>
-      <div className="flex min-w-0 flex-col gap-1.5 @xl:col-span-2 @4xl:col-span-1">
+      <div data-slot="wb-details-line" className="grid min-w-0 gap-1.5 @xl:grid-cols-[96px_minmax(0,1fr)] @xl:items-center @xl:gap-x-3">
         <label htmlFor="workflow-description" className="text-xs font-medium text-foreground">
           Description
         </label>
@@ -131,17 +134,18 @@ export function WbMetadata({
           data-slot="wb-description"
           aria-label="Description"
           rows={1}
+          placeholder="What this workflow does"
           value={draft.description}
           onChange={(event) => onDraft({ ...draft, description: event.target.value })}
-          className="min-h-10 bg-card px-3 py-2 text-sm max-md:min-h-11"
+          className="min-h-10 w-full bg-card px-3 py-2 text-sm max-md:min-h-11"
         />
       </div>
     </section>
   )
 }
 
-/** The Import / Export / Auto / Delete toolbar row. */
-export function WbActionsRow({
+/** Import / Export / Auto-build / Delete: the file actions in the page header. */
+export function WbHeaderActions({
   savedFile,
   autoOpen,
   onImportToggle,
@@ -157,61 +161,46 @@ export function WbActionsRow({
   onDeleteRequest: () => void
 }) {
   return (
-    <div
-      data-slot="wb-actions"
-      className="grid grid-cols-[max-content_max-content] items-center justify-start gap-2 sm:flex sm:flex-wrap [&_button]:min-h-11 [&_button]:border [&_button]:border-border [&_button]:bg-card"
-    >
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        data-slot="wb-import"
-        className="col-span-2 justify-self-start"
-        onClick={onImportToggle}
-      >
-        <UploadIcon aria-hidden="true" className="size-3" />
+    <div data-slot="wb-actions" className="flex flex-wrap items-center gap-2">
+      <PageShellActionButton type="button" variant="outline" data-slot="wb-import" onClick={onImportToggle}>
+        <UploadIcon aria-hidden="true" className="size-4" />
         Import
-      </Button>
-      <Button
+      </PageShellActionButton>
+      <PageShellActionButton
         type="button"
-        variant="ghost"
-        size="sm"
+        variant="outline"
         data-slot="wb-export"
-        className="col-span-2 justify-self-start"
         title="Download workflow.yaml"
         onClick={onExport}
       >
-        <DownloadIcon aria-hidden="true" className="size-3" />
+        <DownloadIcon aria-hidden="true" className="size-4" />
         Export
-      </Button>
-      <Button
+      </PageShellActionButton>
+      <PageShellActionButton
         type="button"
-        variant="ghost"
-        size="sm"
+        variant="outline"
         data-slot="wb-auto"
         aria-expanded={autoOpen}
         aria-describedby="wb-auto-hint"
         title="Auto-build: describe the chain in words and an agent drafts its steps for you to review"
         onClick={onAutoToggle}
       >
-        <WandSparklesIcon aria-hidden="true" className="size-3" />
+        <WandSparklesIcon aria-hidden="true" className="size-4" />
         Auto-build
-      </Button>
+      </PageShellActionButton>
       <span id="wb-auto-hint" className="sr-only">Describe the chain in words and an agent drafts its steps for you to review.</span>
       {savedFile ? (
-        <Button
+        <PageShellActionButton
           type="button"
-          variant="ghost"
-          size="sm"
+          variant="outline"
           data-slot="wb-delete"
-          // Set apart from the neutral file actions by a rule and a gap: the one destructive action.
-          className="relative text-danger hover:text-danger sm:ms-3 sm:before:absolute sm:before:-start-[13px] sm:before:top-1/2 sm:before:h-5 sm:before:w-px sm:before:-translate-y-1/2 sm:before:bg-border sm:before:content-['']"
+          className="text-danger hover:text-danger"
           title="Delete the saved workflow file"
           onClick={onDeleteRequest}
         >
-          <Trash2Icon aria-hidden="true" className="size-3" />
+          <Trash2Icon aria-hidden="true" className="size-4" />
           Delete
-        </Button>
+        </PageShellActionButton>
       ) : null}
     </div>
   )
@@ -592,12 +581,9 @@ function stepSpecificPrompt(step: WorkflowStepDef): string | undefined {
   return step.prompt?.trim() === '{{task}}' ? undefined : step.prompt?.trim()
 }
 
-/** The `$ command` summary, with the retry policy appended when the step declares one. */
+/** The `$ command` summary. The retry loop shows as its own cue, not in this text. */
 function stepCommandSummary(step: WorkflowStepDef): string {
-  const onFail = step.onFail
-    ? ` — on fail retry from "${step.onFail.retry}" (×${step.onFail.max ?? 2})`
-    : ''
-  return `$ ${step.command}${onFail}`
+  return `$ ${step.command}`
 }
 
 /** A skill step's summary: its specific prompt, else the skill catalog's description. */
@@ -623,10 +609,52 @@ function stepBadge(step: WorkflowStepDef, known: RunnerSkill | undefined): 'unkn
 
 /** The one-word kind line under the summary. */
 function stepKindLabel(step: WorkflowStepDef): string {
-  if (step.command) {
-    return `Command step${step.onFail ? ` · Retry ×${step.onFail.max ?? 2}` : ''}`
-  }
+  if (step.command) return 'Command step'
   return step.skill ? 'Skill step' : 'Prompt step'
+}
+
+/** A step number as the cards show it: `02`. */
+function stepNumber(index: number): string {
+  return String(index + 1).padStart(2, '0')
+}
+
+/** The loop cue on a step with `onFail`: where it retries from, or why the link is broken. */
+function StepRetryCue({ link }: { link: RetryLink }) {
+  const broken = link.kind !== 'ok'
+  return (
+    <p
+      data-slot="wb-step-retry"
+      data-state={link.kind}
+      className={cn(
+        'mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium [overflow-wrap:anywhere]',
+        broken ? 'border-danger/40 text-danger' : 'border-accent-strong/40 bg-accent-strong/10 text-link-foreground',
+      )}
+    >
+      {broken ? (
+        <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      ) : (
+        <RefreshCwIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
+      {link.kind === 'ok'
+        ? `Retry from ${stepNumber(link.targetIndex)} · up to ×${link.max}`
+        : link.kind === 'missing'
+          ? `Retry target “${link.target}” is missing`
+          : `Retry target “${link.target}” must come before this step`}
+    </p>
+  )
+}
+
+/** The marker on a step that one or more later steps retry from. */
+function StepRetryTarget({ sources }: { sources: readonly number[] }) {
+  return (
+    <p
+      data-slot="wb-step-retry-target"
+      className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-dashed border-accent-strong/40 px-2.5 py-1 text-xs text-link-foreground"
+    >
+      <RefreshCwIcon aria-hidden="true" className="size-3.5 shrink-0 -scale-x-100" />
+      Retry target of {sources.map(stepNumber).join(', ')}
+    </p>
+  )
 }
 
 /** The card's heading row: the drag grip, the title, the unknown badge, the actions menu. */
@@ -654,7 +682,7 @@ function StepCardHeading({
       >
         {/* The handle says the card moves before anyone tries to drag it. */}
         <GripVerticalIcon aria-hidden="true" className="size-4 opacity-70 transition-opacity group-hover/grip:opacity-100" />
-        <span className="rounded bg-accent-strong/10 px-2 py-1 font-mono text-[12px] text-link-foreground">{String(index + 1).padStart(2, '0')}</span>
+        <span className="rounded bg-accent-strong/10 px-2 py-1 font-mono text-[12px] text-link-foreground">{stepNumber(index)}</span>
       </button>
       <div className="min-w-0 flex-1 break-words text-sm font-medium [overflow-wrap:anywhere]">{title}</div>
       {badge ? (
@@ -735,6 +763,7 @@ export function StepCardBody({
   gripProps,
   onMoveUp,
   onMoveDown,
+  retry,
   overlay = false,
 }: {
   step: WorkflowStepDef
@@ -744,6 +773,8 @@ export function StepCardBody({
   onMoveUp?: (() => void) | undefined
   onMoveDown?: (() => void) | undefined
   gripProps?: Record<string, unknown>
+  /** This step's retry link and the steps that retry from it (`retryLinks`). */
+  retry?: StepRetry | undefined
   overlay?: boolean
 }) {
   const known = skills.find((skill) => skill.id === step.skill)
@@ -779,6 +810,12 @@ export function StepCardBody({
         <p data-slot="wb-step-skill" className="mt-1 font-mono text-xs text-muted-foreground">
           {stepSkillId(step)}
         </p>
+      ) : null}
+      {retry?.link || retry?.sources.length ? (
+        <div className="flex flex-wrap gap-2">
+          {retry.link ? <StepRetryCue link={retry.link} /> : null}
+          {retry.sources.length > 0 ? <StepRetryTarget sources={retry.sources} /> : null}
+        </div>
       ) : null}
       {!overlay ? (
         <StepMoveButtons index={index} onMoveUp={onMoveUp} onMoveDown={onMoveDown} />

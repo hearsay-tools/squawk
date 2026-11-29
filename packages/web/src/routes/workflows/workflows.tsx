@@ -39,8 +39,10 @@ import {
   insertStep,
   moveStep,
   removeStep,
+  retryLinks,
   saveBody,
   skillStep,
+  type StepRetry,
   stepCountLabel,
   workflowSlug,
   workflowYaml,
@@ -50,14 +52,15 @@ import {
   type Draft,
   type DragItem,
   StepCardBody,
-  WbActionsRow,
   WbAddStepDialog,
   WbAside,
   WbAutoPanel,
   WbConfirmDialogs,
+  WbDetails,
   WbDragPreview,
+  WbHeaderActions,
   WbImportDialog,
-  WbMetadata,
+  WbWorkflowSwitcher,
 } from './workflows-builder-sections'
 import { useWorkflowDraft } from './use-workflow-draft'
 import { WorkflowsLoading } from './workflows-loading'
@@ -65,8 +68,9 @@ import { WorkflowsLoading } from './workflows-loading'
 /**
  * `/workflows` — the workflow builder rebuilt in React (R6 Step 1.6, spec §"Skills, Workflows,
  * Inbox"): same canvas, drag, YAML import/export, and eight-step limit as spec 012.
- * The design.pen layout groups editable metadata above the step editor, with a native workflow
- * selector, a disclosed YAML preview, and explicit reorder buttons on narrow screens.
+ * The page header holds the workflow switcher and the file actions; the name and description
+ * lines sit below it, above the step editor. Step cards join by flow lines and show their retry
+ * loops as cues. The YAML preview is disclosed, and narrow screens get explicit reorder buttons.
  *
  * Existing workflow operations:
  *  - first visit seeds the canvas with the repo's first saved (file) workflow; `/workflows/:name`
@@ -343,15 +347,37 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
           </span>
         ) : undefined,
         secondaryActions: (
-          <PageShellActionButton
-            type="button"
-            variant="outline"
-            data-slot="wb-new"
-            onClick={() => canvas.guardedReplace(emptyDraft(), undefined)}
-          >
-            <PlusIcon aria-hidden="true" className="size-4" />
-            New workflow
-          </PageShellActionButton>
+          <>
+            <WbWorkflowSwitcher
+              workflows={workflows}
+              trimmedName={trimmedName}
+              onLoadWorkflow={(workflow) => canvas.guardedReplace(draftFrom(workflow), workflow.name)}
+            />
+            <WbHeaderActions
+              savedFile={savedFile}
+              autoOpen={autoOpen}
+              onImportToggle={() => {
+                setImportError('')
+                setAutoOpen(false)
+                setImportOpen((open) => !open)
+              }}
+              onExport={exportYaml}
+              onAutoToggle={() => {
+                setImportOpen(false)
+                setAutoOpen((open) => !open)
+              }}
+              onDeleteRequest={() => setConfirmDelete(true)}
+            />
+            <PageShellActionButton
+              type="button"
+              variant="outline"
+              data-slot="wb-new"
+              onClick={() => canvas.guardedReplace(emptyDraft(), undefined)}
+            >
+              <PlusIcon aria-hidden="true" className="size-4" />
+              New workflow
+            </PageShellActionButton>
+          </>
         ),
         primaryAction: (
           <PageShellActionButton
@@ -381,29 +407,12 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
         }}
       >
         <div className="flex min-w-0 flex-col gap-4 pb-[calc(32px+env(safe-area-inset-bottom))]">
-          <WbMetadata
-            workflows={workflows}
+          <WbDetails
             draft={draft}
             trimmedName={trimmedName}
             nameRef={nameInput}
             onDraft={setDraft}
-            onLoadWorkflow={(workflow) => canvas.guardedReplace(draftFrom(workflow), workflow.name)}
             renamedFrom={canvas.renamedFrom(trimmedName)}
-          />
-          <WbActionsRow
-            savedFile={savedFile}
-            autoOpen={autoOpen}
-            onImportToggle={() => {
-              setImportError('')
-              setAutoOpen(false)
-              setImportOpen((open) => !open)
-            }}
-            onExport={exportYaml}
-            onAutoToggle={() => {
-              setImportOpen(false)
-              setAutoOpen((open) => !open)
-            }}
-            onDeleteRequest={() => setConfirmDelete(true)}
           />
           {autoOpen ? (
             <WbAutoPanel
@@ -545,6 +554,7 @@ function Canvas({
   const { setNodeRef, isOver } = useDroppable({ id: CANVAS_ID })
   // Append target: the pointer is over the canvas padding (below the last card), not a card.
   const appendActive = dragging && overId === CANVAS_ID
+  const retries = retryLinks(steps)
   return (
     <div
       ref={setNodeRef}
@@ -566,13 +576,14 @@ function Canvas({
         </p>
       ) : (
         <SortableContext items={steps.map((s) => s.id)} strategy={verticalListSortingStrategy}>
-          <ol className="flex flex-col gap-2.5">
+          <ol className="flex flex-col gap-4">
             {steps.map((step, index) => (
               <StepCard
                 key={step.id}
                 step={step}
                 index={index}
                 skills={skills}
+                retry={retries[index]}
                 dragging={dragging}
                 // The insert line rides above the hovered card — unless that card is the one
                 // being dragged (dropping onto itself is a no-op, so no line).
@@ -601,6 +612,8 @@ function Canvas({
 function StepCard({
   step,
   index,
+  retry,
+  dragging,
   insertBefore,
   onRemove,
   onMoveUp,
@@ -609,7 +622,8 @@ function StepCard({
   step: WorkflowStepDef
   index: number
   skills: readonly RunnerSkill[]
-  /** A drag is in flight — hide the rest connector so it doesn't compete with the insert line. */
+  retry: StepRetry | undefined
+  /** A drag is in flight — hide the flow connector so it doesn't compete with the insert line. */
   dragging: boolean
   /** The drop indicator sits in the gap above this card. */
   insertBefore: boolean
@@ -628,12 +642,16 @@ function StepCard({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn('relative', isDragging && 'opacity-40')}
     >
+      {/* Flow line: joins this card's step number to the one above. */}
+      {index > 0 && !dragging ? (
+        <span aria-hidden="true" data-slot="wb-step-connector" className="pointer-events-none absolute -top-4 left-[48px] h-4 w-0.5 rounded-full bg-border" />
+      ) : null}
       {/* Drop-to-insert line: an accent bar in the gap above, where the card will land. */}
       {insertBefore ? (
         <span
           aria-hidden="true"
           data-slot="wb-drop-line"
-          className="pointer-events-none absolute -top-[7px] right-0 left-0 h-[3px] rounded-full bg-accent-strong"
+          className="pointer-events-none absolute -top-[10px] right-0 left-0 h-[3px] rounded-full bg-accent-strong"
         />
       ) : null}
       <StepCardBody
@@ -643,6 +661,7 @@ function StepCard({
         onRemove={onRemove}
         onMoveUp={onMoveUp}
         onMoveDown={onMoveDown}
+        retry={retry}
         gripProps={{ ...attributes, ...listeners }}
       />
     </li>

@@ -19,8 +19,7 @@ describe('workflow step summaries', () => {
     { step: { id: 's', skill: 'check' }, title: 'check', summary: 'Check the result', kind: 'Skill step' },
     { step: { id: 'raw', prompt: 'Plain instructions' }, title: 'raw', summary: 'Plain instructions', kind: 'Prompt step' },
     { step: { id: 'cmd', command: 'npm test' }, title: 'cmd', summary: '$ npm test', kind: 'Command step' },
-    { step: { id: 'cmd', command: 'npm test', onFail: { retry: 'fix', max: 2 } }, title: 'cmd', summary: '$ npm test — on fail retry from "fix" (×2)', kind: 'Command step · Retry ×2' },
-    { step: { id: 'cmd', command: 'npm test', onFail: { retry: 'fix', max: 4 } }, title: 'cmd', summary: '$ npm test — on fail retry from "fix" (×4)', kind: 'Command step · Retry ×4' },
+    { step: { id: 'cmd', command: 'npm test', onFail: { retry: 'fix', max: 4 } }, title: 'cmd', summary: '$ npm test', kind: 'Command step' },
   ])('shows the title and summary for $title / $summary', ({ step, title, summary, kind }) => {
     render(<StepCardBody step={step} index={1} skills={skills} />)
     expect(screen.getByText(title)).toBeTruthy()
@@ -58,6 +57,34 @@ describe('workflow step summaries', () => {
     expect((screen.getByRole('button', { name: 'Move step 2 up' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Move step 2 down' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: 'Step 2 actions: s' })).toBeNull()
+  })
+})
+
+describe('workflow retry cues', () => {
+  const check: WorkflowStepDef = { id: 'tests', command: 'npm test', onFail: { retry: 'fix', max: 4 } }
+  const cue = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-slot="wb-step-retry"]')
+
+  it.each([
+    { link: { kind: 'ok', target: 'fix', targetIndex: 0, max: 4 }, text: 'Retry from 01 · up to ×4' },
+    { link: { kind: 'missing', target: 'fix', max: 4 }, text: 'Retry target “fix” is missing' },
+    { link: { kind: 'not-earlier', target: 'fix', max: 4 }, text: 'Retry target “fix” must come before this step' },
+  ] as const)('shows the $link.kind link as one cue', ({ link, text }) => {
+    const { container } = render(<StepCardBody step={check} index={2} skills={[]} retry={{ link, sources: [] }} />)
+    expect(cue(container)?.textContent).toBe(text)
+    expect(cue(container)?.dataset.state).toBe(link.kind)
+    expect(container.querySelector('[data-slot="wb-step-retry-target"]')).toBeNull()
+  })
+
+  it('marks a target with every step that retries from it', () => {
+    const { container } = render(<StepCardBody step={{ id: 'fix', prompt: 'Fix' }} index={0} skills={[]} retry={{ sources: [2, 4] }} />)
+    expect(container.querySelector('[data-slot="wb-step-retry-target"]')?.textContent).toBe('Retry target of 03, 05')
+    expect(cue(container)).toBeNull()
+  })
+
+  it('shows no cue without retry data', () => {
+    const { container } = render(<StepCardBody step={check} index={2} skills={[]} retry={{ sources: [] }} />)
+    expect(cue(container)).toBeNull()
+    expect(container.querySelector('[data-slot="wb-step-retry-target"]')).toBeNull()
   })
 })
 
