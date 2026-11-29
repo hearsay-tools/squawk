@@ -47,6 +47,7 @@ import {
   TaskViewTabs,
   TasksLoading,
   areAllGroupsCollapsed,
+  awaitingFirstAnswer,
   headingTone,
   setParam,
   tasksOverviewDensity,
@@ -1139,7 +1140,8 @@ export function TasksOverviewRoute() {
   const projectName = projects.data?.projects?.find((project) => project.id === projectId)?.name
   // The project id waits on health outside a project URL; the name waits on the registry.
   const projectScopePending =
-    projectName === undefined && (projects.isPending || (projectId === undefined && health.isPending))
+    projectName === undefined &&
+    (awaitingFirstAnswer(projects) || (projectId === undefined && awaitingFirstAnswer(health)))
   const hasAutomationTasks = [...(runs.data ?? []), ...(archived.pages?.runs ?? [])].some(
     (run) => run.automationId !== undefined,
   )

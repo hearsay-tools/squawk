@@ -302,6 +302,33 @@ describe('TasksOverviewRoute — wired to the app', () => {
     } finally { observer.disconnect() }
   })
 
+  it.each([
+    ['a registry that fails and then never answers its retry', 'failing'],
+    ['a registry without this project', 'unnamed'],
+  ] as const)('still mounts the Active/Archived tabs, without a name, for %s (hearsay-tools/squawk#4433)', async (_case, registry) => {
+    let projectCalls = 0
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/projects') {
+        projectCalls += 1
+        if (registry === 'unnamed') return json({ projects: [], bootProject: 'other', projectsDir: '/projects' })
+        // The first attempt fails; the retry hangs, as a stalled server would.
+        return projectCalls === 1 ? json({ error: 'registry unreadable' }, 500) : new Promise<Response>(() => undefined)
+      }
+      return json([])
+    })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+    expect(overviewTab('active')).not.toBeNull()
+    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+  })
+
   it('adopts persisted workspace choices, updates optimistically, and reloads the server answer', async () => {
     let workspaceState = {
       taskTable: {

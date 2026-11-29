@@ -10,6 +10,7 @@ import {
   TaskHeaderStatus,
   TaskViewTabs,
   areAllGroupsCollapsed,
+  awaitingFirstAnswer,
   headingTone,
 } from './task-list-parts'
 import {
@@ -529,7 +530,7 @@ export function GlobalTasksRoute() {
       bodyClassName="gap-3"
       header={globalTasksHeader({
         projectCount: registry.length,
-        projectsPending: projects.isPending,
+        projectsPending: awaitingFirstAnswer(projects),
         bootProject: projects.data?.bootProject,
         status: (
           <TaskViewTabs

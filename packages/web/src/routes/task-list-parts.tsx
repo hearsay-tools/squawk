@@ -504,6 +504,14 @@ export function TaskControlStrip({
  * landed later would move mounted tabs under a tap (hearsay-tools/squawk#4433). Until then a
  * placeholder keeps the row's height.
  */
+/**
+ * True only until a query's first answer. A failed first attempt ends the wait, so a registry
+ * that errors or retries shows the tabs without a label instead of hiding them.
+ */
+export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: number }): boolean {
+  return query.isPending && query.failureCount === 0
+}
+
 export function TaskHeaderStatus({
   scope,
   scopePending,
