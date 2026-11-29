@@ -1,10 +1,10 @@
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract';
 import type { RunStore } from '../runs/store.ts';
 import type { ArchiveOnMergeSnapshot } from '../runs/run-archive.ts';
-import { pullRequestKey } from '../runs/pull-requests.ts';
+import { pullRequestHost, pullRequestKey } from '../runs/pull-requests.ts';
 import { projectPaths } from '../project-paths.ts';
 import { withProjectAdmission } from './cockpit-ownership.ts';
-import { GithubRateLimitedError } from './forge/github-request-gate.ts';
+import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition } from '../core/forge-registry.ts';
 
 export interface ArchiveProject { id: string; root: string; status?: string }
 export interface ArchiveOnMergeDeps {
@@ -15,6 +15,41 @@ export interface ArchiveOnMergeDeps {
   lookup(root: string, identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
 }
 interface PendingMergeSet { projectId: string; rootId: string; token: string; offset: number; merged: Map<string, MergedPullRequest> }
+
+/**
+ * The merged PRs among `identities`, asked of each host's forge: one `mergedPullRequests` batch
+ * per host. A host no forge serves is not asked, so its PRs stay unconfirmed and keep their
+ * family visible. Never sends a PR to another host's forge.
+ */
+export async function mergedPullRequestsByHost(
+  identities: readonly ArchivePullRequestIdentity[], signal: AbortSignal,
+  forgeFor: (identity: ArchivePullRequestIdentity) => ForgeDefinition | null = forgeForPullRequest,
+): Promise<MergedPullRequest[]> {
+  const hosts = new Map<string, { forge: ForgeDefinition; identities: ArchivePullRequestIdentity[] }>();
+  for (const identity of identities) {
+    const host = pullRequestHost(identity);
+    const group = hosts.get(host);
+    if (group) { group.identities.push(identity); continue; }
+    const forge = forgeFor(identity);
+    if (forge) hosts.set(host, { forge, identities: [identity] });
+  }
+  const merged: MergedPullRequest[] = [];
+  for (const { forge, identities: group } of hosts.values()) {
+    if (signal.aborted) break;
+    // Each answer counts only for a PR this host was asked about, under the identity it was
+    // asked with: a forge cannot confirm a PR of another host.
+    const asked = new Map(group.map(identity => [repositoryNumber(identity), identity]));
+    for (const pr of await forge.mergedPullRequests(group, signal)) {
+      const identity = asked.get(repositoryNumber(pr));
+      if (identity) merged.push({ ...identity, mergedAt: pr.mergedAt });
+    }
+  }
+  return merged;
+}
+
+function repositoryNumber(pr: Pick<ArchivePullRequestIdentity, 'owner' | 'repo' | 'number'>): string {
+  return `${pr.owner}/${pr.repo}#${pr.number}`.toLowerCase();
+}
 
 /** One browser-independent workspace poller. Never builds a manager or recovers a run. */
 export class ArchiveOnMergeCoordinator {
@@ -89,9 +124,9 @@ export class ArchiveOnMergeCoordinator {
       await this.applyMergeObservations(project, snapshots, observed, repoBase, current);
       this.failures.delete(project.id);
     } catch (error) {
-      // A rate limit is a pause, not a failure: no blocker and no failure count. The gate refuses
+      // A rate limit is a pause, not a failure: no blocker and no failure count. The forge refuses
       // lookups until the pause ends, so the next tick after it retries.
-      if (error instanceof GithubRateLimitedError) return;
+      if (error instanceof ForgeRateLimitedError) return;
       await this.recordProjectFailure(project, roots, current);
     }
   }

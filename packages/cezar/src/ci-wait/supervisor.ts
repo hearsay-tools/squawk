@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
-import { githubRequestGate, RequestPermits } from '../server/forge/github-request-gate.ts';
+import { githubRequestGate, RequestPermits } from '../core/github-request-gate.ts';
 import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState, type GithubPrMetadata, type GithubWorkflowRuns } from './github.ts';
 import type { GithubMergeRequest } from './merge-progress.ts';
 import { CiProgressRegistry } from './progress.ts';

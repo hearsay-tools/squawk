@@ -19,14 +19,23 @@ import { RunManager } from '../workflows/run.ts';
 import { registerProject, listProjects, clearProjectProbeCache } from '../workspace/projects.ts';
 import { ProjectContexts } from './project-context.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
-import { resolveForgeRoot } from './forge/index.ts';
+import { createGithubDriver } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 const discoverRepoHandle = vi.fn();
-const lookupMergedPullRequests = vi.fn(async (_root: string, prs: ArchivePullRequestIdentity[], _signal?: AbortSignal) => prs.filter(pr => pr.repo === 'r').map(pr => ({ ...pr, mergedAt: '2026-01-02T00:00:00Z' })));
-const forgeFactory = (root: string) => ({
-  ...resolveForgeRoot(root),
+// The merged-PR lookup is the GitHub forge definition's (one batch per host), not the project's.
+const merged = vi.hoisted(() => ({
+  lookup: vi.fn(async (_root: string, prs: ArchivePullRequestIdentity[], _signal?: AbortSignal) =>
+    prs.filter(pr => pr.repo === 'r').map(pr => ({ ...pr, mergedAt: '2026-01-02T00:00:00Z' }))),
+}));
+vi.mock('./forge/github-mutations.ts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./forge/github-mutations.ts')>(),
+  lookupMergedPullRequests: merged.lookup,
+}));
+const lookupMergedPullRequests = merged.lookup;
+const projectForge = githubProjectForge((root) => ({
+  ...createGithubDriver(root, null),
   discoverRepository: () => discoverRepoHandle(),
-  mergedPullRequests: (identities: ArchivePullRequestIdentity[], signal: AbortSignal) => lookupMergedPullRequests(root, identities, signal),
-});
+}), { host: 'github.com', owner: 'o', repo: 'r' });
 import { startServer } from './start-server.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
@@ -61,7 +70,7 @@ it.each([{ repository: 'r' }, { repository: 'upstream' }])('uses the verified gh
   let coordinator: ArchiveOnMergeCoordinator | undefined;
   const tick = ArchiveOnMergeCoordinator.prototype.tick;
   vi.spyOn(ArchiveOnMergeCoordinator.prototype, 'tick').mockImplementation(function (this: ArchiveOnMergeCoordinator) { coordinator = this; return tick.call(this); });
-  const server = startServer({ home: testHome(), repoRoot: boot, bootProjectId: bootProject.id, store, manager: { isActive: () => false } as unknown as RunManager, version: 'test', contexts, forgeFactory }, 0);
+  const server = startServer({ home: testHome(), repoRoot: boot, bootProjectId: bootProject.id, store, manager: { isActive: () => false } as unknown as RunManager, version: 'test', contexts, projectForge }, 0);
   try {
     await new Promise<void>(resolve => server.once('listening', () => resolve()));
     await vi.waitFor(() => expect(coordinator).toBeDefined(), { timeout: HANG_GUARD_MS });
@@ -72,7 +81,7 @@ it.each([{ repository: 'r' }, { repository: 'upstream' }])('uses the verified gh
     expect(contexts.peek(other.id)).toBeUndefined(); expect(recover).not.toHaveBeenCalled();
     await vi.waitFor(async () => {
       await coordinator!.tick();
-      expect(lookupMergedPullRequests).toHaveBeenCalledWith(cold, [{ owner: 'o', repo: repository, number: 42 }], expect.any(AbortSignal));
+      expect(lookupMergedPullRequests).toHaveBeenCalledWith(expect.any(String), [{ owner: 'o', repo: repository, number: 42 }], expect.any(AbortSignal));
     }, { timeout: HANG_GUARD_MS });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve())); contexts.disposeAll(); store.close();

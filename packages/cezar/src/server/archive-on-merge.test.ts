@@ -9,7 +9,7 @@ import { RunStore } from '../runs/store.ts';
 import { setRunStatus, seedRuns } from '../runs/run-store.testkit.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { fetchMergedPullRequests } from './forge/github.ts';
-import { GithubRateLimitedError } from './forge/github-request-gate.ts';
+import { GithubRateLimitedError } from '../core/github-request-gate.ts';
 
 const dirs: string[] = [], stores: RunStore[] = [];
 afterEach(() => { stores.splice(0).forEach(s => s.close()); dirs.splice(0).forEach(d => rmSync(d, { recursive: true, force: true })); });

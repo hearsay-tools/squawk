@@ -54,7 +54,7 @@ beforeAll(async () => {
   writeFileSync(join(dataRoot, 'README.md'), '# changes-tab e2e fixture repo\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
-  // A github.com remote makes `resolveForge` return the GitHub driver; under CEZ_DRY_RUN its
+  // A github.com remote matches the GitHub forge in the forge registry; under CEZ_DRY_RUN its
   // detect() answers available without touching the network. Nothing ever pushes to it.
   git('remote', 'add', 'origin', 'git@github.com:acme/changes-e2e.git')
 

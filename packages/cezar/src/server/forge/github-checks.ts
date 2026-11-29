@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { productEnv } from '../../core/product-env.ts';
-import { gh, githubContext, parseOwnerName } from './github-cli.ts';
+import { gh, githubContext, parseOwnerName } from '../github-cli.ts';
 import {
   CACHE_MS,
   firstLine,

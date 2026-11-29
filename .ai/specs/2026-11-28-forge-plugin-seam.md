@@ -138,6 +138,21 @@ project's checkout, so a definition-level call had no repository to read.
 S1 types only the required members. The slice that first calls an optional member (S3 for the
 project client, S4 for the PR wait methods) adds its type to `core/forge-registry.ts`.
 
+S3 typed the optional project-client members it calls (`ForgeProjectClientOptional` in
+`core/forge-registry.ts`) and refined three of them:
+
+- `issueComments(number, { refresh? })` holds issue comments. PR comments stay the required
+  `pullRequestComments`, so today's `comments(kind, …)` is split in two.
+- `detectCached()` is the health route's availability read that starts no process. Without it,
+  health reports `forge: { kind }` with no `available`.
+- `branchPullRequests(heads)` is the branch ref status of `server/repo-branch-forge.ts`: every
+  PR whose head is one of the branches.
+
+S3 also added `ForgeRateLimitedError` (forge-neutral; the GitHub gate's error extends it) and
+`forgeForPullRequest` / `pullRequestWebUrl` for PR URLs. These two read an unsealed registry
+as empty instead of throwing, because the run store builds PR URLs in cold commands that never
+seal the forges.
+
 **Optional on the definition:** the four PR wait methods `readChecks`, `watchChecks`,
 `workflowRuns` and `mergeProgress`.
 

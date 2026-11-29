@@ -80,7 +80,8 @@ export type RunEvent = import('@open-mercato/cezar-contract').RunEvent;
 
 /** The repository a project IS, as `resolveRepoHandle` reports it. `null`/absent means "unknown",
  *  which is a real and common state (no `gh`, no remote, a non-git root) — never an error. */
-export type RepoHandle = { owner: string; name: string };
+/** The project's repository. A handle without `host` names `github.com`. */
+export type RepoHandle = { owner: string; name: string; host?: string };
 
 /**
  * A worker's destroy moving between two unfinished phases, and nothing else changing: nothing the

@@ -22,14 +22,15 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { runsSearchResponseSchema } from '@open-mercato/cezar-contract/runs';
 import { runsIndexResponseSchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { setRunStatus, readPersistedText, seedRuns } from '../runs/run-store.testkit.ts';
-import { resolveForgeRoot } from './forge/index.ts';
+import { createGithubDriver } from './forge/index.ts';
+import { githubProjectForge } from './forge-fixture.testkit.ts';
 const resolveRepoHandle = vi.fn();
 const cachedRefStatuses = vi.fn(() => ({ prs: {}, issues: {} }));
-const forgeFactory = (root: string) => ({
-  ...resolveForgeRoot(root),
+const projectForge = githubProjectForge((root: string) => ({
+  ...createGithubDriver(root, null),
   resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(root, signal),
   cachedRefStatuses,
-});
+}));
 
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
@@ -95,7 +96,7 @@ describe('workspace runs index API', () => {
   });
 
   const makeApp = (over: Partial<ServerDeps> = {}) =>
-    createApp({ home: testHome(), repoRoot, store, manager: { finishBlockedReason: () => 'no open session' } as unknown as RunManager, version: '0.0.0-test', forgeFactory, ...over });
+    createApp({ home: testHome(), repoRoot, store, manager: { finishBlockedReason: () => 'no open session' } as unknown as RunManager, version: '0.0.0-test', projectForge, ...over });
 
   const getIndex = async (over: Partial<ServerDeps> = {}): Promise<RunsIndexResponse> => {
     const res = await apiRequest(makeApp(over), '/api/v1/workspace/runs-index');

@@ -1,14 +1,9 @@
+import '../../built-in-forges.testkit.ts';
 import { describe, expect, it } from 'vitest';
-import type { RepoInfo } from '../../core/git.ts';
-import { forgeKindOfRemote, resolveForge } from './index.ts';
+import { openRemoteForge } from '../project-forge.ts';
 
-/** Forge resolution (spec §"Forge-driver seam"): remote host → driver | null. */
-
-const info = (remote?: string): RepoInfo => ({ root: '/repo', branch: 'main', remote });
-
-describe('forgeKindOfRemote', () => {
-  // The registry probe's classification (#698) — same host table as resolveForge,
-  // but string-only: no driver, no repo root, no `gh`.
+/** A project's forge: its remote, matched through the forge registry with the GitHub forge. */
+describe('the GitHub forge through the registry', () => {
   it.each([
     ['https://github.com/acme/demo.git', 'github'],
     ['git@github.com:acme/demo.git', 'github'],
@@ -16,43 +11,13 @@ describe('forgeKindOfRemote', () => {
     ['https://git.example.com/acme/demo.git', null],
     ['/srv/git/demo.git', null],
     [undefined, null],
-  ])('classifies %s as %s', (remote, expected) => {
-    expect(forgeKindOfRemote(remote)).toBe(expected);
+  ])('gives %s the forge %s', (remote, expected) => {
+    expect(openRemoteForge('/repo', remote)?.forge.id ?? null).toBe(expected);
   });
 });
 
-describe('resolveForge', () => {
-  it('maps a github.com https remote to the GitHub driver', () => {
-    expect(resolveForge(info('https://github.com/acme/demo.git'))?.kind).toBe('github');
-  });
-
-  it('maps a github.com scp-like remote to the GitHub driver', () => {
-    expect(resolveForge(info('git@github.com:acme/demo.git'))?.kind).toBe('github');
-  });
-
-  it('returns null for an unknown forge host (GitLab lands here later)', () => {
-    expect(resolveForge(info('git@gitlab.com:acme/demo.git'))).toBeNull();
-  });
-
-  it('returns null for a self-hosted host', () => {
-    expect(resolveForge(info('https://git.example.com/acme/demo.git'))).toBeNull();
-  });
-
-  it('returns null when the repo has no remote', () => {
-    expect(resolveForge(info(undefined))).toBeNull();
-  });
-
-  it('returns null when not in a git repo at all', () => {
-    expect(resolveForge(null)).toBeNull();
-  });
-
-  it('returns null for a local-path remote', () => {
-    expect(resolveForge(info('/srv/git/demo.git'))).toBeNull();
-  });
-});
-
-describe('GitHub driver viewUrl', () => {
-  const driver = resolveForge(info('git@github.com:acme/demo.git'))!;
+describe('GitHub client webUrl', () => {
+  const client = openRemoteForge('/repo', 'git@github.com:acme/demo.git')!.client;
 
   it.each([
     ['repo', 'x', 'https://github.com/acme/demo'],
@@ -61,6 +26,6 @@ describe('GitHub driver viewUrl', () => {
     ['branch', 'feat/cockpit ui', 'https://github.com/acme/demo/tree/feat/cockpit%20ui'],
     ['commit', 'abc1234', 'https://github.com/acme/demo/commit/abc1234'],
   ] as const)('%s → %s', (kind, ref, expected) => {
-    expect(driver.viewUrl(kind, ref)).toBe(expected);
+    expect(client.webUrl(kind, ref)).toBe(expected);
   });
 });

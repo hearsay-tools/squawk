@@ -10,33 +10,20 @@ import { productEnv } from '../core/product-env.ts';
 import { z } from 'zod';
 import type { BranchPrState } from '@open-mercato/cezar-contract';
 import { ghGraphqlArgs, resolveRepoHandle, type GraphqlRunner } from './forge/github.ts';
-import { resolveForgeRoot, GH_REF_STATUS_MAX, type ForgeFactory, type ReferenceStatus } from './forge/index.ts';
+import { createGithubDriver, GH_REF_STATUS_MAX, type ReferenceStatus } from './forge/index.ts';
+import type { ForgeBranchPullRequest, ForgeHeadPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
+import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 
-export interface ForgePr {
-  number: number;
-  url: string;
-  headRefName: string;
-  /** The branch the PR targets, and its head commit — at merge time, for a merged PR. Together
-   *  they are what proves a merged PR landed THIS tip on THIS base. */
-  baseRefName: string;
-  headRefOid: string;
-  /** The commit the merge put on the base (a squash commit, or the merge commit), null until merged. */
-  mergeCommitOid: string | null;
-  state: BranchPrState;
-}
+export type ForgePr = ForgeBranchPullRequest;
 
 /** The PRs of some heads. `incomplete` names each head whose PRs GitHub did not return in full:
  *  its batch failed, or it has more PRs than one page holds. `available` is false once any batch
  *  failed: GitHub did not answer, which a classification must report as unknown PR state. */
-export interface HeadPrs {
-  available: boolean;
-  prs: ForgePr[];
-  incomplete: ReadonlySet<string>;
-}
+export type HeadPrs = ForgeHeadPullRequests;
 
 /**
  * What the classifier asks GitHub. Both calls degrade to `available: false` instead of throwing;
@@ -132,7 +119,6 @@ export async function fetchHeadBatch(
 }
 
 export interface GithubBranchForgeDeps {
-  forgeFactory?: ForgeFactory | undefined;
   graphql?: (repoRoot: string) => GraphqlRunner;
   handle?: (repoRoot: string) => Promise<{ owner: string; name: string } | null>;
 }
@@ -154,16 +140,7 @@ export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): Branc
   const graphql = deps.graphql ?? defaultGraphql;
   const handleOf = deps.handle ?? ((root: string) => resolveRepoHandle(root));
   return {
-    async prStates(repoRoot, numbers) {
-      const states: Record<number, BranchPrState> = {};
-      const batches = await Promise.all(Array.from({ length: Math.ceil(numbers.length / GH_REF_STATUS_MAX) }, (_, i) =>
-        headQueue(() => resolveForgeRoot(repoRoot, deps.forgeFactory).refStatus({ prs: numbers.slice(i * GH_REF_STATUS_MAX, (i + 1) * GH_REF_STATUS_MAX) }))));
-      for (const data of batches) {
-        if (!data.available) return { available: false, states };
-        for (const [n, status] of Object.entries(data.prs)) states[Number(n)] = prStateOf(status);
-      }
-      return { available: true, states };
-    },
+    prStates: (repoRoot, numbers) => clientPrStates(createGithubDriver(repoRoot, null), numbers),
     async prsForHeads(repoRoot, heads) {
       const wanted = [...new Set(heads)];
       if (productEnv('DRY_RUN') === '1' || wanted.length === 0) return { available: true, prs: [], incomplete: new Set() };
@@ -216,6 +193,42 @@ export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): Branc
 }
 
 export const githubBranchForge: BranchForge = createGithubBranchForge();
+
+/** States of created PRs through a client's ref-status cache, in bounded batches. */
+async function clientPrStates(
+  client: Pick<ForgeProjectClient, 'refStatus'>, numbers: number[],
+): Promise<{ available: boolean; states: Record<number, BranchPrState> }> {
+  const states: Record<number, BranchPrState> = {};
+  const refStatus = client.refStatus;
+  if (!refStatus) return { available: false, states };
+  const batches = await Promise.all(Array.from({ length: Math.ceil(numbers.length / GH_REF_STATUS_MAX) }, (_, i) =>
+    headQueue(() => refStatus({ prs: numbers.slice(i * GH_REF_STATUS_MAX, (i + 1) * GH_REF_STATUS_MAX) }))));
+  for (const data of batches) {
+    if (!data.available) return { available: false, states };
+    for (const [n, status] of Object.entries(data.prs)) states[Number(n)] = prStateOf(status);
+  }
+  return { available: true, states };
+}
+
+/**
+ * The branch forge of a project's matched forge: created-PR states from its `refStatus`, head PRs
+ * from its `branchPullRequests`. A project without a forge, or a forge without the method,
+ * answers unavailable, and the classifier falls back to ancestry.
+ */
+export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjectForge): BranchForge {
+  return {
+    async prStates(repoRoot, numbers) {
+      if (numbers.length === 0) return { available: true, states: {} };
+      const projectForge = await resolve(repoRoot);
+      return projectForge ? clientPrStates(projectForge.client, numbers) : { available: false, states: {} };
+    },
+    async prsForHeads(repoRoot, heads) {
+      if (heads.length === 0) return { available: true, prs: [], incomplete: new Set() };
+      const lookup = (await resolve(repoRoot))?.client.branchPullRequests;
+      return lookup ? lookup(heads) : { available: false, prs: [], incomplete: new Set(heads) };
+    },
+  };
+}
 
 /** Test-only: forget cached per-head answers. */
 export function __clearPrListCacheForTests(): void {

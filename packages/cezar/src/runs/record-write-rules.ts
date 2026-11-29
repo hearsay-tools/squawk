@@ -29,7 +29,7 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
 import { redactMcpTokenPattern, redactSecrets } from '../core/secret-redaction.ts';
 import { ConversationIdInUseError } from './conversation-identity.ts';
-import { mergePullRequests } from './pull-requests.ts';
+import { mergePullRequests, repositoryWebRoot } from './pull-requests.ts';
 import { applyExit, type RunExitId } from './run-exits.ts';
 import {
   ISSUE_URL_RE, PR_URL_RE, refUrlNumber, referencedPrDeclaration, rescopeRun, resolveIssueReference, resolveReferencedRef,
@@ -156,8 +156,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     else hooks.touch(run);
   }, 'The debounced save archives the held record with its transcript form, then saves it; without an archive flag it only saves. The durable save archives through archive-fields and saves in its commit.'),
   rule('merge-pull-requests', ['pullRequests'], (write) => {
-    const next = mergePullRequests(write.run.pullRequests, write.entries, write.handle
-      ? `https://github.com/${write.handle.owner}/${write.handle.name}` : undefined);
+    const next = mergePullRequests(write.run.pullRequests, write.entries, write.handle ? repositoryWebRoot(write.handle) : undefined);
     if (isDeepStrictEqual(next, write.run.pullRequests)) return;
     write.run.pullRequests = next;
     write.changed = true;

@@ -4,8 +4,21 @@
  * definition, in registration order, whose `matchRemote` accepts the project's parsed remote.
  * Built-in forges register first, then host plugins by folder name.
  */
-import type { GithubCommentsData } from '@open-mercato/cezar-contract/github';
+import type { BranchPrState } from '@open-mercato/cezar-contract';
+import type {
+  GithubChecksData,
+  GithubCommentCountsData,
+  GithubCommentsData,
+  GithubData,
+  GithubItem,
+  GithubItemResponse,
+  GithubPrMergeState,
+  GithubProjectsData,
+  GithubRefStatusData,
+  GithubSearchData,
+} from '@open-mercato/cezar-contract/github';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
+import type { RepoHandleDiscovery } from './repo-handle-discovery.ts';
 import { createKeyedRegistry } from './registry.ts';
 
 /** A git remote reduced to what a forge needs. `host` is lower case; an HTTP(S) host keeps a non-default port. */
@@ -47,8 +60,147 @@ export interface ForgeCreatePullRequestInput {
 
 export type ForgeCreatePullRequestOutcome = { ok: true; url: string } | { ok: false; error: string };
 
+
+export interface ForgeListOptions {
+  /** Bypass the driver's short cache. */
+  refresh?: boolean;
+  /** Max items to fetch (driver-capped). */
+  limit?: number;
+  /** Opaque cursors from a previous page's `issuesNextCursor`/`prsNextCursor`. */
+  issuesCursor?: string | undefined;
+  prsCursor?: string | undefined;
+  /** That side answered `nextCursor: null`: fetch none of its rows, only its total. */
+  issuesDone?: boolean;
+  prsDone?: boolean;
+}
+
+export type ForgeMergeMethod = 'merge' | 'squash' | 'rebase';
+
+export type ForgePrMergeState = GithubPrMergeState;
+
+export type ForgePrMergeStateResult =
+  | { available: true; mergeState: ForgePrMergeState }
+  | { available: false; reason: string };
+
+export interface ForgeMergeInput {
+  method: ForgeMergeMethod;
+  expectedHeadSha: string;
+  overrideRules?: boolean;
+  /** Automated completion requires at least one check and every check passing; forbids overrides. */
+  requirePassingChecks?: boolean;
+  /** Confirm this PR still belongs to the task branch before mutation. */
+  expectedHeadRef?: string;
+  /** Internal coordinator guard; rechecked after reads and before mutation. Never serialized. */
+  canProceed?: () => boolean;
+}
+
+export type ForgeMergeResult =
+  | {
+      merged: true;
+      number: number;
+      url: string;
+      method: ForgeMergeMethod;
+      mergeCommitSha?: string;
+    }
+  | {
+      merged: false;
+      status: 403 | 404 | 409 | 502;
+      error: string;
+      code?: string;
+      current?: ForgePrMergeState;
+    };
+
+export interface ForgePrChange {
+  path: string;
+  previousPath?: string;
+  status: 'added' | 'modified' | 'removed' | 'renamed' | 'copied' | 'changed';
+  additions: number;
+  deletions: number;
+  patch?: string;
+  patchUnavailableReason?: 'binary' | 'too-large' | 'not-provided';
+  truncated?: boolean;
+}
+
+export type ForgePrDiffResult =
+  | {
+      available: true;
+      number: number;
+      headSha: string;
+      files: ForgePrChange[];
+      additions: number;
+      deletions: number;
+      truncated: boolean;
+      reason?: string;
+    }
+  | { available: false; reason: string };
+
+/** A PR whose head is one branch: what branch classification checks a `merged` verdict against. */
+export interface ForgeBranchPullRequest {
+  number: number;
+  url: string;
+  headRefName: string;
+  /** The branch the PR targets, and its head commit — at merge time, for a merged PR. Together
+   *  they are what proves a merged PR landed THIS tip on THIS base. */
+  baseRefName: string;
+  headRefOid: string;
+  /** The commit the merge put on the base (a squash commit, or the merge commit), null until merged. */
+  mergeCommitOid: string | null;
+  state: BranchPrState;
+}
+
+/** The PRs of some heads. `incomplete` names each head whose PRs the forge did not return in full.
+ *  `available` is false once any lookup failed: a classification then reports unknown PR state. */
+export interface ForgeHeadPullRequests {
+  available: boolean;
+  prs: ForgeBranchPullRequest[];
+  incomplete: ReadonlySet<string>;
+}
+
+export type ForgeRefStatuses = Pick<Extract<GithubRefStatusData, { available: true }>, 'prs' | 'issues'>;
+
+/**
+ * The optional part of a project client. A route or poller that needs a missing member answers
+ * `{ available: false, reason }` in its own response shape.
+ */
+export interface ForgeProjectClientOptional {
+  /** Cached availability for the health route: never starts a process; null while warming. */
+  detectCached?(): ForgeAvailability | null;
+  /** The repository this checkout's forge answers for. */
+  discoverRepository?(signal?: AbortSignal): Promise<RepoHandleDiscovery>;
+  resolveRepository?(signal?: AbortSignal): Promise<{ owner: string; name: string } | null>;
+  list?(options?: ForgeListOptions): Promise<GithubData>;
+  projects?(generation: string): Promise<GithubProjectsData>;
+  item?(kind: 'issue' | 'pr', number: number, options?: { refresh?: boolean }): Promise<GithubItemResponse>;
+  issueComments?(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;
+  commentCounts?(kind: 'issue' | 'pr', numbers: number[], options?: { refresh?: boolean }): Promise<GithubCommentCountsData>;
+  checks?(numbers: number[]): Promise<GithubChecksData>;
+  searchItems?(kind: 'issue' | 'pr', query: string, options?: { limit?: number }): Promise<GithubSearchData>;
+  viewItem?(kind: 'issue' | 'pr', number: number): Promise<GithubItem | null>;
+  refStatus?(input: { prs?: number[]; issues?: number[] }): Promise<GithubRefStatusData>;
+  /** Statuses the client already holds; never starts a request. */
+  cachedRefStatuses?(numbers: Iterable<number>): ForgeRefStatuses;
+  /** Forget cached state of the task's own PRs after Squawk pushed their branch. */
+  branchPushed?(numbers: readonly number[]): void;
+  /** Every PR whose head is one of `heads` (branch classification). */
+  branchPullRequests?(heads: readonly string[]): Promise<ForgeHeadPullRequests>;
+  prDiff?(number: number, options?: { refresh?: boolean }): Promise<ForgePrDiffResult>;
+  prMergeState?(number: number, options?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
+  readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
+  mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
+}
+
+/**
+ * A forge refused a request for its rate limit. Pollers pause on it: no blocker and no failure
+ * backoff, because the forge, not the request, decides when the next one may run.
+ */
+export class ForgeRateLimitedError extends Error {
+  constructor(message: string, readonly until?: number, options?: ErrorOptions) {
+    super(message, options);
+  }
+}
+
 /** The forge operations for one project's repository. `ForgeDefinition.open` returns it. */
-export interface ForgeProjectClient {
+export interface ForgeProjectClient extends ForgeProjectClientOptional {
   /** Availability. Never throws. */
   detect(): Promise<ForgeAvailability>;
   /** Web URL of the repo, an issue, a PR, a branch or a commit; null when the forge cannot build one. */
@@ -201,4 +353,37 @@ export function forgeKindOfRemote(remote: string | undefined): string | null {
 export function forgeWebRoot(remote: string | undefined): string | null {
   const match = forgeForRemote(remote);
   return match ? `https://${match.remote.host}/${match.remote.owner}/${match.remote.repo}` : null;
+}
+
+/**
+ * The forge that serves a PR identity's own repository, or null. An identity without `host` names
+ * `github.com`. Unlike `forgeForRemote` it reads an unsealed registry as empty: the run store
+ * builds PR URLs in cold commands too, and those never seal the forges.
+ */
+export function forgeForPullRequest(
+  identity: { host?: string | undefined; owner: string; repo: string },
+  warn: (line: string) => void = line => console.error(line),
+): ForgeDefinition | null {
+  if (!forgesSealed()) return null;
+  const remote = { host: (identity.host ?? DEFAULT_FORGE_HOST).toLowerCase(), owner: identity.owner, repo: identity.repo };
+  return registeredForges().find(definition => matches(definition, remote, warn)) ?? null;
+}
+
+/** The host a PR identity without `host` names. */
+const DEFAULT_FORGE_HOST = 'github.com';
+
+/**
+ * A PR's web URL (spec 2026-11-28-forge-plugin-seam § URLs of a PR on another host): built by the
+ * forge of the identity's host; with no such forge, the stored URL; with neither, the
+ * `github.com` form for a `github.com` identity and undefined for another host.
+ */
+export function pullRequestWebUrl(
+  identity: { host?: string | undefined; owner: string; repo: string; number: number },
+  storedUrl?: string,
+): string | undefined {
+  const host = (identity.host ?? DEFAULT_FORGE_HOST).toLowerCase();
+  const forge = forgeForPullRequest(identity);
+  if (forge) return forge.pullRequestUrl({ host, owner: identity.owner, repo: identity.repo, number: identity.number });
+  if (storedUrl !== undefined) return storedUrl;
+  return host === DEFAULT_FORGE_HOST ? `https://${DEFAULT_FORGE_HOST}/${identity.owner}/${identity.repo}/pull/${identity.number}` : undefined;
 }

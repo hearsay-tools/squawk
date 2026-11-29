@@ -1,0 +1,64 @@
+/**
+ * A project's forge (spec 2026-11-28-forge-plugin-seam, S3): the project's `origin` remote,
+ * matched through the forge registry, and the project client the matched definition opens for
+ * the checkout. Every server caller that talks to a forge for one project goes through here.
+ */
+import { getRepoInfo } from '../core/git.ts';
+import { forgeForRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeRemote } from '../core/forge-registry.ts';
+import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
+import type { RepoHandle } from '../runs/store.ts';
+
+export interface ProjectForge {
+  readonly forge: ForgeDefinition;
+  readonly remote: ForgeRemote;
+  readonly client: ForgeProjectClient;
+}
+
+/** The forge of a project root, or null when no forge serves its remote. */
+export type ProjectForgeResolver = (repoRoot: string) => Promise<ProjectForge | null>;
+
+/** Why a project has no forge. */
+export const NO_FORGE_REASON = 'No forge serves this repository: its origin remote is missing or on a host no forge matches.';
+
+/** Why a project's forge lacks an optional ability. */
+export function missingForgeAbility(projectForge: ProjectForge | null, ability: string): string {
+  return projectForge ? `Forge \`${projectForge.forge.id}\` cannot ${ability}.` : NO_FORGE_REASON;
+}
+
+/** The matched definition and its project client for a remote; null when none matches. */
+export function openRemoteForge(repoRoot: string, remote: string | undefined): ProjectForge | null {
+  const match = forgeForRemote(remote);
+  if (!match) return null;
+  return { forge: match.forge, remote: match.remote, client: match.forge.open({ repoRoot, remote: match.remote }) };
+}
+
+/** The registry resolver: `origin` from the cached repo info, then the first matching forge. */
+export const resolveProjectForge: ProjectForgeResolver = async (repoRoot) =>
+  openRemoteForge(repoRoot, (await getRepoInfo(repoRoot))?.remote);
+
+/** The web root of a project forge's repository: `https://<host>/<owner>/<repo>`, from the parsed
+ *  remote, so remote credentials never reach it. */
+export function projectForgeWebRoot({ remote }: ProjectForge): string {
+  return `https://${remote.host}/${remote.owner}/${remote.repo}`;
+}
+
+/** A repository the forge named, qualified with the forge's host when it is not `github.com`. */
+export function hostedRepoHandle({ remote }: ProjectForge, handle: { owner: string; name: string }): RepoHandle {
+  return remote.host === 'github.com' ? { owner: handle.owner, name: handle.name } : { host: remote.host, owner: handle.owner, name: handle.name };
+}
+
+/** The repository discovery of a project's forge, for `armRepoHandle`; null without a forge or
+ *  without discovery, which the caller reads as an unknown repository. */
+export async function projectRepositoryDiscovery(
+  resolve: ProjectForgeResolver, repoRoot: string,
+): Promise<{ discoverRepository(signal?: AbortSignal): Promise<RepoHandleDiscovery & { handle?: RepoHandle }> } | null> {
+  const projectForge = await resolve(repoRoot);
+  const discover = projectForge?.client.discoverRepository;
+  if (!projectForge || !discover) return null;
+  return {
+    discoverRepository: async (signal) => {
+      const result = await discover.call(projectForge.client, signal);
+      return result.status === 'resolved' ? { status: 'resolved', handle: hostedRepoHandle(projectForge, result.handle) } : result;
+    },
+  };
+}

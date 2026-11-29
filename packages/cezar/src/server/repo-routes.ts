@@ -11,11 +11,11 @@ import type { PreviewHost } from '../preview/host.ts';
 import { isReclaimable, reclaimWorktree, reclaimWorktrees, selectReclaimableWorktrees } from '../runs/retention.ts';
 import { COMMIT_FORMATS, negotiate } from './accept-negotiation.ts';
 import { memoizeRead } from './bounded-read-cache.ts';
-import type { ForgeFactory } from './forge/index.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 import { getCommit, getDiff, getRepoInfo, getStatus } from '../core/git.ts';
 import { collectChanges, collectCommitChanges, createOrSwitchBranch } from './git-changes.ts';
 import { agentCliRunner, detectOpenTargets, type openInApp } from './open-in-app.ts';
-import { createGithubBranchForge } from './repo-branch-forge.ts';
+import { projectBranchForge } from './repo-branch-forge.ts';
 import {
   classifyInputFor,
   deleteBranches,
@@ -151,12 +151,13 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
 
 export interface RepoRouteDeps {
   home: Home;
-  forgeFactory?: ForgeFactory | undefined;
+  /** A project's forge; defaults to the forge registry. */
+  projectForge?: ProjectForgeResolver | undefined;
   branchForge?: BranchForge | undefined;
 }
 
 export function createRepoRoutes(deps: RepoRouteDeps) {
-  const branchForge = deps.branchForge ?? createGithubBranchForge({ forgeFactory: deps.forgeFactory });
+  const branchForge = deps.branchForge ?? projectBranchForge(deps.projectForge);
   const branchClassifyInput = (project: Omit<ClassifyProject, 'home'>) =>
     classifyInputFor({ ...project, home: deps.home }, branchForge);
 

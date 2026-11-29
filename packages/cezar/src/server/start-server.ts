@@ -10,14 +10,15 @@ import type { Server } from 'node:http';
 import { getRequestListener, serve, type ServerType } from '@hono/node-server';
 import type { ServerProjectEntry } from '../core/server-hook-registry.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { getBranchHead, getRepoInfo } from '../core/git.ts';
+import { getBranchHead } from '../core/git.ts';
 import { loadConfig } from '../config.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { armPreview, projectWarmupEnabled, sweepRegisteredPreviewLeftovers } from './project-context.ts';
 import { createSocketHub, socketHubRoute } from './ws.ts';
 import { attachUpgradeRouter } from './upgrade-router.ts';
 import { createPreviewSockets } from './preview-sockets.ts';
-import { forgeRepositoryUrl, resolveForge, forgeWebRoot, resolveForgeRoot } from './forge/index.ts';
+import { mergedPullRequestsByHost } from './archive-on-merge.ts';
+import { projectForgeWebRoot, resolveProjectForge as resolveRegistryForge } from './project-forge.ts';
 import { withProjectAdmission } from './cockpit-ownership.ts';
 import { closingSignal, prepareBeforeTicks, prepareProjects } from '../project-migration/auto.ts';
 import { cockpitOriginFor } from './server-deps.ts';
@@ -50,6 +51,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     squawkPort,
     addressManager,
   });
+  const projectForge = deps.projectForge ?? resolveRegistryForge;
   const archiveDeps: import('./archive-on-merge.ts').ArchiveOnMergeDeps = prepareBeforeTicks({ ownership: deps.ownership, homes: [deps.home] }, {
     projects: async () => {
       const boot = { id: bootProjectId, root: deps.repoRoot, status: 'ok' as const };
@@ -57,26 +59,25 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     },
     enabled: async project => resolveArchiveOnMerge(await loadConfig(project.root, deps.home), await loadWorkspaceConfig(deps.home.workspaceConfig)).enabled,
     repository: async project => {
-      const repository = await resolveForgeRoot(project.root, deps.forgeFactory).discoverRepository();
-      return repository.status === 'resolved' ? forgeRepositoryUrl('github', repository.handle.owner, repository.handle.name) : undefined;
+      const forge = await projectForge(project.root);
+      if (!forge) return undefined;
+      // The forge's own name for the repository, which a rename changes; else the remote's.
+      if (!forge.client.discoverRepository) return projectForgeWebRoot(forge);
+      const repository = await forge.client.discoverRepository();
+      return repository.status === 'resolved' ? `https://${forge.remote.host}/${repository.handle.owner}/${repository.handle.name}` : undefined;
     },
     withStore: (project, work) => withProjectAdmission(projectPaths(project.root).write, function admittedStore() {
       if (project.root === deps.repoRoot) return work(deps.store, id => deps.manager.isActive?.(id) ?? false, () => server.listening);
       return sharedContexts.withMaintenanceStore(project.id, (store, valid) =>
         work(store, id => sharedContexts.peek(project.id)?.manager.isActive(id) ?? false, valid));
     }, () => undefined),
-    lookup: (root, identities, signal) => resolveForgeRoot(root, deps.forgeFactory).mergedPullRequests(identities, signal),
+    lookup: (_root, identities, signal) => mergedPullRequestsByHost(identities, signal),
   });
   const archiveOnMerge = new ArchiveOnMergeCoordinator(archiveDeps);
   const completionActions = new CompletionActionCoordinator({
     projects: archiveDeps.projects,
     withStore: (project, work) => archiveDeps.withStore(project, (store, _active, valid) => work(store, valid)),
-    forge: async project => {
-      const info = await getRepoInfo(project.root);
-      const driver = resolveForge(info, deps.forgeFactory);
-      const repository = info?.remote ? forgeWebRoot(info.remote) : null;
-      return driver && repository ? { driver, repository } : undefined;
-    },
+    forge: project => projectForge(project.root),
     head: (project, branch) => getBranchHead(project.root, branch),
   });
   // Injected contexts (tests) skip `prepareManager`.

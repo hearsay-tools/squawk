@@ -15,7 +15,7 @@
  */
 import { releaseEndedWorkerBranches, type FamilyEndStore } from '../delegation/family-end.ts';
 import { claimRepoGitMutation } from './repo-pull.ts';
-import { classifyBranches, classifyInputFor, deleteBranches, githubBranchForge, type BranchForge, type ClassifyProject, type DeleteBranchesResult } from './repo-branches.ts';
+import { classifyBranches, classifyInputFor, deleteBranches, projectBranchForge, type BranchForge, type ClassifyProject, type DeleteBranchesResult } from './repo-branches.ts';
 
 /** The project a sweep reads and writes: the classification's, with the run store's worker writes. */
 export type SweepProject = ClassifyProject & { store: ClassifyProject['store'] & FamilyEndStore };
@@ -58,7 +58,7 @@ export function sweepMergedBranches(project: SweepProject, options: SweepOptions
 }
 
 async function runSweep(project: SweepProject, options: SweepOptions): Promise<SweepResult | null> {
-  const input = await classifyInputFor(project, options.forge ?? githubBranchForge);
+  const input = await classifyInputFor(project, options.forge ?? projectBranchForge());
   if (!input) return null;
   const release = claimRepoGitMutation(input.root);
   // A branch switch or pull is running: the next sweep tries again.

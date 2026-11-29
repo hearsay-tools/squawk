@@ -1,16 +1,17 @@
+import '../built-in-forges.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GithubCiClient, type CiCommandResult } from '../../ci-wait/github.ts';
-import { GithubPoller } from '../../features/automations/github-poller.ts';
-import { lookupMergedPullRequests } from './github.ts';
-import { githubRepository } from '../../features/automations/github-repository.ts';
+import { GithubCiClient, type CiCommandResult } from '../ci-wait/github.ts';
+import { GithubPoller } from '../features/automations/github-poller.ts';
+import { lookupMergedPullRequests } from '../server/forge/github.ts';
+import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
   githubRequestGate, isGithubRateLimit,
 } from './github-request-gate.ts';
 
 const gh = vi.hoisted(() => ({ calls: [] as string[][], reply: (_args: string[]): Promise<string> => Promise.resolve('') }));
-vi.mock('./github-cli.ts', async original => ({
-  ...await original<typeof import('./github-cli.ts')>(),
+vi.mock('../server/github-cli.ts', async original => ({
+  ...await original<typeof import('../server/github-cli.ts')>(),
   gh: (_root: string, args: string[]) => { gh.calls.push(args); return gh.reply(args); },
 }));
 
@@ -68,7 +69,7 @@ describe('the three pollers share one gate', () => {
   });
 
   it('pauses automations and the PR wait when archive-on-merge meets a rate limit, until the pause ends', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1_000_000 });
     gh.reply = async () => { throw rateLimit(); };
     const archive = lookupMergedPullRequests('/repo', [{ owner: 'o', repo: 'r', number: 102 }], signal());
     await expect(archive).rejects.toBeInstanceOf(GithubRateLimitedError);
@@ -154,7 +155,7 @@ describe('GithubRequestGate', () => {
   });
 
   it('takes no permit for a request aborted while it waits out a pause', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1_000_000 });
     const gate = new GithubRequestGate({ limit: 1 });
     gate.record(true);
     const abort = new AbortController();

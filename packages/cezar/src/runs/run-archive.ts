@@ -7,7 +7,7 @@
  */
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
-import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { HistoryCompressor } from './history-compressor.ts';
 import { hasPlainHistory, historyPaths, restoreHistory } from './history-file.ts';
 import { snapshotRun } from './lifecycle.ts';
 import type { RunArchive, RunCompletionActions } from './ports.ts';
-import { archivePullRequests, parsePullRequestUrl, pullRequestHost, pullRequestKey } from './pull-requests.ts';
+import { archivePullRequests, parsePullRequestUrl, pullRequestKey } from './pull-requests.ts';
 import { stageArchiveFields } from './record-write-rules.ts';
 import type { RunExitId } from './run-exits.ts';
 import { familyKey, type ClaimOwner } from './run-claims.ts';
@@ -182,9 +182,8 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       const run = this.state.peek(id); return run ? [run] : [];
     });
     const member = family.find(run => archivePullRequests([run], repoBase)?.some(pr => pullRequestKey(pr) === pullRequestKey(missing)));
-    // A PR on another host links the URL the task stored for it.
-    const url = pullRequestHost(missing) === DEFAULT_PULL_REQUEST_HOST
-      ? `https://github.com/${missing.owner}/${missing.repo}/pull/${missing.number}` : member && storedPullRequestUrl(member, missing);
+    // The link comes from the forge of the PR's own host; else the URL the task stored for it.
+    const url = pullRequestWebUrl(missing, member && storedPullRequestUrl(member, missing));
     this.setArchiveBlocker(snapshot.rootId, { message: `PR ${pullRequestKey(missing)} is not confirmed merged. Check the PR association or archive manually.`,
       runId: member?.id ?? snapshot.rootId, ...(url ? { pullRequestUrl: url } : {}) });
   }
