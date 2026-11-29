@@ -210,6 +210,17 @@ describe('Webhooks', () => {
     await waitFor(() => expect(card('Team bot').getByText('bot.example/moved')).toBeTruthy())
   })
 
+  it('keeps Enter saving a saved card through its hidden default submit button', async () => {
+    webhooks = [hook('w1')]
+    renderSection()
+    const first = open('Team bot')
+    const form = first.getByLabelText('URL').closest('form')!
+    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.hidden).toBe(true)
+    fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/entered' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({ url: 'https://bot.example/entered' }))
+  })
+
   it('Discard on the save bar puts every card back to its saved values', async () => {
     webhooks = [hook('w1')]
     renderSection()

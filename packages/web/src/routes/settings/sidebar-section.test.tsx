@@ -216,3 +216,14 @@ it('reports dirty state to the reload guard across edit, Save, and typing the ol
     stop()
   }
 })
+
+it('keeps Enter saving: the form holds a hidden default submit button, and submitting saves', async () => {
+  setup(); await screen.findByRole('spinbutton', { name: 'Overall' })
+  const form = document.querySelector<HTMLFormElement>('[data-slot="sidebar-settings"]')!
+  const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')
+  expect(submit?.hidden).toBe(true)
+  expect(submit?.tabIndex).toBe(-1)
+  fireEvent.change(overall(), { target: { value: '6' } })
+  fireEvent.submit(form)
+  await waitFor(() => expect(stores.shop?.sidebarLimits).toMatchObject({ overall: 6 }))
+})

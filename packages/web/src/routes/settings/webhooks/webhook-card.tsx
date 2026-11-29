@@ -17,7 +17,7 @@ import { sameJson, useSavedDraft } from '@/lib/saved-draft'
 import { webhookLabel } from '@/lib/webhook'
 import { createBody, draftFrom, EMPTY_DRAFT, hasDraftChanges, updateBody, type WebhookDraft } from './webhook-draft'
 import { WebhookFields } from './webhook-fields'
-import { useSettingsDraft } from '../settings-save-bar'
+import { ImplicitSubmit, useSettingsDraft } from '../settings-save-bar'
 
 type Feedback = { tone: 'ok' | 'danger' | 'alert'; text: string }
 
@@ -189,6 +189,7 @@ export function WebhookCard({
               </Button>
             </div>
             <FeedbackLine feedback={feedback} />
+            <ImplicitSubmit />
           </form>
         </CollapsibleContent>
       </Collapsible>

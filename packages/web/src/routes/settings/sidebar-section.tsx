@@ -5,7 +5,7 @@ import { sidebarLimitsSchema, normalizeSidebarLimits, type SidebarLimits } from 
 import { putUiState } from '@/api/client'
 import { useProjectUiState } from '@/api/queries'
 import { Button } from '@/components/ui/button'
-import { useSettingsDraft } from './settings-save-bar'
+import { ImplicitSubmit, useSettingsDraft } from './settings-save-bar'
 
 const fields = [
   ['overall', 'Overall'], ['needsYou', 'Needs You'], ['finished', 'Finished'], ['working', 'Working'],
@@ -83,6 +83,7 @@ function SidebarForm({ scope, initial }: { scope: string; initial: SidebarLimits
       {invalid(key) && <p id={`sidebar-${key}-error`} className="text-sm text-danger">Enter a positive whole number or choose Unlimited.</p>}
     </div>)}
     {save.isError && <p role="alert" className="text-sm text-danger">Could not save sidebar limits: {save.error.message}</p>}
+    <ImplicitSubmit />
   </form>
 }
 

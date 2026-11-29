@@ -219,3 +219,12 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
     </div>
   )
 }
+
+/**
+ * The hidden default button of a form whose Save lives in the page's bar. A form with several
+ * typed fields and no submit button gets no implicit submission, so Enter in a field would do
+ * nothing; this button keeps Enter saving the form. It takes no tab stop and no accessible name.
+ */
+export function ImplicitSubmit() {
+  return <button type="submit" hidden tabIndex={-1} aria-hidden="true" data-slot="settings-implicit-submit" />
+}
