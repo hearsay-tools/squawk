@@ -113,6 +113,29 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-row-summary"]')).toBeNull()
   })
 
+  it('a row summary keeps the body’s paragraph breaks and parses fences as Markdown', async () => {
+    stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({
+      available: true, comments: [], detail: { body: '## Context / Why\nFirst paragraph ends.\n\n````markdown\n```sh\nnot prose\n```\n````\n\nSecond paragraph.\n\n![shot](https://example.com/shot.png)' },
+    }) })
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('139')
+    const excerpt = await waitFor(() => {
+      const el = summary.querySelector<HTMLElement>('[data-slot="gh-row-excerpt"]')
+      if (!el) throw new Error('the summary has no excerpt yet')
+      return el
+    })
+    // Paragraphs stay separate blocks, never "ends.See".
+    await waitFor(() => expect([...excerpt.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['First paragraph ends.', 'Second paragraph.']))
+    // The four-backtick example stays one code block, which the excerpt leaves to the detail page.
+    expect(excerpt.querySelectorAll('[data-streamdown="code-block"], pre')).not.toHaveLength(0)
+    // A preview, not a second copy of the links: nothing in it takes focus before the row's actions.
+    expect(excerpt.hasAttribute('inert')).toBe(true)
+    // Opening a row loads no remote image: the image stays inert text.
+    expect(excerpt.querySelector('img')).toBeNull()
+    expect(excerpt.textContent).toContain('[Image: shot]')
+  })
+
   it('a row summary tells a failed description read from an empty description', async () => {
     stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({ available: false, reason: 'gh is offline' }) })
     renderAt('/github')
@@ -121,6 +144,18 @@ describe('the GitHub tab lists', () => {
     await waitFor(() => expect(summary.querySelector('[data-slot="gh-row-body-unavailable"]')?.textContent)
       .toBe('Description unavailable. Use Refresh to try again.'))
     expect(summary.textContent).not.toContain('(no description)')
+  })
+
+  it('Back from a detail returns to the list with the row it opened still open', async () => {
+    stubFetch()
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('139')
+    fireEvent.click(summary.querySelector('[data-action="gh-row-open"]')!)
+    await waitFor(() => expect(detail()?.textContent).toContain('Add --json flag'))
+    fireEvent.click(document.querySelector('[data-slot="gh-back"]')!)
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    expect(rows().map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
   })
 
   it('a row summary’s Hand to agent opens the detail with the prompt focused', async () => {
