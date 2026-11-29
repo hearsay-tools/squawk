@@ -4,7 +4,7 @@ import { parse } from '@babel/parser';
 import type { Node as BabelNode } from '@babel/types';
 import { describe, expect, it } from 'vitest';
 import { visit } from '../lint/babel-walk.ts';
-import { mayHold, sourceFiles, testFiles } from './service-sources.testkit.ts';
+import { mayHold, NAME_ESCAPE, sourceFiles, testFiles } from './service-sources.testkit.ts';
 
 /**
  * A lifecycle listener that throws is logged and the delivery goes on (`runs/lifecycle.ts`), so an
@@ -87,7 +87,7 @@ function listenersOf(nodes: readonly Node[], bindings: readonly Binding[]): Set<
 
 /** Each `expect(…)` call inside a lifecycle listener, in `source`. */
 /** Whether `source` can hold a finding: it names `expect` and `onRunWrite` or `subscribe`. */
-export const mayHoldListenerAssertion = (source: string): boolean => mayHold(source, /\bexpect\b/, /\b(?:onRunWrite|subscribe)\b/);
+export const mayHoldListenerAssertion = (source: string): boolean => mayHold(source, NAME_ESCAPE, /\bexpect\b/, /\b(?:onRunWrite|subscribe)\b/);
 
 export function assertionsInListeners(source: string, file: string): string[] {
   const nodes = nodesOf(parse(source, { sourceType: 'module', plugins: ['typescript'] }).program);

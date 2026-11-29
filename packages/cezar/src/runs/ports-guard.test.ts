@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
-import { mayHold, sourceFiles } from './service-sources.testkit.ts';
+import { mayHold, NAME_ESCAPE, sourceFiles } from './service-sources.testkit.ts';
 
 /**
  * A caller of the run store takes a port from `runs/ports.ts`, never a `Pick<RunStore, …>` or a
@@ -27,7 +27,7 @@ const isRunStore = (node: unknown): boolean => isNode(node) && (
   (node.type === 'TSImportType' && (node.qualifier as Node | null)?.name === 'RunStore'));
 
 /** Whether `source` can hold a finding: it names `RunStore`. */
-export const mayHoldPortBypass = (source: string): boolean => mayHold(source, /RunStore/);
+export const mayHoldPortBypass = (source: string): boolean => mayHold(source, NAME_ESCAPE, /RunStore/);
 
 /** Each `Pick<RunStore, …>`-style type, and each `RunStore[…]` outside the files that may write one, in `source`. */
 export function portBypasses(source: string, file: string): string[] {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
-import { mayHold, sourceFiles } from './service-sources.testkit.ts';
+import { mayHold, sourceFiles, STRING_ESCAPE } from './service-sources.testkit.ts';
 
 /**
  * A feature observes the run store through `store.lifecycle`, never through an event emitter
@@ -30,7 +30,7 @@ function literalOf(node: unknown): string | undefined {
 }
 
 /** Whether `source` can hold a finding: it quotes a store event name. */
-export const mayHoldEmitterCall = (source: string): boolean => mayHold(source, /(['"`])(?:run|deleted|event|closed)\1/);
+export const mayHoldEmitterCall = (source: string): boolean => mayHold(source, STRING_ESCAPE, /(['"`])(?:run|deleted|event|closed)\1/);
 
 /** Each member call of an emitter method with a store event name as its first argument, in `source`. */
 export function emitterCalls(source: string, file: string): string[] {
@@ -84,9 +84,11 @@ describe('run store emitter', () => {
   it('parses only a file that quotes a store event name, or holds an escape', () => {
     expect(mayHoldEmitterCall("child.on('message', onMessage);")).toBe(false);
     expect(mayHoldEmitterCall('store.on(`closed`, done);')).toBe(true);
-    const escaped = "store.on('r\\u0075n', onRun);";
-    expect(mayHoldEmitterCall(escaped)).toBe(true);
-    expect(emitterCalls(escaped, 'any.ts')).toEqual(["any.ts:1 .on('run', …)"]);
+    const escaped = ["store.on('r\\u0075n', onRun);", "store.on('ev\\\rent', onEvent);", "store.on(`\\deleted`, gone);"];
+    for (const source of escaped) expect(mayHoldEmitterCall(source)).toBe(true);
+    expect(escaped.flatMap((source) => emitterCalls(source, 'any.ts'))).toEqual([
+      "any.ts:1 .on('run', …)", "any.ts:1 .on('event', …)", "any.ts:1 .on('deleted', …)",
+    ]);
   });
 
   it('is kept by every non-test file of the service outside runs/', () => {
