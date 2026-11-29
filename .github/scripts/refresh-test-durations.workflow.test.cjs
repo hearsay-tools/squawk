@@ -69,6 +69,8 @@ test('the refresh PR arms squash auto-merge only after CodeRabbit finishes and t
   assert.ok(ids.indexOf('Open the refresh PR') < ids.indexOf('arm-app'));
   assert.deepEqual(propose.permissions, { contents: 'write', checks: 'read', 'pull-requests': 'read' });
   assert.equal(propose.steps[1].uses, './.github/actions/node-dist');
+  assert.match(propose.steps[2].uses, /^actions\/setup-node@/);
+  assert.equal(propose.steps[2].with['node-version-file'], '.node-version');
   const armApp = propose.steps.find(step => step.id === 'arm-app');
   assert.equal(armApp['continue-on-error'], true);
   assert.equal(armApp.with['permission-contents'], 'write');

@@ -80,11 +80,16 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # arm-check.mjs needs the Node release developers use.
+      # arm-check.mjs needs the Node release developers use. node-dist fills the
+      # tool cache; setup-node puts that release on PATH.
       - name: Install Node.js from nodejs.org
         uses: ./.github/actions/node-dist
         with:
           node-version-file: .node-version
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
       # The existing release App opens, replaces and arms the PR so native PR CI
       # runs. A PR created with GITHUB_TOKEN would not start it.
       - name: Create refresh PR token
