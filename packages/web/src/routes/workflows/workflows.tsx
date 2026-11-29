@@ -571,6 +571,8 @@ function Canvas({
     <div
       ref={setNodeRef}
       data-slot="wb-steps"
+      // Step text fields edit the draft, which reports unsaved edits through useWorkflowDraft.
+      data-reports-dirty=""
       data-dragging={dragging || undefined}
       className={cn(
         'relative mt-3 rounded-lg transition-colors',

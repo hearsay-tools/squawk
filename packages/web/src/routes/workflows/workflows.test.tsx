@@ -1168,4 +1168,27 @@ describe('Prompt and Command steps (hearsay-tools/squawk#4451)', () => {
       ],
     })
   })
+
+  it('a saved step edit no longer holds a reload while its text field stays open', async () => {
+    const stop = trackTyping()
+    try {
+      stubFetch({
+        'POST /api/v1/workflows': [() => jsonResponse({ path: '.ai/cezar/workflows/mixed.yaml', name: 'mixed' }, 201)],
+      }, [MIXED])
+      renderAt('/workflows')
+      await waitFor(() => expect(stepCards()).toHaveLength(3))
+      fireEvent.click(screen.getByRole('button', { name: 'Edit prompt of step 1' }))
+      const prompt = screen.getByLabelText('Step 1 prompt') as HTMLTextAreaElement
+      prompt.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      fireEvent.change(prompt, { target: { value: 'Review the diff twice.' } })
+      prompt.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(hasUnsentInput()).toBe(true)
+      fireEvent.click(save())
+      await screen.findByText('Saved — mixed.yaml')
+      expect(screen.getByLabelText('Step 1 prompt')).toBeTruthy()
+      expect(hasUnsentInput()).toBe(false)
+    } finally {
+      stop()
+    }
+  })
 })
