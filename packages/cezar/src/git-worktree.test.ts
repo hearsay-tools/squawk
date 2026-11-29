@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process';
+import { ChildProcess, execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   branchFor,
   createWorktree,
@@ -604,5 +604,123 @@ describe('resolveBaseRef (real git)', () => {
   it('refuses an option-like base ref', async () => {
     const repo = await fixtureRepo('cez-resolve-dashguard-');
     expect(await resolveBaseRef(repo, '--upload-pack=evil')).toBeNull();
+  });
+});
+
+/**
+ * hearsay-tools/squawk#4430: every turn end measures `diffStat`, and each git start forks the
+ * large server process. The index path is kept per worktree while its `.git` entry is unchanged,
+ * and git computes the merge-base inside the diff. The numbers must stay what the two-step form
+ * gives in every case.
+ */
+describe('worktreeShortstat — fewer git starts, same numbers (real git)', () => {
+  const gitOut = async (cwd: string, args: string[]) => (await run('git', args, { cwd })).stdout.trim();
+  const commitFile = async (cwd: string, file: string, text: string, message: string) => {
+    writeFileSync(join(cwd, file), text);
+    await run('git', ['add', '-A'], { cwd });
+    await run('git', [...GIT_ID, 'commit', '-q', '-m', message], { cwd });
+  };
+  /** What the two-step form answers for a tree with no untracked files. */
+  const twoStep = async (cwd: string, base: string) => {
+    const mergeBase = await run('git', ['merge-base', base, 'HEAD'], { cwd }).then(r => r.stdout.trim(), () => base);
+    return parseShortstat(await gitOut(cwd, ['diff', '--shortstat', mergeBase]));
+  };
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('reads the index of a worktree added again at the same path, not the old one', async () => {
+    const repo = await fixtureRepo('cez-index-path-');
+    writeFileSync(join(repo, '.gitignore'), 'secret.txt\n');
+    writeFileSync(join(repo, 'secret.txt'), 'a\nb\nc\n');
+    await run('git', ['add', '-f', '.gitignore', 'secret.txt'], { cwd: repo });
+    await run('git', [...GIT_ID, 'commit', '-q', '-m', 'tracked but ignored'], { cwd: repo });
+    const first = join(repo, 'one', 'w');
+    await run('git', ['worktree', 'add', '-q', '-b', 't1', first], { cwd: repo });
+    expect(await worktreeShortstat(first, 'main')).toEqual({ adds: 0, dels: 0, files: 0 });
+    await run('git', ['worktree', 'remove', first], { cwd: repo });
+    // The second worktree takes the admin directory `w`; the re-added first one gets `w1`.
+    await run('git', ['worktree', 'add', '-q', '-b', 't2', join(repo, 'two', 'w')], { cwd: repo });
+    await run('git', ['worktree', 'add', '-q', '-b', 't3', first], { cwd: repo });
+    // Only this worktree's own index drops the file; `add -N .` skips it, as it is ignored.
+    await run('git', ['rm', '-q', '--cached', 'secret.txt'], { cwd: first });
+
+    expect(await worktreeShortstat(first, 'main')).toEqual({ adds: 0, dels: 3, files: 1 });
+  });
+
+  it('asks git for the index path once and never runs merge-base on the merge-base path', async () => {
+    const repo = await fixtureRepo('cez-turn-end-spawns-');
+    await run('git', ['checkout', '-q', '-b', 'cez/x'], { cwd: repo });
+    writeFileSync(join(repo, 'new.txt'), 'x\n');
+    expect(await worktreeShortstat(repo, 'main', { taskBranch: 'cez/x' })).toEqual({ adds: 1, dels: 0, files: 1 });
+    const spawn = vi.spyOn(ChildProcess.prototype as unknown as { spawn(options: { args: string[] }): void }, 'spawn');
+    writeFileSync(join(repo, 'other.txt'), 'y\nz\n');
+
+    expect(await worktreeShortstat(repo, 'main', { taskBranch: 'cez/x' })).toEqual({ adds: 3, dels: 0, files: 2 });
+    const commands = spawn.mock.calls.map(([options]) => options.args.slice(1).join(' '));
+    expect(commands.filter(command => command.includes('--git-path') || command.startsWith('merge-base'))).toEqual([]);
+    expect(commands).toContain('diff --shortstat --merge-base main');
+  });
+
+  it('shares one index path read between two reads that start together', async () => {
+    const repo = await fixtureRepo('cez-index-path-shared-');
+    const spawn = vi.spyOn(ChildProcess.prototype as unknown as { spawn(options: { args: string[] }): void }, 'spawn');
+
+    expect(await Promise.all([worktreeShortstat(repo, 'main'), worktreeDiffStat(repo, 'main')])).toEqual([
+      { adds: 0, dels: 0, files: 0 },
+      '',
+    ]);
+    expect(spawn.mock.calls.filter(([options]) => options.args.includes('--git-path'))).toHaveLength(1);
+  });
+
+  it('follows a moved HEAD and a rebased base between two turn ends', async () => {
+    const repo = await fixtureRepo('cez-moving-anchor-');
+    await run('git', ['checkout', '-q', '-b', 'cez/x'], { cwd: repo });
+    await commitFile(repo, 'task.txt', 'one\n', 'task');
+    expect(await worktreeShortstat(repo, 'main', { taskBranch: 'cez/x' })).toEqual(await twoStep(repo, 'main'));
+    await run('git', ['checkout', '-q', 'main'], { cwd: repo });
+    await commitFile(repo, 'upstream.txt', 'u\nv\n', 'upstream');
+    await run('git', ['checkout', '-q', 'cez/x'], { cwd: repo });
+    await run('git', [...GIT_ID, 'rebase', '-q', 'main'], { cwd: repo });
+    await commitFile(repo, 'task.txt', 'one\ntwo\n', 'more task');
+
+    expect(await worktreeShortstat(repo, 'main', { taskBranch: 'cez/x' })).toEqual({ adds: 2, dels: 0, files: 1 });
+    expect(await twoStep(repo, 'main')).toEqual({ adds: 2, dels: 0, files: 1 });
+  });
+
+  it('gives the two-step answer when the base and HEAD have two merge-bases', async () => {
+    const repo = await fixtureRepo('cez-criss-cross-');
+    await run('git', ['branch', 'other'], { cwd: repo });
+    await commitFile(repo, 'm.txt', 'm\n', 'M1');
+    await run('git', ['checkout', '-q', 'other'], { cwd: repo });
+    await commitFile(repo, 'o.txt', 'o\n', 'O1');
+    await run('git', [...GIT_ID, 'merge', '-q', '--no-edit', 'main~0'], { cwd: repo });
+    await run('git', ['checkout', '-q', 'main'], { cwd: repo });
+    await run('git', [...GIT_ID, 'merge', '-q', '--no-edit', 'other~1'], { cwd: repo });
+    await commitFile(repo, 'task.txt', 'a\nb\n', 'task');
+    // Git refuses `--merge-base` here, so the fallback is what answers.
+    await expect(run('git', ['diff', '--shortstat', '--merge-base', 'other'], { cwd: repo })).rejects.toThrow(/multiple merge bases/);
+
+    expect(await worktreeShortstat(repo, 'other')).toEqual(await twoStep(repo, 'other'));
+  });
+
+  it('diffs against the base itself when the histories share no commit', async () => {
+    const repo = await fixtureRepo('cez-unrelated-');
+    await run('git', ['checkout', '-q', '--orphan', 'cez/x'], { cwd: repo });
+    await run('git', ['rm', '-q', '-r', '--cached', '.'], { cwd: repo });
+    rmSync(join(repo, 'base.txt'));
+    await commitFile(repo, 'own.txt', 'own\n', 'own root');
+
+    expect(await worktreeShortstat(repo, 'main', { taskBranch: 'cez/x' })).toEqual({ adds: 1, dels: 1, files: 2 });
+  });
+
+  it('keeps the whole-branch diff text and stat of the two-step form', async () => {
+    const repo = await fixtureRepo('cez-whole-branch-');
+    await run('git', ['checkout', '-q', '-b', 'task'], { cwd: repo });
+    await commitFile(repo, 'task.txt', 'a\n', 'task');
+    writeFileSync(join(repo, 'base.txt'), 'edited\n');
+    const mergeBase = await gitOut(repo, ['merge-base', 'main', 'HEAD']);
+
+    expect(await worktreeDiff(repo, 'main')).toBe(`${await gitOut(repo, ['diff', mergeBase])}\n`);
+    expect(await worktreeDiffStat(repo, 'main')).toBe(await gitOut(repo, ['diff', '--stat', mergeBase]));
   });
 });
