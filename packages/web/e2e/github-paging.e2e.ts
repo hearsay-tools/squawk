@@ -6,8 +6,8 @@ import type { GitHubFixture } from './github-fixture'
 /**
  * The GitHub list pages as the user scrolls (hearsay-tools/cezarion#1183, port of
  * open-mercato/cezar#1374): the virtualizer and the load-more sentinel both follow the element
- * that really scrolls. On desktop that is the list pane (`gh-list`); below `md` it is the shell's
- * `main`. jsdom has no layout, so only a real browser proves the binding.
+ * that really scrolls: the shell's `main`, since the list is one column in the page
+ * (hearsay-tools/squawk#4417). jsdom has no layout, so only a real browser proves the binding.
  *
  * Both pages are served through Chrome's network layer, which also answers the live head read the
  * shared worker makes. The first page's pattern ends at `limit=50`, so it never matches the second
@@ -79,7 +79,8 @@ const scrollToEndSample = (owner: string) => `(() => {
 
 describe('GitHub list paging (#1183)', () => {
   it.each([
-    { name: 'desktop', viewport: DESKTOP, path: '/github', owner: '[data-slot="gh-list"]' },
+    // The list is one column in the page (hearsay-tools/squawk#4417), so `main` scrolls it everywhere.
+    { name: 'desktop', viewport: DESKTOP, path: '/github', owner: '[data-slot="main"]' },
     { name: 'phone', viewport: PHONE, path: '/github?filter=all', owner: '[data-slot="main"]' },
   ])('loads the next page by scrolling $owner ($name)', async ({ viewport, path, owner }) => {
     browser.setViewport(viewport.width, viewport.height)

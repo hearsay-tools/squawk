@@ -139,7 +139,7 @@ describe('AppShell', () => {
     ['/github', '/github/issues/42'],
     ['/github/prs', '/github/prs/43'],
     ['/p/cezar/github', '/p/cezar/github/issues/42'],
-  ])('keeps the main scroller on a GitHub item hop from %s to %s (#580)', (from, to) => {
+  ])('resets the main scroller on a GitHub item hop from %s to %s (hearsay-tools/squawk#4417)', (from, to) => {
     renderShell(from, {}, <RouterLink to={to}>Open item</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
@@ -147,7 +147,7 @@ describe('AppShell', () => {
     fireEvent.click(within(main).getByRole('link', { name: 'Open item' }))
 
     expect(screen.getByTestId('location').textContent).toBe(to)
-    expect(main.scrollTop).toBe(640)
+    expect(main.scrollTop).toBe(0)
   })
 
   it('resets the main scroller when leaving GitHub for Tasks (#580)', () => {

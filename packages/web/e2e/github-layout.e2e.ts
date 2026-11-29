@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { clickInView, settleVisual, waitForSettledSample } from './visual-ready'
 import { dismissWithEscape } from './contrast'
 import { clearWithKeyboard } from './clear-field'
 import { artifactsDir, createGitHubFixture, DESKTOP } from './github-fixture'
@@ -33,317 +33,94 @@ afterAll(() => {
   browser?.close()
 })
 
-// Catch fixed desktop columns, stale observations after resizing, and lost width preferences.
-const PANE_GEOMETRY = `(() => {
-  const workspace = document.querySelector('[data-slot="gh-workspace"]');
-  const panes = document.querySelector('[data-slot="gh-panes"]');
+// hearsay-tools/squawk#4417: one full-width column inside TablePage, like Skills. A row opens a
+// summary in place; the detail is a page of its own with Back to the same list.
+const SINGLE_COLUMN = `(() => {
   const list = document.querySelector('[data-slot="gh-list"]');
-  const detail = document.querySelector('[data-slot="gh-detail"]');
+  const header = document.querySelector('[data-slot="gh-header"]');
   const main = document.querySelector('[data-slot="main"]');
-  const handle = document.querySelector('[data-slot="gh-list-resize-handle"]');
-  if (!workspace || !panes || !list || !detail || !handle || !document.querySelector('[data-slot="gh-hand"]')) return null;
-  const l = list.getBoundingClientRect(), d = detail.getBoundingClientRect();
+  if (!list || !header || !main || !document.querySelector('[data-slot="gh-row"]')) return null;
+  const l = list.getBoundingClientRect(), h = header.getBoundingClientRect();
   return {
-    viewport: innerWidth, available: workspace.clientWidth, list: l.width, detail: d.width,
-    stacked: d.top >= l.bottom, handleVisible: handle.checkVisibility(),
-    documentFlow: getComputedStyle(list).overflowY === 'visible' && getComputedStyle(detail).overflowY === 'visible',
-    // Tabs deliberately bleed into the workspace padding; test the page and pane scrollports.
-    overflow: [main, panes, list, detail].some(el => getComputedStyle(el).overflowX !== 'hidden' && el.scrollWidth > el.clientWidth + 1)
-      || document.documentElement.scrollWidth > innerWidth,
-    saved: localStorage.getItem('cez-github-list-width'),
+    listFillsBody: Math.abs(l.width - h.width) <= 1,
+    listBelowHeader: l.top >= h.bottom - 1,
+    noDetail: document.querySelector('[data-slot="gh-detail"]') === null,
+    noHandle: document.querySelector('[data-slot="gh-list-resize-handle"]') === null,
+    listScrollsWithPage: getComputedStyle(list).overflowY === 'visible',
+    overflow: document.documentElement.scrollWidth > innerWidth || main.scrollWidth > main.clientWidth + 1,
   };
 })()`
-interface PaneGeometry {
-  viewport: number; available: number; list: number; detail: number
-  stacked: boolean; handleVisible: boolean; documentFlow: boolean; overflow: boolean; saved: string | null
+const SINGLE_COLUMN_OK = {
+  listFillsBody: true, listBelowHeader: true, noDetail: true, noHandle: true, listScrollsWithPage: true, overflow: false,
 }
 
-it.each(['issues', 'prs'] as const)('keeps %s readable across pane boundaries and saved widths (#754)', async (view) => {
-  expect(forgeAvailable).toBe(true)
-  const gh = await api<GithubPayload>('/api/v1/github')
-  browser.goto(baseUrl)
-  try {
-    for (const saved of [360, 520]) {
-      browser.evaluate(`localStorage.setItem('cez-github-list-width', '${saved}')`)
-      browser.setViewport(1440, 800)
-      await openGitHub(`/github/${view}/${gh[view][0]!.number}`)
-      const wide = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-      expect(Boolean(!wide.stacked && wide.list === saved)).toBe(true)
-      // Derive only the surrounding chrome's width from the browser, not the layout decision.
-      const boundary = 1440 - wide.available + saved + 22 + 360
-      for (const width of [768, 900, 1024, 1100, 1280, boundary - 1, boundary, boundary + 1, 1440]) {
-        browser.setViewport(width, 800)
-        const stacked = width < boundary
-        const facts = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-        expect(Boolean(facts.viewport === width && facts.stacked === stacked
-          && facts.handleVisible === !stacked && facts.documentFlow === stacked
-          && (stacked ? facts.detail === facts.available && facts.list === facts.available : facts.detail >= 360 && facts.list === saved)
-          && !facts.overflow)).toBe(true)
-        expect(facts.saved).toBe(String(saved))
-        expect(facts.stacked).toBe(stacked)
-        expect(facts.overflow).toBe(false)
-      }
-    }
-  } finally {
-    browser.evaluate(`localStorage.removeItem('cez-github-list-width')`)
-  }
-}, 120_000)
+const ROW_SUMMARY = (number: number) => `(() => {
+  const row = document.querySelector('[data-slot="gh-row"][data-number="${number}"]');
+  const summary = row?.nextElementSibling;
+  const list = document.querySelector('[data-slot="gh-list"]');
+  if (!row || !summary || summary.getAttribute('data-slot') !== 'gh-row-summary' || !list) return null;
+  const open = summary.querySelector('[data-action="gh-row-open"]');
+  const handoff = summary.querySelector('[data-action="gh-row-handoff"], [data-action="gh-row-view-task"]');
+  if (!open || !handoff) return null;
+  const s = summary.getBoundingClientRect(), l = list.getBoundingClientRect();
+  const main = document.querySelector('[data-slot="main"]');
+  return {
+    expanded: row.getAttribute('aria-expanded') === 'true',
+    insideList: s.left >= l.left - 1 && s.right <= l.right + 1,
+    actionsTall: [open, handoff].every(el => el.getBoundingClientRect().height >= (innerWidth < 768 ? 44 : 28)),
+    overflow: document.documentElement.scrollWidth > innerWidth || main.scrollWidth > main.clientWidth + 1,
+  };
+})()`
 
-it('reflows when the list is resized and restores its saved width after stacking (#754)', async () => {
-  expect(forgeAvailable).toBe(true)
-  const gh = await api<GithubPayload>('/api/v1/github')
-  await openGitHub(`/github/issues/${gh.issues[0]!.number}`)
-  try {
-    const wide = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-    expect(Boolean(!wide.stacked)).toBe(true)
-    // Leave exactly 16px to spare beyond the default list + gap + minimum detail.
-    browser.setViewport(1440 - wide.available + 360 + 22 + 360 + 16, 800)
-    const beforeResize = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-    expect(!beforeResize.stacked && beforeResize.detail === 376).toBe(true)
-    browser.evaluate(`document.querySelector('[data-slot="gh-list-resize-handle"]').focus()`)
-    browser.press('End')
-    const stacked = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-    expect(Boolean(stacked.stacked && !stacked.handleVisible)).toBe(true)
-    expect(stacked.saved).toBe('520')
-    browser.setViewport(1440, 800)
-    const restored = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-    expect(Boolean(!restored.stacked && restored.list === 520)).toBe(true)
-    expect(restored.saved).toBe('520')
-    const point = waitForSettledSample<{ x: number; y: number }>(browser, `(() => {
-      const handle = document.querySelector('[data-slot="gh-list-resize-handle"]');
-      handle.scrollIntoView({ block: 'center' });
-      const r = handle.getBoundingClientRect();
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(Math.max(r.top, 0) + 40) };
-    })()`)
-    browser.dragTo(point, { x: point.x - 40, y: point.y })
-    const dragged = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-    expect(Boolean(dragged.list === 480)).toBe(true)
-    expect(dragged.saved).toBe('480')
-  } finally {
-    browser.evaluate(`localStorage.removeItem('cez-github-list-width')`)
-  }
-})
+const DETAIL_PAGE = `(() => {
+  const detail = document.querySelector('[data-slot="gh-detail"]');
+  const back = document.querySelector('[data-slot="gh-back"]');
+  const masthead = document.querySelector('[data-slot="gh-masthead"]');
+  const main = document.querySelector('[data-slot="main"]');
+  if (!detail || !back || !masthead || !document.querySelector('[data-slot="gh-detail-inner"]')) return null;
+  return {
+    fullWidth: Math.abs(detail.getBoundingClientRect().width - masthead.getBoundingClientRect().width) <= 1,
+    noList: document.querySelector('[data-slot="gh-list"]') === null,
+    backVisible: back.checkVisibility() && back.getBoundingClientRect().height >= 44,
+    overflow: document.documentElement.scrollWidth > innerWidth || main.scrollWidth > main.clientWidth + 1,
+  };
+})()`
 
-it.each(['light', 'dark'])('scrolls stacked panes in document flow at 900px, %s (#754)', async (theme) => {
-  expect(forgeAvailable).toBe(true)
-  const gh = await api<GithubPayload>('/api/v1/github')
-  const stub = { ...gh, issues: Array.from({ length: 12 }, (_, index) => ({
-    ...gh.issues[0], number: 9000 + index, url: `https://github.com/mock/repo/issues/${9000 + index}`,
-    title: `Stacked issue ${index}`, body: Array.from({ length: 40 }, () => 'Long issue body.').join('\n\n'),
-  })) }
-  browser.setViewport(900, 800)
-  browser.goto(`${baseUrl}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
-  browser.evaluate(`(() => {
-    document.documentElement.classList.toggle('light', ${theme === 'light'});
-    const nativeFetch = window.fetch;
-    window.fetch = (input, init) => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof Request ? input.url : String(input), location.href);
-      if (url.pathname.endsWith('/github')) return Promise.resolve(new Response(${JSON.stringify(JSON.stringify(stub))}, { status: 200, headers: { 'content-type': 'application/json' } }));
-      return nativeFetch(input, init);
-    };
-    history.pushState(null, '', '${scoped('/github/issues/9000')}'); dispatchEvent(new PopStateEvent('popstate'));
-  })()`)
-  const stackedPanes = waitForSettledSample<PaneGeometry>(browser, PANE_GEOMETRY)
-  expect(stackedPanes.stacked && stackedPanes.documentFlow).toBe(true)
-  const start = browser.waitForValue<{ x: number; y: number; scroll: number }>(`(() => {
-    const main = document.querySelector('[data-slot="main"]');
-    main.scrollTop = 0;
-    const r = document.querySelector('[data-slot="gh-list"]').getBoundingClientRect();
-    return { x: r.left + 50, y: r.top + 50, scroll: main.scrollTop };
-  })()`)
-  await browser.wheelAt(start.x, start.y, 200)
-  const scroll = browser.waitForValue<number>(`document.querySelector('[data-slot="main"]').scrollTop`, n => n > start.scroll)
-  expect(scroll).toBeGreaterThan(0)
-  const end = browser.waitForValue<{ reachable: boolean; listScroll: number; detailScroll: number }>(`(() => {
-    const main = document.querySelector('[data-slot="main"]');
-    const detail = document.querySelector('[data-slot="gh-detail"]');
-    const list = document.querySelector('[data-slot="gh-list"]');
-    main.scrollTop = main.scrollHeight;
-    list.scrollTop = 100; detail.scrollTop = 100;
-    const d = detail.getBoundingClientRect(), m = main.getBoundingClientRect();
-    return { reachable: d.bottom <= m.bottom && d.bottom > m.top, listScroll: list.scrollTop, detailScroll: detail.scrollTop };
-  })()`, f => Boolean(f?.reachable))
-  expect(end).toEqual({ reachable: true, listScroll: 0, detailScroll: 0 })
-  browser.screenshot(`${artifactsDir}/github-stacked-900-${theme}.png`, { viewport: true })
-})
-
-describe('the GitHub tab against the live dry-run server', () => {
-  it.each([900, 540])('on desktop hides the GitHub title then scrolls list and detail independently (#523), height %i', async (height) => {
+it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
+  (['light', 'dark'] as const).flatMap(theme => (['issues', 'prs'] as const).map(view => ({ ...viewport, theme, view })))))(
+  'lists $view in one column, opens a row in place and the detail as a page at $width / $theme (hearsay-tools/squawk#4417)',
+  async ({ width, height, theme, view }) => {
     expect(forgeAvailable).toBe(true)
     const gh = await api<GithubPayload>('/api/v1/github')
-    const template = gh.issues[0]
-    if (!template) throw new Error('the dry-run catalog serves no issue')
+    const first = gh[view][0]
+    if (!first) throw new Error(`the dry-run catalog serves no ${view}`)
+    browser.setViewport(width, height)
+    await openGitHub(view === 'issues' ? '/github?filter=all' : '/github/prs')
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+    expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
 
-    const longBody = Array.from({ length: 80 }, (_, index) => `Fixture paragraph ${index}.`).join('\n\n')
-    const issues = Array.from({ length: 40 }, (_, index) => ({
-      ...template,
-      number: 9000 + index,
-      title: `Fixture overflow issue ${index}`,
-      url: `https://github.com/mock/repo/issues/${9000 + index}`,
-      body: index === 0 || index === 3 ? longBody : 'short',
-    }))
-    const stub = JSON.stringify({ ...gh, issues, prs: gh.prs ?? [] })
-
-    await rememberGithubView('issues')
-    browser.setViewport(DESKTOP.width, height)
-    browser.goto(`${baseUrl}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
-    browser.evaluate(`(() => {
-      const nativeFetch = window.fetch;
-      window.fetch = (input, init) => {
-        const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
-        if (new URL(url, location.href).pathname.endsWith('/github')) {
-          return Promise.resolve(new Response(${JSON.stringify(stub)}, { status: 200, headers: { 'content-type': 'application/json' } }));
-        }
-        return nativeFetch(input, init);
-      };
-      document.querySelector('a[href="${scoped('/github')}"]').click();
-    })()`)
-    // The list is virtualized (hearsay-tools/cezarion#1183): only a window of the 40 rows mounts, so
-    // wait for the first fixture row inside the virtualizer rather than for all of them.
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-rows"][data-virtualized="true"] [data-slot="gh-row"][data-number="9000"]') !== null`)
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-detail"]') !== null`)
-
-    const atTop = waitForSettledSample<{ titleVisible: boolean }>(browser, `(() => {
-      const main = document.querySelector('[data-slot="main"]');
-      const masthead = document.querySelector('[data-slot="gh-masthead"]');
-      if (!main || !masthead) return null;
-      main.scrollTop = 0;
-      return { titleVisible: masthead.getBoundingClientRect().bottom > main.getBoundingClientRect().top + 8 };
-    })()`)
-    expect(atTop).toMatchObject({ titleVisible: true })
-
-    // Trusted wheel input must move the page first, even over either scrollable pane.
-    for (const slot of ['gh-list', 'gh-detail']) {
-      browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop = 0`)
-      const point = waitForSettledSample<{ x: number; y: number }>(browser, `(() => {
-        const main = document.querySelector('[data-slot="main"]');
-        const pane = document.querySelector('[data-slot="${slot}"]');
-        if (!main || !pane || main.scrollTop !== 0) return null;
-        const box = pane.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + 40 };
-      })()`)
-      await browser.wheelAt(point.x, point.y, 40)
-      const scrolled = browser.waitForValue<{ page: number; list: number; detail: number }>(`(() => {
-        return {
-          page: document.querySelector('[data-slot="main"]').scrollTop,
-          list: document.querySelector('[data-slot="gh-list"]').scrollTop,
-          detail: document.querySelector('[data-slot="gh-detail"]').scrollTop,
-        };
-      })()`, value => Boolean(value && value.page > 0))
-      expect(scrolled.list).toBe(0)
-      expect(scrolled.detail).toBe(0)
-    }
-
-    const evidence = waitForSettledSample<{
-      panesUncovered: boolean
-      titleGone: boolean
-      tabsVisible: boolean
-      filtersVisible: boolean
-      listMoved: boolean
-      detailStill: boolean
-      detailMoved: boolean
-      listStill: boolean
-      listHasNoXScroll: boolean
-    }>(browser, `(() => {
-      const main = document.querySelector('[data-slot="main"]');
-      const masthead = document.querySelector('[data-slot="gh-masthead"]');
-      const tabs = document.querySelector('[data-slot="gh-tabs"]');
-      const toolbar = document.querySelector('[data-slot="gh-header"]');
-      const list = document.querySelector('[data-slot="gh-list"]');
-      const detail = document.querySelector('[data-slot="gh-detail"]');
-      if (!main || !masthead || !tabs || !toolbar || !list || !detail) return null;
-      main.scrollTop = main.scrollHeight;
-      const mainTop = main.getBoundingClientRect().top;
-      const titleGone = masthead.getBoundingClientRect().bottom <= mainTop + 2;
-      const tabsBox = tabs.getBoundingClientRect();
-      const tabsVisible = tabsBox.top >= mainTop - 2 && tabsBox.bottom > mainTop + 16;
-      const filtersVisible = toolbar.getBoundingClientRect().bottom > mainTop + 8;
-      const mainBottom = main.getBoundingClientRect().bottom;
-      const panesUncovered = [list, detail].every(pane => {
-        const box = pane.getBoundingClientRect();
-        return box.top >= toolbar.getBoundingClientRect().bottom && box.bottom <= mainBottom - 15;
-      });
-      list.scrollTop = 0;
-      detail.scrollTop = 0;
-      const detailBefore = detail.scrollTop;
-      list.scrollTop = 160;
-      const listMoved = list.scrollTop >= 80;
-      const detailStill = detail.scrollTop === detailBefore;
-      const listBefore = list.scrollTop;
-      detail.scrollTop = 160;
-      const detailMoved = detail.scrollTop >= 80;
-      const listStill = list.scrollTop === listBefore;
-      const listHasNoXScroll = getComputedStyle(list).overflowX === 'hidden';
-      return {
-        panesUncovered,
-        titleGone,
-        tabsVisible,
-        filtersVisible,
-        listMoved,
-        detailStill,
-        detailMoved,
-        listStill,
-        listHasNoXScroll,
-        mainScroll: [main.scrollTop, main.scrollHeight, main.clientHeight],
-        listOverflow: getComputedStyle(list).overflowY,
-        listSizes: [list.scrollHeight, list.clientHeight, list.scrollWidth, list.clientWidth],
-      };
-    })()`)
-    expect(evidence).toMatchObject({
-      panesUncovered: true,
-      titleGone: true,
-      tabsVisible: true,
-      filtersVisible: true,
-      listMoved: true,
-      detailStill: true,
-      detailMoved: true,
-      listStill: true,
-      listHasNoXScroll: true,
+    // On a phone the issue filters push the first row below the fold: scroll, settle, then click.
+    clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"]`)
+    expect(waitForSettledSample(browser, ROW_SUMMARY(first.number))).toEqual({
+      expanded: true, insideList: true, actionsTall: true, overflow: false,
     })
-    for (const slot of ['gh-list', 'gh-detail']) {
-      const before = waitForSettledSample<{ x: number; y: number; scroll: number; page: number; other: number }>(browser, `(() => {
-        const pane = document.querySelector('[data-slot="${slot}"]');
-        const other = document.querySelector('[data-slot="${slot === 'gh-list' ? 'gh-detail' : 'gh-list'}"]');
-        const box = pane.getBoundingClientRect();
-        return { x: box.left + box.width / 2, y: box.top + 60, scroll: pane.scrollTop,
-          page: document.querySelector('[data-slot="main"]').scrollTop, other: other.scrollTop };
-      })()`)
-      await browser.wheelAt(before.x, before.y, 100)
-      const after = browser.waitForValue<{ scroll: number; page: number; other: number }>(`({
-        scroll: document.querySelector('[data-slot="${slot}"]').scrollTop,
-        page: document.querySelector('[data-slot="main"]').scrollTop,
-        other: document.querySelector('[data-slot="${slot === 'gh-list' ? 'gh-detail' : 'gh-list'}"]').scrollTop
-      })`, value => Boolean(value && value.scroll > before.scroll))
-      expect(after.page).toBe(before.page)
-      expect(after.other).toBe(before.other)
-    }
+    settleVisual(browser, '[data-route="github"]', { theme, idle: true })
+    browser.screenshot(`${artifactsDir}/github-single-column-${view}-${width}-${theme}.png`, { viewport: true })
 
-    const beforePick = browser.waitForValue<{ page: number; list: number; detail: number }>(`(() => ({
-      page: document.querySelector('[data-slot="main"]').scrollTop,
-      list: document.querySelector('[data-slot="gh-list"]').scrollTop,
-      detail: document.querySelector('[data-slot="gh-detail"]').scrollTop,
-    }))()`, value => Boolean(value && value.page > 0 && value.list > 0 && value.detail > 0))
-    browser.evaluate(`document.querySelector('[data-slot="gh-row"][data-number="9003"]').click()`)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github/issues/9003'))}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="9003"]')?.getAttribute('aria-current') === 'page'`)
-    const afterPick = waitForSettledSample<{ page: number; list: number; detail: number; titleGone: boolean; rowHeight: number }>(browser, `(() => {
-      const main = document.querySelector('[data-slot="main"]');
-      const masthead = document.querySelector('[data-slot="gh-masthead"]');
-      return {
-        page: main.scrollTop,
-        list: document.querySelector('[data-slot="gh-list"]').scrollTop,
-        detail: document.querySelector('[data-slot="gh-detail"]').scrollTop,
-        titleGone: masthead.getBoundingClientRect().bottom <= main.getBoundingClientRect().top + 2,
-        rowHeight: document.querySelector('[data-slot="gh-row"][data-number="9003"]').getBoundingClientRect().height,
-      };
-    })()`)
-    expect(afterPick.rowHeight).toBeGreaterThanOrEqual(44)
-    expect(afterPick).toMatchObject({ ...beforePick, titleGone: true })
-    browser.screenshot(`${artifactsDir}/github-independent-scroll.png`)
-  })
+    clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`)
+    const detailPath = scoped(`/github/${view}/${first.number}`)
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(detailPath)}`)
+    expect(waitForSettledSample(browser, DETAIL_PAGE)).toEqual({ fullWidth: true, noList: true, backVisible: true, overflow: false })
+    browser.screenshot(`${artifactsDir}/github-detail-page-${view}-${width}-${theme}.png`, { viewport: true })
 
+    browser.click('[data-slot="gh-back"]')
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(view === 'issues' ? '/github' : '/github/prs'))}`)
+    expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
+  },
+  60_000,
+)
+
+describe('the GitHub tab against the live dry-run server', () => {
   it.each([REVIEW_PHONE, DESKTOP].flatMap(viewport =>
     (['light', 'dark'] as const).flatMap(theme =>
       (['comfortable', 'ultra'] as const).map(density => ({ viewport, theme, density })),
@@ -410,7 +187,7 @@ describe('the GitHub tab against the live dry-run server', () => {
         const path: '/github' | '/github/prs' = view === 'issues' ? '/github' : '/github/prs'
         clickGitHubTab(path)
         browser.waitForFunction(
-          `document.querySelector('[data-slot="gh-row"]')?.getAttribute('href')?.includes(${JSON.stringify(view === 'issues' ? '/issues/' : '/prs/')}) === true
+          `document.querySelector('[data-slot="gh-row"]')?.getAttribute('data-kind') === ${JSON.stringify(view === 'issues' ? 'issue' : 'pr')}
              && document.querySelector('[data-slot="gh-row"]').textContent.includes(${JSON.stringify(longAuthor)})`,
         )
         const facts = waitForSettledSample(browser, `(() => {
@@ -577,12 +354,11 @@ it.each(['light', 'dark'] as const)('puts Runner and Effort over a full-width Mo
 }, 60_000)
 
 // The phone case cannot tell the container query from the phone media query: both give the same
-// geometry. A desktop viewport whose detail column is under 550px can: only the container query
-// (and the JS measure behind the DOM order) applies there. With the sidebar and the issue list
-// beside it the column is about viewport - 855px, so 1340px lands near 485px (narrower viewports
-// squeeze the column to a sliver, which is a different layout concern).
+// geometry. A desktop viewport whose handoff box is under 550px can: only the container query
+// (and the JS measure behind the DOM order) applies there. The detail is a full-width page
+// (hearsay-tools/squawk#4417), so only a narrow desktop viewport beside the sidebar gets there.
 it.each(['light', 'dark'] as const)('compacts the row when the handoff box is under 550px on a desktop-sized viewport, %s (#724)', async (theme) => {
-  await openHandoffAt({ width: 1340, height: 900 }, theme)
+  await openHandoffAt({ width: 800, height: 900 }, theme)
   const facts = settledEngineRow((f): f is EngineRowFacts => isCompactRow(f) && f.innerWidth > 767)
   expect(facts.boxWidth).toBeLessThan(550)
   expect(facts.innerWidth).toBeGreaterThan(767)

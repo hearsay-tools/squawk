@@ -50,13 +50,14 @@ function itemHasDiffStat(kind: GithubItem['kind'], additions: number | undefined
   return kind === 'pr' && Boolean(additions || deletions)
 }
 
-function GithubItemBackLink({ backLink }: { backLink: { to: string } | null }) {
+/** The detail page's way back to its list; `null` renders nothing. */
+export function GithubItemBackLink({ backLink }: { backLink: { to: string } | null }) {
   if (!backLink) return null
   return (
     <Link
       to={backLink.to}
       data-slot="gh-back"
-      className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground md:hidden"
+      className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
     >
       <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
       Back to the list
@@ -236,7 +237,7 @@ export function GithubItemDetail({
   /** Resolved comment count — the hydrated value overrides a deferred list row's placeholder
    *  `0` (hearsay-tools/cezarion#1183). */
   comments?: number | undefined
-  /** The phone-only "Back to the list" target; `null` renders no back link. */
+  /** The "Back to the list" target; `null` renders no back link. */
   backLink: { to: string } | null
   /** The PR Conversation/Changes tabs, keeping the list's `?filter=`; `null` renders a
    *  "Files changed" link to the GitHub view instead and always shows the conversation. */
@@ -856,7 +857,7 @@ export function CommentCount({ count }: { count: number | undefined }) {
 
 /** The checks badge — the legacy tab's three phrases, tinted by outcome. Links out
  *  to the PR's checks tab on GitHub (issue #415) when a URL is available. */
-function ChecksBadge({ checks, url }: { checks: Checks; url?: string | undefined }) {
+export function ChecksBadge({ checks, url }: { checks: Checks; url?: string | undefined }) {
   const className = cn('text-xs font-medium', CHECKS_TONE[checks], url && 'hover:underline')
   const label = `${CHECKS_GLYPH[checks]} ${CHECKS_LABEL[checks]}`
 

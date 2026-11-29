@@ -3,18 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type Dispatch,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-  type SetStateAction,
-} from 'react'
-import { useParams } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useLocation, useParams } from 'react-router'
 import { Navigate } from '@/lib/project-router'
 
 import { putUiState } from '@/api/client'
@@ -27,21 +17,12 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { GithubIcon } from '@/components/icons'
-import { GithubItemDetail } from '@/components/github-item-detail'
+import { GithubItemBackLink, GithubItemDetail } from '@/components/github-item-detail'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from '@/components/ui/toaster'
-import {
-  DEFAULT_GITHUB_LIST_WIDTH,
-  GITHUB_LIST_WIDTH_STEP,
-  MAX_GITHUB_LIST_WIDTH,
-  MIN_GITHUB_LIST_WIDTH,
-  clampGithubListWidth,
-  readStoredGithubListWidth,
-  writeStoredGithubListWidth,
-} from '@/lib/github-list-width'
 import { cn } from '@/lib/utils'
 import { useAutomationsAvailable } from '@/lib/capabilities'
 
@@ -51,7 +32,7 @@ import { allLabels, labelChipStyle } from './github-filter'
 import { GithubFilterScreen } from './github-filter-screen'
 import { GithubLoading } from './github-loading'
 import { githubHeaderProps, GithubNothingSelected } from './github-masthead'
-import { GithubRow } from './github-row'
+import { GithubRow, type GithubDetailLinkState } from './github-row'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
@@ -74,12 +55,14 @@ import { useExactGithubItem, useGithubSelection, type ExactGithubItem } from './
 export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/github-item-detail'
 
 /**
- * `/github` — the forge tab rebuilt in React (R6 Step 1.1, spec §"GitHub tab (forge tab)"):
- * functionally the legacy tab — issues/PRs lists, a detail pane with markdown body + label
- * chips + checks badge, drag-to-composer, hand-to-agent — with the chip walls replaced by
- * searchable cmdk dropdowns (#385) and every surface a URL: `/github` (issues),
- * `/github/prs`, `/github/issues/:n`, `/github/prs/:n`. PR rows also carry a compact checks
- * glyph (#400) — the same tones as the detail pane's `ChecksBadge`, just the symbol.
+ * `/github` — the forge tab: issues/PRs lists, a detail page with markdown body + label chips +
+ * checks badge, drag-to-composer, hand-to-agent — with searchable cmdk dropdowns (#385) and every
+ * surface a URL: `/github` (issues), `/github/prs`, `/github/issues/:n`, `/github/prs/:n`.
+ *
+ * The list is one full-width column inside `TablePage`, like Skills
+ * (hearsay-tools/squawk#4417): a row opens a compact summary in place, and the full detail and
+ * the PR diff are pages of their own with a Back link to the same list. PR rows also carry a
+ * compact checks glyph (#400) — the same tones as the detail's `ChecksBadge`, just the symbol.
  *
  * Data loads a page at a time (hearsay-tools/cezarion#1183): `GITHUB_PAGE_SIZE` rows per side,
  * each side on its own cursor, with the server's exact open totals in the tab labels. The list
@@ -92,74 +75,6 @@ export { groupCommitRuns, type GroupedRow, type ThreadRow } from '@/components/g
  * stays reachable (pasted links), so an unavailable payload (no forge, or another forge without
  * the list method) renders the honest explainer with the server's own reason, never an error.
  */
-
-type GithubListResize = {
-  width: number
-  onWidthChange: (width: number) => void
-}
-
-function GithubListResizeHandle({ width, onWidthChange }: GithubListResize) {
-  const origin = useRef<{ x: number; width: number } | null>(null)
-
-  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    origin.current = { x: event.clientX, width }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    event.preventDefault()
-    event.currentTarget.focus()
-  }
-
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const start = origin.current
-    if (!start) return
-    onWidthChange(clampGithubListWidth(start.width + (event.clientX - start.x)))
-  }
-
-  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (!origin.current) return
-    origin.current = null
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const next =
-      event.key === 'ArrowLeft'
-        ? width - GITHUB_LIST_WIDTH_STEP
-        : event.key === 'ArrowRight'
-          ? width + GITHUB_LIST_WIDTH_STEP
-          : event.key === 'Home'
-            ? MIN_GITHUB_LIST_WIDTH
-            : event.key === 'End'
-              ? MAX_GITHUB_LIST_WIDTH
-              : null
-    if (next === null) return
-    event.preventDefault()
-    onWidthChange(clampGithubListWidth(next))
-  }
-
-  return (
-    <div
-      data-slot="gh-list-resize-handle"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize the GitHub list"
-      aria-valuenow={width}
-      aria-valuemin={MIN_GITHUB_LIST_WIDTH}
-      aria-valuemax={MAX_GITHUB_LIST_WIDTH}
-      tabIndex={0}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onKeyDown={onKeyDown}
-      onDoubleClick={() => onWidthChange(DEFAULT_GITHUB_LIST_WIDTH)}
-      title="Drag to resize the GitHub list — double-click to reset"
-      className="absolute inset-y-0 -right-[2px] z-20 hidden w-[5px] cursor-col-resize touch-none bg-transparent transition-colors hover:bg-accent-strong/40 focus-visible:bg-accent-strong/60 focus-visible:outline-none md:block"
-    />
-  )
-}
 
 export type GithubView = 'issues' | 'prs'
 
@@ -203,11 +118,8 @@ export function GithubRoute({
   const handToAgent = useHandToAgentState()
   const uiState = useUiState()
   const entry = githubEntry({ index, isDesktop, rawFilterParam, n, rememberedView: uiState.data?.githubView })
-  // The phone's bare `/github` is the filter screen (#622), which renders none of the workspace.
-  // The geometry/wheel effect must follow the workspace's real mount lifetime: keyed on availability
-  // alone it ran once against null refs there and never again after a filter pushed the list.
-  const layout = useGithubWorkspaceLayout(gh?.available === true && !entry.filterScreen)
-  const [mobileListExpanded, setMobileListExpanded] = useState(false)
+  // The one row whose summary is open, by URL; a list opens one row at a time, like Skills.
+  const [expandedUrl, setExpandedUrl] = useState<string | null>(null)
   // The list state, each hook reading what the ones above it derived. Every one of them must sit
   // ABOVE the early returns, so the open set is derived from the payload rather than from the
   // post-filter rows, and each request and effect keeps its place.
@@ -264,98 +176,98 @@ export function GithubRoute({
   const { labelColors, labelOptions } = githubLabels(gh, search.searchPayload, sidebar.openItems, sidebar.fullList)
   const selected = selectGithubItem({
     number: selection.selectedNumber,
-    items: search.items,
-    searchHits: search.searchHits,
     fullList: sidebar.fullList,
     filterRows: sidebar.filterRows,
     remoteDetail: selection.remoteDetail,
     exactDetail: exact.exactDetail,
   })
-  // Feed the refresh mutation the thread that is genuinely rendered — including the no-`:n`
-  // fallback to items[0], which is what the bare /github and /github/prs routes show.
-  openThreadRef.current = selected ? { kind: selected.kind, number: selected.number } : null
+  // Feed the refresh mutation the thread that is genuinely rendered: the detail page's item, or
+  // the list row whose summary is open.
+  const expanded = n === undefined
+    ? [...search.items, ...search.searchHits].find((item) => item.url === expandedUrl) ?? null
+    : null
+  const openThread = selected ?? expanded
+  openThreadRef.current = openThread ? { kind: openThread.kind, number: openThread.number } : null
   const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, isDesktop)
   const rows: GithubRowContext = {
     view,
     filter: linkFilter,
     colors: labelColors,
-    selected,
+    expandedUrl: expanded?.url ?? null,
+    onToggle: (item) => setExpandedUrl((current) => (current === item.url ? null : item.url)),
     queued: handToAgent.queued,
     checksMap: badges.checksMap,
     commentsOf: badges.commentsOf,
   }
   const verdict = githubListVerdict(view, filters, sidebar.filterGate, search)
 
+  const header = githubHeaderProps({
+    view,
+    activeFilter,
+    isDesktop,
+    rawFilterParam,
+    n,
+    gh,
+    actions: { automationsAvailable, refreshing: refresh.isPending, onRefresh },
+  })
+
+  // A detail URL is a page of its own: the item at full width, with Back to the same list. The
+  // route stays mounted across the hop, so the search text and its cross-state hits survive.
+  if (n !== undefined) {
+    return (
+      <TablePage
+        route="github"
+        density="full"
+        headerSpacing="compact"
+        className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
+        header={header}
+      >
+        <GithubDetailPane
+          view={view}
+          selected={selected}
+          selectedNumber={selection.selectedNumber}
+          exact={exact}
+          repo={gh.repo}
+          rows={rows}
+          listPath={listPath}
+          changes={changes}
+          handToAgent={handToAgent}
+        />
+      </TablePage>
+    )
+  }
+
   const density = pageShellDensity(search.items.length + search.searchHits.length)
 
   return (
-    // Desktop: the title/repo line stays in document flow so `main` can scroll it away.
-    // The route ends with one scrollport-height workspace, with no bottom padding:
-    // at maximum page scroll its tabs align with main's top without sticky overlap.
-    // Phone stays stacked document-flow. (#523)
     <TablePage
-      rootRef={layout.routeRef}
       route="github"
       density={density}
       headerSpacing="compact"
       className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
       bodyClassName="gap-2.5"
-      header={githubHeaderProps({
-        view,
-        activeFilter,
-        isDesktop,
-        rawFilterParam,
-        n,
-        gh,
-        actions: { automationsAvailable, refreshing: refresh.isPending, onRefresh },
-      })}
+      header={header}
     >
-      <div ref={layout.workspaceRef} data-slot="gh-workspace" data-stacked={layout.panesStacked} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 md:h-[calc(var(--gh-workspace-height,calc(100dvh-4rem))-1rem)] md:flex-none md:gap-5">
-        <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
-          <GithubTabs view={view} isDesktop={isDesktop} gh={gh} onSaveView={saveGithubView} />
-          <GithubFilterToolbar
-            view={view}
-            gh={gh}
-            filters={filters}
-            labelOptions={labelOptions}
-            labelColors={labelColors}
-            searchPayload={search.searchPayload}
-          />
-        </header>
-        <div
-          data-slot="gh-panes"
-          className="flex min-h-0 min-w-0 flex-1 flex-col items-start gap-[22px] md:flex-row md:items-stretch md:overflow-hidden"
-        >
-          {/* Stack whenever columns would leave less than 360px for the detail. */}
-          <GithubListPane
-            view={view}
-            n={n}
-            rows={rows}
-            verdict={verdict}
-            search={search}
-            sidebar={sidebar}
-            list={list}
-            paging={paging}
-            width={layout.githubListWidth}
-            onWidthChange={layout.changeGithubListWidth}
-            expanded={mobileListExpanded}
-            onExpandedChange={setMobileListExpanded}
-          />
-          {/* Detail pane. Hidden below md until an item is in the URL. */}
-          <GithubDetailPane
-            view={view}
-            n={n}
-            selected={selected}
-            selectedNumber={selection.selectedNumber}
-            exact={exact}
-            repo={gh.repo}
-            rows={rows}
-            listPath={listPath}
-            changes={changes}
-            handToAgent={handToAgent}
-          />
-        </div>
-      </div>
+      <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
+        <GithubTabs view={view} isDesktop={isDesktop} gh={gh} onSaveView={saveGithubView} />
+        <GithubFilterToolbar
+          view={view}
+          gh={gh}
+          filters={filters}
+          labelOptions={labelOptions}
+          labelColors={labelColors}
+          searchPayload={search.searchPayload}
+        />
+      </header>
+      <GithubListPane
+        view={view}
+        rows={rows}
+        verdict={verdict}
+        search={search}
+        sidebar={sidebar}
+        list={list}
+        paging={paging}
+      />
     </TablePage>
   )
 }
@@ -397,63 +309,6 @@ function useSaveGithubView() {
   return saveGithubView
 }
 
-/** The list width the reader dragged to, and the workspace geometry that follows it (#523,
- *  #754): whether the panes stack, the docked height, and the wheel routing while docking. */
-function useGithubWorkspaceLayout(workspaceAvailable: boolean) {
-  const [githubListWidth, setGithubListWidth] = useState(readStoredGithubListWidth)
-  const [panesStacked, setPanesStacked] = useState(true)
-  const routeRef = useRef<HTMLDivElement>(null)
-  const workspaceRef = useRef<HTMLDivElement>(null)
-  const changeGithubListWidth = (next: number) => {
-    const width = clampGithubListWidth(next)
-    setGithubListWidth(width)
-    writeStoredGithubListWidth(width)
-  }
-  useEffect(() => {
-    if (!workspaceAvailable) return
-    const route = routeRef.current
-    const workspace = workspaceRef.current
-    const main = route?.closest<HTMLElement>('[data-slot="main"]')
-    if (!route || !workspace || !main) return
-    const desktop = window.matchMedia('(min-width: 768px)')
-    let columns = false
-    const sync = () => {
-      // The sidebar and the saved list width both consume reading space. A desktop
-      // viewport alone does not guarantee room for a usable detail pane (#754).
-      columns = desktop.matches && workspace.clientWidth >= githubListWidth + 22 + 360
-      setPanesStacked(!columns)
-      if (!columns || main.clientHeight < 1) {
-        route.style.removeProperty('--gh-workspace-height')
-        return
-      }
-      route.style.setProperty('--gh-workspace-height', `${Math.round(main.clientHeight)}px`)
-    }
-    sync()
-    const observer = new ResizeObserver(sync)
-    observer.observe(main)
-    observer.observe(workspace)
-    // Keep geometry stable while docking: route wheel input, not layout/overflow.
-    // Once the workspace reaches main's top, native pane scrolling takes over.
-    const wheel = (event: WheelEvent) => {
-      if (!columns || event.ctrlKey || !event.deltaY ||
-        Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
-        workspace.getBoundingClientRect().top <= main.getBoundingClientRect().top + 1 ||
-        !(event.target instanceof Element) || !event.target.closest('[data-slot="gh-panes"]')) return
-      event.preventDefault()
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? main.clientHeight : 1
-      main.scrollTop += event.deltaY * unit
-    }
-    workspace.addEventListener('wheel', wheel, { passive: false })
-    desktop.addEventListener('change', sync)
-    return () => {
-      workspace.removeEventListener('wheel', wheel)
-      observer.disconnect()
-      desktop.removeEventListener('change', sync)
-    }
-  }, [workspaceAvailable, githubListWidth])
-  return { githubListWidth, changeGithubListWidth, panesStacked, routeRef, workspaceRef }
-}
-
 /** The label chips' colors and the label narrow's options. A closed item often wears labels no
  *  open one does; its own colors win nothing over the repo map, they only fill the gaps. */
 function githubLabels(
@@ -467,26 +322,23 @@ function githubLabels(
   return { labelColors, labelOptions }
 }
 
-/** No URL selection → the first item, like the legacy tab (rendered, not navigated-to). The
- *  selection may point at an item outside the current filter — keep resolving it from the full
- *  list so a deep link to #N still opens even while a filter is active. Search hits are the last
- *  resort so a found-on-GitHub row is openable in the detail pane like any other. */
-function selectGithubItem({ number, items, searchHits, fullList, filterRows, remoteDetail, exactDetail }: {
+/** The item the detail URL names; the list (no `:n`) selects nothing. The selection may point at
+ *  an item outside the current filter — keep resolving it from the full list so a deep link to #N
+ *  still opens even while a filter is active. A found-on-GitHub row resolves through the retained
+ *  search item, and anything else through the exact fetch. */
+function selectGithubItem({ number, fullList, filterRows, remoteDetail, exactDetail }: {
   number: number | null
-  items: readonly GithubItem[]
-  searchHits: readonly GithubItem[]
   fullList: readonly GithubItem[]
   filterRows: readonly GithubItem[] | null
   remoteDetail: GithubItem | null
   exactDetail: GithubItem | null
 }): GithubItem | null {
-  return number === null
-    ? (items[0] ?? searchHits[0] ?? null)
-    : (fullList.find((item) => item.number === number) ??
-      filterRows?.find((item) => item.number === number) ??
-      remoteDetail ??
-      exactDetail ??
-      null)
+  if (number === null) return null
+  return fullList.find((item) => item.number === number) ??
+    filterRows?.find((item) => item.number === number) ??
+    remoteDetail ??
+    exactDetail ??
+    null
 }
 
 /** Every link out of a list keeps its filter, so Back and the detail tabs return to the same list. */
@@ -665,13 +517,15 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
 }
 
 /** What a list row reads besides its item, shared by the open rows, the search hits and the
- *  detail pane. */
+ *  detail page. */
 type GithubRowContext = {
   view: GithubView
   /** The list's `?filter=`, carried into every link out of the list. */
   filter: GithubFilter | null
   colors: Record<string, string>
-  selected: GithubItem | null
+  /** The row whose summary is open. */
+  expandedUrl: string | null
+  onToggle: (item: GithubItem) => void
   queued: ReadonlyMap<string, string>
   checksMap: GithubBadges['checksMap']
   commentsOf: GithubBadges['commentsOf']
@@ -690,41 +544,32 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext) {
       view={rows.view}
       filter={rows.filter}
       colors={rows.colors}
-      active={rows.selected?.url === item.url}
-      queued={rows.queued.has(item.url)}
+      expanded={rows.expandedUrl === item.url}
+      onToggle={() => rows.onToggle(item)}
+      queuedRunId={rows.queued.get(item.url) ?? null}
       checks={resolvedChecks(item, rows.checksMap)}
       comments={rows.commentsOf(item)}
     />
   )
 }
 
-/** The list pane: the open rows or the empty list's verdict, the paging footer, the list's notes,
- *  the cross-state hits and the resize handle. */
-function GithubListPane({
-  view, n, rows, verdict, search, sidebar, list, paging, width, onWidthChange, expanded, onExpandedChange,
-}: {
+/** The full-width list: the open rows or the empty list's verdict, the paging footer, the list's
+ *  notes and the cross-state hits. The page's `main` scrolls it. */
+function GithubListPane({ view, rows, verdict, search, sidebar, list, paging }: {
   view: GithubView
-  n: string | undefined
   rows: GithubRowContext
   verdict: ReactNode
   search: GithubCrossStateSearch
   sidebar: GithubSidebarFilter
   list: GithubPagesQuery
   paging: GithubListPaging
-  width: number
-  onWidthChange: (width: number) => void
-  expanded: boolean
-  onExpandedChange: Dispatch<SetStateAction<boolean>>
 }) {
   const { items, searchHits } = search
-  const compactPreview = view === 'issues' && n !== undefined && !expanded
   return (
     <section
       ref={paging.setListEl}
       data-slot="gh-list"
-      data-mobile-preview={compactPreview || undefined}
-      style={{ '--github-list-width': `${width}px` } as CSSProperties}
-      className="relative flex w-full min-h-0 min-w-0 flex-col rounded-lg border border-card-edge bg-card shadow-card p-3 md:w-[var(--github-list-width)] md:shrink-0 md:overflow-x-hidden md:overflow-y-auto"
+      className="relative flex w-full min-w-0 flex-col rounded-lg border border-card-edge bg-card shadow-card p-3"
     >
       {items.length === 0 ? (
         // Nothing in the OPEN list matched. Rather than the old flat "no match" — which was a
@@ -737,14 +582,12 @@ function GithubListPane({
           </div>
         )
       ) : (
-        <GithubListRows items={items} rows={rows} compactPreview={compactPreview} paging={paging} />
+        <GithubListRows items={items} rows={rows} paging={paging} />
       )}
 
       {paging.pagingAvailable ? <GithubLoadMore view={view} list={list} paging={paging} /> : null}
 
       <GithubFilterNote backedQuery={sidebar.backedQuery} filterSearch={sidebar.filterSearch} />
-
-      <GithubExpandList view={view} n={n} count={items.length} expanded={expanded} onExpandedChange={onExpandedChange} />
 
       {items.length > 0 && search.searchWanted && verdict ? (
         <div data-slot="gh-search-status" role="status" className="px-4 py-4 text-sm text-muted-foreground">
@@ -755,16 +598,14 @@ function GithubListPane({
       {/* Cross-state hits (#730) — rendered under their own heading so it is never ambiguous
           whether a row came from the open list or from a search that reached past it. */}
       {searchHits.length > 0 ? <GithubSearchHits hits={searchHits} searchPayload={search.searchPayload} rows={rows} /> : null}
-      <GithubListResizeHandle width={width} onWidthChange={onWidthChange} />
     </section>
   )
 }
 
 /** The open rows, virtualized against the element that really scrolls them once it is known. */
-function GithubListRows({ items, rows, compactPreview, paging }: {
+function GithubListRows({ items, rows, paging }: {
   items: readonly GithubItem[]
   rows: GithubRowContext
-  compactPreview: boolean
   paging: GithubListPaging
 }) {
   const { setRowsEl, scrollOwner, listEl, scrollOwnerRef, startMargin } = paging
@@ -776,7 +617,6 @@ function GithubListRows({ items, rows, compactPreview, paging }: {
       role="listitem"
       data-slot="gh-row-item"
       data-divided={index > 0 || undefined}
-      data-compact-hidden={(compactPreview && index >= 2 && rows.selected?.url !== item.url) || undefined}
     >
       {renderGithubRow(item, rows)}
     </div>
@@ -845,27 +685,6 @@ function GithubFilterNote({ backedQuery, filterSearch }: Pick<GithubSidebarFilte
   ) : null
 }
 
-/** The phone's issue detail previews two rows of the list; this shows the rest. */
-function GithubExpandList({ view, n, count, expanded, onExpandedChange }: {
-  view: GithubView
-  n: string | undefined
-  count: number
-  expanded: boolean
-  onExpandedChange: Dispatch<SetStateAction<boolean>>
-}) {
-  return view === 'issues' && n !== undefined && count > 2 ? (
-    <Button
-      variant="outline"
-      className="mt-2 self-start md:hidden"
-      data-slot="gh-expand-list"
-      aria-expanded={expanded}
-      onClick={() => onExpandedChange(current => !current)}
-    >
-      {expanded ? 'Show fewer issues' : `View all ${count} issues`}
-    </Button>
-  ) : null
-}
-
 /** The cross-state search's hits, past the open list (#730). */
 function GithubSearchHits({ hits, searchPayload, rows }: {
   hits: readonly GithubItem[]
@@ -888,10 +707,9 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
   )
 }
 
-/** The detail pane: the selected item, or what the tab knows about the item the URL names. */
-function GithubDetailPane({ view, n, selected, selectedNumber, exact, repo, rows, listPath, changes, handToAgent }: {
+/** The detail page: the selected item, or what the tab knows about the item the URL names. */
+function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, listPath, changes, handToAgent }: {
   view: GithubView
-  n: string | undefined
   selected: GithubItem | null
   selectedNumber: number | null
   exact: ExactGithubItem
@@ -905,15 +723,17 @@ function GithubDetailPane({ view, n, selected, selectedNumber, exact, repo, rows
   return (
     <section
       data-slot="gh-detail"
-      className={cn(
-        'w-full min-w-0 min-h-0 flex-1 flex-col rounded-lg border border-card-edge bg-card shadow-card md:overflow-y-auto',
-        n === undefined ? 'hidden md:flex' : 'flex',
-      )}
+      className="flex w-full min-w-0 flex-col rounded-lg border border-card-edge bg-card shadow-card"
     >
+      {/* Every state of the page keeps its way back; the item's own detail renders it itself. */}
+      {selected ? null : (
+        <div className="px-4 pt-4 md:px-7 md:pt-5">
+          <GithubItemBackLink backLink={{ to: listPath }} />
+        </div>
+      )}
       {selected ? (
         <GithubSelectedDetail
           item={selected}
-          n={n}
           repo={repo}
           rows={rows}
           listPath={listPath}
@@ -921,7 +741,7 @@ function GithubDetailPane({ view, n, selected, selectedNumber, exact, repo, rows
           handToAgent={handToAgent}
         />
       ) : exactWanted && exactItem.isPending ? (
-        <div data-slot="gh-detail-loading" className="flex min-h-full flex-1 flex-col">
+        <div data-slot="gh-detail-loading" className="flex flex-1 flex-col">
           <CenteredState
             icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
             tone="neutral"
@@ -939,10 +759,10 @@ function GithubDetailPane({ view, n, selected, selectedNumber, exact, repo, rows
   )
 }
 
-/** The selected item's thread, with its linked tasks and the hand-to-agent box. */
-function GithubSelectedDetail({ item, n, repo, rows, listPath, changes, handToAgent }: {
+/** The selected item's thread, with its linked tasks and the hand-to-agent box. A row's
+ *  "Hand to agent" arrives with router state asking for the prompt, which takes focus once. */
+function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent }: {
   item: GithubItem
-  n: string | undefined
   repo: string | undefined
   rows: GithubRowContext
   listPath: string
@@ -951,13 +771,16 @@ function GithubSelectedDetail({ item, n, repo, rows, listPath, changes, handToAg
 }) {
   const { workflows, skillList, workflow, setWorkflow, selectedSkills, setSelectedSkills,
     engine, setEngine, queued, onQueued } = handToAgent
+  const focusHandoff = (useLocation().state as GithubDetailLinkState | null)?.focusHandoff === true
+  useEffect(() => {
+    if (focusHandoff) focusHandToAgentPrompt()
+  }, [focusHandoff, item.url])
   return (
     <GithubItemDetail
       item={item}
       comments={rows.commentsOf(item)}
       afterHeading={item.kind === 'issue' ? (
-        // The list can retain this same issue as its preview; reopening still resets it.
-        <IssueLinkedTasks key={n ?? 'list'} number={item.number} repo={repo} />
+        <IssueLinkedTasks key={item.url} number={item.number} repo={repo} />
       ) : undefined}
       backLink={{ to: listPath }}
       subNav={{ filter: rows.filter, changes }}

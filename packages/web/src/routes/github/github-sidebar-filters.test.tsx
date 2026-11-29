@@ -11,6 +11,7 @@ import type { GithubData, GithubItem, GithubSearchData, HealthResponse, RunRecor
 import { GithubRoute } from './github'
 import { GithubSidebar } from './github-sidebar'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
+import { expandRow } from './github.testkit'
 
 /**
  * The GitHub view's sidebar filters (#622) through the real route: URL state, the task join,
@@ -122,7 +123,12 @@ function renderAt(entry: string, extra?: React.ReactNode) {
 
 const numbers = () => [...document.querySelectorAll<HTMLElement>('[data-slot="gh-row"]')].map((row) => Number(row.dataset.number))
 const where = () => screen.getByTestId('where').textContent
-const hrefs = () => [...document.querySelectorAll<HTMLAnchorElement>('[data-slot="gh-row"]')].map((a) => a.getAttribute('href'))
+/** The detail link a row's summary opens to. */
+const openHref = async (number: number) =>
+  (await expandRow(String(number))).querySelector('[data-action="gh-row-open"]')?.getAttribute('href')
+/** Open #`number` from the list: its summary, then the summary's Open link. */
+const openRowDetail = async (number: number) =>
+  fireEvent.click((await expandRow(String(number))).querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
 function setDesktop(desktop: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: desktop && query === '(min-width: 48rem)', addEventListener() {}, removeEventListener() {} }))
 }
@@ -132,7 +138,7 @@ describe('Issues filters in the URL', () => {
     stub()
     const first = renderAt('/github?filter=assigned')
     await waitFor(() => expect(numbers()).toEqual([1]))
-    expect(hrefs()).toEqual(['/github/issues/1?filter=assigned'])
+    expect(await openHref(1)).toBe('/github/issues/1?filter=assigned')
     first.unmount()
     renderAt('/github?filter=assigned')
     await waitFor(() => expect(numbers()).toEqual([1]))
@@ -189,7 +195,7 @@ describe('Pull request filters', () => {
     stub()
     renderAt('/github/prs?filter=mine')
     await waitFor(() => expect(numbers()).toEqual([10]))
-    expect(hrefs()).toEqual(['/github/prs/10?filter=mine'])
+    expect(await openHref(10)).toBe('/github/prs/10?filter=mine')
   })
 
   it('Review requested renders the search HITS, including one past the open list, and opens its detail', async () => {
@@ -204,7 +210,7 @@ describe('Pull request filters', () => {
     await waitFor(() => expect(numbers()).toEqual([12, 9999]))
     expect(queries).toContain('is:open review-requested:@me')
     expect(document.querySelector('[data-slot="gh-filter-note"]')?.textContent).toContain('first 2 matches')
-    fireEvent.click(document.querySelector('[data-slot="gh-row"][data-number="9999"]')!)
+    await openRowDetail(9999)
     await waitFor(() => expect(where()).toBe('/github/prs/9999?filter=review'))
     expect(await screen.findByRole('heading', { name: /#9999 Far beyond the cap/ })).not.toBeNull()
   })
@@ -280,26 +286,25 @@ describe('a qualifier-selected PR stays open after it leaves the results', () =>
     stub({ search })
     renderAt('/github/prs?filter=review')
     await waitFor(() => expect(numbers()).toEqual([9999]))
-    fireEvent.click(document.querySelector('[data-slot="gh-row"][data-number="9999"]')!)
+    await openRowDetail(9999)
     expect(await screen.findByRole('heading', { name: /#9999 Far beyond the cap/ })).not.toBeNull()
   }
 
-  it('survives clearing the filter', async () => {
-    await openBeyond(() => ({ available: true, items: [beyond] }))
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    await waitFor(() => expect(where()).toBe('/github/prs/9999?filter=all'))
-    expect(numbers()).toEqual([10, 11, 12])
-    expect(screen.getByRole('heading', { name: /#9999 Far beyond the cap/ })).not.toBeNull()
-    expect(document.querySelector('[data-slot="gh-detail"] [data-slot="gh-custom-prompt"]')).not.toBeNull()
-  })
-
   it('survives a refresh that no longer returns it', async () => {
     let hits: GithubItem[] = [beyond]
-    await openBeyond(() => ({ available: true, items: hits }))
+    let searches = 0
+    await openBeyond(() => {
+      searches += 1
+      return { available: true, items: hits }
+    })
+    const before = searches
     hits = []
-    fireEvent.click(document.querySelector('[data-slot="gh-refresh"]')!)
-    await waitFor(() => expect(numbers()).toEqual([]))
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-slot="gh-refresh"]')!)
+    // The refresh asks the qualifier search again, and its empty answer lands.
+    await waitFor(() => expect(searches).toBeGreaterThan(before))
+    await waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-slot="gh-refresh"]')?.disabled).toBe(false))
     expect(screen.getByRole('heading', { name: /#9999 Far beyond the cap/ })).not.toBeNull()
+    expect(document.querySelector('[data-slot="gh-detail"] [data-slot="gh-custom-prompt"]')).not.toBeNull()
   })
 })
 
@@ -369,29 +374,6 @@ describe('the phone filter screen and entry rules', () => {
     renderAt('/github/issues/2')
     const back = await screen.findByText('Back to the list')
     expect(back.closest('a')?.getAttribute('href')).toBe('/github?filter=all')
-  })
-
-  it('binds the workspace geometry observer once the list replaces the filter screen', async () => {
-    const observed: { observer: object; el: Element }[] = []
-    vi.stubGlobal('ResizeObserver', class extends ListViewportResizeObserver {
-      override observe(el: Element) {
-        observed.push({ observer: this, el })
-        super.observe(el)
-      }
-    })
-    setDesktop(false)
-    stub()
-    renderAt('/github')
-    await waitFor(() => expect(document.querySelector('[data-slot="github-filter-screen"]')).not.toBeNull())
-    // The geometry effect's own observer watches `main` AND the workspace; the virtualized rows
-    // (#1183) observe `main` too, but never the workspace, so the pair singles the effect out.
-    const mains = () => observed.filter(({ observer, el }) => el.getAttribute('data-slot') === 'main'
-      && observed.some((other) => other.observer === observer && other.el.getAttribute('data-slot') === 'gh-workspace'))
-    // No workspace exists on the filter screen, so `main` is not observed yet.
-    expect(mains()).toEqual([])
-    fireEvent.click(document.querySelector('[data-gh-filter="assigned"]')!)
-    await waitFor(() => expect(numbers()).toEqual([1]))
-    await waitFor(() => expect(mains()).toHaveLength(1))
   })
 
   it('bare /github/prs stays a list on a phone (deep links keep working)', async () => {

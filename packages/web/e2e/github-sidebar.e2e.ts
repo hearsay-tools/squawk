@@ -7,7 +7,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
-import { waitForSettledSample } from './visual-ready'
+import { clickInView, waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
 import { revealControl } from './control-ready'
@@ -136,11 +136,11 @@ const countsJs = (container: string) => `(() => {
 /** The numbers of the rows in the main list, sorted (the order is the list's own, not the subject). */
 const rowNumbersJs = `[...document.querySelectorAll(${JSON.stringify(ROWS)})].map((row) => Number(row.dataset.number)).sort((a, b) => a - b)`
 /** Every row's number, not only the mounted ones: the list is virtualized (hearsay-tools/cezarion#1183),
- *  so the expression walks the desktop list pane from top to bottom, collecting each window after
- *  a frame has rendered it, then returns to the top. The scroll and the read are one sample
- *  (README rule 3). */
+ *  so the expression walks the page's scrollport (`main`, which scrolls the one-column list) from
+ *  top to bottom, collecting each window after a frame has rendered it, then returns to the top.
+ *  The scroll and the read are one sample (README rule 3). */
 const allRowNumbersJs = `(async () => {
-  const pane = document.querySelector('[data-slot="gh-list"]');
+  const pane = document.querySelector('[data-slot="main"]');
   if (!pane) return null;
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const seen = new Set();
@@ -160,6 +160,16 @@ const currentJs = (container: string) => `(() => {
   if (!box) return null;
   return [...box.querySelectorAll('[data-gh-filter][aria-current="page"]')].map((row) => row.getAttribute('data-gh-filter'));
 })()`
+
+/** Open #`number` from the list: click its row, then the Open link in the summary it opens. Each
+ *  click waits for a settled in-view box first: a scroll followed at once by a click races the
+ *  virtualized list's layout. */
+function openRow(browser: AgentBrowser, number: number): void {
+  const open = `[data-slot="gh-row"][data-number="${number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`
+  clickInView(browser, `[data-slot="gh-row"][data-number="${number}"]`)
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(open)}) !== null`)
+  clickInView(browser, open)
+}
 
 /** Rows actually on screen: the list may stay mounted under the phone's filter index. */
 const visibleRowsJs = `[...document.querySelectorAll('[data-slot="gh-row"]')].filter((row) => row.offsetParent !== null).length`
@@ -291,29 +301,31 @@ describe('GitHub desktop sidebar (#622)', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=no-task')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="104"]') !== null`)
-    browser.click('[data-slot="gh-row"][data-number="104"]')
+    openRow(browser, 104)
     const detailUrl = `${scoped('/github/issues/104')}?filter=no-task`
     expect(browser.waitForValue(locationJs, (value) => value === detailUrl)).toBe(detailUrl)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
-    expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
 
     browser.goto(`${base}${scoped('/github/issues/104?filter=no-task')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
-    expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
 
-    // The detail's own Back link belongs to the stacked (phone) layout; the phone spec below owns it.
+    // The detail is a page of its own (hearsay-tools/squawk#4417): Back returns to the same list.
+    const listUrl = `${scoped('/github')}?filter=no-task`
+    browser.click('[data-slot="gh-back"]')
+    expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
+    expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
   }, 90_000)
 
   it('keeps a search hit that is not in the open list selected across a reload', async () => {
     await remember('issues')
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github/prs/210?filter=review')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
-    expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
-    expect(browser.waitForValue(`document.querySelector('[data-slot="gh-row"][data-number="210"]')?.getAttribute('aria-current')`)).toBe('page')
+    browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"] [data-slot="gh-meta"]')?.textContent.includes('#210') === true`)
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['review']))).toEqual(['review'])
+    browser.click('[data-slot="gh-back"]')
+    expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
   }, 90_000)
 
   it('sets the active filter apart in light and dark without horizontal overflow', async () => {
@@ -553,14 +565,14 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
 
-    browser.click('[data-slot="gh-row"][data-number="210"]')
+    openRow(browser, 210)
     const detailUrl = `${scoped('/github/prs/210')}?filter=review`
     expect(browser.waitForValue(locationJs, (value) => value === detailUrl)).toBe(detailUrl)
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
     expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= innerWidth`)).toBe(true)
     expect(browser.waitForValue(`document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')`)).toBe(listUrl)
-    // On a phone the PR detail stacks under the list, so Back can sit under the tab bar: scroll
-    // it into main's visible area and wait until its centre takes the tap.
+    // Back can sit under the tab bar on a phone: scroll it into main's visible area and wait
+    // until its centre takes the tap.
     revealControl(browser, '[data-slot="gh-back"]')
     browser.click('[data-slot="gh-back"]')
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
@@ -643,22 +655,18 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
     expect(facts).toEqual({ reduced: true, animations: 0, transitions: [] })
   }, 90_000)
 
-  it('docks the workspace after a phone filter index is resized to desktop', () => {
+  it('lays the one-column list out after a phone filter index is resized to desktop', () => {
     openIndex()
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null && document.querySelector(${JSON.stringify(SCREEN)}) === null`)
-    // The list/detail workspace is laid out inside the viewport, not left at its phone flow.
     const facts = waitForSettledSample<Record<string, boolean>>(browser, `(() => {
       const list = document.querySelector('[data-slot="gh-list"]');
-      const main = document.querySelector('[data-slot="main"]');
-      if (!list || !main) return null;
-      // The workspace fills the scrollport once the page has scrolled its masthead away.
-      main.scrollTop = main.scrollHeight;
+      const header = document.querySelector('[data-slot="gh-header"]');
+      if (!list || !header) return null;
       const rect = list.getBoundingClientRect();
-      const mainRect = main.getBoundingClientRect();
-      return { listVisible: rect.height > 0 && list.offsetParent !== null, listInsideMain: rect.bottom <= mainRect.bottom + 1, overflow: document.documentElement.scrollWidth > innerWidth };
+      return { listVisible: rect.height > 0 && list.offsetParent !== null, fullWidth: Math.abs(rect.width - header.getBoundingClientRect().width) <= 1, overflow: document.documentElement.scrollWidth > innerWidth };
     })()`)
-    expect(facts).toEqual({ listVisible: true, listInsideMain: true, overflow: false })
+    expect(facts).toEqual({ listVisible: true, fullWidth: true, overflow: false })
   }, 90_000)
 
   it('leaves the other phone views on their own screens', () => {

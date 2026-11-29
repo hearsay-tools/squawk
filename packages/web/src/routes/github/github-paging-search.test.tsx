@@ -1,6 +1,6 @@
 /** GitHub list paging and cross-state search. */
-import { ISSUE_142, ISSUE_139, PR_137, GITHUB, type SentRequest, jsonResponse, stubFetch, renderAt, rows, detail } from './github.testkit'
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { ISSUE_142, ISSUE_139, PR_137, GITHUB, type SentRequest, jsonResponse, stubFetch, renderAt, rows, detail, expandRow } from './github.testkit'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GithubItem } from '@open-mercato/cezar-api-client'
 import { resetToasts } from '@/components/ui/toaster'
@@ -273,6 +273,9 @@ describe('cross-state search fallback (#730)', () => {
 
   const searchBox = () => document.querySelector<HTMLInputElement>('[data-slot="gh-search"]')!
   const hits = () => document.querySelector('[data-slot="gh-search-hits"]')
+  /** Open a Found on GitHub row's detail page: its summary, then the summary's Open link. */
+  const openHit = async (number: string) =>
+    fireEvent.click((await expandRow(number)).querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
 
   it.each(['4507', '#4507'])('searches exact numeric %s despite an open substring match', async (query) => {
     const sent = stubFetch({
@@ -318,8 +321,7 @@ describe('cross-state search fallback (#730)', () => {
     await waitFor(() => expect(rows()).toHaveLength(1))
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
-    fireEvent.click(hits()!.querySelector('a')!)
-    // Reuse the cached hit before refreshing, preserving the URL-selected detail.
+    // Reuse the cached hit before refreshing.
     fireEvent.change(searchBox(), { target: { value: '' } })
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
@@ -328,18 +330,16 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.click(screen.getByTitle('Refresh from GitHub'))
     await screen.findByText(/Showing previous results.*Search refresh unavailable/)
     expect(hits()?.textContent).toContain(MERGED_PR.title)
-    expect(detail()?.textContent).toContain(MERGED_PR.title)
     expect(searchBox().value).toBe('4507')
     expect(rows().map(row => row.dataset.number)).toEqual(withLocal ? ['14507', '4507'] : ['4507'])
     outcome = 'recovered'
     fireEvent.click(screen.getByTitle('Refresh from GitHub'))
     await waitFor(() => expect(hits()?.textContent).toContain('Updated remote title'))
     expect(screen.queryByText(/Showing previous results/)).toBeNull()
-    expect(detail()?.textContent).toContain('Updated remote title')
     expect(searchBox().value).toBe('4507')
   })
 
-  it.each(['Stream', 'another query', '4508', ''])('hides old hits immediately on change to %s and retains URL-selected detail', async (next) => {
+  it.each(['Stream', 'another query', '4508', ''])('hides old hits immediately on change to %s', async (next) => {
     const sent = stubFetch({
       'GET /api/v1/github/search?kind=pr&q=4507': () => jsonResponse({ available: true, items: [MERGED_PR] }),
     })
@@ -347,17 +347,13 @@ describe('cross-state search fallback (#730)', () => {
     await waitFor(() => expect(rows()).toHaveLength(1))
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
-    fireEvent.click(hits()!.querySelector('a')!)
-    await waitFor(() => expect(detail()?.textContent).toContain(MERGED_PR.title))
     vi.useFakeTimers()
     fireEvent.change(searchBox(), { target: { value: 'intermediate keystrokes' } })
     fireEvent.change(searchBox(), { target: { value: next } })
     expect(hits()).toBeNull()
-    expect(detail()?.textContent).toContain(MERGED_PR.title)
     await act(async () => { await vi.advanceTimersByTimeAsync(450) })
     vi.useRealTimers()
     expect(hits()).toBeNull()
-    expect(detail()?.textContent).toContain(MERGED_PR.title)
     expect(sent.filter(r => r.path.includes('/github/search?')).map(r => r.path)).toEqual([
       '/api/v1/github/search?kind=pr&q=4507',
       ...(next === '' || next === 'Stream' ? [] : [`/api/v1/github/search?kind=pr&q=${encodeURIComponent(next).replace(/%20/g, '+')}`]),
@@ -365,20 +361,19 @@ describe('cross-state search fallback (#730)', () => {
     const requestCount = sent.filter(r => r.path.includes('/github/search?')).length
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()?.textContent).toContain(MERGED_PR.title))
-    expect(detail()?.textContent).toContain(MERGED_PR.title)
     expect(sent.filter(r => r.path.includes('/github/search?'))).toHaveLength(requestCount)
   })
 
-  it.each([null, 9999])('hydrates searched PR checks within 100 numbers with selected detail %s', async (selected) => {
+  it('hydrates searched PR checks within 100 numbers', async () => {
     const openPrs = Array.from({ length: 105 }, (_, i) => ({ ...MERGED_PR, number: i + 1, title: `Open work ${i}`, url: `https://github.com/acme/demo/pull/${i + 1}`, checks: null }))
-    const expectedNumbers = [...(selected === null ? [] : [selected]), MERGED_PR.number, ...openPrs.slice(0, selected === null ? 99 : 98).map(pr => pr.number)]
+    const expectedNumbers = [MERGED_PR.number, ...openPrs.slice(0, 99).map(pr => pr.number)]
     const checksPath = `/api/v1/github/checks?prs=${encodeURIComponent(expectedNumbers.join(','))}`
     const sent = stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, prs: openPrs }),
       'GET /api/v1/github/search?kind=pr&q=4507': () => jsonResponse({ available: true, items: [MERGED_PR] }),
       [`GET ${checksPath}`]: () => jsonResponse({ available: true, checks: { 4507: 'passing' } }),
     })
-    renderAt(selected === null ? '/github/prs' : `/github/prs/${selected}`)
+    renderAt('/github/prs')
     await waitFor(() => expect(rows()).toHaveLength(105))
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(
@@ -443,15 +438,16 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
 
-    fireEvent.click(within(hits() as HTMLElement).getByRole('link'))
+    await openHit('4507')
 
-    // The query survived the navigation, so the hit is still rendered AND still selectable.
     await waitFor(
       () => expect(detail()?.textContent).toContain('payment session amount drifts')
     )
-    expect(searchBox().value).toBe('4507')
-    expect(hits()).not.toBeNull()
     expect(detail()?.textContent ?? '').not.toContain('is not among the open issues')
+    // The query survived the navigation, so Back finds the hit still rendered.
+    fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-back"]')!)
+    await waitFor(() => expect(hits()).not.toBeNull())
+    expect(searchBox().value).toBe('4507')
   })
 
   it('keeps a clicked cross-state hit open across the /github/prs → /github/prs/:n hop', async () => {
@@ -465,29 +461,14 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
 
-    fireEvent.click(within(hits() as HTMLElement).getByRole('link'))
+    await openHit('4507')
 
     await waitFor(
       () => expect(detail()?.textContent).toContain('reconcile payment-session amount')
     )
+    fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-back"]')!)
+    await waitFor(() => expect(hits()).not.toBeNull())
     expect(searchBox().value).toBe('4507')
-    expect(hits()).not.toBeNull()
-  })
-
-  it('opens a searched item in the detail pane, like any listed row', async () => {
-    stubFetch({
-      'GET /api/v1/github/search?kind=pr&q=4507': () =>
-        jsonResponse({ available: true, items: [MERGED_PR] }),
-    })
-    renderAt('/github/prs/4507')
-    // The deep link renders before the list resolves; wait for the header to exist before typing.
-    await waitFor(() => expect(document.querySelector('[data-slot="gh-search"]')).not.toBeNull())
-
-    fireEvent.change(searchBox(), { target: { value: '4507' } })
-
-    await waitFor(
-      () => expect(detail()?.textContent).toContain('reconcile payment-session amount')
-    )
   })
 
   it('does not shell out while the local filter still matches something', async () => {
@@ -781,21 +762,6 @@ describe('cross-state search preserves fork filters', () => {
     expect(hitTitles()).toContain('payment second')
     expect(hitTitles()).toContain('payment third')
     expect(hitTitles()).not.toContain('payment fourth')
-  })
-
-  it('keeps the selected remote detail when filters hide its row', async () => {
-    stubFetch({
-      'GET /api/v1/github?limit=50': () => jsonResponse(listData),
-      'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse({ available: true, items: [remote[0]] }),
-    })
-    renderAt('/github')
-    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'remote' } })
-    await waitFor(() => expect(hits()).not.toBeNull())
-    fireEvent.click(within(hits() as HTMLElement).getByRole('link'))
-    expect(detail()?.textContent).toContain('payment first')
-    await pickBoard('Delivery')
-    expect(hits()).toBeNull()
-    expect(detail()?.textContent).toContain('payment first')
   })
 
   it('refresh retries an incomplete search without losing the active filter', async () => {

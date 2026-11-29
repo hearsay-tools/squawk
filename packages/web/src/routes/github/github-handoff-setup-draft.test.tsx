@@ -1,4 +1,4 @@
-import { ISSUE_142, ISSUE_139, PROVIDERS_MULTI, PROVIDERS_NONE, PROVIDERS_NONE_MISSING, jsonResponse, stubFetch, rows, promptField, promptValue, BASE, openDetail, health, MULTI_BACKEND, SINGLE_BACKEND, pickPill, postedRun, waitForAgentRunEnabled, selectSkill } from './github.testkit'
+import { ISSUE_142, ISSUE_139, PROVIDERS_MULTI, PROVIDERS_NONE, PROVIDERS_NONE_MISSING, jsonResponse, stubFetch, openItem, promptField, promptValue, BASE, openDetail, health, MULTI_BACKEND, SINGLE_BACKEND, pickPill, postedRun, waitForAgentRunEnabled, selectSkill } from './github.testkit'
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -123,7 +123,7 @@ describe('the hand-to-agent backend pills (#401)', () => {
     await pickPill('runner-pill', 'Codex')
 
     // Hop to the other issue — HandToAgent remounts (key={item.url}), the pick must not.
-    fireEvent.click(rows().find((row) => row.dataset.number === '139')!)
+    await openItem(139)
     await waitFor(() =>
       expect(document.querySelector('[data-slot="gh-hand"]')).not.toBeNull(),
     )
@@ -153,7 +153,7 @@ describe('the hand-to-agent backend pills (#401)', () => {
 
     fireEvent.change(promptField(), { target: { value: 'Keep this editable.' } })
     expect(promptValue()).toBe('Keep this editable.')
-    fireEvent.click(rows().find((row) => row.dataset.number === '139')!)
+    await openItem(139)
     await waitFor(() => expect(promptField().value).toContain('#139'))
 
     // Force both entry points past their visual disabled state; neither may reach createRun.
@@ -587,8 +587,9 @@ describe('the hand-to-agent run (legacy three-way body)', () => {
     expect((posted!.body as { task: string }).task).toContain(ISSUE_142.url)
 
     expect(document.querySelector('[data-slot="gh-view-run"]')?.getAttribute('href')).toBe('/tasks/run-1')
-    // The list row grows the queued flag.
-    expect(document.querySelector('[data-slot="gh-queued-flag"]')).not.toBeNull()
+    // Back on the list, the row grows the queued flag.
+    fireEvent.click(document.querySelector('[data-slot="gh-back"]')!)
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-row"][data-number="142"] [data-slot="gh-queued-flag"]')).not.toBeNull())
   })
 
   it('confirms the hand-off with a toast — the inline affordance is off-screen on a phone', async () => {
@@ -868,7 +869,7 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
     await waitFor(() => expect(promptValue()).toBe('Also add a test.'))
 
     // Switch to a different item — HandToAgent remounts (key={item.url}); its OWN draft is empty.
-    fireEvent.click(document.querySelector('[data-slot="gh-row"][data-number="139"]')!)
+    await openItem(139)
     await waitFor(() =>
       expect(document.querySelector('[data-slot="gh-detail-inner"]')?.textContent).toContain(
         'Add --json flag',
@@ -878,7 +879,7 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
     expect(promptValue()).toBe(githubTaskRef(ISSUE_139))
 
     // Switch back — the first item's draft is restored.
-    fireEvent.click(document.querySelector('[data-slot="gh-row"][data-number="142"]')!)
+    await openItem(142)
     await waitFor(() => expect(promptValue()).toBe('Also add a test.'))
   })
 

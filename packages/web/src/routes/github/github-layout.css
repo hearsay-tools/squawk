@@ -1,12 +1,6 @@
 /* GitHub reference 9 and supplemental 27: document flow, readable forms and real filters. */
 /* Reading width is a task-session preference; GitHub uses all available page space. */
 [data-route='github'] { width: 100%; }
-/* #754: use document flow when the saved list width leaves too little detail space.
-   Keep the preference intact so columns return at that width when space permits. */
-[data-slot='gh-workspace'][data-stacked='true'] { height: auto; }
-[data-slot='gh-workspace'][data-stacked='true'] [data-slot='gh-panes'] { flex-direction: column; flex: none; overflow: visible; }
-[data-slot='gh-workspace'][data-stacked='true'] :is([data-slot='gh-list'], [data-slot='gh-detail']) { width: 100%; flex: none; overflow: visible; }
-[data-slot='gh-workspace'][data-stacked='true'] [data-slot='gh-list-resize-handle'] { display: none; }
 [data-slot='gh-hand'] { display: flex; flex-direction: column; gap: 16px; padding: 20px; border-radius: 12px; }
 [data-slot='gh-hand'] { border-color: color-mix(in oklch, var(--accent-strong) 24%, var(--border)); background: var(--background); }
 [data-slot='gh-hand'] > h3 { margin: 0; }
@@ -19,16 +13,10 @@
 [data-slot='gh-merge-box'] { margin-block: 22px; padding: 24px; border-radius: 12px; }
 [data-slot='gh-merge-box'] select { flex: none; min-height: 44px; }
 @media (max-width: 767px) {
-  [data-slot='gh-panes'] { display: flex; flex-direction: column; }
-  [data-slot='gh-list'] { width: 100%; }
   [data-slot='gh-hand'] { padding: 16px; }
   [data-slot='gh-merge-box'] { padding: 16px; }
 }
 [data-slot='gh-hand'] > [data-slot='prompt-template-trigger'] { align-self: flex-start; min-height: 44px; border-radius: 8px; padding-block: 0; padding-inline: 12px; }
-
-@media (max-width: 767px) {
-  [data-slot='gh-list'][data-mobile-preview] [data-slot='gh-row-item'][data-compact-hidden] { display: none; }
-}
 
 [data-slot='gh-merge-box'] > div > svg { display: none; }
 [data-slot='gh-merge-box'] h3 { font-size: 18px; font-weight: 400; }
@@ -48,7 +36,7 @@
 [data-slot='gh-rows'] { gap: 0; }
 [data-slot='gh-row-item'][data-divided] { border-block-start: 1px solid var(--border); }
 [data-slot='gh-row'] { padding-block: 14px; padding-inline: 12px; border-radius: 8px; }
-[data-slot='gh-row'][data-kind='issue'] > span:first-child > svg { display: none; }
+[data-slot='gh-row'][data-kind='issue'] [data-slot='gh-row-icon'] { display: none; }
 [data-slot='gh-row'][data-kind='issue'] > span { padding-inline-start: 0; }
 [data-slot='gh-row'] > span:first-child > span { font-weight: 400; white-space: normal; }
 [data-slot='gh-row'] > span:nth-child(2) { font-family: inherit; font-size: 12px; }

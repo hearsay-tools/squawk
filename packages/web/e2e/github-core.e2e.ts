@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { waitForSettledSample } from './visual-ready'
+import { clickInView, waitForSettledSample } from './visual-ready'
 import { artifactsDir, createGitHubFixture, DESKTOP } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 
@@ -90,14 +90,17 @@ describe('the GitHub tab against the live dry-run server', () => {
     browser.waitForFunction(
       `document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]') !== null`,
     )
-    browser.click(`[data-slot="gh-row"][data-number="${first.number}"]`)
+    // A row opens its summary in place; the summary's Open link goes to the detail page.
+    clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"]`)
+    const open = `[data-slot="gh-row"][data-number="${first.number}"] + [data-slot="gh-row-summary"] [data-action="gh-row-open"]`
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(open)}) !== null`)
+    clickInView(browser, open)
 
     browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
     expect(browser.url()).toBe(`${baseUrl}${scoped(`/github/issues/${first.number}`)}`)
+    expect(browser.count('[data-slot="gh-list"]')).toBe(0)
     expect(browser.text('[data-slot="gh-meta"]')).toContain(`#${first.number}`)
     expect(browser.text('[data-slot="gh-detail-inner"] h2')).toBe(first.title)
-    // Scoped to the DETAIL pane: the list rows carry their own label chips, so a page-wide
-    // count would be every issue's labels summed rather than this issue's.
     expect(browser.count('[data-slot="gh-detail-inner"] [data-slot="gh-label"]')).toBe(
       first.labels.length,
     )
@@ -212,7 +215,7 @@ describe('the GitHub tab against the live dry-run server', () => {
     browser.screenshot(`${artifactsDir}/github-pr-changes.png`)
   })
 
-  it('below md the list and selected detail stack in document flow with a way back', async () => {
+  it('below md the list and the detail are separate pages with a way back', async () => {
     expect(forgeAvailable).toBe(true)
     const gh = await api<GithubPayload>('/api/v1/github')
     const first = gh.issues[0]
@@ -223,49 +226,20 @@ describe('the GitHub tab against the live dry-run server', () => {
       // Bare /github is the filter index on a phone (#622); ask for the list itself.
       await openGitHub('/github?filter=all')
       browser.waitForFunction(`document.querySelector('[data-slot="gh-row"]') !== null`)
-      // List visible, detail pane hidden below md.
-      browser.waitForFunction(
-        `(() => { const el = document.querySelector('[data-slot="gh-detail"]'); return el !== null && el.offsetParent === null })()`,
-      )
+      expect(browser.count('[data-slot="gh-detail"]')).toBe(0)
       expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
 
       await openGitHub(`/github/issues/${first.number}`)
       browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
-      // The revised mobile layout keeps the list above the detail; the back link remains.
-      browser.waitForFunction(
-        `(() => { const list = document.querySelector('[data-slot="gh-list"]'); const detail = document.querySelector('[data-slot="gh-detail"]'); return list.offsetParent !== null && detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom })()`,
-      )
+      expect(browser.count('[data-slot="gh-list"]')).toBe(0)
+      expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
       // A phone's bare /github is the filter index, so the detail's way back names the list itself (#622).
       expect(
         browser.evaluate(`document.querySelector('[data-slot="gh-back"]').getAttribute('href')`),
       ).toBe(`${scoped('/github')}?filter=all`)
-
-      // The mock catalog serves three issues, so the compacted list has rows to hide.
-      expect(gh.issues.length).toBeGreaterThan(2)
-      const visibleRowsCountJs = (count: number) =>
-        `[...document.querySelectorAll('[data-slot="gh-rows"] [data-slot="gh-row"]')].filter(row => row.offsetParent !== null).length === ${count}`
-      const visibleRows = () => waitForSettledSample(browser, `[...document.querySelectorAll('[data-slot="gh-rows"] [data-slot="gh-row"]')].filter(row => row.offsetParent !== null).length`)
-      const selectedIndex = Number(browser.evaluate(
-        `[...document.querySelectorAll('[data-slot="gh-rows"] [data-slot="gh-row-item"]')].findIndex(item => item.querySelector("[aria-current='page']"))`,
-      ))
-      const compactedVisible = 2 + (selectedIndex >= 2 ? 1 : 0)
-      // Wait on both observables the toggle drives, never on a clock (#341): the control's
-      // own state and the row visibility the assertions count. One React commit flips them
-      // together today, so waiting on the count costs one poll — and if that atomicity ever
-      // breaks, this settles to the committed state instead of sampling mid-flight.
-      const toggleList = (expanded: 'true' | 'false', expectedVisible: number) => {
-        browser.evaluate(`document.querySelector('[data-slot="gh-expand-list"]').scrollIntoView({ block: 'center', behavior: 'instant' })`)
-        browser.click('[data-slot="gh-expand-list"]')
-        browser.waitForFunction(`document.querySelector('[data-slot="gh-expand-list"]').getAttribute('aria-expanded') === '${expanded}'`)
-        browser.waitForFunction(visibleRowsCountJs(expectedVisible))
-      }
-      browser.waitForFunction(visibleRowsCountJs(compactedVisible))
-      expect(visibleRows()).toBe(compactedVisible)
-      toggleList('true', gh.issues.length)
-      expect(visibleRows()).toBe(gh.issues.length)
-      toggleList('false', compactedVisible)
-      expect(visibleRows()).toBe(compactedVisible)
       browser.screenshot(`${artifactsDir}/github-iphone.png`)
+      browser.click('[data-slot="gh-back"]')
+      browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]') !== null`)
     } finally {
       browser.setViewport(DESKTOP.width, DESKTOP.height)
     }

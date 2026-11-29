@@ -1,4 +1,4 @@
-import { ISSUE_142, ISSUE_139, PR_137, GITHUB, COMMENT_TEXT, COMMENT_IMAGE, REVIEW_CHANGES, THREAD, type SentRequest, jsonResponse, stubFetch, renderAt, renderGithubInMain, rows, detail, ghList, ghListHandle, dragGithubList, changesRequested, health, compactHiddenFlags } from './github.testkit'
+import { ISSUE_142, ISSUE_139, PR_137, GITHUB, COMMENT_TEXT, COMMENT_IMAGE, REVIEW_CHANGES, THREAD, type SentRequest, jsonResponse, stubFetch, renderAt, rows, detail, changesRequested, health, expandRow, openItem } from './github.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { queryKeys } from '@/api/queries'
 import type { GithubCommentsData, GithubData, GithubItem, RunRecord } from '@open-mercato/cezar-api-client'
 import { resetToasts } from '@/components/ui/toaster'
-import { GITHUB_LIST_WIDTH_STORAGE_KEY, MAX_GITHUB_LIST_WIDTH, MIN_GITHUB_LIST_WIDTH } from '@/lib/github-list-width'
 
 import { groupCommitRuns, type ThreadRow } from './github'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
@@ -41,125 +40,22 @@ it('/github/prs/:n/changes renders PR-only file review navigation and completene
   expect(screen.getByLabelText('Next file').hasAttribute('disabled')).toBe(false)
 })
 
-it.each(['/github/prs/137', '/github/prs/137/changes'])('keeps the PR list beside %s, like Issues', async (route) => {
+it.each([
+  ['/github/prs/137', '/github/prs'],
+  ['/github/prs/137/changes', '/github/prs'],
+  ['/github/issues/142', '/github'],
+])('opens %s as a full-width page with Back to the list (hearsay-tools/squawk#4417)', async (route, back) => {
   stubFetch()
   renderAt(route)
-  await screen.findByRole('heading', { name: 'Pull requests · All open' })
-  expect(document.querySelector('[data-route="github"]')?.hasAttribute('data-pr-detail')).toBe(false)
-  expect(document.querySelector('[data-slot="gh-list"]')).not.toBeNull()
-  expect(rows().length).toBeGreaterThan(0)
+  await waitFor(() => expect(detail()).not.toBeNull())
+  expect(document.querySelector('[data-slot="gh-list"]')).toBeNull()
+  expect(document.querySelector('[data-slot="gh-tabs"]')).toBeNull()
+  expect(rows()).toHaveLength(0)
+  expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')).toBe(back)
 })
 
 describe('the GitHub tab lists', () => {
-  it('restores one stored width for Issues and PRs', async () => {
-    localStorage.setItem(GITHUB_LIST_WIDTH_STORAGE_KEY, '400')
-    stubFetch()
-    renderAt('/github')
-    await screen.findByRole('heading', { name: 'Issues · All open' })
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('400px')
-
-    cleanup()
-    stubFetch()
-    renderAt('/github/prs')
-    await screen.findByRole('heading', { name: 'Pull requests · All open' })
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('400px')
-  })
-
-  it('exposes the separator range and persists pointer changes', async () => {
-    stubFetch()
-    renderAt('/github')
-    await screen.findByRole('heading', { name: 'Issues · All open' })
-    const handle = ghListHandle()
-    expect(handle.getAttribute('role')).toBe('separator')
-    expect(handle.getAttribute('aria-orientation')).toBe('vertical')
-    expect(handle.getAttribute('aria-label')).toBe('Resize the GitHub list')
-    expect(handle.getAttribute('aria-valuemin')).toBe(String(MIN_GITHUB_LIST_WIDTH))
-    expect(handle.getAttribute('aria-valuemax')).toBe(String(MAX_GITHUB_LIST_WIDTH))
-
-    dragGithubList(360, 440)
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('440px')
-    expect(handle.getAttribute('aria-valuenow')).toBe('440')
-    expect(localStorage.getItem(GITHUB_LIST_WIDTH_STORAGE_KEY)).toBe('440')
-    expect(document.activeElement).toBe(handle)
-
-    dragGithubList(440, 2_000)
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('520px')
-    dragGithubList(520, -2_000)
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('280px')
-  })
-
-  it('supports keyboard bounds and reset while ignoring non-primary pointer input', async () => {
-    stubFetch()
-    renderAt('/github')
-    await screen.findByRole('heading', { name: 'Issues · All open' })
-    const handle = ghListHandle()
-    fireEvent.keyDown(handle, { key: 'ArrowRight' })
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('376px')
-    fireEvent.keyDown(handle, { key: 'End' })
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('520px')
-    fireEvent.keyDown(handle, { key: 'Home' })
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('280px')
-    fireEvent.doubleClick(handle)
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('360px')
-
-    handle.setPointerCapture = vi.fn()
-    fireEvent.pointerDown(handle, { button: 2, pointerId: 1, clientX: 360 })
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 500 })
-    expect(ghList().style.getPropertyValue('--github-list-width')).toBe('360px')
-    expect(handle.setPointerCapture).not.toHaveBeenCalled()
-  })
-
-  // jsdom lays nothing out, so this stubs the docking geometry: a desktop viewport, a workspace
-  // wide enough for columns, and a workspace top below main's top. The real-layout proof stays in
-  // `github-layout.e2e.ts`; this pins which wheel input the route takes over while docking.
-  it('routes wheel input over the panes to main until the workspace docks (#523)', async () => {
-    stubFetch()
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query === '(min-width: 48rem)' || query === '(min-width: 768px)', addEventListener() {}, removeEventListener() {},
-    }))
-    const clientWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!.get!
-    const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!
-    let workspaceTop = 120
-    const spies = [
-      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
-        return this.matches('[data-slot="gh-workspace"]') ? 1_200 : clientWidth.call(this)
-      }),
-      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
-        return this.matches('[data-slot="main"]') ? 800 : clientHeight.call(this)
-      }),
-      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        const top = this.matches('[data-slot="gh-workspace"]') ? workspaceTop : 0
-        return { x: 0, y: top, top, left: 0, right: 0, bottom: top, width: 0, height: 0, toJSON: () => ({}) } as DOMRect
-      }),
-    ]
-    try {
-      const main = renderGithubInMain()
-      let scrollTop = 0
-      Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value } })
-      await screen.findByRole('heading', { name: 'Issues · All open' })
-      // Columns fit, so the route docks the workspace to main's height.
-      const route = document.querySelector<HTMLElement>('[data-route="github"]')!
-      await waitFor(() => expect(route.style.getPropertyValue('--gh-workspace-height')).toBe('800px'))
-      await waitFor(() => expect(rows().length).toBeGreaterThan(0))
-      const row = rows()[0]!
-      // Pixels, lines and pages all move main; the pane under the pointer does not scroll first.
-      expect(fireEvent.wheel(row, { deltaY: 40 })).toBe(false)
-      expect(fireEvent.wheel(row, { deltaY: 2, deltaMode: 1 })).toBe(false)
-      expect(fireEvent.wheel(row, { deltaY: 1, deltaMode: 2 })).toBe(false)
-      expect(scrollTop).toBe(40 + 2 * 16 + 800)
-      // Zoom, horizontal input, input outside the panes and a docked workspace keep native scrolling.
-      expect(fireEvent.wheel(row, { deltaY: 40, ctrlKey: true })).toBe(true)
-      expect(fireEvent.wheel(row, { deltaX: 50, deltaY: 10 })).toBe(true)
-      expect(fireEvent.wheel(document.querySelector('[data-slot="gh-search"]')!, { deltaY: 40 })).toBe(true)
-      workspaceTop = 1
-      expect(fireEvent.wheel(row, { deltaY: 40 })).toBe(true)
-      expect(scrollTop).toBe(40 + 2 * 16 + 800)
-    } finally {
-      for (const spy of spies) spy.mockRestore()
-    }
-  })
-
-  it('/github renders the header, both count tabs, the issue rows, and the first issue’s detail', async () => {
+  it('/github renders the header, both count tabs and one column of issue rows, with no detail', async () => {
     stubFetch()
     renderAt('/github')
 
@@ -188,12 +84,54 @@ describe('the GitHub tab lists', () => {
 
     await waitFor(() => expect(rows()).toHaveLength(2))
     expect(rows().map((row) => row.dataset.number)).toEqual(['142', '139'])
-    // Rows are deep links, not click handlers.
-    expect(rows()[0]?.getAttribute('href')).toBe('/github/issues/142')
+    // The list is one column: no item opens beside it until the reader picks one.
+    expect(rows().map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'false'])
+    expect(detail()).toBeNull()
+    expect(document.querySelector('[data-slot="gh-detail"]')).toBeNull()
+  })
 
-    // No URL selection → the first item's detail renders (legacy parity), marked current.
-    expect(rows()[0]?.getAttribute('aria-current')).toBe('page')
+  it('opens one row summary at a time, with its body, labels and quick actions (hearsay-tools/squawk#4417)', async () => {
+    stubFetch()
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+
+    const summary = await expandRow('142')
+    expect(rows()[0]?.getAttribute('aria-expanded')).toBe('true')
+    expect(rows()[0]?.getAttribute('aria-controls')).toBe(summary.id)
+    await waitFor(() => expect(summary.querySelector('[data-slot="gh-row-body"]')?.textContent).toContain('Repro: log in'))
+    expect([...summary.querySelectorAll('[data-slot="gh-label"]')].map((chip) => chip.textContent)).toEqual(ISSUE_142.labels)
+    // The virtualizer hides rows from the accessibility tree until jsdom measures them.
+    const open = summary.querySelector('[data-action="gh-row-open"]')!
+    const handoff = summary.querySelector('[data-action="gh-row-handoff"]')!
+    expect([open.textContent, open.getAttribute('href')]).toEqual(['Open issue', '/github/issues/142'])
+    expect([handoff.textContent, handoff.getAttribute('href')]).toEqual(['Hand to agent', '/github/issues/142'])
+
+    // Opening another row closes the first; clicking the open row again closes it.
+    await expandRow('139')
+    expect(rows().map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
+    fireEvent.click(rows()[1]!)
+    expect(document.querySelector('[data-slot="gh-row-summary"]')).toBeNull()
+  })
+
+  it('a row summary tells a failed description read from an empty description', async () => {
+    stubFetch({ 'GET /api/v1/github/comments/issue/139': () => jsonResponse({ available: false, reason: 'gh is offline' }) })
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('139')
+    await waitFor(() => expect(summary.querySelector('[data-slot="gh-row-body-unavailable"]')?.textContent)
+      .toBe('Description unavailable. Use Refresh to try again.'))
+    expect(summary.textContent).not.toContain('(no description)')
+  })
+
+  it('a row summary’s Hand to agent opens the detail with the prompt focused', async () => {
+    stubFetch()
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const summary = await expandRow('142')
+    fireEvent.click(summary.querySelector('[data-action="gh-row-handoff"]')!)
     await waitFor(() => expect(detail()?.textContent).toContain('Login form drops session'))
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-slot')).toBe('gh-custom-prompt'))
+    expect(document.querySelector('[data-slot="gh-list"]')).toBeNull()
   })
 
   // #801: the tab's only cross-link into automations follows the capability — advertising
@@ -220,7 +158,8 @@ describe('the GitHub tab lists', () => {
     renderAt('/github/prs')
 
     await waitFor(() => expect(rows()).toHaveLength(1))
-    expect(rows()[0]?.getAttribute('href')).toBe('/github/prs/137')
+    const summary = await expandRow('137')
+    expect(summary.querySelector('[data-action="gh-row-open"]')?.getAttribute('href')).toBe('/github/prs/137')
   })
 
   it('a PR row hydrates its checks glyph lazily by outcome (#664); an issue row shows none', async () => {
@@ -268,9 +207,8 @@ describe('the GitHub tab lists', () => {
       return (origFetch as typeof fetch)(input, init as RequestInit)
     })
 
-    renderAt('/github') // issues view; the first issue's thread loads for the detail pane
+    renderAt('/github') // issues view; no row is open, so no thread loads yet
     await waitFor(() => expect(rows().length).toBeGreaterThan(0))
-    await waitFor(() => expect(threadRequests.length).toBeGreaterThan(0))
     expect(threadRequests.some((p) => p === '/api/v1/github/comments/issue/139')).toBe(false)
 
     // Hovering a different row prefetches ITS thread before any click.
@@ -334,7 +272,6 @@ describe('the GitHub tab lists', () => {
     renderAt('/github/issues/139')
 
     await waitFor(() => expect(detail()?.textContent).toContain('Add --json flag'))
-    expect(document.querySelector('[data-slot="gh-row"][data-number="139"]')?.getAttribute('aria-current')).toBe('page')
     // A blank body renders the honest placeholder, not an empty markdown shell.
     expect(document.querySelector('[data-slot="gh-body"]')?.textContent).toContain('(no description)')
   })
@@ -350,8 +287,10 @@ describe('the GitHub tab lists', () => {
     // Since #730 the advice is actionable — a closed or merged item IS reachable through the
     // search box — so the copy must point there rather than shrug "it may be closed".
     expect(document.querySelector('[data-slot="gh-detail"]')?.textContent).toContain(
-      'Search for 9999 above',
+      'Go back to the list and search for 9999',
     )
+    // The not-found page keeps its way back to the list.
+    expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href')).toBe('/github')
   })
 
   it('dragging a row carries the hand-to-agent prompt as text/plain', async () => {
@@ -391,7 +330,7 @@ describe('remembering the last-selected tab (#417)', () => {
     renderAt('/github')
 
     await waitFor(() => expect(rows()).toHaveLength(1))
-    expect(rows()[0]?.getAttribute('href')).toBe('/github/prs/137')
+    expect(rows()[0]?.dataset.kind).toBe('pr')
   })
 
   it('opening /github falls back to Issues when nothing was ever remembered', async () => {
@@ -399,7 +338,7 @@ describe('remembering the last-selected tab (#417)', () => {
     renderAt('/github')
 
     await waitFor(() => expect(rows()).toHaveLength(2))
-    expect(rows()[0]?.getAttribute('href')).toBe('/github/issues/142')
+    expect(rows()[0]?.dataset.kind).toBe('issue')
   })
 
   it('clicking Issues while "prs" is remembered switches to Issues instead of bouncing back', async () => {
@@ -761,10 +700,9 @@ describe('the comment thread', () => {
     ])
   })
 
-  it('sends refresh=1 on the BARE /github route too, where no :n is in the URL', async () => {
-    // The regression the first fix batch shipped: keying the open thread off the `:n` route param
-    // left the DEFAULT landing pages refreshing nothing, because with no `:n` the tab still shows
-    // a thread — `selected` falls back to items[0]. The refresh must follow what is rendered.
+  it('sends refresh=1 on the BARE /github route too, for the row whose summary is open', async () => {
+    // Keying the open thread off the `:n` route param alone would leave the list refreshing
+    // nothing, though an open row summary reads its thread. The refresh must follow what is rendered.
     const threadRequests: string[] = []
     stubFetch({ 'GET /api/v1/github?refresh=1': () => jsonResponse(GITHUB) })
     const origFetch = globalThis.fetch
@@ -775,11 +713,13 @@ describe('the comment thread', () => {
     })
 
     renderAt('/github') // no :n at all
-    await waitFor(() => expect(threadRequests.length).toBe(1))
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    await expandRow('142')
+    await waitFor(() => expect(threadRequests).toEqual(['/api/v1/github/comments/issue/142']))
 
     fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-refresh"]')!)
 
-    await waitFor(() => expect(threadRequests.some((p) => p.includes('refresh=1'))).toBe(true))
+    await waitFor(() => expect(threadRequests).toContain('/api/v1/github/comments/issue/142?refresh=1'))
   })
 
   it('does not blank the open thread while refreshing it', async () => {
@@ -1317,46 +1257,15 @@ it('keeps passing checks with unknown requirements blocked', async () => {
   expect(screen.getByText(/fixture-check · passing · requiredness unknown/)).toBeTruthy()
 })
 
-it('hides phone-list rows past the second unless that row is the open detail (#344)', async () => {
-  const third = { ...ISSUE_139, number: 138, url: 'https://github.com/acme/demo/issues/138' }
-  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [ISSUE_142, ISSUE_139, third] }) })
-  renderAt('/github/issues/142')
-  await screen.findByRole('button', { name: 'View all 3 issues' })
-  expect(compactHiddenFlags()).toEqual([false, false, true])
-})
-
-it('keeps the selected phone-list row when it sits past the second (#344)', async () => {
-  const third = { ...ISSUE_139, number: 138, url: 'https://github.com/acme/demo/issues/138' }
-  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [ISSUE_142, ISSUE_139, third] }) })
-  renderAt('/github/issues/138')
-  await screen.findByRole('button', { name: 'View all 3 issues' })
-  expect(compactHiddenFlags()).toEqual([false, false, false])
-  expect(rows()[2]?.getAttribute('aria-current')).toBe('page')
-})
-
 it('wraps each list row in one item that carries the divider (hearsay-tools/cezarion#1183)', async () => {
   const third = { ...ISSUE_139, number: 138, url: 'https://github.com/acme/demo/issues/138' }
   stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [ISSUE_142, ISSUE_139, third] }) })
-  renderAt('/github/issues/142')
-  await screen.findByRole('button', { name: 'View all 3 issues' })
+  renderAt('/github')
+  await waitFor(() => expect(rows()).toHaveLength(3))
   const items = rows().map((row) => row.closest('[data-slot="gh-row-item"]'))
   // The item itself says whether it draws a divider.
   expect(items.map((item) => item?.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem'])
   expect(items.map((item) => item?.hasAttribute('data-divided'))).toEqual([false, true, true])
-})
-
-it('lets a mobile detail preview reveal every issue without losing its selected item', async () => {
-  const third = { ...ISSUE_139, number: 138, url: 'https://github.com/acme/demo/issues/138' }
-  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, issues: [ISSUE_142, ISSUE_139, third] }) })
-  renderAt('/github/issues/142')
-  const expand = await screen.findByRole('button', { name: 'View all 3 issues' })
-  expect(expand.getAttribute('aria-expanded')).toBe('false')
-  expect(compactHiddenFlags()).toEqual([false, false, true])
-  fireEvent.click(expand)
-  expect(screen.getByRole('button', { name: 'Show fewer issues' }).getAttribute('aria-expanded')).toBe('true')
-  expect(rows()).toHaveLength(3)
-  expect(compactHiddenFlags()).toEqual([false, false, false])
-  expect(rows()[0]?.getAttribute('aria-current')).toBe('page')
 })
 
 it.each(['ready', 'unavailable', 'network'] as const)('keeps the board filter and unknown rows while project metadata refreshes, then settles as %s', async state => {
@@ -1575,17 +1484,11 @@ describe('issue linked tasks (#750)', () => {
     await screen.findByRole('button', { name: 'Linked tasks (1)' })
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
     await expand()
-    fireEvent.click(rows().find(row => row.textContent?.includes(ISSUE_139.title))!)
+    await openItem(139)
     await waitFor(() => expect(detail()?.textContent).toContain(ISSUE_139.title))
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(rows().find(row => row.textContent?.includes(ISSUE_142.title))!)
+    await openItem(142)
     await screen.findByRole('button', { name: 'Linked tasks (1)' })
-    await expand()
-    fireEvent.click(screen.getByRole('link', { name: /Back to the list/ }))
-    // The list keeps its first issue mounted as a desktop preview, even on a phone.
-    await waitFor(() => expect(toggle().getAttribute('aria-expanded')).toBe('false'))
-    await expand()
-    fireEvent.click(rows().find(row => row.textContent?.includes(ISSUE_142.title))!)
-    await waitFor(() => expect(toggle().getAttribute('aria-expanded')).toBe('false'))
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
   })
 })

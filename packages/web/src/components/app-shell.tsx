@@ -99,11 +99,6 @@ export function routeOwnsScrollArrival(pathname: string): boolean {
   return matchPath({ path: '/tasks/:id', end: true }, stripProjectPrefix(pathname)) !== null
 }
 
-function isGithubPath(pathname: string): boolean {
-  const path = stripProjectPrefix(pathname)
-  return path === '/github' || path.startsWith('/github/')
-}
-
 /**
  * The cockpit's app shell: a fixed sidebar plus a single scrolling main region.
  *
@@ -157,21 +152,15 @@ export function AppShell({
   const [runBarSlot, setRunBarSlot] = React.useState<HTMLElement | null>(null)
   const mobileNavTrigger = React.useRef<HTMLButtonElement | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
-  const previousPathname = React.useRef<string | null>(null)
   const routeOwnsArrival = routeOwnsScrollArrival(pathname)
 
   // The scroller PERSISTS across routes (it is the shell's, not the view's), so without this
   // a deep scroll on one page carries into the next — most visibly on mobile, where Tasks or
   // GitHub opened mid-list. Layout effect: the reset lands before the new view paints. The main
-  // task transcript owns its arrival offset. GitHub keeps the same docked page while picking an
-  // item, so its main scroll stays put when both routes are inside the same project's GitHub.
+  // task transcript owns its arrival offset. A GitHub item is a page of its own
+  // (hearsay-tools/squawk#4417), so opening it from a scrolled list starts at its top too.
   React.useLayoutEffect(() => {
-    const previous = previousPathname.current
-    previousPathname.current = pathname
     if (routeOwnsArrival) return
-    if (previous !== null &&
-      pathnameProjectId(previous) === pathnameProjectId(pathname) &&
-      isGithubPath(previous) && isGithubPath(pathname)) return
     const main = mainRef.current
     if (main) main.scrollTop = 0
   }, [pathname, routeOwnsArrival, gitRepositoryView])
