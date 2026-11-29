@@ -118,8 +118,21 @@ describe('scheduled automations on a default-on fixture server', () => {
     })()`) as string[]
     expect(preview).toHaveLength(5)
 
+    // hearsay-tools/squawk#4449: the run, completion, access and enable switches sit in the right
+    // rail at 1440x900, above the fold and ahead of Next 5 runs, in both themes.
+    const railAt = (theme: 'light' | 'dark') => browser.waitForValue(`(() => {
+      const rail = document.querySelector('form.automation-editor aside')
+      const switches = rail ? [...rail.querySelectorAll('[role="switch"]')] : []
+      const themed = document.documentElement.classList.contains('light') === ${theme === 'light'}
+      return switches.length === 6 && themed && window.innerWidth === 1440 && window.innerHeight === 900
+        ? { below: switches.filter((item) => item.getBoundingClientRect().bottom > window.innerHeight).length, first: rail.firstElementChild.getAttribute('aria-labelledby') !== null && rail.firstElementChild.contains(switches[0]) }
+        : null
+    })()`) as { below: number; first: boolean }
+    applyContrastQaVariant(browser, dark)
+    expect(railAt('dark')).toEqual({ below: 0, first: true })
     browser.screenshot(`${shotsDir}/automations-editor-dark.png`)
     applyContrastQaVariant(browser, light)
+    expect(railAt('light')).toEqual({ below: 0, first: true })
     browser.screenshot(`${shotsDir}/automations-editor-light.png`)
     applyContrastQaVariant(browser, dark)
     // Phone width: the same form in one column, GitHub segment still disabled, nothing sideways.
@@ -131,6 +144,15 @@ describe('scheduled automations on a default-on fixture server', () => {
     })()`) as { overflow: number }
     expect(phone.overflow).toBeLessThanOrEqual(0)
     browser.screenshot(`${shotsDir}/automations-editor-390.png`, { viewport: true })
+    // 360x640: the stacked rail keeps every switch a 44x44 target and nothing scrolls sideways.
+    browser.setViewport(360, 640)
+    const narrow = browser.waitForValue(`(() => {
+      const switches = [...document.querySelectorAll('form.automation-editor aside [role="switch"]')]
+      return switches.length === 6 && window.innerWidth === 360
+        ? { overflow: document.documentElement.scrollWidth - window.innerWidth, small: switches.filter((item) => { const box = item.getBoundingClientRect(); return box.width < 44 || box.height < 44 }).length }
+        : null
+    })()`) as { overflow: number; small: number }
+    expect(narrow).toEqual({ overflow: 0, small: 0 })
     browser.setViewport(1440, 900)
 
     browser.click('button[type="submit"]')

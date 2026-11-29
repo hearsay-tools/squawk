@@ -235,16 +235,19 @@ renders the "Automations are off" state when the capability is absent, as today.
   "Filters" with authors, assignees, all/any/exclude labels, changedLabels, lookback and max
   records; GitHub segment disabled with the reason when the forge is unavailable. **What to run**:
   prompt `Textarea` with kind-specific placeholder hint, workflow / runner / model via the composer's
-  `PickerPill`s, Autonomous `Switch`, the note "Each run is an ordinary task in its own worktree,
-  queued behind the parallel cap, never auto-merged". **Enable** `Switch` (github adds the baseline
-  sentence). Right column: **Next 5 runs** preview computed live from the form through
-  `occurrencesBetween`, or the "how it polls" sentence for github. Save → `POST`/`PUT`; a `409`
+  `PickerPill`s. Right column, first: **Execution settings** (hearsay-tools/squawk#4449), New
+  Task's settings-card layout with the note "Each run is an ordinary task in its own worktree,
+  queued behind the parallel cap", the Autonomous `Switch`, the after-Done and task-access
+  switches, and the **Enable** `Switch` (github adds the baseline sentence). Below it: **Next 5
+  runs** preview computed live from the form through `occurrencesBetween`, or the "how it polls"
+  sentence for github. Save → `POST`/`PUT`; a `409`
   shows "Edited elsewhere — reload to see the latest version" with a Reload action; 400s render
   under their section with `role="alert"`; the draft survives an error.
 - **Log**: rows with time in the zone, `Pill` result (launched/manual/catch-up → success;
   skipped/no-match/preview/baseline/duplicate → neutral; failed/error/rate-limited → danger), reason,
   "Open task" link, "Retry task" on `launch-error` rows; result and event filters.
-- Mobile: single column, 16 px gutters, no horizontal overflow at 390 px; keyboard reachable
+- Mobile: single column (fields, then the right column's cards, then Delete), 16 px gutters, no
+  horizontal overflow at 360 px; keyboard reachable
   controls; light/dark/system; `prefers-reduced-motion` respected for any transition.
 
 ## Edge cases
