@@ -7,6 +7,12 @@ function secondEntry(s) {
   s.first = { id: 'first', position: 1, headCommit: { oid: BASE }, baseCommit: { oid: MAIN }, pullRequest: { number: 6, headRefOid: 'e'.repeat(40) } };
   s.entries = [s.first, s.entry];
 }
+// Place the fixture's entry third, built on entry 1 past an entry 2 that GitHub could not build (merge conflict).
+function pastUnbuilt(s) {
+  secondEntry(s); s.entry.position = 3;
+  s.unbuilt = { id: 'unbuilt', position: 2, headCommit: null, baseCommit: { oid: BASE }, pullRequest: { number: 5, headRefOid: 'f'.repeat(40) } };
+  s.entries = [s.first, s.unbuilt, s.entry];
+}
 function graphqlResponse(s, args) {
   if (args.query.includes('mergeQueue(')) return { data: { repository: { mergeQueue: {
     entries: { nodes: s.entries ?? [s.entry], pageInfo: { hasNextPage: false } },
@@ -49,4 +55,4 @@ function fixture(fork = false) {
   } };
   return { s, github, run: () => mergeQueueAdmission({ github, owner: 'o', repo: 'r', group: s.group, now: s.now ?? Date.now }) };
 }
-module.exports = { fixture, secondEntry, SHA, BASE, HEAD, MAIN };
+module.exports = { fixture, secondEntry, pastUnbuilt, SHA, BASE, HEAD, MAIN };

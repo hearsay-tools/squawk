@@ -1384,12 +1384,17 @@ selection misses a runtime dependency.
 Queue admission (`Validate reviewed queue entry`, `merge-queue-admission.cjs`) runs
 after every verification job, and `verify` requires its success in a merge group.
 It calls no model. The helper comes from the group's immutable base SHA. It reads
-the first two live queue entries,
-the build window, and requires exactly one entry whose head and base equal the
-group SHAs, at position 1 or 2. At position 2, the position-1 entry's head must
-equal the group base, so the build sits on the chain GitHub reports. An entry
-that moves from position 2 to 1 during its build, because entry 1 merged, passes
-the final reread. It also requires the reviewed queue rules (build concurrency 1
+the first 100 live queue entries and requires exactly one entry whose head and
+base equal the group SHAs. Every position ahead of that entry must appear once.
+GitHub skips an entry it cannot build, such as one with a merge conflict, and
+reports it with a null `headCommit` (hearsay-tools/squawk#4370). Every entry ahead
+must be such an unbuilt entry, except at most one built entry, because the
+admitted build concurrency is at most 2. When a built entry is ahead, its head
+must equal the group base, so the build sits on the chain GitHub reports. With no
+built entry ahead, the build sits on `main`, as at position 1. An entry that moves
+forward during its build, because the entries ahead merged or left, passes the
+final reread. The evidence of a refusal lists the first 10 entries with their
+`state`. It also requires the reviewed queue rules (build concurrency 1
 or 2, every other setting exact), an unchanged open non-draft main PR, a successful
 `Unit, build, E2E, and package` job in the newest native `pull_request_target` run of
 this repository's `ci.yml` on the PR head, and no unresolved review thread. That run
@@ -1537,6 +1542,7 @@ its head SHA and fails closed.
 | 9 | Entry 2's PR head changes, or a human removes it | Push or removal | Author or human | Entry 2 removed; entry 1 unaffected | Not building yet: removed from the queue |
 | 10 | Queue reordered or an entry jumps ahead | Human action | Authorized human | GitHub builds again with new groups. A stale group's admission finds no matching entry and fails closed. GitHub does not remove the PR for that failure: its current group decides (8 stale failures, none removed a PR, 2026-11-17 to 2026-11-26; hearsay-tools/squawk#4363) | As today |
 | 11 | Entry 2 conflicts with entry 1 | Group commit cannot be built | GitHub | Entry 2 removed with `merge_conflict`; PR stays open | Conflict found when it reaches the head |
+| 11a | Entry 3 is built while the conflicted entry 2 is still listed | GitHub skips the unbuildable entry | GitHub | Entry 2 shows a null `headCommit` until GitHub removes it. Entry 3 is built on entry 1's head. Admission skips the unbuilt entry and checks entry 3's base against entry 1's head (seen 2026-11-12, run 43320840742; hearsay-tools/squawk#4370) | Entry 3 builds after entry 1 merges. An unbuilt entry 2 still listed ahead does not block its admission |
 | 12 | Entry 1 changes `ci.yml` | PR content | Author | Entry 2's run uses its group head's workflow, which holds entry 1's change. Entry 2 runs full suites, as every full-matrix entry does | As today: the next entry runs the merged workflow |
 | 13 | Entry 1 changes the admission or proof helpers | PR content | Author | Entry 2 runs entry 1's helpers from its base (G3). If entry 1 fails, entry 2 is built again on `main`'s helpers | Entry 2 runs them after entry 1 merges |
 | 14 | Entry 2 changes `ci.yml` | PR content | Author | Its own run uses the group head's workflow; helpers come from its base; full suites run. Same as today | As today |

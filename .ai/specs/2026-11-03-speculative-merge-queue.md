@@ -78,7 +78,7 @@ Each row names what `max_entries_to_build: 1` is load-bearing for, and how the d
 | # | Guarantee today | Where | With two builds |
 | --- | --- | --- | --- |
 | G1 | The landed commit is the tested commit (exact SHA) | GitHub squash, `queue-ci-proof.cjs` | Kept by S3. Each pushed SHA is a group head with its own queue run |
-| G2 | Admission reads the reviewed PR that this build tests | `merge-queue-admission.cjs` `entryFrom`: `entries(first: 1)`, `position === 1` | Changed: find the one entry whose `headCommit` and `baseCommit` equal the group SHAs, at position 1 or 2 |
+| G2 | Admission reads the reviewed PR that this build tests | `merge-queue-admission.cjs` `entryFrom`: `entries(first: 1)`, `position === 1` | Changed: find the one entry whose `headCommit` and `baseCommit` equal the group SHAs, behind unbuilt entries and at most one built entry (hearsay-tools/squawk#4370) |
 | G3 | Admission and proof helpers run trusted code, from the group base | `ci.yml` checks out `merge_group.base_sha` | For entry 2 the base is entry 1's group head: reviewed and admitted code that is not yet on `main`. Entry 2 can land only after entry 1 lands, so the helper it ran is the helper `main` will hold. If entry 1 fails, entry 2 is built again on `main` (S4). Under the serial queue, entry 2 ran entry 1's helper too, after entry 1 merged. No new trust |
 | G4 | Native-suite reuse only when the queue tree equals the PR head tree and the base is `main` | `pr-test-proof.cjs` `onlyEntry`, `matchingMain`, `sameTree` | Kept, and `onlyEntry` is relaxed: entries behind no longer block reuse. Entry 2's base is not `main`, so it always runs full suites |
 | G5 | Main push reuses only a queue run for the exact pushed SHA | `queue-ci-proof.cjs` | Unchanged code. Holds by S3. The first-parent check from hearsay-tools/cezarion#2615 (docs-only skip) stays valid: a non-first group head's first parent is the previous group head, which the ref names as its base (S1, S2) |
@@ -101,12 +101,15 @@ behaves exactly as today at 1. Rollback is a ruleset change only.
 
 ### 2. Admission entry lookup (`merge-queue-admission.cjs`)
 
-- `QUEUE_QUERY` reads `entries(first: 2)`, the build window, with `pageInfo`.
+- `QUEUE_QUERY` reads `entries(first: 100)` with `pageInfo` and each entry's `state`
+  (hearsay-tools/squawk#4370; it read `entries(first: 2)`, the build window, before).
 - `entryFrom` selects the entries whose `headCommit.oid === group.head_sha`. Exactly
-  one must match. Its `baseCommit.oid` must equal `group.base_sha`, and its position
-  must be 1 or 2.
-- For position 2, the entry at position 1 must have `headCommit.oid === group.base_sha`.
-  This ties the build to the chain GitHub reports.
+  one must match. Its `baseCommit.oid` must equal `group.base_sha`. Every position
+  ahead of it must appear once.
+- GitHub skips an entry it cannot build and reports it with `headCommit: null`.
+  Every entry ahead must be unbuilt, except at most one built entry (build
+  concurrency is at most 2). A built entry ahead must have
+  `headCommit.oid === group.base_sha`. This ties the build to the chain GitHub reports.
 - An entry can move from position 2 to position 1 during its build, when entry 1
   merges. Its base is then entry 1's group head, which is now `main`. Admission at
   position 1 needs no chain check: `baseCommit` equal to the group base is enough.
