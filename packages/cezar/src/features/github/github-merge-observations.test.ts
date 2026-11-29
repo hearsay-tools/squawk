@@ -5,7 +5,7 @@ vi.mock('node:child_process', async original => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 import { __clearRepoHandleCacheForTests, createGithubDriver, evictGithubProjectCaches, fetchMergedPullRequests, fetchRefStatuses, lookupMergedPullRequests, viewGithubItem } from './github.ts';
-import { mergedPullRequestObservations } from '../../merge-observations.ts';
+import { mergedPullRequestObservations } from './merge-observations.ts';
 
 const identity = { owner: 'org', repo: 'repo', number: 42 };
 const other = { ...identity, repo: 'other' };

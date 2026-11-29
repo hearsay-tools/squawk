@@ -107,6 +107,7 @@ describe('plugin commands at dispatch', () => {
           launchParts: ['automations'],
         }),
       }),
+      expect.objectContaining({ name: 'github', source: 'bundled', contributions: expect.objectContaining({ forges: ['github'] }) }),
       expect.objectContaining({ name: 'jobs', source: 'bundled', contributions: expect.objectContaining({ cliCommands: ['job'], removalSlots: 1, launchParts: ['jobs'] }) }),
       expect.objectContaining({ name: 'mcp', source: 'bundled', contributions: expect.objectContaining({ cliCommands: ['mcp'] }) }),
       expect.objectContaining({ name: 'greeter', source: 'host', contributions: expect.objectContaining({ cliCommands: ['greet'] }) }),

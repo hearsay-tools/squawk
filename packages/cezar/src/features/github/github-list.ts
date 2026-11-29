@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { GITHUB_SEARCH_MAX, type GithubProject, type GithubProjectsData } from '@open-mercato/cezar-contract/github';
 import { productEnv } from '../../core/product-env.ts';
-import { mergedPullRequestObservations } from '../../merge-observations.ts';
-import { gh, githubContext, parseOwnerName, type GithubContext } from '../github-cli.ts';
-import { forgettingNameOnMiss, resolveRepoHandle } from '../github-repo-handle.ts';
+import { mergedPullRequestObservations } from './merge-observations.ts';
+import { gh, githubContext, parseOwnerName, type GithubContext } from '../../server/github-cli.ts';
+import { forgettingNameOnMiss, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchIssueProjects, fetchRepositoryProjects, fetchViewerLogin } from './github-filters.ts';
 import {
   CACHE_MS,

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GithubCiClient } from './github.ts';
 
-const fixture = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url));
+const fixture = fileURLToPath(new URL('../../../ci-wait/fixtures/gh.mjs', import.meta.url));
 const identity = {prUrl:'https://github.com/org/repo/pull/12',repository:'org/repo',prNumber:12,headSha:'a'.repeat(40)};
 const signal = () => new AbortController().signal;
 const run = (id: number, status = 'completed', head_sha = identity.headSha) => ({id,status,head_sha});

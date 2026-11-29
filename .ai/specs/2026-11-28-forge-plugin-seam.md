@@ -153,6 +153,13 @@ S3 also added `ForgeRateLimitedError` (forge-neutral; the GitHub gate's error ex
 as empty instead of throwing, because the run store builds PR URLs in cold commands that never
 seal the forges.
 
+S5 moved the GitHub code into `features/github/` and made the three names `server/github-routes.ts`
+read from it forge-neutral: a `prDiff` throws `ForgePrNotFoundError` (`core/forge-registry.ts`,
+exported by the plugin kit) for a PR the forge does not have, and the route answers 404; the
+contract's `CHECKS_MAX` caps a checks request, as `REFERENCE_STATUS_MAX` caps a ref-status
+request. The GitHub part of the branch ref status is `features/github/github-branch-forge.ts`;
+`server/repo-branch-forge.ts` keeps the forge-neutral `projectBranchForge`.
+
 **Optional on the definition:** the PR wait methods (`ForgePrWaitMethods` in
 `core/forge-pr-wait.ts`). Each takes the wait's PR identity (`CiPrIdentity`: canonical URL,
 `owner/repo`, number and watched head) and an abort signal:

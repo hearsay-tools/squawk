@@ -6,7 +6,7 @@ import type { GithubData, GithubItem } from '@open-mercato/cezar-api-client'
 import type { GithubView } from './github'
 import type { GithubPagesQuery } from './github-paging'
 
-/** How many on-screen PR rows one checks request covers (matches the server's `GH_CHECKS_MAX`).
+/** How many on-screen PR rows one checks request covers (matches the contract's `CHECKS_MAX`).
  *  The visible window is hydrated first; without virtualization (Phase 2) rows past this stay
  *  glyph-less, exactly as a PR with no CI would. */
 const CHECKS_WINDOW = 100

@@ -19,7 +19,7 @@ const MAP: LayerPath[] = [
   { layer: 'shell', path: 'server/' },
   { layer: 'feature:workers', path: 'delegation/' },
   { layer: 'feature:skills', path: 'skills*' },
-  { layer: 'feature:forge', path: 'server/forge/' },
+  { layer: 'feature:github', path: 'features/github/' },
 ];
 const file = 'packages/cezar/src/workflows/run/steps.ts';
 const scan = (source: string, path = file, exceptions: LayerImportException[] = []) => {
@@ -53,7 +53,7 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
   it('places a file by its longest matching path', () => {
     expect(layerOf('core/agent-runner.ts', MAP)).toBe('core');
     expect(layerOf('core/pi-runner.ts', MAP)).toBe('runner');
-    expect(layerOf('server/forge/draft-pr.ts', MAP)).toBe('feature:forge');
+    expect(layerOf('features/github/github.ts', MAP)).toBe('feature:github');
     expect(layerOf('server/app.ts', MAP)).toBe('shell');
     expect(layerOf('git-worktree.ts', MAP)).toBeUndefined();
   });
@@ -77,7 +77,7 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
     ["type W = import('../../delegation/workers.ts').Worker;", 'delegation/workers.ts'],
     ["import w = require('../../delegation/workers.ts');", 'delegation/workers.ts'],
     ["import { provision } from '../../skills.ts';", 'skills.ts'],
-    ["import { draft } from '../../server/forge/draft-pr.ts';", 'server/forge/draft-pr.ts'],
+    ["import { driver } from '../../features/github/github.ts';", 'features/github/github.ts'],
   ])('refuses a core import of a feature: %s', (source, target) => {
     expect(scan(source)).toEqual([`${target}: a core file imports ${layerOf(target, MAP)} (${target})`]);
   });

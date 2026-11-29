@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CiWait, CiPrIdentity } from '@open-mercato/cezar-contract';
 import { CiWatcherSupervisor } from './supervisor.ts';
-import { CiGithubError, GithubCiClient, type GithubCheck } from './github.ts';
+import { CiGithubError, GithubCiClient, type GithubCheck } from '../features/github/ci-wait/github.ts';
 
 /** Hang guard for the waits below: each ends the moment its condition holds, so the bound only ends a hang. */
 const HANG_GUARD_MS = 15_000;

@@ -1,6 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { createGithubDriver } from './forge/index.ts';
+import { createGithubDriver } from '../features/github/github.ts';
 import { githubProjectForge } from './forge-fixture.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { ForgeSearchData } from './forge/types.ts';
+import type { ForgeSearchData } from '../features/github/types.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 

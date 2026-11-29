@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const discoverRepoHandleMock = vi.fn();
 // The fake forge client keeps this focused on the wrapper's contract: background, never throwing.
-// The lookup itself has its own coverage in server/forge/github.test.ts.
+// The lookup itself has its own coverage in features/github/github.test.ts.
 import { armRepoHandle } from './arm-repo-handle.ts';
 const resolveForge = async (root: string) => ({ discoverRepository: (signal?: AbortSignal) => discoverRepoHandleMock(root, signal) });
 

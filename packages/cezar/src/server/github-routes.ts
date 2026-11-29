@@ -1,11 +1,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  CHECKS_MAX,
   githubCommentCountsQuerySchema,
   githubItemParamsSchema,
   githubListQuerySchema,
   githubProjectsQuerySchema,
   githubSearchQuerySchema,
+  REFERENCE_STATUS_MAX,
 } from '@open-mercato/cezar-contract/github';
 import {
   githubChecksQuerySchema,
@@ -16,7 +18,7 @@ import {
   prChangesQuery,
 } from '@open-mercato/cezar-contract/github-requests';
 import { refreshQuery } from '@open-mercato/cezar-contract/query-requests';
-import { GH_CHECKS_MAX, GH_REF_STATUS_MAX, GithubPrNotFoundError } from './forge/index.ts';
+import { ForgePrNotFoundError } from '../core/forge-registry.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
 import { missingForgeAbility, NO_FORGE_REASON, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -29,7 +31,7 @@ const commentsParams = z.object({
 
 function parseRefNumbers(raw: string | undefined): number[] | null {
   const parts = (raw ?? '').split(',').map((p) => p.trim()).filter(Boolean);
-  if (parts.length > GH_REF_STATUS_MAX) return null;
+  if (parts.length > REFERENCE_STATUS_MAX) return null;
   const numbers: number[] = [];
   for (const part of parts) {
     const n = Number(part);
@@ -107,7 +109,7 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
     .get('/github/checks', queryZodValidator(githubChecksQuerySchema, { message: 'missing prs query' }), async (c) => {
       const raw = c.req.valid('query').prs;
       const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
-      if (parts.length === 0 || parts.length > GH_CHECKS_MAX) return c.json({ error: 'invalid prs query' }, 400);
+      if (parts.length === 0 || parts.length > CHECKS_MAX) return c.json({ error: 'invalid prs query' }, 400);
       const numbers: number[] = [];
       for (const part of parts) {
         const n = Number(part);
@@ -200,7 +202,7 @@ export function createGithubRoutes(deps: GithubRouteDeps) {
         try {
           return c.json(await forge.client.prDiff(number, { refresh: c.req.valid('query').refresh === '1' }));
         } catch (err) {
-          if (err instanceof GithubPrNotFoundError) return c.json({ error: err.message }, 404);
+          if (err instanceof ForgePrNotFoundError) return c.json({ error: err.message }, 404);
           throw err;
         }
       },

@@ -1,17 +1,17 @@
 /**
  * The GitHub driver as a forge definition (spec 2026-11-28-forge-plugin-seam, hearsay-tools/squawk#4471).
- * `built-in-forges.ts` registers it until `features/github/` does (S5). It matches `github.com` only.
+ * `index.ts` registers it through the plugin API. It matches `github.com` only.
  */
 import { z } from 'zod';
 import type { ForgeDefinition, ForgeProjectClient, ForgePullRequest, ForgePullRequestIdentity, ForgeRemote } from '../../core/forge-registry.ts';
-import { gh } from '../github-cli.ts';
+import { gh } from '../../server/github-cli.ts';
 import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { createGithubDriver, type GithubRepoRef } from './github.ts';
 import type { ForgeDriver } from './types.ts';
-import { githubBranchForge } from '../repo-branch-forge.ts';
+import { githubBranchForge } from './github-branch-forge.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
 import { createGithubPullRequest } from './github-create-pr.ts';
-import { GithubCiClient, githubPrWaitMethods } from '../../ci-wait/github.ts';
+import { GithubCiClient, githubPrWaitMethods } from './ci-wait/github.ts';
 
 const GITHUB_HOST = 'github.com';
 const NAME = '[A-Za-z0-9_.-]+';

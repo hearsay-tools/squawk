@@ -12,11 +12,10 @@ vi.mock('node:child_process', async (importOriginal) => ({
 
 import { armRepoHandle } from '../../runs/arm-repo-handle.ts';
 import { RunStore } from '../../runs/store.ts';
-import { createGithubDriver } from './index.ts';
 
 /** The GitHub client of a root, whatever its remote: the mocked gh answers for it. */
 const githubClient = async (repoRoot: string) => createGithubDriver(repoRoot, null);
-import { __clearRepoHandleCacheForTests, resolveRepoHandle } from './github.ts';
+import { __clearRepoHandleCacheForTests, createGithubDriver, resolveRepoHandle } from './github.ts';
 
 const foreignPr = 'https://github.com/other/repo/pull/42';
 const foreignIssue = 'https://github.com/other/repo/issues/43';

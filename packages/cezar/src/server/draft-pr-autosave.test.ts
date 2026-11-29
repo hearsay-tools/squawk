@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDraftPr } from './draft-pr.ts';
 import { openedForge, TEST_GITHUB_REMOTE } from './forge-fixture.testkit.ts';
-import { githubForge } from './forge/github-forge.ts';
+import { githubForge } from '../features/github/github-forge.ts';
 
 // Runs inside the pre-PR autosave, before its first Git call: a checkout there comes after any
 // HEAD read that publish makes before the save.

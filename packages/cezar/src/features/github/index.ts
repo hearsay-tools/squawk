@@ -1,0 +1,14 @@
+/**
+ * The bundled GitHub forge (spec 2026-11-28-forge-plugin-seam, hearsay-tools/squawk#4475): serves
+ * `github.com` remotes through `gh`. It registers through the plugin API only; nothing outside this
+ * folder imports it. Without the folder, a `github.com` project has no forge and its PR features
+ * hide.
+ */
+import type { SquawkPluginApi } from '../../plugin/index.ts';
+import { githubForge } from './github-forge.ts';
+
+export { githubForge };
+
+export default function setup(api: SquawkPluginApi): void {
+  api.registerForge(githubForge);
+}

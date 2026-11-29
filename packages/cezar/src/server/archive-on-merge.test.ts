@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { setRunStatus, seedRuns } from '../runs/run-store.testkit.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
-import { fetchMergedPullRequests } from './forge/github.ts';
+import { fetchMergedPullRequests } from '../features/github/github.ts';
 import { GithubRateLimitedError } from '../core/github-request-gate.ts';
 
 const dirs: string[] = [], stores: RunStore[] = [];

@@ -1,7 +1,7 @@
 import { productEnv } from '../../core/product-env.ts';
-import { mergedPullRequestObservations } from '../../merge-observations.ts';
-import { gh } from '../github-cli.ts';
-import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../github-repo-handle.ts';
+import { mergedPullRequestObservations } from './merge-observations.ts';
+import { gh } from '../../server/github-cli.ts';
+import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
 import { fetchGithub, fetchGithubProjects, searchGithubItems, viewGithubItem } from './github-list.ts';
@@ -18,8 +18,8 @@ import {
 import type { ForgeDriver, ForgePrStatus, ForgeRefKind } from './types.ts';
 
 export type { RepoHandleDiscovery } from '../../core/repo-handle-discovery.ts';
-export { parseOwnerName } from '../github-cli.ts';
-export { __clearRepoHandleCacheForTests, discoverRepoHandle, forgetRepoHandle, resolveRepoHandle } from '../github-repo-handle.ts';
+export { parseOwnerName } from '../../server/github-cli.ts';
+export { __clearRepoHandleCacheForTests, discoverRepoHandle, forgetRepoHandle, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 export { normalizeMergeState } from './github-merge-state.ts';
 export {
   fetchTimelinePages,
@@ -50,7 +50,6 @@ export {
   GH_PR_DIFF_FILE_CAP,
   GH_PR_DIFF_JSON_CAP,
   GH_PR_PATCH_CAP,
-  GithubPrNotFoundError,
   type PrFilesPageRunner,
 } from './github-pr-diff.ts';
 export {

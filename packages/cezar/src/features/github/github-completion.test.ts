@@ -5,7 +5,7 @@ vi.mock('node:child_process', async original => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 import { createGithubDriver, evictGithubProjectCaches } from './github.ts';
-import { mergedPullRequestObservations } from '../../merge-observations.ts';
+import { mergedPullRequestObservations } from './merge-observations.ts';
 
 const root = '/completion-forge';
 const driver = createGithubDriver(root, { owner: 'org', repo: 'repo' });

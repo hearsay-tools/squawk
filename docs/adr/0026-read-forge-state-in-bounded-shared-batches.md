@@ -22,6 +22,6 @@ next authoritative response.
 - **Add merge conflict to the single status ranking.** Rejected because it can coexist with any action status.
 - **Discard a whole batch on any GraphQL error.** Rejected when usable repository data still contains successful aliases.
 
-Implementation: [github.ts](../../packages/cezar/src/server/forge/github.ts), [github.ts](../../packages/contract/src/github.ts), [queries.ts](../../packages/web/src/api/queries.ts).
+Implementation: [github.ts](../../packages/cezar/src/features/github/github.ts), [github.ts](../../packages/contract/src/github.ts), [queries.ts](../../packages/web/src/api/queries.ts).
 
 Coverage: [github-ref-status-api.test.ts](../../packages/cezar/src/server/github-ref-status-api.test.ts), [github-search-api.test.ts](../../packages/cezar/src/server/github-search-api.test.ts).

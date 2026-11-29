@@ -4,7 +4,7 @@
 
 ## Read first
 
-`packages/cezar/src/server/github.ts`, `packages/cezar/src/server/pr.ts`
+`packages/cezar/src/features/github/index.ts`, `packages/cezar/src/features/github/github-forge.ts`, `packages/cezar/src/server/project-forge.ts`, `packages/cezar/src/server/draft-pr.ts`
 
 ## Rules
 
@@ -16,6 +16,13 @@ Server code reaches a project's forge through `server/project-forge.ts`: the `or
 the first forge in the registry (`core/forge-registry.ts`) whose `matchRemote` accepts it, and
 the project client that the forge's `open` returns. Tests inject `projectForge`
 (`server/forge-fixture.testkit.ts`).
+
+The GitHub forge is the bundled feature `features/github/`. Its `index.ts` registers it through
+`SquawkPluginApi.registerForge` only, and no non-test file outside the folder imports it
+(`cez/bundled-feature-import`). Code outside it uses forge-neutral names:
+`ForgePrNotFoundError` and `ForgeRateLimitedError` (`core/forge-registry.ts`), and the
+contract's `CHECKS_MAX` and `REFERENCE_STATUS_MAX`. A test that needs a `github.com` project to
+have a forge imports `built-in-forges.testkit.ts`.
 
 - The GitHub routes answer `{ available: false, reason }` in their own response shape when the
   project has no forge or its forge lacks the optional member. PR comments use the required
@@ -33,9 +40,9 @@ the project client that the forge's `open` returns. Tests inject `projectForge`
 
 ## One request gate for the pollers
 
-Three pollers ask GitHub about pull requests: the PR wait (`ci-wait/github.ts`),
+Three pollers ask GitHub about pull requests: the PR wait (`features/github/ci-wait/github.ts`),
 automations (`features/automations/github-poller.ts`) and archive-on-merge
-(`lookupMergedPullRequests` in `server/forge/github.ts`). Their `gh` requests go through
+(`lookupMergedPullRequests` in `features/github/github-mutations.ts`). Their `gh` requests go through
 one gate, `githubRequestGate` in `core/github-request-gate.ts`. It needs no setting.
 
 - At most `GITHUB_REQUEST_LIMIT` (4) requests run at once across the three pollers. The

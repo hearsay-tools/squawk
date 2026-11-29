@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
-import { mergedPullRequestObservations } from '../../merge-observations.ts';
+import { mergedPullRequestObservations } from './merge-observations.ts';
 import { refStatusQuery } from './github-ref-status-query.ts';
 import { reviewerKey, reviewerRefSchema } from './github-reviewer-ref.ts';
 import { firstLine, rollupToChecks, type GraphqlRunner } from './github-shared.ts';

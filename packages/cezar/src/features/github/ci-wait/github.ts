@@ -1,12 +1,12 @@
-import { productEnv } from '../core/product-env.ts';
+import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
 import { mergeProgressArgs, mergeProgressResponseSchema, mergeRequestObservation, type GithubMergeRequest } from './merge-progress.ts';
-import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../core/github-request-gate.ts';
+import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../../../core/github-request-gate.ts';
 import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
-import { PrWaitError, type ForgeCheck, type ForgePrWaitMethods, type ForgeRunFailure, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
-import type { PrWaitPort } from './pr-wait-port.ts';
+import { PrWaitError, type ForgeCheck, type ForgePrWaitMethods, type ForgeRunFailure, type ForgeWorkflowRuns } from '../../../core/forge-pr-wait.ts';
+import type { PrWaitPort } from '../../../ci-wait/pr-wait-port.ts';
 
 export const CI_QUERY_TIMEOUT_MS = 10_000;
 /** `gh pr checks --watch --interval`, in seconds. Not the query timeout. */

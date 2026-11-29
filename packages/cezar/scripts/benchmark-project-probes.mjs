@@ -42,9 +42,7 @@ async function serveFixture() {
   });
   syncBuiltinESMExports();
   // A project's forge comes from the sealed forge registry, as boot.ts leaves it.
-  const { registerBuiltInForges, sealBuiltInForges } = await import('../src/built-in-forges.ts');
-  registerBuiltInForges();
-  sealBuiltInForges();
+  await import('../src/built-in-forges.testkit.ts');
   const { listProjects, clearProjectProbeCache } = await import('../src/workspace/projects.ts');
   const { mergeWriteWorkspaceConfig } = await import('../src/workspace/config.ts');
   const { resolveHome } = await import('../src/home/resolve.ts');
