@@ -364,6 +364,27 @@ describe('Global settings → Resources', () => {
     ])
   })
 
+  it('stops a save batch when the user opens another settings section mid-save', async () => {
+    serve({ monitoringWakeIntervalMinutes: 10, memoryLimitMb: 1024 })
+    renderResources()
+    await waitFor(() => expect(wakeInterval()).not.toBeNull())
+    fireEvent.change(wakeInterval()!, { target: { value: '20' } })
+    fireEvent.change(memoryInput()!, { target: { value: '256' } })
+    let release!: (response: Response) => void
+    vi.mocked(fetch).mockImplementationOnce(async (input, init) => {
+      requests.push({ method: init?.method ?? 'GET', url: String(input), body: JSON.parse(String(init?.body)) })
+      return new Promise<Response>((resolve) => { release = resolve })
+    })
+    fireEvent.click(barSave()!)
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    const preferences = document.querySelector<HTMLAnchorElement>('a[href="/settings/global/preferences"]')!
+    fireEvent.click(preferences)
+    await waitFor(() => expect(document.querySelector('[data-slot="resources-section"]')).toBeNull())
+    await act(async () => release(new Response(JSON.stringify({}), { status: 500, headers: { 'content-type': 'application/json' } })))
+    // The memory write belonged to the page the user left: it never starts.
+    expect(puts()).toHaveLength(1)
+  })
+
   it('discards typed drafts from the bar', async () => {
     serve({ monitoringWakeIntervalMinutes: 10, memoryLimitMb: 1024 })
     renderResources()

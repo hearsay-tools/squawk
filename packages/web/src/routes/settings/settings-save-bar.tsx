@@ -124,9 +124,9 @@ export function useSettingsDraft(draft: SettingsDraft): void {
 /**
  * One Settings page's draft scope: the provider every typed field registers with, and its bar.
  *
- * The shell keys it by the active project, so moving to another project's settings starts a fresh
+ * The shell keys it by the active project and section, so moving to another page starts a fresh
  * scope: its drafts are dropped, as leaving any page drops them, and a save batch still running
- * for the old project stops instead of sending its later writes under the new project's scope.
+ * for the old page stops instead of sending its later writes from the new one.
  */
 export function SettingsDraftScope({ children }: { children: ReactNode }) {
   const [store] = useState(() => new DraftStore())

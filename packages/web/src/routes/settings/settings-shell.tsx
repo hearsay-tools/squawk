@@ -162,7 +162,9 @@ export function SettingsSectionRoute({
         </div>
         <section className="settings-panel min-w-0 self-start md:flex-1" aria-label={section.title}>
           <h2 className="settings-panel-title sr-only">{section.title}</h2>
-          <SettingsDraftScope key={projectId ?? ''}>
+          {/* Keyed by project and section: leaving either starts a fresh scope, so a save batch
+              still running for the page you left stops instead of finishing under this one. */}
+          <SettingsDraftScope key={`${projectId ?? ''}:${section.id}`}>
             <Body />
           </SettingsDraftScope>
         </section>
