@@ -14,6 +14,7 @@ import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubCommentsData, GithubItem, GithubPrChangesData, GithubPrMergeState, GithubPrMergeStateResponse, GithubTimelineEvent } from '@open-mercato/cezar-api-client'
 
+import { chooseOption, openOptions, selectedValue } from '@/test/option-select.testkit'
 import { GithubItemDetail } from './github-item-detail'
 
 const PR_42: GithubItem = {
@@ -333,6 +334,7 @@ describe('merge method selection', () => {
     mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, methods: ['rebase', 'merge'], defaultMethod } }
     renderDetail(PR_42)
     await screen.findByRole('button', { name: label })
+    await openOptions('Merge method')
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Rebase and merge', 'Create a merge commit'])
   })
 
@@ -340,8 +342,8 @@ describe('merge method selection', () => {
     mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, methods: ['squash', 'rebase'] } }
     renderDetail(PR_42)
     const select = await screen.findByRole('combobox', { name: 'Merge method' })
-    fireEvent.change(select, { target: { value: 'rebase' } })
-    expect((select as HTMLSelectElement).value).toBe('rebase')
+    await chooseOption(select, 'Rebase and merge')
+    expect(selectedValue(select)).toBe('rebase')
     fireEvent.click(screen.getByRole('button', { name: 'Rebase and merge' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('heading', { name: /Rebase and merge pull request/ })).toBeTruthy()
@@ -352,7 +354,7 @@ describe('merge method selection', () => {
     mergeState = MERGE_STATE
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await screen.findByRole('button', { name: 'Squash and merge' })
-    expect((select as HTMLSelectElement).value).toBe('squash')
+    expect(selectedValue(select)).toBe('squash')
   })
 
   it('offers no merge action when no method is allowed', async () => {
@@ -596,7 +598,7 @@ describe('PR changed files', () => {
     ],
   })
   const selectedFile = () => {
-    return (screen.getByRole('combobox', { name: 'Select changed file' }) as HTMLSelectElement).value
+    return selectedValue('Select changed file')
   }
   const shownPath = () => document.querySelector('[data-slot="diff-file"]')?.getAttribute('data-path')
 
@@ -615,7 +617,7 @@ describe('PR changed files', () => {
     await waitFor(() => expect(shownPath()).toBe('src/beta.ts'))
     fireEvent.click(screen.getByRole('button', { name: /added · src\/Alpha.ts/ }))
     await waitFor(() => expect(shownPath()).toBe('src/Alpha.ts'))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Select changed file' }), { target: { value: 'docs/guide.md' } })
+    await chooseOption('Select changed file', 'docs/guide.md')
     await waitFor(() => expect(shownPath()).toBe('docs/guide.md'))
     expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(1)
   })
@@ -647,7 +649,9 @@ describe('PR changed files', () => {
     fireEvent.change(filter, { target: { value: 'SRC/' } })
     expect(selectedFile()).toBe('src/Alpha.ts')
     const selector = screen.getByRole('combobox', { name: 'Select changed file' })
-    expect(within(selector).getAllByRole('option').map((option) => option.textContent)).toEqual(['src/Alpha.ts', 'src/beta.ts'])
+    await openOptions(selector)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['src/Alpha.ts', 'src/beta.ts'])
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
     fireEvent.change(filter, { target: { value: 'BETA' } })
     await waitFor(() => expect(shownPath()).toBe('src/beta.ts'))
     expect(screen.getByRole('button', { name: 'Previous file' }).hasAttribute('disabled')).toBe(true)
@@ -655,7 +659,7 @@ describe('PR changed files', () => {
     fireEvent.change(filter, { target: { value: 'no-such-file' } })
     expect(screen.getByText('No changed files match this filter.')).toBeTruthy()
     expect(document.querySelector('[data-slot="diff-file"]')).toBeNull()
-    expect(within(selector).queryAllByRole('option')).toHaveLength(0)
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
     expect(screen.getByRole('button', { name: 'Next file' }).hasAttribute('disabled')).toBe(true)
     fireEvent.change(filter, { target: { value: '' } })
     await waitFor(() => expect(shownPath()).toBe('src/beta.ts'))
