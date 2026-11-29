@@ -5,12 +5,11 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { AgentBrowser, browserSpawnPlan, readTestEnv } from '../agent-browser'
 import { waitForConfig } from '../poll'
-import { waitForSettingsControl } from '../settings-control'
+import { chooseSelectOption, selectOptionValues } from '../settings-control'
 
 const env = readTestEnv()
 const session = `e2e-settings-mounted-${process.pid}`
 const selector = '[data-slot="agents-base-branch"]'
-const originalRead = `document.querySelector('[data-slot="agents-base-branch"]').options[1]?.value ?? ''`
 const before = await (await fetch(`${env.baseUrl}/api/v1/config`, { headers: { connection: 'close' } })).json() as { systemPrompt: string | null }
 const browser = AgentBrowser.open(session)
 
@@ -111,21 +110,13 @@ try {
   let actionError: unknown
   let branch: string | undefined
   try {
-    waitForSettingsControl(browser, selector)
-    branch = String(browser.evaluate(originalRead))
+    branch = selectOptionValues(browser, selector)[1] ?? ''
     assert.notEqual(branch, '') // Original nonempty-branch assertion, not part of readiness.
   } catch (error) { actionError = error }
   console.log(JSON.stringify({ branch, actionError: actionError instanceof Error ? actionError.message : actionError,
     trace: browser.evaluate(`({ queries: window.__branchQueries, repoReleased: window.__repoReleased, mounted: document.querySelector(${JSON.stringify(selector)}) !== null })`) }, null, 2))
   if (actionError) throw actionError
-  const setSelect = (value: string) => {
-    waitForSettingsControl(browser, selector)
-    browser.evaluate(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`)
-  }
+  const setSelect = (value: string) => chooseSelectOption(browser, selector, value)
   const previousBranch = (await (await fetch(`${env.baseUrl}/api/v1/config`, { headers: { connection: 'close' } })).json() as { baseBranch: string | null }).baseBranch
   try {
     setSelect(branch!)

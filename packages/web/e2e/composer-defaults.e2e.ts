@@ -10,6 +10,7 @@ import type { ApiRun, CreateRunInput, RunRecord, WorkspaceConfigResponse } from 
 
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv, getJson } from './agent-browser'
+import { chooseSelectOption } from './settings-control'
 import { pollFor } from './poll'
 // fixture-server starts: 1
 
@@ -43,13 +44,7 @@ function persistedRun(runId: string): RunRecord | undefined {
 }
 
 function choose(selector: string, value: string): void {
-  browser.evaluate(`(() => {
-    const element = document.querySelector(${JSON.stringify(selector)})
-    if (!(element instanceof HTMLSelectElement)) throw new Error('select not found')
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
-    setter?.call(element, ${JSON.stringify(value)})
-    element.dispatchEvent(new Event('change', { bubbles: true }))
-  })()`)
+  chooseSelectOption(browser, selector, value)
 }
 
 beforeAll(async () => {
@@ -139,11 +134,11 @@ describe('configurable composer run defaults', () => {
       )
       choose('[aria-label="Autonomous by default"]', 'on')
       browser.waitForFunction(
-        `document.querySelector('[aria-label="Autonomous by default"]')?.value === 'on'`,
+        `document.querySelector('[aria-label="Autonomous by default"]')?.getAttribute('data-value') === 'on'`,
       )
       browser.goto(`${baseUrl}/settings/global/resources`)
       browser.waitForFunction(
-        `document.querySelector('[aria-label="Autonomous by default"]')?.value === 'on'`,
+        `document.querySelector('[aria-label="Autonomous by default"]')?.getAttribute('data-value') === 'on'`,
       )
       const config = (await (await fetch(`${baseUrl}/api/v1/workspace/config`)).json()) as {
         composerDefaults: { autonomous: boolean | null }

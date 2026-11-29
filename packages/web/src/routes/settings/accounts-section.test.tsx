@@ -8,6 +8,7 @@ import { createQueryClient } from '@/api/query-client'
 import type { AgentProfile, AgentProfilesResponse } from '@open-mercato/cezar-api-client'
 import { RUNNER_IDS, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
 /**
@@ -858,7 +859,7 @@ describe('the add-account dialog', () => {
     renderAccounts()
     await openDialog('codex')
 
-    expect(screen.getByLabelText<HTMLSelectElement>('Agent').value).toBe('codex')
+    expect(selectedValue(screen.getByLabelText('Agent'))).toBe('codex')
     // The placeholder follows too, so the example folder is not the wrong agent's. It stays a
     // GENERIC name — this string ships to every Squawk user, so it must not carry one person's.
     expect(dirField().placeholder).toBe('~/.codex-second')
@@ -870,7 +871,7 @@ describe('the add-account dialog', () => {
     renderAccounts()
 
     await openDialog('pi')
-    expect(screen.getByLabelText<HTMLSelectElement>('Agent').value).toBe('pi')
+    expect(selectedValue(screen.getByLabelText('Agent'))).toBe('pi')
     expect(dirField().placeholder).toBe('~/.pi-second/agent')
   })
 

@@ -23,3 +23,13 @@ export function selectedValue(trigger: HTMLElement | string): string | null {
   const element = typeof trigger === 'string' ? screen.getByRole('combobox', { name: trigger }) : trigger
   return element.getAttribute('data-value')
 }
+
+/** The values of every option the select offers, read by opening it and closing it again. */
+export async function optionValues(trigger: HTMLElement | string): Promise<string[]> {
+  const element = typeof trigger === 'string' ? await screen.findByRole('combobox', { name: trigger }) : trigger
+  await openOptions(element)
+  const options = await screen.findAllByRole('option')
+  const values = options.map((option) => option.getAttribute('data-value') ?? '')
+  fireEvent.keyDown(options[0]!, { key: 'Escape' })
+  return values
+}
