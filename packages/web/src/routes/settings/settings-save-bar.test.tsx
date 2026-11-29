@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { SAVED_CUE_MS } from './save-cue'
 import { SettingsDraftScope, useSettingsDraft } from './settings-save-bar'
@@ -169,6 +170,34 @@ describe('Settings save bar', () => {
     await act(async () => release())
     expect(writes).toEqual(['1'])
     expect(bar()).toBeNull()
+  })
+
+  it('stops a save batch the moment the API scope moves, before the old page unmounts', async () => {
+    setApiScope('project-a')
+    let release!: () => void
+    const writes: string[] = []
+    const held = async (value: string) => {
+      writes.push(value)
+      await new Promise<void>((resolve) => { release = resolve })
+    }
+    const later = async (value: string) => {
+      writes.push(value)
+    }
+    render(
+      <SettingsDraftScope>
+        <Field name="a" write={held} />
+        <Field name="b" write={later} />
+      </SettingsDraftScope>,
+    )
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('b'), { target: { value: '2' } })
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(writes).toEqual(['1']))
+    // A project switch rebinds the module scope during render, while this page is still mounted.
+    setApiScope('project-b')
+    await act(async () => release())
+    expect(writes).toEqual(['1'])
+    setApiScope(null)
   })
 
   it('refuses a field rendered outside a scope', () => {

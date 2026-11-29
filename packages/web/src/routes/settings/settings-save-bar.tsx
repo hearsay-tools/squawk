@@ -1,7 +1,6 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -11,6 +10,7 @@ import {
 } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { useUnsentDraft } from '@/lib/version-reload'
 import { useSavedCue } from './save-cue'
 
@@ -134,7 +134,7 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
   const [failed, setFailed] = useState(0)
   const { saved: justSaved, flash: flashSaved } = useSavedCue()
   const mounted = useRef(true)
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
@@ -146,10 +146,14 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
     setFailed(0)
     // One write at a time: several fields often share one config file, and the server merges
     // each patch into what is on disk, so parallel writes could race each other.
+    // Writes resolve their project from the module API scope when they start. A project switch
+    // moves that scope during render, before this bar unmounts, so each write first checks that
+    // the scope is still the one the click saved under.
+    const scope = queryScope()
     let failures = 0
     for (const draft of store.dirtyDrafts()) {
       // The page left this scope (another project, another section): its writes stop here.
-      if (!mounted.current) return
+      if (!mounted.current || queryScope() !== scope) return
       try {
         await draft.save()
       } catch {
