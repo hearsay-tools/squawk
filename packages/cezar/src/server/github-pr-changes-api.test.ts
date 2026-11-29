@@ -1,7 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { createGithubDriver } from '../features/github/github.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

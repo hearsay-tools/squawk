@@ -16,7 +16,8 @@ Must degrade gracefully: no `gh`, no remote, offline all return `{ available: fa
 Server code reaches a project's forge through `server/project-forge.ts`: the `origin` remote,
 the first forge in the registry (`core/forge-registry.ts`) whose `matchRemote` accepts it, and
 the project client that the forge's `open` returns. Tests inject `projectForge`
-(`server/forge-fixture.testkit.ts`).
+(`server/forge-fixture.testkit.ts` for the fake forge, `features/github/forge-fixture.testkit.ts`
+for `githubProjectForge`).
 
 A host plugin in `<config>/plugins/` can add a forge for another host with `registerForge`
 ([plugins § Outside forges](../plugins.md#outside-forges)). Code outside `features/github/`
@@ -25,11 +26,11 @@ must work with a forge that has only the required members:
 merge wait and archive-on-merge.
 
 The GitHub forge is the bundled feature `features/github/`. Its `index.ts` registers it through
-`SquawkPluginApi.registerForge` only, and no non-test file outside the folder imports it
-(`cez/bundled-feature-import`). Code outside it uses forge-neutral names:
+`SquawkPluginApi.registerForge` only, and no non-test file or shared testkit outside the folder
+imports it (`cez/bundled-feature-import`). Code outside it uses forge-neutral names:
 `ForgePrNotFoundError` and `ForgeRateLimitedError` (`core/forge-registry.ts`), and the
-contract's `CHECKS_MAX` and `REFERENCE_STATUS_MAX`. A test that needs a `github.com` project to
-have a forge imports `built-in-forges.testkit.ts`.
+contract's `CHECKS_MAX` and `REFERENCE_STATUS_MAX`. A test that needs a `github.com` project or PR
+wait to have the GitHub forge imports `features/github/built-in-forges.testkit.ts`.
 
 - The GitHub read routes answer `{ available: false, reason }` in their own response shape when
   the project has no forge or its forge lacks the optional member. The merge route answers

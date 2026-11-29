@@ -23,7 +23,7 @@ import { reclaimWorktrees } from '../runs/retention.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { createApp } from './server.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { fakeForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { claimsManager, executedWorker, GIT_ID, removeWorktreesRepo, run, seedWorktreeRun, worktreesRepo } from './worktrees-api.testkit.ts';
 // Deletion, removal and reclaim ask the shipped autosave gate.
@@ -51,7 +51,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     manager = claimsManager(store);
-    app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', projectForge: githubProjectForge() });
+    app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', projectForge: projectForgeOf(fakeForge()) });
   });
 
   afterEach(() => {

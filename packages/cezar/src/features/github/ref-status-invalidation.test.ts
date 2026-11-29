@@ -1,4 +1,4 @@
-import '../../built-in-forges.testkit.ts';
+import './built-in-forges.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';

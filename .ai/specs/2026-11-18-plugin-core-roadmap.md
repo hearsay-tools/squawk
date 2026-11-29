@@ -342,6 +342,22 @@ The GitHub files rose because `built-in-wait-kinds.testkit.ts` imports
 of the two. The move took the GitHub code out of the core's imports, but not out of the shared
 test setup.
 
+Follow-up hearsay-tools/squawk#4501 removed that import from `built-in-wait-kinds.testkit.ts`,
+moved the GitHub testkits (`built-in-forges.testkit.ts` and `githubProjectForge` from
+`server/forge-fixture.testkit.ts`) into `features/github/`, injected `GithubCiClient` into the
+shared CI-wait parity testkits from their test files, and extended `cez/bundled-feature-import`
+to forbid shared testkits (`*.testkit.*`) outside `features/<id>/` from importing into a bundled
+feature (with a shrink-only testkit baseline holding pre-existing non-GitHub entries and zero
+`features/github/` entries). Squeal rule-5 selection counts after hearsay-tools/squawk#4501
+(`squeal status <path> --json`, all `complete: true`; each count includes 101 browser spec files):
+
+| File | Baseline (`e1de2a71d`) | After S6 (`edab9e869`) | After hearsay-tools/squawk#4501 | Delta vs `edab9e869` |
+| --- | --- | --- | --- | --- |
+| `features/github/index.ts` | 391 (`server/forge/index.ts`) | 708 | 148 | −560 |
+| `features/github/github.ts` | 404 (`server/forge/github.ts`) | 721 | 169 | −552 |
+| `features/github/ci-wait/github.ts` | 468 (`ci-wait/github.ts`) | 733 | 183 | −550 |
+| `features/github/merge-observations.ts` | 468 (`merge-observations.ts`) | 734 | 184 | −550 |
+
 ### Step 6: cockpit slots
 
 The cockpit shell and the basics are core (owner decision, 2026-11-26). Until this step, a

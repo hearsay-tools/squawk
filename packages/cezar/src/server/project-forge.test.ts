@@ -1,4 +1,4 @@
-import '../built-in-forges.testkit.ts';
+import '../features/github/built-in-forges.testkit.ts';
 import '../core-registries.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

@@ -29,5 +29,5 @@ sealServerHooks();
 
 sealCapabilities();
 
-// No forge: a test that needs the GitHub forge imports `built-in-forges.testkit.ts` first.
+// No forge: a test that needs the GitHub forge imports `features/github/built-in-forges.testkit.ts` first.
 if (!forgesSealed()) sealForges();

@@ -1,4 +1,4 @@
-import '../built-in-forges.testkit.ts';
+import '../features/github/built-in-forges.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -20,7 +20,7 @@ import { registerProject, listProjects, clearProjectProbeCache } from '../worksp
 import { ProjectContexts } from './project-context.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { createGithubDriver } from '../features/github/github.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const discoverRepoHandle = vi.fn();
 // The merged-PR lookup is the GitHub forge definition's (one batch per host), not the project's.
 const merged = vi.hoisted(() => ({

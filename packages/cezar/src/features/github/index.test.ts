@@ -1,4 +1,4 @@
-import '../../built-in-forges.testkit.ts';
+import './built-in-forges.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { openRemoteForge } from '../../server/project-forge.ts';
 
