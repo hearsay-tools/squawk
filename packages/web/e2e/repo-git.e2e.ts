@@ -253,10 +253,12 @@ describe('opening one commit’s structured diff, in a repository this spec buil
     expect(browser.url()).toBe(`${fixtureUrl}${fixtureScoped(`/git/commits/${hash}`)}`)
     expect(browser.text('[data-slot="commit-meta"]')).toContain(commit.subject)
     assertDiffCoverage(browser, commit.files, { tree: false })
-    // A commit opens inside Recently on main, and the way back is that section.
+    // On desktop the commit opens beside the list, which stays with the clicked row marked.
+    expect(browser.evaluate(`document.querySelector('[data-slot="repo-commit-preview"]')?.dataset.sha ?? null`)).toBe(hash)
     expect(
-      browser.evaluate(`document.querySelector('[data-slot="commit-back"]').getAttribute('href')`),
-    ).toBe(fixtureScoped('/git'))
+      browser.evaluate(`document.querySelector('[data-slot="commit-row"][data-sha="${hash}"]')?.getAttribute('aria-current') ?? null`),
+    ).toBe('true')
+    expect(browser.evaluate(`document.querySelector('[data-slot="commit-back"]') === null`)).toBe(true)
 
     browser.screenshot(`${artifactsDir}/repo-git-commit.png`)
   })

@@ -1,11 +1,12 @@
 import './repo-git.css'
 import { GitBranchIcon, TriangleAlertIcon } from '@/components/design-icons'
 
-import { useSearchParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 
-import { useRepo, useRepoBranches } from '@/api/queries'
+import { useRepo, useRepoBranches, useRepoCommit } from '@/api/queries'
 import type { RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { SHA_DISPLAY_LENGTH } from '@/components/data-primitives'
 import { PageShell, pageShellDensity, type PageShellTemplate } from '@/components/page-shell'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -26,8 +27,8 @@ import { WorktreesPanel } from './worktrees-panel'
  * came back into it? The sections live in the sidebar (desktop) or the phone's Git screen; the
  * main area shows the open one under a header with a title and a meta line, and no tabs:
  *
- * - Recently on main (`/git`, and the old `/git/commits[/:sha]`): the log grouped by day; a
- *   commit opens inside it.
+ * - Recently on main (`/git`, and `/git/commits[/:sha]`): the log grouped by day, with the
+ *   selected commit beside it on desktop; a phone opens a commit on its own page, titled by it.
  * - Not landed (`/git/not-landed`, issue 08): finished tasks whose commits are not on the base.
  * - Cleanup (`/git/cleanup`): the worktrees on disk (moved here from Settings) and the branches
  *   safe to delete.
@@ -87,6 +88,7 @@ export function RepoGitRoute({ section, index = false }: {
 function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo; section: GitSection }) {
   const template = gitSectionTemplate(section)
   const branches = useRepoBranches()
+  const commitPage = useCommitPage(section)
   const sectionCount = section === 'main'
     ? repo.log.length
     : section === 'changes'
@@ -106,9 +108,9 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
       rootProps={{ 'data-git-section': section }}
       beforeHeader={<RepoBackLink />}
       header={{
-        title: gitSectionLabel(section, info.branch),
+        title: commitPage?.title ?? gitSectionLabel(section, info.branch),
         headerSlot: 'repo-header',
-        subtitle: <SectionMeta repo={repo} info={info} section={section} />,
+        subtitle: commitPage ? <>Commit {commitPage.shortSha} on {info.branch}</> : <SectionMeta repo={repo} info={info} section={section} />,
         subtitleSlot: 'repo-meta',
       }}
     >
@@ -128,6 +130,18 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
       )}
     </PageShell>
   )
+}
+
+/** A phone's commit page is titled by its commit (the subject, or the short sha until it loads).
+ *  Desktop keeps the section title: the list it names stays on screen beside the commit. */
+function useCommitPage(section: GitSection): { title: string; shortSha: string } | undefined {
+  const { sha } = useParams<{ sha: string }>()
+  const desktop = useIsDesktop()
+  const page = section === 'main' && !desktop ? sha : undefined
+  const commit = useRepoCommit(page)
+  if (!page) return undefined
+  const shortSha = page.slice(0, SHA_DISPLAY_LENGTH)
+  return { title: commit.data?.subject ?? `Commit ${shortSha}`, shortSha }
 }
 
 /** The header's meta line: one fact about the open section, in the soft ink the board uses. */

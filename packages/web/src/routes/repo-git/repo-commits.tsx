@@ -9,6 +9,8 @@ import { Link } from '@/lib/project-router'
 import { useRepoCommit } from '@/api/queries'
 import type { LogEntry, RepoInfo, RepoResponse, RepoTracking } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { CommitDetail } from '@/components/diff/commit-detail'
 import { CommitDiffPanel } from '@/components/diff/commit-diff-panel'
 
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -23,17 +25,21 @@ import { useGitCheckout } from './use-git-checkout'
 /**
  * Recently on main (issue 06 §3, issue 08 §C): the recent-commit log `GET /api/repo` carries,
  * grouped by the commit's own day (`at`), each 52px row (subject, then `sha · author · age`)
- * deep-linking to `/git/commits/:sha`, where the structured commit diff renders through the same
- * `<Diff>` facade as everything else. A row names where the commit came from when the server knows
- * (`source`: the PR and the task, linking to the task) and says "no task found" when it does
- * not. When the base is behind its upstream, an Incoming bar offers the pull first. Same mobile
- * rule: unified forced below `md`, wrap still switchable.
+ * deep-linking to `/git/commits/:sha`. A row names where the commit came from when the server
+ * knows (`source`: the PR and the task, linking to the task) and says "no task found" when it does
+ * not. When the base is behind its upstream, an Incoming bar offers the pull first.
+ *
+ * On desktop the log is a code workbench (hearsay-tools/squawk#4378): the list on the left and the
+ * selected commit on the right, the URL's commit or else the newest. A phone shows the list alone,
+ * and a commit opens on a page of its own.
  */
 export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: RepoInfo }) {
   const { sha } = useParams<{ sha: string }>()
+  const desktop = useIsDesktop()
   const log = repo.log
   const days = useMemo(() => groupCommitsByDay(log), [log])
-  if (sha) return <CommitDiffView sha={sha} />
+  // A commit link with no list to keep beside it (a phone, or an empty log) is a page of its own.
+  if (sha && (!desktop || log.length === 0)) return <CommitDiffView sha={sha} />
 
   const tracking = checkoutTracking(repo, info)
   const incoming = tracking && tracking.behind > 0 ? <IncomingBar info={info} tracking={tracking} /> : null
@@ -51,7 +57,7 @@ export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: R
       </>
     )
   }
-  return (
+  const list = (
     <div data-slot="repo-commits" className="flex flex-col gap-4">
       {incoming}
       {days.map((day) => (
@@ -59,27 +65,50 @@ export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: R
           <h2 className="text-xs font-medium text-muted-foreground">{day.label}</h2>
           <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
             {day.commits.map((commit) => (
-              <li key={commit.hash} className="flex min-h-[52px] items-center gap-3.5 first:rounded-t-xl last:rounded-b-xl hover:bg-sidebar-row-hover">
-                <Link
-                  to={`/git/commits/${commit.hash}`}
-                  data-slot="commit-row"
-                  data-sha={commit.hash}
-                  className="flex min-h-[52px] min-w-0 flex-1 flex-col justify-center gap-0.5 px-4 py-2 focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <span data-slot="commit-row-subject" className="truncate text-[13px] font-medium text-foreground">{commit.subject}</span>
-                  <span data-slot="commit-row-meta" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    <ShaChip sha={commit.hash} />
-                    <span aria-hidden="true" className="shrink-0">·</span>
-                    <span className="truncate">{commit.author} · <span title={gitAgeTitle(commit.when, commit.at)}>{gitAge(commit.when, commit.at)}</span></span>
-                  </span>
-                </Link>
-                <CommitSource source={commit.source} />
-              </li>
+              <CommitRow key={commit.hash} commit={commit} selected={desktop && commit.hash === (sha ?? log[0]?.hash)} stacked={desktop} />
             ))}
           </ul>
         </section>
       ))}
     </div>
+  )
+  if (!desktop) return list
+  const selectedSha = sha ?? (log[0]?.hash as string)
+  return (
+    <CodeWorkbench className="flex-none" treeSlot="repo-commits-pane" tree={list}>
+      <RepoCommitDetail sha={selectedSha} />
+    </CodeWorkbench>
+  )
+}
+
+/** One log row. Beside a commit pane (`stacked`), the source moves under the meta line: the
+ *  narrow list has no room for it beside the subject. */
+function CommitRow({ commit, selected, stacked }: { commit: LogEntry; selected: boolean; stacked: boolean }) {
+  return (
+    <li
+      data-selected={selected ? 'true' : undefined}
+      className={cn(
+        'flex min-h-[52px] gap-3.5 first:rounded-t-xl last:rounded-b-xl hover:bg-sidebar-row-hover',
+        stacked ? 'flex-col items-stretch gap-0' : 'items-center',
+        selected && 'bg-muted/70',
+      )}
+    >
+      <Link
+        to={`/git/commits/${commit.hash}`}
+        data-slot="commit-row"
+        data-sha={commit.hash}
+        aria-current={selected ? 'true' : undefined}
+        className="flex min-h-[52px] min-w-0 flex-1 flex-col justify-center gap-0.5 px-4 py-2 focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <span data-slot="commit-row-subject" className="truncate text-[13px] font-medium text-foreground">{commit.subject}</span>
+        <span data-slot="commit-row-meta" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <ShaChip sha={commit.hash} />
+          <span aria-hidden="true" className="shrink-0">·</span>
+          <span className="truncate">{commit.author} · <span title={gitAgeTitle(commit.when, commit.at)}>{gitAge(commit.when, commit.at)}</span></span>
+        </span>
+      </Link>
+      <CommitSource source={commit.source} stacked={stacked} />
+    </li>
   )
 }
 
@@ -87,8 +116,11 @@ export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: R
  *  `source` only means `attributeLog`'s best-effort match found no run (a cherry-pick, a merge
  *  subject it does not recognise), never that a person wrote the commit, so it claims nothing about
  *  authorship. Hidden below `md`, where the row has no room beside its subject. */
-function CommitSource({ source }: { source: LogEntry['source'] }) {
-  const cell = 'hidden max-w-[45%] shrink-0 items-center gap-[5px] pr-4 text-xs text-muted-foreground md:flex'
+function CommitSource({ source, stacked }: { source: LogEntry['source']; stacked: boolean }) {
+  const cell = cn(
+    'hidden shrink-0 items-center gap-[5px] text-xs text-muted-foreground md:flex',
+    stacked ? '-mt-1.5 max-w-full self-start px-4 pb-2.5' : 'max-w-[45%] pr-4',
+  )
   if (!source) {
     return (
       <span data-slot="commit-source" data-source="unknown" className={cell}>
@@ -144,19 +176,19 @@ function IncomingBar({ info, tracking }: { info: RepoInfo; tracking: RepoTrackin
   )
 }
 
-function CommitDiffView({ sha }: { sha: string }) {
-  const commit = useRepoCommit(sha)
-  const desktop = useIsDesktop()
+function RepoCommitDetail({ sha }: { sha: string }) {
+  return <CommitDetail commit={useRepoCommit(sha)} sha={sha} slot="repo-commit-preview" />
+}
 
+/** A phone's single-column commit page, with its way back to the list. */
+function CommitDiffView({ sha }: { sha: string }) {
   return (
     <CommitDiffPanel
-      commit={commit}
+      commit={useRepoCommit(sha)}
       sha={sha}
-      backTo={desktop ? '/git' : GIT_PHONE_MAIN_PATH}
+      backTo={GIT_PHONE_MAIN_PATH}
       backLabel="All recent commits"
       slot="repo-commit"
-      className="flex min-h-0 flex-1 flex-col"
-      diffClassName="px-4 py-4 [--diff-sticky-top:0px] md:px-9"
     />
   )
 }

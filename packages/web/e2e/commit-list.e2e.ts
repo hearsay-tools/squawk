@@ -214,8 +214,9 @@ describe(`the task Commits tab on a ${COMMITS}-commit branch`, () => {
     ) as string
     expect(href).toContain(`/commits/${newestSha}`)
     browser.goto(`${baseUrl}${href}`)
+    // On desktop the commit opens beside the list.
     browser.waitForFunction(
-      `document.querySelector('[data-slot="task-commit"]') !== null`,
+      `document.querySelector('[data-slot="task-commit-preview"][data-sha="${newestSha}"]') !== null`,
     )
     browser.waitForFunction(
       `document.querySelector('[data-slot="diff-file"]') !== null`,

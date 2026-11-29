@@ -11,6 +11,7 @@ import { queryKeys } from '@/api/queries'
 import type { ChangesPayload, GithubData, HealthResponse, RepoBranchEntry, RepoBranchesResponse, RepoCommitPayload, RepoResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 
+import { GIT_PHONE_MAIN_PATH } from './git-sections'
 import { RepoGitRoute } from './repo-git'
 
 afterEach(() => {
@@ -145,6 +146,7 @@ const GET_FIXTURES = new Map<string, () => unknown>([
   ['/api/v1/repo/pull', () => ({ branches: ['feature', 'main'] })],
   ['/api/v1/repo/changes', () => CHANGES],
   ['/api/v1/repo/commit/abc1234?structured=1', () => COMMIT],
+  ['/api/v1/repo/commit/def5678?structured=1', () => ({ ...COMMIT, sha: 'def5678'.padEnd(40, '0'), subject: 'fix: tidy up' })],
   ['/api/v1/health', () => HEALTH],
   ['/api/v1/github?limit=20', () => GITHUB],
 ])
@@ -408,30 +410,61 @@ describe('the Git view Recently on main section', () => {
     expect(rows[1]?.href).toBe('/git/commits/def5678')
   })
 
-  it('clicking a commit routes to /git/commits/:sha and renders the structured diff', async () => {
+  it('on desktop selects the newest commit beside the list, and a click updates the right pane in place', async () => {
     stubFetch()
     renderAt('/git/commits')
-    await waitFor(() => expect(document.querySelector('[data-slot="commit-row"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit-preview"]')?.getAttribute('data-sha')).toBe('abc1234'))
+    expect(document.querySelector('[data-slot="commit-row"][data-sha="abc1234"]')?.getAttribute('aria-current')).toBe('true')
 
-    fireEvent.click(document.querySelector('[data-slot="commit-row"][data-sha="abc1234"]')!)
-    await waitFor(() => expect(document.querySelector('[data-slot="commit-meta"]')).not.toBeNull())
+    fireEvent.click(document.querySelector('[data-slot="commit-row"][data-sha="def5678"]')!)
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit-preview"]')?.getAttribute('data-sha')).toBe('def5678'))
+    // The list stays, now marking the clicked row, and the page keeps its section title.
+    expect(document.querySelector('[data-slot="commit-row"][data-sha="def5678"]')?.getAttribute('aria-current')).toBe('true')
+    expect(document.querySelector('[data-slot="commit-row"][data-sha="abc1234"]')?.getAttribute('aria-current')).toBeNull()
+    expect(document.querySelector('[data-slot="commit-back"]')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recently on main')
+  })
+
+  it('on desktop a deep link renders that commit’s structured diff beside the list', async () => {
+    stubFetch()
+    renderAt('/git/commits/abc1234')
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit-preview"] [data-slot="commit-meta"]')).not.toBeNull())
 
     // The commit's metadata from ?structured=1: the short sha, the full one in its tooltip.
-    const meta = document.querySelector('[data-slot="commit-meta"]')
+    const meta = document.querySelector('[data-slot="repo-commit-preview"] [data-slot="commit-meta"]')
     expect(meta?.textContent).toContain('feat: add the thing')
     expect(meta?.textContent).toContain('Ada')
     expect(meta?.querySelector(`[title="${COMMIT.sha}"]`)?.textContent).toBe(COMMIT.sha.slice(0, 8))
-    // Its ± stat ends that metadata line, not the back link's row.
     expect(meta?.querySelector('[data-slot="commit-stat"]')).not.toBeNull()
-    expect(document.querySelector('[data-slot="commit-back"]')?.parentElement?.querySelector('[data-slot="commit-stat"]')).toBeNull()
-    // The same <Diff> facade renders the commit's file.
+    expect(screen.getByRole('heading', { level: 2, name: 'feat: add the thing' })).toBeTruthy()
+    // The same <Diff> facade renders the commit's file, and the list stays beside it.
     await waitFor(() =>
       expect(document.querySelector('[data-slot="diff-file"][data-path="notes.md"]')).not.toBeNull(),
     )
-    // And the way back is a link, not a dead end.
-    // A commit opens inside Recently on main, and its way back is that section.
-    expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe('/git')
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recently on main')
+    expect(document.querySelectorAll('[data-slot="commit-row"]')).toHaveLength(2)
+  })
+
+  it('on a phone a commit opens on its own page, titled by the commit, with its way back to the list', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    )
+    stubFetch()
+    renderAt('/git/commits/abc1234')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('feat: add the thing'))
+    expect(document.querySelector('[data-slot="repo-meta"]')?.textContent).toBe('Commit abc1234 on main')
+    expect(document.querySelector('[data-slot="repo-commit"] [data-slot="commit-meta"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="commit-row"]')).toBeNull()
+    // Its ± stat ends the metadata line, not the back link's row.
+    expect(document.querySelector('[data-slot="commit-back"]')?.parentElement?.querySelector('[data-slot="commit-stat"]')).toBeNull()
+    expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe(GIT_PHONE_MAIN_PATH)
+  })
+
+  it('opens a commit link on its own page when the log is empty', async () => {
+    stubFetch({ 'GET /api/v1/repo': () => jsonResponse({ ...REPO, log: [] }) })
+    renderAt('/git/commits/abc1234')
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit"] [data-slot="commit-meta"]')).not.toBeNull())
+    expect(screen.queryByRole('heading', { name: 'No commits yet' })).toBeNull()
   })
 
   it('an unknown sha is a neutral "Commit not found" with the server reason', async () => {
@@ -443,7 +476,7 @@ describe('the Git view Recently on main section', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 2, name: 'Commit not found' })).toBeTruthy(),
     )
-    expect(document.querySelector('[data-slot="repo-commit"]')?.textContent).toContain('unknown commit: nope999')
+    expect(document.querySelector('[data-slot="repo-commit-preview"]')?.textContent).toContain('unknown commit: nope999')
   })
 
   it('a merge commit (zero files) says so instead of faking a diff', async () => {
