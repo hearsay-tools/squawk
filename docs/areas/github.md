@@ -31,8 +31,9 @@ The GitHub forge is the bundled feature `features/github/`. Its `index.ts` regis
 contract's `CHECKS_MAX` and `REFERENCE_STATUS_MAX`. A test that needs a `github.com` project to
 have a forge imports `built-in-forges.testkit.ts`.
 
-- The GitHub routes answer `{ available: false, reason }` in their own response shape when the
-  project has no forge or its forge lacks the optional member. PR comments use the required
+- The GitHub read routes answer `{ available: false, reason }` in their own response shape when
+  the project has no forge or its forge lacks the optional member. The merge route answers
+  HTTP 409 with `{ error }`. PR comments use the required
   `pullRequestComments`.
 - A forge without `refStatus` gets PR state from `readPullRequest`
   (`server/forge-pr-states.ts`). Issue statuses stay unknown.

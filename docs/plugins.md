@@ -117,8 +117,9 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
   `until: "merge"`.
 - **Optional members.** Every other member adds one ability, such as `readChecks` for
   `until: "checks"`, `mergeProgress` for `until: "merge_or_blocked"`, or `mergePR` for auto-merge.
-  Without it, the route answers `{ available: false, reason }`, and the wait is refused with
-  `unsupported_host`.
+  Without it, a read route answers `{ available: false, reason }`, the merge route answers
+  HTTP 409 with `{ error }`, auto-merge blocks with "forge `<id>` cannot merge pull
+  requests", and the wait is refused with `unsupported_host`.
 - **PR URLs.** Squawk accepts `https://<host>/<owner>/<repo>/pull/N` and `/pulls/N`.
 - **Errors.** Throw `ForgeRateLimitedError` for a rate limit (pollers pause) and `PrWaitError` to
   choose a PR wait error code. Any other error from a PR wait read is a retried `command_failed`.
