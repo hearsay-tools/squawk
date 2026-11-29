@@ -1,22 +1,21 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ExternalLink } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useHealth, useProjects } from '@/api/queries'
+import { useHealth, useProjects, useWorkspaceConfig } from '@/api/queries'
 import { runnerEntry, useRunners } from '@/api/runners'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 import { AddProjectDialog } from '@/components/add-project-dialog'
 import { CloneProjectDialog } from '@/components/clone-project-dialog'
 import { CreateProjectDialog } from '@/components/create-project-dialog'
+import { Path } from '@/components/data-primitives'
 import { FormPage, pageShellDensity } from '@/components/page-shell'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
-import { TOOL_SETTINGS_PATH, toolHint, toolSetupPath } from '@/lib/tool-status'
+import { TOOL_SETTINGS_PATH, toolHint, toolRecovery, type ToolRecovery } from '@/lib/tool-status'
 import { toolAvailabilityPresentation } from '@/lib/status-semantics'
-import { githubRepoBase } from '@/lib/tasks-table'
 
 type HealthQuery = ReturnType<typeof useHealth>
-type ProjectsQuery = ReturnType<typeof useProjects>
 type ProjectAction = 'new' | 'local' | 'clone'
 
 /** Render diagnostic hints with proper sentence capitalization for "Install" and inline `<code>`
@@ -70,46 +69,63 @@ function ToolVersion({ mode, version, rawVersion }: { mode: { label: string } | 
 /** The compact outline button the page's links wear, so they read as the controls they are. */
 const TOOL_ACTION_CLASS = 'h-8 text-xs font-medium max-md:h-11 no-hover:h-11'
 
-/** The Add project launchers: active project context (local folder, repository, checkout folder)
- *  and the three ways to add one. */
-function AddProjectSection({ health, projects, repository, onAction }: {
-  health: HealthQuery
-  projects: ProjectsQuery
-  repository: string | undefined
+/** Compact project onboarding below the diagnostics: the three ways to add a project, and the
+ *  folder new clones go to. The page is about the workspace, so no single project's paths lead it. */
+function ProjectsSection({ projectsDir, home, onAction }: {
+  projectsDir: string | undefined
+  home: string | null
   onAction: (action: ProjectAction) => void
 }) {
-  const hasContext = Boolean(health.data?.repoRoot || repository || projects.data?.projectsDir)
   return (
-    <section className="space-y-4 rounded-xl border border-card-edge bg-card p-6 shadow-card max-md:p-4" aria-labelledby="add-project-heading">
-      <div>
-        <h2 id="add-project-heading" className="text-base font-semibold text-foreground">Add project</h2>
-        <p className="mt-1 text-[13px] leading-[1.5] text-muted-foreground">Start a new repository, open an existing local folder, or clone a GitHub repository.</p>
-      </div>
-      {hasContext ? (
-        <div className="border-y border-border py-3.5">
-          <h3 className="mb-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Active project</h3>
-          <dl className="space-y-2 text-[13px] leading-[1.5] text-muted-foreground">
-            {health.data?.repoRoot ? <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-[160px_minmax(0,1fr)]"><dt className="font-medium text-foreground">Local folder</dt><dd className="min-w-0 font-mono text-xs break-all">{health.data.repo?.root ?? health.data.repoRoot}</dd></div> : null}
-            {repository ? <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-[160px_minmax(0,1fr)]"><dt className="font-medium text-foreground">Repository</dt><dd className="min-w-0 font-mono text-xs break-all">{repository.replace(/^https:\/\//, '')}</dd></div> : null}
-            {projects.data?.projectsDir ? <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-[160px_minmax(0,1fr)]"><dt className="font-medium text-foreground">Checkout folder</dt><dd className="min-w-0 font-mono text-xs break-all">{projects.data.projectsDir}</dd></div> : null}
-          </dl>
+    <section className="space-y-3 rounded-xl border border-card-edge bg-card px-6 py-4 shadow-card max-md:px-4" aria-labelledby="projects-heading">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <h2 id="projects-heading" className="text-sm font-semibold text-foreground">Projects</h2>
+          <p className="mt-0.5 text-[13px] leading-[1.5] text-muted-foreground">Start a repository, open a local folder, or clone from GitHub.</p>
         </div>
-      ) : null}
-      <div className="flex flex-wrap gap-2.5">
-        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" data-action="new-project" onClick={() => onAction('new')}>New project</Button>
-        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" onClick={() => onAction('local')}>Open local folder</Button>
-        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" onClick={() => onAction('clone')}>Clone from GitHub</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" className={TOOL_ACTION_CLASS} data-action="new-project" onClick={() => onAction('new')}>New project</Button>
+          <Button variant="outline" size="sm" className={TOOL_ACTION_CLASS} onClick={() => onAction('local')}>Open local folder</Button>
+          <Button variant="outline" size="sm" className={TOOL_ACTION_CLASS} onClick={() => onAction('clone')}>Clone from GitHub</Button>
+        </div>
       </div>
+      {projectsDir ? (
+        <p data-slot="projects-checkout" className="flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground">
+          <span className="shrink-0">New clones go to</span>
+          <Path value={projectsDir} bases={{ home, root: null }} className="text-foreground" />
+        </p>
+      ) : null}
     </section>
   )
 }
 
+/** A missing tool's way back: an in-app link to its runner card, or a tool's install guide. */
+function ToolRecoveryLink({ recovery }: { recovery: ToolRecovery }) {
+  const className = `${TOOL_ACTION_CLASS} ml-auto`
+  if (recovery.kind === 'settings') {
+    return (
+      <Button asChild variant="outline" size="sm" className={className}>
+        <RouterLink to={recovery.to} data-slot="tool-setup">{recovery.label}<ChevronRight className="size-3.5 shrink-0" aria-hidden="true" /></RouterLink>
+      </Button>
+    )
+  }
+  return (
+    <Button asChild variant="outline" size="sm" className={className}>
+      <a href={recovery.href} target="_blank" rel="noreferrer" data-slot="tool-setup">
+        {recovery.label}<ExternalLink className="size-3.5 shrink-0" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </Button>
+  )
+}
+
 /** The tools diagnostics panel: one row per check in an aligned fixed-tool-column grid, plus recheck and copy. */
-function ToolsDiagnosticsSection({ health, runners, copying, onCopy }: {
+function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStatus, onRecheck }: {
   health: HealthQuery
   runners: RunnersResponse | undefined
   copying: boolean
   onCopy: () => Promise<void>
+  recheckStatus: string | null
+  onRecheck: () => Promise<void>
 }) {
   return (
     <section className="space-y-4 rounded-xl border border-card-edge bg-card p-6 shadow-card max-md:p-4" aria-labelledby="tools-heading">
@@ -129,6 +145,7 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy }: {
           const hint = toolHint(check)
           const tool = toolDisplayName(check.name, runners)
           const status = toolAvailabilityPresentation(check)
+          const recovery = toolRecovery(check, runners)
           return <div key={check.name} data-slot="tool-row" data-tool={check.name} data-available={check.available} className="grid grid-cols-1 gap-x-4 gap-y-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
             <dt className="flex items-center gap-2.5">
               <StatusDot tone={status.availability.tone} shape={status.availability.shape} />
@@ -139,33 +156,48 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy }: {
             <dd className="flex min-w-0 items-center gap-x-1.5 text-muted-foreground">
               <span className="shrink-0">{status.availability.label}</span>
               <ToolVersion mode={status.mode} version={status.version} rawVersion={status.rawVersion} />
-              {check.available ? null : (
-                <Button asChild variant="outline" size="sm" className={`${TOOL_ACTION_CLASS} ml-auto`}>
-                  <RouterLink to={toolSetupPath(check.name)} data-slot="tool-setup">Set up<ChevronRight className="size-3.5 shrink-0" aria-hidden="true" /></RouterLink>
-                </Button>
-              )}
+              {recovery ? <ToolRecoveryLink recovery={recovery} /> : null}
             </dd>
             {hint ? <dd data-slot="tool-hint" className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground sm:col-start-2">{renderToolHint(hint)}</dd> : null}
           </div>
         })}
       </dl> : null}
       {health.data?.checks.length === 0 ? <p className="text-sm text-muted-foreground">No tool diagnostics reported by this server.</p> : null}
-      <div className="flex flex-wrap gap-2.5">
-        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" disabled={health.isFetching} onClick={() => void health.refetch()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" disabled={health.isFetching} onClick={() => void onRecheck()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>
         <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" disabled={!health.data || copying} onClick={() => void onCopy()}>{copying ? 'Copying…' : 'Copy diagnostics'}</Button>
+        {/* Always mounted, so a screen reader announces the line when a recheck fills it. */}
+        <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
+          {recheckStatus ? <span data-slot="recheck-status">{recheckStatus}</span> : null}
+        </span>
       </div>
     </section>
   )
 }
 
+/** The line a finished recheck leaves: when it finished and how many tools answered. */
+function recheckSummary(checks: ReadonlyArray<{ available: boolean }>, at: Date): string {
+  const available = checks.filter((check) => check.available).length
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return `Rechecked at ${time} — ${available} of ${checks.length} ${checks.length === 1 ? 'tool' : 'tools'} available.`
+}
+
 /** Shared navigation frame 24: existing project launchers and live tool diagnostics. */
 export function WorkspaceToolsRoute() {
   const health = useHealth()
-  const projects = useProjects()
+  const projectsDir = useProjects().data?.projectsDir
+  const home = useWorkspaceConfig().data?.homeDir ?? null
   const runners = useRunners().data
-  const repository = githubRepoBase(health.data?.repo?.remote)
-  const [projectAction, setProjectAction] = useState<'new' | 'local' | 'clone' | null>(null)
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
   const [copying, setCopying] = useState(false)
+  const [recheckStatus, setRecheckStatus] = useState<string | null>(null)
+  const recheckTools = async () => {
+    setRecheckStatus(null)
+    const result = await health.refetch()
+    // A failed recheck keeps the section's error alert and says nothing here.
+    if (result.isError || !result.data) return
+    setRecheckStatus(recheckSummary(result.data.checks, new Date()))
+  }
   const copyDiagnostics = async () => {
     if (!health.data || copying) return
     setCopying(true)
@@ -187,11 +219,11 @@ export function WorkspaceToolsRoute() {
       bodyClassName="gap-5"
       header={{
         title: 'Workspace tools',
-        subtitle: 'Add projects and inspect local workspace CLI diagnostics.',
+        subtitle: 'Check local CLI tools, then add projects.',
       }}
     >
-      <AddProjectSection health={health} projects={projects} repository={repository} onAction={setProjectAction} />
-      <ToolsDiagnosticsSection health={health} runners={runners} copying={copying} onCopy={copyDiagnostics} />
+      <ToolsDiagnosticsSection health={health} runners={runners} copying={copying} onCopy={copyDiagnostics} recheckStatus={recheckStatus} onRecheck={recheckTools} />
+      <ProjectsSection projectsDir={projectsDir} home={home} onAction={setProjectAction} />
       {projectAction === 'new' ? <CreateProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'local' ? <AddProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'clone' ? <CloneProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
