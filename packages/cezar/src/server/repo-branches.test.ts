@@ -340,6 +340,15 @@ describe('the branch classifier (issue 08 §A)', () => {
       expect(calls.prChecks).toEqual([[11]]);
     });
 
+    it('shows an active task branch its PR and CI even when no branch needs a merge verdict', async () => {
+      const tip = await taskBranch(root, 'cez/aaaaaaaa', 1);
+      const runs = [runRecord('aaaaaaaa-1', 'running', { pullRequestUrl: 'https://github.com/acme/demo/pull/11' })];
+      const { forge } = fakeForge({ states: { 11: 'open' }, prs: [openPr(11, 'cez/aaaaaaaa', tip)], checks: { 11: 'pending' } });
+      const { payload } = await classesOf({ runs, forge });
+      expect(row(payload, 'cez/aaaaaaaa')).toMatchObject({ class: 'active', pr: { number: 11, state: 'open', checks: 'pending' } });
+      expect(payload.prStateKnown).toBe(true);
+    });
+
     it('leaves the CI status absent when the checks query fails or knows none', async () => {
       const tip = await taskBranch(root, 'feature/login', 1);
       for (const checks of ['fail', {}] as const) {

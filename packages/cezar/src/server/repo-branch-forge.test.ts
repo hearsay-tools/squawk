@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CHECKS_MAX } from '@open-mercato/cezar-contract/github';
 import { projectBranchForge } from './repo-branch-forge.ts';
 
 describe('projectBranchForge', () => {
@@ -38,5 +39,22 @@ describe('projectBranchForge', () => {
     const none = projectBranchForge(async () => null);
     expect(await none.openPrs?.('/repo')).toEqual({ available: false, prs: [] });
     expect(await none.prChecks?.('/repo', [8])).toEqual({});
+  });
+
+  it('asks CI status in batches the forge accepts, so a long PR list keeps its tail', async () => {
+    const asked: number[][] = [];
+    const client = {
+      // A driver that keeps only the first CHECKS_MAX numbers of one call, as the GitHub one does.
+      checks: async (numbers: number[]) => {
+        asked.push(numbers);
+        return { available: true as const, checks: Object.fromEntries(numbers.slice(0, CHECKS_MAX).map((n) => [n, 'passing' as const])) };
+      },
+    };
+    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, client: client as never }));
+    const numbers = Array.from({ length: CHECKS_MAX + 1 }, (_, index) => index + 1);
+    const checks = await forge.prChecks?.('/repo', numbers);
+    expect(Object.keys(checks ?? {})).toHaveLength(CHECKS_MAX + 1);
+    expect(checks?.[CHECKS_MAX + 1]).toBe('passing');
+    expect(asked.every((batch) => batch.length <= CHECKS_MAX)).toBe(true);
   });
 });

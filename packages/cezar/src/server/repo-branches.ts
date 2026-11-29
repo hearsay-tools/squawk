@@ -468,8 +468,10 @@ async function mergedPrBranches(root: string, prBase: string | null, baseSha: st
 async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Draft[], named: Draft[], prBase: string | null, baseSha: string | null, options?: ClassifyOptions) {
   const displayPrs = options?.diffStats !== false;
   const empty = { prByBranch: new Map<string, RepoBranchEntry['pr']>(), mergedByPr: new Map<string, ForgePr[]>(), incomplete: new Set<string>() as ReadonlySet<string> };
-  if (pending.length === 0 && named.length === 0) return { ...empty, prStateKnown: true };
-  if (!input.hasRemote) return { ...empty, prStateKnown: false };
+  // No verdict hangs on PR state; a full scan still reads it to show each task branch its PR.
+  const nothingToDecide = pending.length === 0 && named.length === 0;
+  if (nothingToDecide && !displayPrs) return { ...empty, prStateKnown: true };
+  if (!input.hasRemote) return { ...empty, prStateKnown: nothingToDecide };
   const taskRows = displayPrs ? drafts.filter((d) => d.head.name.startsWith(TASK_PREFIX)) : pending;
   const needHeads = taskRows.filter((d) => !d.run?.pullRequestUrl || refNumberFromUrl(d.run.pullRequestUrl) === null);
   const initialHeads = [...needHeads, ...named].map((d) => d.head.name);
@@ -489,7 +491,7 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   for (const pr of list.prs) byHead.set(pr.headRefName, [...(byHead.get(pr.headRefName) ?? []), pr]);
   selectDisplayedPrs([...needList, ...recordedSettled], byHead, prByBranch);
   const mergedByPr = await mergedPrBranches(input.root, prBase, baseSha, [...pending, ...named], byHead);
-  return { prByBranch, mergedByPr, incomplete: list.incomplete, prStateKnown: available && list.available };
+  return { prByBranch, mergedByPr, incomplete: list.incomplete, prStateKnown: nothingToDecide || (available && list.available) };
 }
 
 /** One open-PR listing per full scan, asked beside the classification's own lookups; none for the

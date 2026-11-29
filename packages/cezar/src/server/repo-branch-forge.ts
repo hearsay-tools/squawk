@@ -4,7 +4,7 @@
  * in full is reported, never read as "no PR".
  */
 import type { BranchPrState } from '@open-mercato/cezar-contract';
-import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
+import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import { readQueue } from './bounded-read-cache.ts';
 import type { ForgeBranchPullRequest, ForgeHeadPullRequests, ForgeOpenPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
@@ -96,9 +96,12 @@ export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjec
       return client?.openPullRequests ? client.openPullRequests().catch(() => none) : none;
     },
     async prChecks(repoRoot, numbers) {
-      if (numbers.length === 0) return {};
       const client = (await resolve(repoRoot))?.client;
-      return client?.checks ? client.checks([...numbers]).then(knownChecks, () => ({})) : {};
+      if (numbers.length === 0 || !client?.checks) return {};
+      // One call per CHECKS_MAX numbers: a driver keeps only that many of one call.
+      const batches = await Promise.all(Array.from({ length: Math.ceil(numbers.length / CHECKS_MAX) }, (_, i) =>
+        client.checks!(numbers.slice(i * CHECKS_MAX, (i + 1) * CHECKS_MAX)).then(knownChecks, () => ({}))));
+      return Object.assign({}, ...batches) as Record<number, BranchPrChecks>;
     },
   };
 }
