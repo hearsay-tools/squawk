@@ -1,5 +1,5 @@
 # Forge plugin seam and bundled GitHub forge
-Status: active
+Status: done
 
 Epic hearsay-tools/squawk#4425. Step 5 (third epic) of
 [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md). Builds on
@@ -326,8 +326,7 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 
 ## Plan
 
-Six child issues execute after S0 lands on `main`. The task breakdown is in
-[the working plan](2026-11-28-forge-plugin-seam-plan.md).
+Six child issues executed after S0 landed on `main`:
 
 | Slice | Issue | Scope | Baseline | Depends on |
 | --- | --- | --- | --- | --- |
@@ -338,3 +337,82 @@ Six child issues execute after S0 lands on `main`. The task breakdown is in
 | S4 | hearsay-tools/squawk#4474 | PR waits through the forge, core scheduler, refusals of decision 4 | 70 | S3 |
 | S5 | hearsay-tools/squawk#4475 | GitHub into `features/github/`, zero outside imports | 70 | S4, hearsay-tools/squawk#4469 |
 | S6 | hearsay-tools/squawk#4476 | Host forge fixture acceptance, live run, ADR 0074, Squeal counts, close-out | 70 | S5 |
+
+## Implementation record
+
+Completed on 2026-11-29 across seven slices:
+
+- **S0 (spec, plan and child issues):** PR hearsay-tools/squawk#4479 (merged at `7a3052996`).
+- **S1 (forge registry and `registerForge`, closes hearsay-tools/squawk#4471):** PR
+  hearsay-tools/squawk#4482 (merged at `f5eef87c1`).
+- **S2 (PR URL and identity widening, closes hearsay-tools/squawk#4472):** PR
+  hearsay-tools/squawk#4481 (merged at `c468d9688`).
+- **S3 (draft-PR split and dispatch, closes hearsay-tools/squawk#4473):** PR
+  hearsay-tools/squawk#4486 (merged at `1158c8641`).
+- **S4 (PR waits through the forge, closes hearsay-tools/squawk#4474):** PR
+  hearsay-tools/squawk#4494 (merged at `7a518e226`).
+- **S5 (GitHub into `features/github/`, closes hearsay-tools/squawk#4475):** PR
+  hearsay-tools/squawk#4498. It also added `workflows/absent-github-feature.test.ts`.
+- **S6 (acceptance and close-out, closes hearsay-tools/squawk#4476 and
+  hearsay-tools/squawk#4425):** the plain-JS forge fixture `plugin/__fixtures__/external-forge/`
+  and `plugin/external-forge-plugin.test.ts`,
+  [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md), the docs, the
+  Squeal counts and the live run below; deleted the `-plan.md` file.
+
+No slice changed a signature in the forge definition after S5; the refinements are recorded in
+§ The forge definition.
+
+### Final Squeal rule-5 selection counts
+
+Measured at `edab9e869` (S5's head `87257f0c9` plus S6) with `squeal status <path> --json`,
+`.selection.testFiles`. Every answer had `selection.result: "pass"` and `complete: true` and no
+`selection.reason` (Squeal sets a reason only for an answer that is not a pass); the closure
+method is "static imports plus declared inputs". Each count includes the 101 browser spec files.
+
+| Baseline path (`e1de2a71d`) | Baseline | Path now | After |
+| --- | --- | --- | --- |
+| `src/server/forge/index.ts` | 391 | deleted; its parts are `src/core/forge-registry.ts`, `src/server/project-forge.ts` and `src/features/github/index.ts` | 1,074 / 742 / 708 |
+| `src/server/forge/github.ts` | 404 | `src/features/github/github.ts` | 721 |
+| `src/server/forge/types.ts` | 119 | `src/features/github/types.ts` | 115 |
+| `src/ci-wait/supervisor.ts` | 213 | same | 218 |
+| `src/ci-wait/github.ts` | 468 | `src/features/github/ci-wait/github.ts` | 733 |
+| `src/ci-wait/pr-wait-kind.ts` | 711 | same | 717 |
+| `src/runs/pull-requests.ts` | 907 | same | 910 |
+| `src/merge-observations.ts` | 468 | `src/features/github/merge-observations.ts` | 734 |
+| `src/server/github-routes.ts` | 256 | same | 261 |
+
+The GitHub code went up, not down. `built-in-forges.testkit.ts` registers the GitHub forge
+through `features/github/index.ts`, and since S4 `built-in-wait-kinds.testkit.ts` imports it so
+that the shipped wait kinds have the shipped forges. Thirty-nine shared testkits import one of
+the two, so a test that seals the shipped wait kinds or builds a run manager now selects the
+GitHub forge. The forge-neutral files (`ci-wait/supervisor.ts`, `ci-wait/pr-wait-kind.ts`,
+`runs/pull-requests.ts`, `server/github-routes.ts`) changed by at most 6, from new tests.
+Seal the wait kinds with an empty forge registry in the shared testkits to lower the GitHub
+counts.
+
+### Sanitized live acceptance record (2026-11-29)
+
+- **Setup:** `npm run build` at `edab9e869` (`check:pack ok`, bundled features `automations,
+  github, jobs, mcp`). `node packages/cezar/dist/index.js serve` on a loopback port with
+  `HSQ_HOME` and `CEZ_HOME` set to the same empty temporary folder, `HSQ_ARCHIVE_ON_MERGE=1`, and
+  a temporary clone of hearsay-tools/squawk whose `origin` is the `github.com` repository.
+  `GET /api/v1/health` answered `forge.kind: "github"`; the project list had only the clone,
+  with `forge: "github"`.
+- **Draft PR:** a task on `claude` (`haiku`) changed one line of `docs/areas/cli.md` and stopped at
+  the review gate. `POST /api/v1/runs/<id>/pr` answered `201` with
+  `https://github.com/hearsay-tools/squawk/pull/4500` and `dryRun: false`: Squawk pushed
+  `cez/a2939021`, and the GitHub forge's `createPullRequest` opened a draft PR into `main` with
+  that one file. The run settled `done` with the PR URL.
+- **Checks wait:** the same task, continued, called `cezar_wait` with `kind: "pr"`,
+  `until: "checks"` and `timeout_seconds: 1500`. The answer was `ok: true`, `wait_phase: "open"`,
+  summary "CI for hearsay-tools/squawk#4500", head `4c19358a8`. The wait
+  resolved 3 min 41 s later with `outcome: "passed"`, 31 checks, `mergeable: "MERGEABLE"`, and
+  woke the task, which ended with `cezar_done`.
+- **Archive on merge:** a second task declared the already-merged PR hearsay-tools/squawk#4494
+  (`CEZ:PR=4494`, recorded as `source: "declared"`) and ended `done`. Within one poll the
+  archive-on-merge coordinator archived it: `autoArchive.reason: "pull-requests-merged"`,
+  `pullRequests: [{ owner: "hearsay-tools", repo: "squawk", number: 4494, mergedAt:
+  "2026-11-29T11:29:38Z" }]`.
+- **Cleanup:** PR hearsay-tools/squawk#4500 closed without merging and its branch deleted; the
+  temporary home and clone removed.
+
