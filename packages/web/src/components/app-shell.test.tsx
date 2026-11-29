@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link as RouterLink, MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AppShell, routeOwnsScrollArrival, type AppShellProps } from './app-shell'
+import { AppShell, routeOwnsScrollArrival, scrollArrivalKey, type AppShellProps } from './app-shell'
 import { ThemeProvider } from './theme-provider'
 
 afterEach(() => {
@@ -227,6 +227,19 @@ describe('AppShell', () => {
     expect(routeOwnsScrollArrival('/tasks/run-1/changes')).toBe(false)
     expect(routeOwnsScrollArrival('/p/cezar/tasks/run-1/files')).toBe(false)
     expect(routeOwnsScrollArrival('/tasks')).toBe(false)
+  })
+
+  it('keys a desktop commit list and its selected commits on one scroll position, and a phone path alone', () => {
+    expect(scrollArrivalKey('/tasks/run-1/commits/abc123', true)).toBe('/tasks/run-1/commits')
+    expect(scrollArrivalKey('/p/cezar/tasks/run-1/commits', true)).toBe('/p/cezar/tasks/run-1/commits')
+    expect(scrollArrivalKey('/p/cezar/git/commits/abc123', true)).toBe('/p/cezar/git')
+    expect(scrollArrivalKey('/git/commits', true)).toBe('/git')
+    expect(scrollArrivalKey('/git', true)).toBe('/git')
+    // Other views key on their own path.
+    expect(scrollArrivalKey('/tasks/run-1/changes', true)).toBe('/tasks/run-1/changes')
+    expect(scrollArrivalKey('/git/branches', true)).toBe('/git/branches')
+    // A phone's commit page is a page of its own.
+    expect(scrollArrivalKey('/tasks/run-1/commits/abc123', false)).toBe('/tasks/run-1/commits/abc123')
   })
 
   it('renders primary views as named router links', () => {

@@ -1,5 +1,5 @@
-import { FileCodeIcon, GitCommitHorizontalIcon, TriangleAlertIcon } from '@/components/design-icons'
-import { useRef, useState } from 'react'
+import { FileCodeIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
+import { useRef } from 'react'
 import { useParams } from 'react-router'
 import { useQueries } from '@tanstack/react-query'
 
@@ -10,24 +10,25 @@ import { getRunCommit } from '@/api/client-runs'
 import { queryKeys, useRun, useRunCommit, useRunCommits } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat, RunCommit } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
-import { Diff, type DiffHandle, type DiffMode } from '@/components/diff'
+import type { DiffHandle } from '@/components/diff'
+import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { CommitDetail } from '@/components/diff/commit-detail'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
 import { ChangeCounts } from '@/components/diff/change-counts'
-import { DiffStat as DiffStatPrimitive, Sha } from '@/components/data-primitives'
+import { Sha } from '@/components/data-primitives'
 import { CommitDiffPanel } from '@/components/diff/commit-diff-panel'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
-import { gitAge } from '../repo-git/git-sections'
 import { RunHeader } from '../task-thread/run-header'
 import { CommitList } from './commit-list'
-import { DiffViewToggles } from './diff-controls'
 import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 
 /**
- * `/tasks/:id/commits` — the run's own commits (`<base>..HEAD`), auto-selecting the newest
- * commit so its structured diff renders immediately beside the commit list, while each row
- * still deep-links to `/tasks/:id/commits/:sha`.
+ * `/tasks/:id/commits[/:sha]` — the run's own commits (`<base>..HEAD`) in a code workbench: the
+ * list on the left, the selected commit's diff on the right. The URL names the selection, and the
+ * newest commit stands in when it names none, so a row click updates the right pane in place.
+ * A phone opens a named commit on a single-column page with a back link.
  */
 export function TaskCommitsRoute() {
   const { id } = useParams<{ id: string }>()
@@ -41,12 +42,15 @@ export function TaskCommitsRoute() {
 function CommitsView({ run }: { run: ApiRun }) {
   const { sha } = useParams<{ sha: string }>()
   const commits = useRunCommits(run.id, engineOwnsRun(run))
-  const firstSha = commits.data?.commits[0]?.sha
+  const desktop = useIsDesktop()
+  // Desktop keeps the list beside the commit the URL names, or beside the newest one. A phone
+  // opens a named commit on a page of its own.
+  const selectedSha = sha ?? commits.data?.commits[0]?.sha
 
   return (
     <ReadingPage route="task-commits" density={pageShellDensity(commits.data?.commits.length ?? 0)} flushPadding>
       <RunHeader run={run} tab="commits" />
-      {sha ? (
+      {sha && !desktop ? (
         <CommitDiffView runId={run.id} sha={sha} />
       ) : commits.isPending ? (
         <p data-slot="commits-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
@@ -73,7 +77,7 @@ function CommitsView({ run }: { run: ApiRun }) {
           subtitle="This task hasn't committed anything on its branch. Autosave commits and any the agent makes appear here."
         />
       ) : (
-        <CommitsWorkspace run={run} commits={commits.data.commits} selectedSha={firstSha} />
+        <CommitsWorkspace run={run} commits={commits.data.commits} selectedSha={selectedSha} />
       )}
     </ReadingPage>
   )
@@ -91,103 +95,43 @@ function CommitsWorkspace({
   const activeCommit = useRunCommit(run.id, selectedSha)
   const commitStats = useCommitStats(run.id, commits)
   const diffRef = useRef<DiffHandle | null>(null)
-  const desktop = useIsDesktop()
-  const [mode, setMode] = useState<DiffMode>('unified')
-  const [wrap, setWrap] = useState(true)
-  const effectiveMode: DiffMode = desktop ? mode : 'unified'
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 py-5 md:px-9 lg:flex-row lg:items-start">
-      <div className="w-full shrink-0 lg:w-[380px] xl:w-[420px]">
-        <CommitList
-          slot="task-commits"
-          selectedSha={selectedSha}
-          heading={
-            <h2 className="text-sm font-semibold text-foreground">
-              {commits.length} {commits.length === 1 ? 'commit' : 'commits'} in this task
-            </h2>
-          }
-          className="w-full"
-          commits={commits.map((commit: RunCommit) => ({
-            ...commit,
-            href: `/tasks/${run.id}/commits/${commit.sha}`,
-            stat: commitStats.get(commit.sha),
-          }))}
-        />
-        {selectedSha && activeCommit.data && activeCommit.data.files.length > 0 ? (
-          <CommitFiles
-            runId={run.id}
-            sha={selectedSha}
-            files={activeCommit.data.files}
-            onPick={(path) => diffRef.current?.scrollToPath(path)}
+    <CodeWorkbench
+      className="px-4 py-5 md:px-9"
+      treeSlot="task-commits-pane"
+      tree={
+        <>
+          <CommitList
+            slot="task-commits"
+            selectedSha={selectedSha}
+            heading={
+              <h2 className="text-sm font-semibold text-foreground">
+                {commits.length} {commits.length === 1 ? 'commit' : 'commits'} in this task
+              </h2>
+            }
+            className="w-full"
+            commits={commits.map((commit: RunCommit) => ({
+              ...commit,
+              href: `/tasks/${run.id}/commits/${commit.sha}`,
+              stat: commitStats.get(commit.sha),
+            }))}
           />
-        ) : null}
-      </div>
-
-      {selectedSha ? (
-        <section
-          data-slot="task-commit-preview"
-          data-sha={selectedSha}
-          className="min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card"
-        >
-          {activeCommit.isPending ? (
-            <p className="px-4 py-8 text-center text-xs text-muted-foreground">Loading commit diff…</p>
-          ) : activeCommit.isError ? (
-            <CenteredState
-              icon={<TriangleAlertIcon size={16} />}
-              tone="danger"
-              heading="h2"
-              title="Could not load commit diff"
-              subtitle={activeCommit.error.message}
+          {selectedSha && activeCommit.data && activeCommit.data.files.length > 0 ? (
+            <CommitFiles
+              runId={run.id}
+              sha={selectedSha}
+              files={activeCommit.data.files}
+              onPick={(path) => diffRef.current?.scrollToPath(path)}
             />
-          ) : (
-            <>
-              <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <h3 className="break-words text-sm leading-snug font-semibold text-foreground">{activeCommit.data.subject}</h3>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                    <span>{activeCommit.data.author}</span>
-                    <span aria-hidden="true">·</span>
-                    <span title={activeCommit.data.when}>{gitAge(activeCommit.data.when)}</span>
-                    <span aria-hidden="true">·</span>
-                    <Sha sha={activeCommit.data.sha ?? selectedSha} variant="inline" />
-                    {activeCommit.data.stat ? (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <DiffStatPrimitive stat={activeCommit.data.stat} />
-                      </>
-                    ) : null}
-                  </p>
-                </div>
-                <span className="flex shrink-0 items-center gap-1.5">
-                  <DiffViewToggles mode={mode} wrap={wrap} onModeChange={setMode} onWrapChange={setWrap} />
-                </span>
-              </div>
-              {!activeCommit.data.files || activeCommit.data.files.length === 0 ? (
-                <CenteredState
-                  icon={<GitCommitHorizontalIcon size={16} />}
-                  tone="neutral"
-                  heading="h2"
-                  title="No file changes"
-                  subtitle="This commit carries no diff of its own — a merge commit's changes live on the commits it merged."
-                />
-              ) : (
-                <div className="p-4 [--diff-sticky-top:0px]">
-                  <Diff
-                    viewRef={diffRef}
-                    files={activeCommit.data.files}
-                    mode={effectiveMode}
-                    wrap={wrap}
-                    totals={false}
-                    className="min-w-0"
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </section>
+          ) : null}
+        </>
+      }
+    >
+      {selectedSha ? (
+        <CommitDetail commit={activeCommit} sha={selectedSha} slot="task-commit-preview" heading="h3" diffRef={diffRef} />
       ) : null}
-    </div>
+    </CodeWorkbench>
   )
 }
 

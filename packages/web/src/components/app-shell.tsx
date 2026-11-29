@@ -34,6 +34,7 @@ import {
   readStoredSidebarWidth,
   writeStoredSidebarWidth,
 } from '@/lib/sidebar-width'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 /** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
  *  `md:hidden` / `md:flex` classes below — they are the same breakpoint expressed twice, once
@@ -100,6 +101,18 @@ export function routeOwnsScrollArrival(pathname: string): boolean {
 }
 
 /**
+ * What the shell's scroll reset keys on. On desktop a commit list and its selected commit share
+ * one view (hearsay-tools/squawk#4378), so `/tasks/:id/commits[/:sha]` and `/git[/commits[/:sha]]`
+ * each keep one scroll position while the selection changes. A phone opens a commit on a page of
+ * its own, so every path keys alone there.
+ */
+export function scrollArrivalKey(pathname: string, desktop: boolean): string {
+  if (!desktop) return pathname
+  const list = pathname.replace(/\/commits\/[^/]+\/?$/, '/commits')
+  return list.endsWith('/git/commits') ? list.slice(0, -'/commits'.length) : list
+}
+
+/**
  * The cockpit's app shell: a fixed sidebar plus a single scrolling main region.
  *
  * Layout contract (spec, "App shell & navigation"):
@@ -153,6 +166,7 @@ export function AppShell({
   const mobileNavTrigger = React.useRef<HTMLButtonElement | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
   const routeOwnsArrival = routeOwnsScrollArrival(pathname)
+  const scrollKey = scrollArrivalKey(pathname, useIsDesktop())
 
   // The scroller PERSISTS across routes (it is the shell's, not the view's), so without this
   // a deep scroll on one page carries into the next — most visibly on mobile, where Tasks or
@@ -163,7 +177,7 @@ export function AppShell({
     if (routeOwnsArrival) return
     const main = mainRef.current
     if (main) main.scrollTop = 0
-  }, [pathname, routeOwnsArrival, gitRepositoryView])
+  }, [scrollKey, routeOwnsArrival, gitRepositoryView])
 
   // Close on route change. Without this the drawer survives the navigation it triggered and sits
   // on top of the view the user just asked for — and back/forward and the ⌘K palette (Step 4.3)

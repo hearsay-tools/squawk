@@ -1,0 +1,58 @@
+import type { UseQueryResult } from '@tanstack/react-query'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { RepoCommitPayload } from '@open-mercato/cezar-api-client'
+
+import { CommitDetail } from './commit-detail'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const loaded = (sha: string) =>
+  ({
+    isPending: false,
+    isError: false,
+    data: { sha, subject: `Commit ${sha}`, author: 'Ada', when: '2 hours ago', files: [], stat: { adds: 0, dels: 0, files: 0 } },
+  }) as unknown as UseQueryResult<RepoCommitPayload, Error>
+
+/** The pane inside the shell's scroller, with its top `paneTop` px from the scroller's top. */
+function renderPane(sha: string, paneTop: number) {
+  const scrollIntoView = vi.fn()
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.getAttribute('data-slot') === 'main' ? 0 : paneTop
+    return { top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: top, toJSON: () => ({}) }
+  })
+  HTMLElement.prototype.scrollIntoView = scrollIntoView
+  const view = render(
+    <main data-slot="main">
+      <CommitDetail commit={loaded(sha)} sha={sha} slot="repo-commit-preview" />
+    </main>,
+  )
+  const select = (next: string) =>
+    view.rerender(
+      <main data-slot="main">
+        <CommitDetail commit={loaded(next)} sha={next} slot="repo-commit-preview" />
+      </main>,
+    )
+  return { scrollIntoView, select }
+}
+
+describe('CommitDetail', () => {
+  it('scrolls a new selection into view when the pane top sits above the visible area', () => {
+    const { scrollIntoView, select } = renderPane('a1', -400)
+    // The first render is the page arriving: the shell owns that offset.
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    select('b2')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.calls[0]?.[0]).toMatchObject({ block: 'start' })
+  })
+
+  it('leaves the scroll alone when the pane top is already visible', () => {
+    const { scrollIntoView, select } = renderPane('a1', 40)
+    select('b2')
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+})

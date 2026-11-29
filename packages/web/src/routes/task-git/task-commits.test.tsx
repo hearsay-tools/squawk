@@ -60,7 +60,7 @@ const COMMIT_DETAIL = {
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
-function renderCommits(run: ApiRun, commits: RunCommitsResponse) {
+function renderCommits(run: ApiRun, commits: RunCommitsResponse, entry = '/tasks/r1/commits') {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input).replace('?archived=recent', '')
     if (path === '/api/v1/runs/r1') return json(run)
@@ -75,9 +75,10 @@ function renderCommits(run: ApiRun, commits: RunCommitsResponse) {
   }))
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/tasks/r1/commits']}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/tasks/:id/commits" element={<TaskCommitsRoute />} />
+          <Route path="/tasks/:id/commits/:sha" element={<TaskCommitsRoute />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -105,6 +106,26 @@ describe('the Commits tab route', () => {
     // Every commit row carries its ± stat, not only the selected one.
     const secondRow = document.querySelector(`[data-slot="task-commits"] a[href="/tasks/r1/commits/${'b'.repeat(40)}"]`)
     await waitFor(() => expect(secondRow?.textContent).toContain('+7'))
+  })
+
+  it('on desktop keeps the list beside the commit a deep link names, marking its row', async () => {
+    renderCommits(RUN, COMMITS, `/tasks/r1/commits/${'b'.repeat(40)}`)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit-preview"]')?.getAttribute('data-sha')).toBe('b'.repeat(40)))
+    await waitFor(() => expect(screen.getByRole('heading', { level: 3, name: 'Start the task' })).toBeTruthy())
+    expect(screen.getByRole('heading', { name: '2 commits in this task' })).toBeTruthy()
+    const selected = document.querySelector('[data-slot="task-commits"] [aria-current="true"]')
+    expect(selected?.getAttribute('data-sha')).toBe('b'.repeat(40))
+    expect(document.querySelector('[data-slot="commit-back"]')).toBeNull()
+  })
+
+  it('on a phone opens a deep-linked commit on its own page with a way back to the list', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    // The phone run header watches its tab row with a ResizeObserver; jsdom has none.
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    renderCommits(RUN, COMMITS, `/tasks/r1/commits/${'b'.repeat(40)}`)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit"] [data-slot="commit-meta"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="task-commits"]')).toBeNull()
+    expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe('/tasks/r1/commits')
   })
 
   it('parks the diff file headers flush at the top, with no 16px sticky offset', async () => {
