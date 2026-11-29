@@ -76,12 +76,13 @@ function useElementWidth(element: { current: HTMLElement | null }): number {
 
 /** A focusable vertical separator: drag, ←/→, Home/End, and Enter or a double-click to reset. */
 function WorkbenchDivider({ width, max, onResize }: { width: number; max: number; onResize: (width: number) => void }) {
-  const origin = useRef<{ x: number; width: number } | null>(null)
+  // One drag per pointer: a second finger neither starts another drag nor moves or ends this one.
+  const origin = useRef<{ pointerId: number; x: number; width: number } | null>(null)
   const [dragging, setDragging] = useState(false)
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    origin.current = { x: event.clientX, width }
+    if (event.button !== 0 || origin.current) return
+    origin.current = { pointerId: event.pointerId, x: event.clientX, width }
     event.currentTarget.setPointerCapture?.(event.pointerId)
     // No text selection while dragging, but keep the keyboard on the handle afterwards.
     event.preventDefault()
@@ -90,10 +91,10 @@ function WorkbenchDivider({ width, max, onResize }: { width: number; max: number
   }
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const start = origin.current
-    if (start) onResize(start.width + (event.clientX - start.x))
+    if (start?.pointerId === event.pointerId) onResize(start.width + (event.clientX - start.x))
   }
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (!origin.current) return
+    if (origin.current?.pointerId !== event.pointerId) return
     origin.current = null
     setDragging(false)
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)

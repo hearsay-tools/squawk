@@ -77,6 +77,23 @@ describe('CodeWorkbench', () => {
     expect(treeWidth()).toBe(`${DEFAULT_WORKBENCH_TREE_WIDTH}px`)
   })
 
+  it('binds a drag to the pointer that started it: a second finger neither moves nor ends it', () => {
+    renderWorkbench()
+    const divider = screen.getByRole('separator', { name: 'Resize the file tree' })
+
+    fireEvent.pointerDown(divider, { button: 0, clientX: 300, pointerId: 1 })
+    fireEvent.pointerDown(divider, { button: 0, clientX: 600, pointerId: 2 })
+    fireEvent.pointerMove(divider, { clientX: 700, pointerId: 2 })
+    fireEvent.pointerUp(divider, { clientX: 700, pointerId: 2 })
+    expect(treeWidth()).toBe(`${DEFAULT_WORKBENCH_TREE_WIDTH}px`)
+
+    fireEvent.pointerMove(divider, { clientX: 320, pointerId: 1 })
+    expect(treeWidth()).toBe(`${DEFAULT_WORKBENCH_TREE_WIDTH + 20}px`)
+    fireEvent.pointerUp(divider, { clientX: 320, pointerId: 1 })
+    fireEvent.pointerMove(divider, { clientX: 400, pointerId: 1 })
+    expect(treeWidth()).toBe(`${DEFAULT_WORKBENCH_TREE_WIDTH + 20}px`)
+  })
+
   it('reserves a 44px touch target on a coarse pointer', () => {
     renderWorkbench()
     expect(screen.getByRole('separator', { name: 'Resize the file tree' }).className).toContain('any-pointer-coarse:w-11')
