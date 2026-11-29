@@ -2,6 +2,7 @@ import { FileIcon } from 'lucide-react'
 import { ChevronRightIcon, FolderIcon } from '@/components/design-icons'
 import { useState } from 'react'
 
+import { MiddleTruncatedName } from '@/components/code-workbench/middle-truncated-name'
 import { cn } from '@/lib/utils'
 
 import type { TreeDir, TreeFile } from './file-tree'
@@ -74,7 +75,7 @@ function DirNode({
           className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-90')}
         />
         <FolderIcon size={16} aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate font-medium">{dir.name}</span>
+        <span title={dir.path} className="min-w-0 truncate font-medium">{dir.name}</span>
         <Counts adds={dir.adds} dels={dir.dels} />
       </button>
       {open ? (
@@ -124,7 +125,7 @@ function FileNode({
         style={{ paddingLeft: `${24 + depth * 14}px` }}
       >
         <FileIcon aria-hidden="true" className={cn('size-3.5 shrink-0', statusTone[file.status])} />
-        <span className="min-w-0 truncate">{file.name}</span>
+        <MiddleTruncatedName name={file.name} path={file.path} />
         <Counts adds={file.adds} dels={file.dels} />
       </button>
     </li>

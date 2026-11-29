@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ApiError } from '@/api/client'
 import { useRepoChanges } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
+import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -86,16 +87,19 @@ export function RepoChangesSection() {
               </span>
             </span>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col items-stretch gap-5 [--diff-sticky-top:0px] md:flex-row md:items-start">
-            {/* Same deal as the task Changes tab: sticky AND its own scroller, so a long file list
-                never has to drag the diff to the bottom to show its last row. */}
-            <aside
-              data-slot="changes-tree-pane"
-              className="md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)] w-full md:w-60 shrink-0 overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3.5 lg:w-[288px]"
-            >
-              <h2 data-slot="changes-tree-heading" className="mb-3 border-b border-border pb-3 text-xs font-semibold">Changed files</h2>
-              <ChangesTree root={tree} selected={selected} onSelect={selectFile} />
-            </aside>
+          {/* Same deal as the task Changes tab: sticky AND its own scroller, so a long file list
+              never has to drag the diff to the bottom to show its last row. */}
+          <CodeWorkbench
+            className="gap-5 [--diff-sticky-top:0px] md:gap-0"
+            treeSlot="changes-tree-pane"
+            treeClassName="overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3.5 md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)]"
+            tree={
+              <>
+                <h2 data-slot="changes-tree-heading" className="mb-3 border-b border-border pb-3 text-xs font-semibold">Changed files</h2>
+                <ChangesTree root={tree} selected={selected} onSelect={selectFile} />
+              </>
+            }
+          >
             <Diff
               files={files}
               viewRef={diffRef}
@@ -108,7 +112,7 @@ export function RepoChangesSection() {
               totals={false}
               className="min-w-0 flex-1"
             />
-          </div>
+          </CodeWorkbench>
         </>
       )}
     </section>

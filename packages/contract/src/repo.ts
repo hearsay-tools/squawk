@@ -278,6 +278,9 @@ export const worktreeDirEntrySchema = z.object({
   name: z.string(),
   type: z.enum(['dir', 'file']),
   size: z.number().optional(),
+  /** A folder holding only one folder: the path from the listed folder down that single-child
+   *  chain (`packages/web/src`), so the tree draws it as one row. Absent when it is `name`. */
+  chain: z.string().optional(),
 });
 export type WorktreeDirEntry = z.infer<typeof worktreeDirEntrySchema>;
 
