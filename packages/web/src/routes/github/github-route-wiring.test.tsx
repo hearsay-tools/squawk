@@ -169,6 +169,8 @@ const ROUTE_WAIT = { timeout: 5_000 }
 const TEST_TIMEOUT = 30_000
 
 beforeEach(() => {
+  // jsdom has no scrollIntoView; Back reveals the open hit's row with it.
+  Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal(
     'ResizeObserver',
     ListViewportResizeObserver,
@@ -207,6 +209,10 @@ describe('cross-state hits stay open across a real route navigation (#730)', () 
       expect(searchBox()?.value).toBe('4507')
       expect(within(hits() as HTMLElement).getByRole('button', { name: new RegExp(CLOSED_ISSUE.title) })).toBeTruthy()
     }, ROUTE_WAIT)
+    // Back lands on the hit it opened, still open.
+    const row = within(hits() as HTMLElement).getByRole('button', { name: new RegExp(CLOSED_ISSUE.title) })
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(row)
   }, TEST_TIMEOUT)
 
   it('/github/prs → /github/prs/:n keeps the clicked hit', async () => {
