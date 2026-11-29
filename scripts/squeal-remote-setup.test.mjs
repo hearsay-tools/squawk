@@ -107,9 +107,10 @@ exit 0
   };
 }
 
-test('squeal.config.json wires remote.setup and per-file requires.commands for browser specs', () => {
+test('squeal.config.json wires remote.setup, keeps browser specs local and keeps requires.commands for them', () => {
   const config = JSON.parse(readFileSync(join(repoRoot, 'squeal.config.json'), 'utf8'));
   assert.equal(config.remote?.setup, '.ai/scripts/squeal-remote-setup.sh');
+  assert.deepEqual(config.remote?.alwaysLocal, ['packages/web/e2e/*.e2e.ts']);
   assert.deepEqual(config.requires?.commands?.['packages/web/e2e/*.e2e.ts'], ['google-chrome']);
   const setupStat = statSync(join(repoRoot, config.remote.setup));
   assert.notEqual(setupStat.mode & 0o111, 0, 'remote.setup script must be executable');
