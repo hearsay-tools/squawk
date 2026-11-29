@@ -110,3 +110,25 @@ describe('Settings → Appearance: project order', () => {
     expect(document.querySelector(RESET)).toBeNull()
   })
 })
+
+describe('Settings → Appearance: Saved cues', () => {
+  const cueOf = (title: string) =>
+    screen.getByRole('heading', { name: title }).closest('.settings-field')?.querySelector('[data-slot="settings-saved-cue"]')?.textContent
+
+  it('shows the cue after a theme change, which saves in this browser', async () => {
+    renderSection(['cezar'])
+    const theme = await screen.findByRole('radiogroup', { name: 'Theme' })
+    expect(cueOf('Theme')).toBe('')
+    const target = [...theme.querySelectorAll<HTMLElement>('[role="radio"]')].find((radio) => radio.getAttribute('aria-checked') !== 'true')!
+    fireEvent.click(target)
+    expect(cueOf('Theme')).toBe('Saved')
+  })
+
+  it('shows the cue after a density change once the workspace write lands', async () => {
+    renderSection(['cezar'])
+    const density = await screen.findByRole('radiogroup', { name: 'Density' })
+    const target = [...density.querySelectorAll<HTMLElement>('[role="radio"]')].find((radio) => radio.getAttribute('aria-checked') !== 'true')!
+    fireEvent.click(target)
+    await waitFor(() => expect(cueOf('Density')).toBe('Saved'))
+  })
+})

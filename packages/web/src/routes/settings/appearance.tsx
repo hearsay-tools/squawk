@@ -144,6 +144,8 @@ export function AppearanceSection() {
   const { theme, setTheme } = useTheme()
   const { accent, density, width, setAccent, setDensity, setWidth } = useAppearance()
   // Accent, density and width are workspace writes, so each shows the cue once its write lands.
+  // Theme is stored in this browser, so its write is done once setTheme returns.
+  const themeCue = useSavedCue()
   const accentCue = useSavedCue()
   const densityCue = useSavedCue()
   const widthCue = useSavedCue()
@@ -156,8 +158,17 @@ export function AppearanceSection() {
       data-slot="appearance-section"
       className="flex w-full flex-col gap-7 rounded-lg border border-border bg-card p-5"
     >
-      <SettingsField title="Theme" hint="System follows your OS preference. Applies to this browser.">
-        <Segmented slot="appearance-theme" label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
+      <SettingsField title="Theme" hint="System follows your OS preference. Applies to this browser." saved={themeCue.saved}>
+        <Segmented
+          slot="appearance-theme"
+          label="Theme"
+          value={theme}
+          options={THEME_OPTIONS}
+          onChange={(next) => {
+            setTheme(next)
+            themeCue.flash()
+          }}
+        />
       </SettingsField>
 
       {ACCENT_OPTIONS.length > 1 ? (
