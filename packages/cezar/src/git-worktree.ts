@@ -6,7 +6,7 @@ import { ownedWorkspaceSchema } from '@open-mercato/cezar-contract/delegation';
 import { existsSync, realpathSync, type Dirent, type Stats } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { resolveTaskDiffBase } from './git-diff-base.ts';
+import { diffFromMergeBase, resolveTaskDiffAnchor } from './git-diff-base.ts';
 import { withPrivateIndex, type IndexGit, type LiveIndexCheck, type DiffRefusal } from './git-private-index.ts';
 import { isSafeGitRef } from './git-refs.ts';
 import { withWorktreeMutation, type WorktreeGit, type WorktreeGitResult } from './git-worktree-lock.ts';
@@ -609,10 +609,10 @@ async function removeWorktreeLocked(
   return forceRemoveWorktree(repoRoot, worktreePath, branch, reclaimOwnedDirectory, protection, git, beforeRemove);
 }
 
-async function prepareWholeBranchDiff(git: IndexGit, baseBranch: string): Promise<string> {
+/** `git diff <diffArgs>` from the merge-base of `baseBranch` and HEAD to the working tree. */
+async function wholeBranchDiff(git: IndexGit, baseBranch: string, diffArgs: readonly string[]): ReturnType<IndexGit> {
   await git(['add', '-N', '.']); // intent-to-add (private index, hearsay-tools/cezarion#1080): untracked files show up
-  const mergeBase = await git(['merge-base', baseBranch, 'HEAD']);
-  return mergeBase.ok && mergeBase.stdout.trim() ? mergeBase.stdout.trim() : baseBranch;
+  return diffFromMergeBase(git, baseBranch, diffArgs);
 }
 
 /**
@@ -630,8 +630,7 @@ export async function worktreeDiff(
 ): Promise<string | DiffRefusal> {
   if (!isSafeGitRef(baseBranch)) return '(diff failed: refusing option-like base ref)';
   return withPrivateIndex(worktreePath, async (git) => {
-    const base = await prepareWholeBranchDiff(git, baseBranch);
-    const res = await git(['diff', base]);
+    const res = await wholeBranchDiff(git, baseBranch, []);
     if (!res.ok) return `(diff failed: ${res.stderr.trim() || 'unknown git error'})`;
     if (res.stdout.length > cap) return `${res.stdout.slice(0, cap)}\n… (diff truncated)`;
     return res.stdout;
@@ -651,8 +650,7 @@ export async function worktreeDiffStat(
 ): Promise<string> {
   if (!isSafeGitRef(baseBranch)) return '';
   return withPrivateIndex(worktreePath, async (git) => {
-    const base = await prepareWholeBranchDiff(git, baseBranch);
-    const res = await git(['diff', '--stat', base]);
+    const res = await wholeBranchDiff(git, baseBranch, ['--stat']);
     return res.ok ? res.stdout.trim() : '';
   });
 }
@@ -700,10 +698,10 @@ export async function worktreeShortstat(
   // Private index (#1080): this runs at every turn end, beside the turn-end autosave.
   return withPrivateIndex(worktreePath, async (git) => {
     await git(['add', '-N', '.']); // intent-to-add: untracked files show up
-    // `resolveTaskDiffBase` may compare two anchors with `git diff --shortstat`, so it
+    // `resolveTaskDiffAnchor` may compare two anchors with `git diff --shortstat`, so it
     // reads the private index too.
-    const { base, repointedHead } = await resolveTaskDiffBase(git, baseBranch, opts);
-    const res = await git(['diff', '--shortstat', base]);
+    const { base, repointedHead, viaMergeBase } = await resolveTaskDiffAnchor(git, baseBranch, opts);
+    const res = viaMergeBase ? await diffFromMergeBase(git, base, ['--shortstat']) : await git(['diff', '--shortstat', base]);
     if (!res.ok) return null;
     // The key stays ABSENT (not `false`) on a normal run: `diffStat` is persisted in
     // `runs.json` and served on the runs API, so the un-narrowed shape must keep

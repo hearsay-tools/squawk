@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { git, type GitResult } from './git-command.ts';
@@ -10,6 +10,44 @@ export type DiffRefusal = { error: string };
 
 export type IndexGit = (args: string[]) => Promise<GitResult>;
 
+/** Entries kept by `realIndexPath`: one per worktree or checkout read. */
+const INDEX_PATH_CACHE_MAX = 512;
+const indexPathCache = new Map<string, { entry: string; path: string }>();
+
+/**
+ * What decides where Git keeps the index of `dir`: the text of a `.git` file (a linked worktree's
+ * `gitdir:` pointer) or the identity of a `.git` directory. Undefined when `dir` has no `.git` of
+ * its own (a subdirectory, not a repository) or it cannot be read: Git is then asked every time.
+ */
+async function dotGitEntry(dir: string): Promise<string | undefined> {
+  const path = join(dir, '.git');
+  try {
+    const entry = await stat(path, { bigint: true });
+    if (entry.isDirectory()) return `dir:${entry.dev}:${entry.ino}`;
+    if (entry.isFile()) return `file:${await readFile(path, 'utf8')}`;
+  } catch { /* No readable `.git` here. */ }
+  return undefined;
+}
+
+/**
+ * `git rev-parse --git-path index` for `dir`, or '' when Git cannot tell. The answer is kept while
+ * the `.git` entry stays the same, so a repeat read starts no process: every turn end reads one
+ * (hearsay-tools/squawk#4430). A worktree removed and added again at the same path can get another
+ * admin directory, and its `.git` file then names it, so the next read asks Git again.
+ */
+async function realIndexPath(dir: string): Promise<string> {
+  const entry = await dotGitEntry(dir);
+  const cached = indexPathCache.get(dir);
+  if (entry !== undefined && cached?.entry === entry) return cached.path;
+  const real = await git(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+  const path = real.ok ? real.stdout.trim() : '';
+  indexPathCache.delete(dir);
+  if (entry === undefined || !path) return path;
+  if (indexPathCache.size >= INDEX_PATH_CACHE_MAX) indexPathCache.delete(indexPathCache.keys().next().value!);
+  indexPathCache.set(dir, { entry, path });
+  return path;
+}
+
 /**
  * Read through a private index copy. Try OS temp, then the Git directory; if neither is
  * writable, check beforeLiveIndex before the real-index fallback. Always remove scratch state.
@@ -19,8 +57,7 @@ export async function withPrivateIndex<T, Refusal = never>(
   read: (git: IndexGit) => Promise<T>,
   beforeLiveIndex?: () => Refusal | undefined,
 ): Promise<T | Refusal> {
-  const real = await git(worktreePath, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
-  const realIndex = real.ok ? real.stdout.trim() : '';
+  const realIndex = await realIndexPath(worktreePath);
   let scratch: string | undefined;
   for (const parent of [tmpdir(), ...(realIndex ? [dirname(realIndex)] : [])]) {
     try {
