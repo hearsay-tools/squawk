@@ -661,6 +661,17 @@ describe('worktreeShortstat — fewer git starts, same numbers (real git)', () =
     expect(commands).toContain('diff --shortstat --merge-base main');
   });
 
+  it('shares one index path read between two reads that start together', async () => {
+    const repo = await fixtureRepo('cez-index-path-shared-');
+    const spawn = vi.spyOn(ChildProcess.prototype as unknown as { spawn(options: { args: string[] }): void }, 'spawn');
+
+    expect(await Promise.all([worktreeShortstat(repo, 'main'), worktreeDiffStat(repo, 'main')])).toEqual([
+      { adds: 0, dels: 0, files: 0 },
+      '',
+    ]);
+    expect(spawn.mock.calls.filter(([options]) => options.args.includes('--git-path'))).toHaveLength(1);
+  });
+
   it('follows a moved HEAD and a rebased base between two turn ends', async () => {
     const repo = await fixtureRepo('cez-moving-anchor-');
     await run('git', ['checkout', '-q', '-b', 'cez/x'], { cwd: repo });

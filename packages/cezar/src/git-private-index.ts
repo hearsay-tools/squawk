@@ -12,7 +12,7 @@ export type IndexGit = (args: string[]) => Promise<GitResult>;
 
 /** Entries kept by `realIndexPath`: one per worktree or checkout read. */
 const INDEX_PATH_CACHE_MAX = 512;
-const indexPathCache = new Map<string, { entry: string; path: string }>();
+const indexPathCache = new Map<string, { entry: string; path: Promise<string> }>();
 
 /**
  * What decides where Git keeps the index of `dir`: the text of a `.git` file (a linked worktree's
@@ -37,15 +37,22 @@ async function dotGitEntry(dir: string): Promise<string | undefined> {
  */
 async function realIndexPath(dir: string): Promise<string> {
   const entry = await dotGitEntry(dir);
+  if (entry === undefined) return askIndexPath(dir);
   const cached = indexPathCache.get(dir);
-  if (entry !== undefined && cached?.entry === entry) return cached.path;
-  const real = await git(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
-  const path = real.ok ? real.stdout.trim() : '';
+  // A read in flight is shared: a turn end and a settlement diff often start together.
+  if (cached?.entry === entry) return cached.path;
+  const kept = { entry, path: askIndexPath(dir) };
   indexPathCache.delete(dir);
-  if (entry === undefined || !path) return path;
   if (indexPathCache.size >= INDEX_PATH_CACHE_MAX) indexPathCache.delete(indexPathCache.keys().next().value!);
-  indexPathCache.set(dir, { entry, path });
+  indexPathCache.set(dir, kept);
+  const path = await kept.path;
+  if (!path && indexPathCache.get(dir) === kept) indexPathCache.delete(dir);
   return path;
+}
+
+async function askIndexPath(dir: string): Promise<string> {
+  const real = await git(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'index']);
+  return real.ok ? real.stdout.trim() : '';
 }
 
 /**
