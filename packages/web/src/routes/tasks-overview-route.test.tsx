@@ -6,6 +6,7 @@ import type { ComponentProps } from 'react'
 import { createPath, MemoryRouter, NavigationType, Router, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { ListViewProvider } from '@/components/list-view'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
@@ -326,6 +327,35 @@ describe('TasksOverviewRoute — wired to the app', () => {
     )
     await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
     expect(overviewTab('active')).not.toBeNull()
+    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+  })
+
+  it('keeps tabs that mounted after a failed registry answer in place when the retry brings the name (hearsay-tools/squawk#4433)', async () => {
+    let projectCalls = 0
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/projects') {
+        projectCalls += 1
+        if (projectCalls === 1) return json({ error: 'registry unreadable' }, 500)
+        return json({ projects: [{ id: 'boot', name: 'Alpha', root: '/alpha', addedAt: 'added', lastOpenedAt: 'opened', source: 'local', status: 'ok' }], bootProject: 'boot', projectsDir: '/projects' })
+      }
+      return json([])
+    })
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
+    expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
+    // bound: TanStack's one retry waits 1 s before it asks again.
+    await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.projects)).toBeDefined(), { timeout: 5_000 })
+    await act(async () => undefined)
+    expect(overviewTab('archived')).not.toBeNull()
+    // A name inserted before mounted tabs would move them under a tap.
     expect(document.querySelector('[data-slot="tasks-project-scope"]')).toBeNull()
   })
 

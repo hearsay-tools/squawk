@@ -499,12 +499,6 @@ export function TaskControlStrip({
 }
 
 /**
- * Tier 1 of a task list header: the desktop scope label, then the Active/Archived tabs. The
- * label sits before the tabs, so the tabs mount only once the label is known: a label that
- * landed later would move mounted tabs under a tap (hearsay-tools/squawk#4433). Until then a
- * placeholder keeps the row's height.
- */
-/**
  * True only until a query's first answer. A failed first attempt ends the wait, so a registry
  * that errors or retries shows the tabs without a label instead of hiding them.
  */
@@ -512,6 +506,13 @@ export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: n
   return query.isPending && query.failureCount === 0
 }
 
+/**
+ * Tier 1 of a task list header: the desktop scope label, then the Active/Archived tabs. The
+ * label sits before the tabs, so the tabs mount only once the label is known: a label that
+ * landed later would move mounted tabs under a tap (hearsay-tools/squawk#4433). Until then a
+ * placeholder keeps the row's height. Tabs that mounted without a label keep none until the
+ * header mounts again, for the same reason.
+ */
 export function TaskHeaderStatus({
   scope,
   scopePending,
@@ -521,10 +522,12 @@ export function TaskHeaderStatus({
   scopePending?: boolean | undefined
   children: ReactNode
 }) {
+  const [mountedWithoutScope, setMountedWithoutScope] = React.useState(false)
   if (scopePending) return <div data-slot="tasks-header-status" aria-busy="true" className="min-h-11 md:min-h-8" />
+  if (!scope && !mountedWithoutScope) setMountedWithoutScope(true)
   return (
     <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {scope ? (
+      {scope && !mountedWithoutScope ? (
         <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
           <span aria-hidden="true" className="text-soft-foreground">·</span>
           <span data-slot="tasks-project-scope">{scope}</span>
