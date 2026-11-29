@@ -315,7 +315,7 @@ describe('Git desktop sidebar (issue 06 §3)', () => {
     const sha = execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
     for (const [path, section, title, ready] of [
       ['/git/commits', 'main', 'Recently on main', '[data-slot="repo-commit-day"]'],
-      [`/git/commits/${sha}`, 'main', 'Recently on main', '[data-slot="repo-commit"]'],
+      [`/git/commits/${sha}`, 'main', 'Recently on main', '[data-slot="repo-commit-preview"] [data-slot="commit-meta"]'],
       ['/git/branches', 'branches', 'All branches', '[data-slot="repo-branch-list"]'],
     ] as const) {
       openDesktop(path)

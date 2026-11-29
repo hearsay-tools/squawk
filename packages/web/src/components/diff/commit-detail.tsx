@@ -49,7 +49,9 @@ export function CommitDetail({
       data-slot={slot}
       data-sha={sha}
       aria-label="Selected commit"
-      className={cn('min-w-0 flex-1 scroll-mt-4 overflow-hidden rounded-xl border border-border bg-card', className)}
+      // `overflow-clip`, not `overflow-hidden`: clipping without a scroll container, so the diff's
+      // sticky file headers stick to the shell's scroller.
+      className={cn('min-w-0 flex-1 scroll-mt-4 overflow-clip rounded-xl border border-border bg-card', className)}
     >
       {commit.isPending ? (
         <p data-slot="commit-loading" className="px-4 py-8 text-center text-xs text-muted-foreground">Loading commit diff…</p>
