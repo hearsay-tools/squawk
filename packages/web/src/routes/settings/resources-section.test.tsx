@@ -274,6 +274,44 @@ describe('Global settings → Resources', () => {
     expect(saveBar()).toBeNull()
   })
 
+  it('parking keeps a pristine interval clean while it writes, and a refused park keeps the interval', async () => {
+    serve({ monitoringWakeIntervalMinutes: 10 })
+    renderResources()
+    await waitFor(() => expect(wakeInterval()).not.toBeNull())
+    let release!: (response: Response) => void
+    vi.mocked(fetch).mockImplementationOnce(async (input, init) => {
+      requests.push({ method: init?.method ?? 'GET', url: String(input), body: JSON.parse(String(init?.body)) })
+      return new Promise<Response>((resolve) => { release = resolve })
+    })
+    fireEvent.click(wakeMode()!)
+    await waitFor(() => expect(puts()).toHaveLength(1))
+    // Nothing was typed, so the park's own write offers no Save.
+    expect(saveBar()).toBeNull()
+    await act(async () => release(new Response(JSON.stringify({ error: 'Cannot park' }), { status: 400, headers: { 'content-type': 'application/json' } })))
+    await waitFor(() => expect(wakeMode()!.hasAttribute('disabled')).toBe(false))
+    expect(wakeMode()!.getAttribute('aria-checked')).toBe('true')
+    expect(wakeInterval()!.value).toBe('10')
+    expect(saveBar()).toBeNull()
+  })
+
+  it('locks the bar while an instant switch writes beside a typed interval', async () => {
+    serve({ monitoringWakeIntervalMinutes: 10, memoryLimitMb: 1024 })
+    renderResources()
+    await waitFor(() => expect(memoryInput()).not.toBeNull())
+    fireEvent.change(memoryInput()!, { target: { value: '2048' } })
+    let release!: (response: Response) => void
+    vi.mocked(fetch).mockImplementationOnce(async (input, init) => {
+      requests.push({ method: init?.method ?? 'GET', url: String(input), body: JSON.parse(String(init?.body)) })
+      return new Promise<Response>((resolve) => { release = resolve })
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto-resume after a usage limit' }))
+    await waitFor(() => expect(saveBar()?.getAttribute('data-state')).toBe('saving'))
+    expect(barSave()!.disabled).toBe(true)
+    expect(barDiscard()!.disabled).toBe(true)
+    await act(async () => release(new Response(JSON.stringify({ error: 'nope' }), { status: 400, headers: { 'content-type': 'application/json' } })))
+    await waitFor(() => expect(barSave()!.disabled).toBe(false))
+  })
+
   it('shows auto-resume on by default and saves the opt-out on change', async () => {
     serve()
     renderResources()

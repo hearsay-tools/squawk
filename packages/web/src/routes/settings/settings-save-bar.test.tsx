@@ -214,6 +214,15 @@ describe('Settings save bar', () => {
     expect(discardButton().disabled).toBe(false)
   })
 
+  it('shows no bar while a clean field writes on its own', () => {
+    function Clean() {
+      useSettingsDraft({ dirty: false, busy: true, save: async () => {}, discard: () => {} })
+      return null
+    }
+    render(<SettingsDraftScope><Clean /></SettingsDraftScope>)
+    expect(bar()).toBeNull()
+  })
+
   it('refuses a field rendered outside a scope', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<Field name="a" />)).toThrow(/SettingsDraftScope/)

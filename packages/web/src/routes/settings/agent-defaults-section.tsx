@@ -124,6 +124,8 @@ function AgentsForm({
   useSettingsDraft({
     dirty: !promptSaved,
     invalid: promptOverLimit,
+    // The pickers share this write: while one runs, the bar's Save waits for it.
+    busy: save.isPending,
     save: () => save.mutateAsync({ systemPrompt: trimmedPrompt === '' ? null : trimmedPrompt }),
     discard: () => setPrompt(config.systemPrompt ?? ''),
   })

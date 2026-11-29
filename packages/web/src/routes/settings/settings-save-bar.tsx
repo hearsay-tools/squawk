@@ -88,10 +88,11 @@ class DraftStore {
     let invalid = 0
     let busy = 0
     for (const entry of this.entries.values()) {
-      if (entry.busy) busy += 1
+      // Only a field with a draft counts: an instant save on a clean page shows no bar.
       if (!entry.dirty) continue
       dirty += 1
       if (entry.invalid) invalid += 1
+      if (entry.busy) busy += 1
     }
     const { snapshot } = this
     if (dirty === snapshot.dirty && invalid === snapshot.invalid && busy === snapshot.busy) return

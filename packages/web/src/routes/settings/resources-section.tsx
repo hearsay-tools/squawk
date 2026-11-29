@@ -84,16 +84,17 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
   const showInvalid = wakeMode === 'interval' && wakeInvalid
   // The switch never saves a typed interval: only the bar does. Parking drops an unsaved interval
   // edit, and switching wake-ups on starts from the default interval.
-  const setWakeMode = (mode: 'park' | 'interval') => {
-    setWakeInterval(String(WAKE_INTERVAL_DEFAULT))
-    saveNow(
-      { resources: { monitoringWakeIntervalMinutes: mode === 'park' ? null : WAKE_INTERVAL_DEFAULT } },
-      wakeModeCue.flash,
-    )
-  }
+  const setWakeMode = (mode: 'park' | 'interval') =>
+    saveNow({ resources: { monitoringWakeIntervalMinutes: mode === 'park' ? null : WAKE_INTERVAL_DEFAULT } }, () => {
+      // Only once the switch's write landed: a refused switch keeps the interval as it was.
+      setWakeInterval(String(WAKE_INTERVAL_DEFAULT))
+      wakeModeCue.flash()
+    })
   useSettingsDraft({
     dirty: configuredWake !== null && wakeInterval !== String(configuredWake),
     invalid: wakeInvalid,
+    // The instant controls share this write: while one runs, the bar's Save waits for it.
+    busy: save.isPending,
     save: () => save.mutateAsync({ resources: { monitoringWakeIntervalMinutes: wakeNum } }),
     discard: () => setWakeInterval(String(configuredWake ?? WAKE_INTERVAL_DEFAULT)),
   })
@@ -112,6 +113,7 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
   useSettingsDraft({
     dirty: !memorySaved,
     invalid: memoryInvalid,
+    busy: save.isPending,
     // 0, not null: the workspace schema's "no limit" IS 0 (`memoryLimitMb: null` is also
     // accepted, but the route's nullable field means "clear", and clearing to the default
     // would be a different value than the user asked for).

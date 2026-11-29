@@ -90,7 +90,8 @@ export function WebhookCard({
       },
     )
   }
-  useSettingsDraft({ dirty, invalid: !complete, save, discard: () => setDraft(draftFrom(webhook)) })
+  // Enter, Send test, Clear token and Remove write on their own: while one runs, the bar waits.
+  useSettingsDraft({ dirty, invalid: !complete, busy, save, discard: () => setDraft(draftFrom(webhook)) })
 
   const runTest = () =>
     test.mutate(ids, {
@@ -102,7 +103,7 @@ export function WebhookCard({
     event.preventDefault()
     setFeedback(null)
     // Enter in a field saves this card, as the page's save bar does.
-    if (complete && dirty) void save().catch(() => {})
+    if (complete && dirty && !busy) void save().catch(() => {})
   }
 
   return (

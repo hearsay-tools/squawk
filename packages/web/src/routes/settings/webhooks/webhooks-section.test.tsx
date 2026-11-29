@@ -20,6 +20,8 @@ let webhooks: ProjectWebhook[] = []
 let requests: Array<{ method: string; url: string; body?: unknown }> = []
 /** When set, the next webhook write answers 409 with this error. */
 let refuse: string | null = null
+/** While set, a PATCH waits on it before answering. */
+let holdPatch: Promise<void> | null = null
 /** The query client of the last `renderSection`, to push a registry refresh from another tab. */
 let lastClient: ReturnType<typeof createQueryClient>
 
@@ -83,6 +85,7 @@ function serve() {
         return json({ project: entry(), webhook: created }, 201)
       }
       if (method === 'PATCH') {
+        if (holdPatch) await holdPatch
         const { token, ...rest } = body as Record<string, unknown>
         webhooks = webhooks.map((webhook) =>
           webhook.id === id
@@ -219,6 +222,26 @@ describe('Webhooks', () => {
     fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/entered' } })
     fireEvent.submit(form)
     await waitFor(() => expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({ url: 'https://bot.example/entered' }))
+  })
+
+  it('starts no second PATCH from Enter while the card is still saving, and locks the bar', async () => {
+    let release!: () => void
+    holdPatch = new Promise<void>((resolve) => { release = resolve })
+    try {
+      webhooks = [hook('w1')]
+      renderSection()
+      const first = open('Team bot')
+      const form = first.getByLabelText('URL').closest('form')!
+      fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/entered' } })
+      fireEvent.submit(form)
+      await waitFor(() => expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(1))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true))
+      fireEvent.submit(form)
+      expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(1)
+      await act(async () => release())
+    } finally {
+      holdPatch = null
+    }
   })
 
   it('Discard on the save bar puts every card back to its saved values', async () => {

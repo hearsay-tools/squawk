@@ -48,6 +48,8 @@ function SidebarForm({ scope, initial }: { scope: string; initial: SidebarLimits
   useSettingsDraft({
     dirty,
     invalid: anyInvalid,
+    // Enter saves the form on its own: while that write runs, the bar's Save waits for it.
+    busy: save.isPending,
     save: submit,
     discard: () => setForm(current => ({ ...current, values: current.saved })),
   })
