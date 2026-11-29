@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
-import { sourceFiles } from './service-sources.testkit.ts';
+import { mayHold, sourceFiles, STRING_ESCAPE } from './service-sources.testkit.ts';
 
 /**
  * A feature observes the run store through `store.lifecycle`, never through an event emitter
@@ -28,6 +28,9 @@ function literalOf(node: unknown): string | undefined {
   const quasis = node.type === 'TemplateLiteral' && (node.expressions as unknown[]).length === 0 ? (node.quasis as Array<{ value: { cooked: string } }>) : [];
   return quasis[0]?.value.cooked;
 }
+
+/** Whether `source` can hold a finding: it quotes a store event name. */
+export const mayHoldEmitterCall = (source: string): boolean => mayHold(source, STRING_ESCAPE, /(['"`])(?:run|deleted|event|closed)\1/);
 
 /** Each member call of an emitter method with a store event name as its first argument, in `source`. */
 export function emitterCalls(source: string, file: string): string[] {
@@ -78,10 +81,23 @@ describe('run store emitter', () => {
     expect(emitterCalls(source, 'any.ts')).toEqual([]);
   });
 
+  it('parses only a file that quotes a store event name, or holds an escape', () => {
+    expect(mayHoldEmitterCall("child.on('message', onMessage);")).toBe(false);
+    expect(mayHoldEmitterCall('store.on(`closed`, done);')).toBe(true);
+    const escaped = ["store.on('r\\u0075n', onRun);", "store.on('ev\\\rent', onEvent);", "store.on(`\\deleted`, gone);"];
+    for (const source of escaped) expect(mayHoldEmitterCall(source)).toBe(true);
+    expect(escaped.flatMap((source) => emitterCalls(source, 'any.ts'))).toEqual([
+      "any.ts:1 .on('run', …)", "any.ts:1 .on('event', …)", "any.ts:1 .on('deleted', …)",
+    ]);
+  });
+
   it('is kept by every non-test file of the service outside runs/', () => {
     const files = sourceFiles(src).filter((path) => !relative(src, path).startsWith('runs/'));
     expect(files.length).toBeGreaterThan(400);
-    const found = files.flatMap((path) => emitterCalls(readFileSync(path, 'utf8'), relative(src, path)));
+    const found = files.flatMap((path) => {
+      const source = readFileSync(path, 'utf8');
+      return mayHoldEmitterCall(source) ? emitterCalls(source, relative(src, path)) : [];
+    });
     expect(found).toEqual([]);
   });
 });
