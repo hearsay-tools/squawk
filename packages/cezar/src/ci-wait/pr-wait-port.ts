@@ -6,22 +6,21 @@
 import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
 import { pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
 import { forgeForPullRequest, type ForgeDefinition, type ForgePullRequest } from '../core/forge-registry.ts';
-import { PrWaitError, PrWaitRefusal, type ForgeChecksObservation, type ForgeMergeProgress, type ForgeMergeState, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
+import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type ForgePrWaitMethods, type ForgeWorkflowRuns } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
+/** The optional reads a port passes on from its forge unchanged. */
+type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress'>;
+
 /** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
-export interface PrWaitPort {
+export interface PrWaitPort extends PassedReads {
   /** Forge id, for refusals. */
   readonly forge: string;
   /** Forge display name, for diagnostics. */
   readonly label: string;
-  resolve(url: string, signal: AbortSignal): Promise<CiPrIdentity>;
+  resolve: NonNullable<ForgePrWaitMethods['resolvePullRequest']>;
   /** The merge wait read. */
-  readPullRequest(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeState>;
-  readChecks?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeChecksObservation>;
-  watchChecks?(pr: CiPrIdentity, signal: AbortSignal): Promise<void>;
-  workflowRuns?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeWorkflowRuns>;
-  mergeProgress?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeProgress>;
+  readPullRequest: NonNullable<ForgePrWaitMethods['readMergeState']>;
 }
 
 const SHA = /^[0-9a-f]{40}$/i;
@@ -99,14 +98,12 @@ export function forgePrWaitPort(url: string): PrWaitPort {
   return prWaitPortOf(forge);
 }
 
-/** The reads of a checks wait, with the defaults of the members a forge leaves out. */
-export interface PrChecksReads {
-  readChecks(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeChecksObservation>;
-  /** Without `watchChecks`: resolves when `signal` aborts, so the wait reads every probe interval. */
-  watchChecks(pr: CiPrIdentity, signal: AbortSignal): Promise<void>;
-  /** Without `workflowRuns`: none runs and none failed. */
-  workflowRuns(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeWorkflowRuns>;
-}
+/**
+ * The reads of a checks wait, with the defaults of the members a forge leaves out: without
+ * `watchChecks` the watch resolves only when its signal aborts, so the wait reads every probe
+ * interval; without `workflowRuns` none runs and none failed.
+ */
+export type PrChecksReads = Required<Pick<PassedReads, 'readChecks' | 'watchChecks' | 'workflowRuns'>>;
 
 function idleWatch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
