@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils'
  * the selected item's detail opens in a side pane, and the first item is shown when nothing is
  * picked. On a narrow page the picked row expands in place, and a second click folds it again.
  *
- * The detail renders once, in one place, so its fields keep one id each and register one draft.
+ * The detail renders once, in one place, so its fields keep one id each and register one draft,
+ * and it remounts for each item, so local input never carries from one item to the next.
  */
 export function SettingsListDetail<T>({
   slot,
@@ -79,7 +80,8 @@ export function SettingsListDetail<T>({
             })}
           </ul>
           {wide && shown !== undefined ? (
-            <section data-slot={`${slot}-detail`} className="settings-list-detail-pane">
+            // Keyed by the item, so a half-typed value in one item's detail never shows under the next.
+            <section key={shownKey} data-slot={`${slot}-detail`} className="settings-list-detail-pane">
               {detail(shown)}
             </section>
           ) : null}

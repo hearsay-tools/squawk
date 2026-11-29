@@ -143,6 +143,34 @@ describe('Settings save bar', () => {
     expect(bar()).toBeNull()
   })
 
+  it('stops a save batch when its scope goes away, so later writes never leave under another scope', async () => {
+    let release!: () => void
+    const writes: string[] = []
+    const held = async (value: string) => {
+      writes.push(value)
+      await new Promise<void>((resolve) => { release = resolve })
+    }
+    const later = async (value: string) => {
+      writes.push(value)
+    }
+    const page = (scope: string) => (
+      <SettingsDraftScope key={scope}>
+        <Field name="a" write={held} />
+        <Field name="b" write={later} />
+      </SettingsDraftScope>
+    )
+    const { rerender } = render(page('project-a'))
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('b'), { target: { value: '2' } })
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(writes).toEqual(['1']))
+    // The shell keys the scope by project: switching project mounts a fresh one.
+    rerender(page('project-b'))
+    await act(async () => release())
+    expect(writes).toEqual(['1'])
+    expect(bar()).toBeNull()
+  })
+
   it('refuses a field rendered outside a scope', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<Field name="a" />)).toThrow(/SettingsDraftScope/)

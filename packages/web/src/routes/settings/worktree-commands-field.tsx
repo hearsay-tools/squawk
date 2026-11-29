@@ -124,7 +124,10 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
     })
 
   useSettingsDraft({
-    dirty: editable && !matchesSaved,
+    // An invalid value on disk is a change to make even when the box matches "nothing saved",
+    // but only text the user typed holds back a reload.
+    dirty: editable && (issue !== null || !matchesSaved),
+    holdsReload: editable && !matchesSaved,
     invalid: invalid !== null,
     save: submit,
     discard: () => {

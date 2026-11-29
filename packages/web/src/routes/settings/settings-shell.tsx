@@ -4,7 +4,7 @@ import { ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
 import { Link as RouterLink, NavLink as RouterNavLink } from 'react-router'
 import { FormPage, SplitPage, type PageShellHeaderProps } from '@/components/page-shell'
 import { useActiveProjectIdentity } from '@/components/sidebar-project-header'
-import { Link as ScopedLink, NavLink as ScopedNavLink } from '@/lib/project-router'
+import { Link as ScopedLink, NavLink as ScopedNavLink, useActiveProjectId } from '@/lib/project-router'
 import { ProjectGeneral } from './project-general'
 import { ArchiveOnMergeField } from './archive-on-merge-field'
 import { SettingsDraftScope } from './settings-save-bar'
@@ -134,6 +134,7 @@ export function SettingsSectionRoute({
   scope: SettingsScope
 }) {
   const Body = section.component
+  const projectId = useActiveProjectId()
   const header = useSettingsHeaderProps({
     scope,
     title: section.title,
@@ -161,7 +162,7 @@ export function SettingsSectionRoute({
         </div>
         <section className="settings-panel min-w-0 self-start md:flex-1" aria-label={section.title}>
           <h2 className="settings-panel-title sr-only">{section.title}</h2>
-          <SettingsDraftScope>
+          <SettingsDraftScope key={projectId ?? ''}>
             <Body />
           </SettingsDraftScope>
         </section>
@@ -179,6 +180,7 @@ export function SettingsIndexRoute() {
     title: 'General',
     mobileTitle: 'Project settings',
   })
+  const projectId = useActiveProjectId()
   return (
     <FormPage route="settings" density="full" className="settings-route" header={header}>
       <div className="settings-route-body flex min-w-0 flex-1 flex-col md:flex-row">
@@ -186,7 +188,7 @@ export function SettingsIndexRoute() {
         {/* No second h1 for small screens: the app shell's mobile top bar already titles the
             page "Settings" from the nav registry. */}
         <div className="flex min-w-0 flex-1 flex-col gap-5">
-          <SettingsDraftScope>
+          <SettingsDraftScope key={projectId ?? ''}>
             {/* The index is a PAGE, not a menu: the folder, the registry facts, the concurrency
                 ceiling and Remove. */}
             <ProjectGeneral />

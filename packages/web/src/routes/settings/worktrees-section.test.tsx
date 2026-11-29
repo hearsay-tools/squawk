@@ -342,6 +342,11 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(document.querySelector('[data-slot="worktree-setup-issue"]')?.textContent).toBe(
       'config.json has an invalid worktreeSetup (commands: Invalid input) — saving replaces it.',
     )
+    // Saving the empty box replaces the invalid value: the bar offers it with nothing typed.
+    expect(saveButton()!.disabled).toBe(false)
+    fireEvent.click(saveButton()!)
+    await waitFor(() => expect(setupPuts()).toHaveLength(1))
+    expect(setupPuts()[0]?.body).toEqual({ worktreeSetup: null })
   })
 
   it('more than 20 commands disables Save', async () => {

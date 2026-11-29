@@ -26,7 +26,12 @@ function List({ items = ITEMS }: { items?: typeof ITEMS }) {
       selectedKey={selected}
       onSelect={setSelected}
       row={(item) => item.name}
-      detail={(item) => <p data-testid="detail">{item.name} detail</p>}
+      detail={(item) => (
+        <>
+          <p data-testid="detail">{item.name} detail</p>
+          <input aria-label="note" defaultValue="" />
+        </>
+      )}
       empty={<p data-testid="empty">Nothing here</p>}
     />
   )
@@ -59,6 +64,16 @@ describe('SettingsListDetail', () => {
     fireEvent.click(rows()[1]!)
     expect(details()).toEqual(['Beta detail'])
     expect(rows()[1]!.hasAttribute('aria-expanded')).toBe(false)
+  })
+
+  it('starts a fresh detail for each picked item, so typed input never carries over', () => {
+    desktop = true
+    render(<List />)
+    const note = () => document.querySelector<HTMLInputElement>('input[aria-label="note"]')!
+    fireEvent.change(note(), { target: { value: 'half-typed for Alpha' } })
+    fireEvent.click(rows()[1]!)
+    expect(details()).toEqual(['Beta detail'])
+    expect(note().value).toBe('')
   })
 
   it('shows the empty state when there are no items', () => {

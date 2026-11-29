@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -33,6 +34,9 @@ export interface SettingsDraft {
   save: () => Promise<unknown>
   /** Drop the draft and show the saved value again. */
   discard: () => void
+  /** Whether the draft holds back a version reload; defaults to `dirty`. A change the page
+   *  offers but the user did not type (replacing an invalid value on disk) holds nothing. */
+  holdsReload?: boolean
 }
 
 interface DraftState {
@@ -100,10 +104,16 @@ export function useSettingsDraft(draft: SettingsDraft): void {
     store.set(key, dirty, invalid, latest)
   }, [store, key, dirty, invalid])
   useLayoutEffect(() => () => store.delete(key), [store, key])
-  useUnsentDraft(dirty)
+  useUnsentDraft(draft.holdsReload ?? dirty)
 }
 
-/** One Settings page's draft scope: the provider every typed field registers with, and its bar. */
+/**
+ * One Settings page's draft scope: the provider every typed field registers with, and its bar.
+ *
+ * The shell keys it by the active project, so moving to another project's settings starts a fresh
+ * scope: its drafts are dropped, as leaving any page drops them, and a save batch still running
+ * for the old project stops instead of sending its later writes under the new project's scope.
+ */
 export function SettingsDraftScope({ children }: { children: ReactNode }) {
   const [store] = useState(() => new DraftStore())
   return (
@@ -123,6 +133,13 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(0)
   const { saved: justSaved, flash: flashSaved } = useSavedCue()
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const save = async () => {
     setSaving(true)
@@ -131,12 +148,15 @@ function SettingsSaveBar({ store }: { store: DraftStore }) {
     // each patch into what is on disk, so parallel writes could race each other.
     let failures = 0
     for (const draft of store.dirtyDrafts()) {
+      // The page left this scope (another project, another section): its writes stop here.
+      if (!mounted.current) return
       try {
         await draft.save()
       } catch {
         failures += 1
       }
     }
+    if (!mounted.current) return
     setSaving(false)
     if (failures > 0) setFailed(failures)
     else flashSaved()
