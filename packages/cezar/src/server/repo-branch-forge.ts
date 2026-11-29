@@ -199,10 +199,11 @@ async function clientPrStates(
   client: Pick<ForgeProjectClient, 'refStatus'>, numbers: number[],
 ): Promise<{ available: boolean; states: Record<number, BranchPrState> }> {
   const states: Record<number, BranchPrState> = {};
-  const refStatus = client.refStatus;
-  if (!refStatus) return { available: false, states };
+  if (!client.refStatus) return { available: false, states };
+  // Called on the client, so a client that keeps its state on `this` works.
+  const reader = client as Required<Pick<ForgeProjectClient, 'refStatus'>>;
   const batches = await Promise.all(Array.from({ length: Math.ceil(numbers.length / GH_REF_STATUS_MAX) }, (_, i) =>
-    headQueue(() => refStatus({ prs: numbers.slice(i * GH_REF_STATUS_MAX, (i + 1) * GH_REF_STATUS_MAX) }))));
+    headQueue(() => reader.refStatus({ prs: numbers.slice(i * GH_REF_STATUS_MAX, (i + 1) * GH_REF_STATUS_MAX) }))));
   for (const data of batches) {
     if (!data.available) return { available: false, states };
     for (const [n, status] of Object.entries(data.prs)) states[Number(n)] = prStateOf(status);
@@ -224,8 +225,8 @@ export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjec
     },
     async prsForHeads(repoRoot, heads) {
       if (heads.length === 0) return { available: true, prs: [], incomplete: new Set() };
-      const lookup = (await resolve(repoRoot))?.client.branchPullRequests;
-      return lookup ? lookup(heads) : { available: false, prs: [], incomplete: new Set(heads) };
+      const client = (await resolve(repoRoot))?.client;
+      return client?.branchPullRequests ? client.branchPullRequests(heads) : { available: false, prs: [], incomplete: new Set(heads) };
     },
   };
 }

@@ -17,34 +17,43 @@ export interface ArchiveOnMergeDeps {
 interface PendingMergeSet { projectId: string; rootId: string; token: string; offset: number; merged: Map<string, MergedPullRequest> }
 
 /**
- * The merged PRs among `identities`, asked of each host's forge: one `mergedPullRequests` batch
- * per host. A host no forge serves is not asked, so its PRs stay unconfirmed and keep their
- * family visible. Never sends a PR to another host's forge.
+ * The merged PRs among `identities`, asked of the forge that serves each one: one
+ * `mergedPullRequests` batch per forge and host. Each PR's forge is matched on its own
+ * repository, so two forges that share a host get only their own PRs. A PR that no forge serves
+ * is not asked, so it stays unconfirmed and keeps its family visible. Never sends a PR to another
+ * host's forge.
  */
 export async function mergedPullRequestsByHost(
   identities: readonly ArchivePullRequestIdentity[], signal: AbortSignal,
   forgeFor: (identity: ArchivePullRequestIdentity) => ForgeDefinition | null = forgeForPullRequest,
 ): Promise<MergedPullRequest[]> {
-  const hosts = new Map<string, { forge: ForgeDefinition; identities: ArchivePullRequestIdentity[] }>();
+  const batches = new Map<ForgeDefinition, Map<string, ArchivePullRequestIdentity[]>>();
   for (const identity of identities) {
-    const host = pullRequestHost(identity);
-    const group = hosts.get(host);
-    if (group) { group.identities.push(identity); continue; }
     const forge = forgeFor(identity);
-    if (forge) hosts.set(host, { forge, identities: [identity] });
+    if (!forge) continue;
+    const hosts = batches.get(forge) ?? new Map<string, ArchivePullRequestIdentity[]>();
+    batches.set(forge, hosts);
+    const host = pullRequestHost(identity);
+    hosts.set(host, [...(hosts.get(host) ?? []), identity]);
   }
   const merged: MergedPullRequest[] = [];
-  for (const { forge, identities: group } of hosts.values()) {
-    if (signal.aborted) break;
-    // Each answer counts only for a PR this host was asked about, under the identity it was
-    // asked with: a forge cannot confirm a PR of another host.
-    const asked = new Map(group.map(identity => [repositoryNumber(identity), identity]));
-    for (const pr of await forge.mergedPullRequests(group, signal)) {
-      const identity = asked.get(repositoryNumber(pr));
-      if (identity) merged.push({ ...identity, mergedAt: pr.mergedAt });
+  for (const [forge, hosts] of batches) {
+    for (const group of hosts.values()) {
+      if (signal.aborted) return merged;
+      merged.push(...await askedMerged(forge, group, signal));
     }
   }
   return merged;
+}
+
+/** One forge's answer, counted only for a PR it was asked about, under the identity it was
+ *  asked with: a forge cannot confirm a PR it was not asked about. */
+async function askedMerged(forge: ForgeDefinition, group: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]> {
+  const asked = new Map(group.map(identity => [repositoryNumber(identity), identity]));
+  return (await forge.mergedPullRequests(group, signal)).flatMap(pr => {
+    const identity = asked.get(repositoryNumber(pr));
+    return identity ? [{ ...identity, mergedAt: pr.mergedAt }] : [];
+  });
 }
 
 function repositoryNumber(pr: Pick<ArchivePullRequestIdentity, 'owner' | 'repo' | 'number'>): string {

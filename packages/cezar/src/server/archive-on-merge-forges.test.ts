@@ -40,6 +40,19 @@ describe('mergedPullRequestsByHost', () => {
     expect(merged).toEqual([{ ...identities[0], mergedAt: MERGED_AT }, { ...identities[1], mergedAt: MERGED_AT }]);
   });
 
+  it('sends each PR to the forge that serves its repository when two forges share a host', async () => {
+    const first = fakeForge({ id: 'first' }), second = fakeForge({ id: 'second' });
+    merge(first, 7); merge(second, 8);
+    const a = { host: FAKE_FORGE_HOST, owner: 'team-a', repo: 'r', number: 7 }, b = { host: FAKE_FORGE_HOST, owner: 'team-b', repo: 'r', number: 8 };
+    const forgeFor = (identity: ArchivePullRequestIdentity) => identity.owner === 'team-a' ? first : second;
+
+    const merged = await mergedPullRequestsByHost([a, b], new AbortController().signal, forgeFor);
+
+    expect(first.mergedBatches).toEqual([[a]]);
+    expect(second.mergedBatches).toEqual([[b]]);
+    expect(merged).toEqual([{ ...a, mergedAt: MERGED_AT }, { ...b, mergedAt: MERGED_AT }]);
+  });
+
   it('counts an answer only for a PR its host was asked about, under the asked identity', async () => {
     const custom = fakeForge();
     vi.spyOn(custom, 'mergedPullRequests').mockResolvedValue([
