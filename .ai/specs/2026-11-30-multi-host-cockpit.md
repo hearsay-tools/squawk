@@ -174,27 +174,31 @@ keeps the first line of `stderr` as the reason.
    - Old runtime folders are removed when no server runs from them.
 3. **Adopt or start.** Run `hsq host-server ensure --json` from that runtime.
    - Cockpit leases (`home/leases.ts`) only report which servers are live. They do not make a
-     start exclusive, and a home may run several cockpits. So `ensure` serializes starts with a
-     **start claim**: one row in `host-server.db` in the remote state root, written in one
-     committed `BEGIN IMMEDIATE` transaction that reads, decides and writes, as `claimJob` does
-     (`features/jobs/job.ts`). The row holds `{ pid, startToken, phase, port, version,
-     starterInstallId }`. A claim is live while its recorded process is live.
-   - A live claim in phase `running` names the **managed server**: the one a main server
-     started. `ensure` returns it.
-   - A live claim in phase `starting` means another `ensure` is starting the server. `ensure`
-     waits for it with a deadline and reads again.
-   - With no live claim, `ensure` reads the leases. One live server: return it. It is
-     **unmanaged**: used, but never stopped or replaced. Several live servers: return the one
-     on the entry's `port`; with no `port`, the state is `several-servers` and names the ports.
-   - With no live claim and no live server, `ensure` writes a `starting` claim with its own
-     process, starts `hsq serve` in hosted mode on a loopback port with no boot project, waits
-     for the server's lease, and rewrites the claim to the server's process in phase `running`.
-     The start uses `systemd-run --user` when the machine has a user systemd, and a new session
+     start exclusive, a home may run several cockpits, and a server writes its lease only when
+     it listens (`home/entry.ts`). So starts are serialized by a **start claim** that the
+     server process holds itself, from its first action to its exit.
+   - The claim is one row in `host-server.db` in the remote state root: `{ pid, startToken,
+     phase, port, version, starterInstallId }`. It is written in one committed
+     `BEGIN IMMEDIATE` transaction that reads, decides and writes, as `claimJob` does
+     (`features/jobs/job.ts`). A claim is live while its recorded process is live.
+   - `ensure` never claims with its own process. To start a server it spawns `hsq serve` in
+     hosted mode on a loopback port, with no boot project and with the start-claim option. The
+     server's first action is the claim transaction with its own process and phase `starting`.
+     If a live claim exists, the server exits before it opens anything. After it listens and
+     holds its lease, it rewrites its claim to phase `running` with its port.
+   - `ensure` then decides from what it reads, and repeats the read until a deadline:
+     - A live claim in phase `running` names the **managed server**: return it.
+     - A live claim in phase `starting`: a server is starting, whoever spawned it. Wait.
+     - No live claim, and one live lease: return that server. It is **unmanaged**: used, but
+       never stopped or replaced. Several live leases: return the one on the entry's `port`;
+       with no `port`, the state is `several-servers` and names the ports.
+     - No live claim and no live lease: spawn a server as above, then read again.
+   - Two `ensure` calls at once may both spawn. Only one server commits the claim; the other
+     exits. An `ensure` that dies at any point changes nothing: the server it spawned holds its
+     own claim, and the next `ensure` waits for it or adopts it.
+   - The start uses `systemd-run --user` when the machine has a user systemd, and a new session
      with no terminal otherwise. The server must outlive the SSH session
      ([Process exits](#process-exits-remote-server-and-tunnel)).
-   - If `ensure` dies after the server started and before the rewrite, its claim is not live.
-     The next `ensure` finds the server through its lease and treats it as unmanaged: the safe
-     side, because an unmanaged server is never stopped.
 4. **Tunnel.** Start `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote>` as a child of the main
    server, with `ExitOnForwardFailure=yes` and keep-alives.
 5. **Verify.** Call the identity route through the tunnel. The install id must match the entry
@@ -412,8 +416,9 @@ host, nothing changes. Details and shared files are in
 | Path | Locks or claims taken, in order | Owner check and its result for a missing or unreadable record |
 | --- | --- | --- |
 | Write `<config>/hosts.json` | `HomeStore` write (the home lock) | Missing file: written new. File that cannot be parsed: the write is refused and the file is kept. |
-| Start a remote server (`hsq host-server ensure`) | 1. The start claim: one `BEGIN IMMEDIATE` transaction in `host-server.db`. 2. The server's own cockpit lease when it listens. 3. The start claim again, rewritten to the server's process. | No claim row, or a row whose process is not live: this `ensure` may claim. A live `starting` claim: wait, never start. A database that cannot be read: refuse with its path; never delete it. |
-| Two `ensure` calls at once on a fresh machine | The start claim | One transaction wins and starts the server. The other finds a live `starting` claim, waits and adopts. |
+| Start a remote server | Taken by the server process, not by `ensure`: 1. The start claim, one `BEGIN IMMEDIATE` transaction in `host-server.db`, as its first action. 2. Its cockpit lease when it listens. 3. The start claim again, rewritten to phase `running`. | No claim row, or a row whose process is not live: the server claims. A live claim: the server exits before it opens anything. A database that cannot be read: the server exits and `ensure` refuses with the path; nothing deletes it. |
+| Two `ensure` calls at once on a fresh machine | The start claim, by each spawned server | Both may spawn. One server commits the claim; the other exits. Both `ensure` calls then read the same live claim and return the same server. |
+| `ensure` dies after it spawned a server and before that server listens | The start claim, held by the server | The server's claim is live from its first action, so a retry reads a live `starting` claim and waits. It does not spawn a second server. |
 | Stop or update a remote server | 1. `paused` written to the host entry (stop only). 2. The host supervisor's single operation slot on the main server. 3. The start claim on the remote machine. | No live `running` claim, or a claim whose `starterInstallId` is another home's: refuse; the server is unmanaged for this home. Tasks running there and no `--now` (update): refuse. |
 | Two cockpits of one main home use the same host | The shared `hosts.json`; one tunnel per cockpit | They share the entry and the one managed server. A stop by either pauses the host for both, because each reads the entry before it acts. This is one owner, the home, not two. |
 | Two main homes add the same machine | None shared on the main side; the start claim on the remote side | Both adopt the one server. Only the home whose install id is the claim's `starterInstallId` may stop or update it. |
@@ -425,7 +430,7 @@ host, nothing changes. Details and shared files are in
 | --- | --- | --- |
 | Remote server, normal stop | `hsq host stop <id>`, `hsq host update <id>`, or the machine's own operator | The main server sends the stop only for the managed server that the start claim names for this home. Running tasks there end as they do on any server stop. |
 | After `hsq host stop <id>` | Nothing starts it again | The entry is `paused`. The supervisor does not retry and a gateway call answers `409 host-paused`, also after the retry interval and after a restart of the main server. Only `hsq host start <id>` connects again. |
-| The SSH command that started the server is interrupted before the server listens | The remote `ensure` may die with it | Its `starting` claim is then not live. The next `ensure` claims and starts again, or finds a server that did start through its lease and uses it as unmanaged. |
+| The SSH command that started the server is interrupted before the server listens | The remote `ensure` may die with it | A server that was already spawned continues and holds its own claim; the next `ensure` waits for it. If no server was spawned, or the server died before it listened, no claim is live and the next `ensure` spawns one. |
 | The SSH command or the SSH session ends after the server started | Nothing | The server continues to run: a user systemd unit, or its own session with no terminal. The slice tests session end under `KillUserProcesses=yes` and names the result. |
 | The main server stops or restarts | Nothing stops the remote server | The tunnel child ends with the main server. Tasks on the host continue. After the restart the supervisor connects again. |
 | The remote machine restarts | The machine | No server runs there. The next connect starts one. Tasks that ran there recover as on any server start. |

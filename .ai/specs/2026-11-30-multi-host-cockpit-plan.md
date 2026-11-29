@@ -66,7 +66,8 @@ no saved host, every slice leaves shipped behavior unchanged.
 - The runtime archive: the package and its resolved production dependency closure; fail on a
   native module; unpack to a temporary folder, check, rename.
 - `hsq host-server ensure|status|stop --json`: the commands the main server runs on the remote
-  machine. `ensure` owns the start claim in `host-server.db`.
+  machine. The server process holds the start claim in `host-server.db` itself, from its first
+  action; `ensure` only spawns and reads.
 - The start method: `systemd-run --user` when a user systemd answers, else a new session with
   no terminal through the existing detached-spawn helper. Test session end under
   `KillUserProcesses=yes` on a real machine and record the result in the spec's Evidence.
@@ -76,8 +77,9 @@ no saved host, every slice leaves shipped behavior unchanged.
   `hsq host stop <id>`, `hsq host update <id> [--now]`.
 - Shell words for remote commands use `shellQuote` (`src/core/shell-env.ts`).
 - **Verification:** unit tests with a fake `ssh` program for every state and for each row of the
-  spec's Lock and Process exits tables, including two `ensure` calls at once, an `ensure` killed
-  between start and claim rewrite, an interrupted archive copy, and a stopped host that stays
+  spec's Lock and Process exits tables, including two `ensure` calls at once that end with
+  exactly one server, an `ensure` killed after the spawn and before the server listens followed
+  by a retry that starts no second server, an interrupted archive copy, and a stopped host that stays
   stopped past the retry interval and a restart; the unpacked runtime starts on a machine with
   no other `node_modules`, built from a global npm install, an `npx` install and a pnpm
   checkout; one live run against a real machine that reaches `connected`, survives the end of
