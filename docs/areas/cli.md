@@ -1,4 +1,4 @@
-# CLI entry and subcommands
+# CLI entry and subcommands (forge proof)
 
 [AGENTS.md § Task routing](../../AGENTS.md#task-routing) points here. Read this page before you change or review this area.
 
