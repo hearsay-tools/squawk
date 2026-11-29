@@ -246,6 +246,31 @@ describe('ToolsMenu', () => {
     expect(git.querySelector('[data-slot="tool-version"]')?.textContent).toBe('Not installed')
   })
 
+  it('sends a missing git or gh to its install guide in a new tab, and gives an unknown tool no link', async () => {
+    renderMenu({
+      ...HEALTH,
+      checks: [
+        { name: 'git', available: false, hint: 'install git' },
+        { name: 'gh', available: false, hint: 'install the GitHub CLI and run `gh auth login`' },
+        { name: 'mystery', available: false, hint: 'install mystery' },
+      ],
+    })
+    const menu = await openMenu()
+
+    for (const [tool, href] of [['git', 'https://git-scm.com/downloads'], ['gh', 'https://cli.github.com/']] as const) {
+      const row = rowsIn(menu).find((el) => el.dataset.tool === tool) as HTMLElement
+      const link = row.closest('a') ?? row
+      expect(link.getAttribute('href')).toBe(href)
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noreferrer')
+      expect(row.querySelector('[data-slot="tool-setup"]')?.textContent).toContain('Install guide')
+    }
+    const mystery = rowsIn(menu).find((el) => el.dataset.tool === 'mystery') as HTMLElement
+    expect(mystery.closest('a')).toBeNull()
+    expect(mystery.querySelector('[data-slot="tool-setup"]')).toBeNull()
+    expect(mystery.querySelector('[data-slot="tool-hint"]')?.textContent).toBe('install mystery')
+  })
+
   it("navigates to the runner's card on global Settings → Agents from the Set up row and closes the menu", async () => {
     renderMenu(HEALTH)
     const menu = await openMenu()

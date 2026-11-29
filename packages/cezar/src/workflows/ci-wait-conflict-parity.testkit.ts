@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFLICT_ROWS, GROUPS } from './ci-wait-conflict-rows.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import { GithubCiClient } from '../features/github/ci-wait/github.ts';
+import type { PrWaitPort } from '../ci-wait/pr-wait-port.ts';
 import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
@@ -18,7 +18,7 @@ import { ciNativeMessages } from './waits-parity.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 
-const resources = { github: undefined as GithubCiClient | undefined,
+const resources = { github: undefined as PrWaitPort | undefined,
   supervisor: undefined as CiWatcherSupervisor | undefined, replay: async (_result?: CiWaitResult) => {} };
 /** Pass to `useWorkerWaitFixture`: the real CI resources, with a supervisor the test chooses per restart. */
 function acquireReplayCiResources(workspace: object) {
@@ -60,9 +60,11 @@ function assertIgnoredResolution(runId: string, waitId: string, result: CiWaitRe
   expect(store.getRun(runId)).toEqual(before);
 }
 
+export type GithubCiClientFactory = (options: { command: { file: string; args: string[] } }) => PrWaitPort;
+
 // R81–R83 deliberately use the real metadata parser/supervisor. A synthetic
 // `conflicting` result would test storage but pass with the missing detector.
-export function registerGroup(mode: keyof typeof GROUPS) {
+export function registerGroup(mode: keyof typeof GROUPS, createGithubClient: GithubCiClientFactory) {
 describe('native conflict observation durability and wake parity', { timeout: 35_000 }, () => {
   useWorkerWaitFixture({ acquireCiResources: acquireReplayCiResources });
   afterEach(() => { resources.github = undefined; vi.restoreAllMocks(); });
@@ -74,7 +76,7 @@ describe('native conflict observation durability and wake parity', { timeout: 35
       process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
       process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
       const gate = join(root, 'release-checks'), log = join(root, 'gh-queries.ndjson');
-      resources.github = new GithubCiClient({ command: { file: process.execPath,
+      resources.github = createGithubClient({ command: { file: process.execPath,
         args: [fileURLToPath(new URL('./ci-conflict-gh.testkit.mjs', import.meta.url)), gate, log] } });
       const supervisor = new CiWatcherSupervisor({ port: resources.github });
       resources.supervisor = supervisor;

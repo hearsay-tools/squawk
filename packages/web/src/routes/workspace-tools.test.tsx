@@ -1,13 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { WorkspaceToolsRoute } from './workspace-tools'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
-const mocks = vi.hoisted(() => ({ refetch: vi.fn(), copy: vi.fn(), allAvailable: false, hint: 'Install the Codex CLI', version: '0.9' }))
+const mocks = vi.hoisted(() => ({ refetch: vi.fn(), copy: vi.fn(), allAvailable: false, hint: 'Install the Codex CLI', version: '0.9', extra: [] as Array<{ name: string; available: boolean; hint?: string }> }))
 vi.mock('@/api/queries', () => ({
-  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }], capabilities: {} }, refetch: mocks.refetch, isFetching: false, isError: false }),
-  useProjects: () => ({ data: { projectsDir: '/local/projects' } }),
+  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {} }, refetch: mocks.refetch, isFetching: false, isError: false }),
+  useProjects: () => ({ data: { projectsDir: '/local/home/squawk/projects' } }),
+  useWorkspaceConfig: () => ({ data: { homeDir: '/local/home' } }),
 }))
 vi.mock('@/api/runners', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/runners')>()
@@ -16,7 +17,7 @@ vi.mock('@/api/runners', async (importOriginal) => {
 vi.mock('@/components/add-project-dialog', () => ({ AddProjectDialog: () => <div role="dialog" aria-label="Choose local folder" /> }))
 vi.mock('@/components/clone-project-dialog', () => ({ CloneProjectDialog: () => <div role="dialog" aria-label="Clone repository" /> }))
 vi.mock('@/components/create-project-dialog', () => ({ CreateProjectDialog: () => <div role="dialog" aria-label="New project" /> }))
-afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; vi.unstubAllGlobals() })
 
 describe('Workspace tools', () => {
   it('opens all three project flows from the shared workspace page', () => {
@@ -31,6 +32,7 @@ describe('Workspace tools', () => {
 
   it('rechecks the real tool inventory and copies only the reported diagnostics', async () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: mocks.copy.mockResolvedValue(undefined) } })
+    mocks.refetch.mockResolvedValue({ isError: false, data: { checks: [] } })
     render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'Recheck tools' }))
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
@@ -48,7 +50,6 @@ describe('Workspace tools', () => {
     expect(git.textContent).toContain('git')
     expect(codex.textContent).toContain('Codex')
     expect(codex.textContent).toContain('Not installed')
-    expect(screen.getByRole('heading', { name: 'Active project' })).toBeTruthy()
     expect(codex.querySelector('[data-slot="tool-hint"]')?.textContent).toBe('Install the Codex CLI')
     expect(git.querySelector('[data-slot="tool-hint"]')).toBeNull()
     for (const row of container.querySelectorAll('[data-slot="tool-row"]')) {
@@ -65,6 +66,54 @@ describe('Workspace tools', () => {
       expect(link.textContent).not.toContain('›')
       expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
     }
+  })
+
+  it('leads with tool diagnostics and keeps project onboarding compact below them', () => {
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    const diagnostics = screen.getByRole('heading', { name: 'Tools diagnostics' })
+    const projects = screen.getByRole('heading', { name: 'Projects' })
+    expect(diagnostics.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // One project must not dominate a workspace page: the launch repo and its remote are gone.
+    expect(screen.queryByRole('heading', { name: 'Active project' })).toBeNull()
+    expect(container.textContent).not.toContain('/local/repo')
+    expect(container.textContent).not.toContain('acme/widgets')
+    // The checkout folder stays, through the shared path primitive, shortened against home.
+    const checkout = container.querySelector('[data-slot="projects-checkout"] [data-slot="path"]')!
+    expect(checkout.textContent).toBe('~/squawk/projects')
+    expect(checkout.getAttribute('title')).toBe('/local/home/squawk/projects')
+  })
+
+  it('says when a recheck finished and how many tools are available', async () => {
+    mocks.refetch.mockResolvedValue({ isError: false, data: { checks: [{ name: 'git', available: true }, { name: 'codex', available: false }] } })
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(container.querySelector('[data-slot="recheck-status"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck tools' }))
+    await waitFor(() => expect(container.querySelector('[data-slot="recheck-status"]')?.textContent).toMatch(/^Rechecked at .+ — 1 of 2 tools available\.$/))
+    // The line fills a polite live region that was already mounted, so it is announced.
+    const region = container.querySelector('[data-slot="recheck-status"]')!.closest('[role="status"]')
+    expect(region?.getAttribute('aria-live')).toBe('polite')
+  })
+
+  it('shows no completion line when a recheck fails', async () => {
+    mocks.refetch.mockResolvedValue({ isError: true, data: undefined })
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck tools' }))
+    // Let the click handler's awaited refetch settle before asserting nothing appeared.
+    await act(async () => { await mocks.refetch.mock.results[0]?.value })
+    expect(container.querySelector('[data-slot="recheck-status"]')).toBeNull()
+  })
+
+  it('links a missing git or gh to its install guide instead of an Agents card it does not have', () => {
+    mocks.extra = [{ name: 'gh', available: false, hint: 'install the GitHub CLI and run `gh auth login`' }]
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    const gh = container.querySelector('[data-slot="tool-row"][data-tool="gh"]')!
+    const link = gh.querySelector('[data-slot="tool-setup"]')!
+    expect(link.textContent).toContain('Install guide')
+    expect(link.getAttribute('href')).toBe('https://cli.github.com/')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noreferrer')
+    expect(link.parentElement?.tagName).toBe('DD')
+    expect(screen.getAllByRole('link', { name: /Set up/ })).toHaveLength(1)
   })
 
   it('has no "Set up" link when every tool is available', () => {

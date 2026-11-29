@@ -116,6 +116,14 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
     browser.click('[data-slot="gh-back"]')
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(view === 'issues' ? '/github' : '/github/prs'))}`)
     expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
+    // Back lands on the row the detail was opened from, still open, not on the top of the page.
+    // On a phone the issue filters push that row below the fold of a list read from the top.
+    expect(waitForSettledSample(browser, `(() => {
+      const row = document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]');
+      if (!row) return null;
+      const r = row.getBoundingClientRect();
+      return { expanded: row.getAttribute('aria-expanded'), inView: r.top >= 0 && r.bottom <= innerHeight };
+    })()`)).toEqual({ expanded: 'true', inView: true })
   },
   60_000,
 )

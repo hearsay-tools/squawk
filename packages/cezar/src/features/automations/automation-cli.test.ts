@@ -1,4 +1,4 @@
-import '../../built-in-forges.testkit.ts';
+import '../github/built-in-forges.testkit.ts';
 import '../../core/register-all-runners.testkit.ts';
 import { automationCheckSchema } from '@open-mercato/cezar-contract/automations';
 import { execFileSync } from 'node:child_process';

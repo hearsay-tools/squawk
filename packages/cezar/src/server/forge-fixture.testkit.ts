@@ -8,8 +8,6 @@ import type {
   ForgeRemote,
 } from '../core/forge-registry.ts';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
-import { createGithubForge, type GithubDriverFactory } from '../features/github/github-forge.ts';
-import { createGithubDriver } from '../features/github/github.ts';
 import type { ProjectForge, ProjectForgeResolver } from './project-forge.ts';
 
 /** The remote a test project's GitHub forge answers for. */
@@ -25,14 +23,6 @@ export function projectForgeOf(forge: ForgeDefinition, remote: ForgeRemote = TES
 
 export function openedForge(forge: ForgeDefinition, repoRoot: string, remote: ForgeRemote): ProjectForge {
   return { forge, remote, client: forge.open({ repoRoot, remote }) };
-}
-
-/**
- * The GitHub forge for every root, whatever its remote: the server tests' replacement for the
- * GitHub driver injection. A test passes a fake driver factory; the default is the real driver.
- */
-export function githubProjectForge(driverFactory: GithubDriverFactory = createGithubDriver, remote: ForgeRemote = TEST_GITHUB_REMOTE): ProjectForgeResolver {
-  return projectForgeOf(createGithubForge(driverFactory), remote);
 }
 
 /** A PR the fake forge holds. */

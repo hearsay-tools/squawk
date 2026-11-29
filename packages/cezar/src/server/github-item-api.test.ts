@@ -14,7 +14,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 // Observe route dispatch through the factory while the real driver answers dry-run items.
 import { createGithubDriver } from '../features/github/github.ts';
 import type { ForgeDriver } from '../features/github/types.ts';
-import { githubProjectForge } from './forge-fixture.testkit.ts';
+import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const spies = { fetch: vi.fn(), merge: vi.fn() };
 const projectForge = githubProjectForge((root, repoRef): ForgeDriver => {
   const driver = createGithubDriver(root, repoRef);

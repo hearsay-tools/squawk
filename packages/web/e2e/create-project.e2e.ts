@@ -195,9 +195,10 @@ describe('New project', () => {
     it(`fits a 360x640 screen from the Tools page, ${variant.theme}`, () => {
       browser.goto(`${baseUrl}/tools`)
       applyContrastQaVariant(browser, variant)
-      // Health metadata moves the button after it first appears (hearsay-tools/cezarion#2000).
+      // The tool rows above the Projects section move the button after it first appears
+      // (hearsay-tools/cezarion#2000): wait for them and the checkout-folder line.
       browser.waitForFunction(`document.querySelector('[data-slot="tool-row"]') !== null &&
-        document.querySelector('[aria-labelledby="add-project-heading"] dl')?.textContent.includes('Checkout folder') === true`)
+        document.querySelector('[data-slot="projects-checkout"] [data-slot="path"]') !== null`)
       browser.click('[data-route="workspace-tools"] [data-action="new-project"]')
       browser.waitForFunction(`document.activeElement?.matches(${JSON.stringify(NAME)}) === true`)
       waitForOwners()

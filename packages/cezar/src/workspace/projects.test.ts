@@ -1,4 +1,4 @@
-import '../built-in-forges.testkit.ts';
+import '../features/github/built-in-forges.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';

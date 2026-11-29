@@ -134,6 +134,7 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
     expect(warnings).toEqual([]);
     expect(report.failed).toEqual([]);
     // The shipped forges and wait kinds register next and seal the registries, as boot.ts does.
+    await import('../features/github/built-in-forges.testkit.ts');
     await import('../built-in-wait-kinds.testkit.ts');
     modules = {
       forges: await import('../core/forge-registry.ts'),

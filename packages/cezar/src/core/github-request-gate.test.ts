@@ -1,4 +1,4 @@
-import '../built-in-forges.testkit.ts';
+import '../features/github/built-in-forges.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GithubCiClient, type CiCommandResult } from '../features/github/ci-wait/github.ts';
 import { GithubPoller } from '../features/automations/github-poller.ts';
