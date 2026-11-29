@@ -111,6 +111,36 @@ export function removeStep(steps: readonly WorkflowStepDef[], index: number): Wo
   return steps.filter((_, i) => i !== index)
 }
 
+/** A check step's `onFail` loop as the canvas shows it: a valid link to an earlier step, or a
+ *  broken one the server would reject on Save (`stepsIssue` in `src/workflows/types.ts`). */
+export type RetryLink =
+  | { kind: 'ok'; target: string; targetIndex: number; max: number }
+  | { kind: 'missing' | 'not-earlier'; target: string; max: number }
+
+/** Per step: its own outgoing retry link, and the indexes of the steps that retry from it. */
+export type StepRetry = { link?: RetryLink; sources: number[] }
+
+/** Every step's retry cue, derived from the current order, so a reorder or a removal updates
+ *  the cues on the next render. Only a valid link marks its target. */
+export function retryLinks(steps: readonly WorkflowStepDef[]): StepRetry[] {
+  const ids = steps.map((s) => s.id)
+  const result: StepRetry[] = steps.map(() => ({ sources: [] }))
+  steps.forEach((step, index) => {
+    if (!step.onFail) return
+    const target = step.onFail.retry
+    const max = step.onFail.max ?? 2
+    const targetIndex = ids.indexOf(target)
+    const sources = result[index]?.sources ?? []
+    if (targetIndex === -1 || targetIndex >= index) {
+      result[index] = { link: { kind: targetIndex === -1 ? 'missing' : 'not-earlier', target, max }, sources }
+      return
+    }
+    result[index] = { link: { kind: 'ok', target, targetIndex, max }, sources }
+    result[targetIndex]?.sources.push(index)
+  })
+  return result
+}
+
 /** Quote only when the plain form would be ambiguous YAML — special characters, or a scalar
  *  YAML would read as a boolean/number/null instead of a string. JSON strings are valid YAML
  *  double-quoted scalars, so JSON.stringify is the escape hatch. (Legacy `yamlScalar`.) */
