@@ -49,6 +49,11 @@ describe('githubSurfaceReadyJs', () => {
       ),
     ).toBe(true)
   })
+
+  it('is ready on a detail page, which renders no tabs', () => {
+    expect(surfaceReady(ISSUES, `<div data-route="github"><section data-slot="gh-detail"></section></div>`)).toBe(true)
+    expect(surfaceReady(ISSUES, `<section data-slot="gh-detail"></section>`)).toBe(false)
+  })
 })
 
 describe('formatGitHubNavFailure', () => {

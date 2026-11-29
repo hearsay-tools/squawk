@@ -1,4 +1,5 @@
-/** Predicate for waiting until the GitHub route that owns the Issues/PRs tabs is on screen. */
+/** Predicate for waiting until the GitHub route is on screen at `pathname`: a list that owns the
+ *  Issues/PRs tabs, or a detail page (hearsay-tools/squawk#4417), which renders no tabs. */
 export function githubSurfaceReadyJs(opts: {
   pathname: string
   issuesHref: string
@@ -6,6 +7,7 @@ export function githubSurfaceReadyJs(opts: {
 }): string {
   return `(() => {
     if (location.pathname !== ${JSON.stringify(opts.pathname)}) return false;
+    if (document.querySelector('[data-route="github"] [data-slot="gh-detail"]')) return true;
     const tabs = document.querySelector('[data-route="github"] [data-slot="gh-tabs"]');
     if (!tabs) return false;
     return tabs.querySelector(${JSON.stringify(`a[href="${opts.issuesHref}"]`)}) !== null

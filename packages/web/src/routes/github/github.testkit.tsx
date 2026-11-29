@@ -267,43 +267,16 @@ export function renderAt(entry: string) {
   return client
 }
 
-export function renderGithubInMain(): HTMLElement {
-  render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={['/github']}>
-        <main data-slot="main">
-          <Routes>
-            <Route path="/github" element={<GithubRoute view="issues" index />} />
-          </Routes>
-        </main>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  )
-  return document.querySelector<HTMLElement>('[data-slot="main"]')!
-}
-
 export const rows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="gh-row"]')]
 
 export const detail = () => document.querySelector('[data-slot="gh-detail-inner"]')
 
 export const ghList = () => document.querySelector<HTMLElement>('[data-slot="gh-list"]')!
 
-export const ghListHandle = () => document.querySelector<HTMLElement>('[data-slot="gh-list-resize-handle"]')!
-
 export const promptField = () =>
   document.querySelector<HTMLTextAreaElement>('[data-slot="gh-custom-prompt"]')!
 
 export const promptValue = () => promptField().value
-
-export function dragGithubList(from: number, to: number) {
-  const handle = ghListHandle()
-  handle.setPointerCapture = vi.fn()
-  handle.releasePointerCapture = vi.fn()
-  handle.hasPointerCapture = vi.fn(() => true)
-  fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: from })
-  fireEvent.pointerMove(handle, { pointerId: 1, clientX: to })
-  fireEvent.pointerUp(handle, { pointerId: 1, clientX: to })
-}
 
 export async function changesRequested(sent: SentRequest[], n: number) {
   // bound: the lazy route chunk and its list queries load before the changes request goes out.
@@ -372,5 +345,25 @@ export async function selectSkill(name: string): Promise<void> {
   })
 }
 
-export const compactHiddenFlags = () =>
-  rows().map((row) => row.closest('[data-slot="gh-row-item"]')?.hasAttribute('data-compact-hidden') ?? false)
+/** Open item #`number`'s detail page from wherever the route is: Back to the list when a detail
+ *  is open, then the row's summary, then its Open link. */
+export async function openItem(number: number | string): Promise<void> {
+  const back = document.querySelector<HTMLElement>('[data-slot="gh-back"]')
+  if (back) {
+    fireEvent.click(back)
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+  }
+  const summary = await expandRow(String(number))
+  fireEvent.click(summary.querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
+  await waitFor(() => expect(document.querySelector('[data-slot="gh-detail"]')).not.toBeNull())
+}
+
+/** Click the list row for `number` and return the summary it opens in place. */
+export async function expandRow(number: string): Promise<HTMLElement> {
+  fireEvent.click(document.querySelector<HTMLElement>(`[data-slot="gh-row"][data-number="${number}"]`)!)
+  return waitFor(() => {
+    const summary = document.querySelector<HTMLElement>(`[data-slot="gh-row"][data-number="${number}"] + [data-slot="gh-row-summary"]`)
+    if (!summary) throw new Error(`row #${number} has no open summary`)
+    return summary
+  })
+}
