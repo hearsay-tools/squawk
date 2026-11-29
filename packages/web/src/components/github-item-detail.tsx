@@ -146,15 +146,15 @@ function GithubItemSubNav({
   changes,
 }: {
   item: GithubItem
-  subNav: { filter: GithubFilter | null; changes: boolean } | null
+  subNav: { filter: GithubFilter | null; narrows: string; changes: boolean } | null
   changes: boolean
 }) {
   if (item.kind !== 'pr') return null
   if (subNav) {
     return (
       <nav aria-label="Pull request detail" className="mt-4 flex border-b border-border">
-        <TabLink to={githubFilterPath('prs', subNav.filter, item.number)} active={!changes}>Conversation</TabLink>
-        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '/changes')} active={changes}>Changes</TabLink>
+        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '', subNav.narrows)} active={!changes}>Conversation</TabLink>
+        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '/changes', subNav.narrows)} active={changes}>Changes</TabLink>
       </nav>
     )
   }
@@ -241,7 +241,7 @@ export function GithubItemDetail({
   backLink: { to: string } | null
   /** The PR Conversation/Changes tabs, keeping the list's `?filter=`; `null` renders a
    *  "Files changed" link to the GitHub view instead and always shows the conversation. */
-  subNav: { filter: GithubFilter | null; changes: boolean } | null
+  subNav: { filter: GithubFilter | null; narrows: string; changes: boolean } | null
   /** The merge box's "Run agent on this PR" on a conflicting PR; absent renders no button, so a
    *  surface with no agent panel never offers an inert control. */
   onRunAgent?: (() => void) | undefined
@@ -395,6 +395,14 @@ function GithubPrChanges({ item }: { item: GithubItem }) {
   )
 }
 
+/** The thread heading's counts: comments, then reviews when there are any, each named. */
+export function threadCountLabel(comments: readonly { kind: 'comment' | 'review' }[]): string {
+  const reviews = comments.filter((comment) => comment.kind === 'review').length
+  const plain = comments.length - reviews
+  const commentText = `${plain} comment${plain === 1 ? '' : 's'}`
+  return reviews === 0 ? commentText : `${commentText} · ${reviews} review${reviews === 1 ? '' : 's'}`
+}
+
 /** The conversation thread (#499): comments (+ PR review summaries) rendered under the body, each
  *  body through the shared `Markdown` component so images and code fences render exactly as the
  *  issue body does. Lazy — only fetched while this detail view is mounted. Everything degrades:
@@ -473,9 +481,9 @@ function GithubThread({ item, colors }: { item: GithubItem; colors: Record<strin
         className="mb-4 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
       >
         {/* "Activity", not "Comments": heading a twenty-row list `Comments · 2` would be
-            incoherent once events render. The comment count stays as a secondary. This is a
-            different surface from the row badge, which still counts comments only. */}
-        Activity · {data.comments.length} comment{data.comments.length === 1 ? '' : 's'}
+            incoherent once events render. The comment count counts comments only, as the row
+            badge does; PR review summaries are named apart (hearsay-tools/squawk#4390). */}
+        Activity · {threadCountLabel(data.comments)}
       </h3>
       <ul className="flex flex-col gap-5">
         {groupCommitRuns(entries).map((grouped) =>

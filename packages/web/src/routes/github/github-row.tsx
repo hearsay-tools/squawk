@@ -28,6 +28,7 @@ export function GithubRow({
   item,
   view,
   filter,
+  narrows,
   colors,
   expanded,
   onToggle,
@@ -39,6 +40,8 @@ export function GithubRow({
   view: GithubView
   /** The list's `?filter=`, carried into the detail URL so Back returns to the same list. */
   filter: GithubFilter | null
+  /** The list's narrows (`githubListNarrows`), carried with `filter`. */
+  narrows: string
   colors: Record<string, string>
   expanded: boolean
   onToggle: () => void
@@ -147,7 +150,7 @@ export function GithubRow({
           item={item}
           colors={colors}
           checks={checks}
-          detailPath={githubFilterPath(view, filter, item.number)}
+          detailPath={githubFilterPath(view, filter, item.number, '', narrows)}
           queuedRunId={queuedRunId}
         />
       ) : null}
