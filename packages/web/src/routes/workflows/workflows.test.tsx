@@ -133,7 +133,7 @@ describe('canvas seeding', () => {
     await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
     expect(nameInput().value).toBe('ship-it')
     // The selector reflects the loaded file; YAML retains the compact skill stack.
-    expect(selectedValue('Load an existing workflow')).toBe('ship-it')
+    expect(selectedValue('Workflow')).toBe('ship-it')
     expect(yamlText()).toContain('skills:')
     expect(yamlText()).toContain('- om-fix')
     expect(screen.getByText('2 skills')).toBeTruthy()
@@ -527,18 +527,18 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
 
   it('asks before another workflow replaces the edits; Keep editing keeps them', async () => {
     await editShipIt()
-    await chooseOption('Load an existing workflow', 'quick-task')
+    await chooseOption('Workflow', 'quick-task')
     await waitFor(() => expect(dialog()?.textContent).toContain('ship-it'))
     expect(hasUnsentInput()).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
     await waitFor(() => expect(dialog()).toBeNull())
     expect(stepIds()).toEqual(['om-review', 'om-fix'])
-    expect(selectedValue('Load an existing workflow')).toBe('ship-it')
+    expect(selectedValue('Workflow')).toBe('ship-it')
   })
 
   it('Discard changes loads the picked workflow and leaves nothing unsaved', async () => {
     await editShipIt()
-    await chooseOption('Load an existing workflow', 'quick-task')
+    await chooseOption('Workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(nameInput().value).toBe('quick-task'))
     expect(hasUnsentInput()).toBe(false)
@@ -559,7 +559,7 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     expect(hasUnsentInput()).toBe(false)
-    await chooseOption('Load an existing workflow', 'quick-task')
+    await chooseOption('Workflow', 'quick-task')
     expect(nameInput().value).toBe('quick-task')
     // An untouched built-in is not an edit either.
     fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
@@ -601,7 +601,7 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.click(screen.getByLabelText('Move step 1 down'))
     fireEvent.click(screen.getByRole('button', { name: 'Save workflow' }))
-    await chooseOption('Load an existing workflow', 'quick-task')
+    await chooseOption('Workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     await waitFor(() => expect(nameInput().value).toBe('quick-task'))
     answer(jsonResponse({ path: '.ai/cezar/workflows/ship-it.yaml', name: 'ship-it' }, 201))
@@ -646,13 +646,13 @@ describe('unsaved edits (hearsay-tools/squawk#4381)', () => {
 })
 
 describe('design workflow controls', () => {
-  it('keeps Description beside the name; a loaded file’s description round-trips in YAML', async () => {
+  it('keeps Description on its own line below the name; a loaded file’s description round-trips in YAML', async () => {
     stubFetch()
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     const description = screen.getByLabelText('Description') as HTMLTextAreaElement
     expect(description).not.toBeNull()
-    await chooseOption('Load an existing workflow', 'quick-task')
+    await chooseOption('Workflow', 'quick-task')
     expect(nameInput().value).toBe('quick-task')
     expect(description.value).toBe('One agent run on your task — no ceremony.')
     expect(yamlText()).toContain('One agent run on your task — no ceremony.')
@@ -674,6 +674,60 @@ describe('design workflow controls', () => {
   })
 })
 
+describe('header and retry cues', () => {
+  const LOOP: WorkflowDef = {
+    name: 'loop',
+    source: 'file',
+    path: '.ai/cezar/workflows/loop.yaml',
+    steps: [
+      { id: 'om-fix', name: 'om-fix', skill: 'om-fix', prompt: '{{task}}' },
+      { id: 'om-review', name: 'om-review', skill: 'om-review', prompt: '{{task}}' },
+      { id: 'tests', command: 'npm test', onFail: { retry: 'om-fix', max: 3 } },
+    ],
+  }
+  const card = (id: string) => document.querySelector<HTMLElement>(`[data-slot="wb-step"][data-id="${id}"]`)!
+
+  it('puts the switcher and the file actions in the page header, above the details lines', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    const header = document.querySelector<HTMLElement>('[data-slot="page-shell-header"]')!
+    expect(within(header).getByRole('combobox', { name: 'Workflow' })).toBeTruthy()
+    for (const name of ['Import', 'Export', 'Auto-build', 'Delete', 'New workflow', 'Save workflow']) {
+      expect(within(header).getByRole('button', { name })).toBeTruthy()
+    }
+    expect(within(header).queryByLabelText('Workflow name')).toBeNull()
+    expect(document.querySelector('[data-slot="page-shell-body"] [data-slot="wb-details"]')).not.toBeNull()
+  })
+
+  it('shows the loop on the check step, marks its target and joins the cards by flow lines', async () => {
+    stubFetch({}, [LOOP])
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(3))
+    expect(card('tests').querySelector('[data-slot="wb-step-retry"]')?.textContent).toBe('Retry from 01 · up to ×3')
+    expect(card('tests').querySelector('[data-slot="wb-step-kind"]')?.textContent).toBe('Command step')
+    expect(card('tests').querySelector('[data-slot="wb-step-summary"]')?.textContent).toBe('$ npm test')
+    expect(card('om-fix').querySelector('[data-slot="wb-step-retry-target"]')?.textContent).toBe('Retry target of 03')
+    expect(card('om-review').querySelector('[data-slot="wb-step-retry-target"]')).toBeNull()
+    // One line between each pair of cards, none above the first.
+    expect(document.querySelectorAll('[data-slot="wb-step-connector"]')).toHaveLength(2)
+  })
+
+  it('turns the cue into a danger reason when an edit breaks the link', async () => {
+    stubFetch({}, [LOOP])
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(3))
+    fireEvent.click(screen.getByLabelText('Move step 1 down'))
+    fireEvent.click(screen.getByLabelText('Move step 2 down'))
+    const cue = card('tests').querySelector<HTMLElement>('[data-slot="wb-step-retry"]')!
+    expect(cue.dataset.state).toBe('not-earlier')
+    expect(cue.textContent).toBe('Retry target “om-fix” must come before this step')
+    expect(document.querySelector('[data-slot="wb-step-retry-target"]')).toBeNull()
+    fireEvent.click(within(card('om-fix')).getByRole('button', { name: /^Remove step/ }))
+    expect(card('tests').querySelector('[data-slot="wb-step-retry"]')?.textContent).toBe('Retry target “om-fix” is missing')
+  })
+})
+
 // The route owns these transitions; the section tests cover only the individual controls.
 describe('draft editing and cancelled actions', () => {
   it('clears metadata for a new draft and only offers Delete for the matching saved file', async () => {
@@ -682,7 +736,7 @@ describe('draft editing and cancelled actions', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.change(nameInput(), { target: { value: 'unsaved' } })
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
-    await chooseOption('Load an existing workflow', 'quick-task')
+    await chooseOption('Workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     expect(nameInput().value).toBe('quick-task')
     expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
