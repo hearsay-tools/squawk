@@ -62,7 +62,7 @@ import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { createDraftPr } from './draft-pr.ts';
 import { forgetPullRequestStatuses } from './forge-pr-states.ts';
 import { projectForgeWebRoot, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
-import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, fileEntryJson, pushCurrentBranch, readCommitFile, readWorktreePath } from './git-changes.ts';
+import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, fileEntryJson, fileReadAnswer, pushCurrentBranch, readCommitFile, readWorktreePath } from './git-changes.ts';
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';
 import type { ProjectContext } from './project-context.ts';
@@ -690,9 +690,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .get('/runs/:id/commit/:sha/file', paramZodValidator(runCommitShaParamsSchema), queryZodValidator(fileTextQuerySchema), async (c) => {
       const checkout = runCheckout(c.get('project'), c.req.valid('param').id, 'read', { directory: 'working-directory' });
       if ('body' in checkout) return c.json(checkout.body, checkout.status);
-      const result = await readCommitFile(checkout.directory, c.req.valid('param').sha, c.req.valid('query').path);
-      if (result.kind !== 'file') return c.json({ error: 'error' in result ? result.error : 'not a file' }, 409);
-      return c.json(fileEntryJson(result));
+      const answer = fileReadAnswer(await readCommitFile(checkout.directory, c.req.valid('param').sha, c.req.valid('query').path));
+      return answer.ok ? c.json(answer.body) : c.json({ error: answer.error }, 409);
     })
 
     .get('/runs/:id/file-link', paramZodValidator(artifactParamsSchema.omit({ artifactId: true })), queryZodValidator(fileLinkQuerySchema), async (c) => {

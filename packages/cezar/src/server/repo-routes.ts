@@ -13,7 +13,7 @@ import { COMMIT_FORMATS, negotiate } from './accept-negotiation.ts';
 import { memoizeRead } from './bounded-read-cache.ts';
 import type { ProjectForgeResolver } from './project-forge.ts';
 import { getCommit, getDiff, getRepoInfo, getStatus } from '../core/git.ts';
-import { collectChanges, collectCommitChanges, createOrSwitchBranch, fileEntryJson, readCommitFile, readWorktreePath } from './git-changes.ts';
+import { collectChanges, collectCommitChanges, createOrSwitchBranch, fileReadAnswer, readCommitFile, readWorktreePath, type FileReadAnswer, type FilesResult } from './git-changes.ts';
 import { agentCliRunner, detectOpenTargets, type openInApp } from './open-in-app.ts';
 import { projectBranchForge } from './repo-branch-forge.ts';
 import {
@@ -249,22 +249,16 @@ export function createRepoRoutes(deps: RepoRouteDeps) {
 
     // The file as commit `sha` holds it: the commit diff's expandable context (hearsay-tools/squawk#4378).
     .get('/repo/commit/:sha/file', paramZodValidator(commitShaParamsSchema), queryZodValidator(fileTextQuerySchema), async (c) => {
-      const { root: repoRoot } = c.get('project');
-      const info = await getRepoInfo(repoRoot);
-      if (!info) return c.json({ error: 'not a git repository' }, 409);
-      const result = await readCommitFile(info.root, c.req.valid('param').sha, c.req.valid('query').path);
-      if (result.kind !== 'file') return c.json({ error: 'error' in result ? result.error : 'not a file' }, 409);
-      return c.json(fileEntryJson(result));
+      const { sha } = c.req.valid('param');
+      const { path } = c.req.valid('query');
+      const answer = await readInRepo(c.get('project').root, (root) => readCommitFile(root, sha, path));
+      return answer.ok ? c.json(answer.body) : c.json({ error: answer.error }, 409);
     })
 
     // One file of the main checkout's working tree: Uncommitted changes' expandable context.
     .get('/repo/files', queryZodValidator(fileTextQuerySchema), async (c) => {
-      const { root: repoRoot } = c.get('project');
-      const info = await getRepoInfo(repoRoot);
-      if (!info) return c.json({ error: 'not a git repository' }, 409);
-      const result = await readWorktreePath(info.root, c.req.valid('query').path);
-      if (result.kind !== 'file') return c.json({ error: 'error' in result ? result.error : 'not a file' }, 409);
-      return c.json(fileEntryJson(result));
+      const answer = await readInRepo(c.get('project').root, (root) => readWorktreePath(root, c.req.valid('query').path));
+      return answer.ok ? c.json(answer.body) : c.json({ error: answer.error }, 409);
     })
 
     .get('/repo/changes', async (c) => {
@@ -318,4 +312,10 @@ export function createRepoRoutes(deps: RepoRouteDeps) {
         release();
       }
     });
+}
+
+/** A file-text read in the project's repository, or the refusal outside one. */
+async function readInRepo(repoRoot: string, read: (root: string) => Promise<FilesResult>): Promise<FileReadAnswer> {
+  const info = await getRepoInfo(repoRoot);
+  return info ? fileReadAnswer(await read(info.root)) : { ok: false, error: 'not a git repository' };
 }

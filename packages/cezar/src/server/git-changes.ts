@@ -596,6 +596,14 @@ export function fileEntryJson(result: Extract<FilesResult, { kind: 'file' }>) {
   };
 }
 
+/** A file-text read as a route answers it: the file's body, or the 409 reason (a folder, a path or
+ *  commit git does not have, a refused name). */
+export type FileReadAnswer = { ok: true; body: ReturnType<typeof fileEntryJson> } | { ok: false; error: string };
+export function fileReadAnswer(result: FilesResult): FileReadAnswer {
+  if (result.kind === 'file') return { ok: true, body: fileEntryJson(result) };
+  return { ok: false, error: result.kind === 'dir' ? `not a file: ${result.path}` : result.error };
+}
+
 /**
  * One file as commit `sha` holds it (`git cat-file`), for the commit diffs' expandable context:
  * the Files view's shape, caps and binary flag. A hash or path that fails the contract's rules is
