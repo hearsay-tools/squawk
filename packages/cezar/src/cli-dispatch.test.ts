@@ -1,3 +1,6 @@
+import './features/automations/boot.testkit.ts';
+import './features/jobs/jobs.testkit.ts';
+import './features/mcp/cli-command.testkit.ts';
 import './cli-boot.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { cliNeedsRuntime, defaultCliDeps, main, type CliDeps } from './cli-dispatch.ts';

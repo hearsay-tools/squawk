@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import '../built-in-server-hooks.testkit.ts';
+import '../features/automations/server-hook.testkit.ts';
 import { AUTOMATIONS_STORE_STATE_KEY } from '../features/automations/automations-routes.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
 import { sealRunners } from '../core/runner-registry.ts';

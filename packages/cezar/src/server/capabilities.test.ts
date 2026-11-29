@@ -1,4 +1,4 @@
-import '../built-in-capabilities.testkit.ts';
+import '../features/automations/capability.testkit.ts';
 import { Home } from '../home/home.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync, } from 'node:fs';

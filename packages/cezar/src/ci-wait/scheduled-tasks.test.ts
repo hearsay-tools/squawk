@@ -1,3 +1,4 @@
+import '../features/automations/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import { scheduledTaskSchema } from '@open-mercato/cezar-contract/scheduled-tasks';
 import { afterEach, describe, expect, it, vi } from 'vitest';

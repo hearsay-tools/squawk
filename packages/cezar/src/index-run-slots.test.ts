@@ -1,6 +1,16 @@
 import './cli-boot.testkit.ts';
 import { expect, it, vi } from 'vitest';
 
+/** A fresh module graph with the shipped command table. The runtime boot loads every bundled
+ *  feature, so their parts must be in the tables `cli-boot.testkit.ts` seals. */
+async function freshCliBoot(): Promise<void> {
+  vi.resetModules();
+  await import('./features/automations/boot.testkit.ts');
+  await import('./features/jobs/jobs.testkit.ts');
+  await import('./features/mcp/cli-command.testkit.ts');
+  await import('./cli-boot.testkit.ts');
+}
+
 // Runner definitions and removal/worker registries must be ready before command code executes.
 const commands: Array<[string, string[]]> = [
   ...['serve', 'run', 'init', 'projects', 'server-install', 'server-deploy', 'server-uninstall',
@@ -12,8 +22,7 @@ const commands: Array<[string, string[]]> = [
   ['backup', ['--at', '2026-11-20T12:00:00Z', 'restore', 'agent-accounts.json']],
 ];
 it.each(commands)('%s %j initializes process services before its handler', async (command, args) => {
-  vi.resetModules();
-  await import('./cli-boot.testkit.ts');
+  await freshCliBoot();
   const slots = await import('./runs/removal-slots.ts');
   const executions = await import('./runs/worker-executions-registry.ts');
   const runners = await import('./core/runner-registry.ts');
@@ -57,8 +66,7 @@ it.each([
   ['backup', '--help'], ['backup', '-h'],
   ['remote-settings', '--help'], ['remote-settings', '-h'], ['remote-settings', 'help'],
 ])('%s %s skips operator Home preparation and runner registration', async (command, flag) => {
-  vi.resetModules();
-  await import('./cli-boot.testkit.ts');
+  await freshCliBoot();
   const { runSubcommand } = await import('./subcommands.ts');
   const { knownRunnerIds } = await import('./core/runner-registry.ts');
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});

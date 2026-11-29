@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import '../built-in-http-routes.testkit.ts';
+import '../features/automations/http-routes.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';

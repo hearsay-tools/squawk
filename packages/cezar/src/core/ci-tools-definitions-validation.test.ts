@@ -1,3 +1,4 @@
+import '../features/automations/agent-tools.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import './every-runner.testkit.ts';
 import { globSync, readFileSync } from 'node:fs';

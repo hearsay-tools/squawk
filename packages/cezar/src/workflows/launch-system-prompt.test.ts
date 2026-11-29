@@ -1,3 +1,5 @@
+import '../features/automations/launch-part.testkit.ts';
+import '../features/jobs/jobs.testkit.ts';
 import '../built-in-launch-parts.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { fakeRunnerFactory } from '../core/fake-runner-factory.testkit.ts';

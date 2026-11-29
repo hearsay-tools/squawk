@@ -1,4 +1,5 @@
 // real-clock: static ISO timestamps in home-recovery request fixtures are not compared to the wall clock
+import './features/mcp/cli-command.testkit.ts';
 import './cli-boot.testkit.ts';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';

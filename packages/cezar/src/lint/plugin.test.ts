@@ -421,9 +421,6 @@ describe('stale entries', () => {
     'packages/cezar/src/lint/layers.json': JSON.stringify({ layers: {} }),
     'packages/cezar/src/lint/layer-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [] }),
-    'packages/cezar/src/lint/bundled-feature-import.baseline.json': JSON.stringify({
-      entries: [{ file: 'packages/cezar/src/gone.testkit.ts', target: 'packages/cezar/src/features/github/index.ts', count: 1 }],
-    }),
     'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json': JSON.stringify({
       entries: [{ file: 'packages/cezar/src/runners/pi/gone.ts', kind: 'package', target: 'zod', count: 1 }],
     }),
@@ -440,7 +437,6 @@ describe('stale entries', () => {
       'packages/cezar/src/lint/contract-root-import.baseline.json cez/contract-root-import: packages/web/src/gone.ts no longer imports a contract root at runtime; remove its exemption',
       'packages/cezar/src/lint/resume-time-readers.json cez/run-fact-reader: packages/web/src/lib/stopped.ts no longer reads autoResumeAt; remove it from the list',
       'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json cez/runner-folder-escape: stale or invalid entry packages/cezar/src/runners/pi/gone.ts [package] → zod (lists 1, the file has 0); lower the count or remove the entry',
-      'packages/cezar/src/lint/bundled-feature-import.baseline.json cez/bundled-feature-import: stale or invalid entry packages/cezar/src/gone.testkit.ts → packages/cezar/src/features/github/index.ts (lists 1, the file has 0); lower the count or remove the entry',
       'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json cez/test-unpinned-clock-date: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/web/src/test/search-params-discipline.baseline.json cez/raw-query-setter: routes/x.tsx no longer has [query, setQuery] = useSearchParams(); remove the entry',
       'packages/web/src/test/card-2-contrast.baseline.json cez/card-2-contrast: stale entry gone.tsx: <p className="bg-card-2 text-danger">. Fix new sites; remove fixed entries from the baseline. Never add allowances. (hearsay-tools/cezarion#1133, hearsay-tools/cezarion#2423).',

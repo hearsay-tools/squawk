@@ -4,10 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
-import { AutomationStore } from '../features/automations/store.ts';
 import { RunStore } from '../runs/store.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
-import { AUTOMATIONS_STORE_STATE_KEY } from '../features/automations/automations-routes.ts';
 import { createApp } from '../server/server.ts';
 import { createFakeRunManager } from '../server/fake-run-manager.testkit.ts';
 import type { ProjectRunManager, RunManagerFactory } from '../server/project-context.ts';
@@ -16,7 +14,6 @@ import type { Cockpit } from './http.ts';
 import { createRunner } from '../core/runner-registry.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 import '../delegation/worker-executions.testkit.ts';
-import '../built-in-http-routes.testkit.ts';
 
 
 /**
@@ -28,26 +25,31 @@ import '../built-in-http-routes.testkit.ts';
 export interface TestCockpit {
   repoRoot: string;
   store: RunStore;
-  automationStore: AutomationStore;
   manager: ProjectRunManager;
   cockpit: Cockpit;
   close(): Promise<void>;
 }
 
-export async function startTestCockpit(createManager: RunManagerFactory = createFakeRunManager): Promise<TestCockpit> {
+/** Options for {@link startTestCockpit}. */
+export interface TestCockpitOptions {
+  /** Project state the app's boot project starts with, built from its data directory. */
+  bootProjectState?: (dataDir: string) => Record<string, unknown>;
+}
+
+export async function startTestCockpit(createManager: RunManagerFactory = createFakeRunManager, options: TestCockpitOptions = {}): Promise<TestCockpit> {
   const savedDryRun = process.env.CEZ_DRY_RUN;
   process.env.CEZ_DRY_RUN = '1';
   const repoRoot = mkdtempSync(join(tmpdir(), 'cez-task-cli-'));
   const store = RunStore.open(join(repoRoot, '.ai/cezar'));
   const manager = createManager(store, repoRoot, { createRunner, home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
-  const automationStore = AutomationStore.open(join(repoRoot, '.ai/cezar'));
-  const app = createApp({ home: testHome(), repoRoot, store, manager, bootProjectState: { [AUTOMATIONS_STORE_STATE_KEY]: automationStore }, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
+  const bootProjectState = options.bootProjectState?.(join(repoRoot, '.ai/cezar'));
+  const app = createApp({ home: testHome(), repoRoot, store, manager, bootProjectState, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
   const server = await new Promise<ServerType>((resolve) => {
     const started = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(started));
   });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    repoRoot, store, manager, automationStore,
+    repoRoot, store, manager,
     cockpit: { origin, projectId: 'default', api: `${origin}/api/v1/p/default` },
     async close() {
       // SSE handlers hold connections open; drop them so close() can finish.

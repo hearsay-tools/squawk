@@ -1,3 +1,6 @@
+import '../features/automations/boot.testkit.ts';
+import '../features/jobs/jobs.testkit.ts';
+import '../features/mcp/cli-command.testkit.ts';
 import '../cli-boot.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { spawn } from 'node:child_process';
