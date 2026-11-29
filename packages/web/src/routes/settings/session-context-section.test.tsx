@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -299,6 +300,37 @@ describe('SessionContextSection', () => {
     expect(server.puts).toHaveLength(1)
     expect(editor().value).toBe(later)
     expect(screen.getByText('Unsaved')).toBeTruthy()
+  })
+
+  it('settles the save bar when the section unmounts while its save is on its way', async () => {
+    let release!: () => void
+    const server: FakeServer = { state: stateOf(), holdPut: new Promise<void>((resolve) => { release = resolve }), puts: [], previews: [] }
+    serve(server)
+    function Page() {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>Leave</button>
+          {shown ? <SessionContextSection /> : null}
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SettingsDraftScope>
+          <Page />
+        </SettingsDraftScope>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('context.local.yaml rules')
+    type(VALID.replace('Hello', 'Leaving'))
+    await waitFor(() => expect(saveButton().disabled).toBe(false))
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(server.puts).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    await act(async () => release())
+    // The write still settles, so the bar leaves its Saving… state instead of waiting forever.
+    await waitFor(() => expect(document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? 'gone').not.toBe('saving'))
   })
 
   it('keeps the draft when the disk version cannot be read after a refused save', async () => {

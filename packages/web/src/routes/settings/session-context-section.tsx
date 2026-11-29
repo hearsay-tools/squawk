@@ -169,27 +169,23 @@ function useSessionContextDraft(file: SessionContextFile, shared: SessionContext
     const version = overwrite || base === null ? file.version : base.version
     setFailure(null)
     const sent = content
-    return new Promise<void>((resolve, reject) => {
-      put.mutate(
-        { content: sent, version },
-        {
-          onSuccess: (saved) => {
-            // Text typed while the save was on its way stays as the draft, now based on the saved file.
-            const kept = draftRef.current !== null && draftRef.current !== sent
-            setDraftText(kept ? draftRef.current : null)
-            setBase(kept ? { version: saved.local.version } : null)
-            setShowDisk(false)
-            resolve()
-          },
-          onError: (error) => {
-            const conflict = error instanceof ApiError && error.status === 409
-            setFailure({ kind: conflict ? 'conflict' : 'error', message: error.message })
-            if (conflict) void refetch()
-            reject(error)
-          },
-        },
-      )
-    })
+    // mutateAsync, not mutate with per-call callbacks: those are skipped when the section unmounts
+    // mid-write, and the save bar would wait on a promise that never settles.
+    return put.mutateAsync({ content: sent, version }).then(
+      (saved) => {
+        // Text typed while the save was on its way stays as the draft, now based on the saved file.
+        const kept = draftRef.current !== null && draftRef.current !== sent
+        setDraftText(kept ? draftRef.current : null)
+        setBase(kept ? { version: saved.local.version } : null)
+        setShowDisk(false)
+      },
+      (error: unknown) => {
+        const conflict = error instanceof ApiError && error.status === 409
+        setFailure({ kind: conflict ? 'conflict' : 'error', message: error instanceof Error ? error.message : String(error) })
+        if (conflict) void refetch()
+        throw error
+      },
+    )
   }
 
   return {
