@@ -16,6 +16,9 @@ import { agentDescriptors, type AgentDescriptor } from './agent-descriptors'
 import { useQueryClient } from '@tanstack/react-query'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
 import { useSettingsDraft } from './settings-save-bar'
+import { Path } from '@/components/data-primitives'
+import { shortPath } from '@/lib/short-path'
+import { usePathBases } from './use-path-bases'
 
 /**
  * Settings → Agent config (spec #404, regrouped per
@@ -199,20 +202,6 @@ const SCOPE_LABEL: Record<AgentConfigFile['scope'], string> = {
   user: 'User scope',
 }
 
-/** The home folder as `~`. The server sends Claude's state file as an absolute path, while the file
- *  labels already use `~/`: a user-scope file whose label starts with `~/` gives the home folder,
- *  so both read the same way even when the server's home is not under /home or /Users. */
-function homeShortPath(path: string, files: readonly AgentConfigFile[]): string {
-  for (const file of files) {
-    if (!file.label.startsWith('~/')) continue
-    const rest = file.label.slice(1)
-    if (!file.path.endsWith(rest)) continue
-    const home = file.path.slice(0, file.path.length - rest.length)
-    if (home && (path === home || path.startsWith(`${home}/`))) return `~${path.slice(home.length)}`
-  }
-  return path.replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~')
-}
-
 function AgentPane({
   agent,
   listing,
@@ -224,6 +213,7 @@ function AgentPane({
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
+  const bases = usePathBases()
   return (
     <>
       {agent.groups.map((g) => {
@@ -277,7 +267,7 @@ function AgentPane({
                 </li>
               ))}
             </ul>
-            {userMcp && <UserMcpBlock userMcp={userMcp} path={homeShortPath(userMcp.path, listing.files)} />}
+            {userMcp && <UserMcpBlock userMcp={userMcp} path={shortPath(userMcp.path, bases)} />}
           </section>
         )
       })}
@@ -320,6 +310,7 @@ function UserMcpBlock({ userMcp, path }: { userMcp: NonNullable<AgentConfigListi
 
 export function FileEditor({ file }: { file: AgentConfigFile }) {
   const fileQuery = useAgentConfigFile(file.id)
+  const bases = usePathBases()
   const [draft, setDraft] = useState<string | null>(null)
   const [conflict, setConflict] = useState(false)
   const [formatError, setFormatError] = useState<string | null>(null)
@@ -358,7 +349,7 @@ export function FileEditor({ file }: { file: AgentConfigFile }) {
           {SCOPE_LABEL[file.scope]}
         </Badge>
       </div>
-      <p data-slot="agent-config-path" title={file.path} className="font-mono text-xs text-foreground">{homeShortPath(file.path, [file])}</p>
+      <Path data-slot="agent-config-path" value={file.path} bases={bases} className="text-xs text-foreground" />
       <div className="settings-readout flex flex-wrap items-center gap-2">
         <span className="font-mono text-[13px]">{file.label}</span>
         <Badge variant="outline" className="text-[12px] uppercase">

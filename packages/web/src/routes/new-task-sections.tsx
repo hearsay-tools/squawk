@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import type { useAccountSelection, useEngineSelection } from './new-task-controller'
 import type { NewTaskDraft } from './new-task-draft'
 import { effortOptionsForModel, catalogQueryStatus, resolveEffort } from './new-task-form'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 
 /** The `/new` route's layout sections (hearsay-tools/cezarion#1598), each with explicit inputs. */
 
@@ -149,7 +150,7 @@ function ModelPill({ engine, draftEffort, update }: { engine: Engine; draftEffor
       fieldLabel
       slot="model-pill"
       ariaLabel="Model"
-      label={engine.models.find((m) => m.id === engine.model)?.label ?? 'auto'}
+      label={engine.models.find((m) => m.id === engine.model)?.label ?? RUNNER_DEFAULT_LABEL}
       value={engine.model}
       disabled={!engine.providersReady}
       readOnly={engine.modelsLocked}
@@ -174,7 +175,7 @@ function EffortPill({ engine, update }: { engine: Engine; update: DraftUpdate })
       fieldLabel
       slot="effort-pill"
       ariaLabel="Effort"
-      label={engine.effortOptions.find((option) => option.value === engine.effort)?.label ?? 'auto'}
+      label={engine.effortOptions.find((option) => option.value === engine.effort)?.label ?? RUNNER_DEFAULT_LABEL}
       value={engine.effort}
       disabled={!engine.providersReady}
       readOnly={engine.modelsLocked}
@@ -223,7 +224,7 @@ export function ExecutionSettings({
         <span className="font-medium text-foreground">Execution settings</span>
         <span data-slot="execution-summary" className="min-w-0 basis-full truncate pl-5 xl:ml-auto xl:basis-auto xl:pl-0">
           {runnerDisplayName(registered, displayRunner)}
-          {' · '}{engine.models.find((item) => item.id === engine.model)?.label ?? 'auto'}
+          {' · '}{engine.models.find((item) => item.id === engine.model)?.label ?? RUNNER_DEFAULT_LABEL}
           {hasGit && !runMode.worktree ? ' · no worktree' : ''}
           {runMode.autonomous ? ' · autonomous' : ''}
         </span>

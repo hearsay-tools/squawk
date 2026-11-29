@@ -138,6 +138,7 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
 
   return (
     <SettingsField
+      wide
       title={copy.title}
       hint={copy.hint}
     >

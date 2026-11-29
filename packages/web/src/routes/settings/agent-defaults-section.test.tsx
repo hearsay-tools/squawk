@@ -613,6 +613,18 @@ describe('the agent defaults form', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('names the empty model choice with the one canonical runner-default label', async () => {
+    serve()
+    renderAt('/settings/agent-defaults')
+    await waitFor(() => expect(form()).not.toBeNull())
+    const select = await waitFor(() => {
+      const found = document.querySelector<HTMLSelectElement>('select[data-slot="agents-model"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(select.querySelector('option[value=""]')?.textContent).toBe('Auto (runner default)')
+  })
+
   it('shows the prompt caption and no save bar while the prompt is clean', async () => {
     serve()
     renderAt('/settings/agent-defaults')

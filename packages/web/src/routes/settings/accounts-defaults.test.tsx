@@ -66,6 +66,7 @@ const PROVIDERS = {
 function serve({ agentDefaults = {} }: { agentDefaults?: WorkspaceConfigResponse['agentDefaults'] } = {}) {
   requests = []
   const state: WorkspaceConfigResponse = {
+    homeDir: '/home/piotr',
     browseRoot: '~/',
     projectsDir: '~/cezar/projects',
     archiveOnMerge: null,

@@ -1,4 +1,4 @@
-import { useRemoveProject } from '@/api/queries'
+import { useRemoveProject, useWorkspaceConfig } from '@/api/queries'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import {
   AlertDialog,
@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { toast } from '@/components/ui/toaster'
+import { Path } from '@/components/data-primitives'
 
 /**
  * Removing a project, said the same way in both places that offer it: the global registry table
@@ -57,6 +58,8 @@ export function RemoveProjectDialog({
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
 }) {
+  // Home only: inside a project's own settings its root would read as `.`.
+  const bases = { home: useWorkspaceConfig().data?.homeDir ?? null, root: null }
   return (
     <AlertDialog open={project !== null} onOpenChange={onOpenChange}>
       <AlertDialogContent>
@@ -66,9 +69,7 @@ export function RemoveProjectDialog({
             This only unregisters the project — <strong>nothing on disk is deleted</strong>. The
             folder, its git history and its task history all stay exactly where they are, and
             opening it again re-registers it with everything intact.
-            <span className="mt-1 block truncate font-mono text-xs text-foreground" title={project?.root}>
-              {project?.root}
-            </span>
+            {project ? <Path value={project.root} bases={bases} className="mt-1 text-xs text-foreground" /> : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -482,12 +482,12 @@ describe('EnginePills presentation and choices', () => {
     expect(onChange).toHaveBeenCalledWith({ runner: 'codex', model: null, effort: 'high', account: null })
   })
 
-  it('shows Default for an implicit model and retains the single-provider rule', async () => {
+  it('shows the runner-default label for an implicit model and retains the single-provider rule', async () => {
     stubResolverFetch({ providers: { providers: [{ provider: 'codex', status: 'connected', enabled: true }] }, projectDefault: 'codex' })
     render(createElement(QueryClientProvider, { client: createQueryClient() },
       createElement(EnginePills, { pick: { runner: null, model: null, effort: null, account: null }, onChange: vi.fn() })))
     await waitFor(() => expect(screen.getByRole('button', { name: /^Model · / }).hasAttribute('disabled')).toBe(false))
-    expect(screen.getByRole('button', { name: /^Model · / }).querySelector('[data-slot="picker-label"]')?.textContent).toBe('Model · Default')
+    expect(screen.getByRole('button', { name: /^Model · / }).querySelector('[data-slot="picker-label"]')?.textContent).toBe('Model · Auto (runner default)')
     expect(screen.queryByRole('button', { name: /^Runner · / })).toBeNull()
     expect(screen.getByRole('button', { name: /^Effort · / })).not.toBeNull()
   })

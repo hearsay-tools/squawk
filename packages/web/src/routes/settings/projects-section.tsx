@@ -32,6 +32,7 @@ import { useSavedDraft } from '@/lib/saved-draft'
 import { Path } from '@/components/data-primitives'
 import { SavedCue, useSavedCue } from './save-cue'
 import { SettingsListDetail } from './settings-list-detail'
+import { usePathBases } from './use-path-bases'
 import { useSettingsDraft } from './settings-save-bar'
 import { RemoveProjectDialog, useProjectRemoval } from './remove-project'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
@@ -269,6 +270,7 @@ function RegistryList({
 
   return (
     <SettingsField
+      wide
       title="Registered projects"
       hint="Connected repositories. Removing a project only unregisters it — no files on disk are deleted."
     >
@@ -325,6 +327,7 @@ function ProjectStatusPill({ project }: { project: ProjectListEntry }) {
 
 /** A project's row in the compact list: name, root, status and tag count on two lines. */
 function ProjectRowSummary({ project }: { project: ProjectListEntry }) {
+  const bases = usePathBases()
   const tagCount = project.tags?.length ?? 0
   return (
     <>
@@ -335,7 +338,7 @@ function ProjectRowSummary({ project }: { project: ProjectListEntry }) {
         </span>
       </span>
       <span className="settings-list-row-meta">
-        <Path value={project.root} className="text-[12px]" />
+        <Path value={project.root} bases={bases} className="text-[12px]" />
         {tagCount > 0 ? ` · ${tagCount} tag${tagCount === 1 ? '' : 's'}` : ''}
       </span>
     </>
@@ -360,6 +363,7 @@ function ProjectDetail({
 }) {
   const tagsCue = useSavedCue()
   const parallelCue = useSavedCue()
+  const bases = usePathBases()
   return (
     <div data-slot="project-row" data-project={project.id} className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -367,7 +371,7 @@ function ProjectDetail({
           <h3 className="min-w-0 break-words text-sm font-medium text-foreground">{project.name}</h3>
           <ProjectStatusPill project={project} />
         </div>
-        <Path value={project.root} wrap className="text-xs text-soft-foreground" />
+        <Path value={project.root} bases={bases} wrap className="text-xs text-soft-foreground" />
         <span className="text-[12px] text-soft-foreground">Added {shortDate(project.addedAt)}</span>
       </div>
       <div data-slot="project-tags-field" className="flex flex-col gap-1.5">

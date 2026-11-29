@@ -79,6 +79,7 @@ function serve(answers: Answers = {}) {
     projectsDir: '~/squawk/projects',
   }
   const config: WorkspaceConfigResponse = {
+    homeDir: '/home/piotr',
     agentDefaults: {},
     browseRoot: '~/',
     projectsDir: '~/squawk/projects',
@@ -228,7 +229,10 @@ describe('Global settings → Projects', () => {
     // The compact row names the project, its status and where it lives.
     const compact = document.querySelector('[data-slot="project-list-row"][data-key="old-spike"]')!
     expect(compact.textContent).toContain('folder not found')
-    expect(row('shop-backend')?.textContent).toContain('/home/piotr/cezar/projects/shop-backend')
+    // Under the server user's home the root reads `~/…`; the full path stays in the tooltip.
+    expect(row('shop-backend')?.textContent).toContain('~/cezar/projects/shop-backend')
+    expect(row('shop-backend')?.textContent).not.toContain('/home/piotr/')
+    expect(row('shop-backend')?.querySelector('[data-slot="path"]')?.getAttribute('title')).toBe('/home/piotr/cezar/projects/shop-backend')
     expect(row('shop-backend')?.textContent).toContain('checkout')
     // Status and source sit in one compact pill, not a bordered box that reads as a text field.
     expect(row('shop-backend')?.querySelector('[data-slot="project-status-pill"]')?.textContent).toBe('ok·checkout')

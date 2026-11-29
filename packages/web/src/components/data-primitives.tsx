@@ -4,6 +4,7 @@ import type { DiffStat as DiffStatValue } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { shortAge, withAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { shortPath, type PathBases } from '@/lib/short-path'
 
 /** Canonical short-SHA length shared by commit chips, headers, and git metadata. */
 export const SHA_DISPLAY_LENGTH = 8
@@ -143,18 +144,22 @@ export function RelativeTime({
 
 /**
  * Canonical monospace path or branch renderer with truncation and full-value tooltip
- * (hearsay-tools/squawk#4377).
+ * (hearsay-tools/squawk#4377), and home and project-relative shortening (hearsay-tools/squawk#4380).
  */
 export function Path({
   value,
   variant = 'inline',
   wrap = false,
+  bases,
   className,
   ...props
 }: {
   value: string
   variant?: 'chip' | 'inline'
   wrap?: boolean
+  /** Shorten a filesystem path to `./…` inside the project root or `~/…` under home
+   *  (`shortPath`). The tooltip keeps the full value. */
+  bases?: PathBases | undefined
   className?: string | undefined
 } & Omit<React.HTMLAttributes<HTMLSpanElement>, 'children'>) {
   return (
@@ -172,7 +177,7 @@ export function Path({
       )}
       {...props}
     >
-      {value}
+      {bases ? shortPath(value, bases) : value}
     </span>
   )
 }

@@ -293,7 +293,7 @@ describe('picker data flows', () => {
     fireEvent.pointerDown(model)
     options = await screen.findAllByRole('menuitemradio')
     fireEvent.click(options.find((option) => option.textContent?.includes('gpt-lean')) as HTMLElement)
-    await waitFor(() => expect(effort.textContent).toContain('auto'))
+    await waitFor(() => expect(effort.textContent).toContain('Auto (runner default)'))
     fireEvent.pointerDown(effort)
     expect(await screen.findAllByRole('menuitemradio')).toHaveLength(1 + levels.length)
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
@@ -354,7 +354,7 @@ describe('picker data flows', () => {
     fireEvent.click(options.find((o) => o.textContent?.includes('Codex')) as HTMLElement)
     await waitFor(() => expect(runnerPill().textContent).toContain('Codex'))
     // …the model reset to auto and the presets are codex's now.
-    expect((document.querySelector('[data-slot="model-pill"]') as HTMLElement).textContent).toContain('auto')
+    expect((document.querySelector('[data-slot="model-pill"]') as HTMLElement).textContent).toContain('Auto (runner default)')
     fireEvent.pointerDown(document.querySelector('[data-slot="model-pill"]') as HTMLElement)
     // codex's catalog is fetched for the runner now SELECTED (#794), so it lands after the switch.
     await waitFor(() => {
@@ -407,7 +407,7 @@ describe('picker data flows', () => {
     await pillReady()
 
     const modelPill = document.querySelector('[data-slot="model-pill"]') as HTMLElement
-    await waitFor(() => expect(modelPill.textContent).toContain('auto'))
+    await waitFor(() => expect(modelPill.textContent).toContain('Auto (runner default)'))
     fireEvent.pointerDown(modelPill)
     const options = await screen.findAllByRole('menuitemradio')
     expect(options.some((option) => option.textContent?.includes('claude-opus-4-8'))).toBe(false)

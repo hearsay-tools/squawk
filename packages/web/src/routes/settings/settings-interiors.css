@@ -20,8 +20,8 @@
   min-width: 0; max-width: 100%; min-height: 44px;
   background: var(--background); box-shadow: none; font-size: 13px;
 }
-.settings-panel .settings-field > :is(input, select, textarea:not([data-slot="code-editor-input"])),
-.settings-panel .settings-field > .settings-select, .settings-panel .settings-field > .settings-select > select,
+.settings-panel .settings-field-control > :is(input, select, textarea:not([data-slot="code-editor-input"])),
+.settings-panel .settings-field-control > .settings-select, .settings-panel .settings-field-control > .settings-select > select,
 .settings-panel [data-slot="agents-default-runner"],
 .settings-panel [data-slot="projects-browse-root"],
 .settings-panel [data-slot="projects-checkout-root"] { width: 100%; max-width: none; }
@@ -32,12 +32,6 @@
 .settings-panel [data-slot="agent-config-agents"] { padding: 4px; background: color-mix(in oklch, var(--muted) 60%, transparent); border: 1px solid var(--border); border-radius: 8px; gap: 4px; width: fit-content; max-width: 100%; }
 .settings-panel [data-slot="agent-config-agent"] { border: 1px solid transparent; }
 .settings-panel [data-slot="agent-config-agent"][aria-selected=true] { background: var(--card); border-color: var(--border); color: var(--foreground); box-shadow: var(--shadow-xs); }
-.settings-panel .settings-field:has([data-slot="resources-auto-resume"]),
-.settings-panel .settings-field:has([data-slot="resources-monitoring-wake-mode"]) { position: relative; }
-.settings-panel .settings-field:has([data-slot="resources-auto-resume"]) > div:first-child,
-.settings-panel .settings-field:has([data-slot="resources-monitoring-wake-mode"]) > div:first-child { padding-inline-end: 60px; }
-.settings-panel [data-slot="resources-auto-resume"],
-.settings-panel [data-slot="resources-monitoring-wake-mode"] { position: absolute; inset-inline-end: 0; inset-block-start: 24px; }
 .settings-panel [data-slot="agent-config-group"] ul { flex-direction: column; gap: 6px; }
 .settings-panel [data-slot="agent-config-file"] { width: 100%; border: 1px solid var(--border); padding-block: 10px; padding-inline: 12px; color: var(--foreground); }
 .settings-panel [data-slot="agent-config-file"][data-selected=true] { border-color: var(--accent-strong); color: var(--accent-text); }
@@ -124,8 +118,8 @@
 .settings-route [data-slot=project-general] [data-slot=project-facts] { border-block-end: 1px solid var(--border); padding-block-end: 16px; }
 /* A wrapped Save row gets its distance from the row gap. A top margin on the button pushed it below
    the "No unsaved changes" cue's centre line. */
-.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-browse-root]) > div:nth-child(2),
-.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-checkout-root]) > div:nth-child(2) { flex-wrap: wrap; row-gap: 8px; }
+.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-browse-root]) .settings-field-control > div:first-child,
+.settings-panel [data-slot=projects-section] .settings-field:has([data-slot=projects-checkout-root]) .settings-field-control > div:first-child { flex-wrap: wrap; row-gap: 8px; }
 /* Every Save button and its cue share one vertical centre: no margin on either side of the row. */
 .settings-panel [data-slot=settings-save-row] { align-items: center; }
 .settings-panel [data-slot=settings-save-row] > * { margin: 0; }
@@ -208,10 +202,10 @@
 .settings-panel .settings-select > select { background-image: none; }
 .settings-panel .settings-option-row { align-items: center; }
 .settings-panel .settings-option-row :is(select, output) { width: 16rem; min-width: 0; max-width: 100%; }
-.settings-panel .settings-field > select { width: 16rem; max-width: 100%; }
+.settings-panel .settings-field-control > select { width: 16rem; max-width: 100%; }
 /* A count select holds one or two digits: a natural 8rem measure, never the field's full width. The
    select sits in SettingsSelect's wrapper, so the wrapper takes the width and the select fills it. */
-.settings-panel .settings-field > .settings-select:has(> select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"])) { width: 8rem; }
+.settings-panel .settings-field-control > .settings-select:has(> select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"])) { width: 8rem; }
 .settings-panel .settings-resource-controls input[data-slot="resources-memory-limit"], .settings-panel .settings-resource-controls input[data-slot="resources-monitoring-wake-interval"] { flex: none; width: 9rem; }
 .settings-panel [data-slot="resources-composer-defaults"] select { width: 16rem; max-width: 100%; }
 

@@ -260,7 +260,7 @@ describe('the full-screen /new against a live dry-run server', () => {
     const config = await getJson<{ defaultModels?: Record<string, string> }>(
       `${baseUrl}/api/v1/config`,
     )
-    expect(browser.text('[data-slot="model-pill"]')).toContain(config.defaultModels?.claude || 'auto')
+    expect(browser.text('[data-slot="model-pill"]')).toContain(config.defaultModels?.claude || 'Auto (runner default)')
     expect(browser.text('[data-slot="base-pill"]')).toContain('main')
     browser.screenshot(`${artifactsDir}/new-task-hero.png`)
   })

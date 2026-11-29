@@ -24,6 +24,7 @@ import { fromDefinition, toCreateBody, toUpdateBody, type AutomationDraft } from
 import { GithubFields, historySentence, pollSentence } from './editor-github-fields'
 import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 
 type Section = 'name' | 'when' | 'run' | 'enable' | 'form'
 type Failure = { section: Section; message: string; conflict?: boolean }
@@ -387,7 +388,7 @@ function EnginePills({ draft, patch }: { draft: AutomationDraft; patch: (next: P
   const names = [...new Set([...(workflows.data?.workflows ?? []).map((workflow) => workflow.name), ...(draft.workflow ? [draft.workflow] : [])])]
   const runners = [...new Set([...usable, ...(draft.runner ? [draft.runner] : [])])]
   const models = modelsForRunner(effectiveRunner, registered.data, catalog.data, [draft.model])
-  const modelLabel = models.find((model) => model.id === (draft.model ?? ''))?.label ?? draft.model ?? 'auto'
+  const modelLabel = models.find((model) => model.id === (draft.model ?? ''))?.label ?? draft.model ?? RUNNER_DEFAULT_LABEL
   const icon = (Icon: typeof CpuIcon) => <Icon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />
   return (
     <PickerPillGroup>

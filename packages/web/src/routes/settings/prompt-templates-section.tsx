@@ -160,6 +160,7 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
       className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:p-6 md:pb-6"
     >
       <SettingsField
+      wide
         title="Reusable instructions"
         hint="Insert templates from task composers, or apply them automatically with selected skills when the prompt is empty."
       >

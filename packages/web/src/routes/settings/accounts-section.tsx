@@ -59,6 +59,8 @@ import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminR
 
 import { SettingsAgentPicker } from './settings-agent-picker'
 import { SavedCue, useSavedCue } from './save-cue'
+import { shortPath, type PathBases } from '@/lib/short-path'
+import { usePathBases } from './use-path-bases'
 
 /**
  * Global settings → Agents (spec `.ai/specs/2026-07-29-agent-profiles.md`,
@@ -124,12 +126,12 @@ export function GlobalAgentsSection() {
   return <AgentsPane data={profiles.data!} runners={runners.data!} />
 }
 
-/** A config folder for display: the home folder as `~`, and a long path cut to its last three
- *  segments. The full path stays in the element's `title`. */
-function shortPath(path: string): string {
-  const home = path.replace(/^\/(?:home|Users)\/[^/]+/, '~')
-  const parts = home.split('/')
-  return parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : home
+/** A config folder for display: the home folder as `~` (`shortPath`), and a long path cut to its
+ *  last three segments. The full path stays in the element's `title`. */
+function accountFolder(path: string, bases: PathBases): string {
+  const short = shortPath(path, bases)
+  const parts = short.split('/')
+  return parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : short
 }
 
 /** Scroll to the card a link named (`#agent-<id>`) once the cards exist. The router does not
@@ -508,7 +510,7 @@ function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {
             >
               {modelsForRunner(entry.id, runners, catalogs[entry.id]?.data, [models[entry.id]]).map((model) => (
                 <option key={model.id} value={model.id}>
-                  {model.id === '' ? 'Native default' : model.label}
+                  {model.label}
                 </option>
               ))}
               <CatalogStatusOption runner={entry.id} runners={runners} catalog={catalogs[entry.id]} />
@@ -604,6 +606,7 @@ function AccountRow({ account, runners, editable, onRemove, agent }: {
 }) {
   const routeId = agentAccountRouteId(account)
   const recheck = useRecheckAgentAccount()
+  const bases = usePathBases()
   // The listing carries a status whenever the server has one cached — which, after its boot warm,
   // is the normal case. Only ask for a probe when it does not: an account added mid-session, or a
   // cache that has aged out. Either way the row renders immediately.
@@ -660,7 +663,7 @@ function AccountRow({ account, runners, editable, onRemove, agent }: {
   )
   const path = account.configDir ? (
     <span data-slot="account-path" className="settings-account-path" title={account.path}>
-      {shortPath(account.configDir)}
+      {accountFolder(account.configDir, bases)}
     </span>
   ) : null
   const guidance = advisory ? (

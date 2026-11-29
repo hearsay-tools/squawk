@@ -21,6 +21,7 @@ export function ProjectWebhooksField({ project }: { project: ProjectListEntry })
 
   return (
     <SettingsField
+      wide
       title="Webhooks"
       hint={`A webhook gets a POST from Squawk. Tasks can send their status to it, and agents can send it reports.`}
     >

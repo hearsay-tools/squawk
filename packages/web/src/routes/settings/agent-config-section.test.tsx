@@ -11,6 +11,8 @@ import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
 import { AgentConfigSection } from './agent-config-section'
 import { SettingsDraftScope } from './settings-save-bar'
+import { WORKSPACE_CONFIG } from '@/test/workspace-config.testkit'
+import { MemoryRouter } from 'react-router'
 
 /**
  * Settings → Agent config (#404, per-agent regrouping per spec
@@ -65,6 +67,7 @@ function serve(listing: AgentConfigListing, fileContent = '{"a":1}', capabilitie
       const url = String(input)
       const method = init?.method ?? 'GET'
       if (url.endsWith('/api/v1/health')) return json({ ...HEALTH, capabilities })
+      if (url.endsWith('/api/v1/workspace/config')) return json({ ...WORKSPACE_CONFIG, homeDir: SERVER_HOME })
       if (url.endsWith('/api/v1/agent-config')) return json(listing)
       if (url.includes('/api/v1/agent-config/') && method === 'GET') {
         return json({ id: 'x', path: '/repo/x', exists: true, content, version })
@@ -92,6 +95,7 @@ function serveLive(server: LiveServer) {
       const url = String(input)
       const method = init?.method ?? 'GET'
       if (url.endsWith('/api/v1/health')) return json({ ...HEALTH, capabilities: server.capabilities })
+      if (url.endsWith('/api/v1/workspace/config')) return json({ ...WORKSPACE_CONFIG, homeDir: SERVER_HOME })
       if (url.endsWith('/api/v1/agent-config')) return json(server.listing)
       if (url.includes('/api/v1/agent-config/') && method === 'GET') {
         return json({ id: 'x', path: '/repo/x', exists: true, content: '{"a":1}', version: 'v1' })
@@ -107,15 +111,20 @@ function serveLive(server: LiveServer) {
   )
 }
 
+/** The stubbed server's home folder — deliberately not under /home or /Users. */
+const SERVER_HOME = '/tmp/run-1/server-home'
+
 const READ_ONLY_REMOTE = { localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false }
 const SETTINGS_FILE = fileOf({ id: 'claude.project.settings', label: '.claude/settings.json' })
 
 function renderSection(client = seedRunners(createQueryClient())) {
   return render(
     <QueryClientProvider client={client}>
-      <SettingsDraftScope>
-        <AgentConfigSection />
-      </SettingsDraftScope>
+      <MemoryRouter>
+        <SettingsDraftScope>
+          <AgentConfigSection />
+        </SettingsDraftScope>
+      </MemoryRouter>
       <Toaster />
     </QueryClientProvider>,
   )

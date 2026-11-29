@@ -1,5 +1,5 @@
 import { MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
-import type { ComponentType, ReactNode, SVGProps } from 'react'
+import type { ComponentType, SVGProps } from 'react'
 
 import { useProjects } from '@/api/queries'
 import { useAppearance } from '@/components/appearance-provider'
@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils'
 import type { Accent, Density, Width } from '@/lib/appearance'
 import type { Theme } from '@/lib/theme'
 import { useProjectOrder } from '@/lib/use-project-order'
-import { SavedCue, useSavedCue } from './save-cue'
+import { useSavedCue } from './save-cue'
+import { SettingsField } from './settings-field'
 
 /**
  * Settings → Appearance (R6 Step 1.3, spec §"Settings").
@@ -104,20 +105,6 @@ function Segmented<V extends string>({
   )
 }
 
-function Field({ title, hint, saved, children }: { title: string; hint: string; saved?: boolean; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">
-          {hint}
-          {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
-        </p>
-      </div>
-      {children}
-    </section>
-  )
-}
 
 /**
  * The undo for a project rail reordered by hand (hearsay-tools/cezarion#438, port of
@@ -134,7 +121,7 @@ function ProjectOrderField() {
   if (!multiProject || order.length === 0) return null
 
   return (
-    <Field
+    <SettingsField
       title="Project order"
       hint="The project rail is in the order you dragged it into. Reset puts it back in the order the projects were added. Saved with your workspace, so every browser sees it."
     >
@@ -149,7 +136,7 @@ function ProjectOrderField() {
       >
         Reset order
       </Button>
-    </Field>
+    </SettingsField>
   )
 }
 
@@ -169,31 +156,31 @@ export function AppearanceSection() {
       data-slot="appearance-section"
       className="flex w-full flex-col gap-7 rounded-lg border border-border bg-card p-5"
     >
-      <Field title="Theme" hint="System follows your OS preference. Applies to this browser.">
+      <SettingsField title="Theme" hint="System follows your OS preference. Applies to this browser.">
         <Segmented slot="appearance-theme" label="Theme" value={theme} options={THEME_OPTIONS} onChange={setTheme} />
-      </Field>
+      </SettingsField>
 
       {ACCENT_OPTIONS.length > 1 ? (
-        <Field title="Accent" hint="The cockpit brand accent. Saved with your workspace appearance." saved={accentCue.saved}>
+        <SettingsField title="Accent" hint="The cockpit brand accent. Saved with your workspace appearance." saved={accentCue.saved}>
           <Segmented slot="appearance-accent" label="Accent" value={accent} options={ACCENT_OPTIONS} onChange={(next) => void setAccent(next).then(flashOn(accentCue.flash))} />
-        </Field>
+        </SettingsField>
       ) : null}
 
-      <Field
+      <SettingsField
         title="Density"
         hint="Compact tightens spacing across the cockpit — text stays the same size."
         saved={densityCue.saved}
       >
         <Segmented slot="appearance-density" label="Density" value={density} options={DENSITY_OPTIONS} onChange={(next) => void setDensity(next).then(flashOn(densityCue.flash))} />
-      </Field>
+      </SettingsField>
 
-      <Field
+      <SettingsField
         title="Reading width"
         hint="Wide lets a task's session and commits use more of the screen. Narrow keeps a comfortable reading column. The Changes tab is always full-width."
         saved={widthCue.saved}
       >
         <Segmented slot="appearance-width" label="Reading width" value={width} options={WIDTH_OPTIONS} onChange={(next) => void setWidth(next).then(flashOn(widthCue.flash))} />
-      </Field>
+      </SettingsField>
 
       <ProjectOrderField />
       <div className="settings-appearance-preview settings-readout">

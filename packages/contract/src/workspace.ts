@@ -28,6 +28,8 @@ import { type Runner, runnerSchema } from './runner.ts';
  * was wider than the server has ever been.
  */
 export const workspaceConfigResponseSchema = z.object({
+  /** The server user's home folder, so the cockpit can show paths under it as `~/…`. */
+  homeDir: z.string(),
   /** Root exposed by the Add-project directory browser — stored as written (`~` kept). */
   browseRoot: z.string(),
   /** Checkout root for GUI-cloned projects — stored as written (`~` kept). */

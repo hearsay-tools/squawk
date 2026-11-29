@@ -37,6 +37,8 @@ import { ProviderSettings } from './provider-settings'
 import { SettingsAgentPicker } from './settings-agent-picker'
 import { SavedCue, useSavedCue } from './save-cue'
 import { useSettingsDraft } from './settings-save-bar'
+import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
+import { SettingsField } from './settings-field'
 
 /**
  * Settings → Agent defaults (R6 Step 1.5, spec §"Settings"): today's scattered `PUT /api/config` knobs
@@ -144,7 +146,7 @@ function AgentsForm({
     const configuredModelLabel =
       modelOptions.find((model) => model.id === configuredModel)?.label ??
       configuredModel ??
-      'auto (default)'
+      RUNNER_DEFAULT_LABEL
     return (
       <label key={runner.id} className="settings-option-row">
         <div>
@@ -179,7 +181,7 @@ function AgentsForm({
           >
             {modelOptions.map((model) => (
               <option key={model.id} value={model.id}>
-                {model.id === '' ? 'Native agent default' : model.label}
+                {model.label}
               </option>
             ))}
             {catalogStatus ? <option disabled>{catalogStatus}</option> : null}
@@ -202,7 +204,8 @@ function AgentsForm({
         onPick={(runner) => saveNow({ defaultRunner: runner }, runnerCue.flash)}
       />
 
-      <Field
+      <SettingsField
+        wide
         title="Default model"
         hint={
           config.modelsLocked
@@ -212,9 +215,10 @@ function AgentsForm({
         saved={config.modelsLocked ? undefined : modelCue.saved}
       >
         <div data-slot="agents-model-rows" className="flex flex-col gap-2.5">{runnerEntries(runners).map(renderModel)}</div>
-      </Field>
+      </SettingsField>
 
-      <Field
+      <SettingsField
+        wide
         title="System prompt"
         hint="Extra instructions for every run in this project."
         reportsDirty
@@ -228,7 +232,7 @@ function AgentsForm({
           className="min-h-48 w-full"
         />
         <SystemPromptHelp length={trimmedPrompt.length} overLimit={promptOverLimit} />
-      </Field>
+      </SettingsField>
 
       <section data-slot="agents-task-runs" className="settings-field flex flex-col gap-5">
         <h2 className="text-sm font-semibold text-foreground">Task runs</h2>
@@ -360,7 +364,7 @@ function DefaultAgentField({
   const hasAccounts = hasAgentAccounts(rows, registered)
 
   return (
-    <Field
+    <SettingsField
       title="Default runner"
       hint="Project defaults. A task can override these choices."
       saved={saved}
@@ -399,29 +403,7 @@ function DefaultAgentField({
           that account’s folder.
         </p>
       ) : null}
-    </Field>
-  )
-}
-
-/** The Appearance section's field chassis — same rhythm, so Settings reads as one surface. */
-function Field({ title, hint, reportsDirty, saved, children }: {
-  title: string
-  hint: string
-  reportsDirty?: boolean
-  saved?: boolean | undefined
-  children: ReactNode
-}) {
-  return (
-    <section data-reports-dirty={reportsDirty ? '' : undefined} className="settings-field flex flex-col gap-2">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">
-          {hint}
-          {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
-        </p>
-      </div>
-      {children}
-    </section>
+    </SettingsField>
   )
 }
 
