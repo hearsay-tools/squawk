@@ -88,6 +88,10 @@ function requireSpecifiers(file: string, source: string): string[] {
     if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') {
       const first = node.arguments[0];
       if (first?.type === 'StringLiteral') found.push(first.value);
+      else if (first?.type === 'TemplateLiteral' && first.expressions.length === 0) {
+        const cooked = first.quasis[0]?.value.cooked;
+        if (typeof cooked === 'string') found.push(cooked);
+      }
     }
   });
   return found;

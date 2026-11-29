@@ -6,6 +6,7 @@ import { checkRule, ruleCases } from './ast-rule.testkit.ts';
 import {
   bundledFeatureImport,
   bundledFeatureImportBaselineFile,
+  bundledFeatureImports,
   bundledFeatureImportVisitors,
   featureFolder,
   featureTarget,
@@ -154,6 +155,14 @@ describe('bundled-feature-import (hearsay-tools/squawk#4314)', () => {
       `${bundledFeatureImportBaselineFile} cez/bundled-feature-import: stale or invalid entry packages/cezar/src/gone.testkit.ts → packages/cezar/src/features/jobs/index.ts (lists 1, the file has 0); lower the count or remove the entry`,
       `${bundledFeatureImportBaselineFile} cez/bundled-feature-import: stale or invalid entry ${core} → packages/cezar/src/features/jobs/job.ts (lists 1, the file has 1); lower the count or remove the entry`,
     ]);
+  });
+
+  it('counts expression-free template literal require calls and ignores interpolated ones', () => {
+    const source = [
+      'const a = require(`../features/jobs/job.js`);',
+      'const b = (id: string) => require(`../features/${id}/job.js`);',
+    ].join('\n');
+    expect(bundledFeatureImports(sharedTestkit, source)).toEqual(['packages/cezar/src/features/jobs/job.ts']);
   });
 
   it('applies to non-test sources and testkits, and stays out of tests, specs, type declarations and fixtures', () => {

@@ -42,7 +42,9 @@ async function serveFixture() {
   });
   syncBuiltinESMExports();
   // A project's forge comes from the sealed forge registry, as boot.ts leaves it.
+  const { loadBundledFeatures } = await import('../src/plugin/loader.ts');
   const { sealForges } = await import('../src/core/forge-registry.ts');
+  await loadBundledFeatures();
   sealForges();
   const { listProjects, clearProjectProbeCache } = await import('../src/workspace/projects.ts');
   const { mergeWriteWorkspaceConfig } = await import('../src/workspace/config.ts');

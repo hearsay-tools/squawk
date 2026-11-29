@@ -353,10 +353,10 @@ feature (with a shrink-only testkit baseline holding pre-existing non-GitHub ent
 
 | File | Baseline (`e1de2a71d`) | After S6 (`edab9e869`) | After hearsay-tools/squawk#4501 | Delta vs `edab9e869` |
 | --- | --- | --- | --- | --- |
-| `features/github/index.ts` | 391 (`server/forge/index.ts`) | 708 | 148 | −560 |
-| `features/github/github.ts` | 404 (`server/forge/github.ts`) | 721 | 169 | −552 |
-| `features/github/ci-wait/github.ts` | 468 (`ci-wait/github.ts`) | 733 | 183 | −550 |
-| `features/github/merge-observations.ts` | 468 (`merge-observations.ts`) | 734 | 184 | −550 |
+| `features/github/index.ts` | 391 (`server/forge/index.ts`) | 708 | 163 | −545 |
+| `features/github/github.ts` | 404 (`server/forge/github.ts`) | 721 | 176 | −545 |
+| `features/github/ci-wait/github.ts` | 468 (`ci-wait/github.ts`) | 733 | 190 | −543 |
+| `features/github/merge-observations.ts` | 468 (`merge-observations.ts`) | 734 | 191 | −543 |
 
 ### Step 6: cockpit slots
 
