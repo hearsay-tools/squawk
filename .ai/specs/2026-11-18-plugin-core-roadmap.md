@@ -358,6 +358,33 @@ feature (with a shrink-only testkit baseline holding pre-existing non-GitHub ent
 | `features/github/ci-wait/github.ts` | 468 (`ci-wait/github.ts`) | 733 | 190 | −543 |
 | `features/github/merge-observations.ts` | 468 (`merge-observations.ts`) | 734 | 191 | −543 |
 
+Follow-up hearsay-tools/squawk#4505 did the same for jobs, MCP and automations. The shared
+`built-in-launch-parts`, `built-in-run-slots`, `cli-boot` and `ci-wait/tools` testkits now
+register only core parts. The automations-only testkits (`built-in-capabilities`,
+`built-in-server-hooks`, `built-in-http-routes`, `workflows/automation-tools-parity`) moved into
+`features/automations/`. A test that needs a feature imports that feature's testkit
+(`features/jobs/jobs.testkit.ts`, `features/mcp/cli-command.testkit.ts`,
+`features/automations/*.testkit.ts`) before the shared testkit that seals the registry. A test
+that boots the runtime imports `features/automations/boot.testkit.ts`, the jobs testkit and the
+MCP testkit. `task-cli/cockpit.testkit.ts` takes its boot project state from the test, and
+`cez/bundled-feature-import` has no baseline. Squeal rule-5 selection counts
+(`squeal status <path> --json`, all `complete: true`; each count includes 101 browser spec files):
+
+| File | Before (`2bd9414b5`, from the issue) | After hearsay-tools/squawk#4505 | Delta |
+| --- | --- | --- | --- |
+| `features/jobs/index.ts` | 482 | 150 | −332 |
+| `features/jobs/job.ts` | 478 | 145 | −333 |
+| `features/mcp/index.ts` | 172 | 146 | −26 |
+| `features/automations/index.ts` | 144 (146 at `bb778bbac`) | 146 | +2 (0 vs `bb778bbac`) |
+| `features/automations/store.ts` | 168 (170 at `bb778bbac`) | 158 | −10 |
+
+These counts now sit at a floor. Every test that reaches `plugin/bundled-features.ts` (the
+runtime boot) selects every file under `features/`, because the boot loads the feature folders
+from disk. A feature file that no testkit imports shows that floor: `features/jobs/command.ts`
+145, `features/automations/coordinator.ts` 142, `features/mcp/tools.ts` 132. No shared testkit
+imported `features/automations/index.ts` before this change, so its count did not drop. A lower
+count needs fewer tests that boot the full runtime.
+
 ### Step 6: cockpit slots
 
 The cockpit shell and the basics are core (owner decision, 2026-11-26). Until this step, a
