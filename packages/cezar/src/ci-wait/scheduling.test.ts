@@ -19,7 +19,7 @@ const identity: CiPrIdentity = {prUrl:'https://github.com/org/repo/pull/12',repo
 const wait = (seconds = 1800): CiWait => ({...identity,id:crypto.randomUUID(),generation:'g',turnId:'t',timeoutSeconds:seconds,until:'checks',wakeOnConflict:true,registeredAt:new Date().toISOString(),deadline:new Date(Date.now()+seconds*1000).toISOString(),phase:'registered'});
 const controllers: AbortController[]=[];
 const services: CiWatcherSupervisor[]=[];
-function start(github: GithubCiClient, seconds=1800) {const s=new CiWatcherSupervisor({github});services.push(s);const c=new AbortController();controllers.push(c);return {service:s,controller:c,result:s.watch(wait(seconds),c.signal)};}
+function start(github: GithubCiClient, seconds=1800) {const s=new CiWatcherSupervisor({port: github});services.push(s);const c=new AbortController();controllers.push(c);return {service:s,controller:c,result:s.watch(wait(seconds),c.signal)};}
 class ScriptedGithub extends GithubCiClient {
  headReads=0; snapshots=0; watchers=0; active=0; peak=0; failures=0; changedAt=Infinity;
  workflowActive=false;
@@ -159,19 +159,19 @@ it('rejects head changes in the first read and during a running watch',async()=>
  const racing=new ScriptedGithub();racing.rows=[{name:'build',state:'SUCCESS',bucket:'pass',link:''}];racing.changedAt=1;expect((await start(racing).result).outcome).toBe('head_changed');
 });
 it('keeps at most four watchers and starts the fifth only after an owned watcher exits',async()=>{
- const github=new ScriptedGithub();github.rows=[{name:'build',state:'PENDING',bucket:'pending',link:''}];const s=new CiWatcherSupervisor({github});services.push(s);
+ const github=new ScriptedGithub();github.rows=[{name:'build',state:'PENDING',bucket:'pending',link:''}];const s=new CiWatcherSupervisor({port: github});services.push(s);
  const cs=Array.from({length:5},()=>new AbortController());controllers.push(...cs);const pending=cs.map(c=>s.watch(wait(),c.signal));
  await vi.waitFor(()=>expect(github.active).toBe(4), { timeout: HANG_GUARD_MS });cs[0]!.abort();await pending[0];await vi.waitFor(()=>expect(github.watchers).toBe(5), { timeout: HANG_GUARD_MS });expect(github.peak).toBe(4);s.close();expect((await Promise.all(pending)).every(r=>r.outcome==='cancelled')).toBe(true);
 });
 it('does not create two watchers for one wait identity',async()=>{
- const github=new ScriptedGithub();github.rows=[{name:'build',state:'PENDING',bucket:'pending',link:''}];const s=new CiWatcherSupervisor({github});services.push(s);const c=new AbortController();const w=wait();const a=s.watch(w,c.signal),b=s.watch(w,c.signal);expect(a).toBe(b);await vi.waitFor(()=>expect(github.active).toBe(1), { timeout: HANG_GUARD_MS });c.abort();await a;
+ const github=new ScriptedGithub();github.rows=[{name:'build',state:'PENDING',bucket:'pending',link:''}];const s=new CiWatcherSupervisor({port: github});services.push(s);const c=new AbortController();const w=wait();const a=s.watch(w,c.signal),b=s.watch(w,c.signal);expect(a).toBe(b);await vi.waitFor(()=>expect(github.active).toBe(1), { timeout: HANG_GUARD_MS });c.abort();await a;
 });
 it('reports mixed outcomes with failure before cancellation before passing checks',async()=>{
  for(const [buckets,want] of [[['pass','skipping'],'passed'],[['skipping','cancel'],'cancelled'],[['cancel','fail'],'failed']] as const){const github=new ScriptedGithub();github.rows=buckets.map(bucket=>({name:'build',state:bucket,link:'',bucket}));expect((await start(github).result).outcome).toBe(want);}
 });
 
 it('expires a queued wait on its original deadline without starting a fifth watcher',async()=>{
- const github=new ScriptedGithub();github.rows=[{name:'build',state:'PENDING',bucket:'pending',link:''}];const s=new CiWatcherSupervisor({github});services.push(s);
+ const github=new ScriptedGithub();github.rows=[{name:'build',state:'PENDING',bucket:'pending',link:''}];const s=new CiWatcherSupervisor({port: github});services.push(s);
  const c=new AbortController();controllers.push(c);const first=Array.from({length:4},()=>s.watch(wait(),c.signal));await vi.waitFor(()=>expect(github.active).toBe(4), { timeout: HANG_GUARD_MS });
  expect((await s.watch(wait(1),c.signal)).outcome).toBe('deadline');expect(github.watchers).toBe(4);c.abort();await Promise.all(first);
 });

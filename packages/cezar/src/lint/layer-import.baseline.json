@@ -87,24 +87,6 @@
     },
     {
       "file": "packages/cezar/src/workflows/run.ts",
-      "target": "packages/cezar/src/ci-wait/progress.ts",
-      "count": 1,
-      "reason": "feature:forge: the core reads the PR watcher or GitHub state directly. The pr wait kind and its watcher move to the forge feature"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run.ts",
-      "target": "packages/cezar/src/ci-wait/resource-pool.ts",
-      "count": 1,
-      "reason": "feature:forge: the core reads the PR watcher or GitHub state directly. The pr wait kind and its watcher move to the forge feature"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run.ts",
-      "target": "packages/cezar/src/ci-wait/supervisor.ts",
-      "count": 1,
-      "reason": "feature:forge: the core reads the PR watcher or GitHub state directly. The pr wait kind and its watcher move to the forge feature"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run.ts",
       "target": "packages/cezar/src/delegation/execution-identity.ts",
       "count": 1,
       "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
@@ -138,18 +120,6 @@
       "target": "packages/cezar/src/delegation/readiness.ts",
       "count": 1,
       "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/compose.ts",
-      "target": "packages/cezar/src/ci-wait/resource-pool.ts",
-      "count": 1,
-      "reason": "feature:forge: wiring; becomes registration when features register through the plugin API"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/compose.ts",
-      "target": "packages/cezar/src/ci-wait/supervisor.ts",
-      "count": 1,
-      "reason": "feature:forge: wiring; becomes registration when features register through the plugin API"
     },
     {
       "file": "packages/cezar/src/workflows/run/compose.ts",

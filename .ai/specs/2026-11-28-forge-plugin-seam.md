@@ -153,8 +153,25 @@ S3 also added `ForgeRateLimitedError` (forge-neutral; the GitHub gate's error ex
 as empty instead of throwing, because the run store builds PR URLs in cold commands that never
 seal the forges.
 
-**Optional on the definition:** the four PR wait methods `readChecks`, `watchChecks`,
-`workflowRuns` and `mergeProgress`.
+**Optional on the definition:** the PR wait methods (`ForgePrWaitMethods` in
+`core/forge-pr-wait.ts`). Each takes the wait's PR identity (`CiPrIdentity`: canonical URL,
+`owner/repo`, number and watched head) and an abort signal:
+
+| Member | What it does | Without it |
+| --- | --- | --- |
+| `resolvePullRequest(url)` | Canonical identity and head at registration | `parsePullRequestUrl`, then `readPullRequest` for the head |
+| `readMergeState(pr)` | The merge wait read, with mergeability and merge commit | `readPullRequest`; no mergeability, so no `conflicting` wake |
+| `readChecks(pr)` | The PR head and the checks of the watched head | `until: "checks"` is refused |
+| `watchChecks(pr)` | Resolves when the checks may have changed | The wait reads the checks every 30 s |
+| `workflowRuns(pr)` | Workflow runs of the head: still running, failed | None runs and none failed |
+| `mergeProgress(pr)` | Merge state with queue and auto-merge state | `until: "merge_or_blocked"` is refused |
+
+S4 added `resolvePullRequest` and `readMergeState` to the four methods this spec first named, so
+`github.com` waits keep their `gh` calls, canonical URL and error codes. GitHub supplies all six
+from `GithubCiClient`. The watcher reads a forge through a `PrWaitPort`
+(`ci-wait/pr-wait-port.ts`), which fills the defaults above. A forge method that throws
+`PrWaitError` (`core/forge-pr-wait.ts`; GitHub's `CiGithubError` extends it) chooses the wait
+error code; any other error is a transient `command_failed` that names the forge.
 
 **Optional on the project client:** every other `ForgeDriver` member today (`list`,
 `projects`, `item`, `listIssues`, `listPRs`, `searchItems`, `viewItem`, `commentCounts`,
@@ -257,7 +274,7 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | URL number differs from the record's `number` | `runPullRequestSchema` refine | Refused, as today |
 | Custom host with a non-default port | `https://git.example.com:3000/o/r/pulls/7` | Validates; identity `host` is `git.example.com:3000`; the key carries the port |
 | Explicit default port, or `github.com` with any port | `https://git.example.com:443/o/r/pulls/7`, `https://github.com:8443/o/r/pull/7` | Refused |
-| Owner with a dot in a PR wait URL | `cezar_wait` with `https://git.example.com/o.x/r/pulls/7` | Refused by `ciPrUrlSchema`, as today; S4 may revisit it per forge. The run record accepts it |
+| Owner with a dot in a PR wait URL | `cezar_wait` with `https://git.example.com/o.x/r/pulls/7` | Refused by `ciPrUrlSchema`, as today; S4 kept the rule, and the forge's `parsePullRequestUrl` refuses beyond it. The run record accepts it |
 
 ### Draft PR cases
 
@@ -282,6 +299,12 @@ gate keeps its permits and pause rule. The tables pin registry, saved-data, PR a
 | `until: "merge_or_blocked"` on a forge without `mergeProgress` | Refused at registration: `unsupported_host`, message names the forge and "merge progress" |
 | Stored wait after a restart | The URL finds its forge again and the wait arms again |
 | Stored wait whose forge plugin is gone after a restart | Ends with `error` (`unsupported_host`) when it is armed again |
+| Stored checks or `merge_or_blocked` wait whose forge lost the method | Ends with `error` (`unsupported_host`) when it is armed again |
+| `until: "checks"` on a forge with `readChecks` only | Reads the checks every 30 s; no workflow runs decide the outcome |
+| A forge method throws a plain error while the wait polls | Transient `command_failed`: retries after 1, 5 and 15 s, then every 30 s, inside the deadline; the deadline result names the last failure and the forge |
+| A forge method throws a plain error at registration | Refused with `command_failed`; the message names the forge |
+| A forge throws `ForgeRateLimitedError` | Transient, as a plain error |
+| A forge throws `PrWaitError` | Keeps its code and its transient flag |
 
 ### Archive-on-merge, completion and PR state cases
 

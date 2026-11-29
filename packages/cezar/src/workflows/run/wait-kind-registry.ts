@@ -3,7 +3,7 @@ import type { Wait, PluginWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
 import type { BuiltInWaitKindRow } from './wait-kinds.ts';
 import type { AskErrorCode, BuiltInSquawkWaitRequest, WaitErrorCode, WaitVia } from '@open-mercato/cezar-contract';
-import type { CiPrIdentity, CiWait, CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
+import type { CiPrIdentity, CiWait, CiWaitResult, PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
 import type { ExitFileRoots } from '../../process-wait/exit-file.ts';
@@ -24,7 +24,8 @@ export interface WaitInputDescriptor {
 /** The CI watch behind `pr` waits. The core declares this port and the forge's supervisor
  *  implements it, so the core imports no feature (ADR 0065). */
 export interface CiWatchPort {
-  resolve(pr: string, signal?: AbortSignal): Promise<CiPrIdentity>;
+  /** Refuses with `unsupported_host` when no forge serves the URL, or its forge cannot serve `until`. */
+  resolve(pr: string, signal?: AbortSignal, until?: PrWaitUntil): Promise<CiPrIdentity>;
   watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult>;
   close(): void;
 }

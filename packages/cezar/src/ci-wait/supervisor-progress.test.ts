@@ -59,7 +59,7 @@ const services: CiWatcherSupervisor[] = [];
 const controllers: AbortController[] = [];
 function start(github: ScriptedGithub) {
   const progress = new CiProgressRegistry();
-  const service = new CiWatcherSupervisor({github, progress}); services.push(service);
+  const service = new CiWatcherSupervisor({port: github, progress}); services.push(service);
   const controller = new AbortController(); controllers.push(controller);
   const request = wait();
   const result = service.watch(request, controller.signal);

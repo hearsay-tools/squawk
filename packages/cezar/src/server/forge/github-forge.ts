@@ -11,6 +11,7 @@ import type { ForgeDriver } from './types.ts';
 import { githubBranchForge } from '../repo-branch-forge.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
 import { createGithubPullRequest } from './github-create-pr.ts';
+import { GithubCiClient, githubPrWaitMethods } from '../../ci-wait/github.ts';
 
 const GITHUB_HOST = 'github.com';
 const NAME = '[A-Za-z0-9_.-]+';
@@ -106,6 +107,8 @@ export function createGithubForge(driverFactory: GithubDriverFactory = createGit
     // The lookup names each repository in its query; the working folder only keys gh's context.
     mergedPullRequests: (identities, signal) => lookupMergedPullRequests(process.cwd(), identities, signal),
     open: input => openProject(driverFactory, input),
+    // PR waits keep the native `gh pr checks --watch`, the GraphQL checks query and the request gate.
+    ...githubPrWaitMethods(() => new GithubCiClient({ gate: githubRequestGate })),
   };
 }
 

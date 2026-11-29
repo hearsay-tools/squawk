@@ -46,7 +46,7 @@ class Github extends GithubCiClient {
 const services: CiWatcherSupervisor[] = [];
 const controllers: AbortController[] = [];
 function start(github: Github, over: Partial<CiWait> = {}) {
-  const service = new CiWatcherSupervisor({github}); services.push(service);
+  const service = new CiWatcherSupervisor({port: github}); services.push(service);
   const controller = new AbortController(); controllers.push(controller);
   const result = service.watch(wait(over), controller.signal);
   const state = {settled: false};

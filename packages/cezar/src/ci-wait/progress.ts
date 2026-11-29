@@ -1,19 +1,18 @@
 import type { ActivityCheckBucket, ActivityPrProgress } from '@open-mercato/cezar-contract';
 import { ACTIVITY_CHECK_NAME_MAX, ACTIVITY_CHECKS_MAX } from '@open-mercato/cezar-contract/activity';
-import type { CiProgressSource } from '../activity/read-model.ts';
-import { clampText } from '../activity/text.ts';
-import type { GithubCheck } from './github.ts';
+import { clampText } from '../core/clamp-text.ts';
+import type { ForgeCheck } from '../core/forge-pr-wait.ts';
 import { stripTerminal } from './text.ts';
 
 const BUCKETS: readonly ActivityCheckBucket[] = ['pass', 'fail', 'pending', 'skipping', 'cancel'];
-const byName = (a: GithubCheck, b: GithubCheck) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+const byName = (a: ForgeCheck, b: ForgeCheck) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 /**
  * The bucket count of one checks read (spec 2026-11-05-live-activity-view, Data): `counts` covers
  * every row; `checks` lists the first `ACTIVITY_CHECKS_MAX` in name order, each name cleaned and
  * clamped, and `truncated` says the list was cut.
  */
-export function checkProgress(rows: readonly GithubCheck[]): ActivityPrProgress {
+export function checkProgress(rows: readonly ForgeCheck[]): ActivityPrProgress {
   const counts = Object.fromEntries(BUCKETS.map((bucket) => [bucket, 0])) as ActivityPrProgress['counts'];
   for (const row of rows) counts[row.bucket]++;
   const checks = [...rows].sort(byName).slice(0, ACTIVITY_CHECKS_MAX)
@@ -28,7 +27,7 @@ export function checkProgress(rows: readonly GithubCheck[]): ActivityPrProgress 
  * supervisor publishes every checks read and removes the entry when the watch ends; the activity
  * read model reads it.
  */
-export class CiProgressRegistry implements CiProgressSource {
+export class CiProgressRegistry {
   private readonly entries = new Map<string, { progress: ActivityPrProgress }>();
   private readonly listeners = new Set<() => void>();
 
@@ -40,7 +39,7 @@ export class CiProgressRegistry implements CiProgressSource {
   }
 
   /** A checks read of an open wait. */
-  publish(waitId: string, rows: readonly GithubCheck[]): void {
+  publish(waitId: string, rows: readonly ForgeCheck[]): void {
     const entry = this.entries.get(waitId);
     const progress = checkProgress(rows);
     if (entry && JSON.stringify(entry.progress) === JSON.stringify(progress)) return;

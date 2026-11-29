@@ -3,7 +3,7 @@ import { ACTIVITY_CLOSED_WINDOW_MS, ACTIVITY_TEXT_MAX } from '@open-mercato/ceza
 import { reconcileConversationState } from '../delegation/conversations.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { RunClaims, RunQueries, RunReads, WorkerExecutions } from '../runs/ports.ts';
-import { clampText } from './text.ts';
+import { clampText } from '../core/clamp-text.ts';
 
 /** What the request read needs from a project's run store. */
 export type ActivityRequestStore = RunReads & { readonly queries: Pick<RunQueries, 'listRuns'> } & { readonly claims: Pick<RunClaims, 'listForeignClaimedRunIds'> } & { readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'> };
