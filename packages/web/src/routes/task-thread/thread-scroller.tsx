@@ -365,18 +365,28 @@ export function useThreadScroll(
       .find(row => row.dataset.rowKey === key)
     const header = scroller.querySelector<HTMLElement>('[data-slot="run-header"]')
     const inset = header && getComputedStyle(header).position === 'sticky' ? dockedHeaderHeight(header) : 0
+    const revealTarget = (row: HTMLElement, target: HTMLElement) => {
+      const scrollerRect = scroller.getBoundingClientRect()
+      const targetRect = target.getBoundingClientRect()
+      const handle = virtualizerRef.current
+      if (handle && savedTop === undefined) {
+        // virtua re-applies scrollToIndex's row start while item sizes settle, after this
+        // measurement. Give virtua the target's place inside the row, so its loop keeps the
+        // target in view. A target that fits below the row start keeps the row alignment.
+        const withinRow = targetRect.top - row.getBoundingClientRect().top
+        if (inset + withinRow + targetRect.height > scrollerRect.height) {
+          handle.scrollToIndex(index, { align: 'start', offset: withinRow - inset - 12 })
+        }
+      } else if (targetRect.top < scrollerRect.top + inset || targetRect.bottom > scrollerRect.bottom) {
+        setOffset(scroller.scrollTop + targetRect.top - scrollerRect.top - inset - 12)
+      }
+    }
     const focusRow = () => {
       const row = findRow()
       if (!row || getComputedStyle(row).visibility === 'hidden') return false
       const target = focusTarget?.(row) ?? row
       if (target === row) row.tabIndex = -1
-      else {
-        const scrollerRect = scroller.getBoundingClientRect()
-        const targetRect = target.getBoundingClientRect()
-        if (targetRect.top < scrollerRect.top + inset || targetRect.bottom > scrollerRect.bottom) {
-          setOffset(scroller.scrollTop + targetRect.top - scrollerRect.top - inset - 12)
-        }
-      }
+      else revealTarget(row, target)
       target.focus({ preventScroll: true })
       if (document.activeElement !== target) return false
       pendingFocusRef.current?.disconnect()

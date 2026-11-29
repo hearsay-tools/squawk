@@ -351,6 +351,47 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.remove()
   })
 
+  it('keeps a virtual row\'s focus target in view after virtua settles the row offset (hearsay-tools/squawk#4434)', async () => {
+    const { result } = renderHook(() => useThreadScroll('settle'))
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    let scrollTop = 0
+    Object.defineProperty(scroller, 'scrollTop', { get: () => scrollTop, set: (top: number) => { scrollTop = top } })
+    Object.defineProperties(scroller, { clientHeight: { value: 900 }, scrollHeight: { value: 20_000 } })
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 900, height: 900 } as DOMRect)
+    const content = document.createElement('div')
+    scroller.append(content)
+    document.body.append(scroller)
+    act(() => result.current.attachContent(content))
+    // Model virtua: scrollToIndex and scrollTo keep re-applying their target as item sizes
+    // settle. The row start is first an estimate, then its measured offset.
+    let rowOffset = 4550
+    let target = () => scrollTop
+    const settle = () => { scrollTop = target() }
+    result.current.virtualizerRef.current = {
+      scrollToIndex: (_index: number, { offset = 0 }: { offset?: number } = {}) => { target = () => rowOffset + offset; settle() },
+      scrollTo: (top: number) => { target = () => top; settle() },
+    } as never
+    const row = document.createElement('div')
+    row.dataset.rowKey = 'origin'
+    row.getBoundingClientRect = () => ({ top: rowOffset - scrollTop, bottom: rowOffset + 2000 - scrollTop, height: 2000 } as DOMRect)
+    const marker = document.createElement('span')
+    marker.tabIndex = -1
+    marker.getBoundingClientRect = () => ({ top: rowOffset + 1950 - scrollTop, bottom: rowOffset + 1970 - scrollTop, height: 20 } as DOMRect)
+    row.append(marker)
+    act(() => result.current.jumpToRow('origin', 7, () => marker))
+    // The row mounts measured, before virtua's loop re-applies the row start: at that moment
+    // the marker reads in view against the stale scroll offset.
+    rowOffset = 3000
+    await act(async () => { content.append(row) })
+    act(settle)
+    const rect = marker.getBoundingClientRect()
+    expect(document.activeElement).toBe(marker)
+    expect(rect.top).toBeGreaterThanOrEqual(0)
+    expect(rect.bottom).toBeLessThanOrEqual(900)
+    scroller.remove()
+  })
+
   it('does not retain pointer down-intent after a correlation jump near the tail', () => {
     const { result } = renderHook(() => useThreadScroll('pointer-jump'))
     const scroller = document.createElement('main')
