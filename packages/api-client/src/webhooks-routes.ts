@@ -32,7 +32,7 @@ type WebhooksProjectSchema = {
   '/agent-webhooks/:webhook': {
     $post:
       | JsonEndpoint<AgentWebhookParam & { json: SendAgentReportInput }, SendAgentReportResponse, 200>
-      | ErrorEndpoint<AgentWebhookParam & { json: SendAgentReportInput }, 404>;
+      | ErrorEndpoint<AgentWebhookParam & { json: SendAgentReportInput }, 400 | 404>;
   };
 };
 
@@ -58,7 +58,7 @@ type WebhooksWorkspaceSchema = {
   '/api/v1/projects/:projectId/webhooks/:webhookId/test': {
     $post:
       | JsonEndpoint<ProjectWebhookParam, TestProjectWebhookResponse, 200>
-      | ErrorEndpoint<ProjectWebhookParam, 404 | 409>;
+      | ErrorEndpoint<ProjectWebhookParam, 400 | 404 | 409>;
   };
 };
 
