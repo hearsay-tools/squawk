@@ -18,7 +18,6 @@ import { userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { HostServerStartMethod } from '@open-mercato/cezar-contract/hosts';
-import { legacyHomeEnv, preferredHomeEnv, productEnv } from '../../core/product-env.ts';
 import { shellQuote } from '../../core/shell-env.ts';
 import { spawnDetached } from '../../detached-process.ts';
 import type { Home } from '../../home/home.ts';
@@ -29,12 +28,25 @@ const execFile = promisify(execFileCallback);
 const PROBE_TIMEOUT_MS = 10_000;
 const SYSTEMD_RUN_TIMEOUT_MS = 15_000;
 const SIMPLE_USERNAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
+/**
+ * Valid POSIX/systemd environment variable name (`env_name_is_valid` in systemd): ASCII letter or
+ * underscore followed by ASCII letters, digits, or underscores. Non-conforming names (such as
+ * bash-exported functions `BASH_FUNC_*%%`, empty names, leading digits, or names containing
+ * punctuation like `-` or `.`) are rejected by `systemd-run --setenv=NAME` and skipped for both
+ * start methods so `systemd-user` and `detached` receive the exact same environment set.
+ */
+const VALID_ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export interface StartMethodCommandResult {
   code: number | null;
   stdout: string;
   stderr: string;
   error?: string | undefined;
+}
+
+export interface StartMethodCommandOptions {
+  timeoutMs?: number | undefined;
+  env?: NodeJS.ProcessEnv | undefined;
 }
 
 export type StartMethodDetection =
@@ -44,7 +56,11 @@ export type StartMethodDetection =
 export interface StartMethodsDeps {
   platform?: NodeJS.Platform | undefined;
   username?: string | undefined;
-  runCommand?: ((file: string, args: readonly string[], timeoutMs?: number) => Promise<StartMethodCommandResult>) | undefined;
+  runCommand?: ((
+    file: string,
+    args: readonly string[],
+    options?: StartMethodCommandOptions,
+  ) => Promise<StartMethodCommandResult>) | undefined;
   pathExists?: ((path: string) => boolean) | undefined;
   spawnDetachedProcess?: typeof spawnDetached | undefined;
 }
@@ -52,13 +68,14 @@ export interface StartMethodsDeps {
 export async function defaultRunCommand(
   file: string,
   args: readonly string[],
-  timeoutMs = PROBE_TIMEOUT_MS,
+  options: StartMethodCommandOptions = {},
 ): Promise<StartMethodCommandResult> {
   try {
     const result = await execFile(file, [...args], {
       encoding: 'utf8',
-      timeout: timeoutMs,
+      timeout: options.timeoutMs ?? PROBE_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
+      ...(options.env !== undefined ? { env: options.env } : {}),
     });
     return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
@@ -203,35 +220,26 @@ function buildHostedServeArgs(entryArgv: readonly string[], starterInstallId: st
   ];
 }
 
+function isSessionBoundEnvVar(name: string): boolean {
+  return name.startsWith('SSH_') || name.startsWith('XDG_SESSION_') || name === 'DISPLAY';
+}
+
 /**
- * Fixed minimal environment for a managed remote server, shared identically by both `systemd-user`
- * and `detached` starts (spec Decision 4: logins are host-owned; no credential or ephemeral SSH
- * session variables such as `GITHUB_TOKEN` or `SSH_AUTH_SOCK` are copied from the SSH session).
+ * Environment for a managed remote server, shared identically by both `systemd-user` and
+ * `detached` starts: inherits the remote machine's own environment from `hsq host-server ensure`,
+ * drops only SSH-session-bound variables (`SSH_*`, `XDG_SESSION_*`, `DISPLAY`; keeps
+ * `XDG_RUNTIME_DIR`) and names `systemd-run` cannot accept, and sets `HSQ_REMOTE=1`.
  */
 export function buildHostedServerEnv(baseEnv: NodeJS.ProcessEnv): Record<string, string> {
-  const entries: Array<[string, string | undefined]> = [
-    ['HSQ_REMOTE', '1'],
-    ['PATH', baseEnv.PATH],
-    ['HOME', baseEnv.HOME],
-    ['USER', baseEnv.USER],
-    ['LOGNAME', baseEnv.LOGNAME],
-    ['SHELL', baseEnv.SHELL],
-    ['LANG', baseEnv.LANG],
-    ['LC_ALL', baseEnv.LC_ALL],
-    ['LC_CTYPE', baseEnv.LC_CTYPE],
-    ['TZ', baseEnv.TZ],
-    ['XDG_CONFIG_HOME', baseEnv.XDG_CONFIG_HOME],
-    ['XDG_STATE_HOME', baseEnv.XDG_STATE_HOME],
-    ['XDG_DATA_HOME', baseEnv.XDG_DATA_HOME],
-    ['XDG_CACHE_HOME', baseEnv.XDG_CACHE_HOME],
-    ['XDG_RUNTIME_DIR', baseEnv.XDG_RUNTIME_DIR],
-    ['HSQ_HOME', preferredHomeEnv(baseEnv)],
-    ['CEZ_HOME', legacyHomeEnv(baseEnv)],
-    ['HSQ_DRY_RUN', productEnv('DRY_RUN', baseEnv)],
-  ];
-  return Object.fromEntries(
-    entries.filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
+  const entries: Array<[string, string]> = [];
+  for (const [name, value] of Object.entries(baseEnv)) {
+    if (value === undefined) continue;
+    if (isSessionBoundEnvVar(name)) continue;
+    if (!VALID_ENV_NAME_PATTERN.test(name)) continue;
+    entries.push([name, value]);
+  }
+  entries.push(['HSQ_REMOTE', '1']);
+  return Object.fromEntries(entries);
 }
 
 /** Escape literal `$` as `$$` for systemd `ExecStart` arguments (never the executable at index 0). */
@@ -255,7 +263,9 @@ export async function spawnHostServerProcess(
   if (input.method === 'systemd-user') {
     const runCommand = deps.runCommand ?? defaultRunCommand;
     const unitName = `hsq-host-server-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
-    const envArgs = Object.entries(hostedEnv).map(([name, value]) => `--setenv=${name}=${value}`);
+    // Pass variable names only (`--setenv=NAME`) so systemd-run reads values from its own `env`
+    // (`hostedEnv`) and no inherited value appears in argv or `/proc/<pid>/cmdline`.
+    const envArgs = Object.keys(hostedEnv).map((name) => `--setenv=${name}`);
     const args = [
       '--user',
       `--unit=${unitName}`,
@@ -267,7 +277,10 @@ export async function spawnHostServerProcess(
       serveArgv[0]!,
       ...serveArgv.slice(1).map(escapeSystemdArg),
     ];
-    const result = await runCommand('systemd-run', args, SYSTEMD_RUN_TIMEOUT_MS);
+    const result = await runCommand('systemd-run', args, {
+      timeoutMs: SYSTEMD_RUN_TIMEOUT_MS,
+      env: hostedEnv,
+    });
     if (result.code !== 0) {
       const detail = result.stderr.trim() || result.error || `exit code ${String(result.code)}`;
       throw new Error(`systemd-run --user failed to start host server: ${detail}`);
