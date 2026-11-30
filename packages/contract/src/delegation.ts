@@ -505,7 +505,8 @@ export type WorkerDiff = z.infer<typeof workerDiffSchema>;
 export const WORKER_SUMMARY_LIMIT_MAX = 5_000;
 /** The most characters one `worker summary` page carries; the page ends at a line boundary before it. */
 export const WORKER_SUMMARY_PAGE_CHARS = 100_000;
-/** A line window of a worker's full final message: `offset` is the first line, counted from 1. */
+/** A line window of a worker's full final message: `offset` is the first line, counted from 1. A line
+ *  longer than a page counts as several lines of at most `WORKER_SUMMARY_PAGE_CHARS` characters. */
 export const workerSummaryRequestSchema = z.object({
   offset: z.number().int().min(1).optional(),
   limit: z.number().int().min(1).max(WORKER_SUMMARY_LIMIT_MAX).optional(),
@@ -518,8 +519,6 @@ export const workerSummaryPageSchema = z.object({
   /** The first line `text` holds, counted from 1, and how many lines it holds. */
   offset: z.number().int().min(1), lineCount: z.number().int().nonnegative(),
   text: z.string().max(WORKER_SUMMARY_PAGE_CHARS),
-  /** The page holds only the start of one line longer than the page. */
-  lineTruncated: z.boolean().optional(),
   /** The offset of the next page; absent on the last page. */
   nextOffset: z.number().int().min(2).optional(),
 }).strict();

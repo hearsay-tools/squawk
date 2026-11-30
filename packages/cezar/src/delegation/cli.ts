@@ -133,7 +133,7 @@ const workerFlagHelp = (): Record<string, string> => ({
   '--mode': '<one|any|all>             Wait mode (default any); one requires one target.',
   '--timeout-seconds': '<1-7200>       Wait or request deadline (default 600 seconds); --resume requests accept 1-86400.',
   '--offset': '<line>                  First line to read, counted from 1 (default 1).',
-  '--limit': '<lines>                  Most lines to read, 1-5000 (default 500); a page also ends before 100,000 characters.',
+  '--limit': '<lines>                  Most lines to read, 1-5000 (default 500); a page also ends before 100,000 characters, and a longer line counts as several lines.',
   '--request': '<UUID>                 Request to wait for; repeat for multiple requests.',
   '--id': '<UUID>                      Message ID; reuse only for an exact retry.',
   '--kind': '<request|progress>        Whether the message requires an explicit reply.',

@@ -31,9 +31,12 @@ describe('worker summary line pages (hearsay-tools/squawk#4556)', () => {
     expect(page.text.length).toBeLessThanOrEqual(WORKER_SUMMARY_PAGE_CHARS);
   });
 
-  it('returns the start of one line longer than a page and marks it cut', () => {
-    const page = summaryPage(`${'y'.repeat(WORKER_SUMMARY_PAGE_CHARS + 10)}\nnext`);
-    expect(page).toMatchObject({ totalLines: 2, offset: 1, lineCount: 1, lineTruncated: true, nextOffset: 2 });
-    expect(page.text.length).toBe(WORKER_SUMMARY_PAGE_CHARS);
+  it('counts a line longer than a page as several lines, so every character is readable', () => {
+    const long = `${'a'.repeat(WORKER_SUMMARY_PAGE_CHARS)}${'b'.repeat(10)}`;
+    expect(messageLineCount(`${long}\nnext`)).toBe(3);
+    const first = summaryPage(`${long}\nnext`);
+    expect(first).toMatchObject({ totalLines: 3, offset: 1, lineCount: 1, nextOffset: 2 });
+    expect(first.text).toBe('a'.repeat(WORKER_SUMMARY_PAGE_CHARS));
+    expect(summaryPage(`${long}\nnext`, 2)).toEqual({ totalLines: 3, offset: 2, lineCount: 2, text: `${'b'.repeat(10)}\nnext` });
   });
 });
