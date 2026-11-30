@@ -8,7 +8,7 @@
  */
 import type { Hono } from 'hono';
 import type { BlankEnv, Endpoint } from 'hono/types';
-import type { ContentfulStatusCode, StatusCode } from 'hono/utils/http-status';
+import type { EmptyEndpoint, ErrorEndpoint, JsonEndpoint } from './route-types.ts';
 import type {
   AutomationCheckRequest,
   AutomationCreateRequest,
@@ -27,22 +27,6 @@ import type {
   AutomationRunResponse,
   AutomationsResponse,
 } from '@open-mercato/cezar-contract/automations';
-
-type JsonEndpoint<Input, Output, Status extends ContentfulStatusCode = 200> = {
-  input: Input;
-  output: Output;
-  outputFormat: 'json';
-  status: Status;
-};
-
-type ErrorEndpoint<Input, Status extends ContentfulStatusCode> = JsonEndpoint<Input, { error: string }, Status>;
-
-type EmptyEndpoint<Input, Status extends StatusCode> = {
-  input: Input;
-  output: null;
-  outputFormat: 'body';
-  status: Status;
-};
 
 type WithProjectParam<Input> = Input extends { param: infer P }
   ? Omit<Input, 'param'> & { param: P & { projectId: string } }

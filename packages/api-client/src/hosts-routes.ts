@@ -8,7 +8,7 @@
  */
 import type { Hono } from 'hono';
 import type { BlankEnv } from 'hono/types';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { ErrorEndpoint, JsonEndpoint } from './route-types.ts';
 import type {
   CreateHostInput,
   HostResponse,
@@ -16,15 +16,6 @@ import type {
   RemoveHostResponse,
   UpdateHostInput,
 } from '@open-mercato/cezar-contract/hosts';
-
-type JsonEndpoint<Input, Output, Status extends ContentfulStatusCode = 200> = {
-  input: Input;
-  output: Output;
-  outputFormat: 'json';
-  status: Status;
-};
-
-type ErrorEndpoint<Input, Status extends ContentfulStatusCode> = JsonEndpoint<Input, { error: string }, Status>;
 
 type IdParam = { param: { id: string } };
 

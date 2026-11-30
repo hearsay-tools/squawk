@@ -1,1 +1,1 @@
-export * from '@open-mercato/cezar-contract/hosts';
+export * from '@open-mercato/cezar-contract/hosts'
