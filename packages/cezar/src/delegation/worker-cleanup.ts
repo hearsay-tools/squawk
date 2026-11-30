@@ -15,6 +15,9 @@ import { WORKTREE_LOCK_BUSY_PREFIX } from './workspace-removal.ts';
 import { describeWork } from './workspace-work.ts';
 import { workerExecutionsOf } from './worker-executions.ts';
 
+/** Destroy is idempotent, so a worker that moved under one attempt only needs another. */
+const changedDuringCleanup = (workerId: string) => new DelegationPolicyError('incompatible_state', `Worker changed during cleanup; run worker destroy ${workerId} again`);
+
 /** How long an explicit destroy waits in the worktree mutation lock queue: long enough for a
  * settling worker's own Git work to finish (hearsay-tools/squawk#3817). */
 export const MANUAL_DESTROY_LOCK_WAIT_MS = 30_000;
@@ -360,7 +363,7 @@ export class WorkerCleanup {
       const current = check();
       if (proof?.phase !== 'complete' || project.store.workerExecutions.readWorkerExecution(workerId)?.generation !== proof.generation ||
         project.store.workerExecutions.readWorkerExecution(workerId)?.phase !== 'complete' || current.status !== snapshot.status ||
-        JSON.stringify(current.delegation) !== JSON.stringify(snapshot.delegation)) throw new Error('Worker changed before cleanup checkpoint');
+        JSON.stringify(current.delegation) !== JSON.stringify(snapshot.delegation)) throw changedDuringCleanup(workerId);
       // This immutable parent payload must be durable before the first destructive operation. A
       // payload already on disk is durable, whatever cleanup phase it names (hearsay-tools/cezarion#879).
       project.store.workerResults.commitWorkerResult(evidence.result.parentRunId, evidence.result, evidence.diffSnapshot, { ignoreCleanup: true });
@@ -374,7 +377,7 @@ export class WorkerCleanup {
           JSON.stringify(current.delegation.workspace) !== JSON.stringify(workspace) ||
           project.store.workerExecutions.readWorkerExecution(workerId)?.generation !== proof.generation ||
           project.store.workerExecutions.readWorkerExecution(workerId)?.phase !== 'complete') {
-          throw new Error('Worker resource ownership changed');
+          throw changedDuringCleanup(workerId);
         }
       };
       // The worker's recorded processes ended with its scope; one still live is a new execution.
