@@ -35,6 +35,18 @@ describe('cez/button-size-override', () => {
     expect(scan(FILE, `const ACTION = 'px-3'; ${wrap('<Button className={ACTION}>Go</Button>')}`)).toEqual([]);
   });
 
+  it('resolves a constant by its lexical scope', () => {
+    const source = `
+      function A() { const classes = 'h-4'; return <span className={classes} /> }
+      function B() { const classes = 'px-2'; return <Button className={classes}>Go</Button> }
+      function C() { const classes = 'min-h-11'; return <Button className={classes}>Go</Button> }`;
+    expect(scan(FILE, source)).toEqual([expect.stringContaining('"min-h-11"')]);
+  });
+
+  it('allows a descendant-selector variant that sizes a child, not the button', () => {
+    expect(scan(FILE, wrap('<Button size="sm" className="[&_svg]:size-3 [&>span]:h-4">Go</Button>'))).toEqual([]);
+  });
+
   it('blocks a height in the style prop', () => {
     expect(scan(FILE, wrap('<Button style={{ minHeight: 24 }}>Go</Button>'))).toEqual([expect.stringContaining('minHeight')]);
   });

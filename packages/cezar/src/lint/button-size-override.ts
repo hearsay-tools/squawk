@@ -5,8 +5,15 @@ const OWNER = 'hearsay-tools/squawk#4550';
 
 const BUTTONS = new Set(['Button', 'PageShellActionButton']);
 
-/** A height or square-size utility, behind any variant prefix (`max-md:`, `pointer-coarse:`, `@min-[760px]:`). */
-const HEIGHT_TOKEN = /^(?:[^\s:]+:)*!?(?:h|min-h|max-h|size)-\S+$/;
+/** A height or square-size utility, behind any variant prefix (`max-md:`, `pointer-coarse:`, `@min-[760px]:`).
+ *  A descendant-selector variant (`[&_svg]:size-3`, `[&>span]:h-4`) sizes a child, not the button. */
+const HEIGHT_TOKEN = /^(?!(?:[^\s:]+:)*\[&[^\]]*[_>+~])(?:[^\s:]+:)*!?(?:h|min-h|max-h|size)-\S+$/;
+
+/** The nodes that open a lexical scope for a `const`. */
+const SCOPES = ['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'];
+
+interface Pending { node: EsNode; tag: string; names: string[] }
+interface Scope { constants: Map<string, string[]>; pending: Pending[] }
 
 const HEIGHT_STYLE_PROPS = new Set(['height', 'minHeight', 'maxHeight', 'blockSize', 'minBlockSize', 'maxBlockSize']);
 
@@ -51,16 +58,30 @@ export const buttonSizeOverride: AstRule = {
     && file.endsWith('.tsx')
     && !/\.(?:test|testkit)\.tsx$/.test(file),
   create(report): Visitors {
-    const constants = new Map<string, string[]>();
-    const pending: Array<{ node: EsNode; tag: string; names: string[] }> = [];
+    const scopes: Scope[] = [];
     const message = (tag: string, override: string) =>
       `Do not set a button height ("${override}") on <${tag}>; pick a size (default, sm, icon, icon-sm, block) from docs/areas/web-ui.md § Button sizes → ${OWNER}`;
-    return {
+    const enter = () => { scopes.push({ constants: new Map(), pending: [] }); };
+    // Leaving a scope settles each button whose constants it declares; the rest wait for the parent.
+    const leave = () => {
+      const scope = scopes.pop();
+      if (!scope) return;
+      const parent = scopes.at(-1);
+      for (const entry of scope.pending) {
+        const local = entry.names.filter((name) => scope.constants.has(name));
+        const override = heightToken(local.flatMap((name) => scope.constants.get(name) ?? []));
+        if (override) report(entry.node, message(entry.tag, override));
+        const rest = entry.names.filter((name) => !scope.constants.has(name));
+        if (!override && rest.length > 0) parent?.pending.push({ ...entry, names: rest });
+      }
+    };
+    const visitors: Visitors = {
       VariableDeclarator(node) {
         const name = nameOf(child(node, 'id'));
         const init = child(node, 'init');
-        if (!name || (init?.type !== 'Literal' && init?.type !== 'TemplateLiteral')) return;
-        constants.set(name, [...(constants.get(name) ?? []), ...staticStrings(init)]);
+        const scope = scopes.at(-1);
+        if (!scope || !name || (init?.type !== 'Literal' && init?.type !== 'TemplateLiteral')) return;
+        scope.constants.set(name, staticStrings(init));
       },
       JSXOpeningElement(node) {
         const tag = jsxTagName(node);
@@ -73,14 +94,13 @@ export const buttonSizeOverride: AstRule = {
           return;
         }
         const names = className ? classIdentifiers(child(className, 'value')) : [];
-        if (names.length > 0) pending.push({ node, tag, names });
-      },
-      'Program:exit'() {
-        for (const { node, tag, names } of pending) {
-          const override = heightToken(names.flatMap((name) => constants.get(name) ?? []));
-          if (override) report(node, message(tag, override));
-        }
+        if (names.length > 0) scopes.at(-1)?.pending.push({ node, tag, names });
       },
     };
+    for (const type of SCOPES) {
+      visitors[type] = enter;
+      visitors[`${type}:exit`] = leave;
+    }
+    return visitors;
   },
 };
