@@ -6,6 +6,7 @@ import {
   createHostInputSchema,
   hostEntrySchema,
   hostIdSchema,
+  hostServerActiveTasksResultSchema,
   hostServerEnsureResultSchema,
   hostServerInstallRuntimeResultSchema,
   hostServerResumeResultSchema,
@@ -76,8 +77,19 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(updateHostInputSchema.safeParse({ port: 70000 }).success).toBe(false);
   });
 
-  it('validates hsq host-server JSON contracts without widening HOST_STATES in S3a (hearsay-tools/squawk#4539)', () => {
-    expect(HOST_STATES).toEqual(['unreachable']);
+  it('exposes all spec § 6 HOST_STATES and validates hsq host-server JSON contracts (hearsay-tools/squawk#4539)', () => {
+    expect(HOST_STATES).toEqual([
+      'connecting',
+      'connected',
+      'unreachable',
+      'needs-node',
+      'version-mismatch',
+      'not-hosted',
+      'identity-changed',
+      'several-servers',
+      'paused',
+      'cannot-persist',
+    ]);
     expect(hostStarterInstallIdSchema.safeParse('home-1').success).toBe(true);
     expect(hostStarterInstallIdSchema.safeParse('').success).toBe(false);
     expect(hostStarterInstallIdSchema.safeParse('bad\nid').success).toBe(false);
@@ -99,5 +111,6 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(hostServerStopResultSchema.parse({ ok: true, action: 'stop', starterInstallId: 'main-1', paused: true, stopped: true, pid: 999, phase: 'starting', port: null, reason: 'stopped' }).stopped).toBe(true);
     expect(hostServerResumeResultSchema.parse({ ok: true, action: 'resume', starterInstallId: 'main-1', paused: false, wasPaused: true }).wasPaused).toBe(true);
     expect(hostServerInstallRuntimeResultSchema.parse({ ok: true, action: 'install-runtime', version: '0.19.0', runtimeDir: '/data/runtime/0.19.0', alreadyInstalled: false, prunedVersions: ['0.18.0'] }).prunedVersions).toEqual(['0.18.0']);
+    expect(hostServerActiveTasksResultSchema.parse({ ok: true, action: 'active-tasks', port: 4321, activeCount: 2 }).activeCount).toBe(2);
   });
 });

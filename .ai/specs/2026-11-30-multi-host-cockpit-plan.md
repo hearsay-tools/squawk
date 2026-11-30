@@ -87,8 +87,8 @@ no saved host, every slice leaves shipped behavior unchanged.
 - **Verification:** unit tests with a fake `ssh` program for every state and for each row of the
   spec's Lock and Process exits tables, including two `ensure` calls at once that end with
   exactly one server, an `ensure` killed after the spawn and before the server listens followed
-  by a retry that ends with exactly one serving server, a stop that races a start from a second cockpit of the home and leaves no server in either
-  order, `hsq host stop` and `hsq host start` at the same time from two cockpits ending in the
+  by a retry that ends with exactly one serving server, a stop that races an automatic ensure from a second cockpit of the home and leaves no server in either
+  order, `hsq host stop` and an explicit start (`hsq host start`) at the same time from two cockpits ending in the
   state of the later commit on both, a stop of a server in phase `starting`, a stop while the
   machine cannot be reached that changes nothing, a pinned `port` with a managed server on another port, a stop after the alias was
   pointed at another managed machine, an interrupted archive copy, and a stopped host that stays

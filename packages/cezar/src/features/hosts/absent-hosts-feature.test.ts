@@ -34,6 +34,7 @@ describe('bundled hosts feature registration and absent-feature boot (hearsay-to
     expect(hostsPlugin?.source).toBe('bundled');
     expect(hostsPlugin?.contributions.cliCommands).toEqual(['host', 'host-server']);
     expect(hostsPlugin?.contributions.httpRoutes).toEqual(['hosts']);
+    expect(hostsPlugin?.contributions.serverHooks).toEqual(['hosts']);
 
     const formatted = formatPluginReport(report);
     expect(formatted).toContain('hosts');

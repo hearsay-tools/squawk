@@ -68,15 +68,24 @@ export function slugHostId(sshAlias: string): string {
 }
 
 /**
- * Host states. Named schema so S3 can widen it to the full set in spec § 6
- * (`connecting`, `connected`, `unreachable`, `needs-node`, `version-mismatch`, `not-hosted`,
- * `identity-changed`, `several-servers`, `paused`, `cannot-persist`).
+ * Host states (spec § 6, hearsay-tools/squawk#4539).
  */
-export const HOST_STATES = ['unreachable'] as const;
+export const HOST_STATES = [
+  'connecting',
+  'connected',
+  'unreachable',
+  'needs-node',
+  'version-mismatch',
+  'not-hosted',
+  'identity-changed',
+  'several-servers',
+  'paused',
+  'cannot-persist',
+] as const;
 export const hostStateSchema = z.enum(HOST_STATES);
 export type HostState = z.infer<typeof hostStateSchema>;
 
-/** Default unreachable reason in S1 before SSH bootstrap (S3) exists. */
+/** Default unreachable reason before the supervisor has connected to a host. */
 export const HOST_NOT_CONNECTED_REASON = 'not connected yet';
 
 /** Saved host entry in `<config>/hosts.json` (spec § Architecture 1). */
@@ -336,3 +345,12 @@ export const hostServerInstallRuntimeResultSchema = z.object({
   prunedVersions: z.array(z.string()),
 });
 export type HostServerInstallRuntimeResult = z.infer<typeof hostServerInstallRuntimeResultSchema>;
+
+/** Output contract of `hsq host-server active-tasks --port <n> --json`. */
+export const hostServerActiveTasksResultSchema = z.object({
+  ok: z.literal(true),
+  action: z.literal('active-tasks'),
+  port: hostPortSchema,
+  activeCount: z.number().int().min(0),
+});
+export type HostServerActiveTasksResult = z.infer<typeof hostServerActiveTasksResultSchema>;

@@ -7,17 +7,21 @@
 import type {
   CliCommandDefinition,
   HttpBundleRouteDefinition,
+  ServerHookDefinition,
   SquawkPluginApi,
 } from '../../plugin/index.ts';
 import { createHostsRoutes } from './routes.ts';
+import { getHostSupervisorManager } from './supervisor.ts';
 
-/** `hsq host`: operator CLI for `<config>/hosts.json`. */
+/** `hsq host`: operator CLI for `<config>/hosts.json` and remote host lifecycle. */
 export const hostCliCommand: CliCommandDefinition = {
   name: 'host',
   usage: [
     '  cez host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]  add a remote host',
-    '  cez host list [--json]                   list saved remote hosts',
+    '  cez host list [--json]                   list saved remote hosts and states',
     '  cez host remove <id>                     remove a saved remote host',
+    '  cez host test <id> [--json]              run SSH bootstrap once and print each step',
+    '  cez host start|stop|update <id> [--now]  manage a remote host server',
   ],
   parseMode: 'subcommand',
   homeMode: 'conditional',
@@ -51,12 +55,22 @@ export const hostsHttpRoute: HttpBundleRouteDefinition = {
     return createHostsRoutes({
       home: context.home,
       capabilities: context.server.capabilities,
+      supervisorManager: getHostSupervisorManager(context.server),
     });
   },
+};
+
+/** Server lifecycle hook owning per-host SSH supervisors and local tunnel children. */
+export const hostsServerHook: ServerHookDefinition = {
+  id: 'hosts',
+  onAppCreated: (context) => { getHostSupervisorManager(context); },
+  onServerStart: (context) => { getHostSupervisorManager(context).start(); },
+  onServerStop: (context) => { void getHostSupervisorManager(context).stop(); },
 };
 
 export default function setup(api: SquawkPluginApi): void {
   api.registerCliCommand(hostCliCommand);
   api.registerCliCommand(hostServerCliCommand);
   api.registerHttpRoute(hostsHttpRoute);
+  api.registerServerHook(hostsServerHook);
 }

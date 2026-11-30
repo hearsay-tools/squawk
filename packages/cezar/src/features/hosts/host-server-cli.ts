@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  hostServerActiveTasksResultSchema,
   hostServerEnsureResultSchema,
   hostServerInstallRuntimeResultSchema,
   hostServerResumeResultSchema,
@@ -27,6 +28,7 @@ import {
   type HostCliIo,
 } from './cli.ts';
 import {
+  countActiveHostServerTasks,
   ensureHostServer,
   getHostServerStatus,
   resumeHostServerAction,
@@ -50,7 +52,9 @@ export const HOST_SERVER_CLI_USAGE = commandText(`usage:
   cez host-server resume --starter-id <id> [--json]
                             remove the pause record for <id>
   cez host-server install-runtime --version <ver> --staged <dir> [--json]
-                            verify and activate a staged remote runtime folder`);
+                            verify and activate a staged remote runtime folder
+  cez host-server active-tasks --port <n> [--json]
+                            count active tasks on the local hosted server at <n>`);
 
 export interface HostServerCliDeps {
   home?: () => Home;
@@ -240,6 +244,26 @@ async function handleInstallRuntime(
   return 0;
 }
 
+async function handleActiveTasks(
+  values: ParsedValues,
+  io: HostCliIo,
+  deps: HostServerCliDeps,
+): Promise<number> {
+  const port = parsePositiveInt(values.port, '--port', 65_535);
+  if (port === undefined) {
+    throw new HostCliUsageError('active-tasks requires --port <n>');
+  }
+  const payload = hostServerActiveTasksResultSchema.parse(
+    await countActiveHostServerTasks(port, deps.ops),
+  );
+  if (values.json) {
+    io.stdout(JSON.stringify(payload));
+  } else {
+    io.stdout(`activeTasks=${payload.activeCount} port=${payload.port}`);
+  }
+  return 0;
+}
+
 function reportCliError(error: unknown, action: string | undefined, json: boolean, io: HostCliIo): number {
   const message = error instanceof Error ? error.message : String(error);
   const exitCode = error instanceof HostCliUsageError ? 64 : 1;
@@ -306,6 +330,7 @@ export async function runHostServerCommand(
     if (action === 'stop') return await handleStop(values, home, io, deps);
     if (action === 'resume') return handleResume(values, home, io);
     if (action === 'install-runtime') return await handleInstallRuntime(values, home, io, deps);
+    if (action === 'active-tasks') return await handleActiveTasks(values, io, deps);
     throw new HostCliUsageError(`unknown host-server subcommand: ${action}`);
   } catch (error) {
     return reportCliError(error, action, wantsJson, io);
