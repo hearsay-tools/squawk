@@ -669,12 +669,22 @@ function paletteCappedNote({ cappedProjects }: { cappedProjects: string[] }) {
   )
 }
 
+function paletteFallbackProjectId(
+  activeProjectId: string | null,
+  registry: ReturnType<typeof useProjects>['data'],
+  projectOrder: readonly string[],
+): string | null {
+  if (activeProjectId !== null || registry === undefined || registry.bootProject !== null) return null
+  return orderProjects(registry.projects, null, projectOrder)[0]?.id ?? null
+}
+
 function paletteHasProjectScope(
   activeProjectId: string | null,
   registry: ReturnType<typeof useProjects>['data'],
   health: ReturnType<typeof useHealth>['data'],
+  fallbackProjectId: string | null,
 ): boolean {
-  if (activeProjectId !== null) return true
+  if (activeProjectId !== null || fallbackProjectId !== null) return true
   if (registry !== undefined) return registry.bootProject !== null
   return health?.bootProject !== null
 }
@@ -698,12 +708,17 @@ function PaletteContent({ close }: { close: () => void }) {
   // the palette must not offer a GitHub view the sidebar honestly hides.
   const health = useHealth()
   const registry = projects.data
-  const hasProjectScope = paletteHasProjectScope(activeProjectId, registry, health.data)
+  // The hand-picked project order (hearsay-tools/cezarion#438), read from the same cached
+  // workspace ui-state the rail writes — so a project dragged to the top of the rail is also the
+  // top of this list and the fallback target on workspace pages when there is no boot project.
+  const { order: projectOrder } = useProjectOrder()
+  const fallbackProjectId = paletteFallbackProjectId(activeProjectId, registry, projectOrder)
+  const hasProjectScope = paletteHasProjectScope(activeProjectId, registry, health.data, fallbackProjectId)
   // Runs are already cached by the sidebar's quick-list; skills fetch here, on first open.
-  const runs = useRuns(hasProjectScope)
-  const skills = useRunnerSkills(undefined, undefined, hasProjectScope)
+  const runs = useRuns(hasProjectScope, fallbackProjectId ?? undefined)
+  const skills = useRunnerSkills(undefined, undefined, hasProjectScope, fallbackProjectId ?? undefined)
   // Skills list most-used → project → global (#519) — the same order every picker renders.
-  const uiState = useUiState(hasProjectScope)
+  const uiState = useUiState(hasProjectScope, fallbackProjectId ?? undefined)
   const now = Date.now()
 
   // Same threshold as the sidebar's grouped nav (`app-shell-container.tsx`): with one registered
@@ -713,10 +728,6 @@ function PaletteContent({ close }: { close: () => void }) {
   // when that question has more than one answer. A one-project cockpit issues no request.
   const runsIndex = useRunsIndex(multiProject)
 
-  // The hand-picked project order (hearsay-tools/cezarion#438), read from the same cached
-  // workspace ui-state the rail writes — so a project dragged to the top of the rail is also the
-  // top of this list.
-  const { order: projectOrder } = useProjectOrder()
   const orderedProjects = React.useMemo(
     () => (multiProject ? orderProjects(registry.projects, activeProjectId, projectOrder) : []),
     [multiProject, registry, activeProjectId, projectOrder],
@@ -726,8 +737,8 @@ function PaletteContent({ close }: { close: () => void }) {
     [registry],
   )
   // Which project `useRuns()` just answered for — see `mergeTasks`. The active id when there is
-  // one, else the boot project, which is what an unscoped API client always reaches.
-  const runsProjectId = activeProjectId ?? registry?.bootProject ?? null
+  // one, else the boot project, else the registered fallback when running with `--no-project`.
+  const runsProjectId = activeProjectId ?? registry?.bootProject ?? fallbackProjectId ?? null
   // What the server finds for the query (hearsay-tools/cezarion#864), a beat after typing stops: every project's runs,
   // at any age, including the ones past each run list's window. In a one-project cockpit too,
   // since its own run list is windowed as well.
@@ -762,7 +773,7 @@ function PaletteContent({ close }: { close: () => void }) {
 
   const go = (to: string) => {
     close()
-    navigate(to)
+    navigate(fallbackProjectId !== null ? scopeTo(fallbackProjectId, to) : to)
   }
   /** A target OUTSIDE every project (`/tasks`, and anything else global that lands later). The
    *  scope-wrapping navigate would prefix it with the active `/p/<id>`, which is not a route. */

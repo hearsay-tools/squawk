@@ -30,7 +30,8 @@ export const queryKeys = {
   get workflows() {
     return [queryScope(), 'workflows'] as const
   },
-  runnerSkills: (runner: Runner, account?: string | null) => [queryScope(), 'runner-skills', runner, account ?? null] as const,
+  runnerSkills: (runner: Runner, account?: string | null, scope = queryScope()) =>
+    [scope, 'runner-skills', runner, account ?? null] as const,
   get repo() {
     return [queryScope(), 'repo'] as const
   },

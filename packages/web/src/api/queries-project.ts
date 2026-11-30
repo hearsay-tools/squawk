@@ -136,8 +136,8 @@ export function useProjectUiState(projectId: string, enabled = true, boot = fals
   })
 }
 
-export function useUiState(enabled = true) {
-  return useProjectUiState(queryScope(), enabled)
+export function useUiState(enabled = true, projectId?: string) {
+  return useProjectUiState(projectId ?? queryScope(), enabled)
 }
 
 /** The selected project's agent-owned config files and precedence metadata. */

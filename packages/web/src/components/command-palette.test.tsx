@@ -1427,3 +1427,52 @@ it.each(['unavailable', 'failed'])('offers a typed skill id only when the list i
   fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'unmatched' } })
   await screen.findByText('Use skill id “unmatched” (unchecked)')
 })
+
+describe('no boot project workspace pages (hearsay-tools/squawk#4538)', () => {
+  it('uses a registered fallback project on workspace pages when bootProject is null', async () => {
+    const registered = [project({ id: 'cezar', name: 'Cezar' }), project({ id: 'shop', name: 'Shop' })]
+    renderPalette({
+      entry: '/tasks',
+      projects: registered,
+      extraRoutes: {
+        '/api/v1/projects': { projects: registered, bootProject: null, projectsDir: '/repos' },
+        '/api/v1/health': { ...health(false), bootProject: null, repoRoot: null, repo: null },
+        '/api/v1/p/cezar/run-summaries': [run({ id: 'run-1', title: 'Scoped task' })],
+        '/api/v1/p/cezar/config': { defaultRunner: 'claude' },
+        '/api/v1/p/cezar/runner-skills?runner=claude': { runner: 'claude', skills: [skill({ name: 'deploy', scope: 'repo' })], problems: [], source: 'live' },
+        '/api/v1/p/cezar/ui-state': {},
+      },
+    })
+    openWith({ metaKey: true })
+    await screen.findByRole('dialog')
+    await screen.findByText('deploy')
+    expect(document.querySelector('[data-nav-to="/new"]')).not.toBeNull()
+    expect(document.querySelector('[data-nav-to="/workflows"]')).not.toBeNull()
+
+    const calledUrls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/p/cezar/runner-skills'))).toBe(true)
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/runner-skills'))).toBe(false)
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/run-summaries'))).toBe(false)
+
+    fireEvent.click(document.querySelector('[data-nav-to="/new"]') as HTMLElement)
+    expect(location()).toBe('/p/cezar/new')
+  })
+
+  it('hides project views and fires no project queries when bootProject is null and no projects exist', async () => {
+    renderPalette({
+      entry: '/',
+      projects: [],
+      extraRoutes: {
+        '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/repos' },
+        '/api/v1/health': { ...health(false), bootProject: null, repoRoot: null, repo: null },
+      },
+    })
+    openWith({ metaKey: true })
+    await screen.findByRole('dialog')
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/v1/projects')).toBe(true))
+    expect(document.querySelector('[data-nav-to="/new"]')).toBeNull()
+    const calledUrls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/runner-skills'))).toBe(false)
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/run-summaries'))).toBe(false)
+  })
+})
