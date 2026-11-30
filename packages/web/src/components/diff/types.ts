@@ -33,6 +33,25 @@ export interface DiffFileChange {
 
 export type DiffMode = 'unified' | 'split'
 
+/** A first..last line span, both 1-based and inclusive. */
+export interface DiffLineRange {
+  start: number
+  end: number
+}
+
+/**
+ * Where a review note points (hearsay-tools/squawk#4375): one line, or one hunk's line span.
+ * `side` names the file version the numbers count in: `new` for added and unchanged lines and
+ * for a hunk that keeps any line, `old` for a deleted line and for a hunk that only deletes.
+ */
+export interface DiffNoteAnchor {
+  path: string
+  side: 'old' | 'new'
+  line: number | DiffLineRange
+  /** The note is on a whole hunk (its header was clicked), not on one line. */
+  hunk: boolean
+}
+
 /**
  * The imperative seam for "reveal this file" (the Changes tab's file tree). It exists because
  * virtualization takes the DOM away: past the threshold in `diff-scroll.ts` an off-screen
@@ -81,6 +100,12 @@ export interface DiffProps {
    * other local-machine affordance in the cockpit follows (`git-actions.ts`).
    */
   onOpenInApp?: ((path: string) => void) | undefined
+  /**
+   * Line notes. Absent ⇒ the diff renders as it always has. Present ⇒ each line number and
+   * hunk header is a button that opens a note box under its row, and Save hands the anchor and
+   * the note's text here. The fallback renderer ignores it.
+   */
+  onNote?: ((anchor: DiffNoteAnchor, note: string) => void) | undefined
   /**
    * Receives the {@link DiffHandle}. A plain ref-shaped prop rather than the component's own
    * `ref`, because `<Diff>` lazy-loads its renderer: the handle only exists once that chunk

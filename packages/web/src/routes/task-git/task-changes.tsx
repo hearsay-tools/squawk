@@ -9,7 +9,7 @@ import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { fileTextOf } from '@/components/diff/file-text'
-import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/components/diff'
+import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode, type DiffProps } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
 import { toast } from '@/components/ui/toaster'
 import { gitActionPolicy, type GitActionId } from '@/lib/git-actions'
@@ -17,6 +17,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { addLineNote } from '../task-thread/line-notes'
 import { lastSessionId } from '../task-thread/run-actions'
 import { RunHeader } from '../task-thread/run-header'
 import { ChangesTree } from './changes-tree'
@@ -192,6 +193,8 @@ function ChangesView({ run }: { run: ApiRun }) {
           preview={preview}
           localHandoff={health.data?.capabilities.localHandoff}
           onOpenInApp={openImage.mutate}
+          // Line notes feed the review gate's Send back box, so they exist only at that gate.
+          onNote={run.status === 'review' ? (anchor, note) => addLineNote(run.id, anchor, note) : undefined}
         />
       </ChangesState>
 
@@ -232,7 +235,7 @@ function ChangesState({ changes, changesRefused, fileCount, children }: {
 }
 
 function ChangesLayout({
-  runId, files, tree, selected, selectFile, diffRef, effectiveMode, effectiveWrap, preview, localHandoff, onOpenInApp,
+  runId, files, tree, selected, selectFile, diffRef, effectiveMode, effectiveWrap, preview, localHandoff, onOpenInApp, onNote,
 }: {
   runId: string
   files: ChangedFile[]
@@ -245,6 +248,7 @@ function ChangesLayout({
   preview: boolean
   localHandoff: boolean | undefined
   onOpenInApp: (path: string) => void
+  onNote: DiffProps['onNote']
 }) {
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false)
   // The tree column: sticky under the header so long diffs scroll beside it, and its OWN
@@ -310,6 +314,7 @@ function ChangesLayout({
         loadFileText={(path) => fileTextOf(() => getRunFile(runId, path))}
         imageSrc={(path) => runFileRawUrl(runId, path)}
         onOpenInApp={localHandoff ? (path) => onOpenInApp(path) : undefined}
+        onNote={onNote}
         // The toolbar above already shows the animated total; the diff does not repeat it.
         totals={false}
         className="min-w-0 flex-1"

@@ -9,6 +9,7 @@ import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse } from '@open
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
 
+import { resetReviewNotesDrafts, reviewNotesDraft } from '../task-thread/review-notes-drafts'
 import { GitToolbar } from './git-toolbar'
 import { TaskChangesRoute } from './task-changes'
 
@@ -630,5 +631,29 @@ describe('Changes tab action and file outcomes', () => {
     expect(screen.queryByRole('heading', { name: 'Unavailable' })).toBeNull()
     expect(document.querySelector('[data-slot="diff-markdown-preview"]')?.textContent).toContain('one')
     expect(sent.some((request) => request.path === '/api/v1/runs/r1/files?path=notes.md')).toBe(true)
+  })
+})
+
+describe('diff line notes on the Changes tab', () => {
+  afterEach(() => resetReviewNotesDrafts())
+
+  it('adds a line note to the Send back draft while the task waits for review', async () => {
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add a note on line 3' })[0]!)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' }), { target: { value: 'Name it' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(reviewNotesDraft('r1')).toEqual({ open: true, notes: '- `src/util/a.ts:3` — Name it' })
+  })
+
+  it('offers no line notes when the task is not at its review gate', async () => {
+    stubFetch({ 'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, status: RUN_STATUS.done }) })
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull()
   })
 })
