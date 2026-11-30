@@ -77,8 +77,12 @@ groups or files it. It never takes a claim from a report alone:
   Squeal, run `squeal status --wait 60000 --json <path>` and read
   `.selection.testFiles` only when it reports `"complete": true`. A plain
   `squeal status` on a dormant daemon lists nothing. For CI's Vitest rule, run
-  `classify` from `scripts/test-inputs.mjs` on the path. The `--plan` option of
-  `npm run test:changed` takes no path: it plans from the branch diff.
+  `classify` from `scripts/test-inputs.mjs` on the path. It names the rule:
+  `full` runs the full suite, empty `sources` and `tests` select no Vitest test,
+  and `tests` lists the declared readers. A path in `sources` also selects
+  Vitest's import graph. `classify` does not resolve that graph, so read those
+  tests from the Squeal selection. The `--plan` option of `npm run test:changed`
+  takes no path: it plans from the branch diff.
 - A finding that blames a merge-queue removal on a CI failure joins a group only
   after the digest matches the `REMOVED_FROM_MERGE_QUEUE_EVENT` times against the
   failing job of the pull request's current group.

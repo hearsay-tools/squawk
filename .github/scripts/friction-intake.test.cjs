@@ -234,6 +234,8 @@ test('the daily digest verifies each claim live before it gives verdicts or file
     'squeal status --wait 60000 --json <path>',
     '"complete": true',
     "import {classify} from './scripts/test-inputs.mjs'",
+    // classify does not resolve Vitest's import graph: a source path's tests come from Squeal.
+    'classify does not resolve that graph',
     'name the selector that misses the file',
     // 3. Queue-removal blame is checked against the removal timeline.
     'REMOVED_FROM_MERGE_QUEUE_EVENT',
