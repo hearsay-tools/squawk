@@ -145,15 +145,17 @@ describe('the repo view against the live dry-run server', () => {
         // Forced unified, whatever the desktop toggle said; the unified/split group is hidden.
         expect(browser.evaluate(`document.querySelector('[data-slot="diff"]').dataset.mode`)).toBe('unified')
         expect(
-          browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="diff-mode-toggle"]')).display`),
-        ).toBe('none')
-        // Lines wrap by default, and the phone keeps one wrap switch: pressed, a 44px target, on screen.
+          browser.evaluate(`document.querySelector('[data-slot="diff-mode-toggle"]').checkVisibility()`),
+        ).toBe(false)
+        // Lines wrap by default, and the phone groups its view controls in one View menu: a 44px
+        // target on screen, with no loose wrap switch beside it.
         expect(
           browser.waitForValue(`(() => {
-            const toggles = [...document.querySelectorAll('[data-slot="wrap-toggle"]')].filter((el) => el.checkVisibility())
-            if (toggles.length !== 1) return null
-            const box = toggles[0].getBoundingClientRect()
-            return toggles[0].getAttribute('aria-pressed') === 'true' && box.width >= 44 && box.height >= 44
+            const menus = [...document.querySelectorAll('[data-slot="diff-view-menu"]')].filter((el) => el.checkVisibility())
+            const loose = [...document.querySelectorAll('[data-slot="wrap-toggle"]')].filter((el) => el.checkVisibility())
+            if (menus.length !== 1) return null
+            const box = menus[0].getBoundingClientRect()
+            return loose.length === 0 && box.width >= 44 && box.height >= 44
               && box.left >= 0 && box.right <= innerWidth
               && [...document.querySelectorAll('[data-slot="diff-file-body"]')].every((body) => body.dataset.wrap === 'true')
           })()`, (value) => value !== null),

@@ -11,7 +11,7 @@ import { DiffStat, Sha } from '@/components/data-primitives'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 import { gitAge } from '@/routes/repo-git/git-sections'
-import { DiffViewToggles } from '@/routes/task-git/diff-controls'
+import { DiffViewMenu, DiffViewToggles } from '@/routes/task-git/diff-controls'
 
 /**
  * The selected commit beside its list (hearsay-tools/squawk#4378): the commit's own heading
@@ -83,6 +83,7 @@ export function CommitDetail({
             </div>
             <span className="flex shrink-0 items-center gap-1.5">
               <DiffViewToggles mode={mode} wrap={wrap} onModeChange={setMode} onWrapChange={setWrap} />
+              <DiffViewMenu wrap={wrap} onWrapChange={setWrap} />
             </span>
           </div>
           {commit.data.files.length === 0 ? (
