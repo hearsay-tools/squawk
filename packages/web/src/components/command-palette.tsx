@@ -331,7 +331,7 @@ export function CommandPalette({ canCreateTask = true }: { canCreateTask?: boole
     >
       {/* The body mounts only while the dialog is open (Radix portals nothing when closed), so
           its queries — notably the skills fetch — run on first open, never on app boot. */}
-      <PaletteContent close={() => setOpen(false)} />
+      <PaletteContent close={() => setOpen(false)} canCreateTask={canCreateTask} />
     </CommandDialog>
   )
 }
@@ -669,27 +669,47 @@ function paletteCappedNote({ cappedProjects }: { cappedProjects: string[] }) {
   )
 }
 
-function paletteFallbackProjectId(
-  activeProjectId: string | null,
-  registry: ReturnType<typeof useProjects>['data'],
-  projectOrder: readonly string[],
-): string | null {
-  if (activeProjectId !== null || registry === undefined || registry.bootProject !== null) return null
-  return orderProjects(registry.projects, null, projectOrder)[0]?.id ?? null
-}
-
-function paletteHasProjectScope(
+function resolvePaletteScope(
   activeProjectId: string | null,
   registry: ReturnType<typeof useProjects>['data'],
   health: ReturnType<typeof useHealth>['data'],
-  fallbackProjectId: string | null,
-): boolean {
-  if (activeProjectId !== null || fallbackProjectId !== null) return true
-  if (registry !== undefined) return registry.bootProject !== null
-  return health?.bootProject !== null
+  projectOrder: readonly string[],
+  canCreateTask: boolean,
+): {
+  fallbackProjectId: string | null
+  queryProjectId: string | undefined
+  fetchProjectQueries: boolean
+  hasProjectScope: boolean
+  runsProjectId: string | null
+} {
+  if (activeProjectId !== null) {
+    return { fallbackProjectId: null, queryProjectId: undefined, fetchProjectQueries: true, hasProjectScope: true, runsProjectId: activeProjectId }
+  }
+  if (registry !== undefined) {
+    if (registry.bootProject !== null) {
+      return { fallbackProjectId: null, queryProjectId: undefined, fetchProjectQueries: true, hasProjectScope: true, runsProjectId: registry.bootProject }
+    }
+    const fallbackProjectId = orderProjects(registry.projects, null, projectOrder)[0]?.id ?? null
+    const hasProject = fallbackProjectId !== null
+    return {
+      fallbackProjectId,
+      queryProjectId: fallbackProjectId ?? undefined,
+      fetchProjectQueries: hasProject,
+      hasProjectScope: hasProject,
+      runsProjectId: fallbackProjectId,
+    }
+  }
+  const hasBootProject = health !== undefined && health.bootProject !== null
+  return {
+    fallbackProjectId: null,
+    queryProjectId: undefined,
+    fetchProjectQueries: hasBootProject,
+    hasProjectScope: health === undefined ? canCreateTask : hasBootProject,
+    runsProjectId: null,
+  }
 }
 
-function PaletteContent({ close }: { close: () => void }) {
+function PaletteContent({ close, canCreateTask }: { close: () => void; canCreateTask: boolean }) {
   const navigate = useNavigate()
   // The UNSCOPED twin, for the handful of targets that live outside every project (`/tasks`).
   const routerNavigate = useRouterNavigate()
@@ -712,13 +732,18 @@ function PaletteContent({ close }: { close: () => void }) {
   // workspace ui-state the rail writes — so a project dragged to the top of the rail is also the
   // top of this list and the fallback target on workspace pages when there is no boot project.
   const { order: projectOrder } = useProjectOrder()
-  const fallbackProjectId = paletteFallbackProjectId(activeProjectId, registry, projectOrder)
-  const hasProjectScope = paletteHasProjectScope(activeProjectId, registry, health.data, fallbackProjectId)
+  const { fallbackProjectId, queryProjectId, fetchProjectQueries, hasProjectScope, runsProjectId } = resolvePaletteScope(
+    activeProjectId,
+    registry,
+    health.data,
+    projectOrder,
+    canCreateTask,
+  )
   // Runs are already cached by the sidebar's quick-list; skills fetch here, on first open.
-  const runs = useRuns(hasProjectScope, fallbackProjectId ?? undefined)
-  const skills = useRunnerSkills(undefined, undefined, hasProjectScope, fallbackProjectId ?? undefined)
+  const runs = useRuns(fetchProjectQueries, queryProjectId)
+  const skills = useRunnerSkills(undefined, undefined, fetchProjectQueries, queryProjectId)
   // Skills list most-used → project → global (#519) — the same order every picker renders.
-  const uiState = useUiState(hasProjectScope, fallbackProjectId ?? undefined)
+  const uiState = useUiState(fetchProjectQueries, queryProjectId)
   const now = Date.now()
 
   // Same threshold as the sidebar's grouped nav (`app-shell-container.tsx`): with one registered
@@ -736,9 +761,6 @@ function PaletteContent({ close }: { close: () => void }) {
     () => new Map((registry?.projects ?? []).map((project) => [project.id, project.name])),
     [registry],
   )
-  // Which project `useRuns()` just answered for — see `mergeTasks`. The active id when there is
-  // one, else the boot project, else the registered fallback when running with `--no-project`.
-  const runsProjectId = activeProjectId ?? registry?.bootProject ?? fallbackProjectId ?? null
   // What the server finds for the query (hearsay-tools/cezarion#864), a beat after typing stops: every project's runs,
   // at any age, including the ones past each run list's window. In a one-project cockpit too,
   // since its own run list is windowed as well.
