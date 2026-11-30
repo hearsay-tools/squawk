@@ -658,7 +658,8 @@ describe('the Git view All branches section', () => {
     stubFetch({
       'GET /api/v1/repo': () => jsonResponse({ ...REPO, branches: ['feature', 'main', 'origin/release'] }),
       'GET /api/v1/repo/branches': () => jsonResponse({ ...BRANCHES, branches: [
-        ...BRANCHES.branches,
+        // A merged PR that still carries a CI status: the row must not show it.
+        ...BRANCHES.branches.map((entry) => entry.name === 'cez/aaaaaaaa' && entry.pr ? { ...entry, pr: { ...entry.pr, checks: 'passing' as const } } : entry),
         branch({ name: 'cez/dddddddd', class: 'not-landed', runId: 'run-dd', pr: { number: 9, url: 'ftp://example.com/acme/demo/pull/9', state: 'closed' } }),
       ] }),
     })
