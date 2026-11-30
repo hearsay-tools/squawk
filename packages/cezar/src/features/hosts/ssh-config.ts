@@ -12,28 +12,49 @@ import { agentUserHome } from '../../paths.ts';
 const MAX_SSH_CONFIG_BYTES = 1_048_576;
 const HOST_DIRECTIVE_PATTERN = /^host(?:\s*=\s*|\s+)(.+)$/i;
 
-function unquoteToken(token: string): string {
-  if (token.length >= 2 && ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'")))) {
-    return token.slice(1, -1);
-  }
-  return token;
+function isWhitespace(ch: string | undefined): boolean {
+  return ch !== undefined && /\s/.test(ch);
 }
 
-function stripUnquotedComment(value: string): string {
-  let quote: '"' | "'" | null = null;
-  for (let i = 0; i < value.length; i++) {
+/**
+ * Quote-aware tokenization for a `Host` directive's argument list:
+ * - `#` starts a comment only at a token boundary (preserving embedded `#` such as `build#blue`).
+ * - Quoted arguments remain a single token so whitespace inside quotes fails schema validation as
+ *   a whole instead of emitting inner words as suggestions.
+ */
+function tokenizeHostArgs(value: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+
+  while (i < value.length) {
+    while (i < value.length && isWhitespace(value[i])) i++;
+    if (i >= value.length || value[i] === '#') break;
+
     const ch = value[i]!;
-    if (quote !== null) {
-      if (ch === quote) quote = null;
+    if (ch === '"' || ch === "'") {
+      const close = value.indexOf(ch, i + 1);
+      if (close < 0) {
+        tokens.push(value.slice(i));
+        break;
+      }
+      if (close + 1 === value.length || isWhitespace(value[close + 1])) {
+        tokens.push(value.slice(i + 1, close));
+        i = close + 1;
+        continue;
+      }
+      const start = i;
+      i = close + 1;
+      while (i < value.length && !isWhitespace(value[i])) i++;
+      tokens.push(value.slice(start, i));
       continue;
     }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '#') {
-      return value.slice(0, i);
-    }
+
+    const start = i;
+    while (i < value.length && !isWhitespace(value[i])) i++;
+    tokens.push(value.slice(start, i));
   }
-  return value;
+
+  return tokens;
 }
 
 /** Extract concrete SSH host aliases from `ssh_config` text, deduplicated in file order. */
@@ -46,10 +67,7 @@ export function parseSshConfigAliases(content: string): string[] {
     if (!trimmed || trimmed.startsWith('#')) continue;
     const match = HOST_DIRECTIVE_PATTERN.exec(trimmed);
     if (!match) continue;
-    const args = stripUnquotedComment(match[1]!).trim();
-    if (!args) continue;
-    for (const rawToken of args.split(/\s+/)) {
-      const token = unquoteToken(rawToken);
+    for (const token of tokenizeHostArgs(match[1]!)) {
       if (!token || seen.has(token)) continue;
       if (!hostSshAliasSchema.safeParse(token).success) continue;
       seen.add(token);

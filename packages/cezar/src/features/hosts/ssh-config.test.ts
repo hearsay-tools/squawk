@@ -24,10 +24,12 @@ describe('read-only ~/.ssh/config alias discovery (hearsay-tools/squawk#4537)', 
       '',
       'host=gpu.box # inline comment words',
       'HOST = "staging-1" prod-1 -badflag # trailing note',
+      'Host build#blue # token-boundary comment',
+      'Host "one two three" "four five"extra "unclosed six',
       'Host *',
       '  ServerAliveInterval 60',
     ].join('\n');
-    expect(parseSshConfigAliases(sample)).toEqual(['prod-1', 'prod-2', 'gpu.box', 'staging-1']);
+    expect(parseSshConfigAliases(sample)).toEqual(['prod-1', 'prod-2', 'gpu.box', 'staging-1', 'build#blue']);
   });
 
   it('reads ~/.ssh/config without modifying it and returns [] when absent without creating it', () => {
