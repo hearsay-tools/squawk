@@ -1,0 +1,162 @@
+'use strict';
+// review-apps.cjs: whether a review app can still post on a pull request's head, read
+// from the signals each app leaves on GitHub.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { readReviewApps, decideReviews, START_GRACE_MS, STALL_MS } = require('./review-apps.cjs');
+
+const HEAD = 'a'.repeat(40);
+const OLD = 'b'.repeat(40);
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const ago = (ms) => new Date(NOW - ms).toISOString();
+const CODEX = 'chatgpt-codex-connector[bot]';
+
+const suite = (status, conclusion, { age = 60_000, runs = 1, slug = 'coderabbitai' } = {}) => ({
+  app: { slug }, status, conclusion, created_at: ago(age), latest_check_runs_count: runs,
+});
+const codexComment = (sha, status, { age = 60_000, login = CODEX } = {}) => ({
+  user: { login }, updated_at: ago(age),
+  body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${sha}","status":"${status}"},"security_review":{"commit_sha":null,"status":null}} -->\nSummary`,
+});
+const eyes = { user: { login: CODEX }, content: 'eyes' };
+
+function reader({ suites = [], comments = [], reactions = [], pulls } = {}) {
+  const queue = pulls ?? [{ head: HEAD, createdAt: ago(3_600_000) }];
+  return {
+    pull: async () => (queue.length > 1 ? queue.shift() : queue[0]),
+    suites: async (sha) => { assert.equal(sha, HEAD); return suites; },
+    comments: async () => comments,
+    reactions: async () => reactions,
+  };
+}
+async function appState(name, state, pull = { head: HEAD, createdAt: ago(3_600_000) }) {
+  const apps = await readReviewApps({ read: reader(state), pull, now: NOW });
+  const { name: _name, ...rest } = apps.find((app) => app.name === name);
+  return rest;
+}
+
+test('CodeRabbit: a completed suite settles the head, and a neutral one says no review comes', async () => {
+  assert.deepEqual(await appState('CodeRabbit', { suites: [suite('completed', 'neutral')] }), { reviewing: false,
+    reason: 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one' });
+  assert.deepEqual(await appState('CodeRabbit', { suites: [suite('completed', 'success')] }),
+    { reviewing: false, reason: 'finished reviewing this head (success)' });
+});
+
+test('CodeRabbit: a queued or running suite is reviewing until it is stuck', async () => {
+  for (const status of ['queued', 'in_progress']) {
+    assert.equal((await appState('CodeRabbit', { suites: [suite(status, null)] })).reviewing, true);
+  }
+  assert.equal((await appState('CodeRabbit', { suites: [suite('queued', null, { runs: 0, age: START_GRACE_MS - 1 })] })).reviewing, true);
+  assert.deepEqual(await appState('CodeRabbit', { suites: [suite('queued', null, { runs: 0, age: START_GRACE_MS + 1 })] }),
+    { reviewing: false, reason: 'never started on this head' });
+  assert.deepEqual(await appState('CodeRabbit', { suites: [suite('in_progress', null, { age: STALL_MS + 1 })] }),
+    { reviewing: false, reason: 'stuck: its check suite has not completed in an hour' });
+});
+
+test('CodeRabbit: only its own latest suite counts', async () => {
+  assert.deepEqual(await appState('CodeRabbit', { suites: [suite('in_progress', null, { slug: 'someone-else' })] }),
+    { reviewing: false, reason: 'no check suite on this head' });
+  const suites = [suite('in_progress', null, { age: 120_000 }), suite('completed', 'neutral', { age: 30_000 })];
+  assert.equal((await appState('CodeRabbit', { suites })).reviewing, false);
+});
+
+test('Codex: no review state is pending only in the first minutes after the PR opens', async () => {
+  const fresh = { head: HEAD, createdAt: ago(START_GRACE_MS - 1) };
+  assert.deepEqual(await appState('Codex connector', {}, fresh),
+    { reviewing: true, reason: 'may still start: the PR opened under 2 minutes ago' });
+  assert.deepEqual(await appState('Codex connector', {}), { reviewing: false, reason: 'posted no review on this PR' });
+  assert.deepEqual(await appState('Codex connector', { reactions: [eyes] }), { reviewing: true, reason: 'is reviewing' });
+});
+
+test('Codex: a completed review settles every head, including heads pushed after it', async () => {
+  assert.deepEqual(await appState('Codex connector', { comments: [codexComment(HEAD, 'completed')] }),
+    { reviewing: false, reason: 'finished reviewing this head' });
+  assert.deepEqual(await appState('Codex connector', { comments: [codexComment(OLD, 'completed')] }),
+    { reviewing: false, reason: `reviewed ${OLD.slice(0, 9)}; it does not review later pushes` });
+});
+
+test('Codex: a running review is pending until it is stuck, and the 👀 reaction counts as running', async () => {
+  assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'in_progress')] })).reviewing, true);
+  assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'completed')], reactions: [eyes] })).reviewing, true);
+  assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'in_progress', { age: STALL_MS + 1 })] })).reviewing, false);
+});
+
+test('Codex: a state comment from another author is ignored, and a malformed one is an error', async () => {
+  const forged = codexComment(HEAD, 'in_progress', { login: 'someone' });
+  assert.deepEqual(await appState('Codex connector', { comments: [forged] }), { reviewing: false, reason: 'posted no review on this PR' });
+  const malformed = { ...codexComment(HEAD, 'completed'), body: '<!-- codex-review-state:v1 {nope} -->' };
+  await assert.rejects(appState('Codex connector', { comments: [malformed] }), /Malformed Codex review state/);
+});
+
+// A GitHub fake that serves one page of review threads.
+const threads = (...nodes) => ({ graphql: async () => ({ repository: { pullRequest: { reviewThreads: {
+  nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } }) });
+const settledState = { suites: [suite('completed', 'neutral')], comments: [codexComment(OLD, 'completed')] };
+const decide = (github, state) => decideReviews({ github, read: reader(state), owner: 'o', repo: 'r', pullNumber: 7, now: NOW });
+
+test('the verdict is settled only with no app reviewing and no unresolved thread', async () => {
+  const settled = await decide(threads({ id: 't1', isResolved: true }), settledState);
+  assert.equal(settled.outcome, 'settled');
+  assert.equal(settled.lines.at(-1), '0 unresolved review threads');
+  assert.equal((await decide(threads(), { ...settledState, suites: [suite('in_progress', null)] })).outcome, 'pending');
+  const open = await decide(threads({ id: 't1', isResolved: false }), { ...settledState, suites: [suite('in_progress', null)] });
+  assert.equal(open.outcome, 'threads');
+  assert.equal(open.lines.at(-1), '1 unresolved review thread');
+});
+
+test('the apps are read before the threads, and a head that moves meanwhile is an error', async () => {
+  const order = [];
+  const read = { ...reader(settledState), suites: async () => { order.push('apps'); return []; } };
+  const github = { graphql: async (...call) => { order.push('threads'); return threads().graphql(...call); } };
+  await decideReviews({ github, read, owner: 'o', repo: 'r', pullNumber: 7, now: NOW });
+  assert.deepEqual(order, ['apps', 'threads']);
+  const moving = reader({ ...settledState, pulls: [{ head: HEAD, createdAt: ago(3_600_000) }, { head: OLD, createdAt: ago(3_600_000) }] });
+  await assert.rejects(decideReviews({ github: threads(), read: moving, owner: 'o', repo: 'r', pullNumber: 7, now: NOW }), /the head moved/);
+});
+
+// Runs the command with a fake `gh` first on PATH, answering from a fixture.
+function runCli(t, fixture) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-apps-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'fixture.json'), JSON.stringify(fixture));
+  fs.writeFileSync(path.join(dir, 'gh'), `#!${process.execPath}
+const f = require(${JSON.stringify(path.join(dir, 'fixture.json'))});
+const argv = process.argv.slice(2), url = argv[argv.length - 1];
+const out = (value) => process.stdout.write(JSON.stringify(value));
+if (f.fail) { process.stderr.write(f.fail + '\\n'); process.exit(1); }
+if (argv[0] === 'pr') out({ headRefOid: '${HEAD}', createdAt: '2026-01-01T00:00:00Z', labels: [] });
+else if (argv[1] === 'graphql') out({ data: { repository: { pullRequest: { reviewThreads: { nodes: f.threads, pageInfo: { hasNextPage: false } } } } } });
+else if (url.includes('/check-suites')) out([{ check_suites: f.suites }]);
+else if (url.includes('/comments')) out([f.comments]);
+else if (url.includes('/reactions')) out([[]]);
+else process.exit(3);
+`, { mode: 0o755 });
+  return spawnSync(process.execPath, [path.join(__dirname, 'review-apps.cjs'), '--pr', '7', '--repo', 'o/r'], {
+    encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` },
+  });
+}
+
+test('the command prints SETTLED with each app and exits 0', (t) => {
+  const run = runCli(t, { threads: [], suites: [suite('completed', 'neutral')], comments: [codexComment(OLD, 'completed')] });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, `SETTLED ${HEAD}
+- CodeRabbit skipped this head (rate limited or not reviewable); no review comes for it; do not request one
+- Codex connector reviewed ${OLD.slice(0, 9)}; it does not review later pushes
+- 0 unresolved review threads
+No review app can post on this head. Stop watching for reviews; run this again after the next push.
+`);
+});
+
+test('the command prints PENDING and exits 1 while an app reviews, and exits 2 on an error', (t) => {
+  const pending = runCli(t, { threads: [], suites: [{ ...suite('in_progress', null), created_at: new Date().toISOString() }], comments: [] });
+  assert.equal(pending.status, 1, pending.stderr);
+  assert.match(pending.stdout, new RegExp(`^PENDING ${HEAD}\\n- CodeRabbit is reviewing this head\\n`));
+  assert.match(pending.stdout, /Run this again in 5 minutes with a timer wait/);
+  const failed = runCli(t, { fail: 'HTTP 502' });
+  assert.equal(failed.status, 2);
+  assert.equal(failed.stdout, 'ERROR\n- the check failed: HTTP 502\n');
+});

@@ -50,7 +50,7 @@ A qualifying PR does not merge on checks alone. Arm
   round as [Show an open review round on the PR](#show-an-open-review-round-on-the-pr) says.
 - `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints
   `ARM <sha>` for the reviewed head `<sha>`: no review thread is unresolved, and
-  CodeRabbit is not still reviewing the head. The review apps post threads after
+  no review app can still post on the head. The review apps post threads after
   CI and the reviewer round settle
   ([Review apps](../../../docs/sdlc/ci.md#review-apps)).
 

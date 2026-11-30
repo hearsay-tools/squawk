@@ -78,26 +78,45 @@ Two GitHub apps review pull requests into `main`. Neither is part of CI, and
 neither check is required:
 
 - **CodeRabbit** (`coderabbitai`) reviews each new head, usually within 20 minutes of
-  the push. Its `CodeRabbit` check run on the head is in progress while it reviews and
-  completes when it is done, `neutral` when it skipped the review ("Review rate
-  limited").
-- **The Codex connector** (`chatgpt-codex-connector`) reviews once, a few minutes
-  after the PR opens, and not later heads. It posts no check run.
+  the push. Its check suite on the head is in progress while it reviews and completes
+  when it is done. A `neutral` conclusion means it skipped the head: its comment says
+  "Review limit reached", and its check run says "Review rate limited". The free tier
+  allows about one review an hour, so most heads are skipped. No review comes for a
+  skipped head. Do not request one with `@coderabbitai review`.
+- **The Codex connector** (`chatgpt-codex-connector`) reviews once, a minute or two
+  after the PR opens or turns ready, and not later heads. It posts no check run. It
+  reacts 👀 on the PR while it reviews and 👍 when it finds nothing. Its summary
+  comment records the reviewed commit and the status.
 
 The Macroscope app also posts a check run, which it skips; it opens no threads.
 
 Their threads block the merge like any other thread: the `Protect main` ruleset
-requires every review thread resolved. They often arrive after CI and the local review
-round have settled, and a PR wait does not wake on them. So:
+requires every review thread resolved. A PR wait does not wake on a review, so ask
+the apps' own signals instead of waiting a fixed time:
 
-- After each push, read the PR's review threads again once the `CodeRabbit` check run
-  on the new head completes, and before you arm auto-merge, settle the task or hand the
-  PR off.
-- Answer every thread. A thread that repeats a finding of the local review, which the
-  same fix closed, still needs its own reply.
+```bash
+node .github/scripts/review-apps.cjs --pr <n>
+```
+
+It prints `SETTLED <head>` when no app can still post on the head and no thread is
+unresolved, `PENDING <head>` while an app can still post, or `THREADS <head>` while a
+thread is unresolved, then one line for each app.
+
+- Run it when the PR's CI wait wakes, and before you arm auto-merge, settle the task or
+  hand the PR off. Do not set a timer to wait for reviews before you run it.
+- On `SETTLED`, stop watching for reviews: no app reviews this head. A later push can
+  start a new CodeRabbit review, so run it again after the next push.
+- On `PENDING`, register a 5-minute timer wait, then run it again.
+- On `THREADS`, answer every thread you have not answered. A thread that repeats a
+  finding of the local review, which the same fix closed, still needs its own reply. The
+  reviewer or the owner resolves a thread, so `THREADS` with every thread answered does
+  not stop a hand-off.
 - Arm auto-merge only when `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints
-  `ARM <sha>`: no thread is unresolved and the `CodeRabbit` check run on the head is
-  not queued or in progress. It prints `WAIT` while CodeRabbit reviews ([auto-merge](../../.ai/skills/auto-merge/SKILL.md#arm-it-only-after-the-review)).
+  `ARM <sha>`. It reads the same app signals and threads, and prints `WAIT` while an app
+  can still post ([auto-merge](../../.ai/skills/auto-merge/SKILL.md#arm-it-only-after-the-review)).
+
+A review app added or removed changes `REVIEW_APPS` in `.github/scripts/review-apps.cjs`
+and the list above, nothing else.
 
 ### Before the PR
 

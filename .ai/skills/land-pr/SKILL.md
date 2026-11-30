@@ -50,9 +50,10 @@ Each item must hold at the same current head:
    ([the repo's review policy](../../../docs/sdlc/ci.md#review-apps)); a
    caller that requires a review names its own evidence. Immediately before
    enqueueing, read the PR and require its live head to equal the reviewed
-   head `H` and `draft=false`, then fetch every page of the PR's review
-   threads. Require zero unresolved threads, including outdated and human
-   threads; an earlier zero-thread snapshot is not evidence for this gate.
+   head `H` and `draft=false`, then run
+   `node .github/scripts/review-apps.cjs --pr <n>`. Require `SETTLED H`: zero
+   unresolved threads, including outdated and human threads, and no review app
+   that can still post on `H`. An earlier verdict is not evidence for this gate.
    Queue admission reads the same threads again
    ([merge-queue-admission.cjs](../../../.github/scripts/merge-queue-admission.cjs)).
    `needs-qa` has `qa-approved` when present.
