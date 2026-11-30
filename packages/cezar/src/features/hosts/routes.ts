@@ -1,11 +1,13 @@
 /**
  * Workspace-scoped HTTP routes for the bundled hosts feature (`GET|POST /api/v1/hosts`,
- * `PATCH|DELETE /api/v1/hosts/:id`, spec § Architecture 1 & Decision 5).
+ * `GET /api/v1/hosts/projects`, `PATCH|DELETE /api/v1/hosts/:id`, spec § Architecture 1, 4 &
+ * Decision 5).
  *
- * Every session may read `GET /api/v1/hosts` (`id`, `label` and `state` only). Mutations,
- * admin-only host fields (`reason`, `kind`, `sshAlias`, `installId`, `port`, `addedAt`), and
- * `~/.ssh/config` alias suggestions require `settingsAdmin` (ADR 0055); mutations answer `409`
- * otherwise.
+ * Every session may read `GET /api/v1/hosts` (`id`, `label` and `state` only) and
+ * `GET /api/v1/hosts/projects` (local projects plus each saved host's `id`, `label`, `state`
+ * and `projects` only). Mutations, admin-only host fields (`reason`, `kind`, `sshAlias`,
+ * `installId`, `port`, `addedAt`), and `~/.ssh/config` alias suggestions require `settingsAdmin`
+ * (ADR 0055); mutations answer `409` otherwise.
  */
 import { Hono, type Context, type Next } from 'hono';
 import {
@@ -14,8 +16,10 @@ import {
   hostRouteParamsSchema,
   updateHostInputSchema,
   type HostEntry,
+  type HostProjectsEntry,
   type HostSummary,
 } from '@open-mercato/cezar-contract/hosts';
+import { projectsResponseSchema, type ProjectListEntry } from '@open-mercato/cezar-contract/projects';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
 import { jsonZodValidator, paramZodValidator } from '../../server/validators.ts';
@@ -27,12 +31,25 @@ import {
   updateHost,
 } from './registry.ts';
 import { readSshConfigAliases } from './ssh-config.ts';
-import type { HostRuntimeSnapshot, HostSupervisorManager } from './supervisor.ts';
+import type { HostRuntimeSnapshot } from './supervisor.ts';
+
+export const HOST_PROJECTS_FETCH_TIMEOUT_MS = 5_000;
+
+export interface HostRoutesSupervisor {
+  isRunning?(): boolean;
+  reconcile?(): void;
+  getState(hostId: string): HostRuntimeSnapshot | undefined;
+  getTunnelPort?(hostId: string): number | undefined;
+}
 
 export interface HostsRouteDeps {
   home: Home;
   capabilities: () => Readonly<Record<string, boolean | undefined>>;
-  supervisorManager?: HostSupervisorManager | undefined;
+  supervisorManager?: HostRoutesSupervisor | undefined;
+  /** Invoke the main cockpit HTTP app in-process (for local & gateway project reads). */
+  fetchApp?: ((request: Request) => Promise<Response>) | undefined;
+  /** Per-host deadline for `GET /api/v1/hosts/projects` gateway reads. */
+  hostProjectsTimeoutMs?: number | undefined;
   /** Optional `~/.ssh/config` path override for tests. */
   sshConfigPath?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -80,10 +97,75 @@ function respondRegistryError(c: Context, error: unknown) {
   return c.json({ error: error instanceof Error ? error.message : String(error) }, 500);
 }
 
+async function readLocalProjects(
+  fetchApp: ((request: Request) => Promise<Response>) | undefined,
+  signal: AbortSignal,
+): Promise<{ projects: ProjectListEntry[]; bootProject: string | null }> {
+  if (!fetchApp) return { projects: [], bootProject: null };
+  try {
+    const res = await fetchApp(new Request('http://127.0.0.1/api/v1/projects', { signal }));
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { projects: [], bootProject: null };
+    }
+    const parsed = projectsResponseSchema.safeParse(await res.json());
+    if (!parsed.success) return { projects: [], bootProject: null };
+    return { projects: parsed.data.projects, bootProject: parsed.data.bootProject };
+  } catch {
+    return { projects: [], bootProject: null };
+  }
+}
+
+async function fetchRemoteProjectsList(
+  hostId: string,
+  fetchApp: (request: Request) => Promise<Response>,
+  signal: AbortSignal,
+): Promise<ProjectListEntry[] | undefined> {
+  try {
+    const res = await fetchApp(
+      new Request(`http://127.0.0.1/api/v1/hosts/${encodeURIComponent(hostId)}/api/v1/projects`, {
+        signal,
+      }),
+    );
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    const parsed = projectsResponseSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data.projects : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readRemoteHostProjects(
+  entry: HostEntry,
+  deps: {
+    supervisorManager?: HostRoutesSupervisor | undefined;
+    fetchApp?: ((request: Request) => Promise<Response>) | undefined;
+    timeoutMs: number;
+    requestSignal: AbortSignal;
+  },
+): Promise<HostProjectsEntry> {
+  const state = deps.supervisorManager?.getState(entry.id)?.state ?? 'unreachable';
+  const tunnelPort = deps.supervisorManager?.getTunnelPort?.(entry.id);
+  if (state !== 'connected' || tunnelPort === undefined || !deps.fetchApp) {
+    return { id: entry.id, label: entry.label, state, projects: [] };
+  }
+  const signal = AbortSignal.any([deps.requestSignal, AbortSignal.timeout(deps.timeoutMs)]);
+  const projects = await fetchRemoteProjectsList(entry.id, deps.fetchApp, signal);
+  if (projects !== undefined) {
+    return { id: entry.id, label: entry.label, state: 'connected', projects };
+  }
+  const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? state;
+  return { id: entry.id, label: entry.label, state: latestState, projects: [] };
+}
+
 /** Build the workspace-scoped Hono sub-app mounted under `/api/v1`. */
 export function createHostsRoutes(deps: HostsRouteDeps) {
-  const { home, capabilities, supervisorManager, sshConfigPath, env } = deps;
+  const { home, capabilities, supervisorManager, fetchApp, hostProjectsTimeoutMs, sshConfigPath, env } = deps;
   const hasSettingsAdmin = () => Boolean(capabilities().settingsAdmin);
+  const projectsTimeoutMs = hostProjectsTimeoutMs ?? HOST_PROJECTS_FETCH_TIMEOUT_MS;
 
   const requireSettingsAdmin = async (c: Context, next: Next) => {
     if (!hasSettingsAdmin()) return c.json(remoteHostsAdminRefusal(), 409);
@@ -92,7 +174,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
 
   return new Hono()
     .get('/hosts', (c) => {
-      if (supervisorManager?.isRunning()) supervisorManager.reconcile();
+      if (supervisorManager?.isRunning?.()) supervisorManager.reconcile?.();
       const isAdmin = hasSettingsAdmin();
       const loaded = readHostsRegistry(home);
       const hosts = loaded.hosts.map((entry) =>
@@ -107,6 +189,31 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
         200,
       );
     })
+    .get('/hosts/projects', async (c) => {
+      if (supervisorManager?.isRunning?.()) supervisorManager.reconcile?.();
+      const loaded = readHostsRegistry(home);
+      const [local, hosts] = await Promise.all([
+        readLocalProjects(fetchApp, c.req.raw.signal),
+        Promise.all(
+          loaded.hosts.map((entry) =>
+            readRemoteHostProjects(entry, {
+              supervisorManager,
+              fetchApp,
+              timeoutMs: projectsTimeoutMs,
+              requestSignal: c.req.raw.signal,
+            }),
+          ),
+        ),
+      ]);
+      return c.json(
+        {
+          local,
+          hosts,
+          ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
+        },
+        200,
+      );
+    })
     .post('/hosts', requireSettingsAdmin, jsonZodValidator(createHostInputSchema), (c) => {
       const body = c.req.valid('json');
       try {
@@ -116,7 +223,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           label: body.label,
           port: body.port,
         });
-        supervisorManager?.reconcile();
+        supervisorManager?.reconcile?.();
         return c.json({ host: toHostSummary(created, true, supervisorManager?.getState(created.id)) }, 201);
       } catch (error) {
         return respondRegistryError(c, error);
@@ -136,7 +243,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
             sshAlias: body.sshAlias,
             port: body.port,
           });
-          supervisorManager?.reconcile();
+          supervisorManager?.reconcile?.();
           return c.json({ host: toHostSummary(updated, true, supervisorManager?.getState(updated.id)) }, 200);
         } catch (error) {
           return respondRegistryError(c, error);
@@ -147,7 +254,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       const { id } = c.req.valid('param');
       try {
         const removed = removeHost(home, id);
-        supervisorManager?.reconcile();
+        supervisorManager?.reconcile?.();
         return c.json({ removed: true as const, id: removed.id }, 200);
       } catch (error) {
         return respondRegistryError(c, error);

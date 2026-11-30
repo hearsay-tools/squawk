@@ -208,6 +208,14 @@ export class HostSupervisor {
     return this.snapshot;
   }
 
+  /** Current loopback tunnel port when connected with a live tunnel, else `undefined`. */
+  getTunnelPort(): number | undefined {
+    if (this.disposed || this.snapshot.state !== 'connected' || this.tunnel === undefined) {
+      return undefined;
+    }
+    return this.tunnel.localPort;
+  }
+
   start(): void {
     if (this.disposed || this.started) return;
     this.started = true;
@@ -689,6 +697,11 @@ export class HostSupervisorManager {
 
   getState(hostId: string): HostRuntimeSnapshot | undefined {
     return this.supervisors.get(hostId)?.supervisor.getSnapshot();
+  }
+
+  /** Current loopback tunnel port for a connected host, read fresh on every call. */
+  getTunnelPort(hostId: string): number | undefined {
+    return this.supervisors.get(hostId)?.supervisor.getTunnelPort();
   }
 
   /**
