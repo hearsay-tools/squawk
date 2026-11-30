@@ -785,6 +785,25 @@ describe('the Git view All branches section', () => {
     expect((await openNewBranch()).value).toBe('')
     expect(sent.some((r) => r.method === 'POST')).toBe(false)
   })
+
+  it('gives focus back to New branch when the dialog closes', async () => {
+    stubFetch()
+    renderAt('/git/branches')
+    await openNewBranch()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(dialog()).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New branch' })))
+  })
+
+  it('waits for a Switch in flight before New branch can create, so it starts from the branch it shows', async () => {
+    let finish: (response: Response) => void = () => {}
+    stubFetch({ 'POST /api/v1/repo/branch': () => new Promise<Response>((resolve) => { finish = resolve }) })
+    renderAt('/git/branches')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Switch' }))[0]!)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New branch' }).hasAttribute('disabled')).toBe(true))
+    finish(jsonResponse({ branch: 'feature', created: false }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New branch' }).hasAttribute('disabled')).toBe(false))
+  })
 })
 
 // ---- cleanup ----------------------------------------------------------------------------------

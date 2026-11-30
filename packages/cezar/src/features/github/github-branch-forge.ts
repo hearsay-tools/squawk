@@ -34,28 +34,48 @@ const headReplySchema = z.object({
 
 const openNodeSchema = prNodeSchema.extend({ isCrossRepository: z.boolean() });
 const openReplySchema = z.object({
-  data: z.object({ repository: z.object({ pullRequests: z.object({ nodes: z.array(openNodeSchema) }) }).nullable() }),
+  data: z.object({ repository: z.object({ pullRequests: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    nodes: z.array(openNodeSchema),
+  }) }).nullable() }),
 });
 
-/** Open PRs per listing: one GraphQL page, most recently updated first. */
+/** Open PRs per listing page (GitHub's connection cap), most recently updated first. */
 export const OPEN_PRS_PER_LISTING = 100;
-const OPEN_PRS_QUERY = `query ($owner: String!, $name: String!) {
+/** Pages one listing reads at most: a repository's open PRs, forks included, up to 1,000. */
+export const OPEN_PRS_PAGES_MAX = 10;
+const OPEN_PRS_QUERY = `query ($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
-    pullRequests(states: [OPEN], first: ${OPEN_PRS_PER_LISTING}, orderBy: { field: UPDATED_AT, direction: DESC }) {
+    pullRequests(states: [OPEN], first: ${OPEN_PRS_PER_LISTING}, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
       nodes { number url headRefName baseRefName headRefOid mergeCommit { oid } state isDraft isCrossRepository }
     }
   }
 }`;
 
 /** The open PRs whose head branch is in the repository itself; a fork's PR can carry any branch
- *  name, so it never stands for a local branch. A failed or unreadable reply answers unavailable. */
+ *  name, so it never stands for a local branch. Every page is read (up to `OPEN_PRS_PAGES_MAX`), so
+ *  newer fork PRs never push a local branch's PR out of the listing. A failed or unreadable first
+ *  page answers unavailable; a later one ends the listing with what it read. */
 export async function fetchOpenPrs(run: GraphqlRunner, owner: string, name: string): Promise<ForgeOpenPullRequests> {
+  const prs: ForgePr[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < OPEN_PRS_PAGES_MAX; page++) {
+    const connection = await openPage(run, owner, name, after);
+    if (!connection) return page === 0 ? { available: false, prs: [] } : { available: true, prs };
+    prs.push(...connection.nodes.filter((node) => !node.isCrossRepository).map(toForgePr));
+    if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) break;
+    after = connection.pageInfo.endCursor;
+  }
+  return { available: true, prs };
+}
+
+async function openPage(run: GraphqlRunner, owner: string, name: string, after: string | undefined) {
   try {
-    const repository = openReplySchema.parse(JSON.parse(await run(OPEN_PRS_QUERY, { owner, name }))).data.repository;
-    if (!repository) return { available: false, prs: [] };
-    return { available: true, prs: repository.pullRequests.nodes.filter((node) => !node.isCrossRepository).map(toForgePr) };
+    const variables: Record<string, string> = { owner, name, ...(after ? { after } : {}) };
+    return openReplySchema.parse(JSON.parse(await run(OPEN_PRS_QUERY, variables))).data.repository?.pullRequests ?? null;
   } catch {
-    return { available: false, prs: [] };
+    return null;
   }
 }
 

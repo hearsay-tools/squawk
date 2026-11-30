@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { __clearPrListCacheForTests, createGithubBranchForge, fetchHeadBatch, fetchOpenPrs, githubBranchForge, HEADS_PER_QUERY } from './github-branch-forge.ts';
+import { __clearPrListCacheForTests, createGithubBranchForge, fetchHeadBatch, fetchOpenPrs, githubBranchForge, HEADS_PER_QUERY, OPEN_PRS_PAGES_MAX, OPEN_PRS_PER_LISTING } from './github-branch-forge.ts';
 import { classifyBranches } from '../../server/repo-branches.ts';
 import { commit, git, owners, runRecord, taskBranch } from '../../server/repo-branches.testkit.ts';
 
@@ -127,7 +127,8 @@ describe('the open-PR listing of branch rows (hearsay-tools/squawk#4378)', () =>
     vi.unstubAllEnvs();
   });
 
-  const reply = (nodes: unknown[]) => JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
+  const reply = (nodes: unknown[], pageInfo: { hasNextPage: boolean; endCursor: string | null } = { hasNextPage: false, endCursor: null }) =>
+    JSON.stringify({ data: { repository: { pullRequests: { pageInfo, nodes } } } });
 
   it('lists open PRs from the repository\'s own branches and leaves fork PRs out', async () => {
     const answer = await fetchOpenPrs(async () => reply([
@@ -137,6 +138,29 @@ describe('the open-PR listing of branch rows (hearsay-tools/squawk#4378)', () =>
     ]), 'acme', 'demo');
     expect(answer.available).toBe(true);
     expect(answer.prs.map((pr) => [pr.number, pr.headRefName, pr.state])).toEqual([[1, 'feature/a', 'open'], [2, 'feature/b', 'draft']]);
+  });
+
+  it('reads every page of the listing, so newer fork PRs never push a local branch\'s PR out', async () => {
+    const asked: Array<string | number | undefined> = [];
+    const forks = Array.from({ length: OPEN_PRS_PER_LISTING }, (_, i) => node(1000 + i, 'main', { state: 'OPEN', mergeCommit: null, isCrossRepository: true }));
+    const answer = await fetchOpenPrs(async (_query, variables) => {
+      asked.push(variables.after);
+      return variables.after === undefined
+        ? reply(forks, { hasNextPage: true, endCursor: 'c1' })
+        : reply([node(7, 'feature/local', { state: 'OPEN', mergeCommit: null, isCrossRepository: false })], { hasNextPage: false, endCursor: null });
+    }, 'acme', 'demo');
+    expect(asked).toEqual([undefined, 'c1']);
+    expect(answer).toMatchObject({ available: true, prs: [{ number: 7, headRefName: 'feature/local' }] });
+  });
+
+  it('stops at the page limit and keeps what it read', async () => {
+    let pages = 0;
+    const answer = await fetchOpenPrs(async () => {
+      pages++;
+      return reply([node(pages, `feature/${pages}`, { state: 'OPEN', mergeCommit: null, isCrossRepository: false })], { hasNextPage: true, endCursor: `c${pages}` });
+    }, 'acme', 'demo');
+    expect(pages).toBe(OPEN_PRS_PAGES_MAX);
+    expect(answer.prs).toHaveLength(OPEN_PRS_PAGES_MAX);
   });
 
   it('answers unavailable for a failed or unreadable reply', async () => {

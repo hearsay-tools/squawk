@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { createRepoBranch, pullRepo, putConfig } from '@/api/client'
@@ -37,9 +37,20 @@ function refreshCheckout(queryClient: QueryClient, scope: string) {
  * switch to it. A success toasts and refreshes the checkout; `onError` shows a refusal, or the
  * caller shows it per call.
  */
+/** Every switch or create of one project's checkout shares this key, wherever it was started. */
+const switchKey = (scope: string) => [scope, 'repo-branch-switch'] as const
+
+/** True while any switch or create of this project's checkout runs: the Switch rows, the checkout
+ *  block and the New branch dialog wait for one another, so a create always starts from the branch
+ *  the dialog shows. */
+export function useSwitchPending(scope: string): boolean {
+  return useIsMutating({ mutationKey: switchKey(scope) }) > 0
+}
+
 export function useSwitchBranch(scope: string, onError?: (error: Error) => void) {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: switchKey(scope),
     mutationFn: (name: string) => createRepoBranch({ name }, scope),
     onSuccess: async (result) => {
       toast(result.created ? `Created and switched to ${result.branch}` : `Switched to ${result.branch}`)
@@ -98,6 +109,7 @@ export function useGitCheckout(scope: string, info: RepoInfo) {
   }
 
   const switchBranch = useSwitchBranch(scope, onError)
+  const switching = useSwitchPending(scope)
 
   const setBase = useMutation({
     mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, scope),
@@ -110,6 +122,7 @@ export function useGitCheckout(scope: string, info: RepoInfo) {
   })
 
   return {
+    switching,
     hasRemote: Boolean(info.remote),
     pull,
     pulling: pullMutation.isPending,

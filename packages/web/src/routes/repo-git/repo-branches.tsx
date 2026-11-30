@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
 import { BranchKeptReason } from './branch-kept-reason'
-import { useSwitchBranch } from './use-git-checkout'
+import { useSwitchBranch, useSwitchPending } from './use-git-checkout'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /**
@@ -33,6 +33,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
   const byName = new Map((classified.data?.branches ?? []).map((entry) => [entry.name, entry]))
   const base = classified.data?.base ?? repo.baseBranch ?? info.branch
   const branchAction = useSwitchBranch(queryScope(), (error) => toast(error.message, { tone: 'danger' }))
+  const switching = useSwitchPending(queryScope())
 
   const [branchQuery, setBranchQuery] = useState('')
   const normalizedBranchQuery = branchQuery.trim().toLowerCase()
@@ -92,7 +93,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
                     size="sm"
                     data-action="switch-branch"
                     className="h-8 max-md:h-11 no-hover:h-11 md:ml-auto"
-                    disabled={branchAction.isPending}
+                    disabled={switching}
                     onClick={() => branchAction.mutate(name)}
                   >
                     <GitBranchIcon size={16} aria-hidden="true" />

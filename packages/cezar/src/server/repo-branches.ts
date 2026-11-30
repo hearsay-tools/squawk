@@ -481,7 +481,9 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   ]);
   const { created, needList, prByBranch, available } = recorded;
   // Settled recorded PRs need the lookup for both the merge verdict and replacement display.
-  const recordedSettled = pending.filter((d) => created.size > 0 && settled(prByBranch.get(d.head.name)?.state));
+  // A full scan also refreshes the rows it only displays, so an active task branch whose recorded
+  // PR closed shows its new open one.
+  const recordedSettled = (displayPrs ? taskRows : pending).filter((d) => created.size > 0 && settled(prByBranch.get(d.head.name)?.state));
   const asked = recordedSettled.map((d) => d.head.name);
   const extra = asked.length > 0
     ? await input.forge.prsForHeads(input.root, asked)
