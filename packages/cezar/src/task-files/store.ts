@@ -1,6 +1,6 @@
 import { runDataDir } from '../legacy-runs.ts';
 import { randomUUID, createHash } from 'node:crypto';
-import { constants, lstatSync, mkdirSync, realpathSync, rmSync, statSync, type BigIntStats } from 'node:fs';
+import { constants, mkdirSync, realpathSync, rmSync, statSync, type BigIntStats } from 'node:fs';
 import { mkdir, open, opendir, realpath, lstat, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { hostname } from 'node:os';
@@ -72,13 +72,7 @@ export function provisionTaskFileDirectory(kind: Pick<TaskFileKind, 'folderSuffi
 export function removeTaskFiles(kind: Pick<TaskFileKind, 'folderSuffix'>, dataDir: string, runId: string): void {
   const directory = taskFileDirectory(kind, dataDir, runId);
   const parent = dirname(directory);
-  let parentStat;
-  try { parentStat = lstatSync(parent); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
-  if (parentStat.isSymbolicLink() || realpathSync(parent) !== parent) throw new Error('Task file storage redirected');
+  if (realpathSync(parent) !== parent) throw new Error('Task file storage redirected');
   // rm removes a final symlink itself, never the directory it points at.
   rmSync(directory, { recursive: true, force: true });
 }
@@ -91,11 +85,13 @@ function sameSnapshot(a: BigIntStats, b: BigIntStats): boolean {
 }
 
 /** Never use readFile on untrusted descriptors: a growing file otherwise bypasses the size check. */
-async function boundedRead(path: string, limit: number, stored = false, prefixBytes?: number, expectedSize?: number): Promise<Buffer> {
+async function boundedRead(path: string, limit: number, stored = false, prefixBytes?: number, expectedSize?: number, kindId?: string): Promise<Buffer> {
   const file = await open(path, readFlags);
   try {
     const before = await file.stat({ bigint: true });
-    if (before.size > BigInt(limit)) throw new TaskFileLimitError(`Task file exceeds byte limit (${limit} bytes)`);
+    if (before.size > BigInt(limit)) {
+      throw new TaskFileLimitError(`Task file exceeds byte limit${kindId ? ` for kind '${kindId}'` : ''} (${limit} bytes)`);
+    }
     if (!before.isFile() || (stored && before.nlink !== 1n)) throw new InvalidTaskFileError('Task file must be a bounded regular file');
     if (expectedSize !== undefined && before.size !== BigInt(expectedSize)) throw new InvalidTaskFileError('Task file size mismatch');
     const expectedRead = Math.min(Number(before.size), prefixBytes ?? Number(before.size));
@@ -233,16 +229,16 @@ async function acquireLock(root: Directory): Promise<() => Promise<void>> {
   } finally { if (root.writable()) await rm(candidate, { recursive: true, force: true }); }
 }
 
-async function checkCapacity(kind: Pick<TaskFileKind, 'limits'>, root: Directory, incomingBytes: number): Promise<void> {
+async function checkCapacity(kind: Pick<TaskFileKind, 'id' | 'limits'>, root: Directory, incomingBytes: number): Promise<void> {
   if (incomingBytes > kind.limits.maxRunBytes) {
-    throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxRunBytes} bytes)`);
+    throw new TaskFileLimitError(`Task file byte limit exceeded for kind '${kind.id}' (${kind.limits.maxRunBytes} bytes)`);
   }
   let count = 0;
   let bytes = 0;
   for await (const id of entries(root.path)) {
     if (!z.uuid().safeParse(id).success && !/^\.pending-[0-9a-f-]{36}$/i.test(id)) continue;
     if (++count >= kind.limits.maxFiles) {
-      throw new TaskFileLimitError(`Task file count limit exceeded (${kind.limits.maxFiles} files)`);
+      throw new TaskFileLimitError(`Task file count limit exceeded for kind '${kind.id}' (${kind.limits.maxFiles} files)`);
     }
     let entry: FileHandle | undefined;
     try {
@@ -256,7 +252,7 @@ async function checkCapacity(kind: Pick<TaskFileKind, 'limits'>, root: Directory
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     finally { await entry?.close(); }
     if (bytes + incomingBytes > kind.limits.maxRunBytes) {
-      throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxRunBytes} bytes)`);
+      throw new TaskFileLimitError(`Task file byte limit exceeded for kind '${kind.id}' (${kind.limits.maxRunBytes} bytes)`);
     }
   }
 }
@@ -279,11 +275,11 @@ export async function publishTaskFile<TRecord extends TaskFileRecord>(
     for await (const id of entries(root.path)) {
       if (/^\.pending-[0-9a-f-]{36}$/i.test(id)) { root.admit(); await rm(join(root.path, id), { recursive: true, force: true }); }
     }
-    const bytes = await boundedRead(source, kind.limits.maxFileBytes);
+    const bytes = await boundedRead(source, kind.limits.maxFileBytes, false, undefined, undefined, kind.id);
     // A same-size rewrite inside one timestamp tick leaves the stat snapshot above
     // unchanged, so reread and compare: any mutation that landed before this second
     // read surfaces as differing bytes. Later mutations stay covered by the snapshot.
-    const reread = await boundedRead(source, kind.limits.maxFileBytes);
+    const reread = await boundedRead(source, kind.limits.maxFileBytes, false, undefined, undefined, kind.id);
     if (!bytes.equals(reread)) throw new InvalidTaskFileError('File changed while publishing or reading task file');
     await checkCapacity(kind, root, bytes.length);
     const metadata = kind.recordSchema.parse(kind.buildRecord({
@@ -342,7 +338,7 @@ async function readEntry<TRecord extends TaskFileRecord>(
     const metadata = kind.recordSchema.parse(JSON.parse((await boundedRead(join(path, 'metadata.json'), MAX_METADATA_BYTES, true)).toString('utf8')));
     if (metadata.runId !== runId || metadata.id !== id) return null;
     if (metadata.size > kind.limits.maxFileBytes) {
-      throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxFileBytes} bytes)`);
+      throw new TaskFileLimitError(`Task file byte limit exceeded for kind '${kind.id}' (${kind.limits.maxFileBytes} bytes)`);
     }
     const bytes = await boundedRead(
       join(path, 'content'),
@@ -350,6 +346,7 @@ async function readEntry<TRecord extends TaskFileRecord>(
       true,
       metadataOnly ? prefixLimit(kind, metadata) : undefined,
       metadata.size,
+      kind.id,
     );
     if (!metadataOnly && createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) return null;
     if (!sameFile(await entry.stat({ bigint: true }), await lstat(join(root.path, id), { bigint: true }))) {
@@ -435,7 +432,7 @@ export async function scanTaskFilesForIndex<TRecord extends TaskFileRecord>(
       if (!entry) continue;
       records.push(entry.metadata); bytes += entry.metadata.size;
       if (records.length > kind.limits.maxFiles || bytes > kind.limits.maxRunBytes) {
-        throw new TaskFileLimitError(`Task file capacity limit exceeded (${kind.limits.maxFiles} files, ${kind.limits.maxRunBytes} bytes)`);
+        throw new TaskFileLimitError(`Task file capacity limit exceeded for kind '${kind.id}' (${kind.limits.maxFiles} files, ${kind.limits.maxRunBytes} bytes)`);
       }
     }
     return { records, indeterminate };
@@ -455,7 +452,7 @@ export async function checkTaskFileContentForIndex(
     const file = await lstat(join(root.path, 'content'));
     if (file.isSymbolicLink()) throw new RedirectedTaskFileError('Redirected task file storage');
     if (file.size > kind.limits.maxFileBytes) {
-      throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxFileBytes} bytes)`);
+      throw new TaskFileLimitError(`Task file byte limit exceeded for kind '${kind.id}' (${kind.limits.maxFileBytes} bytes)`);
     }
     return file.isFile() && file.nlink === 1 && file.size === size;
   });

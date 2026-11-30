@@ -72,8 +72,6 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   installPluginResolveHook();
   // A test may seal a custom command table before dispatch asks for a full boot.
   if (!cliCommandsSealed()) registerBuiltInCliCommands();
-  const { registerTaskFileKind, sealTaskFileKinds } = await import('./task-files/kind.ts');
-  const { artifactKind } = await import('./task-files/artifact-kind.ts');
   const { registerBuiltInRunSlots, sealBuiltInRunSlots } = await import('./built-in-run-slots.ts');
   const { registerBuiltInLaunchParts, sealBuiltInLaunchParts } = await import('./built-in-launch-parts.ts');
   const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await import('./workflows/step-kind-registry.ts');
@@ -86,7 +84,6 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealCapabilities } = await import('./core/capability-registry.ts');
   const { sealForges } = await import('./core/forge-registry.ts');
   const loader = await import('./plugin/loader.ts');
-  registerTaskFileKind(artifactKind);
   registerBuiltInRunSlots();
   registerBuiltInLaunchParts();
   registerBuiltInStepKinds();
@@ -107,7 +104,6 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealCapabilities();
   sealForges();
   sealRunners();
-  sealTaskFileKinds();
   sealBuiltInRunSlots();
   sealBuiltInLaunchParts();
   sealBuiltInStepKinds();
