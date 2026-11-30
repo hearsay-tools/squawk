@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { NAV_ITEMS, activeNavItem, activeNavPath, isPushedGitScreen, isPushedRoute, visibleNavItems } from './nav-items'
-import { automationsAvailable } from '@/lib/capabilities'
+import { automationsAvailable, reportsAvailable } from '@/lib/capabilities'
 
 /** Which nav item owns a URL. This is the rule that decides what the user sees lit up, and it
  *  is not a plain equality check — items own areas, and the Settings area nests. */
@@ -144,6 +144,21 @@ describe('visibleNavItems', () => {
     expect(shown({ capabilities: { automations: false } })).toBe(false)
     expect(shown({ capabilities: {} })).toBe(false)
     expect(shown(undefined)).toBe(false)
+  })
+
+  it('drops Reports when reports is false and keeps it by default (hearsay-tools/squawk#4570)', () => {
+    expect(labelsOf({ forge: true, automations: true, reports: false })).toEqual([
+      'Tasks',
+      'Activity',
+      'Git',
+      'GitHub',
+      'Automations',
+      'Skills',
+      'Workflows',
+      'Settings',
+    ])
+    expect(labelsOf({ reports: reportsAvailable({ capabilities: { reports: true } }) })).toContain('Reports')
+    expect(labelsOf({ reports: reportsAvailable({ capabilities: {} }) })).not.toContain('Reports')
   })
 
 })

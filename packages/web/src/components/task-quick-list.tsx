@@ -19,6 +19,7 @@ import { useReferenceScope, ReferenceStatusProvider } from '@/components/referen
 import { RunRowActions, RunRowSwipeFrame } from '@/components/run-row-actions'
 import { StatusDot } from '@/components/status-dot'
 import { deriveAttention } from '@/lib/attention'
+import { useWebhooksAvailability } from '@/lib/capabilities'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { ELLIPSIS_HIDDEN_CLASS, useEllipsisHiddenChildren } from '@/lib/ellipsis-hidden'
 import { useNoHover } from '@/lib/use-no-hover'
@@ -55,6 +56,7 @@ export function TaskQuickList({
   runs,
   view,
   automations,
+  webhooks = true,
   onViewChange,
   currentRunId = null,
   now = Date.now(),
@@ -71,6 +73,8 @@ export function TaskQuickList({
   view: SidebarView
   /** `useAutomationsAvailable`: false hides the Automations tab and lists every origin in Active. */
   automations: boolean
+  /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
+  webhooks?: boolean
   onViewChange: (view: SidebarView) => void
   /** The run open at `/tasks/:id`, so its row can show as active. */
   currentRunId?: string | null
@@ -138,6 +142,7 @@ export function TaskQuickList({
           sweepCounts={sweepCounts}
           view={view}
           automations={automations}
+          webhooks={webhooks}
         />
       )}
     </div>
@@ -172,6 +177,7 @@ export function QuickListBuckets({
   sectionProjectId = scope,
   view = 'active',
   automations,
+  webhooks = true,
 }: {
   buckets: QuickListBucket[]
   /** Full sections retain honest task counts/attention even when the row budget is exhausted. */
@@ -192,6 +198,8 @@ export function QuickListBuckets({
   view?: SidebarView
   /** `useAutomationsAvailable`, which decides what the tab's origin is. */
   automations: boolean
+  /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
+  webhooks?: boolean
 }) {
   const headingId = React.useId()
   const sections = useSidebarSections(sectionProjectId)
@@ -215,7 +223,7 @@ export function QuickListBuckets({
     const target = rowTarget ?? bucket?.querySelector<HTMLElement>('[data-slot="section-toggle"]')
     target?.focus({ preventScroll: true })
   })
-  const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+  const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} webhooks={webhooks} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
 
   return (
     <div ref={listRef} className="flex flex-col gap-3" onFocusCapture={event => {
@@ -524,6 +532,7 @@ function RunRow({
   currentRunId,
   now,
   scope,
+  webhooks = true,
   inWorkingGroup = false,
   onTogglePin,
   onArchiveRun,
@@ -534,6 +543,7 @@ function RunRow({
   now: number
   /** Explicit `/p/<id>` link scope for a non-active project's row; null = the active scope. */
   scope: string | null
+  webhooks?: boolean
   inWorkingGroup?: boolean
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   /** Archive this row (#780). Where references are inert (touch, the mobile shell) the swipe
@@ -625,6 +635,7 @@ function RunRow({
             isActive={isActive}
             inertReferences={inertReferences}
             overflowContainer={overflowContainer}
+            webhooks={webhooks}
           />
         </div>
         {meta.references.length ? <span ref={setOverflowContainer} data-slot="protected-reference-overflow"
@@ -725,6 +736,7 @@ function RunRowMetaLine({
   isActive,
   inertReferences,
   overflowContainer,
+  webhooks = true,
 }: {
   run: RunSummary
   meta: RunRowMeta
@@ -734,16 +746,19 @@ function RunRowMetaLine({
   isActive: boolean
   inertReferences: boolean
   overflowContainer: HTMLSpanElement | null
+  webhooks?: boolean
 }) {
   const { stateWord, references, age, key } = meta
+  const showNotify = webhooks && run.notify === true
+  const metaKey = `${key}|${showNotify ? 1 : 0}`
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
   // never goes: it leads the line, and the line truncates at its end.
   const metaRef = React.useRef<HTMLDivElement | null>(null)
-  const ageDropped = useAgeDropped(metaRef, Boolean(age), key)
+  const ageDropped = useAgeDropped(metaRef, Boolean(age), metaKey)
   // A reference the line's ellipsis hid must not take the click meant for the row.
-  useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${key}|${ageDropped ? 1 : 0}`)
+  useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${metaKey}|${ageDropped ? 1 : 0}`)
 
   const parts: React.ReactNode[] = []
   if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
@@ -769,7 +784,7 @@ function RunRowMetaLine({
           (`currentColor`: `--soft-foreground`, one step up when selected) — a fact, not a
           status, so no tone. NOT part of `parts`: it must not count as content for the
           needs-you fallback above, and it takes no separator. */}
-      {run.notify === true ? (
+      {showNotify ? (
         // A wrapper, not the bare svg: an HTML `title` is the tooltip, where an svg needs a
         // `<title>` child that would leak into the line's text.
         <span
@@ -782,7 +797,7 @@ function RunRowMetaLine({
           <SendIcon aria-hidden="true" className="size-[10px]" />
         </span>
       ) : null}
-      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : run.notify === true ? null : ' '}
+      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify ? null : ' '}
     </div>
   )
 }
@@ -841,6 +856,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const pin = usePinRun(projectAddress({ projectId: scope, boot }))
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
   const health = useHealth()
+  const webhooks = useWebhooksAvailability() !== 'absent'
   const [view, setView, automations] = useListView()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
   const match = useProjectMatch('/tasks/:id/*')
@@ -873,6 +889,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
         runs={runs.data}
         view={view}
         automations={automations}
+        webhooks={webhooks}
         onViewChange={setView}
         // Both matches: `/tasks/:id` and its `/changes` and `/files` children all keep the row lit.
         currentRunId={match?.params.id ?? exact?.params.id ?? null}

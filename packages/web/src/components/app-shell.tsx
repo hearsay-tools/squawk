@@ -75,6 +75,10 @@ export type AppShellProps = {
    *  on unless `CEZ_AUTOMATIONS=0`. Defaults to shown for the same reason as `forgeAvailable`;
    *  the container passes the health payload's truth. */
   automationsAvailable?: boolean
+  /** Reports gating (hearsay-tools/squawk#4570): `false` drops the Reports nav item when the
+   *  bundled reports feature is absent. Defaults to shown so presentational mounts and loading
+   *  states match a default install. */
+  reportsAvailable?: boolean
   /** Global chrome banner, rendered in its own row above the scroller. Absent renders nothing —
    *  the slot is generic and currently unused (the #391 skills promo it once held is gone,
    *  replaced by the opt-in Import panel on the Skills page). */
@@ -148,6 +152,7 @@ export function AppShell({
   toolsMenu,
   forgeAvailable = true,
   automationsAvailable = true,
+  reportsAvailable = true,
   banner,
   mobileProjects,
   projectHeader,
@@ -215,7 +220,12 @@ export function AppShell({
     return () => query.removeEventListener('change', onChange)
   }, [])
 
-  const items = visibleNavItems({ forge: forgeAvailable, automations: automationsAvailable })
+  const items = visibleNavItems({
+    forge: forgeAvailable,
+    automations: automationsAvailable,
+    reports: reportsAvailable,
+  })
+  const activeItem = current?.to === '/reports' && !reportsAvailable ? null : current
   // The running and newest versions, as the footer chip and the drawer identity row show them.
   const release: ReleaseInfo = { version, latestVersion }
 
@@ -253,8 +263,8 @@ export function AppShell({
         }} />
 
         <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
-          <MobileTopBar title={current?.label ?? 'Squawk'} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={repo} elsewhere={elsewhereSignal(mobileProjects, currentProjectId)} onTrigger={(button) => { mobileNavTrigger.current = button }} />
-          <DesktopBreadcrumb breadcrumb={breadcrumb} repo={currentProjectId === null ? null : repo} label={current?.label} />
+          <MobileTopBar title={activeItem?.label ?? 'Squawk'} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={repo} elsewhere={elsewhereSignal(mobileProjects, currentProjectId)} onTrigger={(button) => { mobileNavTrigger.current = button }} />
+          <DesktopBreadcrumb breadcrumb={breadcrumb} repo={currentProjectId === null ? null : repo} label={activeItem?.label} />
 
           {banner ? (
             <div data-slot="banner-slot" className="row-start-2">

@@ -7,6 +7,7 @@ import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { NAV_ITEMS } from '@/components/nav-items'
 import { AppRoutes } from '@/routes'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { SettingsSidebar } from './settings-sidebar'
 import { visibleSettingsSections } from './registry'
 
@@ -17,7 +18,10 @@ afterEach(() => {
 
 function settingsClient() {
   const client = createQueryClient()
-  client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { settingsAdmin: true } })
+  client.setQueryData(queryKeys.health, {
+    bootProject: 'boot',
+    capabilities: { ...BUNDLED_FEATURE_CAPABILITIES, settingsAdmin: true },
+  })
   client.setQueryData(workspaceQueryKeys.projects, {
     bootProject: 'boot', projectsDir: '~/projects',
     projects: [{ id: 'boot', name: 'Demo', root: '/demo', addedAt: '2026-01-01T00:00:00Z', source: 'local', status: 'ok' }],

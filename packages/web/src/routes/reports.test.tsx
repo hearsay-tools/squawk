@@ -1,8 +1,12 @@
 import { productCommand } from '@/lib/product-name'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REPORTS_QUERY_MAX } from '@open-mercato/cezar-api-client/contract/reports'
+import { createQueryClient } from '@/api/query-client'
+import { seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { ReportsRoute } from './reports'
 
 const mocks = vi.hoisted(() => ({ useReports: vi.fn() }))
@@ -11,10 +15,18 @@ const SAMPLE_CREATED_AT = '2026-11-01T12:00:00Z'
 const refetch = vi.fn()
 const result = (overrides = {}) => ({ isPending: false, isError: false, data: { pages: [{ reports: [], total: 0, nextCursor: null }] }, refetch, ...overrides })
 function Location() { const l = useLocation(); return <div data-testid="location">{l.pathname + l.search}</div> }
-function mount(path = '/p/shop/reports') {
-  return render(<MemoryRouter initialEntries={[path]}><Location /><Routes><Route path="/p/:projectId/reports" element={<ReportsRoute />} /><Route path="/p/:projectId/tasks/:id/report" element={<Location />} /><Route path="/p/:projectId/tasks/:id" element={<p>Source conversation</p>} /></Routes></MemoryRouter>)
+function mount(path = '/p/shop/reports', health: 'available' | 'absent' | 'unknown' = 'available') {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+  const client = createQueryClient()
+  if (health === 'available') seedHealthCapabilities(client)
+  else if (health === 'absent') seedHealthCapabilities(client, {})
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  return render(
+    <MemoryRouter initialEntries={[path]}><Location /><Routes><Route path="/p/:projectId/reports" element={<ReportsRoute />} /><Route path="/p/:projectId/tasks/:id/report" element={<Location />} /><Route path="/p/:projectId/tasks/:id" element={<p>Source conversation</p>} /></Routes></MemoryRouter>,
+    { wrapper },
+  )
 }
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 describe('Reports shelf', () => {
   it('explains loading, empty publication, and errors with Retry', () => {
@@ -153,5 +165,19 @@ describe('Reports shelf', () => {
       rectSpy.mockRestore()
       vi.unstubAllGlobals()
     }
+  })
+
+  it('waits on loading state without calling useReports while health is unknown', () => {
+    mount('/p/shop/reports', 'unknown')
+    expect(screen.getByRole('status').textContent).toBe('Loading reports…')
+    expect(screen.queryByText('Page not found')).toBeNull()
+    expect(mocks.useReports).not.toHaveBeenCalled()
+  })
+
+  it('renders cockpit Not Found without calling useReports when the reports feature is absent', () => {
+    mount('/p/shop/reports', 'absent')
+    expect(screen.getByText('Page not found')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toBeTruthy()
+    expect(mocks.useReports).not.toHaveBeenCalled()
   })
 })

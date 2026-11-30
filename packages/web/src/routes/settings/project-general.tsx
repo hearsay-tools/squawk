@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { useProjects, useWorkspaceConfig } from '@/api/queries'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
+import { useWebhooksAvailability } from '@/lib/capabilities'
 import { useActiveProjectId } from '@/lib/project-router'
 import { ProjectFolderField } from './project-location'
 import { MaxParallelSelect, STATUS_LABEL } from './projects-section'
@@ -44,6 +45,7 @@ export function ProjectGeneral() {
   const projectId = useActiveProjectId()
   const projects = useProjects()
   const config = useWorkspaceConfig()
+  const webhooks = useWebhooksAvailability()
   const parallelCue = useSavedCue()
 
   if (projects.isPending) {
@@ -94,7 +96,7 @@ export function ProjectGeneral() {
           <p className="text-[13px] text-soft-foreground">Loading the workspace limit…</p>
         )}
       </SettingsField>
-      <ProjectWebhooksField key={project.id} project={project} />
+      {webhooks !== 'absent' ? <ProjectWebhooksField key={project.id} project={project} /> : null}
       </section>
       <section className="rounded-lg border border-border bg-card p-5"><RemoveProject project={project} projects={registry.projects} bootProject={registry.bootProject} /></section>
     </div>

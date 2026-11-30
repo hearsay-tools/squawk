@@ -27,3 +27,11 @@ describe('pageTitleContext for Git sections', () => {
     expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
   })
 })
+
+describe('pageTitleContext for Reports', () => {
+  it('labels /reports unless the reports plugin is absent', () => {
+    expect(pageTitleContext('/p/acme-api/reports')).toEqual({ pageLabel: 'Reports', taskId: null })
+    expect(pageTitleContext('/p/acme-api/reports', { reports: true })).toEqual({ pageLabel: 'Reports', taskId: null })
+    expect(pageTitleContext('/p/acme-api/reports', { reports: false })).toEqual({ pageLabel: null, taskId: null })
+  })
+})

@@ -101,6 +101,13 @@ describe('More sheet', () => {
     expect(within(sheet()).getByText('cezarion')).toBeTruthy()
   })
 
+  it('omits Reports from the More sheet and does not light More on /reports when reports is false', () => {
+    renderBar('/reports', { forge: true, reports: false })
+    expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
+    open()
+    expect(within(sheet()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Git', 'Skills', 'Workflows', 'Project settings'])
+  })
+
   it('closes and navigates when a row is tapped', () => {
     renderBar('/p/cezarion/')
     open()

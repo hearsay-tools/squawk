@@ -15,6 +15,7 @@ import { runsIndexSync } from './runs-index-sync'
 import { queryKeys, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
 import { HandoffAction } from '../routes/task-thread/handoff-action'
+import { seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { RunNotifications } from '../components/run-notifications'
 import { TasksOverview } from '../routes/tasks-overview'
 import type { ApiRun, ProviderStatusResponse, RunRecord, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
@@ -2266,6 +2267,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     })
     client.setQueryData(key, [record])
     client.setQueryData(queryKeys.runs.detail(record.id), record)
+    seedHealthCapabilities(client)
     client.setQueryData(workspaceQueryKeys.projects, {
       bootProject: BOOT, projectsDir: '/repos', projects: [{ id: project, name: project, root: '/repo', status: 'ok', source: 'local', addedAt: '', lastOpenedAt: '', webhook: { url: 'https://bot.example/hooks/cez', tokenSet: true } }],
     })

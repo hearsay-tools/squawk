@@ -35,13 +35,17 @@ export const PAGE_TITLE_ROUTES = [
 ] as const
 
 /** Browser-title context from the project-relative route map; raw ids are lookup keys only. */
-export function pageTitleContext(pathname: string): PageTitleContext {
+export function pageTitleContext(
+  pathname: string,
+  availability: { reports?: boolean } = {},
+): PageTitleContext {
   const projectPath = stripProjectPrefix(pathname)
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
   if (task) return { pageLabel: null, taskId: task.params.id ?? null }
 
+  const reports = availability.reports ?? true
   const route = PAGE_TITLE_ROUTES.find(({ pattern }) =>
-    matchPath({ path: pattern, end: true }, projectPath),
+    (pattern === '/reports' ? reports : true) && matchPath({ path: pattern, end: true }, projectPath),
   )
   return { pageLabel: route?.pageLabel ?? null, taskId: null }
 }

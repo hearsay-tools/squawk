@@ -1,0 +1,19 @@
+import type { QueryClient } from '@tanstack/react-query'
+import type { Capabilities } from '@open-mercato/cezar-api-client'
+
+import { queryKeys } from '@/api/queries'
+
+/** Bundled feature capabilities reported by a default install (hearsay-tools/squawk#4570). */
+export const BUNDLED_FEATURE_CAPABILITIES = {
+  reports: true,
+  webhooks: true,
+} as const satisfies Partial<Capabilities>
+
+/** Seed `queryKeys.health` with the bundled feature capabilities (or overrides). Returns the client. */
+export function seedHealthCapabilities<Client extends QueryClient>(
+  queryClient: Client,
+  capabilities: Partial<Capabilities> = BUNDLED_FEATURE_CAPABILITIES,
+): Client {
+  queryClient.setQueryData(queryKeys.health, { capabilities })
+  return queryClient
+}

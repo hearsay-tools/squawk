@@ -9,6 +9,7 @@ import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { ListViewProvider } from '@/components/list-view'
 import { AppRoutes } from '@/routes'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
 /**
  * Project settings → General (project-general.tsx): the dashboard the settings index became.
@@ -77,12 +78,33 @@ function project(id: 'boot' | 'demo') {
  *
  *  `registry` overrides the seeded entries — a folder that has gone missing, or a workspace
  *  holding only the boot project. */
-function seededClient({ registry, bootProject = 'boot' }: { registry?: ProjectListEntry[]; bootProject?: string | null } = {}) {
+function seededClient({
+  registry,
+  bootProject = 'boot',
+  webhooks = 'available',
+}: {
+  registry?: ProjectListEntry[]
+  bootProject?: string | null
+  webhooks?: 'available' | 'absent' | 'unknown'
+} = {}) {
   const client = createQueryClient()
-  client.setQueryData(queryKeys.health, {
-    bootProject,
-    capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false },
-  })
+  if (webhooks !== 'unknown') {
+    const health = {
+      bootProject,
+      capabilities: {
+        localHandoff: true,
+        settingsAdmin: true,
+        remoteSettingsAdmin: false,
+        ...(webhooks === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true }),
+      },
+    }
+    client.setQueryData(queryKeys.health, health)
+    // Non-boot project routes mount ProjectScopeProvider with the project id, so `useHealth()`
+    // reads `[projectId, 'health']`. Seed each listed project scope alongside `'default'`.
+    for (const entry of registry ?? [project('boot'), project('demo')]) {
+      client.setQueryData([entry.id, 'health'], health)
+    }
+  }
   client.setQueryData(workspaceQueryKeys.projects, {
     projects: registry ?? [project('boot'), project('demo')],
     bootProject,
@@ -109,7 +131,7 @@ function seededClient({ registry, bootProject = 'boot' }: { registry?: ProjectLi
 }
 
 function renderAt(entry: string, seed?: Parameters<typeof seededClient>[0]) {
-  render(
+  return render(
     <QueryClientProvider client={seededClient(seed)}>
       {/* The app shell normally provides it; the removal test navigates onto the tasks overview,
           which reads it. */}
@@ -173,6 +195,16 @@ describe('the General page', () => {
   it('mounts the Webhooks section (hearsay-tools/cezarion#1576)', async () => {
     renderAt('/p/demo/settings')
     await waitFor(() => expect(document.querySelector('[data-slot="project-webhooks"]')).not.toBeNull())
+  })
+
+  it('keeps the Webhooks section visible while health is loading and hides it when absent', async () => {
+    const view = renderAt('/p/demo/settings', { webhooks: 'unknown' })
+    await waitFor(() => expect(document.querySelector('[data-slot="project-webhooks"]')).not.toBeNull())
+    view.unmount()
+
+    renderAt('/p/demo/settings', { webhooks: 'absent' })
+    await waitFor(() => expect(document.querySelector('[data-slot="project-facts"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull()
   })
 
   it('removes the project after a confirm, then leaves the URL that just stopped resolving', async () => {
