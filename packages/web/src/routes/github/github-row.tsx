@@ -149,9 +149,10 @@ export function GithubRow({
           className={cn('col-start-3 row-start-1 mt-px size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none @4xl:col-start-4', expanded && 'rotate-180')}
         />
         {item.labels.length > 0 ? (
-          <span data-slot="gh-row-labels" className="col-start-2 col-end-4 flex flex-wrap gap-1 @4xl:col-end-3">
+          <span data-slot="gh-row-labels" className="col-start-2 col-end-4 flex min-w-0 flex-wrap gap-1 @4xl:col-end-3">
             {item.labels.map((label) => (
-              <LabelChip key={label} label={label} color={colors[label]} />
+              // A label longer than the row is cut with an ellipsis; its `title` keeps the name.
+              <LabelChip key={label} label={label} color={colors[label]} className="max-w-full truncate" />
             ))}
           </span>
         ) : null}

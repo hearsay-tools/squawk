@@ -34,13 +34,14 @@ import { githubFilterPath, type GithubFilter } from '@/routes/github/github-side
  * the detail page. A label event in the thread shares its tint (`labelChipStyle`). Only a menu
  * option draws a label as a colour dot beside its name (`labelDotStyle`).
  */
-export function LabelChip({ label, color }: { label: string; color: string | undefined }) {
+export function LabelChip({ label, color, className }: { label: string; color: string | undefined; className?: string | undefined }) {
   return (
     <span
       data-slot="gh-label"
       data-label={label}
+      title={label}
       style={labelChipStyle(color)}
-      className="rounded-full border px-1.5 py-px text-[12px] font-medium"
+      className={cn('rounded-full border px-1.5 py-px text-[12px] font-medium', className)}
     >
       {label}
     </span>
