@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { ReadingPage } from '@/components/page-shell'
+import { Button } from '@/components/ui/button'
 
 /**
  * `/p/<unknown>/…` (multi-project spec, step 3.2): a deep link to a project this server has
@@ -23,9 +24,12 @@ export function UnknownProjectRoute({
 }) {
   // The boot project is always openable even when the registry list is degraded-empty
   // (read-only home: the workspace file may not exist, but the boot repo is being served).
+  // When the server started with `--no-project`, `bootProject` is null and the list may be empty.
   const projects = registry.projects.length
     ? registry.projects
-    : [{ id: registry.bootProject, name: registry.bootProject }]
+    : registry.bootProject !== null
+      ? [{ id: registry.bootProject, name: registry.bootProject }]
+      : []
 
   return (
     <ReadingPage route="unknown-project" density="empty">
@@ -33,21 +37,31 @@ export function UnknownProjectRoute({
         icon={<FolderSearchIcon />}
         tone="neutral"
         title={`“${projectId}” isn’t registered here`}
-        subtitle={`This Squawk doesn’t serve a project by that id. The link may come from another machine’s workspace — these are the projects registered on this one:`}
+        subtitle={
+          projects.length > 0
+            ? `This Squawk doesn’t serve a project by that id. The link may come from another machine’s workspace — these are the projects registered on this one:`
+            : `This Squawk doesn’t serve a project by that id, and no projects are registered on this server yet.`
+        }
       >
-        <ul data-slot="registered-projects" className="mx-auto flex w-full max-w-xs flex-col gap-1.5 text-left">
-          {projects.map((project) => (
-            <li key={project.id}>
-              <Link
-                to={`/p/${encodeURIComponent(project.id)}/`}
-                className="flex items-baseline gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-card-2"
-              >
-                {project.name || project.id}
-                <span className="font-mono text-xs font-normal text-muted-foreground">/p/{project.id}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        {projects.length > 0 ? (
+          <ul data-slot="registered-projects" className="mx-auto flex w-full max-w-xs flex-col gap-1.5 text-left">
+            {projects.map((project) => (
+              <li key={project.id}>
+                <Link
+                  to={`/p/${encodeURIComponent(project.id)}/`}
+                  className="flex items-baseline gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-card-2"
+                >
+                  {project.name || project.id}
+                  <span className="font-mono text-xs font-normal text-muted-foreground">/p/{project.id}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Button asChild variant="primary" className="max-md:min-h-11">
+            <Link to="/">Add a project</Link>
+          </Button>
+        )}
       </CenteredState>
     </ReadingPage>
   )

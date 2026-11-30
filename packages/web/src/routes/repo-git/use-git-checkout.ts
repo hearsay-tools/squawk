@@ -18,7 +18,7 @@ export function patchHealthRepoBranch(
   branch: string,
 ): HealthResponse | undefined {
   if (!current?.repo) return current
-  if (scope !== 'default' && scope !== current.bootProject) return current
+  if (current.bootProject === null || (scope !== 'default' && scope !== current.bootProject)) return current
   return { ...current, repo: { ...current.repo, branch } }
 }
 

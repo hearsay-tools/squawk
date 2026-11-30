@@ -177,7 +177,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
 
   let schedulerArmed = false;
   const reschedule = () => {
-    const testHook = context.projects.boot.state.get<() => void>(AUTOMATIONS_CHANGED_STATE_KEY);
+    const testHook = context.projects.boot?.state.get<() => void>(AUTOMATIONS_CHANGED_STATE_KEY);
     testHook?.();
     if (!schedulerArmed || !context.capabilities().automations) return;
     void scheduler.reschedule();
@@ -241,8 +241,9 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
           await rememberAutomationProject(project.id, project.root);
           if (!start.isListening() || start.stopped()) return;
           const automationStore = coordinator.store(project.id, project.root);
-          const runStore = project.id === context.bootProjectId || project.root === context.projects.boot.root
-            ? context.projects.boot.store
+          const boot = context.projects.boot;
+          const runStore = boot && (project.id === context.bootProjectId || project.root === boot.root)
+            ? boot.store
             : context.projects.peek(project.id)?.store;
           if (automationStore && runStore && !runStore.unavailable) reconcileAutomationReceipts(automationStore, runStore);
           brakeIdleAutomations(project.id, automationStore);

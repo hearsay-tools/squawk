@@ -47,7 +47,7 @@ export const defaultServeDeps = {
 };
 
 export type ServeDeps = typeof defaultServeDeps & {
-  initWorkspace: (repoRoot: string, home: Home) => Promise<string | undefined>;
+  initWorkspace: (repoRoot: string | undefined, home: Home) => Promise<string | undefined>;
   openBootStore: (repoRoot: string) => RunStore;
   readOwnName: () => string;
   readOwnVersion: () => string;
@@ -57,7 +57,7 @@ export type ServeDeps = typeof defaultServeDeps & {
 
 export async function serveCommand(
   home: Home,
-  repoRoot: string,
+  repoRoot: string | undefined,
   preferredPort: number,
   openBrowser: boolean,
   bindHost: string | undefined,
@@ -76,9 +76,66 @@ export async function serveCommand(
   await stop.stopped;
 }
 
+interface BootProjectState {
+  store: RunStore;
+  manager: RunManager;
+  repo: Awaited<ReturnType<typeof getRepoInfo>>;
+}
+
+async function claimBootProject(
+  home: Home,
+  repoRoot: string | undefined,
+  deps: ServeDeps,
+  ownership: InstanceType<ServeDeps['CockpitOwnership']>,
+): Promise<void> {
+  if (repoRoot === undefined) return;
+  // An unfinished project migration finishes before anything reads the project; the claim it
+  // takes is the one boot keeps. A failure ends the boot with why.
+  await deps.recoverProjectMigration(repoRoot, { ownership, keep: true });
+  // With the release switch, an idle legacy project moves to .ai/squawk/ before anything serves it.
+  await deps.moveProjectWhenIdle(repoRoot, { ownership, homes: [home] });
+  await ownership.acquire(projectPaths(repoRoot).write);
+}
+
+function openBootProject(input: {
+  home: Home;
+  repoRoot: string;
+  bootProjectId: string | undefined;
+  bindHost: string | undefined;
+  listener: Awaited<ReturnType<ServeDeps['acquireServeListener']>>;
+  semaphore: InstanceType<ServeDeps['WorkspaceSemaphore']>;
+  taskWebhooks: InstanceType<ServeDeps['TaskWebhooks']>;
+  previewHost: InstanceType<ServeDeps['PreviewHost']> | undefined;
+  squawkPort: () => number | undefined;
+  toolActivity: InstanceType<ServeDeps['ToolActivityTracker']>;
+  skillCatalog: RunnerSkillCatalog;
+  deps: ServeDeps;
+  stop: ServeStop;
+}): Pick<BootProjectState, 'store' | 'manager'> {
+  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, taskWebhooks, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop } = input;
+  // keepLive + recover() (#367): runs that were queued/running/waiting when
+  // the previous process exited are re-queued or resumed instead of failed.
+  const store = deps.openBootStore(repoRoot);
+  stop.parts.store = store;
+  // Before recovery (#589): the runs recovery re-queues, resumes or fails are exactly the
+  // transitions an opted-in bot is waiting for. Deliveries wait until startServer knows its port.
+  taskWebhooks.attach({ id: bootProjectId ?? 'default', root: repoRoot, store });
+  // #774: the listener is already bound, so the boot manager knows its address before recovery
+  // resumes anything; startServer re-sets the same value once it serves.
+  const listenerAddress = listener.address();
+  const cockpit = listenerAddress && typeof listenerAddress === 'object'
+    ? { origin: deps.cockpitOriginFor(bindHost, listenerAddress.port), projectId: bootProjectId ?? 'default' }
+    : undefined;
+  const manager: RunManager = new deps.RunManager(store, repoRoot, {
+    skillCatalog, home, createRunner: deps.createRunner, semaphore, preview: previewHost, squawkPort, cockpit, toolActivity, acquireCiResources,
+    sweepBranches: (keep) => void deps.sweepMergedBranches({ root: repoRoot, store, manager, home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
+  });
+  return { store, manager };
+}
+
 async function bootServe(
   home: Home,
-  repoRoot: string,
+  repoRoot: string | undefined,
   preferredPort: number,
   openBrowser: boolean,
   bindHost: string | undefined,
@@ -87,12 +144,7 @@ async function bootServe(
   stop: ServeStop,
 ): Promise<void> {
   const { parts } = stop;
-  // An unfinished project migration finishes before anything reads the project; the claim it
-  // takes is the one boot keeps. A failure ends the boot with why.
-  await deps.recoverProjectMigration(repoRoot, { ownership, keep: true });
-  // With the release switch, an idle legacy project moves to .ai/squawk/ before anything serves it.
-  await deps.moveProjectWhenIdle(repoRoot, { ownership, homes: [home] });
-  await ownership.acquire(projectPaths(repoRoot).write);
+  await claimBootProject(home, repoRoot, deps, ownership);
   // Hold the real listener before workspace writes, recovery or background resources.
   // A probe followed by a later bind would allow another cwd to win in between.
   const listener = await deps.acquireServeListener(preferredPort, bindHost);
@@ -104,14 +156,7 @@ async function bootServe(
   // cache hook's first call; PUT /api/workspace/config (step 2.7) re-fires it.
   const semaphore = new deps.WorkspaceSemaphore({ home });
   await semaphore.refresh();
-  // keepLive + recover() (#367): runs that were queued/running/waiting when
-  // the previous process exited are re-queued or resumed instead of failed.
-  const store = deps.openBootStore(repoRoot);
-  parts.store = store;
-  // Before recovery (#589): the runs recovery re-queues, resumes or fails are exactly the
-  // transitions an opted-in bot is waiting for. Deliveries wait until startServer knows its port.
   const taskWebhooks = new deps.TaskWebhooks({ home });
-  taskWebhooks.attach({ id: bootProjectId ?? 'default', root: repoRoot, store });
   // ONE preview host for the whole process (#781), like the semaphore: ports are host-global, so
   // `port_held` must see every project's servers. Off unless `CEZ_PREVIEW=1`.
   const previewHost = deps.previewToolEnabled() ? new deps.PreviewHost({ home }) : undefined;
@@ -119,25 +164,20 @@ async function bootServe(
   // The port the cockpit bound, once `startServer` listens; the preview tool refuses it.
   let boundPort: number | undefined;
   const squawkPort = () => boundPort;
-  // #774: the listener is already bound, so the boot manager knows its address before recovery
-  // resumes anything; startServer re-sets the same value once it serves.
-  const listenerAddress = listener.address();
-  const cockpit = listenerAddress && typeof listenerAddress === 'object'
-    ? { origin: deps.cockpitOriginFor(bindHost, listenerAddress.port), projectId: bootProjectId ?? 'default' }
-    : undefined;
   // ONE tool activity tracker for the whole process (live activity view): run ids are unique
   // across projects, and the activity route reads every project's runs from it.
   const toolActivity = new deps.ToolActivityTracker();
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
-  const manager: RunManager = new deps.RunManager(store, repoRoot, {
-    skillCatalog, home, createRunner: deps.createRunner, semaphore, preview: previewHost, squawkPort, cockpit, toolActivity, acquireCiResources,
-    sweepBranches: (keep) => void deps.sweepMergedBranches({ root: repoRoot, store, manager, home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
-  });
+  const bootProject = repoRoot === undefined
+    ? undefined
+    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, taskWebhooks, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop });
   const delegation = await deps.DelegationController.start(deps.workerCleanup);
   parts.delegation = delegation;
-  delegation.attachProject({ id: bootProjectId ?? 'default', root: repoRoot, store, manager, home });
+  if (repoRoot !== undefined && bootProject) {
+    delegation.attachProject({ id: bootProjectId ?? 'default', root: repoRoot, store: bootProject.store, manager: bootProject.manager, home });
+  }
   const providerAuth = new deps.ProviderAuthService();
-  const discovery = deps.createHostDiscovery(repoRoot, providerAuth, home);
+  const discovery = deps.createHostDiscovery(repoRoot ?? deps.process.cwd(), providerAuth, home);
   delegation.service.setDiscovery(discovery);
   const workspaceEvents = new deps.WorkspaceEventBus();
   const providerRuntimeAuth = new deps.ProviderRuntimeAuthObserver(providerAuth, (status) => {
@@ -146,13 +186,14 @@ async function bootServe(
   const version = deps.readOwnVersion();
 
   const checks = await deps.detectEnvironment();
-  const repo = await deps.getRepoInfo(repoRoot);
+  const repo = repoRoot === undefined ? null : await deps.getRepoInfo(repoRoot);
 
-  await deps.reconcileServeWorktrees(repoRoot, repo, store, manager, previewHost, undefined, home);
-
-  // A stopping boot starts no agent and serves nothing: the stop closes what boot built so far.
-  if (stop.stopping) return;
-  await deps.recoverServeProject(store, manager, providerRuntimeAuth, delegation, bootProjectId);
+  if (repoRoot !== undefined && bootProject) {
+    await deps.reconcileServeWorktrees(repoRoot, repo, bootProject.store, bootProject.manager, previewHost, undefined, home);
+    // A stopping boot starts no agent and serves nothing: the stop closes what boot built so far.
+    if (stop.stopping) return;
+    await deps.recoverServeProject(bootProject.store, bootProject.manager, providerRuntimeAuth, delegation, bootProjectId);
+  }
   if (stop.stopping) return;
 
   // Update discovery (#368) — fire-and-forget; the banner prints whenever the
@@ -170,15 +211,15 @@ async function bootServe(
   const server = deps.startServer({
     home,
     skillCatalog,
+    createRunner: deps.createRunner,
     createManager: (store, root, options) => new deps.RunManager(store, root, { ...options, skillCatalog, acquireCiResources }),
     ownership,
     delegation,
-    repoRoot,
-    store,
-    manager,
+    ...(repoRoot !== undefined && bootProject
+      ? { repoRoot, store: bootProject.store, manager: bootProject.manager, bootProjectId }
+      : {}),
     version,
     update,
-    bootProjectId,
     semaphore,
     bindHost,
     providerAuth,

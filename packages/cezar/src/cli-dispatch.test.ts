@@ -91,6 +91,33 @@ describe('main dispatch', () => {
     expect(f.deps.serveCommand).toHaveBeenCalledWith(f.home, '/requested', 5678, false, '::1');
   });
 
+  it('starts serve with no boot project when --no-project is passed without touching git', async () => {
+    const f = fixture(['serve', '--no-project', '--no-open', '--port', '4399']);
+    await f.run();
+    expect(f.deps.getRepoInfo).not.toHaveBeenCalled();
+    expect(f.deps.serveCommand).toHaveBeenCalledExactlyOnceWith(f.home, undefined, 4399, false, undefined);
+    expect(f.processStub.exitCode).toBeUndefined();
+  });
+
+  it('accepts --no-project on the default serve invocation', async () => {
+    const f = fixture(['--no-project']);
+    await f.run();
+    expect(f.deps.getRepoInfo).not.toHaveBeenCalled();
+    expect(f.deps.serveCommand).toHaveBeenCalledExactlyOnceWith(f.home, undefined, 4321, true, undefined);
+  });
+
+  it('rejects --no-project combined with --repo or with a non-serve command', async () => {
+    const withRepo = fixture(['serve', '--no-project', '--repo', '/some/repo']);
+    await withRepo.run();
+    expect(withRepo.processStub.exitCode).toBe(1);
+    expect(withRepo.deps.serveCommand).not.toHaveBeenCalled();
+
+    const withRun = fixture(['run', '--no-project', 'do something']);
+    await withRun.run();
+    expect(withRun.processStub.exitCode).toBe(1);
+    expect(withRun.deps.runCommand).not.toHaveBeenCalled();
+  });
+
   it('joins and trims run positionals while forwarding workflow, model, and denied access', async () => {
     const f = fixture(['run', '  first', 'second  ', '--workflow', 'checks', '--model', 'chosen-model', '--no-workers', '--no-messaging']);
     await f.run();

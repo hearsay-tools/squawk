@@ -88,10 +88,11 @@ export function useRepoCommit(sha: string | undefined) {
 /** The Settings → Agent defaults knobs (R6 1.5): base branch, default runner, system prompt, per-runner
  *  model presets. Task-start surfaces read this project-scoped query for both runner and model
  *  defaults; `/api/health` is workspace-level and intentionally describes only the boot repo. */
-export function useConfig(projectId?: string) {
+export function useConfig(projectId?: string, enabled = true) {
   return useQuery({
     queryKey: projectId ? ([projectId, 'config'] as const) : queryKeys.config,
     queryFn: ({ signal }) => getConfig({ signal, ...(projectId ? { projectId } : {}) }),
+    enabled,
   })
 }
 
@@ -135,8 +136,8 @@ export function useProjectUiState(projectId: string, enabled = true, boot = fals
   })
 }
 
-export function useUiState() {
-  return useProjectUiState(queryScope())
+export function useUiState(enabled = true, projectId?: string) {
+  return useProjectUiState(projectId ?? queryScope(), enabled)
 }
 
 /** The selected project's agent-owned config files and precedence metadata. */

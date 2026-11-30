@@ -18,6 +18,7 @@ import { Navigate as ScopedNavigate } from './lib/project-router'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
+import { NoProjectsRoute } from './routes/no-projects'
 import { NotFoundRoute } from './routes/not-found'
 import { RepoGitLoading } from './routes/repo-git/repo-git-loading'
 import { SkillsLoading } from './routes/skills-loading'
@@ -159,6 +160,33 @@ function ScopeResolving() {
  * known-ness cannot be verified, and the routed views' own error states are the honest surface
  * for an unreachable server — a permanent "Loading…" here would not be.
  */
+function defaultProjectAliasElement(
+  projects: ReturnType<typeof useProjects>,
+  health: ReturnType<typeof useHealth>,
+  location: { pathname: string; search: string; hash: string },
+) {
+  const boot =
+    projects.data !== undefined
+      ? projects.data.bootProject
+      : (projects.isError ? health.data?.bootProject : undefined)
+  if (typeof boot === 'string') {
+    const rest = location.pathname.replace(/^\/p\/default(?=\/|$)/, '')
+    return (
+      <Navigate
+        to={`/p/${encodeURIComponent(boot)}${rest || '/'}${location.search}${location.hash}`}
+        replace
+      />
+    )
+  }
+  if (boot === null) {
+    if (projects.data && projects.data.projects.length > 0) {
+      return <UnknownProjectRoute projectId="default" registry={projects.data} />
+    }
+    return <NoProjectsRoute />
+  }
+  return projects.isError ? undefined : <ScopeResolving />
+}
+
 function ProjectScopeRoute() {
   const { projectId = '' } = useParams()
   const location = useLocation()
@@ -166,29 +194,13 @@ function ProjectScopeRoute() {
   const health = useHealth()
 
   if (projectId === 'default') {
-    // The registry names the boot slug; health's additive `bootProject` (the same slug) is the
-    // fallback when the registry query ERRORED. With neither and the registry still fetching,
-    // stay quiet; with the registry errored and no fallback either, fall through — the
-    // server-side `default` alias answers every `/api/p/default/*` route as the boot project,
-    // so mounting the scope (whose routed views own the honest error states) beats a permanent
-    // "Loading…" (the same doctrine as the projects-error path below).
-    const boot =
-      projects.data?.bootProject ?? (projects.isError ? health.data?.bootProject : undefined)
-    if (boot !== undefined) {
-      const rest = location.pathname.replace(/^\/p\/default(?=\/|$)/, '')
-      return (
-        <Navigate
-          to={`/p/${encodeURIComponent(boot)}${rest || '/'}${location.search}${location.hash}`}
-          replace
-        />
-      )
-    }
-    if (!projects.isError) return <ScopeResolving />
+    const alias = defaultProjectAliasElement(projects, health, location)
+    if (alias !== undefined) return alias
   }
 
   if (projects.data) {
     const known =
-      projects.data.bootProject === projectId ||
+      (projects.data.bootProject !== null && projects.data.bootProject === projectId) ||
       projects.data.projects.some((project) => project.id === projectId)
     if (!known) return <UnknownProjectRoute projectId={projectId} registry={projects.data} />
   } else if (!projects.isError) {
@@ -200,7 +212,8 @@ function ProjectScopeRoute() {
   // surface — and its cache under the same `'default'`-led keys the shell chrome (which
   // renders outside this provider) already uses. Only non-boot projects pay the `/api/p/<id>`
   // prefix. Links carry the URL prefix either way (project-router falls back to the URL).
-  const scopeId = projects.data?.bootProject === projectId ? null : projectId
+  const scopeId =
+    projects.data?.bootProject !== null && projects.data?.bootProject === projectId ? null : projectId
 
   return (
     <ProjectScopeProvider projectId={scopeId}>
@@ -233,20 +246,31 @@ const FLAT_TASK_RUN_ID = /^\/tasks\/([0-9a-f-]{36})(?=\/|$)/i
 function legacyBootProject(
   health: ReturnType<typeof useHealth>,
   projects: ReturnType<typeof useProjects>,
-): { resolved: string | undefined; settled: boolean; boot: string } {
-  const resolved = health.data?.bootProject ?? projects.data?.bootProject
+): { resolved: string | null | undefined; settled: boolean; boot: string | null } {
+  const resolved =
+    health.data !== undefined
+      ? health.data.bootProject
+      : projects.data !== undefined
+        ? projects.data.bootProject
+        : undefined
   const settled =
     (health.data !== undefined || health.isError) &&
     (projects.data !== undefined || projects.isError)
-  // Health and the registry normally name the same boot project. If neither can answer after
-  // both queries settle, the server-side `default` alias remains the no-config fallback.
-  return { resolved, settled, boot: resolved ?? 'default' }
+  // Health and the registry normally name the same boot project (or both answer `null` when
+  // started with `--no-project`). Only if neither answered after both settle does `'default'`
+  // stay as the no-config fallback.
+  return { resolved, settled, boot: resolved !== undefined ? resolved : 'default' }
+}
+
+function firstUsableRegisteredProject(projects: ReturnType<typeof useProjects>): string | null {
+  const list = projects.data?.projects ?? []
+  return list.find((project) => project.status !== 'missing')?.id ?? list[0]?.id ?? null
 }
 
 function legacyBareRootRedirect(
   location: { pathname: string; search: string; hash: string },
   projects: ReturnType<typeof useProjects>,
-  resolvedBoot: string | undefined,
+  resolvedBoot: string | null | undefined,
 ) {
   const isBareRoot =
     location.pathname === '/' && location.search === '' && location.hash === ''
@@ -258,7 +282,7 @@ function legacyBareRootRedirect(
   const restored = locationToRestore(
     readStoredLastLocation(),
     projects.data,
-    resolvedBoot,
+    resolvedBoot ?? undefined,
   )
   if (restored !== null) return <Navigate to={restored} replace />
   return undefined
@@ -266,22 +290,22 @@ function legacyBareRootRedirect(
 
 function legacyFlatRunOwner(
   flatRunId: string,
-  boot: string,
+  fallback: string | null,
   indexSettled: boolean,
   indexMissed: boolean,
   runsIndex: ReturnType<typeof useRunsIndex>,
   runsSearch: ReturnType<typeof useRunsSearch>,
-): string | null {
-  if (!indexSettled) return null
+): { state: 'pending' } | { state: 'resolved'; projectId: string | null } {
+  if (!indexSettled) return { state: 'pending' }
   const indexed = runsIndex.data?.runs.find((row) => row.id === flatRunId)?.projectId
   if (indexed !== undefined) {
-    return indexed
+    return { state: 'resolved', projectId: indexed }
   }
   if (indexMissed) {
-    if (runsSearch.data === undefined && !runsSearch.isError) return null
-    return runsSearch.data?.runs.find((row) => row.id === flatRunId)?.projectId ?? boot
+    if (runsSearch.data === undefined && !runsSearch.isError) return { state: 'pending' }
+    return { state: 'resolved', projectId: runsSearch.data?.runs.find((row) => row.id === flatRunId)?.projectId ?? fallback }
   }
-  return boot
+  return { state: 'resolved', projectId: fallback }
 }
 
 function legacyScopedNavigate(
@@ -338,15 +362,19 @@ function LegacyPathRedirect() {
   const restored = legacyBareRootRedirect(location, projects, resolvedBoot)
   if (restored !== undefined) return restored
 
+  if (boot === null && projects.data === undefined && !projects.isError) return <ScopeResolving />
+  const fallback = boot ?? firstUsableRegisteredProject(projects)
+
   // Owner resolution waits for each source like the boot sources above: routing a foreign run
   // to boot is the 404 this exists to fix, so "not answered yet" must not read as "unknown".
-  let target = boot
+  let target: string | null = fallback
   if (flatRunId !== null) {
-    const owner = legacyFlatRunOwner(flatRunId, boot, indexSettled, indexMissed, runsIndex, runsSearch)
-    if (owner === null) return <ScopeResolving />
-    target = owner
+    const owner = legacyFlatRunOwner(flatRunId, fallback, indexSettled, indexMissed, runsIndex, runsSearch)
+    if (owner.state === 'pending') return <ScopeResolving />
+    target = owner.projectId
   }
 
+  if (target === null) return <NoProjectsRoute />
   return legacyScopedNavigate(target, location)
 }
 

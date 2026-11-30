@@ -35,7 +35,7 @@ import {
   workspaceQueryKeys,
 } from '@/api/queries'
 import { useRunners } from '@/api/runners'
-import type { RunIndexEntry, RunnersResponse } from '@open-mercato/cezar-api-client'
+import type { ProjectsResponse, RunIndexEntry, RunnersResponse } from '@open-mercato/cezar-api-client'
 import { Count } from '@/components/data-primitives'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusGroupSection } from '@/components/task-status-groups'
@@ -200,13 +200,13 @@ function selectBulkScopeTasks(
 function globalTasksHeader({
   projectCount,
   projectsPending,
-  bootProject,
+  newTaskProject,
   status,
   secondaryActions,
 }: {
   projectCount: number
   projectsPending: boolean
-  bootProject: string | undefined
+  newTaskProject: string | null | undefined
   status: React.ReactNode
   secondaryActions: React.ReactNode
 }) {
@@ -227,14 +227,18 @@ function globalTasksHeader({
       </TaskHeaderStatus>
     ),
     secondaryActions,
-    primaryAction: (
-      <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
-        <Link to={scopeTo(bootProject ?? 'default', '/new')}>
-          <PlusIcon aria-hidden="true" />
-          New task
-        </Link>
-      </PageShellActionButton>
-    ),
+    ...(newTaskProject !== null
+      ? {
+          primaryAction: (
+            <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
+              <Link to={scopeTo(newTaskProject ?? 'default', '/new')}>
+                <PlusIcon aria-hidden="true" />
+                New task
+              </Link>
+            </PageShellActionButton>
+          ),
+        }
+      : {}),
   }
 }
 
@@ -263,20 +267,28 @@ function GlobalTasksCount({
   )
 }
 
+function defaultNewTaskProject(registry: ProjectsResponse | undefined): string | null | undefined {
+  if (registry === undefined) return undefined
+  if (registry.bootProject !== null) return registry.bootProject
+  return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
+}
+
 function globalTasksSparseFooter(
   ready: boolean,
   visibleCount: number,
   filtered: boolean,
-  bootProject: string | undefined,
+  newTaskProject: string | null | undefined,
 ) {
   if (!ready || visibleCount <= 0 || filtered) return undefined
   return (
     <PageShellSparseFooter
       summary={`Showing ${visibleCount} ${visibleCount === 1 ? 'task' : 'tasks'} across registered projects.`}
       actions={
-        <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
-          <Link to={scopeTo(bootProject ?? 'default', '/new')}>Start a task</Link>
-        </Button>
+        newTaskProject !== null ? (
+          <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+            <Link to={scopeTo(newTaskProject ?? 'default', '/new')}>Start a task</Link>
+          </Button>
+        ) : undefined
       }
     />
   )
@@ -517,6 +529,7 @@ export function GlobalTasksRoute() {
   )
 
   const bulkActionProps = { view, ...bulk }
+  const newTaskProject = defaultNewTaskProject(projects.data)
 
   return (
     <TablePage
@@ -531,7 +544,7 @@ export function GlobalTasksRoute() {
       header={globalTasksHeader({
         projectCount: registry.length,
         projectsPending: awaitingFirstAnswer(projects),
-        bootProject: projects.data?.bootProject,
+        newTaskProject,
         status: (
           <TaskViewTabs
             view={view}
@@ -554,7 +567,7 @@ export function GlobalTasksRoute() {
         index.data !== undefined,
         visible.length,
         hasActiveFilters(filters),
-        projects.data?.bootProject,
+        newTaskProject,
       )}
     >
       <TaskListFocusBoundary

@@ -1,5 +1,4 @@
 import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
-import { projectPaths } from '../project-paths.ts';
 import { reportsRoutes } from './reports-api.ts';
 export type { WorkspaceConfigResponse } from '@open-mercato/cezar-contract';
 import { CheckoutProgressCache } from './checkout-progress.ts';
@@ -20,6 +19,7 @@ import { TaskWebhooks } from '../runs/webhook.ts';
 // A contract VALUE, like `workspaceUiStateSchema` in workspace/migrations.ts — the request
 // schema this route validates with is the same one the client compiles against.
 import { registeredRunners } from '../core/runner-registry.ts';
+import type { RunnerFactory } from '../core/agent-runner.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
 import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
@@ -56,7 +56,7 @@ import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
-import { attachProjectWebhooks, createBootContext, createProviderStatus, resolveServerDeps, watchProviderRuntimeAuth } from './server-deps.ts';
+import { attachLoadedProjects, attachProjectWebhooks, createOptionalBootContext, createProviderStatus, resolveServerDeps, watchProviderRuntimeAuth } from './server-deps.ts';
 import {
   ASSET_CACHE_CONTROL,
   BUILD_HINT_HTML,
@@ -90,9 +90,14 @@ export interface ServerDeps extends ActivityServerDeps {
   taskWebhookFetch?: typeof fetch;
   /** Same-process optional private listener; attached to managers before recovery. Without it, `workerCleanup` lets the fallback service destroy workers. */
   delegation?: DelegationController; workerCleanup?: WorkerCleanupFactory;
-  repoRoot: string;
-  store: RunStore;
-  manager: ProjectRunManager;
+  /** Boot project root. Absent when the server starts with `--no-project`. */
+  repoRoot?: string | undefined;
+  /** Boot project run store. Required whenever `repoRoot` is set. */
+  store?: RunStore | undefined;
+  /** Boot project run manager. Required whenever `repoRoot` is set. */
+  manager?: ProjectRunManager | undefined;
+  /** Runner factory for lazily built project managers when no boot manager is present. */
+  createRunner?: RunnerFactory | undefined;
   version: string;
   /** Mutable holder for the async npm-registry update check (#368) —
    *  `latest` appears once the registry answers with a newer version. */
@@ -253,7 +258,6 @@ export function createApp(deps: ServerDeps) {
   // handler body would silently pin it to the boot project, which the rename
   // turns into a compile error instead.
   const bootRoot = deps.repoRoot;
-  const bootDataDir = projectPaths(bootRoot).write;
   // The host-wide services and the provider closures built on them live in `./server-deps.ts`.
   const { skillCatalog, modelCatalog, providerAuth, workspaceConfig, openTerminal, openFile, openApp, detectEnvironment } = resolveServerDeps(deps, bootRoot);
   const { providerStatus, providerActionError, invalidateHostModels } =
@@ -266,7 +270,7 @@ export function createApp(deps: ServerDeps) {
   // so health stays cheap.
   const workspaceSummary = async (): Promise<{
     projects: { id: string; name: string }[];
-    bootProject: string;
+    bootProject: string | null;
   }> => {
     try {
       const registry = (await loadWorkspaceConfig(deps.home.workspaceConfig)).projects;
@@ -292,13 +296,13 @@ export function createApp(deps: ServerDeps) {
   // SSE subscription (and torn down with the last), nothing to start here.
 
   // ---- project contexts (multi-project spec, step 2.2) ---------------------
-  // The boot project's context is SEEDED from the deps the caller already built (`createBootContext`).
-  const bootContext: ProjectContext = createBootContext(deps, bootRoot, bootDataDir);
+  // The boot project's context is SEEDED from the deps the caller already built (`createOptionalBootContext`).
+  const bootContext = createOptionalBootContext(deps);
   // The task webhook (#589): attached before any recovery — the boot store by `index.ts`, lazy
   // projects through `prepareManager` below. Attaching is idempotent, so the calls here only
   // cover an app built without boot's wiring (tests, embedded servers).
   const taskWebhooks = createTaskWebhooks(deps, '');
-  taskWebhooks.attach(bootContext);
+  if (bootContext) taskWebhooks.attach(bootContext);
   // Non-boot projects build lazily on first scoped request; their managers
   // count against the same workspace semaphore as the boot manager (step 2.5).
   const contexts = createWorkspaceProjectContexts(deps, taskWebhooks, {
@@ -315,13 +319,7 @@ export function createApp(deps: ServerDeps) {
     ?? new ProviderRuntimeAuthObserver(providerAuth, (status) => {
       workspaceEvents.emit('provider-status', status);
     }, undefined, deps.home);
-  const attachSkillCatalog = (project: ProjectContext) => project.manager?.setSkillCatalog?.(skillCatalog);
-  attachSkillCatalog(bootContext);
-  for (const id of contexts.ids()) {
-    const project = contexts.peek(id);
-    if (project) attachSkillCatalog(project);
-  }
-  contexts.onContextBuilt(attachSkillCatalog);
+  attachLoadedProjects(bootContext, contexts, (project) => project.manager?.setSkillCatalog?.(skillCatalog));
   watchProviderRuntimeAuth(providerRuntimeAuth, bootContext, contexts);
   attachProjectWebhooks(taskWebhooks, contexts);
   // #667: recovery ran inside the build, before any workspace stream attached to this project's
@@ -425,16 +423,19 @@ export function createApp(deps: ServerDeps) {
   // Resolve default and boot ids to the boot context; context failures map through projectFailure.
   const resolveProjectScope = async (c: Context<ProjectApiEnv>, next: Next): Promise<Response | void> => {
     const raw = c.req.param('projectId');
+    // `v1` mounts on `/api/v1` ahead of `workspaceV1`, so this middleware also runs on workspace
+    // routes (`/health`, `/projects`, `/workspace/*`, plugin workspace routes). Skip scope
+    // resolution for unscoped requests that do not match any registered project route.
+    if (raw === undefined && !servesProjectRoute(c)) return next();
     let project: ProjectContext;
     try {
       project = await workspaceProjects.resolveProject(raw);
     } catch (err) {
       const failure = workspaceProjects.projectFailure(err, raw ?? 'default');
-      return c.json({ error: failure.error }, failure.status);
+      return c.json({ error: failure.error, ...(failure.code ? { code: failure.code } : {}) }, failure.status);
     }
     // The boot project's store could not open (#779): its runs are unknown, not absent, so its
-    // routes answer with why rather than as an empty project. Only its routes: this resolver also
-    // runs in front of every workspace route (`/health` above all), which must keep answering.
+    // routes answer with why rather than as an empty project.
     if (project.store.unavailable && servesProjectRoute(c)) return c.json({ error: project.store.unavailable.message }, 409);
     c.set('project', project);
     return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
@@ -543,13 +544,15 @@ export function createApp(deps: ServerDeps) {
   const healthSnapshot = async () => {
     const [checks, repo, config, workspace] = await Promise.all([
       backendChecks.read(),
-      getRepoInfo(bootRoot),
+      bootRoot !== undefined ? getRepoInfo(bootRoot) : Promise.resolve(null),
       healthConfig(bootRoot, deps.home),
       workspaceSummary(),
     ]);
     bootRepoRoot = repo?.root;
     // The registry match reads the remote health already has, so health reads Git once.
-    const projectForge = deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote);
+    const projectForge = bootRoot === undefined
+      ? null
+      : (deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote));
     // Callers outside the cockpit read this JSON.
     const caps = capabilities();
     return {
@@ -562,7 +565,7 @@ export function createApp(deps: ServerDeps) {
       // Health is CORS-open and, in hosted mode, reachable off the loopback (#431). Local mode
       // keeps full paths; hosted/remote mode trims repoRoot and repo.root to basenames so host
       // checkout paths and usernames are never exposed.
-      repoRoot: caps.localHandoff ? bootRoot : basename(bootRoot),
+      repoRoot: bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot)),
       repo: trimHealthRepo(repo, caps.localHandoff),
       checks,
       defaultRunner: config.defaultRunner as string,
@@ -590,7 +593,7 @@ export function createApp(deps: ServerDeps) {
   // snapshot cached in local mode must not send them once the cockpit is hosted.
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
-    const repoRoot = caps.localHandoff ? bootRoot : basename(bootRoot);
+    const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
     return { ...payload, capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
   };
   const healthCache = createHealthCache({
@@ -794,7 +797,7 @@ export function createApp(deps: ServerDeps) {
   // One run feed for every workspace stream connection (hearsay-tools/cezarion#2730): one store
   // subscription per project, one process-wide `seq`, each frame built once per mode.
   const workspaceRunFeed = createWorkspaceRunFeed({
-    bootStore: bootContext.store, contexts, onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
+    bootStore: bootContext?.store, contexts, onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
     onUsage, allUsage, withLiveUsage,
   });
 
@@ -802,7 +805,7 @@ export function createApp(deps: ServerDeps) {
     serverHooks: deps.serverHooks,
     context: {
       home: deps.home,
-      bootProjectId: deps.bootProjectId ?? 'default',
+      bootProjectId: bootContext ? (deps.bootProjectId ?? 'default') : undefined,
       capabilities,
       modelCatalog,
       providerStatus,
@@ -823,12 +826,7 @@ export function createApp(deps: ServerDeps) {
     },
   });
   serverPluginHost.runOnAppCreated();
-  serverPluginHost.runOnProjectContextBuilt(bootContext);
-  for (const id of contexts.ids()) {
-    const project = contexts.peek(id);
-    if (project) serverPluginHost.runOnProjectContextBuilt(project);
-  }
-  contexts.onContextBuilt((project) => serverPluginHost.runOnProjectContextBuilt(project));
+  attachLoadedProjects(bootContext, contexts, (project) => serverPluginHost.runOnProjectContextBuilt(project));
   contexts.onContextDisposed((project) => serverPluginHost.runOnProjectContextDisposed(project));
 
   const runsRoutes = createRunsRoutes({

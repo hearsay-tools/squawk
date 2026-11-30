@@ -11,7 +11,7 @@ export interface LiveHandlers {
   reset?(reason: string, signal: AbortSignal): Promise<Pick<LiveRunDemand, 'cursor' | 'afterSeq'> | void> | void
 }
 interface Subscription extends FallbackEntry { handlers: LiveHandlers; bootAlias: boolean; recovering: boolean; released: boolean; recovery?: AbortController | undefined }
-interface LiveSession { bootProject: string; apiBase: string }
+interface LiveSession { bootProject: string | null; apiBase: string }
 /** How this document's live demand travels: `topics` through the SharedWorker's socket and streams,
  *  `finite` through document-authenticated HTTP (another API origin or prefix, no SharedWorker, a
  *  failed one, or a path that refused the shared channels). The deployment mode does not choose it
@@ -89,7 +89,7 @@ export function createLiveCoordinator() {
     void reconcileLive(current.signal).catch(() => {}).finally(() => clearTimeout(deadline))
   }
   const fallback = createLiveFallback(available, signal => reconcileLive(signal, true), (path, init) => fetch(`${session?.apiBase ?? ''}${String(path)}`, init))
-  const canonical = (demand: LiveDemand): LiveDemand => demand.kind === 'run' && demand.projectId === 'default' && session
+  const canonical = (demand: LiveDemand): LiveDemand => demand.kind === 'run' && demand.projectId === 'default' && session?.bootProject
     ? { ...demand, projectId: session.bootProject } : demand
   const post = (payload: Record<string, unknown>) => {
     if (!worker) return
@@ -224,7 +224,9 @@ export function createLiveCoordinator() {
       const health = healthPayloadSchema.pick({ bootProject: true }).parse(await response.json())
       current.signal.throwIfAborted()
       session = { ...session!, bootProject: health.bootProject }
-      for (const entry of subscriptions.values()) if (entry.bootAlias && entry.demand.kind === 'run') entry.demand.projectId = health.bootProject
+      if (typeof health.bootProject === 'string') {
+        for (const entry of subscriptions.values()) if (entry.bootAlias && entry.demand.kind === 'run') entry.demand.projectId = health.bootProject
+      }
       await reconcileLive(current.signal)
       await Promise.all(available().filter(entry => entry.demand.kind === 'run').map(entry => recover(entry, 'document resumed', current.signal)))
       current.signal.throwIfAborted()
@@ -269,7 +271,9 @@ export function createLiveCoordinator() {
       if (restoration) return
       if (session && session.apiBase === next.apiBase && session.bootProject === next.bootProject) return
       stop(); session = next; workerFailed = false
-      for (const entry of subscriptions.values()) if (entry.bootAlias && entry.demand.kind === 'run') entry.demand.projectId = next.bootProject
+      if (typeof next.bootProject === 'string') {
+        for (const entry of subscriptions.values()) if (entry.bootAlias && entry.demand.kind === 'run') entry.demand.projectId = next.bootProject
+      }
       ++epoch; start()
     },
     subscribe(input: LiveDemand, handlers: LiveHandlers) {

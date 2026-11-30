@@ -133,13 +133,15 @@ export async function stopServe(server: StoppableServer, signal: NodeJS.Signals 
 
 export function printServeBanner(
   version: string,
-  repoRoot: string,
+  repoRoot: string | undefined,
   repo: Awaited<ReturnType<typeof getRepoInfo>>,
   checks: Awaited<ReturnType<typeof detectEnvironment>>,
   url: string,
 ): void {
-  console.log(`\n  Squawk v${version} — ${repoRoot}`);
-  console.log(`  ${repo ? `branch ${repo.branch}` : 'not a git repository (tasks run in place, one at a time; repo view is empty)'}`);
+  console.log(`\n  Squawk v${version} — ${repoRoot ?? 'no boot project'}`);
+  if (repoRoot !== undefined) {
+    console.log(`  ${repo ? `branch ${repo.branch}` : 'not a git repository (tasks run in place, one at a time; repo view is empty)'}`);
+  }
   for (const check of checks) {
     const mark = check.available ? '✓' : '✗';
     const detail = check.available ? (check.version ?? 'ok') : (check.hint ?? 'missing');

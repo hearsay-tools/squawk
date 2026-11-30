@@ -98,7 +98,8 @@ describe('CLI project paths at real entry points', () => {
   it('serves fallback history without creating an empty legacy runs database', async () => {
     const run = seedFallback();
     vi.mocked(serveCommand).mockImplementation(async (_home, root, _port, _open, _host, deps) => {
-      const store = deps.openBootStore(root);
+      expect(root).toBe(repo);
+      const store = deps.openBootStore(root!);
       try { expect(store.getRun(run.id)?.title).toBe('fallback'); }
       finally { store.close(); }
     });

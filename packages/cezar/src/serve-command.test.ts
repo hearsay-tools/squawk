@@ -24,7 +24,7 @@ function fixture() {
     listening: true,
     address: vi.fn<() => { address: string; port: number } | string | null>(() => ({ address: '127.0.0.1', port: 4322 })),
   });
-  const processStub = Object.assign(new EventEmitter(), { exit: vi.fn() });
+  const processStub = Object.assign(new EventEmitter(), { exit: vi.fn(), cwd: vi.fn(() => '/work') });
   const effects = {
     ...defaultServeDeps,
     CockpitOwnership: vi.fn(function () { return ownership; }),
@@ -300,5 +300,30 @@ describe('serveCommand', () => {
     pending.effects.checkForUpdate.mockReturnValue(new Promise(() => {}));
     await pending.run();
     expect(pending.effects.printServeBanner).toHaveBeenCalledOnce();
+  });
+
+  it('starts cleanly with no boot project when repoRoot is undefined', async () => {
+    const f = fixture();
+    f.effects.initWorkspace.mockResolvedValue(undefined);
+    await serveCommand(f.home, undefined, 0, false, undefined, f.deps);
+    expect(f.effects.recoverProjectMigration).not.toHaveBeenCalled();
+    expect(f.effects.moveProjectWhenIdle).not.toHaveBeenCalled();
+    expect(f.ownership.acquire).not.toHaveBeenCalled();
+    expect(f.effects.initWorkspace).toHaveBeenCalledExactlyOnceWith(undefined, f.home);
+    expect(f.effects.openBootStore).not.toHaveBeenCalled();
+    expect(f.webhooks.attach).not.toHaveBeenCalled();
+    expect(f.effects.RunManager).not.toHaveBeenCalled();
+    expect(f.delegation.attachProject).not.toHaveBeenCalled();
+    expect(f.effects.getRepoInfo).not.toHaveBeenCalled();
+    expect(f.effects.reconcileServeWorktrees).not.toHaveBeenCalled();
+    expect(f.effects.recoverServeProject).not.toHaveBeenCalled();
+    expect(f.effects.createHostDiscovery).toHaveBeenCalledWith('/work', expect.anything(), f.home);
+    const [startArgs] = f.effects.startServer.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(startArgs.repoRoot).toBeUndefined();
+    expect(startArgs.store).toBeUndefined();
+    expect(startArgs.manager).toBeUndefined();
+    expect(startArgs.bootProjectId).toBeUndefined();
+    expect(startArgs.createRunner).toBe(f.effects.createRunner);
+    expect(f.effects.printServeBanner).toHaveBeenCalledWith('1.2.3', undefined, null, [], 'http://127.0.0.1:4322');
   });
 });

@@ -12,6 +12,7 @@ import type {
 } from '@open-mercato/cezar-contract';
 import { PROJECT_WEBHOOKS_MAX } from '@open-mercato/cezar-contract/project-limits';
 import {
+  NO_BOOT_PROJECT_ERROR_CODE,
   checkoutProjectInputSchema as checkoutSchema,
   checkoutProgressParamsSchema,
   createProjectInputSchema,
@@ -22,6 +23,7 @@ import {
   updateProjectWebhookInputSchema,
   type CreateProjectResponse,
   type GithubOwnersResponse,
+  type NoBootProjectErrorCode,
 } from '@open-mercato/cezar-contract/projects';
 import { defined } from '../core/defined.ts';
 import { isAbsoluteHostPath } from '../core/host-path.ts';
@@ -61,7 +63,7 @@ import { checkoutRepo, type CloneRunner } from './checkout.ts';
 import type { CheckoutProgressCache } from './checkout-progress.ts';
 import { createProject, listGithubOwners, type CommandRunner } from './create-project.ts';
 import { isInsideBrowseRoot, isLexicallyInsideBrowseRoot, resolveBrowseRoot } from './fs-browse.ts';
-import type { ProjectContexts } from './project-context.ts';
+import { NO_BOOT_PROJECT_ERROR, type ProjectContexts } from './project-context.ts';
 import {
   writeErrorMessage,
   type ProjectApiEnv,
@@ -137,9 +139,9 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
   const editProjectWebhooks = async (
     raw: string,
     edit: (webhooks: StoredProjectWebhook[]) => WebhookEdit,
-  ): Promise<{ body: ProjectWebhookResponse } | { error: string; status: 400 | 404 | 409 | 500 }> => {
+  ): Promise<{ body: ProjectWebhookResponse } | { error: string; status: 400 | 404 | 409 | 500; code?: NoBootProjectErrorCode }> => {
     const resolved = await workspaceProjects.resolveProjectId(raw);
-    if ('error' in resolved) return { ...resolved, status: 404 };
+    if ('error' in resolved) return { ...resolved, status: resolved.code ? 409 : 404 };
     const { id } = resolved;
     const known = await loadWorkspaceConfig(home.workspaceConfig).then((config) => config.projects.some((p) => p.id === id), () => false);
     if (!known) return { error: `unknown project: ${id}`, status: 404 };
@@ -287,7 +289,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
     .delete('/projects/:projectId', async (c) => {
       const raw = c.req.param('projectId');
       const resolved = await workspaceProjects.resolveProjectId(raw, true);
-      if ('error' in resolved) return c.json(resolved, 404);
+      if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.code ? 409 : 404);
       const { id, bootId } = resolved;
 
       let entry: WorkspaceProject | undefined;
@@ -298,7 +300,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       }
       if (!entry) return c.json({ error: `unknown project: ${id}` }, 404);
 
-      if (id === bootId) {
+      if (bootId !== null && id === bootId) {
         return c.json(
           {
             error: `Squawk is serving ${entry.name} right now — it re-registers itself at every start, so it cannot be removed from here`,
@@ -335,7 +337,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
     .patch('/projects/:projectId', jsonZodValidator(updateProjectInputSchema), async (c) => {
       const raw = c.req.param('projectId');
       const resolved = await workspaceProjects.resolveProjectId(raw);
-      if ('error' in resolved) return c.json(resolved, 404);
+      if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.code ? 409 : 404);
       const parsed = { data: c.req.valid('json') };
       const { id } = resolved;
       const { maxParallel, tags, webhook } = parsed.data;
@@ -381,6 +383,9 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
 
     .post('/projects/:projectId/webhook/test', async (c) => {
       const raw = c.req.param('projectId');
+      if (raw === 'default' && (await resolveBootProject()) === null) {
+        return c.json({ error: NO_BOOT_PROJECT_ERROR, code: NO_BOOT_PROJECT_ERROR_CODE }, 409);
+      }
       const entry = await workspaceProjects.resolveRegistryEntry(raw);
       if (!entry) return c.json({ error: `unknown project: ${raw}` }, 404);
       const webhook = taskWebhookList(entry)[0];
@@ -397,7 +402,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
         const webhook = createdWebhook(webhooks, input);
         return { webhooks: [...webhooks, webhook], webhook };
       });
-      if ('error' in answer) return c.json({ error: answer.error }, answer.status);
+      if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
       const body: ProjectWebhookResponse = answer.body;
       return c.json(body, 201);
     })
@@ -412,7 +417,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
         const webhook = editedWebhook(webhooks[index]!, input);
         return { webhooks: webhooks.map((entry, at) => (at === index ? webhook : entry)), webhook };
       });
-      if ('error' in answer) return c.json({ error: answer.error }, answer.status);
+      if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
       const body: ProjectWebhookResponse = answer.body;
       return c.json(body);
     })
@@ -424,7 +429,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
         if (!webhook) return { error: `unknown webhook: ${webhookId}`, status: 404 };
         return { webhooks: webhooks.filter((entry) => entry !== webhook), webhook };
       });
-      if ('error' in answer) return c.json({ error: answer.error }, answer.status);
+      if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
       const project = answer.body.project;
       const body: UpdateProjectResponse = { project: defined({ ...project, webhook: project.webhook && defined(project.webhook) }) };
       return c.json(body);
@@ -432,6 +437,9 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
 
     .post('/projects/:projectId/webhooks/:webhookId/test', paramZodValidator(projectWebhookParamsSchema), async (c) => {
       const { projectId, webhookId } = c.req.valid('param');
+      if (projectId === 'default' && (await resolveBootProject()) === null) {
+        return c.json({ error: NO_BOOT_PROJECT_ERROR, code: NO_BOOT_PROJECT_ERROR_CODE }, 409);
+      }
       const entry = await workspaceProjects.resolveRegistryEntry(projectId);
       if (!entry) return c.json({ error: `unknown project: ${projectId}` }, 404);
       const webhook = projectWebhooks(entry).find((candidate) => candidate.id === webhookId);

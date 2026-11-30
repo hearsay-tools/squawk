@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AgentAccountSelection, AgentProfileResponse, AgentProfilesResponse } from '@open-mercato/cezar-contract';
+import { NO_BOOT_PROJECT_ERROR_CODE } from '@open-mercato/cezar-contract/projects';
 import {
   agentProfileRouteParamsSchema,
   createAgentProfileSchema,
@@ -40,6 +41,7 @@ import {
 } from '../workspace/agent-profiles.ts';
 import { preservedDisabledProviders, type WorkspaceConfig } from '../workspace/config.ts';
 import { allocateAgentProfileId } from './agent-profile-id.ts';
+import { NO_BOOT_PROJECT_ERROR } from './project-context.ts';
 import { emitProviderRow } from './server-deps.ts';
 import {
   remoteAccountAdminRefusal,
@@ -55,7 +57,7 @@ import { jsonZodValidator, paramZodValidator, queryZodValidator } from './valida
 import type { WorkspaceProjects } from './workspace-projects.ts';
 
 export interface ProvidersRouteDeps {
-  bootRoot: string;
+  bootRoot: string | undefined;
   capabilities: ServerCapabilitiesFn;
   modelCatalog: RunnerModelCatalog;
   providerAuth: ProviderAuthService;
@@ -180,7 +182,7 @@ export function createProvidersRoutes(deps: ProvidersRouteDeps) {
       }
       let opened = false;
       try {
-        opened = await openTerminal(bootRoot, command);
+        opened = await openTerminal(bootRoot ?? expandTilde('~'), command);
       } catch {
         // Terminal handoff is best-effort; the exact command remains the safe fallback.
       }
@@ -193,7 +195,7 @@ export function createProvidersRoutes(deps: ProvidersRouteDeps) {
 }
 
 export interface AgentProfilesRouteDeps {
-  bootRoot: string;
+  bootRoot: string | undefined;
   home: Home;
   capabilities: ServerCapabilitiesFn;
   providerAuth: ProviderAuthService;
@@ -240,16 +242,16 @@ export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
   ): Promise<Record<string, AgentAccountSelection>> => {
     const out: Record<string, AgentAccountSelection> = {};
     const projects = await workspaceProjects.listProjects().catch(() => []);
-    const bootId = await workspaceProjects.resolveBootProject(projects).catch(() => undefined);
+    const bootId = await workspaceProjects.resolveBootProject(projects).catch(() => null);
     const assign = (key: string, root: string) => {
       const selection = selectionEntryFor(store, root);
       if (selection && Object.keys(selection).length > 0) out[key] = selection;
     };
     for (const project of projects) assign(project.id, project.root);
-    if (bootId !== undefined) {
+    if (bootId !== null) {
       if (out[bootId] === undefined) {
         const resolvedBootRoot = (await projectRootFor(bootId).catch(() => null)) ?? bootRoot;
-        assign(bootId, resolvedBootRoot);
+        if (resolvedBootRoot !== undefined) assign(bootId, resolvedBootRoot);
       }
       if (out[bootId] !== undefined) out.default = out[bootId];
     }
@@ -440,6 +442,7 @@ export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
       async (c) => {
         const { projectId, profileId } = c.req.valid('json'), provider = registeredRunnerId(c.req.valid('json').provider);
         const resolvedId = await workspaceProjects.canonicalProjectId(projectId);
+        if (resolvedId === null) return c.json({ error: NO_BOOT_PROJECT_ERROR, code: NO_BOOT_PROJECT_ERROR_CODE }, 409);
         const root = await projectRootFor(resolvedId);
         if (root === null) return c.json({ error: `unknown project: ${projectId}` }, 404);
         if (profileId !== null && profileId !== DEFAULT_AGENT_ACCOUNT_ID) {

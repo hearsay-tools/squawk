@@ -111,19 +111,21 @@ export type PluginsHealth = z.infer<typeof pluginsHealthSchema>;
 export const healthResponseSchema = z.object({
   version: z.string(),
   latestVersion: z.string().optional(),
-  /** Boot root path in local mode; trimmed to a basename when `capabilities.localHandoff` is false. */
-  repoRoot: z.string(),
-  /** Boot repository facts; `repo.root` is trimmed to a basename when `capabilities.localHandoff` is false. */
+  /** Boot root path in local mode; trimmed to a basename when `capabilities.localHandoff` is false;
+   *  `null` when started with no boot project (`--no-project`). */
+  repoRoot: z.string().nullable(),
+  /** Boot repository facts; `repo.root` is trimmed to a basename when `capabilities.localHandoff` is false;
+   *  `null` outside a repository or when started with no boot project. */
   repo: repoInfoSchema.nullable(),
   checks: z.array(backendCheckSchema),
   defaultRunner: runnerSchema,
   forge: forgeInfoSchema.nullable(),
   capabilities: capabilitiesSchema,
   // Always sent: `workspaceSummary()` returns both unconditionally, and an unreadable workspace
-  // degrades to `projects: []` rather than to an absent key. The hand-written DTO declared them
-  // optional, which was wider than the server has ever been.
+  // degrades to `projects: []` rather than to an absent key. `bootProject` is `null` when started
+  // with no boot project (`--no-project`).
   projects: z.array(z.object({ id: z.string(), name: z.string() })),
-  bootProject: z.string(),
+  bootProject: z.string().nullable(),
   plugins: pluginsHealthSchema,
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;

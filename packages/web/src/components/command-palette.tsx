@@ -287,15 +287,16 @@ export function orderProjects(
   ]
 }
 
-export function CommandPalette() {
+export function CommandPalette({ canCreateTask = true }: { canCreateTask?: boolean } = {}) {
   const [open, setOpen] = React.useState(false)
   const navigate = useNavigate()
 
   useCommandShortcut('k', () => setOpen((current) => !current))
   const newTask = React.useCallback(() => {
+    if (!canCreateTask) return
     setOpen(false)
     navigate('/new')
-  }, [navigate])
+  }, [canCreateTask, navigate])
   // Most browsers reserve ⌘N (new window), so the page rarely sees it. `c`-to-create
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.
@@ -330,7 +331,7 @@ export function CommandPalette() {
     >
       {/* The body mounts only while the dialog is open (Radix portals nothing when closed), so
           its queries — notably the skills fetch — run on first open, never on app boot. */}
-      <PaletteContent close={() => setOpen(false)} />
+      <PaletteContent close={() => setOpen(false)} canCreateTask={canCreateTask} />
     </CommandDialog>
   )
 }
@@ -417,13 +418,15 @@ type PaletteView = {
 
 /** The Views rows: the one GLOBAL view first (multi-project only — with one project it would be
  *  that project's own Tasks page under another name), then the health-gated nav items. */
-function paletteViews({ multiProject, health }: { multiProject: boolean; health: ReturnType<typeof useHealth> }): PaletteView[] {
+function paletteViews({ multiProject, hasProjectScope, health }: { multiProject: boolean; hasProjectScope: boolean; health: ReturnType<typeof useHealth> }): PaletteView[] {
   return [
     ...(multiProject ? [{ label: 'All tasks', to: '/tasks', icon: LayersIcon, global: true }] : []),
-    ...visibleNavItems({
-      forge: health.data?.forge?.available === true,
-      automations: automationsAvailable(health.data),
-    }).map((item) => ({ label: item.label, to: item.to, icon: item.icon, global: false })),
+    ...(hasProjectScope
+      ? visibleNavItems({
+          forge: health.data?.forge?.available === true,
+          automations: automationsAvailable(health.data),
+        }).map((item) => ({ label: item.label, to: item.to, icon: item.icon, global: false }))
+      : []),
   ]
 }
 
@@ -599,7 +602,7 @@ function paletteInput({ search, setSearch }: {
 
 /** The results list: the ranked groups, with New task pinned first and the recently-finished
  *  section only in the default view. */
-function paletteResults({ search, searching, recentlyFinished, groups, taskProjectName, showProjectOnTasks, now, selectTask, go }: {
+function paletteResults({ search, searching, recentlyFinished, groups, taskProjectName, showProjectOnTasks, now, selectTask, go, showNewTask }: {
   search: string
   searching: boolean
   recentlyFinished: PaletteTask[]
@@ -609,6 +612,7 @@ function paletteResults({ search, searching, recentlyFinished, groups, taskProje
   now: number
   selectTask: (task: PaletteTask) => void
   go: (to: string) => void
+  showNewTask: boolean
 }) {
   return (
     // The shadcn default is a flat `max-h-[300px]` — about seven rows, on any monitor. Scaled
@@ -621,18 +625,20 @@ function paletteResults({ search, searching, recentlyFinished, groups, taskProje
       {/* First, headless, and the row an empty query pre-selects: opening ⌘K and pressing
           Enter starts a task. It used to sit ninth in Views with a duplicate down in Actions;
           one authoritative row at the top is what "New task" being the default means. */}
-      <CommandGroup>
-        <CommandItem
-          value="new task"
-          data-slot="palette-view"
-          data-nav-to="/new"
-          onSelect={() => go('/new')}
-        >
-          <PlusIcon aria-hidden="true" />
-          New task
-          <CommandShortcut>C</CommandShortcut>
-        </CommandItem>
-      </CommandGroup>
+      {showNewTask ? (
+        <CommandGroup>
+          <CommandItem
+            value="new task"
+            data-slot="palette-view"
+            data-nav-to="/new"
+            onSelect={() => go('/new')}
+          >
+            <PlusIcon aria-hidden="true" />
+            New task
+            <CommandShortcut>C</CommandShortcut>
+          </CommandItem>
+        </CommandGroup>
+      ) : null}
 
       {/* Only in the DEFAULT view. Once you type, splitting tasks by read-state is noise: it
           floats a section of near-misses above the exact match you are looking for, purely
@@ -663,7 +669,48 @@ function paletteCappedNote({ cappedProjects }: { cappedProjects: string[] }) {
   )
 }
 
-function PaletteContent({ close }: { close: () => void }) {
+function resolvePaletteScope(
+  activeProjectId: string | null,
+  registry: ReturnType<typeof useProjects>['data'],
+  health: ReturnType<typeof useHealth>['data'],
+  projectOrder: readonly string[],
+  canCreateTask: boolean,
+): {
+  fallbackProjectId: string | null
+  queryProjectId: string | undefined
+  fetchProjectQueries: boolean
+  hasProjectScope: boolean
+  runsProjectId: string | null
+} {
+  if (activeProjectId !== null) {
+    return { fallbackProjectId: null, queryProjectId: undefined, fetchProjectQueries: true, hasProjectScope: true, runsProjectId: activeProjectId }
+  }
+  if (registry !== undefined) {
+    if (registry.bootProject !== null) {
+      return { fallbackProjectId: null, queryProjectId: undefined, fetchProjectQueries: true, hasProjectScope: true, runsProjectId: registry.bootProject }
+    }
+    const fallbackProjectId =
+      orderProjects(registry.projects, null, projectOrder).find((project) => project.status !== 'missing')?.id ?? null
+    const hasProject = fallbackProjectId !== null
+    return {
+      fallbackProjectId,
+      queryProjectId: fallbackProjectId ?? undefined,
+      fetchProjectQueries: hasProject,
+      hasProjectScope: hasProject,
+      runsProjectId: fallbackProjectId,
+    }
+  }
+  const hasBootProject = health !== undefined && health.bootProject !== null
+  return {
+    fallbackProjectId: null,
+    queryProjectId: undefined,
+    fetchProjectQueries: hasBootProject,
+    hasProjectScope: health === undefined ? canCreateTask : hasBootProject,
+    runsProjectId: null,
+  }
+}
+
+function PaletteContent({ close, canCreateTask }: { close: () => void; canCreateTask: boolean }) {
   const navigate = useNavigate()
   // The UNSCOPED twin, for the handful of targets that live outside every project (`/tasks`).
   const routerNavigate = useRouterNavigate()
@@ -674,32 +721,39 @@ function PaletteContent({ close }: { close: () => void }) {
   const searching = search.trim() !== ''
   const activeProjectId = useActiveProjectId()
   const { theme, setTheme } = useTheme()
-  // Runs are already cached by the sidebar's quick-list; skills fetch here, on first open.
-  const runs = useRuns()
-  const skills = useRunnerSkills()
   // The registry is workspace-scoped (not project-scoped), so this is the ONE list the palette
   // can offer everywhere — including global settings, which has no active project at all. The
   // shell already holds this cache entry; opening the palette costs no extra request.
   const projects = useProjects()
-  // Skills list most-used → project → global (#519) — the same order every picker renders.
-  const uiState = useUiState()
   // Health is cached by the shell's chips; here it gates the forge-gated Views row (R6 1.1) —
   // the palette must not offer a GitHub view the sidebar honestly hides.
   const health = useHealth()
+  const registry = projects.data
+  // The hand-picked project order (hearsay-tools/cezarion#438), read from the same cached
+  // workspace ui-state the rail writes — so a project dragged to the top of the rail is also the
+  // top of this list and the fallback target on workspace pages when there is no boot project.
+  const { order: projectOrder } = useProjectOrder()
+  const { fallbackProjectId, queryProjectId, fetchProjectQueries, hasProjectScope, runsProjectId } = resolvePaletteScope(
+    activeProjectId,
+    registry,
+    health.data,
+    projectOrder,
+    canCreateTask,
+  )
+  // Runs are already cached by the sidebar's quick-list; skills fetch here, on first open.
+  const runs = useRuns(fetchProjectQueries, queryProjectId)
+  const skills = useRunnerSkills(undefined, undefined, fetchProjectQueries, queryProjectId)
+  // Skills list most-used → project → global (#519) — the same order every picker renders.
+  const uiState = useUiState(fetchProjectQueries, queryProjectId)
   const now = Date.now()
 
   // Same threshold as the sidebar's grouped nav (`app-shell-container.tsx`): with one registered
   // project there is nowhere to switch TO, and a one-row group would be pure noise.
-  const registry = projects.data
   const multiProject = registry !== undefined && registry.projects.length > 1
   // The cross-project index answers "which project is this task in", so it is only worth asking
   // when that question has more than one answer. A one-project cockpit issues no request.
   const runsIndex = useRunsIndex(multiProject)
 
-  // The hand-picked project order (hearsay-tools/cezarion#438), read from the same cached
-  // workspace ui-state the rail writes — so a project dragged to the top of the rail is also the
-  // top of this list.
-  const { order: projectOrder } = useProjectOrder()
   const orderedProjects = React.useMemo(
     () => (multiProject ? orderProjects(registry.projects, activeProjectId, projectOrder) : []),
     [multiProject, registry, activeProjectId, projectOrder],
@@ -708,9 +762,6 @@ function PaletteContent({ close }: { close: () => void }) {
     () => new Map((registry?.projects ?? []).map((project) => [project.id, project.name])),
     [registry],
   )
-  // Which project `useRuns()` just answered for — see `mergeTasks`. The active id when there is
-  // one, else the boot project, which is what an unscoped API client always reaches.
-  const runsProjectId = activeProjectId ?? registry?.bootProject ?? null
   // What the server finds for the query (hearsay-tools/cezarion#864), a beat after typing stops: every project's runs,
   // at any age, including the ones past each run list's window. In a one-project cockpit too,
   // since its own run list is windowed as well.
@@ -745,7 +796,7 @@ function PaletteContent({ close }: { close: () => void }) {
 
   const go = (to: string) => {
     close()
-    navigate(to)
+    navigate(fallbackProjectId !== null ? scopeTo(fallbackProjectId, to) : to)
   }
   /** A target OUTSIDE every project (`/tasks`, and anything else global that lands later). The
    *  scope-wrapping navigate would prefix it with the active `/p/<id>`, which is not a route. */
@@ -770,7 +821,7 @@ function PaletteContent({ close }: { close: () => void }) {
   }
   const nextTheme = NEXT_THEME[theme]
 
-  const views = paletteViews({ multiProject, health })
+  const views = paletteViews({ multiProject, hasProjectScope, health })
   const groups = paletteGroups({
     views,
     go,
@@ -792,7 +843,7 @@ function PaletteContent({ close }: { close: () => void }) {
     close,
   })
 
-  if ((skills.isError || skills.list?.source === 'unavailable') && searching) {
+  if (hasProjectScope && (skills.isError || skills.list?.source === 'unavailable') && searching) {
     groups.push({
       rows: [{ value: search.trim() }],
       node: <CommandGroup key="unchecked-skill" heading="Skills"><CommandItem value={search.trim()} onSelect={() => go(newTaskPrefillHref({ skill: search.trim(), runner: skills.runner }))}>Use skill id “{search.trim()}” (unchecked)</CommandItem></CommandGroup>,
@@ -812,6 +863,7 @@ function PaletteContent({ close }: { close: () => void }) {
         now,
         selectTask,
         go,
+        showNewTask: hasProjectScope,
       })}
       {paletteCappedNote({ cappedProjects })}
     </>

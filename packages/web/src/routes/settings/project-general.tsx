@@ -96,7 +96,7 @@ export function ProjectGeneral() {
       </SettingsField>
       <ProjectWebhooksField key={project.id} project={project} />
       </section>
-      <section className="rounded-lg border border-border bg-card p-5"><RemoveProject project={project} bootProject={registry.bootProject} /></section>
+      <section className="rounded-lg border border-border bg-card p-5"><RemoveProject project={project} projects={registry.projects} bootProject={registry.bootProject} /></section>
     </div>
   )
 }
@@ -128,11 +128,24 @@ function ProjectFacts({ project }: { project: ProjectListEntry }) {
  * already left the registry cache when that check runs is a race — this is the one project that
  * is always registered.
  */
-function RemoveProject({ project, bootProject }: { project: ProjectListEntry; bootProject: string }) {
+function RemoveProject({
+  project,
+  projects,
+  bootProject,
+}: {
+  project: ProjectListEntry
+  projects: readonly ProjectListEntry[]
+  bootProject: string | null
+}) {
   const [confirming, setConfirming] = useState<ProjectListEntry | null>(null)
   const remove = useProjectRemoval()
   const navigate = useNavigate()
-  const isBoot = project.id === bootProject
+  const isBoot = bootProject !== null && project.id === bootProject
+  const fallbackProject =
+    bootProject ??
+    projects.find((entry) => entry.id !== project.id && entry.status !== 'missing')?.id ??
+    projects.find((entry) => entry.id !== project.id)?.id ??
+    null
 
   return (
     <SettingsField
@@ -169,7 +182,9 @@ function RemoveProject({ project, bootProject }: { project: ProjectListEntry; bo
           setConfirming(null)
           // A 409 (running tasks) leaves the project registered, so the navigation is inside the
           // success path only — `useProjectRemoval` toasts the server's refusal and stays put.
-          remove.confirm(project, () => void navigate(`/p/${encodeURIComponent(bootProject)}`))
+          remove.confirm(project, () =>
+            void navigate(fallbackProject !== null ? `/p/${encodeURIComponent(fallbackProject)}` : '/'),
+          )
         }}
       />
     </SettingsField>

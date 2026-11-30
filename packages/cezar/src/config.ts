@@ -189,7 +189,10 @@ const healthConfigs = new Map<string, CezConfig>();
  * holds the project. Then the last value read (the defaults before any) stands in and the project
  * is not read.
  */
-export async function healthConfig(repoRoot: string, home: Home): Promise<CezConfig> {
+export async function healthConfig(repoRoot: string | undefined, home: Home): Promise<CezConfig> {
+  if (repoRoot === undefined) {
+    return parseLeniently(withMachineDefaults({}, (await loadWorkspaceConfig(home.workspaceConfig)).agentDefaults));
+  }
   if (projectAdmissionRefusal(projectPaths(repoRoot).write)) {
     return healthConfigs.get(repoRoot) ?? parseLeniently(withMachineDefaults({}, (await loadWorkspaceConfig(home.workspaceConfig)).agentDefaults));
   }

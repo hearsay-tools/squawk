@@ -179,7 +179,15 @@ export function useRemoveProject() {
   return useMutation({
     mutationFn: (projectId: string) => removeProject(projectId),
     retry: false,
-    onSuccess: () => {
+    onSuccess: (_data, projectId) => {
+      // Remove the entry from the cached registry synchronously before caller navigation callbacks
+      // run, so navigating to `/` on a `--no-project` server cannot bounce back into the removed
+      // project while the invalidation refetch is still in flight.
+      queryClient.setQueryData<ProjectsResponse>(workspaceQueryKeys.projects, (current) =>
+        current
+          ? { ...current, projects: current.projects.filter((project) => project.id !== projectId) }
+          : current,
+      )
       void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
     },
   })
@@ -505,7 +513,7 @@ export function useHealthSubscription(): void {
     const syncTransport = (): void => {
       const health = queryClient.getQueryData<HealthResponse>(queryKeys.health)
       if (!health) return
-      configureLiveSession({ bootProject: health.bootProject ?? 'default', apiBase: getApiBaseUrl() })
+      configureLiveSession({ bootProject: health.bootProject === undefined ? 'default' : health.bootProject, apiBase: getApiBaseUrl() })
       releaseTopic ??= subscribeTopic('health', (data) => {
         queryClient.setQueryData(queryKeys.health, data as HealthResponse)
       })
@@ -545,10 +553,10 @@ export function useProjectRepoBase(
   // A surface standing in a project other than the routed one (the sidebar's per-project lists)
   // names it; everyone else reads the route's.
   const projectId = explicitProjectId ?? scope.projectId
-  const scopedId = projectId ?? health?.bootProject
+  const scopedId = projectId ?? health?.bootProject ?? undefined
   const registered = scopedId === undefined ? undefined : projects?.find((project) => project.id === scopedId)
   if (registered?.repoUrl) return registered.repoUrl
-  const isBootProject = projectId === null || projectId === health?.bootProject
+  const isBootProject = health?.bootProject !== null && (projectId === null || projectId === health?.bootProject)
   return isBootProject ? githubRepoBase(health?.repo?.remote) : undefined
 }
 
