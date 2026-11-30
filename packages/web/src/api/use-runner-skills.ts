@@ -5,8 +5,8 @@ import { getRunnerSkills } from './client'
 import { queryKeys, useConfig, useHealth } from './queries'
 import { useResolvedRunner } from './runners'
 
-export function useRunnerSkills(runner?: Runner, account?: string | null, enabled = true) {
-  const config = useConfig()
+export function useRunnerSkills(runner?: Runner, account?: string | null, enabled = true, projectId?: string) {
+  const config = useConfig(projectId, enabled)
   const health = useHealth()
   // The caller's runner, or the stored default, can name a runner whose plugin did not load. The
   // request names the runner the server would run instead (hearsay-tools/squawk#4200).
@@ -14,9 +14,9 @@ export function useRunnerSkills(runner?: Runner, account?: string | null, enable
   const { runner: selected, ready } = useResolvedRunner(stored)
   // Hosted routes allow the project's account selection, but no explicit account.
   const selectedAccount = health.data?.capabilities?.localHandoff === false ? null : account
-  const scope = queryScope()
+  const scope = projectId ?? queryScope()
   const query = useQuery({
-    queryKey: queryKeys.runnerSkills(selected, selectedAccount),
+    queryKey: queryKeys.runnerSkills(selected, selectedAccount, scope),
     queryFn: ({ signal }) => getRunnerSkills(selected, selectedAccount, { signal, projectId: scope }),
     enabled: enabled && ready && (runner !== undefined || !config.isPending) && (!account || !health.isPending),
     retry: false,

@@ -98,12 +98,19 @@ export const projectListEntrySchema = z.object({
 });
 export type ProjectListEntry = z.infer<typeof projectListEntrySchema>;
 
+/** Error code returned (HTTP 409) when an unscoped or `default`-aliased project route
+ *  reaches a server started with no boot project (hearsay-tools/squawk#4538). */
+export const NO_BOOT_PROJECT_ERROR_CODE = 'no-boot-project' as const;
+export const noBootProjectErrorCodeSchema = z.literal(NO_BOOT_PROJECT_ERROR_CODE);
+export type NoBootProjectErrorCode = z.infer<typeof noBootProjectErrorCodeSchema>;
+
 /** `GET /api/v1/projects` — the workspace registry. Workspace-level: never 404s, never scoped.
  *  An unreadable workspace degrades to `projects: []` plus the default `projectsDir`, so all
- *  three keys are always present. */
+ *  three keys are always present. `bootProject` is `null` on a server started with no boot
+ *  project (`--no-project`). */
 export const projectsResponseSchema = z.object({
   projects: z.array(projectListEntrySchema),
-  bootProject: z.string(),
+  bootProject: z.string().nullable(),
   projectsDir: z.string(),
 });
 export type ProjectsResponse = z.infer<typeof projectsResponseSchema>;

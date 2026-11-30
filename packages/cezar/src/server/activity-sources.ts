@@ -9,7 +9,7 @@ import type { WorkspaceProjects } from './workspace-projects.ts';
 export type LoadedProject = Pick<ProjectContext, 'id' | 'root' | 'store' | 'manager'>;
 
 export interface ActivitySourceDeps {
-  bootContext: LoadedProject;
+  bootContext: LoadedProject | undefined;
   contexts: { peek(projectId: string): LoadedProject | undefined };
   workspaceProjects: Pick<WorkspaceProjects, 'listProjects' | 'resolveBootProject' | 'projectFailure'>;
   /** The check progress of a loaded project's own CI watchers. */
@@ -26,11 +26,12 @@ export function createActivitySources({ bootContext, contexts, workspaceProjects
    *  (docs/areas/runs-store.md): it carries the failure. */
   const loadedSource = (project: LoadedProject, name: string): LiveActivitySource => {
     const failure = project.store.unavailable ?? projectAdmissionRefusal(projectPaths(project.root).write);
+    const unavailable = failure ? workspaceProjects.projectFailure(failure, project.id) : undefined;
     return {
       projectId: project.id,
       name,
-      ...(failure
-        ? { unavailable: workspaceProjects.projectFailure(failure, project.id) }
+      ...(unavailable
+        ? { unavailable: { status: unavailable.status, error: unavailable.error } }
         : { loaded: { store: project.store, isActive: (runId: string) => project.manager.isActive(runId), ci: ciOf?.(project), dataDir: projectPaths(project.root).write } }),
     };
   };
@@ -48,12 +49,14 @@ export function createActivitySources({ bootContext, contexts, workspaceProjects
       const projects = await registeredProjects();
       const bootId = await workspaceProjects.resolveBootProject(projects);
       const sources = (projects ?? []).map((entry): LiveActivitySource => {
-        const owned = entry.id === bootId ? { ...bootContext, id: bootId } : contexts.peek(entry.id);
+        const owned = bootContext && bootId !== null && entry.id === bootId ? { ...bootContext, id: bootId } : contexts.peek(entry.id);
         return owned ? loadedSource(owned, entry.name) : { projectId: entry.id, name: entry.name };
       });
       // The boot project this process runs is always in the snapshot, loaded or unavailable: also
       // when it is not registered, or when the registry cannot be read. It comes first.
-      if (!projects?.some((entry) => entry.id === bootId)) sources.unshift(loadedSource({ ...bootContext, id: bootId }, projectName(undefined, bootId, bootContext.root)));
+      if (bootContext && bootId !== null && !projects?.some((entry) => entry.id === bootId)) {
+        sources.unshift(loadedSource({ ...bootContext, id: bootId }, projectName(undefined, bootId, bootContext.root)));
+      }
       return sources;
     },
   };

@@ -18,18 +18,19 @@ import { visibleSettingsSections, type SettingsScope } from './registry'
  * tab. The global group has no such row because the global area has no index page.
  */
 export function SettingsSidebar({ projectId, projectName }: {
-  projectId: string
+  projectId: string | null
   projectName: string | null
 }) {
+  const scopes: readonly SettingsScope[] = projectId === null ? ['global'] : ['project', 'global']
   return (
     <div data-slot="settings-sidebar" className={SIDEBAR_LIST_BODY_CLASS}>
-      {(['project', 'global'] as const).map((scope: SettingsScope) => {
+      {scopes.map((scope: SettingsScope) => {
         const label = scope === 'project' ? `This project${projectName ? ` · ${projectName}` : ''}` : 'Global · every project'
-        const root = scope === 'project' ? `/p/${encodeURIComponent(projectId)}/settings` : '/settings/global'
+        const root = scope === 'project' && projectId !== null ? `/p/${encodeURIComponent(projectId)}/settings` : '/settings/global'
         const sections = visibleSettingsSections(scope).map((section) => ({ id: section.id, title: section.title, icon: section.icon, to: `${root}/${section.id}` }))
         const entries = scope === 'project' ? [{ id: 'general', title: 'General', icon: SettingsIcon, to: root }, ...sections] : sections
         return (
-          <nav key={scope} aria-label={label} data-slot="settings-nav" data-scope={scope} className={cn('flex flex-col gap-px', scope === 'global' && 'pt-[6px]')}>
+          <nav key={scope} aria-label={label} data-slot="settings-nav" data-scope={scope} className={cn('flex flex-col gap-px', scope === 'global' && projectId !== null && 'pt-[6px]')}>
             <h3 title={label} className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>{label}</h3>
             {entries.map(({ id, title, icon: Icon, to }) => (
               <NavLink

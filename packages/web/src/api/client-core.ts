@@ -47,6 +47,8 @@ import type { AppType } from '@wjarka/cezarion/app-type'
 export class ApiError extends Error {
   /** HTTP status, or 0 when the request never reached the server (offline, server stopped). */
   readonly status: number
+  /** Machine-readable error code when the server sends one (e.g. `no-boot-project`). */
+  readonly code?: string | undefined
   /** `POST /api/runs/:id/pr`: the `git merge <branch>` to run by hand when the PR failed. */
   readonly manual?: string | undefined
   /** `POST /api/runs/:id/open-in-cli`: the resume command, when no terminal could be opened. */
@@ -60,11 +62,12 @@ export class ApiError extends Error {
   constructor(
     status: number,
     message: string,
-    extras: { manual?: string | undefined; command?: string | undefined; exists?: boolean | undefined; work?: WorkerDestroyWork | undefined; cause?: unknown } = {},
+    extras: { code?: string | undefined; manual?: string | undefined; command?: string | undefined; exists?: boolean | undefined; work?: WorkerDestroyWork | undefined; cause?: unknown } = {},
   ) {
     super(message, extras.cause !== undefined ? { cause: extras.cause } : undefined)
     this.name = 'ApiError'
     this.status = status
+    this.code = extras.code
     this.manual = extras.manual
     this.command = extras.command
     this.exists = extras.exists
@@ -112,6 +115,7 @@ export function errorFor(status: number, statusText: string, body: string): ApiE
     // than leak a page of HTML into a toast.
     `${status} ${statusText || 'request failed'}`.trim()
   return new ApiError(status, message, {
+    code: str(json.code),
     manual: str(json.manual),
     command: str(json.command),
     exists: typeof json.exists === 'boolean' ? json.exists : undefined,

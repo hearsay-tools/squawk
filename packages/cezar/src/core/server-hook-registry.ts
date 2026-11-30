@@ -75,13 +75,15 @@ export interface ServerStartContext {
 /** Shared cockpit services exposed to server hooks and HTTP route bundles. */
 export interface ServerPluginContext {
   readonly home: Home;
-  readonly bootProjectId: string;
+  /** Boot project id, or `undefined` on a server started with no boot project. */
+  readonly bootProjectId?: string | undefined;
   readonly capabilities: () => Readonly<Record<string, boolean | undefined>>;
   readonly modelCatalog: RunnerModelCatalog;
   readonly providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusResponse>;
   readonly workspaceEvents: ServerWorkspaceEventsPort;
   readonly projects: {
-    readonly boot: ServerProjectHandle;
+    /** Boot project handle, or `undefined` on a server started with no boot project. */
+    readonly boot?: ServerProjectHandle | undefined;
     list(): Promise<readonly ServerProjectEntry[]>;
     peek(projectId: string): ServerProjectHandle | undefined;
     ids(): string[];

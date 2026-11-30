@@ -31,10 +31,10 @@ export function useActiveProjectIdentity() {
   const activeProjectId = useActiveProjectId()
   const health = useHealth()
   const registry = useProjects()
-  const bootId = registry.data?.bootProject ?? health.data?.bootProject
-  const projectId = activeProjectId ?? bootId ?? null
+  const bootId = registry.data?.bootProject ?? health.data?.bootProject ?? null
+  const projectId = activeProjectId ?? bootId
   const project = registry.data?.projects.find((entry) => entry.id === projectId)
-  const bootRepo = projectId === bootId ? health.data?.repo : undefined
+  const bootRepo = bootId !== null && projectId === bootId ? health.data?.repo : undefined
   const root = project?.root ?? bootRepo?.root
   const name = project?.name ?? root?.split(/[\\/]/).filter(Boolean).at(-1)
   const branch = bootRepo?.branch ?? project?.branch
@@ -84,9 +84,9 @@ export function SidebarProjectHeader({ onNavigate }: { onNavigate?: (() => void)
 /** This project's registry entry and root, as the menu's Copy path and Open in need them: the
  *  registry first, then the boot project's own repo (a task worktree is never registered). */
 function menuProjectIdentity(registry: ReturnType<typeof useProjects>, health: ReturnType<typeof useHealth>, projectId: string | null) {
-  const bootId = registry.data?.bootProject ?? health.data?.bootProject
+  const bootId = registry.data?.bootProject ?? health.data?.bootProject ?? null
   const project = registry.data?.projects.find((entry) => entry.id === projectId)
-  const bootRepo = projectId === bootId ? health.data?.repo : undefined
+  const bootRepo = bootId !== null && projectId === bootId ? health.data?.repo : undefined
   const root = project?.root ?? bootRepo?.root
   return { bootId, project, root }
 }
@@ -143,7 +143,8 @@ export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassNam
   const registry = useProjects()
   const [marking, setMarking] = useState(false)
   const { bootId, project, root } = menuProjectIdentity(registry, health, projectId)
-  const runs = useProjectRuns(projectId ?? 'default', projectId !== null, projectId === bootId)
+  const runsEnabled = projectId !== null && (projectId !== 'default' || bootId !== null)
+  const runs = useProjectRuns(projectId ?? 'default', runsEnabled, bootId !== null && projectId === bootId)
   const seen = useMarkRunSeen(projectAddress({ projectId: projectId ?? 'default', boot: projectId === bootId }))
   const currentProject = useRef(projectId)
   currentProject.current = projectId

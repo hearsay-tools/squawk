@@ -42,14 +42,17 @@ export function registerActivityTopics(hub: SocketHub, deps: ActivityTopicDeps):
       // cannot build now (folder missing, store unavailable) starts unbound with that failure.
       const unavailable = deps.workspaceProjects.projectFailure(error, projectId);
       if (unavailable.status === 404) return undefined;
-      start = { projectId, unavailable };
+      start = { projectId, unavailable: { status: unavailable.status, error: unavailable.error } };
     }
     return createProjectTopicPublisher(start, {
       sources: deps.sources,
       demand: deps.demand,
       publisher: deps.publisher,
       resolve: (id) => deps.workspaceProjects.resolveLiveProject(id),
-      failure: (error, id) => deps.workspaceProjects.projectFailure(error, id),
+      failure: (error, id) => {
+        const { status, error: message } = deps.workspaceProjects.projectFailure(error, id);
+        return { status, error: message };
+      },
       removedError: (id) => new ProjectContextError('unknown-project', id),
       onProjectEvent: deps.onProjectEvent,
     });

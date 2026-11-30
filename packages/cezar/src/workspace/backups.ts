@@ -6,7 +6,7 @@ import { assertSquawkHomeWriteIsSandboxed } from '../paths.ts';
 import { assertHomePaths } from '../home/boundary.ts';
 import { homeFileLocation, homePathLocation } from '../home/file-location.ts';
 
-export const BACKUP_FILES = ['config.json', 'config.json.bak', 'agent-accounts.json', 'ui-state.json', 'server.json', 'server.install.lock'] as const;
+export const BACKUP_FILES = ['config.json', 'config.json.bak', 'agent-accounts.json', 'hosts.json', 'ui-state.json', 'server.json', 'server.install.lock'] as const;
 export type BackupFile = string;
 export interface BackupEntry { file: BackupFile; time: string; path: string; }
 

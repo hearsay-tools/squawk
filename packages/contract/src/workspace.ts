@@ -524,3 +524,16 @@ export const openProjectInResponseSchema = z.object({
   path: z.string(),
 });
 export type OpenProjectInResponse = z.infer<typeof openProjectInResponseSchema>;
+
+// ---- workspace identity (`GET /api/v1/workspace/identity`) -----------------------------------
+
+/**
+ * `GET /api/v1/workspace/identity` — the home's install id (`home/install-marker.ts`) and server
+ * version, used by multi-host verification to confirm a tunnel reaches the expected machine and
+ * matching Squawk version (spec `.ai/specs/2026-11-30-multi-host-cockpit.md` § Architecture 1).
+ */
+export const workspaceIdentityResponseSchema = z.object({
+  installId: z.uuid(),
+  version: z.string(),
+});
+export type WorkspaceIdentityResponse = z.infer<typeof workspaceIdentityResponseSchema>;

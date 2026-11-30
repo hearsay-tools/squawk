@@ -1,0 +1,138 @@
+// real-clock: static ISO timestamps in corrupt-file fixtures are not compared to current time
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Home } from '../../home/home.ts';
+import { childEnv, cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
+import {
+  HostsRegistryError,
+  addHost,
+  getHostById,
+  readHostsRegistry,
+  removeHost,
+  updateHost,
+} from './registry.ts';
+
+const concurrentFixture = fileURLToPath(new URL('./registry-concurrent.fixture.testkit.ts', import.meta.url));
+
+describe('hosts registry (<config>/hosts.json, hearsay-tools/squawk#4537)', () => {
+  afterEach(cleanStoreRoots);
+
+  it('returns an empty list with no warning when hosts.json is absent and writes nothing', () => {
+    const home = Home.sandbox(storeRoot());
+    const result = readHostsRegistry(home);
+    expect(result).toEqual({ hosts: [], path: home.hosts });
+    expect(result.warning).toBeUndefined();
+    expect(existsSync(home.hosts)).toBe(false);
+  });
+
+  it('adds, updates, reads fresh and removes hosts with mode 0600 via HomeStore', () => {
+    const home = Home.sandbox(storeRoot());
+    const added = addHost(home, {
+      sshAlias: 'Build.Box',
+      label: 'Build Box',
+      port: 4325,
+    });
+    expect(added).toMatchObject({
+      id: 'build-box',
+      label: 'Build Box',
+      kind: 'ssh',
+      sshAlias: 'Build.Box',
+      port: 4325,
+    });
+    if (process.platform !== 'win32') {
+      expect(statSync(home.hosts).mode & 0o777).toBe(0o600);
+    }
+
+    expect(getHostById(home, 'build-box').host).toEqual(added);
+
+    const updated = updateHost(home, 'build-box', { label: 'Renamed Box', port: null });
+    expect(updated.label).toBe('Renamed Box');
+    expect(updated.port).toBeUndefined();
+    expect(getHostById(home, 'build-box').host?.label).toBe('Renamed Box');
+
+    const removed = removeHost(home, 'build-box');
+    expect(removed.id).toBe('build-box');
+    expect(readHostsRegistry(home).hosts).toEqual([]);
+  });
+
+  it('enforces the id grammar, refuses "local", and refuses duplicates', () => {
+    const home = Home.sandbox(storeRoot());
+    expect(() => addHost(home, { sshAlias: 'box', id: 'local' })).toThrow(HostsRegistryError);
+    expect(() => addHost(home, { sshAlias: 'local' })).toThrow(HostsRegistryError);
+    expect(() => addHost(home, { sshAlias: 'box', id: 'Bad_Id' })).toThrow(HostsRegistryError);
+
+    addHost(home, { sshAlias: 'box-a' });
+    expect(() => addHost(home, { sshAlias: 'box-a' })).toThrow(
+      expect.objectContaining({ code: 'duplicate' }),
+    );
+  });
+
+  it.each([
+    { name: 'invalid JSON', bytes: '{not-valid-json' },
+    { name: 'non-object JSON', bytes: '[]' },
+    { name: 'missing hosts array', bytes: '{}' },
+    { name: 'reserved id local', bytes: JSON.stringify({ hosts: [{ id: 'local', label: 'L', kind: 'ssh', sshAlias: 'l', addedAt: '2026-11-30T00:00:00.000Z' }] }) },
+    { name: 'duplicate ids', bytes: JSON.stringify({ hosts: [
+      { id: 'dup', label: 'A', kind: 'ssh', sshAlias: 'a', addedAt: '2026-11-30T00:00:00.000Z' },
+      { id: 'dup', label: 'B', kind: 'ssh', sshAlias: 'b', addedAt: '2026-11-30T00:00:00.000Z' },
+    ] }) },
+  ])('returns no hosts with a warning on corrupt hosts.json ($name) and refuses every write without overwriting it', ({ bytes }) => {
+    const home = Home.sandbox(storeRoot());
+    writeFileSync(home.hosts, bytes, 'utf8');
+
+    const loaded = readHostsRegistry(home);
+    expect(loaded.hosts).toEqual([]);
+    expect(loaded.warning).toBeDefined();
+    expect(loaded.httpWarning).toBeDefined();
+    expect(loaded.httpWarning).not.toContain(home.config);
+
+    expect(() => addHost(home, { sshAlias: 'new-box' })).toThrow(
+      expect.objectContaining({ code: 'corrupt' }),
+    );
+    expect(() => updateHost(home, 'dup', { label: 'X' })).toThrow(
+      expect.objectContaining({ code: 'corrupt' }),
+    );
+    expect(() => removeHost(home, 'dup')).toThrow(
+      expect.objectContaining({ code: 'corrupt' }),
+    );
+    expect(readFileSync(home.hosts, 'utf8')).toBe(bytes);
+  });
+
+  it('serializes concurrent writers across processes without losing either host', async () => {
+    const dir = storeRoot();
+    const home = Home.sandbox(dir);
+    const runChild = (prefix: string) => new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', concurrentFixture, dir, prefix, '6'],
+        { env: childEnv({ VITEST: '1' }), stdio: ['ignore', 'ignore', 'pipe'] },
+      );
+      let stderr = '';
+      child.stderr.on('data', (chunk) => { stderr += chunk; });
+      child.on('error', reject);
+      child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(stderr || `exit ${code}`))));
+    });
+
+    await Promise.all([runChild('alpha'), runChild('beta')]);
+    const loaded = readHostsRegistry(home);
+    expect(loaded.warning).toBeUndefined();
+    expect(loaded.hosts.map((host) => host.id).sort()).toEqual([
+      'alpha-0', 'alpha-1', 'alpha-2', 'alpha-3', 'alpha-4', 'alpha-5',
+      'beta-0', 'beta-1', 'beta-2', 'beta-3', 'beta-4', 'beta-5',
+    ]);
+  });
+
+  it('reflects changes from another reader of the same home without caching stale entries', () => {
+    const dir = storeRoot();
+    const homeA = Home.sandbox(dir);
+    const homeB = Home.sandbox(dir);
+
+    expect(readHostsRegistry(homeB).hosts).toEqual([]);
+    addHost(homeA, { sshAlias: 'gpu-1', label: 'GPU 1' });
+    expect(readHostsRegistry(homeB).hosts.map((host) => host.id)).toEqual(['gpu-1']);
+    removeHost(homeA, 'gpu-1');
+    expect(readHostsRegistry(homeB).hosts).toEqual([]);
+  });
+});

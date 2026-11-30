@@ -33,22 +33,35 @@ const selectNeedsYou = (runs: RunSummary[]) => listCounts(runs).waiting > 0
 // Moved to `lib/repo-chip`; kept importable from here.
 export { repoChipOf } from '@/lib/repo-chip'
 
+function fallbackSidebarProjectId(
+  registry: ProjectsResponse | undefined,
+  health: HealthResponse | undefined,
+): string | null {
+  if (registry !== undefined) {
+    if (registry.bootProject !== null) return registry.bootProject
+    return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
+  }
+  if (health !== undefined && health.bootProject === null) return null
+  return health?.bootProject ?? 'default'
+}
+
 /** Boot project, sidebar scope and the URL's registry row — the identity the rest of the shell
- *  reads, including the `default` alias when neither the URL nor health/registry has named a
- *  project yet. */
+ *  reads, including the `default` alias while discovery has not yet said whether a boot project
+ *  exists, or `null` on a server started with `--no-project` and zero registered projects. */
 function shellProjectScope(
   projectId: string | null,
   registry: ProjectsResponse | undefined,
   health: HealthResponse | undefined,
 ) {
-  const bootProjectId = registry?.bootProject ?? health?.bootProject ?? null
-  const sidebarProjectId = projectId ?? bootProjectId ?? 'default'
-  const sidebarBoot = sidebarProjectId === bootProjectId
+  const bootProjectId = registry !== undefined ? registry.bootProject : (health?.bootProject ?? null)
+  const sidebarProjectId = projectId ?? fallbackSidebarProjectId(registry, health)
+  const sidebarBoot = sidebarProjectId !== null && sidebarProjectId === bootProjectId
   const isBootProject = projectId !== null && projectId === bootProjectId
-  const activeProject = registry?.projects.find((project) => project.id === projectId)
-  // A flat route addresses the boot project.
-  const sidebarProject = registry?.projects.find((project) => project.id === sidebarProjectId)
-  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject }
+  const activeProject = projectId === null ? undefined : registry?.projects.find((project) => project.id === projectId)
+  const sidebarProject = sidebarProjectId === null ? undefined : registry?.projects.find((project) => project.id === sidebarProjectId)
+  const projectQueriesEnabled =
+    sidebarProjectId !== null && (projectId !== null || bootProjectId !== null || registry !== undefined)
+  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled }
 }
 
 /** Global settings intentionally has no selected project. Everywhere else the URL id selects
@@ -81,17 +94,26 @@ function shellForgeAvailable(sidebarProject: ProjectListEntry | undefined): bool
 function shellViewSidebar(
   flatPathname: string,
   forgeAvailable: boolean,
-  sidebarProjectId: string,
+  sidebarProjectId: string | null,
   sidebarBoot: boolean,
   registry: ProjectsResponse | undefined,
   health: HealthResponse | undefined,
 ): ReactNode {
-  return /^\/settings(?:\/|$)/.test(flatPathname) ? (
-    <SettingsSidebar
-      projectId={sidebarProjectId}
-      projectName={registry?.projects.find((project) => project.id === sidebarProjectId)?.name ?? (sidebarBoot ? repoChipOf(health)?.name ?? null : null)}
-    />
-  ) : /^\/github(?:\/|$)/.test(flatPathname) && forgeAvailable ? (
+  if (/^\/settings(?:\/|$)/.test(flatPathname)) {
+    return (
+      <SettingsSidebar
+        projectId={sidebarProjectId}
+        projectName={
+          sidebarProjectId === null
+            ? null
+            : (registry?.projects.find((project) => project.id === sidebarProjectId)?.name ??
+              (sidebarBoot ? (repoChipOf(health)?.name ?? null) : null))
+        }
+      />
+    )
+  }
+  if (sidebarProjectId === null) return undefined
+  return /^\/github(?:\/|$)/.test(flatPathname) && forgeAvailable ? (
     // Explicit scope, not `queryScope()`: this subtree sits above the ProjectScopeProvider.
     <GithubSidebar scope={projectAddress({ projectId: sidebarProjectId, boot: sidebarBoot }).cacheScope} />
   ) : /^\/git(?:\/|$)/.test(flatPathname) ? (
@@ -117,10 +139,12 @@ function shellBreadcrumb(
   titleRun: ShellTitleRun | undefined,
   titleContext: PageTitleContext,
   pageLabel: string | null,
+  hasProjects: boolean,
 ) {
   const global = pathnameProjectId(pathname) === null
   const page = titleRun ? `Tasks / ${pageLabel}`
     : pathname === '/tools' ? 'Tools'
+    : !hasProjects && pathname === '/' ? 'Projects'
     : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : 'Not found')
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
@@ -132,6 +156,20 @@ function shellProjectRail(
   version: string | null,
 ) {
   return workspace ? <ProjectRail {...workspace} projectTarget={projectSwitch.target} onSwitchProject={(id) => void projectSwitch.go(id)} version={version} /> : projectsPending ? <ProjectRailPlaceholder /> : null
+}
+
+function shellProjectSlots(sidebarProjectId: string | null, sidebarBoot: boolean, queriesEnabled: boolean) {
+  if (sidebarProjectId === null) return { hasProjects: false, taskQuickList: undefined, projectHeader: undefined, sidebarProjectId: undefined }
+  return {
+    hasProjects: true,
+    taskQuickList: <TaskQuickListContainer projectId={sidebarProjectId} boot={sidebarBoot} enabled={queriesEnabled} />,
+    projectHeader: <SidebarProjectHeader />,
+    sidebarProjectId,
+  }
+}
+
+function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabel: string | null): string | null {
+  return !hasProjects && pathname === '/' ? 'Projects' : pageLabel
 }
 
 /**
@@ -163,9 +201,10 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const workspace = useWorkspaceSignals()
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname)
-  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject } =
+  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
-  const needsYou = useProjectRuns(sidebarProjectId, true, sidebarBoot, selectNeedsYou).data ?? false
+  const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
+  const needsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data ?? false
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
     const run = runs.find((row) => row.id === titleContext.taskId)
     return run ? { title: run.title, titleSummary: run.titleSummary, titleOrigin: run.titleOrigin, worktreePath: run.worktreePath } : undefined
@@ -176,14 +215,14 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     // key. Health can arrive first; fetching then would briefly populate a project-scoped key
     // for the boot project before switching to the authoritative `default` key.
     activeProject !== undefined && titleContext.taskId !== null,
-    registry?.bootProject === projectId,
+    isBootProject,
     selectTitle,
   ).data
 
   // The shell sits above ProjectScopeProvider. Explicitly address scoped tasks so a
   // direct link cannot fetch a different project's task from the boot project.
   const fallbackId = selectedTitle ? undefined : titleContext.taskId ?? undefined
-  const unscopedRun = useRun(projectId === null ? fallbackId : undefined)
+  const unscopedRun = useRun(projectId === null && bootProjectId !== null ? fallbackId : undefined)
   const scopedRun = useProjectRun(projectId ?? undefined, fallbackId)
   const fallbackRun = projectId === null ? unscopedRun.data : scopedRun.data
 
@@ -196,7 +235,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     selectedTitle ?? fallbackRun,
   )
 
-  useDocumentTitle({ projectName, pageLabel })
+  useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(projectSlots.hasProjects, pathname, pageLabel) })
 
   const forgeAvailable = shellForgeAvailable(sidebarProject)
   const flatPathname = stripProjectPrefix(pathname)
@@ -216,7 +255,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     <ListViewProvider>
       <AppShell
         repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
-        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel)}
+        breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects)}
         version={version}
         latestVersion={shellHealth?.latestVersion ?? null}
         // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
@@ -225,11 +264,9 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         forgeAvailable={forgeAvailable}
         // Hidden unless health reports the opt-in automations capability (#801).
         automationsAvailable={automations}
+        {...projectSlots}
         banner={<><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
         sidebarList={viewSidebar}
-        taskQuickList={<TaskQuickListContainer projectId={sidebarProjectId} boot={sidebarBoot} />}
-        sidebarProjectId={sidebarProjectId}
-        projectHeader={<SidebarProjectHeader />}
         mobileProjects={workspace}
         needsYou={needsYou}
         toolsMenu={<ToolsMenu health={health.data} runners={runners.data} />}
@@ -240,7 +277,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
       </AppShell>
       {/* Global chrome, not a route: ⌘K must work on every URL. Mounted here (not in AppShell)
           because it needs the query client and router this container already assumes. */}
-      <CommandPalette />
+      <CommandPalette canCreateTask={projectSlots.hasProjects} />
     </ListViewProvider>
   )
 }

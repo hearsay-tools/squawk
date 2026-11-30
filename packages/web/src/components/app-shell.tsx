@@ -85,6 +85,9 @@ export type AppShellProps = {
   projectHeader?: ReactNode
   /** Navigation belongs to the project displayed here, even on workspace routes. */
   sidebarProjectId?: string | undefined
+  /** False when the server started with `--no-project` and has zero registered projects yet.
+   *  Defaults to true so presentational mounts keep the project chrome. */
+  hasProjects?: boolean | undefined
   needsYou?: boolean | undefined
   /** The desktop project rail (#618): a 60px workspace-level column left of the sidebar. A slot
    *  because the rail reads the registry and the runs index, and this shell must keep rendering
@@ -149,6 +152,7 @@ export function AppShell({
   mobileProjects,
   projectHeader,
   sidebarProjectId,
+  hasProjects = true,
   needsYou,
   projectRail,
   toolsStatus,
@@ -235,6 +239,7 @@ export function AppShell({
           toolsMenu={toolsMenu}
           projectHeader={projectHeader}
           sidebarProjectId={sidebarProjectId}
+          hasProjects={hasProjects}
           needsYou={needsYou}
         />
         {/* The drawer leaves a visible dismissal strip beside the shared navigation. */}
@@ -267,7 +272,7 @@ export function AppShell({
             </MobileRunBarSlotContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -350,6 +355,9 @@ type NavProps = {
   projectHeader?: ReactNode
   /** Navigation belongs to the project displayed here, even on workspace routes. */
   sidebarProjectId?: string | undefined
+  /** False when the server started with `--no-project` and has zero registered projects yet.
+   *  Defaults to true so presentational mounts keep the project chrome. */
+  hasProjects?: boolean | undefined
   needsYou?: boolean | undefined
 
 }
@@ -592,6 +600,7 @@ function SidebarContent({
   toolsMenu,
   projectHeader,
   sidebarProjectId,
+  hasProjects = true,
   needsYou,
   onNavigate,
 }: NavProps & {
@@ -610,40 +619,46 @@ function SidebarContent({
       className={'@container/sidebar flex min-h-0 flex-1 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'}
     >
       <div data-slot="sidebar-header" className="shrink-0">
-        {projectHeader ?? (repo ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-sm font-semibold">{repo.name}</div><div className="truncate font-mono text-xs text-soft-foreground">{repo.branch}</div></div> : null)}
+        {projectHeader ?? (repo ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-sm font-semibold">{repo.name}</div><div className="truncate font-mono text-xs text-soft-foreground">{repo.branch}</div></div> : !hasProjects ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-[14px] font-semibold text-foreground">Workspace</div><div className="truncate text-xs text-soft-foreground">No projects yet</div></div> : null)}
       </div>
 
       {/* The board's Actions frame: 12px sides, 8px between Search and New task, both 32px. */}
       <div data-slot="sidebar-actions" className="flex flex-col gap-2 px-3">
         <CommandPaletteHint />
-        {/* On /new it wears a selected nav item's fill and ink (#617 01c); its hover is the rows'. */}
-        <Button asChild variant="ghost" size="sm" className={cn("relative rounded-[7px] bg-muted w-full min-w-0 justify-start gap-2 px-2.5 text-[12.5px] font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground", activeTo === "/new" && SIDEBAR_SELECTED_CLASS)}>
-          {/* A Router Link since R4 Step 1.1: the React /new composer is real, so deliberate
-              New task affordances stay inside the SPA. Full document loads of /new land on
-              the shell like any route (static-ui.ts). */}
-          {/* `data-sidebar-item`, not `data-slot`: Slot would let it replace the Button's
-              `data-slot="button"`, which is what holds the mobile 44px floor. */}
-          <Link to="/new" onClick={onNavigate} data-sidebar-item="new-task" aria-current={activeTo === '/new' ? 'page' : undefined}>
-            <PlusIcon className="size-[15px]" aria-hidden="true" />
-            New task
-            {/* Decorative: the `c`-to-create accelerator is registered in the command palette.
-                (⌘N is also bound there, but most browsers reserve ⌘N for a new window, so the
-                chip advertises the one that always works.) */}
-            <kbd
-              aria-hidden="true"
-              className="sr-only"
-            >
-              C
-            </kbd>
-          </Link>
-        </Button>
+        {hasProjects ? (
+          /* On /new it wears a selected nav item's fill and ink (#617 01c); its hover is the rows'. */
+          <Button asChild variant="ghost" size="sm" className={cn("relative rounded-[7px] bg-muted w-full min-w-0 justify-start gap-2 px-2.5 text-[12.5px] font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground", activeTo === "/new" && SIDEBAR_SELECTED_CLASS)}>
+            {/* A Router Link since R4 Step 1.1: the React /new composer is real, so deliberate
+                New task affordances stay inside the SPA. Full document loads of /new land on
+                the shell like any route (static-ui.ts). */}
+            {/* `data-sidebar-item`, not `data-slot`: Slot would let it replace the Button's
+                `data-slot="button"`. */}
+            <Link to="/new" onClick={onNavigate} data-sidebar-item="new-task" aria-current={activeTo === '/new' ? 'page' : undefined}>
+              <PlusIcon className="size-[15px]" aria-hidden="true" />
+              New task
+              {/* Decorative: the `c`-to-create accelerator is registered in the command palette.
+                  (⌘N is also bound there, but most browsers reserve ⌘N for a new window, so the
+                  chip advertises the one that always works.) */}
+              <kbd
+                aria-hidden="true"
+                className="sr-only"
+              >
+                C
+              </kbd>
+            </Link>
+          </Button>
+        ) : null}
       </div>
 
       {sessionScope ? <div className="shrink-0 px-3 pt-2">{sessionScope}</div> : null}
-      <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} />
+      {hasProjects ? <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
-          {sidebarList ?? <div data-slot="task-quick-list">{taskQuickList}</div>}
+          {sidebarList ?? (hasProjects ? <div data-slot="task-quick-list">{taskQuickList}</div> : (
+            <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
+              Add a repository from the main view or project rail to see its tasks here.
+            </div>
+          ))}
         </SidebarNavigateContext.Provider>
       </div>
 

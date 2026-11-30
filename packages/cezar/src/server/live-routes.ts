@@ -13,10 +13,10 @@ type ResolvedProject = Pick<ProjectContext, 'id' | 'store' | 'dataDir'>;
 interface LiveRouteDeps {
   resolveProject(id: string): Promise<ResolvedProject>;
   serverGeneration: string;
-  resolveBootProject(): Promise<string>;
+  resolveBootProject(): Promise<string | null>;
   projectFailure: (error: unknown, projectId: string) => ProjectFailureAnswer;
 }
-type ProjectFailureAnswer = { error: string; status: 404 | 409 | 503 };
+type ProjectFailureAnswer = { error: string; status: 404 | 409 | 503; code?: string | undefined };
 
 /** A project setup failure, already answered by the mapping HTTP shares. */
 class ProjectSetupFailure extends Error {
@@ -28,7 +28,7 @@ function failure(demand: LiveRunDemand, error: unknown): Exclude<LiveRunBatchRes
   if (error instanceof HistoryCursorError || error instanceof LiveFeedReset) {
     return { ...identity, type: 'reset', status: error.status, error: error.message };
   }
-  if (error instanceof ProjectSetupFailure) return { ...identity, type: 'error', ...error.answer };
+  if (error instanceof ProjectSetupFailure) return { ...identity, type: 'error', status: error.answer.status, error: error.answer.error };
   // The project is open; only this run's feed failed.
   return { ...identity, type: 'error', status: 503, error: 'run feed unavailable' };
 }
@@ -50,7 +50,7 @@ export function createLiveRoutes({ resolveProject, serverGeneration, resolveBoot
   const canonicalDemand: MiddlewareHandler<{}, string, { out: { json: { runs: LiveRunDemand[] } } }> = async (c, next) => {
     const boot = await resolveBootProject();
     const runs = c.req.valid('json').runs;
-    const keys = runs.map(run => `${run.projectId === 'default' ? boot : run.projectId}/${run.runId}`);
+    const keys = runs.map(run => `${run.projectId === 'default' ? (boot ?? 'default') : run.projectId}/${run.runId}`);
     if (new Set(keys).size !== keys.length) return c.json({ error: 'duplicate run demand' }, 400);
     await next();
   };

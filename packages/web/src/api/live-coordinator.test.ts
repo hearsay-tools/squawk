@@ -343,3 +343,11 @@ it('keeps report-state reads in the finite document transport and sends only the
   expect(worker.port.postMessage.mock.calls.every(([message]) => !message.entries?.some((entry: any) => entry.demand.kind === 'read'))).toBe(true)
   offRead(); offTopic()
 })
+
+it('accepts a null bootProject session without rewriting demands to null', () => {
+  coordinator.configure({ bootProject: null, apiBase: '' })
+  const off = coordinator.subscribe({ kind: 'workspace' }, {})
+  expect(coordinator.bootProject()).toBeNull()
+  expect(Worker.all).toHaveLength(1)
+  off()
+})

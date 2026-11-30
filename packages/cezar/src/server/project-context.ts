@@ -179,7 +179,10 @@ export class ProjectContextsClosedError extends Error {
   }
 }
 
-export type ProjectContextFailure = 'unknown-project' | 'missing-root';
+export type ProjectContextFailure = 'unknown-project' | 'missing-root' | 'no-boot-project';
+
+/** Error message when an unscoped or `default`-aliased route reaches a server with no boot project. */
+export const NO_BOOT_PROJECT_ERROR = 'no boot project is configured on this server; address a project under /api/v1/p/:projectId';
 
 /** Typed failure so the route layer can map reasons to statuses (404/409)
  *  without string matching. */
@@ -191,7 +194,9 @@ export class ProjectContextError extends Error {
     super(
       reason === 'unknown-project'
         ? `unknown project: ${projectId}`
-        : `project root is missing: ${projectId}`,
+        : reason === 'no-boot-project'
+          ? NO_BOOT_PROJECT_ERROR
+          : `project root is missing: ${projectId}`,
     );
     this.name = 'ProjectContextError';
   }

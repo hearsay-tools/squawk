@@ -1142,3 +1142,39 @@ it('does not render shell chrome for unrelated token ticks or active-task usage'
     vi.useRealTimers()
   }
 })
+
+describe('AppShellContainer with no boot project and zero projects (hearsay-tools/squawk#4538)', () => {
+  it('hides project chrome, renders the empty sidebar state, and avoids unscoped run fetches', async () => {
+    serve({
+      '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
+      '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
+      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/workspace/ui-state': {},
+    })
+    renderShell('/')
+
+    await waitFor(() => expect(document.querySelector('[data-slot="sidebar-empty-projects"]')).not.toBeNull())
+    expect(document.querySelector('[data-sidebar-item="new-task"]')).toBeNull()
+    expect(document.querySelector('[data-slot="task-quick-list"]')).toBeNull()
+    expect(
+      fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes('/run-summaries') || url.endsWith('/runs')),
+    ).toEqual([])
+  })
+
+  it('renders only Global settings in SettingsSidebar when zero projects exist', async () => {
+    serve({
+      '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
+      '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
+      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/workspace/ui-state': {},
+    })
+    renderShell('/settings/global/appearance')
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="settings-nav"][data-scope="global"]')).not.toBeNull()
+      expect(document.querySelector('[data-slot="settings-nav"][data-scope="project"]')).toBeNull()
+    })
+  })
+})
