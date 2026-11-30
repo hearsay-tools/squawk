@@ -1,6 +1,6 @@
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
-import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../delegation/retry-backoff.ts';
+import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';

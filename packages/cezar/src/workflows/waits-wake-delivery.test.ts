@@ -7,7 +7,7 @@ import '../core/created-runners.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { manager, restart, root, store, until, work } from './worker-wait-core.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
-import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../delegation/retry-backoff.ts';
+import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAITS_DISCARDED_NOTE, WAKE_DELIVERY_CAP_NOTE } from './run.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { persistentWakeFailure, TIMER_WAKE_OPENING } from './waits-parity.testkit.ts';

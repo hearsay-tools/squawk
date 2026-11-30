@@ -1,6 +1,6 @@
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { spawn } from 'node:child_process';
-import type { SpawnScope } from '../worker-scope/scope.ts';
+import type { SpawnScope } from '../core/spawn-scope.ts';
 
 /** Stop on a workflow check: SIGTERM first, SIGKILL to its process group after this grace. */
 export const CHECK_KILL_GRACE_MS = 3_000;

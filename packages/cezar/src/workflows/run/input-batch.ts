@@ -2,7 +2,7 @@ import { waitPolicyForWait } from './wait-kinds.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ConversationLedger } from '../../runs/ports.ts';
-import { agentInputBatch } from '../../delegation/input.ts';
+import { agentInputBatch } from '../../core/agent-input-queue.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { chargesBudget, chargesBudgetMessage, resolvedWaits } from '../waits.ts';
 

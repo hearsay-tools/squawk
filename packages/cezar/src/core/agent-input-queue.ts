@@ -1,6 +1,6 @@
 import { agentInputSchema, type AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { RunRecord } from '../runs/store.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from './delegation-error.ts';
 
 /** Pure admission: callers persist the returned queue before attempting delivery. */
 export function enqueueAgentInput(run: RunRecord, input: AgentInput): AgentInput[] {

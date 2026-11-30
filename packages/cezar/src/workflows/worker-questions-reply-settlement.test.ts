@@ -3,7 +3,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CredentialRegistry } from '../delegation/credentials.ts';
-import { DelegationPolicyError } from '../delegation/policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, until, waitOf } from './worker-wait-claude.testkit.ts';

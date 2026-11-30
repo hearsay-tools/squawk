@@ -6,7 +6,7 @@ import { runGit } from '../git-command.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { WorkerSettlement, WorkerWorkspaceOpened, WorkerWorkspacePort, WorkerWorkspaceRequest } from '../workflows/run/worker-workspace-port.ts';
 import { placeWorkerAttachments, prepareWorkerContext, verifyWorkerContext } from './context.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { SHARED_NO_DIFF, planSharedWorkspace, readSharedHead, sharedContextSources, verifySharedContext, verifySharedWorkspace } from './shared-workspace.ts';
 import { ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, verifyOwnedWorkspace } from './workspace.ts';
 import { clearWorkspaceEnds, recordWorkspaceEnd, recordWorkspaceStart, workspaceChangeReport, type WorkspaceReportTarget } from './workspace-state.ts';

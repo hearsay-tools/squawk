@@ -9,7 +9,7 @@ import type { RunRecord } from '../runs/store.ts';
 import type { DelegationProject } from './service.ts';
 import { finishing } from '../runs/task-rights.ts';
 import { notDeliveredInstruction, type ResolvedPair } from './conversations.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 
 export type ConversationPair = { project: DelegationProject } & ResolvedPair;
 

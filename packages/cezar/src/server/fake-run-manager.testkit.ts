@@ -4,8 +4,8 @@ import { workerWaitEntryToLegacy, type DeadlinedWorkerWaitEntry } from '@open-me
 import type { InboxClaim } from '@open-mercato/cezar-contract/agent-input';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import { delegationExecutionSettings, selectDelegationExecutionSettings } from '../delegation/execution-settings.ts';
-import { enqueueAgentInput, hasLiveInboxClaim } from '../delegation/input.ts';
-import { DelegationPolicyError } from '../delegation/policy.ts';
+import { enqueueAgentInput, hasLiveInboxClaim } from '../core/agent-input-queue.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { extractTaskRefs, refineTaskRefs } from '../runs/task-refs.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { atTaskHead } from '../workflows/run/launch-read-resolver.ts';

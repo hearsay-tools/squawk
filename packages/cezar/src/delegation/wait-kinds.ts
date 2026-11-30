@@ -8,7 +8,8 @@ import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
 import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalPeerWait, identicalWorkerWait, waitSelectors, type BuiltInWaitKindRow, type WorkerListRequest, type WorkerTarget } from '../workflows/run/wait-kinds.ts';
 import { openRegistered, repeatRegistration, type RegistrationIdentity } from '../workflows/run/wait-registration.ts';
 import { assertOwnedWorkerWaitScope, assertRequestWaitScope, delegationWaitRefusal, peerWaitEntry, peerWaitOf, peerWaitResult, waitCapacityPolicyError, workerListTarget, workerWaitTarget } from '../workflows/wait-scope.ts';
-import { DelegationPolicyError, requireMessagingAllowed } from './policy.ts';
+import { requireMessagingAllowed } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 
 /** The `worker` and `peer` wait kinds of delegation: their rows, their registrations and their
  *  watches. The core engine reaches them only through the wait-kind registry. */

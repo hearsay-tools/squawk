@@ -7,7 +7,7 @@
 
 import type { UiEvent } from './ui-events.ts';
 import type { RunnerTimings } from './runner-runtime.ts';
-import type { SpawnScope } from '../worker-scope/scope.ts';
+import type { SpawnScope } from './spawn-scope.ts';
 import type { RunnerFacts } from './runner-facts.ts';
 
 export interface AgentRunSpec {

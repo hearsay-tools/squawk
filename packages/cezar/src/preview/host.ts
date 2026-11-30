@@ -15,7 +15,7 @@ import { DevServer, probePort, type DevServerState } from './dev-server.ts';
 import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
 import { normalizePreviewUrl } from './url.ts';
-import type { SpawnScope } from '../worker-scope/scope.ts';
+import type { SpawnScope } from '../core/spawn-scope.ts';
 /**
  * The workspace-wide preview host (#781, spec 2026-10-02-live-preview-v1): one per server process,
  * because ports are host-global. Keyed by run id, it owns every cezar-started dev server and every

@@ -1,7 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { setTimeout as nativeTimeout, clearTimeout as clearNativeTimeout } from 'node:timers';
 import { observationClock } from '../core/observation-clock.testkit.ts';
-import { WAKE_RETRY_BACKOFF } from '../delegation/retry-backoff.ts';
+import { WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { COMPLETION_NUDGE_NOTE, COMPLETION_NO_REPLY_NOTE, NO_WAIT_NUDGE_REPLY_MS, IDLE_TIMEOUT_MS } from './run.ts';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';

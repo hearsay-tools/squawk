@@ -1,30 +1,18 @@
 import { delegationStateSchema, WORKSPACE_CHOICES } from '@open-mercato/cezar-contract/delegation';
-import type { DelegationErrorResponse, WorkerOperation, WorkerCollectedResult, ModelChoices } from '@open-mercato/cezar-contract';
+import type { WorkerOperation, WorkerCollectedResult } from '@open-mercato/cezar-contract';
 import type { WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import type { RunRecord } from '../runs/store.ts';
 import { familyRecordOf, finishing, grantsOf, historyDeleting, holdsOperation, mayOperate, maySpawn, receiptsOf, receiptSupervisorId, type Lookup } from '../runs/task-rights.ts';
 import { isAuthenticatedCaller, type Caller } from './credentials.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from './capacity.ts';
+import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
 export { NO_SPAWN_GRANT } from './capacity.ts';
 
 export type { WorkerOperation } from '@open-mercato/cezar-contract';
 
-export class DelegationPolicyError extends Error {
-  constructor(readonly code: DelegationErrorResponse['code'], message: string, readonly modelChoices?: ModelChoices) {
-    super(message);
-    this.name = 'DelegationPolicyError';
-  }
-}
-
 /** Task access (hearsay-tools/cezarion#2784): the human's per-task switches, read at every call. */
 export const WORKERS_OFF = `Squawk workers are off for this task. A human can turn them on in the task menu.`;
-export const MESSAGING_OFF = 'Task messaging is off for this task. A human can turn it on in the task menu.';
-/** The messaging-off refusal. The CLI still answers `incompatible_state` with MESSAGING_OFF;
- *  `cezar_wait` tells it apart by this class, never by its text. */
-export class MessagingOffError extends DelegationPolicyError {
-  constructor() { super('incompatible_state', MESSAGING_OFF); }
-}
 /** `family` is the task that holds the family record: its human's switch gates every member. */
 export function requireWorkersAllowed(family: RunRecord): void {
   if (!workersAllowed(family)) throw new DelegationPolicyError('incompatible_state', WORKERS_OFF);
