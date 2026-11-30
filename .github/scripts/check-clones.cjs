@@ -6,9 +6,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parse } = require('@babel/parser');
+const { rangeNotes } = require('./range-notes.cjs');
 
 const git = (cwd, args, options = {}) => execFileSync('git', args, { cwd, encoding: 'utf8', ...options });
 const eligible = (name) => /^packages\/[^/]+\/src\//.test(name) || name.startsWith('packages/cezar/scripts/');
+/** An eligible file jscpd scans: a script in a format it reads, outside the ignored tests and fixtures. */
+const scanned = (name) => eligible(name) && /\.[cm]?[jt]sx?$/.test(name)
+  && !/\.(?:test|testkit|e2e)\.|(?:^|\/)(?:__fixtures__|fixtures)\//.test(name);
 
 const GATE = '.github/scripts/check-clones.cjs';
 const crossPackageExceptions = [{
@@ -244,6 +248,9 @@ function gateEditNotice(repo, mergeBase, headSha) {
 function check({ repo = process.cwd(), base = 'origin/main', head = 'HEAD' } = {}) {
   const mergeBase = git(repo, ['merge-base', base, head]).trim();
   const headSha = git(repo, ['rev-parse', '--verify', `${head}^{commit}`]).trim();
+  const range = rangeNotes({ cwd: repo, gate: 'check-clones', base, mergeBase, head: headSha, headIsWorkingTree: head === 'HEAD', reads: scanned });
+  process.stdout.write(`${range.summary}\n`);
+  for (const note of range.notes) process.stderr.write(`${note}\n`);
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cezar-clones-'));
   try {
     // Both scans use the same trusted paths and options; candidate config never runs.

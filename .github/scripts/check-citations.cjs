@@ -4,7 +4,8 @@
 //
 //   node .github/scripts/check-citations.cjs [--base <ref>]   (default origin/main)
 //
-// It compares HEAD with its merge-base against <ref>, so only committed changes count.
+// It compares HEAD with its merge-base against <ref>, so only committed changes count. It
+// prints that range and warns about uncommitted or untracked files it did not read.
 // It reads comments and test titles in JS/TS, comments in CSS, YAML and shell (a GitHub
 // Actions `run:` block holds shell), and Markdown prose. String literals, YAML values,
 // code, JSX text and every other file type carry data (UI sample numbers, fixture
@@ -14,6 +15,7 @@
 // before it, and the failure names each bare #N on an added line. Rewording, reflowing
 // or moving a legacy citation therefore passes; legacy citations never set the style.
 const { execFileSync } = require('node:child_process');
+const { rangeNotes } = require('./range-notes.cjs');
 const { parseArgs } = require('node:util');
 
 const ZERO_SHA = /^0+$/;
@@ -401,16 +403,22 @@ const escapeProperty = (text) => escapeData(text).replace(/:/g, '%3A').replace(/
 
 function main(argv) {
   let result;
+  let range;
   try {
     const { values } = parseArgs({ args: argv, options: { base: { type: 'string', default: 'origin/main' } } });
     result = checkCitations({ cwd: process.cwd(), base: values.base });
+    range = rangeNotes({
+      cwd: process.cwd(), gate: 'check-citations', base: values.base, mergeBase: result.base, head: result.head,
+      headIsWorkingTree: true, reads: (file) => !SKIPPED_PATH.test(file) && Boolean(readerOf(file)),
+    });
   } catch (error) {
     process.stderr.write(`check-citations: ${String(error.stderr || error.message).trim()}\n`);
     return 2;
   }
-  const since = `since ${result.base.slice(0, 12)}`;
+  process.stdout.write(`${range.summary}\n`);
+  for (const note of range.notes) process.stderr.write(`${note}\n`);
   if (result.findings.length === 0) {
-    process.stdout.write(`check-citations: no bare issue or PR citation added ${since}.\n`);
+    process.stdout.write('check-citations: no bare issue or PR citation added.\n');
     return 0;
   }
   for (const finding of result.findings) {
@@ -419,7 +427,7 @@ function main(argv) {
       process.stdout.write(`::error file=${escapeProperty(finding.path)},line=${finding.line},title=Bare issue citation::${escapeData(message(finding))}\n`);
     }
   }
-  process.stdout.write(`check-citations: ${result.findings.length} bare issue or PR citation(s) added ${since}. `
+  process.stdout.write(`check-citations: ${result.findings.length} bare issue or PR citation(s) added. `
     + 'Qualify each one (AGENTS.md § Issue and PR citations); a bare #N next to new code is legacy, not a style to copy.\n');
   return 1;
 }

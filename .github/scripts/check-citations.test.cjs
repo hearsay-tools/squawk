@@ -407,6 +407,26 @@ test('the CLI exits 0 on a clean diff and 2 on a base it cannot resolve', (t) =>
   assert.match(missing.stderr, /no-such-ref/);
 });
 
+test('the CLI prints the range it read, warns about local edits it did not read and notes an empty range', (t) => {
+  const repo = fixtureRepo(t);
+  const base = repo.commit({ 'src/a.ts': 'export const a = 1;\n' });
+  const head = repo.commit({ 'src/a.ts': 'export const a = 2;\n' });
+  const run = (ref) => spawnSync(process.execPath, [script, '--base', ref], { cwd: repo.dir, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
+  const clean = run(base);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, new RegExp(`^check-citations: checked ${base.slice(0, 12)}\\.\\.${head.slice(0, 12)} \\(1 commit\\)\\.$`, 'm'));
+  assert.equal(clean.stderr, '');
+  fs.writeFileSync(path.join(repo.dir, 'notes.md'), 'See #1265.\n');
+  fs.writeFileSync(path.join(repo.dir, 'data.json'), '{"title": "#1265"}\n');
+  const dirty = run(base);
+  assert.equal(dirty.status, 0, 'an uncommitted citation never changes the verdict');
+  assert.match(dirty.stderr, /^warning: 1 file with uncommitted or untracked changes was not checked: notes\.md\. check-citations reads commits only/m);
+  const empty = run('HEAD');
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /\(0 commits\)\.$/m);
+  assert.match(empty.stderr, /^note: [0-9a-f]{12}\.\.[0-9a-f]{12} holds 0 commits, so check-citations checked nothing\./m);
+});
+
 test('the CLI exits 2, naming the file, when it cannot parse a script', (t) => {
   const repo = fixtureRepo(t);
   const base = repo.commit({ 'README.md': 'Hello.\n' });
@@ -464,7 +484,7 @@ test('names only resolved SHAs in every git call after resolving the range', (t)
   assert.ok(calls.length > 2, 'the range is resolved first, then read');
   const sha = /^[0-9a-f]{40}$/;
   for (const call of calls.slice(2)) {
-    for (const arg of call.filter((a) => !a.startsWith('-') && !['diff', 'cat-file', 'blob'].includes(a))) {
+    for (const arg of call.filter((a) => !a.startsWith('-') && !['diff', 'cat-file', 'blob', 'rev-list', 'status'].includes(a))) {
       assert.match(arg, sha, `git ${call.join(' ')} names a ref that can move: ${arg}`);
     }
   }

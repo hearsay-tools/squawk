@@ -220,7 +220,8 @@ a document it reads, for example `AGENT_PROTOCOL.md` prose, which re-runs
 
 `node .github/scripts/check-clones.cjs --base origin/main --head HEAD` scans
 committed Git trees: the merge-base and the selected head. Working-tree edits
-are outside the measurement. Both trees use trusted installed jscpd tooling,
+are outside the measurement: it prints the range it scanned and, with `--head HEAD`,
+warns about uncommitted or untracked source files it did not scan. Both trees use trusted installed jscpd tooling,
 fixed detection options, and the same source scope and test/fixture exclusions;
 candidate config, gitignore files and scripts cannot change those options.
 
@@ -627,6 +628,12 @@ node .github/scripts/check-citations.cjs               # HEAD against its merge-
 node .github/scripts/check-citations.cjs --base <ref>  # against another base
 ```
 
+It reads commits only. It prints the range it read with its commit count, warns on
+stderr about uncommitted or untracked files it would read, and notes an empty range.
+The warning and the note never change the exit code. After work is integrated on
+`main`, `--base origin/main` gives an empty range: pass `--base <phase start SHA>`.
+`check-clones.cjs` and `test-budget.cjs` print the same lines.
+
 Each failure names the file, the line and the qualified forms to use. The check
 counts each number's bare citations in the changed files before and after the
 change, so rewording or moving a legacy citation passes. It never reads string
@@ -744,7 +751,8 @@ draft body as CI would:
 node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <body.md> [--label test-budget]
 ```
 
-Without `--body-file` the command prints the count only. With it, the command exits 1 when CI
+Without `--body-file` the command prints the count only. It counts commits only, and warns
+about uncommitted or untracked test files it did not count. With it, the command exits 1 when CI
 would fail.
 
 ### Vitest coverage artifact

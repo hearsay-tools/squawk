@@ -56,8 +56,9 @@ Before the PR, in this order:
 2. Read the applicable AGENTS.md area rules. Run npm run typecheck -w @wjarka/cezarion:
    the three tsc configs tsconfig.json, tsconfig.test.json and
    tsconfig.scripts.json. It needs no build.
-3. git fetch origin; node .github/scripts/check-clones.cjs --base origin/main
-   --head HEAD; node .github/scripts/check-citations.cjs.
+3. Commit first: these checks read commits only and warn about uncommitted
+   files. git fetch origin; node .github/scripts/check-clones.cjs --base
+   origin/main --head HEAD; node .github/scripts/check-citations.cjs.
 4. Read focused test results through Squeal as AGENTS.md § Validation says;
    for a verdict now, run squeal run tests <files> --wait 60000. Use
    npm test -- <files> only for the exceptions that section names. Packaged
