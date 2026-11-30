@@ -62,6 +62,17 @@ const openThread = (id: string) => {
   browser.waitForFunction(`document.querySelector(${JSON.stringify(handoff)}) !== null`)
 }
 
+/** Below md the hand-off is an item of the run actions menu in the top bar
+ *  (hearsay-tools/squawk#4581). Opens the thread and the menu, and waits for the item. */
+const kebab = '[data-slot="mobile-top-bar"] [aria-label="Run actions"]'
+const menuHandoff = `[data-slot="run-actions-menu"] ${handoff}`
+const openPhoneMenu = (id: string) => {
+  browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(kebab)}) !== null`)
+  browser.click(kebab)
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(menuHandoff)}) !== null`)
+}
+
 /** Screenshots are evidence of the settled UI, so they wait out Radix's open/close animations.
  *  Only time-driven animations can still be moving: a scroll-driven one (the sticky Session
  *  header's fade) reports `running` for as long as its scroll timeline exists, and stands still
@@ -191,21 +202,19 @@ describe('Hand off to webhook', () => {
 
   it('is a bottom sheet with a full-width 44px action at 360×640', () => {
     browser.setViewport(360, 640)
-    openThread('mobile')
-    // #621: below md the pushed top bar owns the title row, so Hand off lives in the
-    // `run-mobile-actions` row under it (hearsay-tools/cezarion#1333; before that, in the
-    // run-details disclosure).
-    // Ensure the scrolling trigger is on screen before clicking: it can sit outside the viewport.
+    // #621: below md the pushed top bar owns the title row, so Hand off is an item of its run
+    // actions menu (hearsay-tools/squawk#4581; before that, a row under the tabs).
+    openPhoneMenu('mobile')
     const trigger = browser.waitForStable<{ top: number; bottom: number; width: number; height: number }>(`(() => {
-      const el = document.querySelector(${JSON.stringify(handoff)});
-      if (!el) return null;
-      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const el = document.querySelector(${JSON.stringify(menuHandoff)});
+      if (!el || el.closest('[data-slot="run-actions-menu"]').getAnimations().some(a => a.playState === 'running')) return null;
+      el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;
     })()`, { holdMs: 300 })
     expect(trigger.width).toBeGreaterThanOrEqual(44)
     expect(trigger.height).toBeGreaterThanOrEqual(44)
-    browser.click(handoff)
+    browser.click(menuHandoff)
     // Settled: the sheet has slid in when its bottom edge sits on the viewport's.
     const sheet = waitForSettledSample(browser, `(() => {
       const el = document.querySelector(${JSON.stringify(dialog)});
@@ -225,8 +234,8 @@ describe('Hand off to webhook', () => {
   // Rule: docs/areas/web-ui.md § Accessibility rules (contrast).
   it('keeps AA contrast on the dialog text in light and dark', () => {
     browser.setViewport(360, 640)
-    openThread('mobile')
-    browser.click(handoff)
+    openPhoneMenu('mobile')
+    browser.click(menuHandoff)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(dialog)}) !== null`)
     for (const theme of ['dark', 'light'] as const) {
       applyContrastQaVariant(browser, { id: `mobile-${theme}`, theme, density: 'comfortable', viewport: { width: 360, height: 640 } })

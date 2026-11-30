@@ -1,8 +1,9 @@
 import { useMemo, type ReactNode } from 'react'
-import { ChevronDownIcon, LayersIcon } from '@/components/design-icons'
+import { ChevronDownIcon } from '@/components/design-icons'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useRunRelationships } from '@/api/queries'
+import { Pill } from '@/components/pill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
@@ -54,6 +55,7 @@ function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread:
     agentCounts: status.agentCounts,
     cost: status.cost,
     nextCheckText: status.line.nextCheck?.text,
+    line: status.line,
   }
 }
 
@@ -72,12 +74,14 @@ function ActivityPopover({
   props,
   align,
   sideOffset,
+  collisionPadding = 0,
   contentClassName,
   children,
 }: {
   props: ThreadActivityProps
-  align: 'center' | 'end'
+  align: 'start' | 'end'
   sideOffset: number
+  collisionPadding?: number
   contentClassName: string
   children: ReactNode
 }) {
@@ -91,6 +95,7 @@ function ActivityPopover({
       <PopoverContent
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         data-slot="run-activity-popover"
         className={contentClassName}
         onOpenAutoFocus={onOpenAutoFocus}
@@ -113,12 +118,16 @@ function ActivityPopover({
 }
 
 /** The trigger's facts after the status. The summary drops whole facts when the title needs the
- *  width: the step first, then the cost, the subagents and the workers. */
-function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>): SummaryItem[] {
+ *  width: the step first, then the cost, the subagents and the workers. The phone status line
+ *  writes the counts short (`5w`, `1/2`), as its row did before (hearsay-tools/squawk#4581); the
+ *  trigger's name spells them out. */
+function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, short = false): SummaryItem[] {
+  const workers = short ? `${facts.workerCount}w` : `${facts.workerCount} ${facts.workerCount === 1 ? 'worker' : 'workers'}`
+  const agents = `${facts.agentCounts.done}/${facts.agentCounts.total}${short ? '' : ' agents'}`
   return [
-    ...(facts.shownStepName ? [{ id: 'step', priority: 0, content: <span data-slot="run-activity-step" className="max-w-[140px] truncate">{facts.shownStepName}</span> }] : []),
-    ...(facts.workerCount > 0 ? [{ id: 'workers', priority: 3, content: <span data-slot="activity-workers-badge">{facts.workerCount} {facts.workerCount === 1 ? 'worker' : 'workers'}</span> }] : []),
-    ...(facts.agentCounts.total > 0 ? [{ id: 'subagents', priority: 2, content: <span data-slot="activity-subagents-badge">{facts.agentCounts.done}/{facts.agentCounts.total} agents</span> }] : []),
+    ...(facts.shownStepName ? [{ id: 'step', priority: 0, content: <span data-slot="run-activity-step" className={cn('truncate', short ? 'max-w-[96px]' : 'max-w-[140px]')}>{facts.shownStepName}</span> }] : []),
+    ...(facts.workerCount > 0 ? [{ id: 'workers', priority: 3, content: <span data-slot="activity-workers-badge">{workers}</span> }] : []),
+    ...(facts.agentCounts.total > 0 ? [{ id: 'subagents', priority: 2, content: <span data-slot="activity-subagents-badge">{agents}</span> }] : []),
     ...(facts.cost ? [{ id: 'cost', priority: 1, content: <span data-slot="run-activity-cost" className="font-mono text-xs">{facts.cost}</span> }] : []),
   ]
 }
@@ -191,23 +200,31 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
   )
 }
 
+/** The room the phone status line's facts measure against: `RunHeader` wraps the status line
+ *  (trigger, Archived pill, notifying mark) in it. */
+export const MOBILE_STATUS_ROOM = "[data-slot='mobile-status-room']"
+
 /**
- * Mobile header Activity strip (`< md`): a full-width 44px touch target inside `RunHeader`
- * that keeps Activity telemetry (Workers, Subagents, Workflow, Usage, Workspace) in the header
- * instead of between the active ask and reply input.
+ * Phone Activity trigger (hearsay-tools/squawk#4581): the status line under the title in the
+ * shell's top bar, on the Session tab. The status pill, then the facts, then a chevron; the facts
+ * are the desktop trigger's `ActivitySummary`, so whole facts leave in the same order when the line
+ * is full. The line keeps the 18px height of the static pill it replaces. The button's own box is
+ * the 44px hit area: negative margins let it reach 18px up over the title (not a control) and 8px
+ * down into the bar's padding, and its padding puts the line back where the pill was.
  */
 export function MobileActivityHeaderControl(props: ThreadActivityProps) {
   const { run, thread, currentThread, currentComplete, open } = props
   const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
   const label = triggerAriaLabel(facts, 'popover')
-  const statusColor = facts.allComplete ? 'text-semantic-green' : facts.failed ? 'text-semantic-red' : 'text-muted-foreground'
+  const { attention } = facts.line
 
   return (
     <ActivityPopover
       props={props}
-      align="center"
-      sideOffset={4}
-      contentClassName="w-[calc(100vw-1.5rem)] max-w-[420px] max-h-[min(65dvh,460px)] overflow-y-auto overscroll-contain p-0"
+      align="start"
+      sideOffset={10}
+      collisionPadding={8}
+      contentClassName="w-[420px] max-w-[calc(100vw-1rem)] max-h-[min(65dvh,460px)] overflow-y-auto overscroll-contain p-0"
     >
       <button
         type="button"
@@ -215,36 +232,24 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
         aria-expanded={open}
         aria-label={label}
         className={cn(
-          'flex min-h-11 min-w-0 flex-1 items-center gap-2 border-t border-border bg-background px-1 text-start text-[13px] text-foreground md:hidden',
-          'active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
+          '-mt-[18px] -mb-2 inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-md pt-[18px] pb-2 text-start md:hidden',
+          'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring',
         )}
       >
-        <LayersIcon aria-hidden="true" className="size-4 shrink-0 text-accent-text" />
-        <span className="shrink-0 font-semibold">Activity</span>
-        <span data-slot="run-activity-status" className={cn('inline-flex min-w-0 items-center gap-1.5 truncate', statusColor)}>
-          {facts.glyph}
-          <span data-slot="run-activity-status-label" className="truncate">{facts.statusText}</span>
+        {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
+            out of the column, but only once every fact has left: the facts' track shrinks first. */}
+        <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4">
+          <span data-slot="run-activity-status-label" className="truncate">{facts.line.label}</span>
+        </Pill>
+        {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
+            line; the summary puts the gap back before its first shown fact (`lead`). */}
+        <span className="-ms-1.5 grid min-w-0 shrink-[1000] grid-cols-[minmax(0,max-content)]">
+          <ActivitySummary items={triggerFacts(facts, true)} lead={6} room={MOBILE_STATUS_ROOM} className="h-[18px] gap-1.5 text-xs" />
         </span>
-        {facts.workerCount > 0 ? (
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
-            {facts.workerCount}w
-          </span>
-        ) : null}
-        {facts.agentCounts.total > 0 ? (
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
-            {facts.agentCounts.done}/{facts.agentCounts.total}
-          </span>
-        ) : null}
-        {facts.cost ? (
-          <span className="ms-auto shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-            {facts.cost}
-          </span>
-        ) : null}
         <ChevronDownIcon
           aria-hidden="true"
           className={cn(
-            'size-4 shrink-0 text-soft-foreground motion-safe:transition-transform motion-reduce:transition-none',
-            !facts.cost && 'ms-auto',
+            'size-3.5 shrink-0 text-soft-foreground motion-safe:transition-transform motion-reduce:transition-none',
             open && 'rotate-180',
           )}
         />

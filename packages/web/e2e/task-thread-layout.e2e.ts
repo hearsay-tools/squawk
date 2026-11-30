@@ -112,31 +112,30 @@ describe('task thread', () => {
     })()`) as { kebab: boolean; h1: boolean; pill: boolean }
     expect(bar).toEqual({ kebab: true, h1: false, pill: false })
 
-    // #737: the title fits the bar, the 44px rename target is a sibling of the title (so it can
-    // neither grow it nor overlap it), and while renaming the input opens below the bar without
-    // covering the title.
+    // #737: the title fits the bar, and while renaming the input opens below the bar without
+    // covering the title. Rename is an item of the run actions menu (hearsay-tools/squawk#4581),
+    // so the bar keeps no pencil.
     const probe = `(() => {
       const top = document.querySelector('[data-slot="mobile-top-bar"] > div')
       const stack = top?.querySelector('[data-slot="mobile-run-title"]')
       const heading = stack?.querySelector('h1')
-      const rename = top?.querySelector('[aria-label="Rename task"]')
       const input = document.querySelector('[data-slot="title-input"]')
       if (!top || !stack || !heading) return null
       const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height } }
       const t = box(top), s = box(stack), h = box(heading)
-      const hit = (e) => { const r = box(e); return Math.min(r.w, r.h) >= 44 && r.t >= t.t && r.b <= t.b }
       const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t
       const res = { stackFits: s.t >= t.t && s.b <= t.b, titleVisible: h.w > 0 && h.h > 0 }
-      if (rename) { const r = box(rename); res.renameHit = hit(rename); res.renameClearOfStack = apart(r, s) }
+      res.pencil = top.querySelector('[aria-label="Rename task"]') !== null
       if (input) { const i = box(input); res.input = { h: Math.round(i.h), belowBar: i.t >= t.b, clearOfTitle: apart(i, h), hitsOk: i.h >= 44, topmost: document.elementFromPoint(i.l + i.w / 2, i.t + i.h / 2) === input } }
       return res
     })()`
-    type Probe = { stackFits: boolean; titleVisible: boolean
-      renameHit?: boolean; renameClearOfStack?: boolean
+    type Probe = { stackFits: boolean; titleVisible: boolean; pencil: boolean
       input?: { h: number; belowBar: boolean; clearOfTitle: boolean; hitsOk: boolean; topmost: boolean } }
-    const resting = browser.waitForValue(probe, (v) => (v as Probe | null)?.renameHit !== undefined) as Probe
-    expect(resting).toMatchObject({ stackFits: true, titleVisible: true, renameHit: true, renameClearOfStack: true })
-    browser.click('[data-slot="mobile-top-bar"] [aria-label="Rename task"]')
+    const resting = browser.waitForValue(probe, (v) => v !== null) as Probe
+    expect(resting).toMatchObject({ stackFits: true, titleVisible: true, pencil: false })
+    browser.click('[data-slot="mobile-top-bar"] [aria-label="Run actions"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-action="rename-task"]') !== null`)
+    browser.click('[data-slot="run-actions-menu"] [data-action="rename-task"]')
     // The popover animates in (zoom/slide): sample only once the geometry has held still.
     const editing = browser.waitForStable<Probe | null>(probe, { holdMs: 400, matcher: (v) => v?.input !== undefined }) as Probe
     expect(editing).toMatchObject({ stackFits: true, titleVisible: true, input: { belowBar: true, clearOfTitle: true, hitsOk: true, topmost: true } })

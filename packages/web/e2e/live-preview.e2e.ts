@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { pollFor } from './poll'
+import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 // fixture-server starts: 1
 
@@ -146,6 +147,77 @@ afterAll(async () => {
   // Retry transient directory-writer races after shutdown; persistent failures still throw.
   if (dataRoot) rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
+
+/** The phone header in two rows while the pane streams, without and with a hand-off
+ *  (hearsay-tools/squawk#4581). Ends with the pane open again at 1440 × 900. */
+async function phoneHeaderWhileLive() {
+  // Settled on the top bar: the streaming page below it never holds still.
+  // The project list loaded before the webhook was added, so the mark may name no webhook yet:
+  // only its presence is checked here (task-header-phone.e2e.ts checks the name).
+  const sample = (notifying: boolean) => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
+    const q = s => document.querySelector(s);
+    const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]'), room = q('[data-slot="mobile-status-room"]');
+    if (!bar || !header || !tabs || !room) return null;
+    const h = el => el.getBoundingClientRect().height;
+    const toggle = q('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]');
+    const strip = header.querySelector(':scope > [data-slot="completion-status"]');
+    return { bar: h(bar), header: h(header) - (strip ? tabs.getBoundingClientRect().top - header.getBoundingClientRect().top : 0), tabs: h(tabs),
+      tabsOffset: strip ? 0 : tabs.getBoundingClientRect().top - header.getBoundingClientRect().top, room: h(room),
+      dot: !!toggle?.querySelector('[data-slot="preview-live-dot"]'), toggle: toggle ? Math.min(toggle.getBoundingClientRect().width, h(toggle)) : 0,
+      notifying: q('[data-slot="notifying-status"]')?.getAttribute('aria-label') ?? null, overflow: document.documentElement.scrollWidth > innerWidth };
+  })()`, value => value !== null && (value.notifying?.startsWith('Notifying') ?? false) === notifying, '[data-slot="mobile-top-bar"]')!
+  const expectTwoRows = (header: PhoneHeader) => {
+    expect(header.header - header.tabs).toBeLessThanOrEqual(1.5)
+    expect(header.tabsOffset).toBeLessThanOrEqual(0.5)
+    expect(header.room).toBeLessThanOrEqual(18.5)
+    expect(header.bar).toBeLessThanOrEqual(74.5)
+    expect(header.dot).toBe(true)
+    expect(header.toggle).toBeGreaterThanOrEqual(44)
+    expect(header.overflow).toBe(false)
+  }
+  const shoot = (name: string) => {
+    const initial = browser.evaluate(`document.documentElement.classList.contains('light')`) === true
+    for (const theme of ['dark', 'light'] as const) {
+      browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+      browser.waitForFunction(`document.documentElement.classList.contains('light') === ${theme === 'light'}`)
+      browser.screenshot(resolve(artifactsDir, `phone-${name}-${theme}.png`))
+    }
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${initial})`)
+  }
+  for (const width of [390, 320]) {
+    browser.setViewport(width, 844)
+    const session = `[...document.querySelectorAll('[data-slot="preview-pane"] button')].find(b => b.textContent.trim() === 'Session')`
+    browser.waitForFunction(`!!${session}`)
+    browser.evaluate(`${session}.click()`)
+    expectTwoRows(sample(false))
+    if (width === 390) shoot('live')
+    browser.click('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')
+    browser.waitForFunction(`!!${session}`)
+  }
+  const project = await bootProjectId(baseUrl)
+  const saved = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Ops bot', url: 'https://bot.example/hooks/cez', token: 'e2e-token', tasks: true }),
+  })
+  expect(saved.ok).toBe(true)
+  const handed = await fetch(`${baseUrl}/api/v1/p/${project}/runs/${runId}/notify`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ notify: true }),
+  })
+  expect(handed.ok).toBe(true)
+  for (const width of [390, 320]) {
+    browser.setViewport(width, 844)
+    const session = `[...document.querySelectorAll('[data-slot="preview-pane"] button')].find(b => b.textContent.trim() === 'Session')`
+    browser.waitForFunction(`!!${session}`)
+    browser.evaluate(`${session}.click()`)
+    expectTwoRows(sample(true))
+    if (width === 390) shoot('live-notifying')
+    browser.click('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')
+    browser.waitForFunction(`!!${session}`)
+  }
+  browser.setViewport(1440, 900)
+}
+
+type PhoneHeader = { bar: number; header: number; tabs: number; tabsOffset: number; room: number; dot: boolean; toggle: number; notifying: string | null; overflow: boolean }
 
 describe('live preview', () => {
   it('registers, runs, streams, takes a click and stops', async () => {
@@ -381,6 +453,14 @@ describe('live preview', () => {
     // The CDP block ends on Target.activateTarget, whose visibility change can land after its
     // reply, and a hidden-then-visible flip reopens the preview socket. Act only once this tab is
     // visible and its pane streams on an open socket (hearsay-tools/squawk#4354).
+    browser.waitForStable(
+      `document.visibilityState === 'visible' && !!document.querySelector('[data-slot="preview-pane"] [data-slot="preview-stats"]')`,
+      { holdMs: 500 },
+    )
+    // The phone header while the preview streams (hearsay-tools/squawk#4581): back on Session, the
+    // header is the top bar and the tab row, and the Preview icon carries the live dot. A hand-off
+    // adds the notifying mark beside the status, still in two rows.
+    await phoneHeaderWhileLive()
     browser.waitForStable(
       `document.visibilityState === 'visible' && !!document.querySelector('[data-slot="preview-pane"] [data-slot="preview-stats"]')`,
       { holdMs: 500 },

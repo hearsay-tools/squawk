@@ -1,0 +1,389 @@
+import type { ChildProcess } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { RunRecord } from '@open-mercato/cezar-api-client'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { seedRuns } from './seed-runs'
+import { waitForSettledSample } from './visual-ready'
+// fixture-server starts: 1
+
+/**
+ * The phone task header in two rows (hearsay-tools/squawk#4581): the shell's top bar and the tab
+ * row. The status line under the title is the Session activity trigger, Preview is an icon in the
+ * top bar, and Hand off and Rename are run-actions-menu items. jsdom has no layout, so the row
+ * count, the heights, the facts that leave first and the 44px hit areas are measured here. The
+ * live-preview states are measured in live-preview.e2e.ts, the one spec that streams a page.
+ */
+let browser: AgentBrowser
+let server: ChildProcess
+let root: string
+let baseUrl: string
+let project: string
+const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/task-header-phone')
+const WIDTHS = [390, 320] as const
+const TRIGGER = '[data-slot="run-activity-trigger-mobile"]'
+const MENU = '[data-slot="run-actions-menu"]'
+const NOTIFYING = '[data-slot="notifying-status"]'
+// real-clock: the seeded records need a fixed createdAt; the fixture server and the browser run on the real clock, and no check reads a date or an age.
+const CREATED = '2026-11-30T10:00:00.000Z'
+
+/** A title long enough to take two lines at 390px, as most task titles do. */
+const run = (id: string, extra: Partial<RunRecord> = {}): Partial<RunRecord> & { id: string } => ({
+  id, title: `${id}: guarding unsaved edits in three editors`, task: `Header ${id}`, workflow: 'quick-task',
+  status: RUN_STATUS.review, archived: false, createdAt: CREATED, tokensUsed: 0, steps: [], ...extra,
+})
+const served = { previewServers: [{ port: 5173, command: 'npm run dev', label: 'web', registeredAt: CREATED, answeredAtRegistration: false }] }
+/** Every fact the trigger can show except subagents (they come from the transcript): a step that
+ *  failed, a cost and two workers. */
+const facts = (): Partial<RunRecord> => ({
+  status: RUN_STATUS.failed,
+  costUsd: 7.72,
+  steps: [{ id: 'task', name: 'Implement the change', kind: STEP_KIND.agent, status: STEP_STATUS.failed, iterations: 1, tokensUsed: 0 }],
+  currentStepId: 'task',
+  delegation: {
+    role: 'root', permissions: [],
+    receipts: [1, 2].map(() => ({ workerId: randomUUID(), requestId: randomUUID(), requestHash: 'c'.repeat(64) })),
+  },
+})
+
+/** A root that waits for its worker's reply: the longest status labels ("Waiting for worker
+ *  replies"). */
+const waiting = (): Partial<RunRecord> => {
+  const workerId = randomUUID()
+  return {
+    status: RUN_STATUS.waiting,
+    delegation: {
+      role: 'root', permissions: [],
+      receipts: [{ workerId, requestId: randomUUID(), requestHash: 'c'.repeat(64) }],
+      wait: { id: randomUUID(), deadline: new Date(Date.now() + 3_600_000).toISOString(), phase: 'parked', outcomes: [], workerIds: [workerId], requestIds: [randomUUID()] },
+    },
+  }
+}
+
+beforeAll(async () => {
+  mkdirSync(artifacts, { recursive: true })
+  root = mkdtempSync(join(tmpdir(), 'cez-header-phone-'))
+  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  seedRuns(root, [
+    // No worktree: no Preview. Measured before the project has a webhook.
+    run('plain'),
+    run('idle', { worktreePath: root }),
+    run('served', { worktreePath: root, ...served }),
+    run('notifying', { worktreePath: root, ...served, notify: true }),
+    run('facts', { worktreePath: root, ...served, notify: true, ...facts() }),
+    // A long waiting status beside Preview and the notifying mark: the pill truncates.
+    run('waiting', { worktreePath: root, ...served, notify: true, ...waiting() }),
+    run('handoff', { worktreePath: root }),
+    run('rename', { worktreePath: root }),
+  ])
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
+    env: fixtureServeEnv(root, { CEZ_PREVIEW: '1' }), stdio: 'ignore',
+  })
+  baseUrl = await waitForFixtureServer(server)
+  project = await bootProjectId(baseUrl)
+  browser = AgentBrowser.open(`header-phone-${process.pid}`)
+})
+
+afterAll(async () => {
+  browser?.close()
+  await stopFixtureServer(server)
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+
+const addWebhook = async () => {
+  const saved = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Ops bot', url: 'https://bot.example/hooks/cez', token: 'e2e-token', tasks: true }),
+  })
+  if (!saved.ok) throw new Error(`webhook POST answered ${saved.status}`)
+}
+
+const open = (id: string, width: number, theme: 'dark' | 'light' = 'dark') => {
+  browser.setViewport(width, 844)
+  browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
+  browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
+  browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
+  browser.waitForFunction(`document.querySelector('${TRIGGER}') !== null && document.documentElement.classList.contains('light') === ${theme === 'light'}`)
+}
+
+type Box = { top: number; bottom: number; left: number; right: number; width: number; height: number }
+type Header = {
+  bar: Box; header: Box; tabs: Box; title: Box; room: Box; trigger: Box
+  controls: Array<Box & { name: string; hit: boolean }>
+  triggerHits: boolean[]
+  summary: Array<{ id: string; hidden: boolean }>
+  pill: boolean; chevron: boolean; preview: string | null; notifying: string | null
+  status: string; line: { right: number; chevronRight: number; pillRight: number }
+  overflow: boolean; strip: boolean; extras: string[]
+}
+
+/** The phone header in one settled sample: the boxes, every top-bar control with a hit test at
+ *  its centre, and the trigger hit at its top, centre and bottom edge. */
+const HEADER = `(() => {
+  const q = s => document.querySelector(s);
+  const box = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height } };
+  const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]');
+  const title = q('[data-slot="mobile-run-title"]'), room = q('[data-slot="mobile-status-room"]'), trigger = q('${TRIGGER}');
+  if (!bar || !header || !tabs || !title || !room || !trigger) return null;
+  const hit = (el, x, y) => el.contains(document.elementFromPoint(x, y));
+  const t = box(trigger);
+  const controls = [...bar.querySelectorAll('button, a')].map(el => {
+    const b = box(el);
+    return { ...b, name: el.getAttribute('aria-label') ?? el.textContent.trim(), hit: hit(el, b.left + b.width / 2, b.top + b.height / 2) };
+  });
+  return {
+    bar: box(bar), header: box(header), tabs: box(tabs), title: box(title), room: box(room), trigger: t, controls,
+    triggerHits: [t.top + 1, t.top + t.height / 2, t.bottom - 1].map(y => hit(trigger, t.left + Math.min(12, t.width / 2), y)),
+    summary: [...trigger.querySelectorAll('[data-summary-item]')].map(el => ({ id: el.dataset.summaryItem, hidden: el.dataset.hidden === 'true' })),
+    pill: !!trigger.querySelector('[data-slot="mobile-run-status"]')?.getBoundingClientRect().width,
+    status: trigger.querySelector('[data-slot="mobile-run-status"]')?.textContent ?? '',
+    line: {
+      right: Math.max(...[...room.firstElementChild.children].map(el => el.getBoundingClientRect().right)),
+      chevronRight: trigger.querySelector(':scope > svg:last-child')?.getBoundingClientRect().right ?? Infinity,
+      pillRight: trigger.querySelector('[data-slot="mobile-run-status"]')?.getBoundingClientRect().right ?? Infinity,
+    },
+    chevron: !!trigger.querySelector(':scope > svg:last-child')?.getBoundingClientRect().width,
+    preview: q('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')?.getAttribute('aria-label') ?? null,
+    notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
+    overflow: document.documentElement.scrollWidth > innerWidth,
+    // The completion strip (hearsay-tools/squawk#4582) may sit above the tabs; nothing else may.
+    strip: !!header.querySelector(':scope > [data-slot="completion-status"]'),
+    extras: [...header.querySelectorAll(':scope > *, :scope > div > *')]
+      .filter(el => el.matches(':not([data-slot="completion-status"], [data-slot="run-tabs"])') && !el.contains(tabs) && el.getBoundingClientRect().height > 0)
+      .map(el => el.dataset.slot ?? el.tagName),
+  };
+})()`
+
+const measure = () => waitForSettledSample<Header | null>(browser, HEADER, value => value !== null) as Header
+
+/** Two rows: the header under the top bar holds the tab row and nothing else (the completion
+ *  strip aside, which is not a header row), the top bar keeps its controls on one line, and the
+ *  status line is one 18px line. The bar is no taller than today's with a two-line title:
+ *  8 + 36 + 4 + 18 + 8. */
+const expectTwoRows = (h: Header, width: number) => {
+  expect(h.header.top).toBeGreaterThanOrEqual(h.bar.bottom - 0.5)
+  expect(h.extras).toEqual([])
+  expect(h.header.bottom - h.tabs.bottom).toBeLessThanOrEqual(1.5)
+  if (!h.strip) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(0.5)
+  expect(h.room.height).toBeLessThanOrEqual(18.5)
+  // The status line stays inside the title column: the pill, the chevron and the marks after it.
+  expect(h.line.right).toBeLessThanOrEqual(h.room.right + 0.5)
+  expect(h.line.chevronRight).toBeLessThanOrEqual(h.trigger.right + 0.5)
+  expect(h.line.pillRight).toBeLessThanOrEqual(h.line.chevronRight)
+  expect(h.bar.height).toBeLessThanOrEqual(74.5)
+  // The buttons beside the title share one line; the trigger sits under the title, in its column.
+  const tops = h.controls.filter(c => !c.name.startsWith('Session activity')).map(c => c.top)
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(0.5)
+  expect(h.trigger.left).toBeGreaterThanOrEqual(h.title.left - 0.5)
+  expect(h.trigger.right).toBeLessThanOrEqual(h.title.right + 0.5)
+  for (const control of h.controls) {
+    expect(control.top, control.name).toBeGreaterThanOrEqual(h.bar.top - 0.5)
+    expect(control.bottom, control.name).toBeLessThanOrEqual(h.bar.bottom + 0.5)
+    expect(control.right, control.name).toBeLessThanOrEqual(width + 0.5)
+  }
+  expect(h.overflow).toBe(false)
+}
+
+/** Each control a finger reaches is at least 44 × 44 and takes a tap at its centre; the trigger
+ *  also at its top and bottom edge, which reach over the title and into the bar's padding. */
+const expectHitAreas = (h: Header) => {
+  for (const control of h.controls) {
+    expect(control.width, control.name).toBeGreaterThanOrEqual(44)
+    expect(control.height, control.name).toBeGreaterThanOrEqual(44)
+    expect(control.hit, control.name).toBe(true)
+  }
+  expect(h.triggerHits).toEqual([true, true, true])
+}
+
+/** Whole facts leave lowest priority first: step, cost, subagents, workers. A shown fact never
+ *  has a lower priority than a hidden one. The status and the chevron always show. */
+const PRIORITY: Record<string, number> = { step: 0, cost: 1, subagents: 2, workers: 3 }
+const expectDropOrder = (h: Header) => {
+  const shown = h.summary.filter(f => !f.hidden).map(f => PRIORITY[f.id]!)
+  const hidden = h.summary.filter(f => f.hidden).map(f => PRIORITY[f.id]!)
+  if (shown.length && hidden.length) expect(Math.min(...shown)).toBeGreaterThan(Math.max(...hidden))
+  expect(h.pill).toBe(true)
+  expect(h.chevron).toBe(true)
+}
+
+describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
+  it('is two rows with no preview and no webhook', async () => {
+    for (const width of WIDTHS) {
+      open('plain', width)
+      const h = measure()
+      expectTwoRows(h, width)
+      expectHitAreas(h)
+      expect(h.preview).toBeNull()
+      expect(h.notifying).toBeNull()
+      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Session activity: /), 'Run actions'])
+      browser.screenshot(join(artifacts, `1-default-${width}.png`))
+    }
+    await addWebhook()
+  })
+
+  it.each([
+    ['idle', 'Preview', null],
+    ['served', 'Preview :5173', null],
+    ['notifying', 'Preview :5173', 'Notifying Ops bot'],
+  ] as const)('is two rows for %s: Preview reads %s', (id, preview, notifying) => {
+    for (const width of WIDTHS) {
+      open(id, width)
+      const h = measure()
+      expectTwoRows(h, width)
+      expectHitAreas(h)
+      expect(h.preview).toBe(preview)
+      expect(h.notifying).toBe(notifying)
+      browser.screenshot(join(artifacts, `${id}-${width}.png`))
+    }
+  })
+
+  it('truncates a long waiting status at 320px beside Preview and the notifying mark', () => {
+    for (const width of WIDTHS) {
+      open('waiting', width)
+      const h = measure()
+      expect(h.status).toMatch(/^Waiting for /)
+      expect(h.preview).toBe('Preview :5173')
+      expect(h.notifying).toBe('Notifying Ops bot')
+      expectTwoRows(h, width)
+      expectHitAreas(h)
+      expectDropOrder(h)
+      browser.screenshot(join(artifacts, `waiting-${width}.png`))
+    }
+  })
+
+  it('drops whole facts by priority and keeps the status and the chevron', () => {
+    const seen = new Set<string>()
+    for (const width of [430, 390, 360, 320]) {
+      open('facts', width)
+      const h = measure()
+      expectTwoRows(h, width)
+      expectDropOrder(h)
+      for (const fact of h.summary) if (!fact.hidden) seen.add(fact.id)
+      if (width === 320) expect(h.summary.filter(f => f.hidden).map(f => f.id)).toContain('step')
+    }
+    expect(seen).toContain('workers')
+  })
+
+  it.each(WIDTHS)('opens Session activity at %spx without moving the header, inside the viewport', width => {
+    open('facts', width)
+    const before = measure()
+    browser.click(TRIGGER)
+    const panel = waitForSettledSample<{ left: number; right: number; top: number; expanded: string } | null>(browser, `(() => {
+      const p = document.querySelector('[data-slot="run-activity-popover"]');
+      if (!p || p.getAnimations().some(a => a.playState === 'running')) return null;
+      const r = p.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, expanded: document.querySelector('${TRIGGER}').getAttribute('aria-expanded') };
+    })()`, value => value !== null)!
+    const after = measure()
+    expect(panel.expanded).toBe('true')
+    expect(panel.left).toBeGreaterThanOrEqual(0)
+    expect(panel.right).toBeLessThanOrEqual(width)
+    expect(panel.top).toBeGreaterThanOrEqual(before.bar.bottom - 0.5)
+    for (const key of ['bar', 'header', 'tabs'] as const) expect(after[key]).toEqual(before[key])
+    browser.screenshot(join(artifacts, `activity-open-${width}.png`))
+    browser.click(TRIGGER)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') === null`)
+  })
+
+  it('keeps the static status pill on the other tabs', () => {
+    browser.setViewport(390, 844)
+    browser.goto(`${baseUrl}/p/${project}/tasks/served/changes`)
+    const state = waitForSettledSample<{ pill: string; trigger: boolean } | null>(browser, `(() => {
+      const pill = document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-run-status"]');
+      return pill ? { pill: pill.textContent, trigger: !!document.querySelector('${TRIGGER}') } : null;
+    })()`, value => value !== null)!
+    expect(state).toEqual({ pill: 'Needs review', trigger: false })
+  })
+})
+
+describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
+  const openMenu = () => {
+    browser.click('[data-slot="mobile-top-bar"] [aria-label="Run actions"]')
+    return waitForSettledSample<Array<{ text: string; height: number }> | null>(browser, `(() => {
+      const menu = document.querySelector('${MENU}');
+      if (!menu || menu.getAnimations().some(a => a.playState === 'running')) return null;
+      return [...menu.querySelectorAll('[role^="menuitem"]')].map(el => ({ text: el.textContent.trim(), height: el.getBoundingClientRect().height }));
+    })()`, value => value !== null)!
+  }
+  const item = (action: string) => `${MENU} [data-action="${action}"]`
+  /** The dialog is a bottom sheet on a phone: act once it has slid in and holds still. */
+  const settledDialog = (text: string) => waitForSettledSample(browser, `(() => {
+    const el = document.querySelector('[data-slot="handoff-dialog"]');
+    if (!el || !el.textContent.includes(${JSON.stringify(text)}) || el.getAnimations({ subtree: true }).some(a => a.playState === 'running')) return null;
+    return Math.abs(el.getBoundingClientRect().bottom - innerHeight) < 1 || null;
+  })()`, value => value === true)
+
+  it('hands off, sends a note and stops notifying from the menu', async () => {
+    open('handoff', 390)
+    const items = openMenu()
+    expect(items.map(i => i.text)).toContain('Hand off to webhook…')
+    for (const entry of items) expect(entry.height, entry.text).toBeGreaterThanOrEqual(44)
+    expect(browser.evaluate(`document.querySelector('[data-slot="handoff-menu-label"]')?.textContent`)).toBe('Webhook · Ops bot')
+    browser.click(item('handoff'))
+    settledDialog('Hand off to webhook')
+    browser.click('[data-action="handoff-submit"]')
+    browser.waitForFunction(`document.querySelector('${NOTIFYING}')?.getAttribute('aria-label') === 'Notifying Ops bot' && document.querySelector('[data-slot="handoff-dialog"]') === null`)
+    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify).toBe(true)
+    expect(measure().notifying).toBe('Notifying Ops bot')
+
+    expect(openMenu().map(i => i.text)).toEqual(expect.arrayContaining(['Send a note…', 'Stop notifying']))
+    browser.click(item('handoff-note'))
+    settledDialog('Send a note to the webhook')
+    browser.fill('[data-slot="handoff-note"]', 'Ping me when the PR is green')
+    browser.click('[data-action="handoff-submit"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="handoff-dialog"]') === null`)
+
+    openMenu()
+    browser.click(item('handoff-stop'))
+    browser.waitForFunction(`document.querySelector('${NOTIFYING}') === null`)
+    // The store leaves `notify` out once it is off.
+    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify ?? false).toBe(false)
+  })
+
+  it('renames the task from the menu', async () => {
+    open('rename', 390)
+    openMenu()
+    browser.click(item('rename-task'))
+    const input = waitForSettledSample<{ height: number; belowBar: boolean; focused: boolean } | null>(browser, `(() => {
+      const input = document.querySelector('[data-slot="title-input"]'), bar = document.querySelector('[data-slot="mobile-top-bar"]');
+      if (!input || !bar) return null;
+      const r = input.getBoundingClientRect();
+      return { height: r.height, belowBar: r.top >= bar.getBoundingClientRect().bottom, focused: document.activeElement === input };
+    })()`, value => value !== null)!
+    expect(input).toEqual({ height: expect.any(Number), belowBar: true, focused: true })
+    expect(input.height).toBeGreaterThanOrEqual(44)
+    browser.fill('[data-slot="title-input"]', 'Renamed from the phone menu')
+    browser.press('Enter')
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-run-title"] h1')?.textContent === 'Renamed from the phone menu'`)
+    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/rename`)).title).toBe('Renamed from the phone menu')
+  })
+})
+
+describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
+  it.each(['dark', 'light'] as const)('takes the 390px states in the %s theme', theme => {
+    for (const id of ['plain', 'idle', 'served', 'notifying', 'facts']) {
+      open(id, 390, theme)
+      measure()
+      browser.screenshot(join(artifacts, `390-${theme}-${id}.png`))
+    }
+  })
+
+  it('leaves the desktop header as it was at 1280px', () => {
+    browser.setViewport(1280, 900)
+    browser.goto(`${baseUrl}/p/${project}/tasks/served`)
+    const desktop = waitForSettledSample<{ preview: string; trigger: boolean; phoneTrigger: boolean } | null>(browser, `(() => {
+      const row = document.querySelector('[data-slot="run-title-row"]');
+      const preview = row?.querySelector('[data-slot="preview-toggle"]');
+      return preview ? { preview: preview.textContent.trim(), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
+    })()`, value => value !== null)!
+    expect(desktop).toEqual({ preview: 'Preview :5173', trigger: true, phoneTrigger: false })
+    expect(browser.count('[data-slot="run-title-row"] [data-action="handoff"]')).toBe(1)
+    browser.screenshot(join(artifacts, 'desktop-1280.png'))
+  })
+})

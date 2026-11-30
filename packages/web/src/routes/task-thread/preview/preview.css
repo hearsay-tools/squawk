@@ -78,13 +78,17 @@
 }
 
 /* Docked, the transcript column is half the screen and the task header cannot spend it all on chips:
- * the title keeps one truncated line on its own row and the status pill and actions sit under it. */
-[data-slot='task-split'][data-pane='open'] [data-slot='run-header'] {
-  padding-inline: 16px;
-  padding-block-start: 14px;
-}
-[data-slot='task-split'][data-pane='open'] [data-slot='run-tabs'] {
-  margin-block-start: 6px;
+ * the title keeps one truncated line on its own row and the status pill and actions sit under it.
+ * Docked only: on a phone the pane covers the screen, and the header under it keeps the tab row
+ * flush under the top bar (hearsay-tools/squawk#4581). */
+@media (min-width: 768px) {
+  [data-slot='task-split'][data-pane='open'] [data-slot='run-header'] {
+    padding-inline: 16px;
+    padding-block-start: 14px;
+  }
+  [data-slot='task-split'][data-pane='open'] [data-slot='run-tabs'] {
+    margin-block-start: 6px;
+  }
 }
 @container (max-width: 640px) {
   [data-slot='task-split'][data-pane='open'] [data-slot='run-title-row'] { flex-wrap: wrap; row-gap: 6px; column-gap: 8px; }

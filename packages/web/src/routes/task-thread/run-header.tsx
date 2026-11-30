@@ -2,7 +2,7 @@ import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AppWindowIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
 import { CircleDotIcon, CopyIcon, EllipsisIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
 import { deleteRun } from '@/api/client'
@@ -19,7 +19,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-api-client/contract/task-options'
 import { TitleEditInput, useTitleEditor } from '@/components/editable-title'
 import { Pill } from '@/components/pill'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { ReferenceStatusGlyph } from '@/components/reference-chip'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
@@ -57,7 +57,7 @@ import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun 
 import { CompletionStatus } from './completion-status'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
-import { HandoffAction, useHandoffActionVisible } from './handoff-action'
+import { HandoffAction, HandoffMenuItems, NotifyingStatus, useHandoff } from './handoff-action'
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
@@ -141,13 +141,32 @@ export function previewToggleLabel(servers: readonly { port: number }[], agentLi
   return `Preview :${first.port}${entries > 1 ? ` +${entries - 1}` : ''}`
 }
 
-function PreviewToggle({ servers }: { servers: ApiRun['previewServers'] & object }) {
+/** The phone top bar's Preview (hearsay-tools/squawk#4581) is an icon button named by the same
+ *  label: quiet with no entry, in the foreground colour with one, and the dot while frames flow. */
+function PreviewToggle({ servers, icon = false }: { servers: ApiRun['previewServers'] & object; icon?: boolean }) {
   const pane = usePreviewPane()
   if (pane === null) return null // no pane to open here (the git tabs)
   const agentLive = pane.agentLive === true
   const first = servers[0]
   const entries = servers.length + (agentLive ? 1 : 0)
   const request = entries !== 1 ? {} : first ? { port: first.port } : { agent: true as const }
+  if (icon) {
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        data-slot="preview-toggle"
+        data-entries={entries}
+        aria-pressed={pane.open}
+        aria-label={previewToggleLabel(servers, agentLive)}
+        className={cn('relative', entries > 0 ? 'text-foreground' : 'text-soft-foreground')}
+        onClick={() => pane.openPane(request)}
+      >
+        <AppWindowIcon aria-hidden="true" />
+        {pane.live ? <StatusDot tone="success" aria-hidden="true" data-slot="preview-live-dot" className="absolute top-2 right-2" /> : null}
+      </Button>
+    )
+  }
   return (
     <Button
       variant="outline"
@@ -226,6 +245,11 @@ function DesktopHeaderStatus({
   )
 }
 
+/** Preview shows where the run has a worktree and the host can preview; the pane decides the rest. */
+function headerPreviewToggle(run: ApiRun, previewCapable: boolean, icon: boolean) {
+  return run.worktreePath && previewCapable ? <PreviewToggle servers={run.previewServers ?? []} icon={icon} /> : null
+}
+
 function headerArchiveButton(run: ApiRun, flags: ReturnType<typeof runActionFlags>, isDesktop: boolean) {
   return isDesktop && !run.archiveBlocker && flags.archive ? <ArchiveButton run={run} /> : null
 }
@@ -247,58 +271,26 @@ function AutoArchiveNote({ run }: { run: ApiRun }) {
     : null
 }
 
-/** Pushed phone screen: the controls the dropped title row used to carry, in a row of their
- *  own (hearsay-tools/cezarion#621) — rendered only when one of them applies, so an empty row never sits between
- *  the top bar and the tabs. */
-function MobileActionsRow({ shown, run, previewToggle }: {
-  shown: boolean
+/** The phone status line under the title (hearsay-tools/squawk#4581): on the Session tab the
+ *  Activity trigger, elsewhere the static status pill; then the Archived pill and the notifying
+ *  mark. One line that never wraps: the trigger's facts leave first. The room is the column's
+ *  width, which the trigger's facts measure against (`MOBILE_STATUS_ROOM`). */
+function MobileStatusLine({ run, statusLine, activityTrigger }: {
   run: ApiRun
-  previewToggle: ReactNode
+  statusLine: ReturnType<typeof runStatusLine>
+  activityTrigger: ReactNode | undefined
 }) {
-  const handoffVisible = useHandoffActionVisible(run)
-  return shown && (previewToggle || handoffVisible) ? (
-    <div data-slot="run-mobile-actions" className="flex flex-wrap items-center gap-2 pt-2">
-      {previewToggle}
-      <HandoffAction run={run} />
-    </div>
-  ) : null
-}
-
-/** Pushed phone Session screen: combines the mobile Activity trigger with Preview and Webhook
- *  controls into one 44px bar below the tabs instead of stacking separate rows. */
-function MobileSessionBar({
-  isDesktop,
-  phoneBar,
-  run,
-  previewToggle,
-  mobileActivitySlot,
-}: {
-  isDesktop: boolean
-  phoneBar: boolean
-  run: ApiRun
-  previewToggle: ReactNode
-  mobileActivitySlot: ReactNode | undefined
-}) {
-  const handoffVisible = useHandoffActionVisible(run)
-  if (isDesktop || !mobileActivitySlot) return null
-  const hasActions = phoneBar && (Boolean(previewToggle) || handoffVisible)
+  const { attention } = statusLine
   return (
-    <div
-      data-slot={hasActions ? 'run-mobile-actions' : undefined}
-      data-mobile-session-bar={phoneBar || undefined}
-      className={cn(
-        'flex flex-wrap items-center gap-2 md:hidden',
-        phoneBar && 'border-t border-border py-1',
-      )}
-    >
-      {mobileActivitySlot}
-      {hasActions ? (
-        <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2">
-          {previewToggle}
-          <HandoffAction run={run} />
-        </span>
-      ) : null}
-    </div>
+    <span data-slot="mobile-status-room" className="flex min-w-0">
+      <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
+        {activityTrigger ?? (
+          <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
+        )}
+        <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
+        <NotifyingStatus run={run} />
+      </span>
+    </span>
   )
 }
 
@@ -419,7 +411,7 @@ export function RunHeader({
   onMarkedUnread?: (() => void) | undefined
   /** Replaces the desktop status pill on the Session tab with the interactive Activity trigger. */
   desktopActivitySlot?: ReactNode | undefined
-  /** Renders the compact 44px mobile Activity strip in the Session header below the tabs. */
+  /** The phone Activity trigger: the status line under the title in the shell's top bar. */
   mobileActivitySlot?: ReactNode | undefined
 }) {
   const attention = deriveAttention(run)
@@ -427,6 +419,10 @@ export function RunHeader({
   const [notesOpen, setNotesOpen] = useState(false)
   const [openChooser, setOpenChooser] = useState(false)
   const actions = useRunActions(run, onMarkedUnread)
+  // The phone renames from the run actions menu (hearsay-tools/squawk#4581): the menu starts the
+  // editor that the top bar's title anchors, and focus returns to the menu's button.
+  const titleEditor = useRunTitleEditor(run)
+  const kebabRef = useRef<HTMLButtonElement>(null)
 
   // The queue position a parked run shows in its pill ("queued #2"). Reads the shared runs-list
   // query — already warm from the sidebar quick-list — because position is a property of the
@@ -456,13 +452,13 @@ export function RunHeader({
   const activeItem = typeof tab === 'object' ? tab : null
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem)
   const previewCapable = health.data?.capabilities?.preview === true
-  const previewToggle = run.worktreePath && previewCapable
-    ? <PreviewToggle servers={run.previewServers ?? []} />
-    : null
+  const previewToggle = headerPreviewToggle(run, previewCapable, false)
   const actionsKebab = (
     <ActionsKebab
       run={run}
       actions={actions}
+      triggerRef={kebabRef}
+      onRename={phoneBar ? titleEditor.editor.begin : undefined}
       onOpenChooser={() => setOpenChooser(true)}
       onToggleNotes={() => setNotesOpen((open) => !open)}
     />
@@ -488,19 +484,18 @@ export function RunHeader({
       <div className="w-full">
         <WorkerParentLink run={run} />
         {/* Pushed phone screen (#621): the shell's top bar carries back, the title with the
-            run's compact status pill under it, and the run actions. The full status line, with
-            its next check, stays in Session activity (hearsay-tools/cezarion#1333). */}
+            status line under it, Preview and the run actions. The header below is the tab row
+            alone (hearsay-tools/squawk#4581). The full status line, with its next check, stays
+            in Session activity (hearsay-tools/cezarion#1333). */}
         {barSlot ? (
           <MobileRunBarPortal slot={barSlot}>
             <MobileRunTitle
               run={run}
-              status={
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="max-w-full self-start truncate px-2 py-px text-xs leading-4">{statusLine.label}</Pill>
-                  <ArchivedPill archived={run.archived} className="px-2 py-px text-xs leading-4" />
-                </span>
-              }
+              title={titleEditor}
+              returnFocus={kebabRef}
+              status={<MobileStatusLine run={run} statusLine={statusLine} activityTrigger={mobileActivitySlot} />}
             />
+            {headerPreviewToggle(run, previewCapable, true)}
             <WorkerParentLink run={run} compact />
             {actionsKebab}
           </MobileRunBarPortal>
@@ -527,12 +522,6 @@ export function RunHeader({
           </div>
         )}
 
-        <MobileActionsRow
-          shown={barSlot !== null && !mobileActivitySlot}
-          run={run}
-          previewToggle={previewToggle}
-        />
-
         <RunTabs
           run={run}
           tab={tab}
@@ -541,14 +530,6 @@ export function RunHeader({
           overflowItemTabs={overflowItemTabs}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
-        />
-
-        <MobileSessionBar
-          isDesktop={isDesktop}
-          phoneBar={phoneBar}
-          run={run}
-          previewToggle={previewToggle}
-          mobileActivitySlot={mobileActivitySlot}
         />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}
@@ -656,43 +637,44 @@ function EditableTitle({ run }: { run: ApiRun }) {
   )
 }
 
-/** The phone top bar's title (#621, #737): the 15px/600 title and, as its SIBLING, the 44px rename
- *  button. The bar shows no status (hearsay-tools/cezarion#1333): the Session activity card does.
- *  The 44px input cannot sit in the bar, so renaming opens it in a popover anchored under the
- *  pencil; the same `useTitleEditor` machine (Enter/blur commit, Escape cancel). */
-function MobileRunTitle({ run, status }: { run: ApiRun; status: ReactNode }) {
-  const { title, editor } = useRunTitleEditor(run)
+/** The phone top bar's title (#621, #737): the 15px/600 title and the status line under it. The
+ *  44px input cannot sit in the bar, so renaming opens it in a popover anchored under the title;
+ *  the run actions menu starts it on a phone (hearsay-tools/squawk#4581). The same `useTitleEditor`
+ *  machine (Enter/blur commit, Escape cancel); on close, focus returns to the menu's button. */
+function MobileRunTitle({ run, title: { title, editor }, returnFocus, status }: {
+  run: ApiRun
+  title: ReturnType<typeof useRunTitleEditor>
+  returnFocus: RefObject<HTMLButtonElement | null>
+  status: ReactNode
+}) {
   return (
     <Popover
       open={editor.editing}
       onOpenChange={(open) => {
-        if (open) editor.begin()
-        else editor.commit()
+        if (!open) editor.commit()
       }}
     >
-      <div data-slot="mobile-run-title" className="flex min-w-0 flex-1 flex-col gap-1">
-        {/* Two lines tell apart tasks that share a prefix; the shell's top bar grows past 56px
-            to hold both lines, the gap and the status pill with room above and below. */}
-        <h1 className="line-clamp-2 break-words text-[15px] leading-[18px] font-semibold text-foreground" title={run.task}>{title}</h1>
-        {status}
-      </div>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="Rename task"
-          className="flex size-11 shrink-0 items-center justify-center rounded-sm text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-        >
-          <PencilIcon className="size-3.5" aria-hidden="true" />
-        </button>
-      </PopoverTrigger>
+      <PopoverAnchor asChild>
+        <div data-slot="mobile-run-title" className="flex min-w-0 flex-1 flex-col gap-1">
+          {/* Two lines tell apart tasks that share a prefix; the shell's top bar grows past 56px
+              to hold both lines, the gap and the status line with room above and below. */}
+          <h1 className="line-clamp-2 break-words text-[15px] leading-[18px] font-semibold text-foreground" title={run.task}>{title}</h1>
+          {status}
+        </div>
+      </PopoverAnchor>
       <PopoverContent
-        align="end"
+        align="start"
+        sideOffset={12}
         className="w-64 max-w-[calc(100vw-16px)] p-2"
         // Radix dismisses on a document-level Escape before the input's own handler runs, and a
         // dismissal commits. Escape must abandon the draft, so cancel here and stop the dismissal.
         onEscapeKeyDown={(event) => {
           event.preventDefault()
           editor.cancel()
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          returnFocus.current?.focus()
         }}
       >
         <TitleEditInput editor={editor} className="text-[16px] font-semibold" />
@@ -705,11 +687,16 @@ function MobileRunTitle({ run, status }: { run: ApiRun; status: ReactNode }) {
 function ActionsKebab({
   run,
   actions,
+  triggerRef,
+  onRename,
   onToggleNotes,
   onOpenChooser,
 }: {
   run: ApiRun
   actions: RunActions
+  triggerRef: RefObject<HTMLButtonElement | null>
+  /** Phone only (hearsay-tools/squawk#4581): "Rename" in the menu starts the top bar's editor. */
+  onRename?: (() => void) | undefined
   onToggleNotes: () => void
   onOpenChooser: () => void
 }) {
@@ -720,17 +707,39 @@ function ActionsKebab({
   const [archiveConfirm, setArchiveConfirm] = useState(false)
   const completionPatch = usePatchRun(run.id)
   const completionHelpId = useId()
+  // Phone only: the hand-off moves into this menu (hearsay-tools/squawk#4581). Its dialog renders
+  // beside the menu, so it stays open after the menu closes.
+  const handoff = useHandoff(run)
+  // The editor opens once the menu has closed: the menu returns focus to its button as it closes,
+  // which would blur the new input and commit it at once.
+  const renameRequested = useRef(false)
   return (
     <>
     <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
+    {desktop ? null : handoff.dialog}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Run actions">
+        <Button ref={triggerRef} variant="ghost" size="icon" aria-label="Run actions">
           <EllipsisIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" data-slot="run-actions-menu" className="w-[270px] max-w-[calc(100vw-2rem)] p-3">
+      <DropdownMenuContent
+        align="end"
+        data-slot="run-actions-menu"
+        className="w-[270px] max-w-[calc(100vw-2rem)] p-3"
+        onCloseAutoFocus={(event) => {
+          if (!renameRequested.current) return
+          renameRequested.current = false
+          event.preventDefault()
+          onRename?.()
+        }}
+      >
         <DropdownMenuLabel className="px-2 py-3 text-[12px] font-normal text-muted-foreground">TASK ACTIONS</DropdownMenuLabel>
+        {onRename ? (
+          <DropdownMenuItem data-action="rename-task" className="min-h-11" onSelect={() => { renameRequested.current = true }}>
+            <PencilIcon aria-hidden="true" /> Rename
+          </DropdownMenuItem>
+        ) : null}
         {!desktop && flags.archive && !run.archiveBlocker ? <DropdownMenuItem disabled={archive.isPending} onSelect={() => run.archived ? archive.mutate(false) : setArchiveConfirm(true)}>{archiveActionLabel(run)}</DropdownMenuItem> : null}
         <DropdownMenuItem onSelect={onToggleNotes}>
           <FileTextIcon aria-hidden="true" /> Notes / handoff
@@ -759,6 +768,7 @@ function ActionsKebab({
             {run.pinned ? 'Unpin task' : 'Pin task'}
           </DropdownMenuCheckboxItem>
         ) : null}
+        {desktop ? null : <HandoffMenuItems handoff={handoff} />}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">AFTER DONE</DropdownMenuLabel>
         <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-11" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}

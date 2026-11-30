@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
+import { cn } from '@/lib/utils'
+
 export interface SummaryItem {
   id: string
   /** Smaller values disappear first. Equal priorities disappear together. */
@@ -18,8 +20,10 @@ export interface SummaryItem {
  * summary's own width follows what it shows. It is a selector for an ancestor whose only child
  * is that parent and whose width does not depend on the content. The width that child leaves
  * unused counts as space for the summary. A selector, not a ref: an ancestor's ref is not yet
- * set when this layout effect first runs. */
-export function ActivitySummary({ items, lead = 0, room }: { items: SummaryItem[]; lead?: number; room?: string }) {
+ * set when this layout effect first runs.
+ * `className` sets the line's height and text size where it sits in a shorter line (the phone
+ * status line, hearsay-tools/squawk#4581). */
+export function ActivitySummary({ items, lead = 0, room, className }: { items: SummaryItem[]; lead?: number; room?: string; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [cutoff, setCutoff] = useState(-Infinity)
   useLayoutEffect(() => {
@@ -57,7 +61,7 @@ export function ActivitySummary({ items, lead = 0, room }: { items: SummaryItem[
     return () => observer.disconnect()
   }, [items, lead, room])
   return (
-    <span ref={ref} data-slot="activity-summary" className="relative flex h-[max(1.5em,22px)] min-w-0 flex-1 items-center gap-2.5 overflow-clip whitespace-nowrap text-[13px] font-normal text-muted-foreground tabular-nums">
+    <span ref={ref} data-slot="activity-summary" className={cn('relative flex h-[max(1.5em,22px)] min-w-0 flex-1 items-center gap-2.5 overflow-clip whitespace-nowrap text-[13px] font-normal text-muted-foreground tabular-nums', className)}>
       {items.map(item => {
         const hidden = item.priority <= cutoff
         const first = item === items.find(candidate => candidate.priority > cutoff)

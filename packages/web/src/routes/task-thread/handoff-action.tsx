@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react'
 import { useNotifyRun, useProjects } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { ChevronDownIcon } from '@/components/design-icons'
+import { Pill } from '@/components/pill'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import {
@@ -19,6 +20,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
@@ -31,7 +33,8 @@ import { taskWebhooks, webhookLabel, webhookNames, type TaskWebhookTarget } from
  * "Hand off" (#589, spec 2026-09-25-task-webhook-handoff): give the rest of a task to the bot
  * behind the project's task webhook with one click. The button opens a dialog with an optional
  * note — a bottom sheet on a phone — and, once on, becomes a "Notifying" chip whose menu sends
- * another note or stops notifying.
+ * another note or stops notifying. On a phone the same actions are items of the run actions menu,
+ * and a send icon beside the status marks a run that notifies (hearsay-tools/squawk#4581).
  *
  * The note goes to the webhook only, never into the agent session, and the dialog says so: a
  * user who wants the agent to know something writes to the agent. Rendered only when there is
@@ -51,23 +54,17 @@ function useTaskWebhooks(): TaskWebhookTarget[] {
 const destinations = (targets: readonly TaskWebhookTarget[]) =>
   targets.map((target) => `${target.name}: ${webhookLabel(target.url)}`).join('\n')
 
-/** Whether `HandoffAction` renders anything for this run — for a container that should not
- *  render an empty row around it (the phone actions row, hearsay-tools/cezarion#1333). */
-export function useHandoffActionVisible(run: ApiRun): boolean {
-  const webhooks = useWebhooksAvailability()
-  const targets = useTaskWebhooks()
-  return webhooks !== 'absent' && (targets.length > 0 || run.notify === true)
-}
-
-export function HandoffAction({ run }: { run: ApiRun }) {
+/** The hand-off state of one run, shared by the desktop button and the phone run-actions menu
+ *  (hearsay-tools/squawk#4581). `visible` is the one rule for both: the webhooks plugin is present,
+ *  and the project has a task webhook or this run still notifies one that was removed. `dialog` is
+ *  the hand-off and note dialog; the caller renders it outside any menu, so it outlives the menu. */
+export function useHandoff(run: ApiRun) {
   const webhooks = useWebhooksAvailability()
   const targets = useTaskWebhooks()
   const reachable = targets.length > 0
   const notify = useNotifyRun(run.id)
-  const [dialog, setDialog] = useState<'handoff' | 'note' | null>(null)
-
+  const [mode, setMode] = useState<'handoff' | 'note' | null>(null)
   const notifying = run.notify === true
-  if (webhooks === 'absent' || (!reachable && !notifying)) return null
 
   const stop = () =>
     notify.mutate(
@@ -77,6 +74,46 @@ export function HandoffAction({ run }: { run: ApiRun }) {
         onError: (error: Error) => toast(`Could not stop notifying. ${error.message}`, { tone: 'danger' }),
       },
     )
+
+  const dialog = reachable ? (
+    <HandoffDialog
+      mode={mode}
+      targets={targets}
+      pending={notify.isPending}
+      onOpenChange={(open) => !open && setMode(null)}
+      onSubmit={(message) =>
+        notify.mutate(
+          { notify: true, ...(message ? { message } : {}) },
+          {
+            onSuccess: () => {
+              setMode(null)
+              toast(mode === 'note' ? 'Note sent to the webhook' : 'Handed off to the webhook')
+            },
+            onError: (error: Error) => toast(`Could not hand off. ${error.message}`, { tone: 'danger' }),
+          },
+        )
+      }
+    />
+  ) : null
+
+  return {
+    visible: webhooks !== 'absent' && (reachable || notifying),
+    notifying,
+    reachable,
+    targets,
+    pending: notify.isPending,
+    open: setMode,
+    stop,
+    dialog,
+  }
+}
+
+type Handoff = ReturnType<typeof useHandoff>
+
+export function HandoffAction({ run }: { run: ApiRun }) {
+  const handoff = useHandoff(run)
+  if (!handoff.visible) return null
+  const { notifying, reachable, targets } = handoff
 
   return (
     <>
@@ -106,11 +143,11 @@ export function HandoffAction({ run }: { run: ApiRun }) {
               </DropdownMenuLabel>
             ) : null}
             {reachable ? (
-              <DropdownMenuItem className="min-h-11" onSelect={() => setDialog('note')}>
+              <DropdownMenuItem className="min-h-11" onSelect={() => handoff.open('note')}>
                 <MessageSquareIcon aria-hidden="true" /> Send a note…
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem variant="destructive" className="min-h-11" disabled={notify.isPending} onSelect={stop}>
+            <DropdownMenuItem variant="destructive" className="min-h-11" disabled={handoff.pending} onSelect={handoff.stop}>
               <BellOffIcon aria-hidden="true" /> Stop notifying
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -121,33 +158,66 @@ export function HandoffAction({ run }: { run: ApiRun }) {
           data-action="handoff"
           className="max-md:px-0"
           aria-label="Hand off to webhook"
-          onClick={() => setDialog('handoff')}
+          onClick={() => handoff.open('handoff')}
         >
           <SendIcon aria-hidden="true" />
           <span className="max-md:sr-only">Hand off</span>
         </Button>
       )}
-      {reachable ? (
-        <HandoffDialog
-          mode={dialog}
-          targets={targets}
-          pending={notify.isPending}
-          onOpenChange={(open) => !open && setDialog(null)}
-          onSubmit={(message) =>
-            notify.mutate(
-              { notify: true, ...(message ? { message } : {}) },
-              {
-                onSuccess: () => {
-                  setDialog(null)
-                  toast(dialog === 'note' ? 'Note sent to the webhook' : 'Handed off to the webhook')
-                },
-                onError: (error: Error) => toast(`Could not hand off. ${error.message}`, { tone: 'danger' }),
-              },
-            )
-          }
-        />
-      ) : null}
+      {handoff.dialog}
     </>
+  )
+}
+
+/** The phone run-actions menu's webhook group (hearsay-tools/squawk#4581): a label that names the
+ *  webhooks, then "Hand off to webhook…", or "Send a note…" and "Stop notifying" while the run
+ *  notifies. A run that notifies a removed webhook keeps "Stop notifying" only. */
+export function HandoffMenuItems({ handoff }: { handoff: Handoff }) {
+  if (!handoff.visible) return null
+  const { notifying, reachable, targets } = handoff
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel data-slot="handoff-menu-label" className="truncate px-2 py-3 text-[12px] font-normal text-muted-foreground uppercase" title={reachable ? destinations(targets) : undefined}>
+        {reachable ? `Webhook · ${webhookNames(targets)}` : 'Webhook'}
+      </DropdownMenuLabel>
+      {notifying ? (
+        <>
+          {reachable ? (
+            <DropdownMenuItem data-action="handoff-note" className="min-h-11" onSelect={() => handoff.open('note')}>
+              Send a note…
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem data-action="handoff-stop" variant="destructive" className="min-h-11" disabled={handoff.pending} onSelect={handoff.stop}>
+            Stop notifying
+          </DropdownMenuItem>
+        </>
+      ) : (
+        <DropdownMenuItem data-action="handoff" className="min-h-11" onSelect={() => handoff.open('handoff')}>
+          Hand off to webhook…
+        </DropdownMenuItem>
+      )}
+    </>
+  )
+}
+
+/** The phone status line's notifying mark (hearsay-tools/squawk#4581): a send icon in the success
+ *  colour beside the status while the run notifies. No visible text and not a control; its name
+ *  says it notifies and which webhooks. Hidden with the webhooks plugin, as every webhook surface. */
+export function NotifyingStatus({ run }: { run: ApiRun }) {
+  const webhooks = useWebhooksAvailability()
+  const targets = useTaskWebhooks()
+  if (run.notify !== true || webhooks === 'absent') return null
+  return (
+    <Pill
+      data-slot="notifying-status"
+      role="img"
+      aria-label={targets.length > 0 ? `Notifying ${webhookNames(targets)}` : 'Notifying'}
+      title={targets.length > 0 ? destinations(targets) : undefined}
+      className="shrink-0 px-2 py-px leading-4"
+    >
+      <SendIcon aria-hidden="true" className="size-3 text-success" />
+    </Pill>
   )
 }
 
