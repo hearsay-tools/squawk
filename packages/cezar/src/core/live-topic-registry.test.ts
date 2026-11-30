@@ -48,10 +48,17 @@ describe('live-topic-registry', () => {
     ['double hyphen', 'my--topic'],
     ['leading digit', '1topic'],
     ['space', 'my topic'],
-    ['over 64 chars', 'a'.repeat(65)],
+    ['over 55 chars (exceeds 128-char wire limit with max project id)', 'a'.repeat(56)],
   ])('refuses an id that is not a lowercase slug: %s', async (_label, badId) => {
     const reg = await fresh();
     expect(() => reg.registerLiveTopic(topic(badId))).toThrow(/lowercase slug/);
+  });
+
+  it('accepts a 55-char slug so <id>:project:<64-char project id> fits the 128-char wire limit', async () => {
+    const reg = await fresh();
+    const maxId = 'a'.repeat(reg.MAX_LIVE_TOPIC_ID_LENGTH);
+    expect(`${maxId}:project:${'p'.repeat(64)}`).toHaveLength(128);
+    expect(() => reg.registerLiveTopic(topic(maxId))).not.toThrow();
   });
 
   it.each(['activity', 'health', 'home'])('refuses reserved core topic prefix %s', async (reserved) => {

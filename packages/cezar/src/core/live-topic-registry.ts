@@ -38,7 +38,9 @@ export interface LiveTopicDefinition {
 }
 
 const LIVE_TOPIC_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const MAX_LIVE_TOPIC_ID_LENGTH = 64;
+// Keeps `<id>:project:<projectId>` within the 128-character WebSocket topic limit (`ws.ts`)
+// for the longest 64-character project slug (`workspace/projects.ts` `SLUG_MAX`): 55 + 9 + 64 = 128.
+export const MAX_LIVE_TOPIC_ID_LENGTH = 55;
 
 const topics = createKeyedRegistry<string, LiveTopicDefinition>({
   name: 'Live topics',
