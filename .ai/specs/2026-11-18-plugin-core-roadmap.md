@@ -403,8 +403,9 @@ artifacts (`artifacts/store.ts`, folder `runs/<run id>-artifacts`) and user atta
 (`workflows/attachment-path.ts`, folder `runs/<run id>-images`). The epic's spec decides
 whether attachments move onto the store in that epic.
 
-After it, the non-worker entries of `layer-import.baseline.json` belong to preview, autosave,
-activity, agent config and server install.
+This epic removes no entry from `layer-import.baseline.json`. By the layer of each entry's
+target, the 17 non-worker entries belong to preview (5), autosave (4), activity (2), agent
+config (2), runner install (2) and server install (2).
 
 ### Step 6: cockpit slots
 
