@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
@@ -25,6 +25,7 @@ import { CommitDialog } from './commit-dialog'
 import { buildFileTree, type TreeDir } from './file-tree'
 import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 import { GitToolbar } from './git-toolbar'
+import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
 /**
  * `/tasks/:id/changes` — the session git view's Changes tab (spec §"Session git view —
@@ -58,9 +59,7 @@ function ChangesView({ run }: { run: ApiRun }) {
   const [mode, setMode] = useState<DiffMode>('unified')
   const [wrap, setWrap] = useState(true)
   const [preview, setPreview] = useState(false)
-  const [selected, setSelected] = useState<string | null>(null)
   const [commitOpen, setCommitOpen] = useState(false)
-  const diffRef = useRef<DiffHandle | null>(null)
 
   const queryClient = useQueryClient()
   const invalidateRuns = () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
@@ -99,15 +98,7 @@ function ChangesView({ run }: { run: ApiRun }) {
       onError(error)
     },
   })
-  // Diff pane "open in default app" (#365, local mode only) — the mutation itself is safe to
-  // wire unconditionally; only its trigger (the `onOpenInApp` prop below) is capability-gated.
-  const openImage = useMutation({
-    mutationFn: (path: string) => openRunFileInApp(run.id, path),
-    onError,
-  })
-
-  // A 409 from /changes is an answer, not an outage: "no worktree — …" (or a git failure).
-  const changesRefused = changes.isError && changes.error instanceof ApiError && changes.error.status === 409
+  const changesRefused = isChangesRefused(changes)
 
   const bar = gitActionPolicy({
     run,
@@ -142,18 +133,10 @@ function ChangesView({ run }: { run: ApiRun }) {
   }
 
   const files = changes.data?.files ?? []
-  const tree = useMemo(() => buildFileTree(files), [files])
   const hasMarkdown = useMemo(() => files.some(canPreviewMarkdown), [files])
 
   // Phones force unified (the split toggle only exists ≥md); wrap is theirs to switch.
   const effectiveMode: DiffMode = desktop ? mode : 'unified'
-
-  // Through the facade's handle, not the DOM: past `diff-scroll.ts`'s threshold the diff is
-  // virtualized and the picked file may not be mounted to scroll to.
-  const selectFile = (path: string) => {
-    setSelected(path)
-    diffRef.current?.scrollToPath(path)
-  }
 
   return (
     <ReadingPage route="task-changes" density={pageShellDensity(files.length)} flushPadding>
@@ -173,6 +156,49 @@ function ChangesView({ run }: { run: ApiRun }) {
         onAction={onAction}
       />
 
+      <ChangesPane run={run} mode={effectiveMode} wrap={wrap} preview={preview} />
+
+      <CommitDialog run={run} open={commitOpen} onOpenChange={setCommitOpen} />
+    </ReadingPage>
+  )
+}
+
+/**
+ * The Changes body without the run header and git toolbar: the repointed-HEAD note, the file
+ * tree and the diff over `GET /api/runs/:id/changes`. It reads the same changes query as the
+ * toolbar above it. The selected file is the task's own (`selected-file.ts`): the diff scrolls to
+ * it once the changes load, and a tree pick updates it. At the review gate each diff line takes a
+ * note for the Send back box.
+ */
+export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false }: {
+  run: ApiRun
+  mode?: DiffMode
+  wrap?: boolean
+  preview?: boolean
+}) {
+  const health = useHealth()
+  const changes = useRunChanges(run.id, engineOwnsRun(run))
+  // Diff pane "open in default app" (#365, local mode only) — the mutation itself is safe to
+  // wire unconditionally; only its trigger (the `onOpenInApp` prop below) is capability-gated.
+  const openImage = useMutation({
+    mutationFn: (path: string) => openRunFileInApp(run.id, path),
+    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+  })
+  const changesRefused = isChangesRefused(changes)
+  const files = changes.data?.files ?? []
+  const tree = useMemo(() => buildFileTree(files), [files])
+  const selected = useSelectedFile(run.id)
+  const diffRef = useRevealSelectedFile(run.id, 'changes', changes.data?.files)
+
+  // Through the facade's handle, not the DOM: past `diff-scroll.ts`'s threshold the diff is
+  // virtualized and the picked file may not be mounted to scroll to.
+  const selectFile = (path: string) => {
+    setSelectedFile(run.id, path)
+    diffRef.reveal(path)
+  }
+
+  return (
+    <>
       {changes.data?.repointedHead ? (
         <p data-slot="repointed-head-note" className="border-b px-4 py-2 text-xs text-soft-foreground md:px-9">
           HEAD is on <code>{changes.data.repointedHead.headBranch}</code>, not this task&apos;s branch{' '}
@@ -188,7 +214,7 @@ function ChangesView({ run }: { run: ApiRun }) {
           selected={selected}
           selectFile={selectFile}
           diffRef={diffRef}
-          effectiveMode={effectiveMode}
+          effectiveMode={mode}
           effectiveWrap={wrap}
           preview={preview}
           localHandoff={health.data?.capabilities.localHandoff}
@@ -197,10 +223,13 @@ function ChangesView({ run }: { run: ApiRun }) {
           onNote={run.status === 'review' ? (anchor, note) => addLineNote(run.id, anchor, note) : undefined}
         />
       </ChangesState>
-
-      <CommitDialog run={run} open={commitOpen} onOpenChange={setCommitOpen} />
-    </ReadingPage>
+    </>
   )
+}
+
+/** A 409 from /changes is an answer, not an outage: "no worktree — …" (or a git failure). */
+function isChangesRefused(changes: ReturnType<typeof useRunChanges>): boolean {
+  return changes.isError && changes.error instanceof ApiError && changes.error.status === 409
 }
 
 function ChangesState({ changes, changesRefused, fileCount, children }: {

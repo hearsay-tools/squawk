@@ -11,12 +11,14 @@ import type { GitActionBar } from '@/lib/git-actions'
 
 import { resetReviewNotesDrafts, reviewNotesDraft } from '../task-thread/review-notes-drafts'
 import { GitToolbar } from './git-toolbar'
-import { TaskChangesRoute } from './task-changes'
+import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
+import { ChangesPane, TaskChangesRoute } from './task-changes'
 
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
   vi.unstubAllGlobals()
+  resetSelectedFiles()
 })
 
 // ---- fixtures --------------------------------------------------------------------------------
@@ -655,5 +657,78 @@ describe('diff line notes on the Changes tab', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
 
     expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull()
+  })
+})
+
+describe('the task\'s selected file on the Changes tab', () => {
+  const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+  afterEach(() => {
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  /** The file cards the diff scrolled into view, by path. */
+  function scrolledPaths() {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    return () => scrollIntoView.mock.contexts
+      .map((element) => (element as HTMLElement).dataset.path)
+      .filter((path) => path !== undefined)
+  }
+
+  it('opens at the task\'s selected file once the changes load', async () => {
+    const scrolled = scrolledPaths()
+    setSelectedFile('r1', 'src/util/a.ts')
+    stubFetch()
+    renderChangesRoute()
+
+    await waitFor(() => expect(scrolled()).toEqual(['src/util/a.ts']))
+    expect(document.querySelector('[data-slot="tree-file"][aria-current="true"]')?.getAttribute('data-path')).toBe('src/util/a.ts')
+  })
+
+  it('stays at the top when the selected file is no longer changed', async () => {
+    const scrolled = scrolledPaths()
+    setSelectedFile('r1', 'src/removed.ts')
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(scrolled()).toEqual([])
+  })
+
+  it('makes a file picked in the tree the task\'s selected file', async () => {
+    const scrolled = scrolledPaths()
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    fireEvent.click(document.querySelector('[data-slot="tree-file"][data-path="notes.md"]')!)
+
+    expect(selectedFile('r1')).toBe('notes.md')
+    expect(scrolled()).toEqual(['notes.md'])
+  })
+})
+
+describe('ChangesPane', () => {
+  it('renders the tree and the diff without the run header or git toolbar, with line notes and the selected file', async () => {
+    const scrollIntoView = vi.fn()
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    setSelectedFile('r1', 'notes.md')
+    stubFetch()
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <ChangesPane run={RUN} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    expect(document.querySelector('[data-slot="run-header"]')).toBeNull()
+    expect(document.querySelector('[data-slot="git-toolbar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="changes-tree"]')).not.toBeNull()
+    await waitFor(() => expect((scrollIntoView.mock.contexts[0] as HTMLElement | undefined)?.dataset.path).toBe('notes.md'))
+    expect(screen.getAllByRole('button', { name: 'Add a note on this hunk' })).toHaveLength(2)
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
   })
 })
