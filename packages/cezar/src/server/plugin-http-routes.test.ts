@@ -19,6 +19,7 @@ import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { ProjectContexts } from './project-context.ts';
 import { createApp, projectRouteManifest } from './server.ts';
+import { compileHttpRoutePattern, pluginManagedBodyLimitMatcher } from './plugin-http-routes.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import '../built-in-run-slots.testkit.ts';
 
@@ -295,5 +296,100 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
     expect((await apiRequest(app, '/api/v1/automations')).status).toBe(404);
     expect((await apiRequest(app, '/api/v1/p/default/automations')).status).toBe(404);
     expect((await apiRequest(app, '/api/v1/automation-checks/check-1')).status).toBe(404);
+  });
+
+  it('exempts exact and pattern managesBodyLimit routes while keeping the global body limit on non-exempt routes', async () => {
+    const gatewayPattern = compileHttpRoutePattern('/api/v1/hosts/:hostId/api/v1/*');
+    expect(gatewayPattern('/api/v1/hosts/box-1/api/v1/health')).toBe(true);
+    expect(gatewayPattern('/api/v1/hosts/box-1/api/v1/p/proj/runs')).toBe(true);
+    expect(gatewayPattern('/api/v1/hosts/box-1/api/v1/')).toBe(true);
+    expect(gatewayPattern('/api/v1/hosts/box-1/api/v1')).toBe(true);
+    expect(gatewayPattern('/api/v1/hosts/box-1/api/v10/health')).toBe(false);
+    expect(gatewayPattern('/api/v1/hosts//api/v1/health')).toBe(false);
+    expect(gatewayPattern('/api/v1/hosts/box-1/other')).toBe(false);
+    expect(gatewayPattern('/api/v1/hosts/box-1/api/v1/../runs')).toBe(false);
+
+    const exactPattern = compileHttpRoutePattern('/api/v1/mcp');
+    expect(exactPattern('/api/v1/mcp')).toBe(true);
+    expect(exactPattern('/api/v1/mcp/extra')).toBe(false);
+    expect(exactPattern('/api/v1/mcp2')).toBe(false);
+
+    let sawServerContext = false;
+    const routes: HttpRouteDefinition[] = [
+      {
+        id: 'exact-stream',
+        method: 'POST',
+        path: '/api/v1/exact-stream',
+        managesBodyLimit: true,
+        handle: async (req) => Response.json({ len: Number(req.headers.get('content-length') ?? '0') }),
+      },
+      {
+        id: 'pattern-stream',
+        method: 'ALL',
+        path: '/api/v1/hosts/:hostId/api/v1/*',
+        managesBodyLimit: true,
+        handle: async (req, ctx) => {
+          sawServerContext = ctx.server !== undefined;
+          return Response.json({ len: Number(req.headers.get('content-length') ?? '0') });
+        },
+      },
+      {
+        id: 'normal-handler',
+        method: 'POST',
+        path: '/api/v1/normal-handler',
+        handle: async () => Response.json({ ok: true }),
+      },
+    ];
+
+    const matcher = pluginManagedBodyLimitMatcher(routes);
+    expect(matcher('/api/v1/exact-stream', 'POST')).toBe(true);
+    expect(matcher('/api/v1/exact-stream', 'GET')).toBe(false);
+    expect(matcher('/api/v1/hosts/box-1/api/v1/upload', 'POST')).toBe(true);
+    expect(matcher('/api/v1/normal-handler', 'POST')).toBe(false);
+
+    const app = createApp({
+      home: testHome(),
+      repoRoot,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      httpRoutes: routes,
+    });
+
+    const overLimitHeader = String(33 * 1024 * 1024);
+
+    // Exact managesBodyLimit path skips global 32 MiB bodyLimit.
+    const exactRes = await apiRequest(app, '/api/v1/exact-stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'content-length': overLimitHeader },
+      body: 'x',
+    });
+    expect(exactRes.status).toBe(200);
+    expect(await exactRes.json()).toEqual({ len: 33 * 1024 * 1024 });
+
+    // Pattern managesBodyLimit route skips global 32 MiB bodyLimit and receives server context.
+    const patternRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/p/demo/upload', {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'content-length': overLimitHeader },
+      body: 'x',
+    });
+    expect(patternRes.status).toBe(200);
+    expect(await patternRes.json()).toEqual({ len: 33 * 1024 * 1024 });
+    expect(sawServerContext).toBe(true);
+
+    // Non-gateway routes still hit the global 32 MiB body limit (413).
+    const normalRes = await apiRequest(app, '/api/v1/normal-handler', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': overLimitHeader },
+      body: '{}',
+    });
+    expect(normalRes.status).toBe(413);
+
+    const coreRes = await apiRequest(app, '/api/v1/runs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': overLimitHeader },
+      body: '{}',
+    });
+    expect(coreRes.status).toBe(413);
   });
 });

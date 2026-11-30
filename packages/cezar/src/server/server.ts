@@ -21,7 +21,7 @@ import type { RunnerFactory } from '../core/agent-runner.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
-import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitMatcher } from './plugin-http-routes.ts';
 import { mountPluginLiveTopics } from './plugin-live-topics.ts';
 import { attachServerAppLifecycle, createServerPluginHost } from './plugin-server-hooks.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
@@ -329,11 +329,11 @@ export function createApp(deps: ServerDeps) {
   const staticResponse = createStaticAssets();
 
   // Reject oversized request bodies before they reach any handler (#429). Plugin routes with
-  // `managesBodyLimit` (such as `/api/v1/mcp`) skip global 32 MiB buffering and enforce auth plus
-  // their own streaming body cap directly inside the handler.
-  const managedBodyPaths = pluginManagedBodyLimitPaths(deps.httpRoutes);
+  // `managesBodyLimit` (exact paths such as `/api/v1/mcp` or patterns such as the host gateway)
+  // skip global 32 MiB buffering and enforce streaming or remote limits directly.
+  const skipsGlobalBodyLimit = pluginManagedBodyLimitMatcher(deps.httpRoutes);
   const globalBodyLimit = bodyLimit({ maxSize: GLOBAL_BODY_LIMIT });
-  app.use('*', (c, next) => (managedBodyPaths.has(c.req.path) ? next() : globalBodyLimit(c, next)));
+  app.use('*', (c, next) => (skipsGlobalBodyLimit(c.req.path, c.req.method) ? next() : globalBodyLimit(c, next)));
 
   // Local APIs require a loopback Host, including health. Browser writes require
   // matching full authority or the verified local dev-proxy case. Health alone is
@@ -957,6 +957,7 @@ export function createApp(deps: ServerDeps) {
     squawkPort: deps.squawkPort,
     isHostedMode,
     httpRoutes: deps.httpRoutes,
+    server: serverPluginHost.context,
   });
 
   // ---- SPA catch-all -------------------------------------------------------

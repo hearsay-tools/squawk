@@ -36,19 +36,69 @@ export interface MountPluginRouteBundlesInput extends MountPluginHttpRoutesBaseI
 
 export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseInput {
   routed: Hono;
+  /** Shared cockpit server context forwarded to handler routes. */
+  server?: ServerPluginContext | undefined;
 }
 
 /**
- * Paths whose plugin route enforces its own auth and streaming body limit, so the global 32 MiB
- * `bodyLimit` middleware skips them instead of pre-buffering unauthenticated chunked uploads.
+ * Compile a Hono route path pattern (exact path, `:param` segments, and optional trailing `*`
+ * wildcard) into a segment-boundary pathname matcher.
  */
-export function pluginManagedBodyLimitPaths(httpRoutes?: readonly HttpRouteDefinition[]): ReadonlySet<string> {
+export function compileHttpRoutePattern(pattern: string): (pathname: string) => boolean {
+  const segments = pattern.split('/');
+  const trailingWildcard = segments[segments.length - 1] === '*';
+  const fixedSegments = trailingWildcard ? segments.slice(0, -1) : segments;
+
+  return (pathname: string): boolean => {
+    const parts = pathname.split('/');
+    if (parts.includes('..')) return false;
+    if (trailingWildcard) {
+      if (parts.length < fixedSegments.length) return false;
+    } else if (parts.length !== fixedSegments.length) {
+      return false;
+    }
+    for (let i = 0; i < fixedSegments.length; i++) {
+      const expected = fixedSegments[i]!;
+      const actual = parts[i]!;
+      if (expected.startsWith(':') || expected === '*') {
+        if (actual.length === 0) return false;
+        continue;
+      }
+      if (actual !== expected) return false;
+    }
+    return true;
+  };
+}
+
+/**
+ * Predicate matching requests whose plugin route manages its own streaming body limit (exact
+ * paths such as `/api/v1/mcp` or path patterns such as `/api/v1/hosts/:hostId/api/v1/*`), so
+ * the global 32 MiB `bodyLimit` middleware skips them without buffering request bytes.
+ */
+export function pluginManagedBodyLimitMatcher(
+  httpRoutes?: readonly HttpRouteDefinition[],
+): (pathname: string, method?: string) => boolean {
   const routes = httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
-  const paths = new Set<string>();
+  const entries: Array<{ method: string; matchesPath: (pathname: string) => boolean }> = [];
   for (const route of routes) {
-    if (!isHttpBundleRoute(route) && route.managesBodyLimit) paths.add(route.path);
+    if (!isHttpBundleRoute(route) && route.managesBodyLimit) {
+      entries.push({
+        method: route.method,
+        matchesPath: compileHttpRoutePattern(route.path),
+      });
+    }
   }
-  return paths;
+  if (entries.length === 0) return () => false;
+  return (pathname: string, method?: string): boolean => {
+    const upperMethod = method?.toUpperCase();
+    for (const entry of entries) {
+      if (upperMethod !== undefined && entry.method !== 'ALL' && entry.method !== upperMethod) {
+        continue;
+      }
+      if (entry.matchesPath(pathname)) return true;
+    }
+    return false;
+  };
 }
 
 function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteBundleContext {
@@ -167,7 +217,7 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): void
   const handlers = pluginHttpRoutes.filter((route) => !isHttpBundleRoute(route));
   if (handlers.length === 0) return;
 
-  const routeContext = buildRouteContext(input.routed, input);
+  const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
     const handler = (c: Context) => route.handle(c.req.raw, routeContext);
     if (route.method === 'ALL') input.routed.all(route.path, handler);

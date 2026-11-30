@@ -62,5 +62,10 @@ describe('HTTP route registry', () => {
     expect(() => registry.registerHttpRoute({ kind: 'unknown', id: 'bad-kind' } as never))
       .toThrow(/unsupported kind/);
     expect(() => registry.registerHttpRoute(handlerRoute('bad-path', '/outside'))).toThrow(/path must start with '\/api\/v1\/'/);
+    expect(() => registry.registerHttpRoute(handlerRoute('root-wild', '/api/v1/*'))).toThrow(/root wildcard path/);
+    const gateway = handlerRoute('hosts-gateway', '/api/v1/hosts/:hostId/api/v1/*');
+    registry.registerHttpRoute(gateway);
+    registry.sealHttpRoutes();
+    expect(registry.registeredHttpRoutes()).toContain(gateway);
   });
 });

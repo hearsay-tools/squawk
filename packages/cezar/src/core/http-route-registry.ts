@@ -22,12 +22,11 @@ export interface HttpRouteContext {
   readonly isHostedMode: () => boolean;
   /** Invoke the cockpit HTTP app in-process (synthetic loopback Host, no Origin). */
   fetchApp(request: Request): Promise<Response>;
-}
-
-export interface HttpRouteBundleContext extends HttpRouteContext {
-  /** Shared cockpit server context for route bundles (hearsay-tools/squawk#4442). */
+  /** Shared cockpit server context (hearsay-tools/squawk#4442, hearsay-tools/squawk#4540). */
   readonly server?: ServerPluginContext | undefined;
 }
+
+export interface HttpRouteBundleContext extends HttpRouteContext {}
 
 export interface HttpHandlerRouteDefinition {
   readonly kind?: 'handler' | undefined;
@@ -75,6 +74,9 @@ function checkHandlerShape(route: HttpHandlerRouteDefinition): void {
   }
   if (typeof route.path !== 'string' || !route.path.startsWith(API_V1_PREFIX) || route.path.length <= API_V1_PREFIX.length) {
     throw new Error(`HTTP routes: '${route.id}' path must start with '${API_V1_PREFIX}', got ${JSON.stringify(route.path)}.`);
+  }
+  if (route.path === `${API_V1_PREFIX}*`) {
+    throw new Error(`HTTP routes: '${route.id}' cannot register a root wildcard path ('${route.path}').`);
   }
   if (route.managesBodyLimit !== undefined && typeof route.managesBodyLimit !== 'boolean') {
     throw new Error(`HTTP routes: '${route.id}' managesBodyLimit must be a boolean.`);
