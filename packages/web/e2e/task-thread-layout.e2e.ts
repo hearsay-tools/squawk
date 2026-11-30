@@ -251,6 +251,9 @@ describe('task thread', () => {
       expect(browser.waitForValue(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}')?.getAttribute('aria-expanded') ?? null`)).toBe('false')
       expect(settledVisibility('[data-slot="session-controls"]')).toBe(true)
     }
+    // A phone folds the pickers into the engine summary (hearsay-tools/squawk#4583): open it first.
+    browser.click('[data-slot="follow-up-engine-summary"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]') !== null`)
     expect(waitForSettledSample(browser, `(() => { const el = document.querySelector('[data-slot="follow-up-model-pill"]'); return el.scrollHeight <= el.clientHeight })()`)).toBe(true)
     expect(waitForSettledSample(browser, `(() => { const el = document.querySelector('[data-slot="main"]'); return el.scrollWidth <= el.clientWidth })()`)).toBe(true)
     browser.setReducedMotion()

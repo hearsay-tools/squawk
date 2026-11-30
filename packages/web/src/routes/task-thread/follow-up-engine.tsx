@@ -22,6 +22,7 @@ import {
 import { useContinuationProvider } from './continuation-provider'
 import { isStoppedBeforeStarting, runActionFlags } from './run-actions'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
+import { useIsDesktop } from '@/lib/use-desktop'
 
 /** What the thread needs to offer Continue from its composer. */
 export interface ContinueAction {
@@ -216,6 +217,7 @@ export function useContinueAction(run: ApiRun): ContinueAction {
   })
 
   const isWorker = run.delegation?.role === 'worker'
+  const desktop = useIsDesktop()
   return {
     skillRunner: runner,
     skillAccount: account,
@@ -227,7 +229,7 @@ export function useContinueAction(run: ApiRun): ContinueAction {
     pills: (
       <EngineControls
         key={pickScope}
-        compact={run.status === 'review'}
+        compact={!desktop || run.status === 'review'}
         summary={`${runnerDisplayName(registered.data, runner)} · ${modelLabel} · ${effortLabel}`}
       >
 <PickerPillGroup>
@@ -305,7 +307,8 @@ export function useContinueAction(run: ApiRun): ContinueAction {
 /**
  * The runner, model and effort pills. On the review gate the gate itself is the thing to act on,
  * so the pills fold into one quiet summary line (`Claude Code · sonnet · auto ▾`) that sits in the
- * tool row; one click opens the three pickers and moves focus to the first one.
+ * tool row; one click opens the three pickers and moves focus to the first one. A phone folds them
+ * the same way in every state, so the composer stays short (hearsay-tools/squawk#4583).
  */
 function EngineControls({ compact, summary, children }: { compact: boolean; summary: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)

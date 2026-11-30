@@ -7,7 +7,6 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type DragEvent,
@@ -33,6 +32,7 @@ import {
   type PendingAttachment,
 } from './composer-attachments'
 import { applyCompletion, detectTrigger, type TriggerState } from './composer-text'
+import { useComposerEngaged } from './composer-rest'
 import { useDictation } from './dictation'
 import {
   ComposerDictationButton,
@@ -45,10 +45,10 @@ import {
   ComposerSubmitRow,
 } from './composer-parts'
 import {
+  composerAtRest,
   composerAttachmentReadError,
   composerCaret,
   composerDictationBlocked,
-  composerDisclosureKey,
   composerDropFiles,
   composerEditsBlocked,
   composerErrorMessage,
@@ -59,8 +59,6 @@ import {
   composerHasContent,
   composerLabelledStop,
   composerMergeTranscript,
-  composerMobileCompact,
-  composerMobileOpen,
   composerNextMenuIndex,
   composerPasteFiles,
   composerPrimaryFinish,
@@ -88,9 +86,6 @@ import {
  * Visual contract: docs/mockups/thread.html `.composer` — card, borderless textarea, footer
  * bar with paperclip · spacer · labeled Dictation · gold send.
  */
-// Session memory, matching run details: task tab navigation may remount the composer.
-const mobileOpenByTask = new Map<string, boolean>()
-
 export interface ComposerProps {
   /** Deliver the message. A rejection restores optimistic replies; retained task drafts show
    *  the error without assuming a timeout means creation failed. */
@@ -138,10 +133,11 @@ export interface ComposerProps {
   draftPersisted?: boolean
   /** Focus the textarea on mount — the /new hero, where typing is the whole point of arriving. */
   autoFocus?: boolean
-  /** Phone reading mode for task threads; /new retains its full composer. */
-  mobileCollapsible?: boolean
-  /** Project/run identity: disclosure changes must not remount draft or attachment state. */
-  mobileDisclosureKey?: string
+  /**
+   * The task thread's phone composer (hearsay-tools/squawk#4583): while nobody uses it, it marks
+   * itself `data-rest` and the host's phone CSS folds it to one row. Off: the full composer.
+   */
+  phoneRest?: boolean
   /** Rendered in the footer bar after the paperclip — the /new picker pill row. */
   footerStart?: ReactNode
   /** Rendered between Dictation and the send button — the /new mode segment + kbd hint. */
@@ -204,7 +200,7 @@ const COMPOSER_DEFAULTS = {
   failureHint: 'Could not confirm submission. Check Tasks before you retry. Your draft is kept.',
   clearOnSuccess: true,
   autoFocus: false,
-  mobileCollapsible: false,
+  phoneRest: false,
   sendAriaLabel: 'Send',
   disabled: false,
   disabledReason: 'Session closed — Continue to reopen.',
@@ -227,7 +223,7 @@ export function composerHoldsUnsentInput(text: string, attachments: number, dict
 }
 
 function composerInput(props: ComposerProps): Required<Pick<ComposerProps,
-  'retainDraftUntilSuccess' | 'finishing' | 'stopOnEmpty' | 'stopping' | 'compactFeedback' | 'pendingLabel' | 'failureHint' | 'clearOnSuccess' | 'autoFocus' | 'mobileCollapsible' | 'sendAriaLabel' | 'disabled' | 'disabledReason' | 'allowEmptySubmit' | 'placeholder' | 'ariaLabel' | 'autocompleteSkills' | 'quickReplies'
+  'retainDraftUntilSuccess' | 'finishing' | 'stopOnEmpty' | 'stopping' | 'compactFeedback' | 'pendingLabel' | 'failureHint' | 'clearOnSuccess' | 'autoFocus' | 'phoneRest' | 'sendAriaLabel' | 'disabled' | 'disabledReason' | 'allowEmptySubmit' | 'placeholder' | 'ariaLabel' | 'autocompleteSkills' | 'quickReplies'
 >> & ComposerProps {
   return {
     ...props,
@@ -240,7 +236,7 @@ function composerInput(props: ComposerProps): Required<Pick<ComposerProps,
     failureHint: defined(props.failureHint, COMPOSER_DEFAULTS.failureHint),
     clearOnSuccess: defined(props.clearOnSuccess, COMPOSER_DEFAULTS.clearOnSuccess),
     autoFocus: defined(props.autoFocus, COMPOSER_DEFAULTS.autoFocus),
-    mobileCollapsible: defined(props.mobileCollapsible, COMPOSER_DEFAULTS.mobileCollapsible),
+    phoneRest: defined(props.phoneRest, COMPOSER_DEFAULTS.phoneRest),
     sendAriaLabel: defined(props.sendAriaLabel, COMPOSER_DEFAULTS.sendAriaLabel),
     disabled: defined(props.disabled, COMPOSER_DEFAULTS.disabled),
     disabledReason: defined(props.disabledReason, COMPOSER_DEFAULTS.disabledReason),
@@ -343,8 +339,8 @@ export function Composer(props: ComposerProps) {
   const {
     onSubmit, retainDraftUntilSuccess, onStop, onFinish, finishing, secondaryAction, stopOnEmpty,
     stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, pendingLabel, failureHint,
-    clearOnSuccess, onPendingChange, value, onValueChange, autoFocus, mobileCollapsible,
-    mobileDisclosureKey, footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
+    clearOnSuccess, onPendingChange, value, onValueChange, autoFocus, phoneRest,
+    footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
     autocompleteSkills, skillRunner, skillAccount, quickReplies, getMentionCandidates, ref,
     draftPersisted,
@@ -377,12 +373,8 @@ export function Composer(props: ComposerProps) {
   const textareaId = useId()
   const optionsId = useId()
   const attachInputRef = useRef<HTMLInputElement>(null)
-  const localMobileDisclosures = useRef(new Map<string, boolean>())
-  const mobileDisclosures = mobileDisclosureKey === undefined ? localMobileDisclosures.current : mobileOpenByTask
-  const disclosureKey = composerDisclosureKey(mobileDisclosureKey)
-  const [, bumpMobileDisclosure] = useReducer((count: number) => count + 1, 0)
-  const mobileOpen = composerMobileOpen(mobileDisclosures, disclosureKey)
   const rootRef = useRef<HTMLDivElement>(null)
+  const engaged = useComposerEngaged(phoneRest, rootRef)
   const menuListRef = useRef<HTMLDivElement>(null)
   const pendingCaretRef = useRef<number | null>(null)
 
@@ -472,7 +464,7 @@ export function Composer(props: ComposerProps) {
     }
   }, [text])
 
-  // ---- sizing (44px phone / 54px desktop; CSS caps reading mode without remounting) ----------
+  // ---- sizing (44px phone / 54px desktop; the width observer follows the phone rest fold) ----
   useLayoutEffect(() => {
     const element = textareaRef.current
     if (!element || composerFieldSizing()) return
@@ -494,7 +486,7 @@ export function Composer(props: ComposerProps) {
     let disposed = false
     void document.fonts?.ready.then(() => { if (!disposed) resize() })
     return () => { disposed = true; observer?.disconnect() }
-  }, [text, mobileOpen])
+  }, [text])
 
   // ---- attachments ---------------------------------------------------------------------------
   const addFiles = useCallback((files: readonly File[]) => {
@@ -711,13 +703,13 @@ export function Composer(props: ComposerProps) {
     disabled,
     allowEmptySubmit,
     readOnly: composerReadOnly(stopPending, retainDraftUntilSuccess, busy),
-    mobileCompact: composerMobileCompact(mobileCollapsible, mobileOpen),
-    mobileCollapsible,
     executionOptions: Boolean(executionOptions),
     sessionControls: Boolean(sessionControls),
     showStop: composerShowStop(onStop, stopPending),
   }
   const recording = dictation.recording
+  const hasCompactFeedback = composerHasCompactFeedback(stopPending, busy, submissionError, idleFeedback)
+  const atRest = composerAtRest(phoneRest && !engaged, hasContent, recording !== null, hasCompactFeedback)
   useUnsentDraft(composerHoldsUnsentInput(text, images.length, recording !== null, draftPersisted === true))
   const dictationButton = dictation.supported ? <ComposerDictationButton mode={mode} onStart={() => { if (!editsBlocked()) dictation.start() }} /> : null
   const finishControl = mode.primaryFinish ? <ComposerFinishButton mode={mode} onFinish={() => void onFinish?.()} /> : null
@@ -726,7 +718,7 @@ export function Composer(props: ComposerProps) {
     <ComposerFeedback
       shown={composerFeedbackShown(retainDraftUntilSuccess, onStop, stopping)}
       compactFeedback={compactFeedback}
-      hasCompactFeedback={composerHasCompactFeedback(stopPending, busy, submissionError, idleFeedback)}
+      hasCompactFeedback={hasCompactFeedback}
       textareaId={textareaId}
       submissionError={submissionError}
       stopPending={stopPending}
@@ -757,6 +749,7 @@ export function Composer(props: ComposerProps) {
       onClose={closeMenu}
       rootRef={rootRef}
       disabled={disabled}
+      atRest={atRest}
       onDrop={onDrop}
       className={composerRootClass(executionOptions, sessionControls, disabled)}
       menu={(
@@ -799,11 +792,6 @@ export function Composer(props: ComposerProps) {
         onInsertTranscript={() => insertTranscript(false)}
         onInsertAndSend={() => insertTranscript(true)}
         stopControl={stopControl}
-        mobileCollapsible={mobileCollapsible}
-        mobileOpen={mobileOpen}
-        optionsId={optionsId}
-        footerEnd={footerEnd}
-        onToggleMobile={() => { mobileDisclosures.set(disclosureKey, !mobileOpen); bumpMobileDisclosure() }}
         footerStart={footerStart}
         attachInputRef={attachInputRef}
         addFiles={addFiles}

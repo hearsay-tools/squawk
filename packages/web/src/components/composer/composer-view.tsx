@@ -39,8 +39,6 @@ export interface ComposerSubmitMode {
   disabled: boolean
   allowEmptySubmit: boolean
   readOnly: boolean
-  mobileCompact: boolean
-  mobileCollapsible: boolean
   executionOptions: boolean
   sessionControls: boolean
   showStop: boolean
@@ -107,16 +105,9 @@ export function composerSendRefused(
   return disabled || stopping || busy || (messageText.trim() === '' && imageCount === 0 && !allowEmptySubmit)
 }
 
-export function composerMobileCompact(mobileCollapsible: boolean, mobileOpen: boolean): boolean {
-  return mobileCollapsible && !mobileOpen
-}
-
-export function composerDisclosureKey(mobileDisclosureKey: string | undefined): string {
-  return mobileDisclosureKey ?? 'default'
-}
-
-export function composerMobileOpen(disclosures: Map<string, boolean>, key: string): boolean {
-  return disclosures.get(key) ?? false
+/** At rest: unused (no focus on the field or a tool), empty, not dictating and with nothing to report. */
+export function composerAtRest(idle: boolean, hasContent: boolean, recording: boolean, hasCompactFeedback: boolean): boolean {
+  return idle && !hasContent && !recording && !hasCompactFeedback
 }
 
 export function composerErrorMessage(error: unknown): string {
@@ -195,10 +186,6 @@ export function composerDescribedBy(retainDraftUntilSuccess: boolean, textareaId
   return retainDraftUntilSuccess ? `${textareaId}-submission` : undefined
 }
 
-export function composerAriaControls(footerEnd: boolean, textareaId: string, optionsId: string): string {
-  return footerEnd ? `${textareaId} ${optionsId}` : textareaId
-}
-
 export function composerHasCompactFeedback(
   stopPending: boolean,
   busy: boolean,
@@ -255,10 +242,9 @@ export function composerThumbClass(isImage: boolean): string {
 
 // One intrinsic row on phones; desktop minimum and autosize retain the full input.
 // 16px on touch widths — iOS zooms any focused input below 16px (spec mobile rule).
-export function composerTextareaClass(mobileCompact: boolean, executionOptions: ReactNode): string {
+export function composerTextareaClass(executionOptions: ReactNode): string {
   return cn(
-    'block field-sizing-content min-h-11 w-full overflow-y-auto resize-none bg-transparent px-3 pbs-2.5 pbe-1 text-base leading-normal outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed md:min-h-[54px] md:px-4 md:pbs-3 md:text-sm',
-    mobileCompact ? 'max-h-11 md:max-h-[220px]' : 'max-h-[220px]',
+    'block field-sizing-content min-h-11 max-h-[220px] w-full overflow-y-auto resize-none bg-transparent px-3 pbs-2.5 pbe-1 text-base leading-normal outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed md:min-h-[54px] md:px-4 md:pbs-3 md:text-sm',
     executionOptions && 'md:text-base',
   )
 }
@@ -278,12 +264,7 @@ export function composerSubmitRowClass(executionOptions: ReactNode): string {
 }
 
 export function composerFooterEndClass(mode: ComposerSubmitMode): string {
-  return cn(
-    'min-w-0 flex-wrap items-center gap-1.5 md:flex-nowrap',
-    mode.executionOptions && 'me-auto',
-    mode.mobileCollapsible && 'max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11',
-    mode.mobileCompact ? 'hidden md:flex' : 'flex',
-  )
+  return cn('flex min-w-0 flex-wrap items-center gap-1.5 md:flex-nowrap', mode.executionOptions && 'me-auto')
 }
 
 /** Send carries a label in three modes and takes the `default` Button size there; alone, its icon
@@ -316,17 +297,8 @@ export function composerFooterStartClass(executionOptions: ReactNode): string {
   return cn('flex min-w-0 flex-wrap items-center gap-1', executionOptions && 'w-full')
 }
 
-export function composerChevronClass(mobileOpen: boolean): string {
-  return cn('transition-transform motion-reduce:transition-none', !mobileOpen && 'rotate-180')
-}
-
 /** The outlined icon square (Button size `icon`) that Attach and Dictation share on every composer. */
 export const COMPOSER_TOOL_SQUARE = 'shrink-0 rounded-[9px] border border-border p-0 text-muted-foreground'
-
-export function composerDictationButtonClass(mobileCompact: boolean): string {
-  // One icon-only square on every composer: New task, a waiting thread and a review thread.
-  return cn(COMPOSER_TOOL_SQUARE, mobileCompact && 'hidden md:inline-flex')
-}
 
 export function composerSendDisabled(mode: ComposerSubmitMode): boolean {
   return mode.disabled || mode.busy || mode.stopPending || (!mode.hasContent && !mode.allowEmptySubmit)

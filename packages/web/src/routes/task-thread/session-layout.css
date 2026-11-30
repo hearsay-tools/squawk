@@ -209,6 +209,43 @@
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='thread-footer-content'] [data-slot='composer'] {
     max-block-size: var(--thread-footer-limit);
   }
+
+  /* Phone composer (hearsay-tools/squawk#4583). The top bar shows the run status, so the dock does not repeat it. */
+  [data-route='task-thread'] :is([data-slot='running-hint'], [data-slot='paused-hint']) { display: none; }
+  /* The folded engine summary takes its own row above the tools, not a squeezed slot between them. */
+  .session-composer [data-slot='composer-toolbar']:has([data-folded]) { grid-template-columns: minmax(0, 1fr) auto; }
+  .session-composer [data-slot='composer-toolbar']:has([data-folded]) > [data-slot='session-controls'] { grid-column: 1 / -1; grid-row: 1; justify-self: start; max-inline-size: 100%; }
+  .session-composer [data-slot='composer-toolbar']:has([data-folded]) > [data-slot='composer-footer-start'] { grid-column: 1; grid-row: 2; }
+  .session-composer [data-slot='composer-toolbar']:has([data-folded]) > [data-slot='composer-submit-row'] { grid-column: 2; grid-row: 2; }
+  /* At rest (no focus, text, attachment, dictation or feedback) the composer is one row: field, mic, main
+   * button. The toolbar wrappers dissolve so their buttons sit beside the field; Attach waits for use.
+   * Everything stays mounted, so the draft, the focus and a tap in progress survive the change. */
+  [data-route='task-thread'] [data-slot='composer'][data-rest] [data-slot='composer-editor'] {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 0 4px;
+    padding: 4px;
+  }
+  [data-route='task-thread'] [data-slot='composer'][data-rest] [data-slot='composer-editor'] > textarea {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    padding-block: 10px;
+    padding-inline: 8px;
+  }
+  [data-route='task-thread'] [data-slot='composer'][data-rest] :is([data-slot='composer-toolbar'], [data-slot='composer-footer-start']) { display: contents; }
+  [data-route='task-thread'] [data-slot='composer'][data-rest] :is([aria-label='Attach files'], [data-slot='composer-status']) { display: none; }
+  [data-route='task-thread'] [data-slot='composer'][data-rest] [data-slot='composer-submit-row'] { flex: none; margin: 0; }
+  [data-route='task-thread'] [data-slot='composer'][data-rest] [data-slot='composer-actions'] { min-inline-size: 0; }
+  /* The engine summary drops to its own row; its 44px hit area reaches the composer's lower edge. */
+  [data-route='task-thread'] [data-slot='composer'][data-rest] [data-slot='session-controls'] { order: 1; flex: 1 0 100%; min-inline-size: 0; }
+  [data-route='task-thread'] [data-slot='composer'][data-rest] [data-slot='composer-editor']:has([data-slot='session-controls']) { padding-block-end: 0; }
+  /* Below 360px the row keeps the whole placeholder on one line: Stop shows its square only (its
+   * accessible name stays), and a labelled main button drops its icon. */
+  @container thread-dock (max-width: 359px) {
+    [data-slot='composer'][data-rest] [data-slot='composer-stop-label'] { display: none; }
+    [data-slot='composer'][data-rest] [data-slot='composer-actions'] > button:not([aria-label='Stop'], [aria-label='Stopping…']) > svg { display: none; }
+    [data-slot='composer'][data-rest] [data-slot='composer-actions'] > button:not([data-button-size='icon']) { padding-inline: 12px; }
+  }
 }
 
 /* Markdown rhythm inside the agent surface. Color and size live on ConversationMessage. */
