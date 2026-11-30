@@ -96,6 +96,9 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(trigger.dataset.activityMode).toBe('popover')
     expect(trigger.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Running')
     expect(trigger.querySelector('[data-slot="activity-subagents-badge"]')?.textContent).toBe('0/1 agents')
+    expect(trigger.querySelector('[data-slot="run-activity-step"]')?.textContent).toBe('Implement changes')
+    // The slot is the summary's room: the trigger is its only child.
+    expect(trigger.parentElement?.dataset.slot).toBe('run-status-slot')
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(true)
   })
@@ -117,6 +120,10 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     ))
     expect(ULTRAWIDE_ACTIVITY_QUERY).toBe('(min-width: 1600px)')
     const trigger = screen.getByRole('button', { name: /All complete.*toggle activity sidebar/ })
+    // A finished step adds nothing beside "All complete"; the accessible name keeps it.
+    expect(trigger.querySelector('[data-slot="run-activity-step"]')).toBeNull()
+    expect(trigger.getAttribute('aria-label')).toContain('step Done')
+    expect(trigger.parentElement?.dataset.slot).toBe('run-status-slot')
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(false)
@@ -140,6 +147,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
       />,
     ))
     expect(document.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Incomplete')
+    expect(document.querySelector('[data-slot="run-activity-step"]')?.textContent).toBe('Do the task')
   })
 
   it('keeps the Activity popover open while a child subagent sheet owns focus (keepOpen)', () => {

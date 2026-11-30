@@ -13,22 +13,29 @@ export interface SummaryItem {
  * `lead` (CSS px) is space the first shown value needs before it. It belongs to the summary,
  * so the width it measures never depends on what it shows: a parent margin that appeared
  * with the first value let one value show, shrink the room, hide and repeat on every frame
- * (hearsay-tools/cezarion#1537). */
-export function ActivitySummary({ items, lead = 0 }: { items: SummaryItem[]; lead?: number }) {
+ * (hearsay-tools/cezarion#1537).
+ * `room` is for a summary inside a parent that takes only the width of its content, where the
+ * summary's own width follows what it shows. It is a selector for an ancestor whose only child
+ * is that parent and whose width does not depend on the content. The width that child leaves
+ * unused counts as space for the summary. A selector, not a ref: an ancestor's ref is not yet
+ * set when this layout effect first runs. */
+export function ActivitySummary({ items, lead = 0, room }: { items: SummaryItem[]; lead?: number; room?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [cutoff, setCutoff] = useState(-Infinity)
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
+    const roomElement = room ? element.closest(room) : null
     const measure = () => {
-      const width = element.getBoundingClientRect().width
+      const own = element.getBoundingClientRect().width
       // No layout box means no measurement yet. A laid-out zero width is real: the folded
       // Activity header leaves the summary no room on a phone, and then every value hides.
-      if (!width && element.getClientRects().length === 0) return
+      if (!own && element.getClientRects().length === 0) return
+      const width = own + unusedWidth(roomElement)
       const style = getComputedStyle(element)
       // Rectangles include ancestor zoom and transforms; computed gaps use CSS pixels.
       const cssWidth = Number.parseFloat(style.width)
-      const scale = cssWidth > 0 ? width / cssWidth : 1
+      const scale = cssWidth > 0 ? own / cssWidth : 1
       const gap = (Number.parseFloat(style.columnGap) || 0) * scale
       const widths = Array.from(element.children, child => child.getBoundingClientRect().width)
       let remaining = items.map((item, index) => ({ ...item, width: widths[index] ?? 0 }))
@@ -46,8 +53,9 @@ export function ActivitySummary({ items, lead = 0 }: { items: SummaryItem[]; lea
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     for (const child of element.children) observer.observe(child)
+    if (roomElement) observer.observe(roomElement)
     return () => observer.disconnect()
-  }, [items, lead])
+  }, [items, lead, room])
   return (
     <span ref={ref} data-slot="activity-summary" className="relative flex h-[max(1.5em,22px)] min-w-0 flex-1 items-center gap-2.5 overflow-clip whitespace-nowrap text-[13px] font-normal text-muted-foreground tabular-nums">
       {items.map(item => {
@@ -65,4 +73,11 @@ export function ActivitySummary({ items, lead = 0 }: { items: SummaryItem[]; lea
       })}
     </span>
   )
+}
+
+/** The width `room` has left beside its only child. */
+function unusedWidth(room: Element | null): number {
+  const child = room?.firstElementChild
+  if (!room || !child) return 0
+  return Math.max(0, room.getBoundingClientRect().width - child.getBoundingClientRect().width)
 }

@@ -332,6 +332,51 @@ describe('task thread', () => {
       browser.evaluate(`document.documentElement.classList.remove('dark'); document.documentElement.classList.add('light')`)
       browser.setViewport(1440, 900)
     })
+
+  // The title takes the width of its text first; the trigger shows the facts that fit in the
+  // rest. One page, resized: a fact that left comes back without a navigation or a render.
+  it('the desktop title takes its width before the Activity trigger, which drops and restores its facts', () => {
+    type Sample = { titleLines: number; shown: string[]; hidden: string[]; status: string; sameRow: boolean; overflow: number }
+    const sample = (width: number) => {
+      browser.setViewport(width, 900)
+      return waitForSettledSample<Sample>(browser, `(() => {
+        const row = document.querySelector('[data-slot="run-title-row"]')
+        const h1 = row?.querySelector('h1')
+        const trigger = row?.querySelector('[data-slot="run-activity-trigger"]')
+        if (!h1 || !trigger || innerWidth !== ${width}) return null
+        const facts = hidden => [...trigger.querySelectorAll('[data-summary-item][data-hidden="' + hidden + '"]')].map(el => el.dataset.summaryItem)
+        const title = h1.getBoundingClientRect(), box = trigger.getBoundingClientRect()
+        return {
+          titleLines: Math.round(title.height / parseFloat(getComputedStyle(h1).lineHeight)),
+          shown: facts(false), hidden: facts(true),
+          status: trigger.querySelector('[data-slot="run-activity-status-label"]')?.textContent ?? '',
+          sameRow: box.top < title.bottom && box.bottom > title.top,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        }
+      })()`)
+    }
+    browser.setViewport(1920, 900)
+    browser.goto(`${baseUrl}${scoped(`/tasks/${STEP_RUN.id}`)}`)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-trigger"]') !== null`)
+    // 40px steps, not fixed widths per state: the width where a fact leaves follows the font.
+    const widths = Array.from({ length: 13 }, (_, index) => 1920 - index * 40)
+    const samples = widths.map(sample)
+    const whole = { status: 'Needs review', sameRow: true, overflow: 0 }
+    expect(samples[0]).toEqual({ ...whole, titleLines: 1, shown: ['step', 'cost'], hidden: [] })
+    for (const each of samples) {
+      expect(each).toMatchObject(whole)
+      // The step leaves before the cost, and the title wraps only after every fact has left.
+      expect([['step', 'cost'], ['cost'], []]).toContainEqual(each.shown)
+      if (each.titleLines > 1) expect(each.shown).toEqual([])
+    }
+    expect(samples.some(each => each.titleLines === 1 && each.hidden.includes('step'))).toBe(true)
+    expect(samples.at(-1)).toEqual({ ...whole, titleLines: 2, shown: [], hidden: ['step', 'cost'] })
+    // A narrower page never shows more facts.
+    const counts = samples.map(each => each.shown.length)
+    expect(counts).toEqual([...counts].sort((a, b) => b - a))
+    expect(sample(1920)).toEqual(samples[0])
+    browser.setViewport(1440, 900)
+  })
 })
 
 type LayoutRect = { left: number; right: number; top: number; bottom: number; width: number; height: number }

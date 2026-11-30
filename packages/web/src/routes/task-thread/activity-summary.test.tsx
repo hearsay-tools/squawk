@@ -142,3 +142,52 @@ it('separates visible metadata without a leading dot on a standalone summary', (
   expect(document.querySelector('[data-slot="activity-summary"]')?.textContent).toBe('Claude Codeopushigh')
   expect(document.querySelectorAll('[data-slot="activity-separator"][aria-hidden="true"]')).toHaveLength(2)
 })
+
+// The header Activity trigger takes only the width of what it shows, so the summary's own width
+// follows the shown values: measured alone, a dropped value could never return. `room` names the
+// slot around the trigger, and the width the trigger leaves unused there counts as space.
+it('counts the unused width of its room, so a dropped value returns in a content-sized parent', () => {
+  let roomWidth = 200
+  let resize = () => {}
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.hasAttribute('data-summary-item')) return { width: 40 } as DOMRect
+    if (this.hasAttribute('data-room')) return { width: roomWidth } as DOMRect
+    // The summary takes the width of its shown values; the button adds 60px of its own content.
+    const shown = document.querySelectorAll('[data-summary-item][data-hidden="false"]').length
+    const own = Math.min(shown * 40 + Math.max(0, shown - 1) * 10, roomWidth - 60)
+    return { width: this.tagName === 'BUTTON' ? own + 60 : own } as DOMRect
+  })
+  // A summary that shows nothing is laid out at zero width. jsdom reports no box at all.
+  vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  vi.stubGlobal('getComputedStyle', () => ({ columnGap: '10px', width: '0px' }))
+  const observed: Element[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback }
+    observe(element: Element) { observed.push(element) }
+    disconnect() {}
+  })
+  const set = (next: number) => { roomWidth = next; act(() => resize()) }
+  render(
+    <span data-room>
+      <button type="button">
+        <ActivitySummary room="[data-room]" items={[
+          { id: 'step', priority: 0, content: 'Implement' },
+          { id: 'workers', priority: 2, content: '3 workers' },
+          { id: 'cost', priority: 1, content: '$20' },
+        ]} />
+      </button>
+    </span>,
+  )
+  expect(observed).toContain(document.querySelector('[data-room]'))
+  expect(visible()).toEqual(['Implement', '3 workers', '$20'])
+  set(199)
+  expect(visible()).toEqual(['3 workers', '$20'])
+  set(149)
+  expect(visible()).toEqual(['3 workers'])
+  set(99)
+  expect(visible()).toEqual([])
+  set(150)
+  expect(visible()).toEqual(['3 workers', '$20'])
+  set(200)
+  expect(visible()).toEqual(['Implement', '3 workers', '$20'])
+})
