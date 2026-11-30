@@ -82,80 +82,20 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(hostStarterInstallIdSchema.safeParse('').success).toBe(false);
     expect(hostStarterInstallIdSchema.safeParse('bad\nid').success).toBe(false);
 
-    expect(hostServerEnsureResultSchema.parse({
-      status: 'ready',
-      ownership: 'managed',
-      port: 4321,
-      pid: 1234,
-      version: '0.19.0',
-      starterInstallId: 'main-home-1',
-      managedByStarter: true,
-      startMethod: 'systemd-user',
-    }).status).toBe('ready');
-    expect(hostServerEnsureResultSchema.parse({
-      status: 'paused',
-      starterInstallId: 'main-home-1',
-    }).status).toBe('paused');
-    expect(hostServerEnsureResultSchema.parse({
-      status: 'unreachable',
-      port: 4322,
-      reason: 'no server on port 4322',
-    }).status).toBe('unreachable');
-    expect(hostServerEnsureResultSchema.parse({
-      status: 'several-servers',
-      ports: [4321, 4322],
-      reason: 'multiple unmanaged servers are running',
-    }).status).toBe('several-servers');
-    expect(hostServerEnsureResultSchema.parse({
-      status: 'cannot-persist',
-      operatorCommand: 'loginctl enable-linger alice',
-      reason: 'linger is disabled and logind terminates user processes',
-    }).status).toBe('cannot-persist');
-    expect(hostServerEnsureResultSchema.parse({
-      status: 'error',
-      code: 'unreadable-store',
-      error: 'corrupt database',
-      dbPath: '/state/host-server.db',
-    }).status).toBe('error');
+    for (const sample of [
+      { status: 'ready', ownership: 'managed', port: 4321, pid: 1234, version: '0.19.0', starterInstallId: 'main-1', managedByStarter: true, startMethod: 'systemd-user' },
+      { status: 'paused', starterInstallId: 'main-1' },
+      { status: 'unreachable', port: 4322, reason: 'no server on port 4322' },
+      { status: 'several-servers', ports: [4321, 4322], reason: 'multiple unmanaged servers' },
+      { status: 'cannot-persist', operatorCommand: 'loginctl enable-linger alice', reason: 'linger off' },
+      { status: 'error', code: 'unreadable-store', error: 'corrupt db', dbPath: '/state/host-server.db' },
+    ]) {
+      expect(hostServerEnsureResultSchema.parse(sample).status).toBe(sample.status);
+    }
 
-    expect(hostServerStatusResultSchema.parse({
-      ok: true,
-      version: '0.19.0',
-      installId: 'remote-home-1',
-      dbPath: '/state/host-server.db',
-      paused: false,
-      claim: null,
-      leases: [],
-      state: 'stopped',
-    }).state).toBe('stopped');
-
-    expect(hostServerStopResultSchema.parse({
-      ok: true,
-      action: 'stop',
-      starterInstallId: 'main-home-1',
-      paused: true,
-      stopped: true,
-      pid: 999,
-      phase: 'starting',
-      port: null,
-      reason: 'stopped',
-    }).stopped).toBe(true);
-
-    expect(hostServerResumeResultSchema.parse({
-      ok: true,
-      action: 'resume',
-      starterInstallId: 'main-home-1',
-      paused: false,
-      wasPaused: true,
-    }).wasPaused).toBe(true);
-
-    expect(hostServerInstallRuntimeResultSchema.parse({
-      ok: true,
-      action: 'install-runtime',
-      version: '0.19.0',
-      runtimeDir: '/data/runtime/0.19.0',
-      alreadyInstalled: false,
-      prunedVersions: ['0.18.0'],
-    }).prunedVersions).toEqual(['0.18.0']);
+    expect(hostServerStatusResultSchema.parse({ ok: true, version: '0.19.0', installId: 'remote-1', dbPath: '/state/host-server.db', paused: false, claim: null, leases: [], state: 'stopped' }).state).toBe('stopped');
+    expect(hostServerStopResultSchema.parse({ ok: true, action: 'stop', starterInstallId: 'main-1', paused: true, stopped: true, pid: 999, phase: 'starting', port: null, reason: 'stopped' }).stopped).toBe(true);
+    expect(hostServerResumeResultSchema.parse({ ok: true, action: 'resume', starterInstallId: 'main-1', paused: false, wasPaused: true }).wasPaused).toBe(true);
+    expect(hostServerInstallRuntimeResultSchema.parse({ ok: true, action: 'install-runtime', version: '0.19.0', runtimeDir: '/data/runtime/0.19.0', alreadyInstalled: false, prunedVersions: ['0.18.0'] }).prunedVersions).toEqual(['0.18.0']);
   });
 });
