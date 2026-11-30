@@ -233,10 +233,10 @@ test('the daily digest verifies each claim live before it gives verdicts or file
     // 2. Selection claims run both selectors live; a dormant Squeal lists nothing.
     'squeal status --wait 60000 --json <path>',
     '"complete": true',
-    "import {classify} from './scripts/test-inputs.mjs'",
-    // classify does not resolve Vitest's import graph: a source path's tests come from Squeal.
-    'classify does not resolve that graph',
-    'name the selector that misses the file',
+    // CI selects from a branch diff, so only the fix task, on its own branch, can check CI's selection.
+    'npm run test:changed -- --plan --ci',
+    "Squeal's selection is not CI's",
+    'name the selector the claim is about',
     // 3. Queue-removal blame is checked against the removal timeline.
     'REMOVED_FROM_MERGE_QUEUE_EVENT',
     "failing job of the PR's current group",
@@ -247,6 +247,7 @@ test('the daily digest verifies each claim live before it gives verdicts or file
     'Close? (satisfied by',
   ]) assert.ok(prompt.includes(text), text);
   assert.ok(prompt.indexOf('Verify every claim') < prompt.indexOf('4. Give each group one verdict'), 'verification runs before the verdicts');
+  assert.ok(!prompt.includes('classify'), 'no command stands in for CI selection: classify misreads docs paths and the import graph');
   assert.ok(/never close/i.test(prompt), 'the owner closes satisfied issues');
 });
 

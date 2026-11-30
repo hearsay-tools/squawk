@@ -72,17 +72,14 @@ groups or files it. It never takes a claim from a report alone:
   finding date that touch the named files, old and new paths:
   `git log --oneline --since=<finding date> origin/main -- <paths>`. A merged fix
   there makes the group a fix check or a drop, never a filed claim.
-- A claim that a test file is or is not selected for a changed path runs both
-  selectors live, and the group names the selector that misses the file. For
-  Squeal, run `squeal status --wait 60000 --json <path>` and read
-  `.selection.testFiles` only when it reports `"complete": true`. A plain
-  `squeal status` on a dormant daemon lists nothing. For CI's Vitest rule, run
-  `classify` from `scripts/test-inputs.mjs` on the path. It names the rule:
-  `full` runs the full suite, empty `sources` and `tests` select no Vitest test,
-  and `tests` lists the declared readers. A path in `sources` also selects
-  Vitest's import graph. `classify` does not resolve that graph, so read those
-  tests from the Squeal selection. The `--plan` option of `npm run test:changed`
-  takes no path: it plans from the branch diff.
+- A claim that a test file is or is not selected for a changed path names the
+  selector it is about. For Squeal, the digest runs
+  `squeal status --wait 60000 --json <path>` and reads `.selection.testFiles`
+  only when it reports `"complete": true`. A plain `squeal status` on a dormant
+  daemon lists nothing. Squeal's selection is not CI's. CI selects from a branch
+  diff, and no command answers for one path on a clean worktree. So the digest
+  marks a claim about CI's selection "unverified", and the filed issue asks the
+  fix task to run `npm run test:changed -- --plan --ci` on its own branch first.
 - A finding that blames a merge-queue removal on a CI failure joins a group only
   after the digest matches the `REMOVED_FROM_MERGE_QUEUE_EVENT` times against the
   failing job of the pull request's current group.
