@@ -177,7 +177,6 @@ export function WorkspaceTools({ run, canResume, onResume }: { run: ApiRun; canR
   const hint = resumeHint(run)
   const path = run.worktreePath
   if (!canResumeHere && choices.length === 0 && !hint && !path) return null
-  const compact = 'max-md:min-h-11'
   return (
     <div data-slot="workspace-tools" className="flex min-w-0 flex-wrap gap-2">
       {canResumeHere || choices.length > 0 ? (
@@ -186,19 +185,18 @@ export function WorkspaceTools({ run, canResume, onResume }: { run: ApiRun; canR
           onPick={(target) => open.mutate(target)}
           disabled={open.isPending}
           triggerVariant="outline"
-          className={compact}
           leading={canResumeHere ? (
             <DropdownMenuItem data-target="terminal-resume" onSelect={onResume}><SquareTerminalIcon aria-hidden="true" />Terminal (resume session)</DropdownMenuItem>
           ) : undefined}
         />
       ) : null}
       {path ? (
-        <Button variant="outline" size="sm" className={compact} onClick={() => void copyToClipboard(path, 'Worktree path copied')}>
+        <Button variant="outline" size="sm" onClick={() => void copyToClipboard(path, 'Worktree path copied')}>
           <CopyIcon aria-hidden="true" />Copy worktree path
         </Button>
       ) : null}
       {hint ? (
-        <Button variant="outline" size="sm" data-slot="resume-command" title={hint} className={compact} onClick={() => void copyToClipboard(hint, 'Command copied to clipboard.')}>
+        <Button variant="outline" size="sm" data-slot="resume-command" title={hint} onClick={() => void copyToClipboard(hint, 'Command copied to clipboard.')}>
           <CopyIcon aria-hidden="true" />Copy resume command
         </Button>
       ) : null}

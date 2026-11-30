@@ -34,6 +34,7 @@ import {
   composerShowSubmitLabel,
   composerStopClass,
   composerSubmitClass,
+  composerSubmitSize,
   composerSubmitRowClass,
   composerTextareaClass,
   composerThumbClass,
@@ -107,7 +108,7 @@ export function ComposerStopButton({
     <Button
       type="button"
       variant="outline"
-      size="icon-sm"
+      size={mode.labelledStop ? 'default' : 'icon'}
       aria-label={mode.stopPending ? 'Stopping…' : 'Stop'}
       aria-busy={mode.stopPending || undefined}
       title={mode.stopPending ? 'Waiting for execution to stop' : 'Stop execution; keep existing work'}
@@ -204,7 +205,7 @@ export function ComposerSubmitRow({
         {composerShowSend(mode.primaryStop, mode.primaryFinish) ? (
           <Button
             type="button"
-            size="icon-sm"
+            size={composerSubmitSize(mode, emptySubmitLabel)}
             variant={mode.hasContent ? 'primary' : emptySubmitVariant ?? 'primary'}
             aria-label={mode.submitLabel}
             aria-busy={composerAriaBusy(mode.busy, mode.stopPending)}

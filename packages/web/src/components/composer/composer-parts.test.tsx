@@ -13,7 +13,7 @@ import {
   ComposerFinishButton,
   ComposerStopButton,
 } from './composer-parts'
-import type { ComposerSubmitMode } from './composer-view'
+import { composerSubmitSize, type ComposerSubmitMode } from './composer-view'
 
 afterEach(() => {
   cleanup()
@@ -113,6 +113,25 @@ describe('composer action availability', () => {
     expect(stopping.disabled).toBe(true)
     fireEvent.click(stopping)
     expect(onStop).toHaveBeenCalledOnce()
+  })
+})
+
+describe('composer button sizes', () => {
+  it.each([
+    [false, 'icon'],
+    [true, 'default'],
+  ] as const)('sizes Stop by its label (labelled: %s → %s)', (labelledStop, size) => {
+    render(<ComposerStopButton mode={mode({ showStop: true, labelledStop })} onStop={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Stop' }).dataset.size).toBe(size)
+  })
+
+  it.each([
+    ['an icon-only send', {}, undefined, 'icon'],
+    ['the New task Start button', { executionOptions: true }, undefined, 'default'],
+    ['a session-control send', { sessionControls: true }, undefined, 'default'],
+    ['an empty send with its own label', {}, 'Continue', 'default'],
+  ] as const)('sizes %s', (_label, overrides, emptySubmitLabel, size) => {
+    expect(composerSubmitSize(mode(overrides), emptySubmitLabel)).toBe(size)
   })
 })
 

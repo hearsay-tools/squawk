@@ -19,7 +19,7 @@ export function findAttr(opening: EsNode, target: string): EsNode | undefined {
   return children(opening, 'attributes').find((attr) => jsxAttrName(attr) === target);
 }
 
-function staticStrings(node: EsNode | undefined): string[] {
+export function staticStrings(node: EsNode | undefined): string[] {
   if (!node) return [];
   if (node.type === 'Literal') {
     const value = stringOf(node);

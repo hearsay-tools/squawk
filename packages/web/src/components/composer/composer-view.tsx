@@ -286,10 +286,16 @@ export function composerFooterEndClass(mode: ComposerSubmitMode): string {
   )
 }
 
+/** Send carries a label in three modes and takes the `default` Button size there; alone, its icon
+ *  is an `icon` square (docs/areas/web-ui.md § Button sizes). */
+export function composerSubmitSize(mode: ComposerSubmitMode, emptySubmitLabel: string | undefined): 'default' | 'icon' {
+  return mode.executionOptions || mode.sessionControls || (!mode.hasContent && emptySubmitLabel) ? 'default' : 'icon'
+}
+
 export function composerSubmitClass(mode: ComposerSubmitMode, emptySubmitLabel: string | undefined): string {
   return cn(
-    mode.executionOptions ? 'h-12 w-full gap-2 px-6' : mode.sessionControls ? 'h-11 w-auto gap-2 px-5' : 'size-11',
-    !mode.hasContent && emptySubmitLabel && 'w-auto px-3',
+    mode.executionOptions ? 'w-full gap-2 px-6' : mode.sessionControls && 'gap-2 px-5',
+    !mode.hasContent && emptySubmitLabel && 'px-3',
     'active:opacity-80',
   )
 }
@@ -303,7 +309,7 @@ export function composerFeedbackClass(compactFeedback: boolean, hasCompactFeedba
 }
 
 export function composerStopClass(labelledStop: boolean): string {
-  return cn('h-11 min-w-11 active:opacity-80', labelledStop ? 'w-auto px-3' : 'w-11')
+  return cn('active:opacity-80', labelledStop && 'px-3')
 }
 
 export function composerFooterStartClass(executionOptions: ReactNode): string {

@@ -118,7 +118,7 @@ export interface PreviewToolbarProps {
   onClose: () => void
 }
 
-const iconButton = 'size-8 shrink-0 max-md:size-11'
+const iconButton = 'shrink-0'
 
 export const viewportLabel = (viewport: PreviewViewport): string => (viewport === 'fit' ? 'Fit' : `${viewport.w} × ${viewport.h}`)
 

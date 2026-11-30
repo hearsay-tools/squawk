@@ -29,6 +29,12 @@ describe('cez/button-size-override', () => {
     expect(scan(FILE, wrap(jsx))).toEqual([expect.stringContaining(`"${token}"`)]);
   });
 
+  it('blocks a height held in a same-file string constant, declared before or after the button', () => {
+    expect(scan(FILE, `const ACTION = 'h-8 px-3'; ${wrap('<Button className={ACTION}>Go</Button>')}`)).toEqual([expect.stringContaining('"h-8"')]);
+    expect(scan(FILE, `${wrap('<Button className={cn(ACTION, open && "gap-2")}>Go</Button>')} const ACTION = \`max-md:size-11\`;`)).toEqual([expect.stringContaining('"max-md:size-11"')]);
+    expect(scan(FILE, `const ACTION = 'px-3'; ${wrap('<Button className={ACTION}>Go</Button>')}`)).toEqual([]);
+  });
+
   it('blocks a height in the style prop', () => {
     expect(scan(FILE, wrap('<Button style={{ minHeight: 24 }}>Go</Button>'))).toEqual([expect.stringContaining('minHeight')]);
   });
