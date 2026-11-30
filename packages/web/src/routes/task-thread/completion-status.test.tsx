@@ -7,6 +7,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { ArchiveButton } from './archive-action'
 import { CompletionStatus } from './completion-status'
 
 const run: ApiRun = {
@@ -76,4 +77,104 @@ it('shows the shared archive blocker with scoped task, PR and manual Archive act
   expect(screen.getByRole('button', { name: 'Archive task' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Archive task' }))
   expect(screen.getByRole('alertdialog').textContent).toContain('Archive task?')
+})
+
+// Below 768 px the card is one strip (hearsay-tools/squawk#4582). jsdom has no layout, so the
+// measured criteria (one row, heights, hit areas) live in e2e/completion-strip.e2e.ts; these
+// tests pin what a user can read and do.
+/** WCAG 2.5.3 (Label in Name): a voice-control user says what they see, so the name starts with it. */
+const expectNameStartsWithVisibleLabel = (control: HTMLElement) => {
+  const name = control.getAttribute('aria-label') ?? control.textContent ?? ''
+  expect(name.toLowerCase().startsWith((control.textContent ?? '').trim().toLowerCase())).toBe(true)
+}
+const phone = () => vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {},
+}))
+const blockedArchive: ApiRun = { ...run, completionAction: undefined, autoMergePr: false, archiveBlocker: {
+  message: 'PR apptension/toolkit-dev#1021 is not confirmed merged. Check the PR association or archive manually.',
+  runId: 'worker', pullRequestUrl: 'https://github.com/owner/repo/pull/43',
+} }
+
+it.each([
+  ['a blocked archive', blockedArchive, 'Archive blocked'],
+  ['a blocked completion', { ...run, completionAction: { ...run.completionAction!, phase: 'blocked' as const, message: 'Checks failed.' } }, 'Completion blocked'],
+  ['a pending completion', run, 'Completion pending'],
+])('shows %s as a closed strip on a phone, with the full reason still read aloud', (_name, record, heading) => {
+  phone()
+  mount(record)
+  const toggle = screen.getByRole('button', { name: heading })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(screen.queryByRole('button', { name: /auto-merge|Archive task/ })).toBeNull()
+  const status = screen.getByRole('status')
+  expect(status.getAttribute('aria-live')).toBe('polite')
+  expect(status.getAttribute('aria-atomic')).toBe('true')
+  expect(status.textContent).toContain(heading)
+  expect(status.textContent).toContain(record.archiveBlocker?.message ?? record.completionAction?.message ?? 'Checking completion actions.')
+  expect(status.className).toContain('sr-only')
+})
+
+it('opens the archive strip to the reason and three short-labelled actions with their full names', () => {
+  phone()
+  mount(blockedArchive)
+  fireEvent.click(screen.getByRole('button', { name: 'Archive blocked' }))
+  expect(screen.getByRole('button', { name: 'Archive blocked' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('status').className).not.toContain('sr-only')
+  const task = screen.getByRole('link', { name: 'Open task that blocks the archive' })
+  expect(task.textContent).toBe('Open task')
+  expect(task.getAttribute('href')).toBe('/tasks/worker')
+  const pr = screen.getByRole('link', { name: 'Open PR that blocks the archive' })
+  expect(pr.textContent).toBe('Open PR')
+  expect(pr.getAttribute('href')).toBe('https://github.com/owner/repo/pull/43')
+  const archive = screen.getByRole('button', { name: 'Archive task' })
+  expect(archive.textContent).toBe('Archive')
+  for (const control of [task, pr, archive]) expectNameStartsWithVisibleLabel(control)
+  fireEvent.click(archive)
+  expect(screen.getByRole('alertdialog').textContent).toContain('Archive task?')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Archive blocked' }))
+  expect(screen.queryByRole('link')).toBeNull()
+})
+
+it('keeps the completion buttons and their behaviour inside the open strip', async () => {
+  const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { headers: { 'content-type': 'application/json' } }))
+  vi.stubGlobal('fetch', fetch)
+  phone()
+  mount({ ...run, pullRequestUrl: 'https://github.com/owner/repo/pull/42' })
+  fireEvent.click(screen.getByRole('button', { name: 'Completion pending' }))
+  expect(screen.getByRole('link', { name: 'Open PR' }).getAttribute('href')).toBe('https://github.com/owner/repo/pull/42')
+  fireEvent.click(screen.getByRole('button', { name: 'Disable auto-merge' }))
+  await waitFor(() => expect(fetch).toHaveBeenCalled())
+  expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({ autoMergePr: false })
+})
+
+it('names the first heading with "+1" and opens to both blocks when a completion action and an archive blocker exist', () => {
+  phone()
+  mount({ ...blockedArchive, autoMergePr: true, pullRequestUrl: 'https://github.com/owner/repo/pull/42', completionAction: { ...run.completionAction!, phase: 'pending', message: 'Waiting for archive checks.' } })
+  const toggle = screen.getByRole('button', { name: /^Completion pending/ })
+  expect(toggle.textContent).toContain('+1')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getAllByRole('status').map(status => status.textContent)).toEqual([
+    'Completion pending · Waiting for archive checks.', `Archive blocked · ${blockedArchive.archiveBlocker!.message}`,
+  ])
+  fireEvent.click(toggle)
+  expect(screen.getAllByRole('status').every(status => !status.className.includes('sr-only'))).toBe(true)
+  expect(screen.getByRole('button', { name: 'Disable auto-merge' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open task that blocks the archive' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Archive task' })).toBeTruthy()
+  // Both blocks have an "Open PR": the names stay unique, and each still starts with its visible label.
+  const prs = screen.getAllByRole('link', { name: /^Open PR/ })
+  expect(prs.map(link => link.getAttribute('aria-label') ?? link.textContent)).toEqual(['Open PR', 'Open PR that blocks the archive'])
+  for (const control of screen.getAllByRole('link')) expectNameStartsWithVisibleLabel(control)
+})
+
+it.each([
+  [false, 'Archive task', 'Archive'],
+  [true, 'Unarchive', 'Unarchive'],
+])('derives the compact archive label from the same action (archived: %s)', (archived, name, visible) => {
+  phone()
+  render(<QueryClientProvider client={createQueryClient()}><ArchiveButton run={{ ...run, archived }} compact /></QueryClientProvider>)
+  const button = screen.getByRole('button', { name })
+  expect(button.textContent).toBe(visible)
+  expectNameStartsWithVisibleLabel(button)
 })

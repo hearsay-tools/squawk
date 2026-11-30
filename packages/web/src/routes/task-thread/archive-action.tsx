@@ -38,10 +38,23 @@ export function useArchiveRun(runId: string) {
   })
 }
 
+/** The label of each archive action: the full one (the accessible name, the kebab entry) and the
+ *  compact one a phone strip shows. Both come from one table, so a compact label always names the
+ *  same action as its full label and is the start of it. */
+const ARCHIVE_LABELS = {
+  archive: { full: 'Archive task', compact: 'Archive' },
+  unarchive: { full: 'Unarchive', compact: 'Unarchive' },
+} as const
+
 /** Archive's label, and whether invoking it needs a confirmation. Unarchiving goes straight
  *  through — it restores a task to the list it came from, which is its own undo. */
 export function archiveActionLabel(run: ApiRun): string {
-  return run.archived ? 'Unarchive' : 'Archive task'
+  return ARCHIVE_LABELS[run.archived ? 'unarchive' : 'archive'].full
+}
+
+/** The shorter visible label for the same action, contained in `archiveActionLabel(run)`. */
+export function archiveActionCompactLabel(run: ApiRun): string {
+  return ARCHIVE_LABELS[run.archived ? 'unarchive' : 'archive'].compact
 }
 
 /** The confirm, verbatim from the kebab's own dialog so moving the control does not quietly
@@ -89,7 +102,12 @@ export function ArchiveConfirmDialog({
  * does. `outline` rather than a CTA on purpose: filing a finished task away is housekeeping, and
  * the gold in this row belongs to the verb that moves the task forward.
  */
-export function ArchiveButton({ run, className }: { run: ApiRun; className?: string | undefined }) {
+export function ArchiveButton({ run, className, compact = false }: {
+  run: ApiRun
+  className?: string | undefined
+  /** Show the compact label of the same action; the accessible name stays the full label. */
+  compact?: boolean | undefined
+}) {
   const [confirming, setConfirming] = useState(false)
   const archive = useArchiveRun(run.id)
   const label = archiveActionLabel(run)
@@ -106,7 +124,7 @@ export function ArchiveButton({ run, className }: { run: ApiRun; className?: str
         onClick={() => (run.archived ? archive.mutate(false) : setConfirming(true))}
       >
         {run.archived ? <ArchiveRestoreIcon aria-hidden="true" /> : <ArchiveIcon aria-hidden="true" />}
-        <span>{label}</span>
+        <span>{compact ? archiveActionCompactLabel(run) : label}</span>
       </Button>
       <ArchiveConfirmDialog
         run={run}
