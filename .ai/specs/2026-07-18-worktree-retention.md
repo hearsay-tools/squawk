@@ -248,8 +248,9 @@ follows retention (ADR 0054):
   `review`, receipt-owned workers until their family ends (see Family end below), user branches,
   and any branch whose PR history GitHub did not return in full. Such a row says why it is kept.
 - **Recovery:** Continue on a run whose branch was swept recreates `cez/<id8>` from the base. The
-  swept branch held no local-only commits, so this guarantee from the Edge Cases above still
-  holds for every branch that has some.
+  swept branch held no local-only commits other than Squawk autosave commits on top of work a
+  merged PR landed (ADR 0048), so this guarantee from the Edge Cases above still holds for every
+  branch that has committed work of its own.
 
 ## Family end (hearsay-tools/squawk#777, hearsay-tools/squawk#911, hearsay-tools/squawk#2987)
 

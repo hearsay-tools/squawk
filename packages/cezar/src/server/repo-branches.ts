@@ -21,6 +21,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { refNumberFromUrl } from '@open-mercato/cezar-contract/run-search';
 import { getBranches, getRepoInfo, type LogEntryWithParents } from '../core/git.ts';
 import type { BranchForge, BranchPrChecks, ForgePr } from './repo-branch-forge.ts';
+import { isAutosaveMessage } from '../autosave-commit.ts';
 
 export { projectBranchForge, type BranchForge, type ForgePr } from './repo-branch-forge.ts';
 
@@ -411,7 +412,34 @@ function diffStatReader(root: string, baseSha: string | null): (tip: string) => 
   };
 }
 
-interface Draft { head: HeadRow; run?: BranchOwner; cls: BranchClass | null; ahead: number; behind: number }
+/** `workTip`: the commit a merged PR must contain, the tip under any trailing autosave commits. */
+interface Draft { head: HeadRow; run?: BranchOwner; cls: BranchClass | null; ahead: number; behind: number; workTip: string }
+
+/**
+ * The work tip of each row whose tip is an autosave commit: the newest commit under the autosave
+ * commits on top of it (first parents, off the base). Squawk's autosaves keep what an agent left
+ * uncommitted, so a task whose PR merged before its last turn ended still has them on top of the
+ * merged head. A branch with no commit of its own under its autosaves keeps its tip: those
+ * autosaves are its only work. One `git log` per chunk of branches.
+ */
+async function autosaveWorkTips(root: string, rows: Draft[], baseSha: string | null): Promise<void> {
+  const tails = baseSha ? rows.filter((d) => isAutosaveMessage(d.head.subject)) : [];
+  for (let i = 0; i < tails.length; i += REFLOG_CHUNK) {
+    const chunk = tails.slice(i, i + REFLOG_CHUNK);
+    const res = await git(root, ['log', '--no-show-signature', '--first-parent', '--format=%H%x1f%P%x1f%B%x1e', ...chunk.map((d) => d.head.sha), '--not', baseSha as string, '--']);
+    if (!res.ok) continue;
+    const commits = new Map<string, { parents: string[]; autosave: boolean }>();
+    for (const entry of res.stdout.split('\x1e')) {
+      const [sha = '', parents = '', message = ''] = entry.replace(/^\n/, '').split('\x1f');
+      if (sha) commits.set(sha, { parents: parents.split(' ').filter(Boolean), autosave: isAutosaveMessage(message) });
+    }
+    for (const d of chunk) {
+      let at = d.head.sha;
+      for (let commit = commits.get(at); commit?.autosave && commit.parents.length === 1; commit = commits.get(at)) at = commit.parents[0] as string;
+      if (commits.has(at)) d.workTip = at;
+    }
+  }
+}
 
 const settled = (state: BranchPrState | undefined) => state === 'merged' || state === 'closed';
 
@@ -445,21 +473,48 @@ function selectDisplayedPrs(rows: Draft[], byHead: Map<string, ForgePr[]>, prByB
   }
 }
 
-/** Each branch's merged PRs that prove its tip landed: the PR targets `prBase`, merged this exact
- *  tip, and its merge commit is on the base as read. */
-async function mergedPrBranches(root: string, prBase: string | null, baseSha: string | null, rows: Draft[], byHead: Map<string, ForgePr[]>) {
+/** The PRs that may prove a row landed: those of its head name, and those that contain its work
+ *  tip under any head name. */
+function candidatePrs(d: Draft, byHead: Map<string, ForgePr[]>, byCommit: ReadonlyMap<string, ForgePr[]>): ForgePr[] {
+  const prs = new Map<number, ForgePr>();
+  for (const pr of [...(byHead.get(d.head.name) ?? []), ...(byCommit.get(d.workTip) ?? [])]) prs.set(pr.number, pr);
+  return [...prs.values()];
+}
+
+/** Each branch's merged PRs that prove its work landed: the PR targets `prBase`, its head is the
+ *  work tip or, for a task branch, contains it, and its merge commit is on the base as read. A
+ *  branch outside `cez/*` needs the exact tip (ADR 0054). */
+async function mergedPrBranches(root: string, prBase: string | null, baseSha: string | null, rows: Draft[],
+  byHead: Map<string, ForgePr[]>, byCommit: ReadonlyMap<string, ForgePr[]> = new Map()) {
   const merged = new Map<string, ForgePr[]>();
-  const onBase = async (sha: string | null) =>
-    !!sha && !!baseSha && FULL_SHA.test(sha) && (await git(root, ['merge-base', '--is-ancestor', sha, baseSha])).ok;
-  const checks = new Map<string | null, Promise<boolean>>();
+  const isAncestor = (sha: string | null, of: string | null) =>
+    !!sha && !!of && FULL_SHA.test(sha) && FULL_SHA.test(of) && git(root, ['merge-base', '--is-ancestor', sha, of]).then((res) => res.ok);
+  const checks = new Map<string, Promise<boolean>>();
+  const cached = (sha: string | null, of: string | null) => {
+    const key = `${sha}\0${of}`;
+    if (!checks.has(key)) checks.set(key, Promise.resolve(isAncestor(sha, of)));
+    return checks.get(key) as Promise<boolean>;
+  };
   await Promise.all(rows.map(async (d) => {
-    for (const pr of byHead.get(d.head.name) ?? []) {
-      if (pr.state !== 'merged' || pr.baseRefName !== prBase || pr.headRefOid !== d.head.sha) continue;
-      if (!checks.has(pr.mergeCommitOid)) checks.set(pr.mergeCommitOid, onBase(pr.mergeCommitOid));
-      if (await checks.get(pr.mergeCommitOid)) merged.set(d.head.name, [...(merged.get(d.head.name) ?? []), pr]);
+    for (const pr of candidatePrs(d, byHead, byCommit)) {
+      if (pr.state !== 'merged' || pr.baseRefName !== prBase) continue;
+      const contains = d.head.name.startsWith(TASK_PREFIX) && (await cached(d.workTip, pr.headRefOid));
+      if (pr.headRefOid !== d.workTip && !contains) continue;
+      if (await cached(pr.mergeCommitOid, baseSha)) merged.set(d.head.name, [...(merged.get(d.head.name) ?? []), pr]);
     }
   }));
   return merged;
+}
+
+/** The PRs that contain each pending row's work tip, under any head name, keyed by work tip;
+ *  `incomplete` and `available` as the forge answered. */
+async function workTipPrs(input: ClassifyInput, pending: Draft[]) {
+  const commits = [...new Set(pending.map((d) => d.workTip).filter((sha) => FULL_SHA.test(sha)))];
+  const answer = input.forge.prsForCommits && commits.length > 0
+    ? await input.forge.prsForCommits(input.root, commits)
+    : { available: true, prs: new Map<string, ForgePr[]>(), incomplete: new Set<string>() };
+  const incomplete = new Set(pending.filter((d) => answer.incomplete.has(d.workTip)).map((d) => d.head.name));
+  return { available: answer.available, byCommit: answer.prs, incomplete };
 }
 
 /** PR state for the rows ancestry left open (`pending`) and for the non-task branches that may be
@@ -475,9 +530,10 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   const taskRows = displayPrs ? drafts.filter((d) => d.head.name.startsWith(TASK_PREFIX)) : pending;
   const needHeads = taskRows.filter((d) => !d.run?.pullRequestUrl || refNumberFromUrl(d.run.pullRequestUrl) === null);
   const initialHeads = [...needHeads, ...named].map((d) => d.head.name);
-  const [recorded, initial] = await Promise.all([
+  const [recorded, initial, commits] = await Promise.all([
     recordedPrs(input, taskRows),
     initialHeads.length > 0 ? input.forge.prsForHeads(input.root, initialHeads) : Promise.resolve({ available: true, prs: [] as ForgePr[], incomplete: new Set<string>() }),
+    workTipPrs(input, pending),
   ]);
   const { created, needList, prByBranch, available } = recorded;
   // Settled recorded PRs need the lookup for both the merge verdict and replacement display.
@@ -488,12 +544,28 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   const extra = asked.length > 0
     ? await input.forge.prsForHeads(input.root, asked)
     : { available: true, prs: [] as ForgePr[], incomplete: new Set<string>() };
-  const list = { available: initial.available && extra.available, prs: [...initial.prs, ...extra.prs], incomplete: new Set([...initial.incomplete, ...extra.incomplete]) };
+  const list = {
+    available: initial.available && extra.available && commits.available,
+    prs: [...initial.prs, ...extra.prs],
+    incomplete: new Set([...initial.incomplete, ...extra.incomplete, ...commits.incomplete]),
+  };
   const byHead = new Map<string, ForgePr[]>();
   for (const pr of list.prs) byHead.set(pr.headRefName, [...(byHead.get(pr.headRefName) ?? []), pr]);
   selectDisplayedPrs([...needList, ...recordedSettled], byHead, prByBranch);
-  const mergedByPr = await mergedPrBranches(input.root, prBase, baseSha, [...pending, ...named], byHead);
+  const mergedByPr = await mergedPrBranches(input.root, prBase, baseSha, [...pending, ...named], byHead, commits.byCommit);
   return { prByBranch, mergedByPr, incomplete: list.incomplete, prStateKnown: nothingToDecide || (available && list.available) };
+}
+
+/** A pending row is merged when a merged PR proves its work landed, and then shows that PR unless
+ *  it already shows a merged one. Otherwise it is not-landed, or an orphan without a run. */
+function settlePending(pending: Draft[], mergedByPr: Map<string, ForgePr[]>, prByBranch: Map<string, RepoBranchEntry['pr']>): void {
+  for (const d of pending) {
+    const proof = mergedByPr.get(d.head.name)?.[0];
+    d.cls = proof ? 'merged' : d.run ? 'not-landed' : 'orphan';
+    if (proof && prByBranch.get(d.head.name)?.state !== 'merged') {
+      prByBranch.set(d.head.name, { number: proof.number, url: proof.url, state: proof.state });
+    }
+  }
 }
 
 /** One open-PR listing per full scan, asked beside the classification's own lookups; none for the
@@ -578,7 +650,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
     // A symbolic alias is never a task branch, whatever its name says: deleting it by name would
     // follow it to the branch it points at, which was classified (and protected) on its own.
     const cls: BranchClass | null = inUse ? 'active' : task && !head.symbolic ? null : 'other';
-    return { head, ...(run ? { run } : {}), cls, ...counts };
+    return { head, ...(run ? { run } : {}), cls, ...counts, workTip: head.sha };
   });
 
   // Empty before merged: a run whose branch still sits on its fork point never committed.
@@ -596,15 +668,13 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
   // PR state only decides the rows ancestry left open, and the non-task branches a run's PR may
   // have used (hearsay-tools/cezarion#2268); everything else is display.
   const pending = drafts.filter((d) => d.cls === null);
+  await autosaveWorkTips(root, pending, baseSha);
   const byPrUrl = new Map<string, BranchOwner>();
   for (const run of input.runs) if (run.pullRequestUrl) byPrUrl.set(prKey(run.pullRequestUrl), run);
   const named = byPrUrl.size > 0 ? drafts.filter((d) => d.cls === 'other' && !d.head.symbolic) : [];
   const openListing = startOpenListing(input, options);
   const { prByBranch, mergedByPr, incomplete, prStateKnown } = await branchPrState(input, drafts, pending, named, prBase, baseSha, options);
-  for (const d of pending) {
-    if (mergedByPr.has(d.head.name)) d.cls = 'merged';
-    else d.cls = d.run ? 'not-landed' : 'orphan';
-  }
+  settlePending(pending, mergedByPr, prByBranch);
   keepOrphanLandedBranches(drafts, released);
   // A named branch is cleanable only as the exact merged PR a finished run recorded. Any other
   // branch stays the user's, however merged it looks.

@@ -63,7 +63,7 @@ export function CleanupBranchesCard({ base }: { base: string }) {
             Branches safe to delete · {count}
           </h2>
           <p className="text-xs leading-[17px] text-soft-foreground">
-            Their work is already on {base}, or they have none. Deleting loses nothing.
+            Their work is already on {base}, or they have none. Deleting loses no committed work.
           </p>
         </div>
         <button
