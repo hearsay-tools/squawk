@@ -324,12 +324,19 @@ function EngineControls({ compact, summary, children }: { compact: boolean; summ
   }
   const ref = useRef<HTMLDivElement>(null)
   const folded = compact && !open
-  // The summary button unmounts on click, so focus follows to the first picker it opened.
+  // The summary button unmounts on click, so focus follows to the first picker it opened, or to
+  // the group when every picker is read-only: the phone composer leaves rest on that focus.
   useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLElement>('button:not([disabled])')?.focus()
+    if (open) (ref.current?.querySelector<HTMLElement>('button:not([disabled])') ?? ref.current)?.focus()
   }, [open])
   return (
-    <div ref={ref} data-slot="follow-up-engine" data-folded={folded || undefined} className={folded ? 'min-w-0' : 'session-engine-controls'}>
+    <div
+      ref={ref}
+      data-slot="follow-up-engine"
+      data-folded={folded || undefined}
+      tabIndex={folded ? undefined : -1}
+      className={folded ? 'min-w-0' : 'session-engine-controls outline-hidden'}
+    >
       {folded ? (
         <button
           type="button"
