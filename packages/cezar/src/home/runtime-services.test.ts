@@ -13,7 +13,7 @@ import { ProviderAuthService } from '../core/provider-auth.ts';
 import { createApp } from '../server/server.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from '../server/loopback-request.testkit.ts';
-import { webhooksLaunchPart } from '../built-in-launch-parts.ts';
+import { webhooksLaunchPart } from '../features/webhooks/launch-part.ts';
 import { createAutomationService } from '../features/automations/service.ts';
 import { AutomationStore } from '../features/automations/store.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';

@@ -1,42 +1,29 @@
-import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Hono } from 'hono';
 import type {
-  ProjectWebhookResponse,
   ProjectsResponse,
   RegisterProjectResponse,
   RemoveProjectResponse,
-  TestProjectWebhookResponse,
   UpdateProjectResponse,
 } from '@open-mercato/cezar-contract';
-import { PROJECT_WEBHOOKS_MAX } from '@open-mercato/cezar-contract/project-limits';
 import {
-  NO_BOOT_PROJECT_ERROR_CODE,
   checkoutProjectInputSchema as checkoutSchema,
   checkoutProgressParamsSchema,
   createProjectInputSchema,
-  createProjectWebhookInputSchema,
-  projectWebhookParamsSchema,
   registerProjectInputSchema as registerProjectSchema,
   updateProjectInputSchema,
-  updateProjectWebhookInputSchema,
   type CreateProjectResponse,
   type GithubOwnersResponse,
-  type NoBootProjectErrorCode,
 } from '@open-mercato/cezar-contract/projects';
-import { defined } from '../core/defined.ts';
 import { isAbsoluteHostPath } from '../core/host-path.ts';
-import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import type { RunStatus } from '../runs/store.ts';
-import { deliverOnce } from '../features/webhooks/webhook.ts';
 import {
   defaultWorkspaceConfig,
   loadWorkspaceConfig,
   mergeWriteWorkspaceConfig,
-  type StoredProjectWebhook,
   type WorkspaceProject,
 } from '../workspace/config.ts';
 import {
@@ -49,37 +36,24 @@ import {
   type ProjectListEntry,
 } from '../workspace/projects.ts';
 import type { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import {
-  applyTaskWebhookInput,
-  createdWebhook,
-  editedWebhook,
-  nameTaken,
-  projectWebhooks,
-  redactWebhook,
-  setProjectWebhooks,
-  taskWebhooks as taskWebhookList,
-} from '../workspace/webhooks.ts';
+import { applyTaskWebhookInput } from '../workspace/webhooks.ts';
 import { checkoutRepo, type CloneRunner } from './checkout.ts';
 import type { CheckoutProgressCache } from './checkout-progress.ts';
 import { createProject, listGithubOwners, type CommandRunner } from './create-project.ts';
 import { isInsideBrowseRoot, isLexicallyInsideBrowseRoot, resolveBrowseRoot } from './fs-browse.ts';
-import { NO_BOOT_PROJECT_ERROR, type ProjectContexts } from './project-context.ts';
+import type { ProjectContexts } from './project-context.ts';
 import {
   writeErrorMessage,
   type ProjectApiEnv,
   type ServerCapabilitiesFn,
   type WorkspaceEventBus,
 } from './server-types.ts';
-import { NO_WEBHOOK_ERROR } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator } from './validators.ts';
 import type { WorkspaceProjects } from './workspace-projects.ts';
 
 const HOSTED_GITHUB_CREATE_REFUSAL = 'Creating GitHub repositories is available from a local cockpit only';
 const HOSTED_GITHUB_OWNERS_REASON = 'GitHub repositories can be created from a local cockpit only';
 const ACTIVE_RUN_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>(['queued', 'running', 'waiting']);
-
-const webhookNameTakenError = (name: string) =>
-  `this project already has a webhook named "${name.trim()}" — pick another name`;
 
 export interface ProjectsRouteDeps {
   home: Home;
@@ -89,7 +63,6 @@ export interface ProjectsRouteDeps {
   workspaceEvents: WorkspaceEventBus;
   checkoutProgress: CheckoutProgressCache;
   semaphore?: WorkspaceSemaphore | undefined;
-  taskWebhookFetch?: typeof fetch | undefined;
   cloneRunner?: CloneRunner | undefined;
   projectCommandRunner?: CommandRunner | undefined;
   workspaceBrowseRoot: () => Promise<string>;
@@ -113,60 +86,6 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
     } catch {
       return defaultWorkspaceConfig().projectsDir;
     }
-  };
-
-  const sendTestDelivery = async (projectId: string, webhook: StoredProjectWebhook): Promise<TestProjectWebhookResponse> => {
-    if (productEnv('DRY_RUN') === '1') return { ok: true, dryRun: true };
-    const payload = {
-      event: 'task.test' as const,
-      deliveryId: randomUUID(),
-      projectId,
-      webhook: { id: webhook.id, name: webhook.name },
-      occurredAt: new Date().toISOString(),
-    };
-    const result = await deliverOnce(webhook, payload, { fetch: deps.taskWebhookFetch });
-    return {
-      ok: result.ok,
-      ...(result.status === undefined ? {} : { status: result.status }),
-      ...(result.error === undefined ? {} : { error: result.error }),
-    };
-  };
-
-  type WebhookEdit =
-    | { webhooks: StoredProjectWebhook[]; webhook: StoredProjectWebhook }
-    | { error: string; status: 404 | 409 };
-
-  const editProjectWebhooks = async (
-    raw: string,
-    edit: (webhooks: StoredProjectWebhook[]) => WebhookEdit,
-  ): Promise<{ body: ProjectWebhookResponse } | { error: string; status: 400 | 404 | 409 | 500; code?: NoBootProjectErrorCode }> => {
-    const resolved = await workspaceProjects.resolveProjectId(raw);
-    if ('error' in resolved) return { ...resolved, status: resolved.code ? 409 : 404 };
-    const { id } = resolved;
-    const known = await loadWorkspaceConfig(home.workspaceConfig).then((config) => config.projects.some((p) => p.id === id), () => false);
-    if (!known) return { error: `unknown project: ${id}`, status: 404 };
-    let updated: WorkspaceProject | undefined;
-    let outcome: WebhookEdit | undefined;
-    try {
-      await mergeWriteWorkspaceConfig((config) => {
-        const entry = config.projects.find((p) => p.id === id);
-        if (!entry) return;
-        outcome = edit([...projectWebhooks(entry)]);
-        if ('error' in outcome) return;
-        setProjectWebhooks(entry, outcome.webhooks);
-        updated = entry;
-      }, home);
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err), status: 500 };
-    }
-    if (outcome && 'error' in outcome) return outcome;
-    if (!updated || !outcome) return { error: `unknown project: ${id}`, status: 404 };
-    return {
-      body: {
-        project: toProjectListEntry(updated, await probeProjectStatus(updated.root)),
-        webhook: redactWebhook(outcome.webhook),
-      },
-    };
   };
 
   const isInsideHostedBrowseRoot = async (candidate: string): Promise<boolean> => {
@@ -378,73 +297,6 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       const body: UpdateProjectResponse = {
         project: toProjectListEntry(updated, await probeProjectStatus(updated.root)),
       };
-      return c.json(body);
-    })
-
-    .post('/projects/:projectId/webhook/test', async (c) => {
-      const raw = c.req.param('projectId');
-      if (raw === 'default' && (await resolveBootProject()) === null) {
-        return c.json({ error: NO_BOOT_PROJECT_ERROR, code: NO_BOOT_PROJECT_ERROR_CODE }, 409);
-      }
-      const entry = await workspaceProjects.resolveRegistryEntry(raw);
-      if (!entry) return c.json({ error: `unknown project: ${raw}` }, 404);
-      const webhook = taskWebhookList(entry)[0];
-      if (!webhook) return c.json({ error: NO_WEBHOOK_ERROR }, 400);
-      const body: TestProjectWebhookResponse = await sendTestDelivery(entry.id, webhook);
-      return c.json(body);
-    })
-
-    .post('/projects/:projectId/webhooks', jsonZodValidator(createProjectWebhookInputSchema), async (c) => {
-      const input = c.req.valid('json');
-      const answer = await editProjectWebhooks(c.req.param('projectId'), (webhooks) => {
-        if (webhooks.length >= PROJECT_WEBHOOKS_MAX) return { error: `a project holds at most ${PROJECT_WEBHOOKS_MAX} webhooks`, status: 409 };
-        if (nameTaken(webhooks, input.name)) return { error: webhookNameTakenError(input.name), status: 409 };
-        const webhook = createdWebhook(webhooks, input);
-        return { webhooks: [...webhooks, webhook], webhook };
-      });
-      if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
-      const body: ProjectWebhookResponse = answer.body;
-      return c.json(body, 201);
-    })
-
-    .patch('/projects/:projectId/webhooks/:webhookId', paramZodValidator(projectWebhookParamsSchema), jsonZodValidator(updateProjectWebhookInputSchema), async (c) => {
-      const { projectId, webhookId } = c.req.valid('param');
-      const input = c.req.valid('json');
-      const answer = await editProjectWebhooks(projectId, (webhooks) => {
-        const index = webhooks.findIndex((webhook) => webhook.id === webhookId);
-        if (index < 0) return { error: `unknown webhook: ${webhookId}`, status: 404 };
-        if (input.name !== undefined && nameTaken(webhooks, input.name, webhookId)) return { error: webhookNameTakenError(input.name), status: 409 };
-        const webhook = editedWebhook(webhooks[index]!, input);
-        return { webhooks: webhooks.map((entry, at) => (at === index ? webhook : entry)), webhook };
-      });
-      if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
-      const body: ProjectWebhookResponse = answer.body;
-      return c.json(body);
-    })
-
-    .delete('/projects/:projectId/webhooks/:webhookId', paramZodValidator(projectWebhookParamsSchema), async (c) => {
-      const { projectId, webhookId } = c.req.valid('param');
-      const answer = await editProjectWebhooks(projectId, (webhooks) => {
-        const webhook = webhooks.find((entry) => entry.id === webhookId);
-        if (!webhook) return { error: `unknown webhook: ${webhookId}`, status: 404 };
-        return { webhooks: webhooks.filter((entry) => entry !== webhook), webhook };
-      });
-      if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
-      const project = answer.body.project;
-      const body: UpdateProjectResponse = { project: defined({ ...project, webhook: project.webhook && defined(project.webhook) }) };
-      return c.json(body);
-    })
-
-    .post('/projects/:projectId/webhooks/:webhookId/test', paramZodValidator(projectWebhookParamsSchema), async (c) => {
-      const { projectId, webhookId } = c.req.valid('param');
-      if (projectId === 'default' && (await resolveBootProject()) === null) {
-        return c.json({ error: NO_BOOT_PROJECT_ERROR, code: NO_BOOT_PROJECT_ERROR_CODE }, 409);
-      }
-      const entry = await workspaceProjects.resolveRegistryEntry(projectId);
-      if (!entry) return c.json({ error: `unknown project: ${projectId}` }, 404);
-      const webhook = projectWebhooks(entry).find((candidate) => candidate.id === webhookId);
-      if (!webhook) return c.json({ error: `unknown webhook: ${webhookId}` }, 404);
-      const body: TestProjectWebhookResponse = await sendTestDelivery(entry.id, webhook);
       return c.json(body);
     })
 

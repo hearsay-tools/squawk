@@ -4,10 +4,12 @@
  * cockpit app setup, server start/stop, per-project context lifecycle, and archived-run search
  * without leaking feature imports into `server/`.
  */
+import type { NoBootProjectErrorCode } from '@open-mercato/cezar-contract/projects';
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
 import type { Home } from '../home/home.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
+import type { WorkspaceProject } from '../workspace/config.ts';
 import { createKeyedRegistry } from './registry.ts';
 import type { RunnerModelCatalog } from './runner-model-catalog.ts';
 
@@ -34,16 +36,25 @@ export interface ServerProjectManagerPort {
   setToolService?: (key: string, service: unknown) => void;
 }
 
-/** Per-project handle passed to server hooks and project-scoped plugin bundles. */
-export interface ServerProjectHandle {
+/** Project store handle passed to `onProjectStoreOpened`, after the store opens and before recovery. */
+export interface ServerProjectStoreHandle {
   readonly home: Home;
   readonly id: string;
   readonly root: string;
   readonly dataDir: string;
   readonly store: RunStore;
+}
+
+/** Per-project handle passed to server hooks and project-scoped plugin bundles. */
+export interface ServerProjectHandle extends ServerProjectStoreHandle {
   readonly manager: ServerProjectManagerPort;
   readonly state: ProjectPluginState;
 }
+
+/** Result of resolving a raw route project parameter (`default`, boot id, or registered slug). */
+export type ResolvedProjectId =
+  | { id: string }
+  | { error: string; code?: NoBootProjectErrorCode };
 
 /** Registered project summary for server-wide background services. */
 export interface ServerProjectEntry {
@@ -90,6 +101,8 @@ export interface ServerPluginContext {
     peek(projectId: string): ServerProjectHandle | undefined;
     ids(): string[];
     resolve(projectId: string): Promise<ServerProjectHandle>;
+    resolveId(raw: string): Promise<ResolvedProjectId>;
+    registryEntry(raw: string): Promise<WorkspaceProject | undefined>;
   };
   ensureProjectReady(root: string): Promise<void>;
   ensureProjectsReady<T extends ServerProjectEntry>(projects: readonly T[], options?: { stopped?: () => boolean }): Promise<T[]>;
@@ -101,6 +114,7 @@ export interface ServerHookDefinition {
   onAppCreated?(context: ServerPluginContext): void;
   onServerStart?(context: ServerPluginContext, start: ServerStartContext): void | Promise<void>;
   onServerStop?(context: ServerPluginContext): void;
+  onProjectStoreOpened?(project: ServerProjectStoreHandle): void;
   onProjectContextBuilt?(project: ServerProjectHandle, context: ServerPluginContext): void;
   onProjectContextDisposed?(project: ServerProjectHandle, context: ServerPluginContext): void;
   /** Optional id → display label entries merged into archived-run search matching. */
@@ -110,6 +124,7 @@ export interface ServerHookDefinition {
 const SYNC_HOOK_KEYS = [
   'onAppCreated',
   'onServerStop',
+  'onProjectStoreOpened',
   'onProjectContextBuilt',
   'onProjectContextDisposed',
   'runSearchLabels',

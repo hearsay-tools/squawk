@@ -5,8 +5,10 @@ import {
   type ServerHookDefinition,
   type ServerPluginContext,
   type ServerProjectHandle,
+  type ServerProjectStoreHandle,
   type ServerStartContext,
 } from '../core/server-hook-registry.ts';
+import type { RunStore } from '../runs/store.ts';
 import { pluginLoadReport } from '../plugin/loader.ts';
 
 export interface ServerAppLifecycle {
@@ -63,9 +65,47 @@ function consumeThenable(value: unknown, hookId: string, phase: string): void {
   }
 }
 
+const notifiedStores = new WeakMap<RunStore, WeakSet<ServerHookDefinition>>();
+
+export interface NotifyProjectStoreOpenedOptions {
+  serverHooks?: readonly ServerHookDefinition[] | undefined;
+  warn?: ((line: string) => void) | undefined;
+}
+
+/**
+ * Notify registered server hooks that a served project's run store opened (before recovery).
+ * Fires at most once per `(store, hook)` pair so calls from boot, `prepareManager`, and
+ * `createApp` never double-attach a subscriber to the same store.
+ */
+export function notifyProjectStoreOpened(
+  project: ServerProjectStoreHandle,
+  options: NotifyProjectStoreOpenedOptions = {},
+): void {
+  const hooks = options.serverHooks ?? (serverHooksSealed() ? registeredServerHooks() : []);
+  const bundledIds = bundledServerHookIds();
+  const warn = options.warn ?? ((line: string) => { process.stderr.write(`${line}\n`); });
+  let seen = notifiedStores.get(project.store);
+  if (!seen) {
+    seen = new WeakSet<ServerHookDefinition>();
+    notifiedStores.set(project.store, seen);
+  }
+  for (const hook of hooks) {
+    if (!hook.onProjectStoreOpened || seen.has(hook)) continue;
+    seen.add(hook);
+    try {
+      const result = hook.onProjectStoreOpened(project);
+      consumeThenable(result, hook.id, 'onProjectStoreOpened');
+    } catch (error) {
+      if (bundledIds.has(hook.id)) throw error;
+      warn(`[hsq] plugin server hook "${hook.id}" failed in onProjectStoreOpened: ${errorText(error)}`);
+    }
+  }
+}
+
 export interface ServerPluginHost {
   readonly context: ServerPluginContext;
   runOnAppCreated(): void;
+  runOnProjectStoreOpened(project: ServerProjectStoreHandle): void;
   runOnProjectContextBuilt(project: ServerProjectHandle): void;
   runOnProjectContextDisposed(project: ServerProjectHandle): void;
   runOnServerStart(start: ServerStartContext): void;
@@ -110,6 +150,10 @@ export function createServerPluginHost(input: CreateServerPluginHostInput): Serv
         if (!hook.onAppCreated) continue;
         invokeSync(hook, 'onAppCreated', () => hook.onAppCreated!(input.context));
       }
+    },
+
+    runOnProjectStoreOpened(project: ServerProjectStoreHandle): void {
+      notifyProjectStoreOpened(project, { serverHooks: hooks, warn });
     },
 
     runOnProjectContextBuilt(project: ServerProjectHandle): void {

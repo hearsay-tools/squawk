@@ -13,7 +13,6 @@ function fixture() {
   const ownership = { acquire: vi.fn().mockResolvedValue(undefined), releaseAll: vi.fn(), publishUrl: vi.fn() };
   const semaphore = { refresh: vi.fn().mockResolvedValue(undefined) };
   const store = { close: vi.fn() };
-  const webhooks = { attach: vi.fn() };
   const manager = {};
   const delegation = { attachProject: vi.fn(), service: { setDiscovery: vi.fn() }, close: vi.fn().mockResolvedValue(undefined) };
   const discovery = { models: {} };
@@ -34,7 +33,7 @@ function fixture() {
     initWorkspace: vi.fn().mockResolvedValue('boot-id'),
     WorkspaceSemaphore: vi.fn(function () { return semaphore; }),
     openBootStore: vi.fn(() => store),
-    TaskWebhooks: vi.fn(function () { return webhooks; }),
+    notifyProjectStoreOpened: vi.fn(),
     previewToolEnabled: vi.fn(() => false),
     PreviewHost: vi.fn(function () { return preview; }),
     ToolActivityTracker: vi.fn(function () { return {}; }),
@@ -68,7 +67,7 @@ function fixture() {
   const run = (openBrowser = false, bindHost: string | undefined = undefined) => {
     return serveCommand(home, '/repo', 0, openBrowser, bindHost, deps);
   };
-  return { home, ownership, semaphore, store, webhooks, manager, delegation, discovery, preview, events, listener, server, processStub, effects, deps, run };
+  return { home, ownership, semaphore, store, manager, delegation, discovery, preview, events, listener, server, processStub, effects, deps, run };
 }
 
 describe('serveCommand', () => {
@@ -87,8 +86,8 @@ describe('serveCommand', () => {
     expect(f.effects.acquireServeListener).toHaveBeenCalledBefore(f.effects.initWorkspace);
     expect(f.effects.initWorkspace).toHaveBeenCalledBefore(f.semaphore.refresh);
     expect(f.semaphore.refresh).toHaveBeenCalledBefore(f.effects.openBootStore);
-    expect(f.effects.openBootStore).toHaveBeenCalledBefore(f.webhooks.attach);
-    expect(f.webhooks.attach).toHaveBeenCalledBefore(f.effects.RunManager);
+    expect(f.effects.openBootStore).toHaveBeenCalledBefore(f.effects.notifyProjectStoreOpened);
+    expect(f.effects.notifyProjectStoreOpened).toHaveBeenCalledBefore(f.effects.RunManager);
     expect(f.effects.RunManager).toHaveBeenCalledBefore(f.delegation.attachProject);
     expect(f.effects.reconcileServeWorktrees).toHaveBeenCalledBefore(f.effects.recoverServeProject);
     expect(f.effects.recoverServeProject).toHaveBeenCalledBefore(f.effects.startServer);
@@ -130,7 +129,13 @@ describe('serveCommand', () => {
     const f = fixture();
     f.effects.initWorkspace.mockResolvedValue(undefined);
     await f.run();
-    expect(f.webhooks.attach).toHaveBeenCalledWith({ id: 'default', root: '/repo', store: f.store });
+    expect(f.effects.notifyProjectStoreOpened).toHaveBeenCalledWith({
+      home: f.home,
+      id: 'default',
+      root: '/repo',
+      dataDir: projectPaths('/repo').write,
+      store: f.store,
+    });
     expect(f.effects.RunManager.mock.calls[0]![2]!.cockpit).toMatchObject({ projectId: 'default' });
     expect(f.delegation.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'default' }));
   });
@@ -311,7 +316,7 @@ describe('serveCommand', () => {
     expect(f.ownership.acquire).not.toHaveBeenCalled();
     expect(f.effects.initWorkspace).toHaveBeenCalledExactlyOnceWith(undefined, f.home);
     expect(f.effects.openBootStore).not.toHaveBeenCalled();
-    expect(f.webhooks.attach).not.toHaveBeenCalled();
+    expect(f.effects.notifyProjectStoreOpened).not.toHaveBeenCalled();
     expect(f.effects.RunManager).not.toHaveBeenCalled();
     expect(f.delegation.attachProject).not.toHaveBeenCalled();
     expect(f.effects.getRepoInfo).not.toHaveBeenCalled();

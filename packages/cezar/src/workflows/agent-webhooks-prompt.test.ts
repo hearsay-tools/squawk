@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { registerProject } from '../workspace/projects.ts';
-import { webhooksLaunchPart } from '../built-in-launch-parts.ts';
+import { webhooksLaunchPart } from '../features/webhooks/launch-part.ts';
 
 const HEADING = '## Project webhooks';
 const COCKPIT_ORIGIN = 'http://127.0.0.1:5555';

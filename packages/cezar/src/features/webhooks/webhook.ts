@@ -172,6 +172,12 @@ export class TaskWebhook {
     this.unsubscribe = lifecycle.subscribe({
       'run.created': ({ run }) => this.created(run),
       'run.updated': (update) => this.updated(update),
+      'run.event': ({ runId, event }) => {
+        if (!this.disposed && event.type === 'handoff' && event.notify === true) {
+          this.subscribed(runId, typeof event.message === 'string' ? event.message : undefined);
+        }
+      },
+      'store.closed': () => this.dispose(),
     });
   }
 

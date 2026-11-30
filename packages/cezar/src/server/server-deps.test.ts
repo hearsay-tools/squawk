@@ -12,7 +12,6 @@ import { registeredRunners } from '../core/runner-registry.ts';
 const PROVIDER_IDS = registeredRunners().map(({ id }) => id);
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { RunStore } from '../runs/store.ts';
-import type { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { loadWorkspaceConfig, } from '../workspace/config.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
@@ -20,7 +19,6 @@ import { openInTerminal } from './open-in-terminal.ts';
 import { ProjectContexts, type ProjectContext } from './project-context.ts';
 import type { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
 import {
-  attachProjectWebhooks,
   createBootContext,
   createProviderStatus,
   resolveServerDeps,
@@ -205,18 +203,6 @@ describe('context listeners', () => {
     expect(watched).toEqual([boot.store, first.store, lateStore, late.store]);
   });
 
-  it('attaches the webhooks to every built context, then to each context built later', () => {
-    const attached: ProjectContext[] = [];
-    const webhooks = { attach: (ctx: ProjectContext) => void attached.push(ctx) } as unknown as TaskWebhooks;
-    const first = contextOf('first');
-    const { contexts, builtListeners } = fakeContexts([first]);
-    attachProjectWebhooks(webhooks, contexts);
-    expect(attached).toEqual([first]);
-    const late = contextOf('late');
-    builtListeners.forEach((listener) => listener(late));
-    expect(attached).toEqual([first, late]);
-  });
-
   describe('as createApp registers them', () => {
     let root: string;
     let store: RunStore;
@@ -229,7 +215,7 @@ describe('context listeners', () => {
       rmSync(root, { recursive: true, force: true });
     });
 
-    it('runs the provider watch, then the webhook attach, then the project-ready event for a built context', () => {
+    it('runs the provider watch, then the project-ready event and server hooks for a built context', () => {
       const events: string[] = [];
       const contexts = new ProjectContexts({ createRunner, home: testHome(), listProjects: async () => [] });
       const listeners: ((ctx: ProjectContext) => void)[] = [];
@@ -248,16 +234,19 @@ describe('context listeners', () => {
         providerRuntimeAuth: {
           watch: (watched: unknown) => void events.push(watched === store ? 'watch boot' : 'watch built'),
         } as unknown as ProviderRuntimeAuthObserver,
-        taskWebhooks: { attach: (ctx: ProjectContext) => void events.push(`attach ${ctx.id}`) } as unknown as TaskWebhooks,
+        serverHooks: [{
+          id: 'order-hook',
+          onProjectStoreOpened: (project) => { events.push(`store-opened ${project.id}`); },
+          onProjectContextBuilt: (project) => { events.push(`context-built ${project.id}`); },
+        }],
         workspaceEvents: {
           emit: (name: string) => void events.push(name),
         } as unknown as WorkspaceEventBus,
       });
-      // `createApp` attaches the webhooks to the boot context before it watches the boot store.
-      expect(events).toEqual(['attach default', 'watch boot']);
-      // The first four `onContextBuilt` registrations are the ones under test; later ones belong to routes.
-      for (const listener of listeners.slice(0, 4)) listener(contextOf('built'));
-      expect(events).toEqual(['attach default', 'watch boot', 'watch built', 'attach built', 'project-ready']);
+      expect(events).toEqual(['watch boot', 'store-opened default', 'context-built default']);
+      const built = contextOf('built');
+      for (const listener of listeners) listener(built);
+      expect(events).toEqual(['watch boot', 'store-opened default', 'context-built default', 'watch built', 'project-ready', 'store-opened built', 'context-built built']);
     });
   });
 });

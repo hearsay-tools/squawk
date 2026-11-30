@@ -15,7 +15,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
-import { serverAppLifecycle } from './plugin-server-hooks.ts';
+import { notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
 import { ProjectContexts } from './project-context.ts';
 import { createApp } from './server.ts';
 import '../built-in-run-slots.testkit.ts';
@@ -227,5 +227,36 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     expect(capturedOrigin).toBe(injected);
     resolveOrigin('http://127.0.0.1:4321');
     expect(await capturedOrigin).toBe('http://127.0.0.1:4321');
+  });
+
+  it('fires onProjectStoreOpened at most once per store across boot and createApp and exposes resolveId/registryEntry', async () => {
+    const boot = await registerProject(repoRoot, undefined, testHome());
+    const opened: string[] = [];
+    const hook: ServerHookDefinition = {
+      id: 'once-per-store',
+      onProjectStoreOpened: (project) => { opened.push(`${project.id}:${project.dataDir}`); },
+    };
+    const handle = { home: testHome(), id: boot.id, root: repoRoot, dataDir: projectPaths(repoRoot).write, store };
+    notifyProjectStoreOpened(handle, { serverHooks: [hook] });
+    notifyProjectStoreOpened(handle, { serverHooks: [hook] });
+
+    let capturedProjects: Parameters<NonNullable<ServerHookDefinition['onAppCreated']>>[0]['projects'] | undefined;
+    createApp({
+      home: testHome(),
+      repoRoot,
+      bootProjectId: boot.id,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      serverHooks: [hook, { id: 'lookup-hook', onAppCreated: (ctx) => { capturedProjects = ctx.projects; } }],
+    });
+
+    expect(opened).toEqual([`${boot.id}:${projectPaths(repoRoot).write}`]);
+    expect(await capturedProjects!.resolveId('default')).toEqual({ id: boot.id });
+    expect(await capturedProjects!.resolveId(boot.id)).toEqual({ id: boot.id });
+    expect(await capturedProjects!.resolveId('../bad')).toEqual({ error: 'unknown project: ../bad' });
+    expect((await capturedProjects!.registryEntry('default'))?.id).toBe(boot.id);
+    expect((await capturedProjects!.registryEntry(boot.id))?.id).toBe(boot.id);
+    expect(await capturedProjects!.registryEntry('../bad')).toBeUndefined();
   });
 });

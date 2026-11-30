@@ -1,4 +1,4 @@
-import type { AutomationsAppType, HostsAppType, ReportsAppType } from '@open-mercato/cezar-api-client';
+import type { AutomationsAppType, HostsAppType, ReportsAppType, WebhooksAppType } from '@open-mercato/cezar-api-client';
 import type { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
 import type { artifactParamsSchema } from '@open-mercato/cezar-contract/artifacts';
 import type { ExtractSchema } from 'hono/types';
@@ -27,6 +27,7 @@ describe('every mutating route carries a typed body into AppType', () => {
   type AutomationsSchema = ExtractSchema<AutomationsAppType>;
   type HostsSchema = ExtractSchema<HostsAppType>;
   type ReportsSchema = ExtractSchema<ReportsAppType>;
+  type WebhooksSchema = ExtractSchema<WebhooksAppType>;
 
   /** True when `Path` answers `Method` and that method declares a JSON body. */
   type HasTypedBody<Path extends keyof Schema, Method extends PropertyKey> = Schema[Path] extends Record<
@@ -193,6 +194,28 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasHostsTypedBody<'/api/v1/hosts/:id', '$patch'>>,
     Assert<HasHostsTypedInput<'/api/v1/hosts/:id', '$patch', 'param'>>,
     Assert<HasHostsTypedInput<'/api/v1/hosts/:id', '$delete', 'param'>>,
+  ];
+
+  // Webhooks routes are typed via `WebhooksAppType`, outside `AppType` (hearsay-tools/squawk#4569).
+  type HasWebhooksTypedBody<Path extends keyof WebhooksSchema, Method extends PropertyKey> = WebhooksSchema[Path] extends Record<
+    Method,
+    { input: { json: unknown } }
+  >
+    ? true
+    : false;
+  type HasWebhooksTypedInput<
+    Path extends keyof WebhooksSchema,
+    Method extends PropertyKey,
+    Target extends 'param' | 'query',
+  > = WebhooksSchema[Path] extends Record<Method, { input: Record<Target, unknown> }> ? true : false;
+
+  type _WebhooksChecks = [
+    Assert<HasWebhooksTypedBody<'/api/v1/agent-webhooks/:webhook', '$post'>>,
+    Assert<HasWebhooksTypedBody<'/api/v1/p/:projectId/agent-webhooks/:webhook', '$post'>>,
+    Assert<HasWebhooksTypedBody<'/api/v1/projects/:projectId/webhooks', '$post'>>,
+    Assert<HasWebhooksTypedBody<'/api/v1/projects/:projectId/webhooks/:webhookId', '$patch'>>,
+    Assert<HasWebhooksTypedInput<'/api/v1/projects/:projectId/webhooks/:webhookId', '$delete', 'param'>>,
+    Assert<HasWebhooksTypedInput<'/api/v1/projects/:projectId/webhooks/:webhookId/test', '$post', 'param'>>,
   ];
 
   it('is enforced by tsc, not at runtime', () => {

@@ -1,4 +1,6 @@
+import '../features/webhooks/http-routes.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
+import { useWebhookFetch } from '../features/webhooks/fetch.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -48,9 +50,11 @@ describe('task webhook API (run engine)', () => {
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     started = [];
     posted = [];
+    useWebhookFetch(fakeFetch);
   });
 
   afterEach(() => {
+    useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
     for (const [key, env] of [['home', 'CEZ_HOME'], ['dryRun', 'CEZ_DRY_RUN']] as const) {
@@ -67,7 +71,7 @@ describe('task webhook API (run engine)', () => {
   } as unknown as RunManager;
 
   const makeApp = (over: Partial<ServerDeps> = {}) =>
-    createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', bootProjectId: projectId, taskWebhookFetch: fakeFetch, ...over });
+    createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', bootProjectId: projectId, ...over });
 
   describe('recovery (#589 review)', () => {
     it('reports the transitions a lazily built project makes while recovering', async () => {

@@ -3,10 +3,9 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import type { AgentWebhooksResponse, ConfigResponse, SendAgentReportResponse } from '@open-mercato/cezar-contract';
+import type { ConfigResponse } from '@open-mercato/cezar-contract';
 import { setAgentConfigSchema, setConfigSchema } from '@open-mercato/cezar-contract/config-requests';
 import { runEventsQuerySchema, runIdParamSchema } from '@open-mercato/cezar-contract/events';
-import { agentWebhookParamsSchema, sendAgentReportInputSchema } from '@open-mercato/cezar-contract/projects';
 import { runnerSkillsQuerySchema } from '@open-mercato/cezar-contract/runner-skills';
 import { uiStateBody } from '@open-mercato/cezar-contract/ui-state-requests';
 import { parseWorkflowSchema, planSchema } from '@open-mercato/cezar-contract/workflow-requests';
@@ -27,12 +26,10 @@ import { planChain, slugify } from '../planner.ts';
 import { projectPaths } from '../project-paths.ts';
 import { HistoryCursorError, validateLiveCursor } from '../runs/event-history.ts';
 import { isV2WireEventType } from '../runs/ui-event-sink.ts';
-import { registryEntry, sendAgentReport, type TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { mergeWriteProjectUiState, readUiState } from '../ui-state.ts';
 import { loadWorkflows } from '../workflows/load.ts';
 import { normalizeWorkflowDoc, skillStackOf, skillsToSteps, stepsIssue, workflowFileSchema } from '../workflows/types.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
-import { agentWebhook, agentWebhooks } from '../workspace/webhooks.ts';
 import { reportWorktreeCommands } from '../worktree-setup.ts';
 import { writeMergedConfig } from './config-merge.ts';
 import { subscribeRunFeed } from './run-event-feed.ts';
@@ -266,40 +263,6 @@ export function createAgentConfigRoutes(capabilities: ServerCapabilitiesFn) {
       if (out === null) return c.json({ error: 'unknown config file' }, 404);
       if (!out.ok) return c.json({ error: out.error }, out.status);
       return c.json(out.read);
-    });
-}
-
-export interface AgentWebhooksRouteDeps {
-  home: Home;
-  taskWebhooks: TaskWebhooks;
-  taskWebhookFetch?: typeof fetch | undefined;
-}
-
-export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
-  const { home, taskWebhooks, taskWebhookFetch } = deps;
-  return new Hono<ProjectApiEnv>()
-    .get('/agent-webhooks', async (c) => {
-      const project = c.get('project');
-      const body: AgentWebhooksResponse = { webhooks: agentWebhooks(await registryEntry(project.id, project.root, home).catch(() => undefined)) };
-      return c.json(body);
-    })
-
-    .post('/agent-webhooks/:webhook', paramZodValidator(agentWebhookParamsSchema.pick({ webhook: true })), jsonZodValidator(sendAgentReportInputSchema), async (c) => {
-      const project = c.get('project');
-      const { webhook: ref } = c.req.valid('param');
-      const entry = await registryEntry(project.id, project.root, home).catch(() => undefined);
-      const webhook = agentWebhook(entry, ref);
-      if (!entry || !webhook) return c.json({ error: `no webhook named "${ref}" is open to agents in this project — run \`${productIdentity().command} webhook list\`` }, 404);
-      const outcome = await sendAgentReport({
-        projectId: entry.id,
-        webhook,
-        input: c.req.valid('json'),
-        store: project.store,
-        origin: taskWebhooks.currentOrigin(),
-        fetch: taskWebhookFetch,
-      });
-      const body: SendAgentReportResponse = { ...outcome, webhook: { id: webhook.id, name: webhook.name } };
-      return c.json(body);
     });
 }
 

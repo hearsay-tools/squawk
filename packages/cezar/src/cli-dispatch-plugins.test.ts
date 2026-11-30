@@ -121,6 +121,17 @@ describe('plugin commands at dispatch', () => {
           capabilities: ['reports'],
         }),
       }),
+      expect.objectContaining({
+        name: 'webhooks',
+        source: 'bundled',
+        contributions: expect.objectContaining({
+          cliCommands: ['webhook'],
+          launchParts: ['webhooks'],
+          httpRoutes: ['agent-webhooks', 'project-webhooks'],
+          serverHooks: ['webhooks'],
+          capabilities: ['webhooks'],
+        }),
+      }),
       expect.objectContaining({ name: 'greeter', source: 'host', contributions: expect.objectContaining({ cliCommands: ['greet'] }) }),
     ]);
     expect(report.failed).toEqual([expect.objectContaining({ name: 'empty', error: 'missing index.mjs or index.js' })]);

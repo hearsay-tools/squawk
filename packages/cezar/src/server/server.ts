@@ -5,7 +5,7 @@ import { createWorkspaceLiveRoutes } from './workspace-live-routes.ts';
 import { createActivityRoutes, type ActivityServerDeps } from './activity-routes.ts';
 import { createRunnersRoutes } from './runners-routes.ts';
 import type { Home } from '../home/home.ts';
-import { createWorkspaceProjects, createWorkspaceProjectContexts, createTaskWebhooks, type WorkspaceProjects } from './workspace-projects.ts';
+import { createWorkspaceProjects, createWorkspaceProjectContexts, type WorkspaceProjects } from './workspace-projects.ts';
 import { type WorkerCleanupFactory } from '../delegation/service.ts';
 import type { DelegationController } from '../delegation/provision.ts';
 import { randomUUID } from 'node:crypto';
@@ -14,7 +14,6 @@ import { fileURLToPath } from 'node:url';
 import { Hono, type Context, type Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { matchedRoutes } from 'hono/route';
-import { TaskWebhooks } from '../features/webhooks/webhook.ts';
 // A contract VALUE, like `workspaceUiStateSchema` in workspace/migrations.ts — the request
 // schema this route validates with is the same one the client compiles against.
 import { registeredRunners } from '../core/runner-registry.ts';
@@ -57,7 +56,7 @@ import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
-import { attachLoadedProjects, attachProjectWebhooks, createOptionalBootContext, createProviderStatus, resolveServerDeps, watchProviderRuntimeAuth } from './server-deps.ts';
+import { attachLoadedProjects, createOptionalBootContext, createProviderStatus, resolveServerDeps, watchProviderRuntimeAuth } from './server-deps.ts';
 import {
   ASSET_CACHE_CONTROL,
   BUILD_HINT_HTML,
@@ -74,7 +73,7 @@ import { createForgeRoutes } from './forge-routes.ts';
 import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from './repo-routes.ts';
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
 import { createSessionContextRoutes } from './session-context-routes.ts';
-import { createAgentConfigRoutes, createAgentWebhooksRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
+import { createAgentConfigRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
 import { createRunsRoutes, withLiveUsage } from './runs-routes.ts';
 export interface ServerDeps extends ActivityServerDeps {
   home: Home;
@@ -82,13 +81,6 @@ export interface ServerDeps extends ActivityServerDeps {
   projectForge?: ProjectForgeResolver;
   /** CLI lifetime ownership, shared with secondary project contexts. */
   ownership?: CockpitOwnership;
-  /** The task-webhook subscribers (#589). Boot creates it and attaches the boot store BEFORE
-   *  `manager.recover()`, so recovery's transitions are reported; `startServer` sets its origin
-   *  from the port it binds. Absent (tests, embedded apps), `createApp` makes its own. */
-  taskWebhooks?: TaskWebhooks;
-  /** Test seam for task-webhook deliveries (#589): the `fetch` they POST with. Used only when
-   *  `createApp` builds its own `TaskWebhooks`. */
-  taskWebhookFetch?: typeof fetch;
   /** Same-process optional private listener; attached to managers before recovery. Without it, `workerCleanup` lets the fallback service destroy workers. */
   delegation?: DelegationController; workerCleanup?: WorkerCleanupFactory;
   /** Boot project root. Absent when the server starts with `--no-project`. */
@@ -303,14 +295,9 @@ export function createApp(deps: ServerDeps) {
   // ---- project contexts (multi-project spec, step 2.2) ---------------------
   // The boot project's context is SEEDED from the deps the caller already built (`createOptionalBootContext`).
   const bootContext = createOptionalBootContext(deps);
-  // The task webhook (#589): attached before any recovery — the boot store by `index.ts`, lazy
-  // projects through `prepareManager` below. Attaching is idempotent, so the calls here only
-  // cover an app built without boot's wiring (tests, embedded servers).
-  const taskWebhooks = createTaskWebhooks(deps, '');
-  if (bootContext) taskWebhooks.attach(bootContext);
   // Non-boot projects build lazily on first scoped request; their managers
   // count against the same workspace semaphore as the boot manager (step 2.5).
-  const contexts = createWorkspaceProjectContexts(deps, taskWebhooks, {
+  const contexts = createWorkspaceProjectContexts(deps, {
     listProjects: () => workspaceProjects.listProjects(),
     squawkPort: deps.squawkPort,
   });
@@ -326,7 +313,6 @@ export function createApp(deps: ServerDeps) {
     }, undefined, deps.home);
   attachLoadedProjects(bootContext, contexts, (project) => project.manager?.setSkillCatalog?.(skillCatalog));
   watchProviderRuntimeAuth(providerRuntimeAuth, bootContext, contexts);
-  attachProjectWebhooks(taskWebhooks, contexts);
   // #667: recovery ran inside the build, before any workspace stream attached to this project's
   // store, so the runs it resumed sent no `run` event. Until a cockpit refetches, its cross-project
   // index keeps the cold read's answer: every run the restart interrupted, shown as failed.
@@ -768,7 +754,6 @@ export function createApp(deps: ServerDeps) {
     workspaceEvents,
     checkoutProgress,
     semaphore: deps.semaphore,
-    taskWebhookFetch: deps.taskWebhookFetch,
     cloneRunner: deps.cloneRunner,
     projectCommandRunner: deps.projectCommandRunner,
     workspaceBrowseRoot,
@@ -822,6 +807,8 @@ export function createApp(deps: ServerDeps) {
         peek: (projectId) => contexts.peek(projectId),
         ids: () => contexts.ids(),
         resolve: (projectId) => workspaceProjects.resolveProject(projectId),
+        resolveId: (raw) => workspaceProjects.resolveProjectId(raw),
+        registryEntry: (raw) => workspaceProjects.resolveRegistryEntry(raw),
       },
       ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
       ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
@@ -832,7 +819,10 @@ export function createApp(deps: ServerDeps) {
     },
   });
   serverPluginHost.runOnAppCreated();
-  attachLoadedProjects(bootContext, contexts, (project) => serverPluginHost.runOnProjectContextBuilt(project));
+  attachLoadedProjects(bootContext, contexts, (project) => {
+    serverPluginHost.runOnProjectStoreOpened(project);
+    serverPluginHost.runOnProjectContextBuilt(project);
+  });
   contexts.onContextDisposed((project) => serverPluginHost.runOnProjectContextDisposed(project));
 
   const runsRoutes = createRunsRoutes({
@@ -847,7 +837,6 @@ export function createApp(deps: ServerDeps) {
     providerActionError,
     resolveWorkspaceProfile,
     projectRegistryEntry,
-    taskWebhooks,
     openTerminal,
     openFile,
     openApp,
@@ -873,7 +862,6 @@ export function createApp(deps: ServerDeps) {
 
   const configRoutes = createConfigRoutes({ home: deps.home, capabilities, archiveOnMergeChanged: deps.archiveOnMergeChanged });
   const agentConfigRoutes = createAgentConfigRoutes(capabilities);
-  const agentWebhooksRoutes = createAgentWebhooksRoutes({ home: deps.home, taskWebhooks, taskWebhookFetch: deps.taskWebhookFetch });
 
   const v1 = new Hono<ProjectApiEnv>()
     .use('*', resolveProjectScope)
@@ -881,7 +869,6 @@ export function createApp(deps: ServerDeps) {
     .route('/', uiStateRoutes)
     .route('/', workflowsRoutes)
     .route('/', planRoutes)
-    .route('/', agentWebhooksRoutes)
     .route('/', runsRoutes)
     // Team skill sources (hearsay-tools/cezarion#279): settings administration, read-only remotely.
     .route('/', openTargetsRoutes)

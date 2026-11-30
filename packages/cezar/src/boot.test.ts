@@ -92,9 +92,10 @@ it('seals only the CLI command table on a cold boot', async () => {
   boot.bootColdCli();
   expect(cli.cliCommandsSealed()).toBe(true);
   expect(cli.knownCliCommand('message')?.name).toBe('message');
-  // `automation` and `job` belong to bundled features, which only a runtime boot loads.
+  // `automation`, `job`, and `webhook` belong to bundled features, which only a runtime boot loads.
   expect(cli.knownCliCommand('automation')).toBeUndefined();
   expect(cli.knownCliCommand('job')).toBeUndefined();
+  expect(cli.knownCliCommand('webhook')).toBeUndefined();
   const runners = await import('./core/runner-registry.ts');
   const slots = await import('./runs/removal-slots.ts');
   const workers = await import('./runs/worker-executions-registry.ts');
@@ -193,7 +194,7 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['extra', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['webhooks', 'bundled'], ['extra', 'host']]);
     expect(report.failed).toEqual([]);
     // `hsq plugins` names the bundled GitHub forge.
     expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions.forges).toEqual(['github']);
@@ -253,7 +254,7 @@ it('does not load host plugins twice when a failed hook is retried', async () =>
     await boot.bootRuntime({ pluginsDir: dir });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'github', 'hosts', 'jobs', 'mcp', 'reports', 'extra']);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'github', 'hosts', 'jobs', 'mcp', 'reports', 'webhooks', 'extra']);
     expect(report.failed).toEqual([]);
     expect((await import('./core/cli-registry.ts')).cliCommand('extra')?.name).toBe('extra');
   } finally {
@@ -348,7 +349,7 @@ it('boots with no bundled runner when bundledRunnersDir is empty and reuses that
     expect(runners.registeredRunners().map(runner => [runner.id, runner.display.displayName])).toEqual([['claude', 'Host Claude']]);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([emptyBundled, bundledFeaturesDir(), hostDir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['claude', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['webhooks', 'bundled'], ['claude', 'host']]);
     expect(report.failed).toEqual([]);
   } finally {
     rmSync(emptyBundled, { recursive: true, force: true });
@@ -428,6 +429,23 @@ it('loads the shipped reports feature as a bundled plugin with its routes, live 
   expect((await import('./core/live-topic-registry.ts')).liveTopic('reports')?.scope).toBe('project');
 });
 
+it('loads the shipped webhooks feature as a bundled plugin with its command, launch part, routes, server hook and capability', async () => {
+  vi.resetModules();
+  const boot = await import('./boot.ts');
+  await boot.bootRuntime();
+  const webhooks = (await import('./plugin/loader.ts')).pluginLoadReport().loaded.find(plugin => plugin.name === 'webhooks');
+  expect(webhooks?.source).toBe('bundled');
+  expect(webhooks?.path).toBe(join(bundledFeaturesDir(), 'webhooks'));
+  expect(webhooks?.contributions).toMatchObject({
+    cliCommands: ['webhook'],
+    launchParts: ['webhooks'],
+    httpRoutes: ['agent-webhooks', 'project-webhooks'],
+    serverHooks: ['webhooks'],
+    capabilities: ['webhooks'],
+  });
+  expect((await import('./core/cli-registry.ts')).cliCommand('webhook')?.name).toBe('webhook');
+});
+
 it('boots without bundled features when the features folder is empty', async () => {
   vi.resetModules();
   const features = mkdtempSync(join(tmpdir(), 'hsq-no-features-'));
@@ -437,11 +455,13 @@ it('boots without bundled features when the features folder is empty', async () 
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('automations');
     expect(report.loaded.map(plugin => plugin.name)).not.toContain('jobs');
+    expect(report.loaded.map(plugin => plugin.name)).not.toContain('webhooks');
     expect(report.failed).toEqual([]);
     const cli = await import('./core/cli-registry.ts');
     expect(cli.hasCliCommand('automation')).toBe(false);
     expect(cli.hasCliCommand('job')).toBe(false);
-    expect((await import('./core/launch-registry.ts')).registeredLaunchParts().map(part => part.id)).toEqual(['webhooks', 'artifacts']);
+    expect(cli.hasCliCommand('webhook')).toBe(false);
+    expect((await import('./core/launch-registry.ts')).registeredLaunchParts().map(part => part.id)).toEqual(['artifacts']);
   } finally {
     rmSync(features, { recursive: true, force: true });
   }

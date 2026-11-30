@@ -38,6 +38,8 @@ export interface ClientRequest {
   hash: string;
 }
 
+export const WEBHOOKS_UNAVAILABLE_ERROR = 'Webhooks are not available on this cockpit';
+
 export const NO_WEBHOOK_ERROR =
   `this project has no task webhook — add a webhook with Task notifications on in ${controlLocation('webhooks')}, or start without notify`;
 
@@ -139,15 +141,20 @@ export async function agentProfileRefusal(
 }
 
 /**
- * Task webhook (#589): an explicit `true` on a project with no webhook is refused, so a bot
- * learns in one round trip. `cez task start`'s implicit default never sends it there.
+ * Task webhook (#589, hearsay-tools/squawk#4569): refuse `notify: true` when the webhooks
+ * feature is absent (`capabilities.webhooks !== true`), before checking whether this project
+ * has a configured task webhook.
  */
 export async function notifyRefusal(
   notify: boolean | undefined,
   projectId: string,
   projectRegistryEntry: RegistryLookup,
+  capabilities?: () => Readonly<Record<string, boolean | undefined>>,
 ): Promise<StartRunRefusal | undefined> {
   if (notify !== true) return undefined;
+  if (capabilities && capabilities().webhooks !== true) {
+    return { error: WEBHOOKS_UNAVAILABLE_ERROR, status: 400 };
+  }
   const entry = await projectRegistryEntry(projectId).catch(() => undefined);
   return taskWebhooks(entry).length === 0 ? { error: NO_WEBHOOK_ERROR, status: 400 } : undefined;
 }

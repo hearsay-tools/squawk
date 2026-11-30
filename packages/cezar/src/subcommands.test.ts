@@ -1,4 +1,5 @@
 import { registeredCliCommands } from './core/cli-registry.ts';
+import './features/webhooks/cli-command.testkit.ts';
 import './cli-boot.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { loadSubcommand, runSubcommand } from './subcommands.ts';

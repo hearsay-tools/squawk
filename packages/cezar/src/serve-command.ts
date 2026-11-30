@@ -13,7 +13,7 @@ import { SWEEP_MIN_INTERVAL_MS, sweepMergedBranches } from './server/repo-branch
 import { previewToolEnabled } from './preview/tool-env.ts';
 import { PreviewHost } from './preview/host.ts';
 import { ToolActivityTracker } from './activity/tool-activity.ts';
-import { TaskWebhooks } from './features/webhooks/webhook.ts';
+import { notifyProjectStoreOpened } from './server/plugin-server-hooks.ts';
 import type { RunStore } from './runs/store.ts';
 import type { Home } from './home/home.ts';
 import { RunManager } from './workflows/run.ts';
@@ -39,7 +39,7 @@ function restartCommand(pkgName: string): string {
 }
 
 export const defaultServeDeps = {
-  CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, TaskWebhooks, previewToolEnabled, PreviewHost,
+  CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, previewToolEnabled, PreviewHost,
   cockpitOriginFor, ToolActivityTracker, RunManager, createRunner, sweepMergedBranches, DelegationController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
@@ -104,7 +104,6 @@ function openBootProject(input: {
   bindHost: string | undefined;
   listener: Awaited<ReturnType<ServeDeps['acquireServeListener']>>;
   semaphore: InstanceType<ServeDeps['WorkspaceSemaphore']>;
-  taskWebhooks: InstanceType<ServeDeps['TaskWebhooks']>;
   previewHost: InstanceType<ServeDeps['PreviewHost']> | undefined;
   squawkPort: () => number | undefined;
   toolActivity: InstanceType<ServeDeps['ToolActivityTracker']>;
@@ -112,14 +111,20 @@ function openBootProject(input: {
   deps: ServeDeps;
   stop: ServeStop;
 }): Pick<BootProjectState, 'store' | 'manager'> {
-  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, taskWebhooks, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop } = input;
+  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop } = input;
   // keepLive + recover() (#367): runs that were queued/running/waiting when
   // the previous process exited are re-queued or resumed instead of failed.
   const store = deps.openBootStore(repoRoot);
   stop.parts.store = store;
-  // Before recovery (#589): the runs recovery re-queues, resumes or fails are exactly the
-  // transitions an opted-in bot is waiting for. Deliveries wait until startServer knows its port.
-  taskWebhooks.attach({ id: bootProjectId ?? 'default', root: repoRoot, store });
+  // Before recovery (#589, hearsay-tools/squawk#4569): server hooks that watch startup
+  // transitions (such as webhooks) attach here and wait until startServer binds its port.
+  deps.notifyProjectStoreOpened({
+    home,
+    id: bootProjectId ?? 'default',
+    root: repoRoot,
+    dataDir: projectPaths(repoRoot).write,
+    store,
+  });
   // #774: the listener is already bound, so the boot manager knows its address before recovery
   // resumes anything; startServer re-sets the same value once it serves.
   const listenerAddress = listener.address();
@@ -156,7 +161,6 @@ async function bootServe(
   // cache hook's first call; PUT /api/workspace/config (step 2.7) re-fires it.
   const semaphore = new deps.WorkspaceSemaphore({ home });
   await semaphore.refresh();
-  const taskWebhooks = new deps.TaskWebhooks({ home });
   // ONE preview host for the whole process (#781), like the semaphore: ports are host-global, so
   // `port_held` must see every project's servers. Off unless `CEZ_PREVIEW=1`.
   const previewHost = deps.previewToolEnabled() ? new deps.PreviewHost({ home }) : undefined;
@@ -170,7 +174,7 @@ async function bootServe(
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
   const bootProject = repoRoot === undefined
     ? undefined
-    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, taskWebhooks, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop });
+    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, previewHost, squawkPort, toolActivity, skillCatalog, deps, stop });
   const delegation = await deps.DelegationController.start(deps.workerCleanup);
   parts.delegation = delegation;
   if (repoRoot !== undefined && bootProject) {
@@ -226,7 +230,6 @@ async function bootServe(
     modelCatalog: discovery.models,
     providerRuntimeAuth,
     workspaceEvents,
-    taskWebhooks,
     previewHost,
     squawkPort,
     toolActivity,

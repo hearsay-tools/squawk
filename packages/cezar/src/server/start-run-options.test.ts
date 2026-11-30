@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { WorkspaceProject } from '../workspace/config.ts';
-import { resolveStartWorkflow, startRunInput, agentProfileRefusal, notifyRefusal, NO_WEBHOOK_ERROR } from './start-run-options.ts';
+import { resolveStartWorkflow, startRunInput, agentProfileRefusal, notifyRefusal, NO_WEBHOOK_ERROR, WEBHOOKS_UNAVAILABLE_ERROR } from './start-run-options.ts';
 
 /**
  * The helpers behind `POST /runs` that answer without a route (hearsay-tools/cezarion#1635):
@@ -35,7 +35,14 @@ describe('notifyRefusal', () => {
   });
 
   it('lets notify:true through when the project has a task webhook', async () => {
-    expect(await notifyRefusal(true, 'p1', async () => withWebhook)).toBeUndefined();
+    expect(await notifyRefusal(true, 'p1', async () => withWebhook, () => ({ webhooks: true }))).toBeUndefined();
+  });
+
+  it('refuses notify:true before the registry check when the webhooks capability is absent', async () => {
+    const lookup = vi.fn(async () => withWebhook);
+    expect(await notifyRefusal(true, 'p1', lookup, () => ({}))).toEqual({ error: WEBHOOKS_UNAVAILABLE_ERROR, status: 400 });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(await notifyRefusal(false, 'p1', lookup, () => ({}))).toBeUndefined();
   });
 });
 

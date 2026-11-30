@@ -52,12 +52,10 @@ import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
-import { taskWebhooks as taskWebhookList } from '../workspace/webhooks.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { createDraftPr } from './draft-pr.ts';
 import { forgetPullRequestStatuses } from './forge-pr-states.ts';
@@ -82,7 +80,6 @@ import {
   clientRequestOf,
   launchRun,
   modelLockRefusal,
-  NO_WEBHOOK_ERROR,
   notifyRefusal,
   providerGateRefusal,
   replayedRun,
@@ -150,7 +147,6 @@ export interface RunsRouteDeps {
   providerActionError: ProviderStatusBundle['providerActionError'];
   resolveWorkspaceProfile: ResolveWorkspaceProfileFn;
   projectRegistryEntry: WorkspaceProjects['registryEntry'];
-  taskWebhooks: TaskWebhooks;
   openTerminal: ResolvedServerDeps['openTerminal'];
   openFile: ResolvedServerDeps['openFile'];
   openApp: ResolvedServerDeps['openApp'];
@@ -169,7 +165,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     providerActionError,
     resolveWorkspaceProfile,
     projectRegistryEntry,
-    taskWebhooks,
     openTerminal,
     openFile,
     openApp,
@@ -276,10 +271,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { id } = c.req.valid('param');
       const { notify, message } = c.req.valid('json');
       if (!project.store.getRun(id)) return c.json({ error: 'not found' }, 404);
-      if (notify) {
-        const entry = await projectRegistryEntry(project.id).catch(() => undefined);
-        if (taskWebhookList(entry).length === 0) return c.json({ error: NO_WEBHOOK_ERROR }, 400);
-      }
+      const refusal = await notifyRefusal(notify, project.id, projectRegistryEntry, capabilities);
+      if (refusal) return c.json({ error: refusal.error }, refusal.status);
       const run = project.store.updateRun(id, { notify: notify ? true : undefined });
       if (!run) return c.json({ error: 'not found' }, 404);
       project.store.eventLog.appendEvent(id, {
@@ -287,7 +280,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         notify,
         ...(message === undefined ? {} : { message }),
       });
-      if (notify) taskWebhooks.attach(project).subscribed(id, message);
       return c.json(run);
     })
     .delete('/runs/:id/auto-resume', (c) => {
@@ -325,7 +317,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (blocked) return c.json({ error: blocked.error }, blocked.status);
       const badProfile = await agentProfileRefusal(resolveWorkspaceProfile, runner, body.agentProfile);
       if (badProfile) return c.json({ error: badProfile.error }, badProfile.status);
-      const noWebhook = await notifyRefusal(body.notify, projectId, projectRegistryEntry);
+      const noWebhook = await notifyRefusal(body.notify, projectId, projectRegistryEntry, capabilities);
       if (noWebhook) return c.json({ error: noWebhook.error }, noWebhook.status);
       const started = launchRun(manager, workflow, startRunInput(body), clientRequest);
       if ('error' in started) return c.json({ error: started.error }, started.status);
