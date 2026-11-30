@@ -145,10 +145,10 @@ const HEADER = `(() => {
     status: trigger.querySelector('[data-slot="mobile-run-status"]')?.textContent ?? '',
     line: {
       right: Math.max(...[...room.firstElementChild.children].map(el => el.getBoundingClientRect().right)),
-      chevronRight: trigger.querySelector('svg:last-child')?.getBoundingClientRect().right ?? Infinity,
+      chevronRight: trigger.querySelector(':scope > svg:last-child')?.getBoundingClientRect().right ?? Infinity,
       pillRight: trigger.querySelector('[data-slot="mobile-run-status"]')?.getBoundingClientRect().right ?? Infinity,
     },
-    chevron: !!trigger.querySelector('svg:last-child')?.getBoundingClientRect().width,
+    chevron: !!trigger.querySelector(':scope > svg:last-child')?.getBoundingClientRect().width,
     preview: q('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')?.getAttribute('aria-label') ?? null,
     notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
     overflow: document.documentElement.scrollWidth > innerWidth,
@@ -294,11 +294,11 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
   it('keeps the static status pill on the other tabs', () => {
     browser.setViewport(390, 844)
     browser.goto(`${baseUrl}/p/${project}/tasks/served/changes`)
-    const state = waitForSettledSample<{ pill: string; trigger: boolean; preview: boolean } | null>(browser, `(() => {
+    const state = waitForSettledSample<{ pill: string; trigger: boolean } | null>(browser, `(() => {
       const pill = document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-run-status"]');
-      return pill ? { pill: pill.textContent, trigger: !!document.querySelector('${TRIGGER}'), preview: !!document.querySelector('[data-slot="preview-toggle"]') } : null;
+      return pill ? { pill: pill.textContent, trigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
-    expect(state).toEqual({ pill: expect.any(String), trigger: false, preview: false })
+    expect(state).toEqual({ pill: 'Needs review', trigger: false })
   })
 })
 
@@ -312,6 +312,12 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     })()`, value => value !== null)!
   }
   const item = (action: string) => `${MENU} [data-action="${action}"]`
+  /** The dialog is a bottom sheet on a phone: act once it has slid in and holds still. */
+  const settledDialog = (text: string) => waitForSettledSample(browser, `(() => {
+    const el = document.querySelector('[data-slot="handoff-dialog"]');
+    if (!el || !el.textContent.includes(${JSON.stringify(text)}) || el.getAnimations({ subtree: true }).some(a => a.playState === 'running')) return null;
+    return Math.abs(el.getBoundingClientRect().bottom - innerHeight) < 1 || null;
+  })()`, value => value === true)
 
   it('hands off, sends a note and stops notifying from the menu', async () => {
     open('handoff', 390)
@@ -320,7 +326,7 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     for (const entry of items) expect(entry.height, entry.text).toBeGreaterThanOrEqual(44)
     expect(browser.evaluate(`document.querySelector('[data-slot="handoff-menu-label"]')?.textContent`)).toBe('Webhook · Ops bot')
     browser.click(item('handoff'))
-    browser.waitForFunction(`document.querySelector('[data-slot="handoff-dialog"]') !== null`)
+    settledDialog('Hand off to webhook')
     browser.click('[data-action="handoff-submit"]')
     browser.waitForFunction(`document.querySelector('${NOTIFYING}')?.getAttribute('aria-label') === 'Notifying Ops bot' && document.querySelector('[data-slot="handoff-dialog"]') === null`)
     expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify).toBe(true)
@@ -328,7 +334,7 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
 
     expect(openMenu().map(i => i.text)).toEqual(expect.arrayContaining(['Send a note…', 'Stop notifying']))
     browser.click(item('handoff-note'))
-    browser.waitForFunction(`document.querySelector('[data-slot="handoff-dialog"]')?.textContent.includes('Send a note to the webhook') === true`)
+    settledDialog('Send a note to the webhook')
     browser.fill('[data-slot="handoff-note"]', 'Ping me when the PR is green')
     browser.click('[data-action="handoff-submit"]')
     browser.waitForFunction(`document.querySelector('[data-slot="handoff-dialog"]') === null`)

@@ -151,6 +151,7 @@ afterAll(async () => {
 /** The phone header in two rows while the pane streams, without and with a hand-off
  *  (hearsay-tools/squawk#4581). Ends with the pane open again at 1440 × 900. */
 async function phoneHeaderWhileLive() {
+  // Settled on the top bar: the streaming page below it never holds still.
   const sample = (notifying: string | null) => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
     const q = s => document.querySelector(s);
     const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]'), room = q('[data-slot="mobile-status-room"]');
@@ -162,7 +163,7 @@ async function phoneHeaderWhileLive() {
       tabsOffset: strip ? 0 : tabs.getBoundingClientRect().top - header.getBoundingClientRect().top, room: h(room),
       dot: !!toggle?.querySelector('[data-slot="preview-live-dot"]'), toggle: toggle ? Math.min(toggle.getBoundingClientRect().width, h(toggle)) : 0,
       notifying: q('[data-slot="notifying-status"]')?.getAttribute('aria-label') ?? null, overflow: document.documentElement.scrollWidth > innerWidth };
-  })()`, value => value !== null && value.notifying === notifying)!
+  })()`, value => value !== null && value.notifying === notifying, '[data-slot="mobile-top-bar"]')!
   const expectTwoRows = (header: PhoneHeader) => {
     expect(header.header - header.tabs).toBeLessThanOrEqual(1.5)
     expect(header.tabsOffset).toBeLessThanOrEqual(0.5)
