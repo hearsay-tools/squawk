@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 
 import {
   ISSUE_ROWS, PR_ROWS, countTitle, filterForRow, formatCount, githubFilterPath,
-  type GithubRowId,
+  type GithubListView, type GithubRowId,
 } from './github-sidebar-model'
 import type { useGithubFilterModel } from './use-github-filter-model'
 
@@ -45,11 +45,13 @@ function disabledReason(id: GithubRowId, blocked: Model['blocked']): string | nu
  * phone's filter screen (`variant="screen"`, 48px rows with chevrons). `activeId` lights one row
  * (`aria-current="page"`); the screen passes none.
  */
-export function GithubFilterList({ model, variant, activeId, onNavigate }: {
+export function GithubFilterList({ model, variant, activeId, onNavigate, keep }: {
   model: Model
   variant: 'sidebar' | 'screen'
   activeId?: GithubRowId | null
   onNavigate?: (() => void) | undefined
+  /** The list on screen: its rows carry its narrows (`githubListNarrows`) to the new filter. */
+  keep?: { view: GithubListView; narrows: string } | undefined
 }) {
   const screen = variant === 'screen'
   const groups = [
@@ -94,7 +96,7 @@ export function GithubFilterList({ model, variant, activeId, onNavigate }: {
             }
             const { view, filter } = filterForRow(id)
             return (
-              <Link key={id} to={githubFilterPath(view, filter)} data-gh-filter={id} aria-current={active ? 'page' : undefined} onClick={onNavigate} className={className}>
+              <Link key={id} to={githubFilterPath(view, filter, undefined, '', keep?.view === view ? keep.narrows : '')} data-gh-filter={id} aria-current={active ? 'page' : undefined} onClick={onNavigate} className={className}>
                 {content}
               </Link>
             )

@@ -17,9 +17,10 @@ import type { AutomationDraft } from './editor-draft'
  * from the body Save sends (`cliOf` → `toCreateBody`), so the two cannot disagree. The box shows
  * it one flag per line with backslash continuations; Copy takes the same lines. The box starts
  * folded behind "Show": Copy works either way, and the open box wraps every token
- * inside the card instead of clipping it at the right edge.
+ * inside the card instead of clipping it at the right edge. The sentence under the box names the
+ * primary button by its current label (hearsay-tools/squawk#4511).
  */
-export function CopyAsCliCard({ draft }: { draft: AutomationDraft }) {
+export function CopyAsCliCard({ draft, saveLabel, editing }: { draft: AutomationDraft; saveLabel: string; editing: boolean }) {
   const projectId = useActiveProjectId()
   const origin = window.location.origin
   const line = useMemo(() => {
@@ -86,7 +87,7 @@ export function CopyAsCliCard({ draft }: { draft: AutomationDraft }) {
       <p role="status" className="mbs-2 text-xs break-words text-muted-foreground">
         {state === 'failed'
           ? 'Could not copy — select the line and copy it by hand.'
-          : <>The definition Save paused would create. <code className="rounded-sm bg-muted px-1 py-px font-mono text-xs whitespace-nowrap text-foreground [word-spacing:-0.2em]">{`${productCommand()} automation schema`}</code> prints its shape.</>}
+          : <>{`The definition ${saveLabel} would ${editing ? 'save' : 'create'}.`} <code className="rounded-sm bg-muted px-1 py-px font-mono text-xs whitespace-nowrap text-foreground [word-spacing:-0.2em]">{`${productCommand()} automation schema`}</code> prints its shape.</>}
       </p>
     </section>
   )

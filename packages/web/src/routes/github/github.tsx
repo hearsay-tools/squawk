@@ -28,7 +28,7 @@ import { useAutomationsAvailable } from '@/lib/capabilities'
 
 import { IssueLinkedTasks } from './issue-linked-tasks'
 import { IssueFilters } from './issue-filters'
-import { allLabels, labelChipStyle } from './github-filter'
+import { allLabels, labelDotStyle } from './github-filter'
 import { GithubFilterScreen } from './github-filter-screen'
 import { GithubLoading } from './github-loading'
 import { githubHeaderProps, GithubNothingSelected } from './github-masthead'
@@ -107,7 +107,8 @@ export function GithubRoute({
 }) {
   const { n } = useParams()
   const filterParam = useGithubFilterParam(view)
-  const { rawFilterParam, activeFilter } = filterParam
+  const { rawFilterParam, activeFilter, narrows } = filterParam
+  const listInUrl = rawFilterParam !== null || narrows !== ''
   const isDesktop = useIsDesktop()
   // Paged (hearsay-tools/cezarion#1183): `list` is the infinite query, `gh` every loaded page.
   const { pages: list, data: gh } = useGithubPages(GITHUB_PAGE_SIZE)
@@ -117,7 +118,7 @@ export function GithubRoute({
   const saveGithubView = useSaveGithubView()
   const handToAgent = useHandToAgentState()
   const uiState = useUiState()
-  const entry = githubEntry({ index, isDesktop, rawFilterParam, n, rememberedView: uiState.data?.githubView })
+  const entry = githubEntry({ index, isDesktop, listInUrl, n, rememberedView: uiState.data?.githubView })
   // The one row whose summary is open, by URL; a list opens one row at a time, like Skills.
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null)
   // The list state, each hook reading what the ones above it derived. Every one of them must sit
@@ -188,10 +189,11 @@ export function GithubRoute({
     : null
   const openThread = selected ?? expanded
   openThreadRef.current = openThread ? { kind: openThread.kind, number: openThread.number } : null
-  const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, isDesktop)
+  const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, isDesktop, narrows)
   const rows: GithubRowContext = {
     view,
     filter: linkFilter,
+    narrows,
     colors: labelColors,
     expandedUrl: expanded?.url ?? null,
     onToggle: (item) => setExpandedUrl((current) => (current === item.url ? null : item.url)),
@@ -205,7 +207,7 @@ export function GithubRoute({
     view,
     activeFilter,
     isDesktop,
-    rawFilterParam,
+    listInUrl,
     n,
     gh,
     actions: { automationsAvailable, refreshing: refresh.isPending, onRefresh },
@@ -273,18 +275,18 @@ export function GithubRoute({
 }
 
 /** Which screen the bare `/github` entry shows. On a phone it is the filter screen (#622); on a
- *  desktop it restores the remembered sub-tab (#417). A `?filter=` (even `all`) or a `:n` deep
- *  link renders exactly what the URL says instead. */
-function githubEntry({ index, isDesktop, rawFilterParam, n, rememberedView }: {
+ *  desktop it restores the remembered sub-tab (#417). A `?filter=` (even `all`), a list narrow
+ *  (hearsay-tools/squawk#4390) or a `:n` deep link renders exactly what the URL says instead. */
+function githubEntry({ index, isDesktop, listInUrl, n, rememberedView }: {
   index: boolean
   isDesktop: boolean
-  rawFilterParam: string | null
+  listInUrl: boolean
   n: string | undefined
   rememberedView: UiState['githubView']
 }) {
   return {
-    filterScreen: index && !isDesktop && rawFilterParam === null && n === undefined,
-    restorePrs: index && isDesktop && rawFilterParam === null && rememberedView === 'prs',
+    filterScreen: index && !isDesktop && !listInUrl && n === undefined,
+    restorePrs: index && isDesktop && !listInUrl && rememberedView === 'prs',
   }
 }
 
@@ -341,12 +343,13 @@ function selectGithubItem({ number, fullList, filterRows, remoteDetail, exactDet
     null
 }
 
-/** Every link out of a list keeps its filter, so Back and the detail tabs return to the same list. */
-function githubListLinks(view: GithubView, rawFilterParam: string | null, activeFilter: GithubFilter, isDesktop: boolean) {
+/** Every link out of a list keeps its filter and narrows, so Back and the detail tabs return to
+ *  the same list. */
+function githubListLinks(view: GithubView, rawFilterParam: string | null, activeFilter: GithubFilter, isDesktop: boolean, narrows: string) {
   const linkFilter = rawFilterParam === null ? null : activeFilter
   // On a phone an unfiltered issue detail must still go Back to a LIST: the bare `/github` there is
   // the filter screen, so it names `all` explicitly.
-  const listPath = githubFilterPath(view, linkFilter ?? (view === 'issues' && !isDesktop ? 'all' : null))
+  const listPath = githubFilterPath(view, linkFilter ?? (view === 'issues' && !isDesktop ? 'all' : null), undefined, '', narrows)
   return { linkFilter, listPath }
 }
 
@@ -522,6 +525,8 @@ type GithubRowContext = {
   view: GithubView
   /** The list's `?filter=`, carried into every link out of the list. */
   filter: GithubFilter | null
+  /** The list's narrows (`githubListNarrows`), carried with `filter`. */
+  narrows: string
   colors: Record<string, string>
   /** The row whose summary is open. */
   expandedUrl: string | null
@@ -543,6 +548,7 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext) {
       item={item}
       view={rows.view}
       filter={rows.filter}
+      narrows={rows.narrows}
       colors={rows.colors}
       expanded={rows.expandedUrl === item.url}
       onToggle={() => rows.onToggle(item)}
@@ -804,7 +810,7 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
         <IssueLinkedTasks key={item.url} number={item.number} repo={repo} />
       ) : undefined}
       backLink={{ to: listPath }}
-      subNav={{ filter: rows.filter, changes }}
+      subNav={{ filter: rows.filter, narrows: rows.narrows, changes }}
       onRunAgent={focusHandToAgentPrompt}
       headerAction={<HandoffHeaderAction item={item} queuedRunId={queued.get(item.url) ?? null} />}
       colors={rows.colors}
@@ -901,8 +907,9 @@ function LabelFilter({
                 <CommandItem key={label} value={label} onSelect={() => toggle(label)} className="min-h-11">
                   <span
                     aria-hidden="true"
-                    className="size-2.5 shrink-0 rounded-full border"
-                    style={labelChipStyle(colors[label])}
+                    data-slot="gh-label-dot"
+                    className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/30"
+                    style={labelDotStyle(colors[label])}
                   />
                   <span className="min-w-0 flex-1 truncate">{label}</span>
                   {on ? <CheckIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-link-foreground" /> : null}

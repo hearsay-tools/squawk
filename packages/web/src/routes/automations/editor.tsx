@@ -297,7 +297,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
                 <p className="text-sm break-words text-muted-foreground">{pollSentence(draft)}</p>
               </section>
             )}
-          <CopyAsCliCard draft={draft} />
+          <CopyAsCliCard draft={draft} saveLabel={saveLabelOf(automation, draft)} editing={automation !== undefined} />
         </aside>
 
         {failure?.section === 'form' || automation ? (
@@ -352,6 +352,11 @@ function DeleteAutomation({ automation, onDeleted }: { automation: AutomationDef
   )
 }
 
+/** The primary button's label; the Copy as CLI card names the same action. */
+function saveLabelOf(automation: AutomationDefinition | undefined, draft: AutomationDraft): string {
+  return automation ? 'Save changes' : draft.enabled ? 'Save and enable' : 'Save paused'
+}
+
 /** The cue under a disabled Save: which of the two required fields still need text. */
 function saveHintOf(draft: AutomationDraft): string {
   const fields = [!draft.name.trim() && 'a name', !draft.prompt.trim() && 'a prompt'].filter(Boolean)
@@ -374,7 +379,7 @@ function automationEditorHeader({
   // Like Start task on New task: nothing to save until the two required fields hold text.
   const missing = !draft.name.trim() ? 'Name' : !draft.prompt.trim() ? 'Prompt' : ''
   const saveHint = saveHintOf(draft)
-  const saveLabel = automation ? 'Save changes' : draft.enabled ? 'Save and enable' : 'Save paused'
+  const saveLabel = saveLabelOf(automation, draft)
   return {
     title: automation ? 'Edit automation' : 'New automation',
     subtitle: 'Define when it runs and the ordinary task it launches.',

@@ -287,8 +287,10 @@ describe('workflow builder against the live dry-run server', () => {
     expect(browser.evaluate(`document.querySelector('[data-slot="wb-import-error"]')?.textContent ?? ''`)).toBe('')
     expect(String(browser.evaluate(stepIdsJs))).toBe('fix,tests')
     expect(browser.text('[data-slot="wb-count"]')).toBe('2 steps')
-    // The check step retains its kind and retry count; YAML stays complete.
-    expect(browser.text('[data-slot="wb-step"][data-id="tests"] [data-slot="wb-step-kind"]')).toBe('Command step · Retry ×2')
+    // The check step retains its kind; its retry loop shows as a cue, with a marker on the target.
+    expect(browser.text('[data-slot="wb-step"][data-id="tests"] [data-slot="wb-step-kind"]')).toBe('Command step')
+    expect(browser.text('[data-slot="wb-step"][data-id="tests"] [data-slot="wb-step-retry"]')).toBe('Retry from 01 · up to ×2')
+    expect(browser.text('[data-slot="wb-step"][data-id="fix"] [data-slot="wb-step-retry-target"]')).toBe('Retry target of 02')
     expect(browser.text('[data-slot="wb-yaml"]')).toContain('steps:')
     expect(browser.text('[data-slot="wb-yaml"]')).toContain('command: npm test')
     browser.screenshot(`${artifactsDir}/workflows-imported.png`)
