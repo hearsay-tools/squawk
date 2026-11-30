@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

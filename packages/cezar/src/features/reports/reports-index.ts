@@ -4,15 +4,15 @@ import { matchesRunSearch } from '@open-mercato/cezar-contract/run-search';
 import { reportTitle } from '@open-mercato/cezar-contract/report-title';
 import type { ReportsQuery, ReportsResponse, Report } from '@open-mercato/cezar-contract/reports';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
-import type { RunDatabase } from '../runs/run-database.ts';
-import { REPORTS_BACKFILL_KEY, type IndexedArtifact, type ReportRow, type ReportCursor } from '../runs/report-rows.ts';
-import { parseStoredSummary } from '../runs/run-summary-page.ts';
-import type { RunLifecycleEvents, RunLifecycleSource } from '../runs/lifecycle.ts';
-import type { RunAccess, RunLookup, RunPersistence } from '../runs/ports.ts';
-import type { RunRecord } from '../runs/store.ts';
-import { artifactDirectoryInRunsRoot, artifactRunsRoot, scanArtifactsForIndex, checkArtifactContentForIndex } from '../task-files/artifact-kind.ts';
+import type { RunDatabase } from '../../runs/run-database.ts';
+import { REPORTS_BACKFILL_KEY, type IndexedArtifact, type ReportRow, type ReportCursor } from '../../runs/report-rows.ts';
+import { parseStoredSummary } from '../../runs/run-summary-page.ts';
+import type { RunLifecycleEvents, RunLifecycleSource } from '../../runs/lifecycle.ts';
+import type { RunAccess, RunLookup, RunPersistence } from '../../runs/ports.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { artifactDirectoryInRunsRoot, artifactRunsRoot, scanArtifactsForIndex, checkArtifactContentForIndex } from '../../task-files/artifact-kind.ts';
 
-export { REPORTS_BACKFILL_KEY } from '../runs/report-rows.ts';
+export { REPORTS_BACKFILL_KEY } from '../../runs/report-rows.ts';
 const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);
 /** What the index reads from a run store: its database, a run's record and files, the write-out
  *  before a read, and the lifecycle whose run changes drive the report watch. */

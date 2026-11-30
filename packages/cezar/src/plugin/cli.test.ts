@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PluginLoadReport } from './loader.ts';
 
-const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [] };
+const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [] };
 const report: PluginLoadReport = {
   folders: ['/squawk/dist/runners/', '/cfg/plugins'],
-  loaded: [{ name: 'claude', source: 'bundled', path: '/squawk/dist/runners/claude', contributions: { ...none, runners: ['claude'] } }, { name: 'github', source: 'bundled', path: '/squawk/dist/features/github', contributions: { ...none, forges: ['github'] } }, { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], runners: ['echo'], removalSlots: 1, launchParts: ['greeting', 'motd'] } }],
+  loaded: [
+    { name: 'claude', source: 'bundled', path: '/squawk/dist/runners/claude', contributions: { ...none, runners: ['claude'] } },
+    { name: 'github', source: 'bundled', path: '/squawk/dist/features/github', contributions: { ...none, forges: ['github'] } },
+    { name: 'reports', source: 'bundled', path: '/squawk/dist/features/reports', contributions: { ...none, httpRoutes: ['reports'], liveTopics: ['reports'], serverHooks: ['reports'], capabilities: ['reports'] } },
+    { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], runners: ['echo'], removalSlots: 1, launchParts: ['greeting', 'motd'] } },
+  ],
   failed: [{ name: 'broken', source: 'host', path: '/cfg/plugins/broken', reason: 'missing-entry', error: 'missing index.mjs or index.js' }],
 };
 
@@ -23,11 +28,16 @@ describe('hsq plugins', () => {
       'Plugin folder: /squawk/dist/runners/',
       'Plugin folder: /cfg/plugins',
       '',
-      'Loaded (3):',
+      'Loaded (4):',
       '  claude  bundled  /squawk/dist/runners/claude',
       '    runners: claude',
       '  github  bundled  /squawk/dist/features/github',
       '    forges: github',
+      '  reports  bundled  /squawk/dist/features/reports',
+      '    HTTP routes: reports',
+      '    live topics: reports',
+      '    server hooks: reports',
+      '    capabilities: reports',
       '  greeter  host  /cfg/plugins/greeter',
       '    commands: greet',
       '    runners: echo',

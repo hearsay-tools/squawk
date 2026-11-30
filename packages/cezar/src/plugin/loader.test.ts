@@ -82,7 +82,7 @@ describe('loadPluginFolder', () => {
     const { report, cli } = await load();
     expect(report.loaded).toEqual([{
       name: 'greeter', source: 'host', path: join(dir, 'greeter'),
-      contributions: { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: ['greet', 'wave'], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [] },
+      contributions: { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: ['greet', 'wave'], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [] },
     }]);
     expect(cli.cliCommand('greet')?.name).toBe('greet');
   });
@@ -131,6 +131,27 @@ describe('loadPluginFolder', () => {
     expect(cli.hasCliCommand('extra')).toBe(false);
   });
 
+  it('skips and reports a host plugin whose live topic id is reserved or collides', async () => {
+    plugin('a-reserved', `export default function setup(api) {
+      api.registerCliCommand({ name: 'never-committed', usage: [], parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none', load: async () => async () => 0 });
+      api.registerLiveTopic({ id: 'activity', scope: 'project', publisher: () => undefined });
+    }`);
+    plugin('b-owner', `export default function setup(api) {
+      api.registerLiveTopic({ id: 'custom-feed', scope: 'project', publisher: () => undefined });
+    }`);
+    plugin('c-dupe', `export default function setup(api) {
+      api.registerLiveTopic({ id: 'custom-feed', scope: 'project', publisher: () => undefined });
+    }`);
+    const { report, warnings, cli } = await load();
+    expect(report.loaded.map(entry => entry.name)).toEqual(['b-owner']);
+    expect(report.loaded[0]!.contributions.liveTopics).toEqual(['custom-feed']);
+    expect(report.failed.map(entry => entry.name)).toEqual(['a-reserved', 'c-dupe']);
+    expect(report.failed[0]!.error).toContain("reserved for core");
+    expect(report.failed[1]!.error).toContain("conflicting registration for 'custom-feed'");
+    expect(warnings).toHaveLength(2);
+    expect(cli.hasCliCommand('never-committed')).toBe(false);
+  });
+
   it('adds each folder to one process report', async () => {
     commandPlugin('one');
     const loader = await import('./loader.ts');
@@ -144,7 +165,7 @@ describe('loadPluginFolder', () => {
 });
 
 describe('pluginHealth', () => {
-  const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [] };
+  const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [] };
   const failure = (name: string, reason: 'missing-entry' | 'no-setup' | 'import' | 'setup', error: string) =>
     ({ name, source: 'host' as const, path: `/srv/My Plugins/${name}`, reason, error });
   const report = {

@@ -21,6 +21,7 @@ const SEAL_ALLOWLIST = new Set([
   'core/forge-registry.ts',
   'core/http-route-registry.ts',
   'core/launch-registry.ts',
+  'core/live-topic-registry.ts',
   'core/runner-registry.ts',
   'core/server-hook-registry.ts',
   'runs/lifecycle-registry.ts',
@@ -55,12 +56,13 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   const lifecycle = await import('./runs/lifecycle-registry.ts');
   const launch = await import('./core/launch-registry.ts');
   const httpRoutes = await import('./core/http-route-registry.ts');
+  const liveTopics = await import('./core/live-topic-registry.ts');
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
@@ -74,7 +76,7 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs']);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
@@ -102,6 +104,7 @@ it('seals only the CLI command table on a cold boot', async () => {
   const lifecycle = await import('./runs/lifecycle-registry.ts');
   const launch = await import('./core/launch-registry.ts');
   const httpRoutes = await import('./core/http-route-registry.ts');
+  const liveTopics = await import('./core/live-topic-registry.ts');
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
@@ -109,8 +112,8 @@ it('seals only the CLI command table on a cold boot', async () => {
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), workers.workerExecutionsSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), taskFileKinds.taskFileKindsSealed(),
-  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false]);
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), taskFileKinds.taskFileKindsSealed(),
+  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false, false]);
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });
@@ -190,7 +193,7 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(lifecycle.registeredRunLifecycleListeners()).toHaveLength(1);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['extra', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([...BUILT_IN_RUNNER_IDS.map(id => [id, 'bundled']), ['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['extra', 'host']]);
     expect(report.failed).toEqual([]);
     // `hsq plugins` names the bundled GitHub forge.
     expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions.forges).toEqual(['github']);
@@ -250,7 +253,7 @@ it('does not load host plugins twice when a failed hook is retried', async () =>
     await boot.bootRuntime({ pluginsDir: dir });
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([bundledRunnersDir(), bundledFeaturesDir(), dir]);
-    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'github', 'hosts', 'jobs', 'mcp', 'extra']);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'automations', 'github', 'hosts', 'jobs', 'mcp', 'reports', 'extra']);
     expect(report.failed).toEqual([]);
     expect((await import('./core/cli-registry.ts')).cliCommand('extra')?.name).toBe('extra');
   } finally {
@@ -345,7 +348,7 @@ it('boots with no bundled runner when bundledRunnersDir is empty and reuses that
     expect(runners.registeredRunners().map(runner => [runner.id, runner.display.displayName])).toEqual([['claude', 'Host Claude']]);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.folders).toEqual([emptyBundled, bundledFeaturesDir(), hostDir]);
-    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['claude', 'host']]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['automations', 'bundled'], ['github', 'bundled'], ['hosts', 'bundled'], ['jobs', 'bundled'], ['mcp', 'bundled'], ['reports', 'bundled'], ['claude', 'host']]);
     expect(report.failed).toEqual([]);
   } finally {
     rmSync(emptyBundled, { recursive: true, force: true });
@@ -407,6 +410,22 @@ it('loads the shipped automations feature as a bundled plugin with its routes, t
     launchParts: ['automations'],
   });
   expect((await import('./core/cli-registry.ts')).cliCommand('automation')?.name).toBe('automation');
+});
+
+it('loads the shipped reports feature as a bundled plugin with its routes, live topic, server hook and capability', async () => {
+  vi.resetModules();
+  const boot = await import('./boot.ts');
+  await boot.bootRuntime();
+  const reports = (await import('./plugin/loader.ts')).pluginLoadReport().loaded.find(plugin => plugin.name === 'reports');
+  expect(reports?.source).toBe('bundled');
+  expect(reports?.path).toBe(join(bundledFeaturesDir(), 'reports'));
+  expect(reports?.contributions).toMatchObject({
+    httpRoutes: ['reports'],
+    liveTopics: ['reports'],
+    serverHooks: ['reports'],
+    capabilities: ['reports'],
+  });
+  expect((await import('./core/live-topic-registry.ts')).liveTopic('reports')?.scope).toBe('project');
 });
 
 it('boots without bundled features when the features folder is empty', async () => {

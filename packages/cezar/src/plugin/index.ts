@@ -46,6 +46,11 @@ export type {
   HttpRouteScope,
 } from '../core/http-route-registry.ts';
 export type {
+  LiveTopicDefinition,
+  LiveTopicPublisher,
+  LiveTopicScope,
+} from '../core/live-topic-registry.ts';
+export type {
   ProjectPluginState,
   ServerForgePort,
   ServerHookDefinition,

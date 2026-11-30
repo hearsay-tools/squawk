@@ -1,4 +1,3 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
 import { noticeLegacyProject, projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
@@ -587,7 +586,6 @@ export class ProjectContexts {
       const repoHandleController = new AbortController();
       this.repoHandleControllers.set(store, repoHandleController);
       armRepoHandle(store.repoScope, project.root, (root) => projectRepositoryDiscovery(this.deps.projectForge ?? resolveProjectForge, root), repoHandleController.signal);
-      reportsIndex(store).start();
       return { home: this.deps.home, id: project.id, root: project.root, dataDir, store, manager, state: createProjectPluginState() };
     } catch (err) {
       // A failed build must not leak the half-built context's subscriptions, nor its sweep.

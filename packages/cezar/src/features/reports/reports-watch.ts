@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { RUN_SEARCH_FIELDS, type RunSearchField } from '@open-mercato/cezar-contract/run-search';
 import { toRunSummary, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { ReportsFrame, ReportsState } from '@open-mercato/cezar-contract/reports';
-import type { RunRecord } from '../runs/store.ts';
+import type { RunRecord } from '../../runs/store.ts';
 
 /** Search's stored projection is also the metadata change boundary. */
 export function reportMetadataKey(summary: RunSummary): string {

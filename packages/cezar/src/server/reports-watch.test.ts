@@ -1,4 +1,4 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs/promises';
@@ -15,7 +15,7 @@ import { publishRunWrite, snapshotRun } from '../runs/lifecycle.ts';
 import { RunDatabase } from '../runs/run-database.ts';
 import { encodeRunRow } from '../runs/run-row.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { reportsPublisher } from './reports-topic.ts';
+import { reportsPublisher } from '../features/reports/live-topic.ts';
 
 /**
  * The store the index reads, over a real runs database and with no `RunStore`: each write commits

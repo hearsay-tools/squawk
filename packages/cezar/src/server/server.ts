@@ -1,5 +1,4 @@
 import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
-import { reportsRoutes } from './reports-api.ts';
 export type { WorkspaceConfigResponse } from '@open-mercato/cezar-contract';
 import { CheckoutProgressCache } from './checkout-progress.ts';
 import { createWorkspaceLiveRoutes } from './workspace-live-routes.ts';
@@ -21,8 +20,10 @@ import { TaskWebhooks } from '../runs/webhook.ts';
 import { registeredRunners } from '../core/runner-registry.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
+import type { LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
 import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import { mountPluginLiveTopics } from './plugin-live-topics.ts';
 import { attachServerAppLifecycle, createServerPluginHost } from './plugin-server-hooks.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
 import { ProviderAuthService, type ProviderId } from '../core/provider-auth.ts';
@@ -186,8 +187,12 @@ export interface ServerDeps extends ActivityServerDeps {
   archiveOnMergeChanged?: () => void;
   /** Non-RPC plugin HTTP routes override for isolated tests; defaults to sealed `registeredHttpRoutes()`. */
   httpRoutes?: readonly HttpRouteDefinition[] | undefined;
+  /** Plugin live topic overrides for isolated tests; defaults to sealed `registeredLiveTopics()`. */
+  liveTopics?: readonly LiveTopicDefinition[] | undefined;
   /** Server lifecycle hook overrides for isolated tests; defaults to sealed `registeredServerHooks()`. */
   serverHooks?: readonly ServerHookDefinition[] | undefined;
+  /** Resolves to the bound cockpit origin once listening, or `''` on a direct `createApp` call. */
+  cockpitOrigin?: Promise<string> | undefined;
 }
 // ---- project-scoped routing (multi-project spec, step 2.2) -----------------
 
@@ -806,6 +811,7 @@ export function createApp(deps: ServerDeps) {
     context: {
       home: deps.home,
       bootProjectId: bootContext ? (deps.bootProjectId ?? 'default') : undefined,
+      cockpitOrigin: deps.cockpitOrigin ?? Promise.resolve(''),
       capabilities,
       modelCatalog,
       providerStatus,
@@ -877,7 +883,6 @@ export function createApp(deps: ServerDeps) {
     .route('/', planRoutes)
     .route('/', agentWebhooksRoutes)
     .route('/', runsRoutes)
-    .route('/', reportsRoutes)
     // Team skill sources (hearsay-tools/cezarion#279): settings administration, read-only remotely.
     .route('/', openTargetsRoutes)
     .route('/', worktreesRoutes)
@@ -909,6 +914,7 @@ export function createApp(deps: ServerDeps) {
     projectFailure: workspaceProjects.projectFailure,
     resolveProject: (id) => workspaceProjects.resolveLiveProject(id),
   }, { ...deps, version, localHandoff: () => capabilities().localHandoff });
+  mountPluginLiveTopics({ socketHub: deps.socketHub, workspaceProjects, server: serverPluginHost.context, liveTopics: deps.liveTopics });
   const workspaceV1 = new Hono()
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
@@ -983,10 +989,6 @@ export function createApp(deps: ServerDeps) {
 
   return routed;
 }
-
-/** The host a thread link names (#589): the bound one, or loopback for a wildcard bind. */
-/** The built-in skills a project's manager offers (#774). Test apps inject partial managers. */
-
 
 export { cockpitOriginFor } from './server-deps.ts';
 export { verifyWsUpgrade } from './ws.ts';

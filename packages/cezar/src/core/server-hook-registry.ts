@@ -77,6 +77,8 @@ export interface ServerPluginContext {
   readonly home: Home;
   /** Boot project id, or `undefined` on a server started with no boot project. */
   readonly bootProjectId?: string | undefined;
+  /** Resolves with the bound cockpit origin once the listener binds, or immediately with `''` when built without a listener. */
+  readonly cockpitOrigin: Promise<string>;
   readonly capabilities: () => Readonly<Record<string, boolean | undefined>>;
   readonly modelCatalog: RunnerModelCatalog;
   readonly providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusResponse>;
