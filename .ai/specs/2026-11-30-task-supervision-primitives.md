@@ -7,12 +7,14 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) and the
 [orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
+Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590.
 Baseline: `main` at `b546e98c4` (2026-11-30). The owner approved the direction on 2026-11-30
 (task `78ea27fd`). Paths are under `packages/cezar/src/` unless noted.
 
 This file holds the decomposition and the order of the work. Each epic below gets its own issue
-and its own spec, and the owner approves that spec before the epic starts. This file changes no
-code.
+when it can start (owner decision, 2026-11-30), as a child of hearsay-tools/squawk#4589. E2 to E6
+each get their own spec, and the owner approves that spec before the epic starts. E1 changes no
+behavior and is one task with no spec of its own. This file changes no code.
 
 ## Goal
 
@@ -351,7 +353,7 @@ column is under `delegation/` unless it has a folder.
 
 | Epic | What | Baseline entries removed | Case tables its spec needs |
 | --- | --- | --- | --- |
-| E1 | Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
+| E1, hearsay-tools/squawk#4590 | Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
 | E2 | A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
 | E3 | The execution-ended and attention facts; one wait on tasks; `task wait` and `task_wait` held by the server | `wait.ts` 1, part of `conversations.ts` | Both ends; Transitions out; Resume cases |
 | E4 | Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |
