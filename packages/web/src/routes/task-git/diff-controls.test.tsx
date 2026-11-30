@@ -26,12 +26,12 @@ describe('DiffViewMenu', () => {
     const onWrapChange = vi.fn()
     render(<DiffViewMenu wrap onWrapChange={onWrapChange} />)
     openMenu()
+    // No Markdown in the diff: no preview item, read while the menu is open.
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Preview Markdown' })).toBeNull()
     const item = screen.getByRole('menuitemcheckbox', { name: 'Wrap long lines' })
     expect(item.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(item)
     expect(onWrapChange).toHaveBeenCalledWith(false)
-    // No Markdown in the diff: no preview item.
-    expect(screen.queryByRole('menuitemcheckbox', { name: 'Preview Markdown' })).toBeNull()
   })
 
   it('offers the Markdown preview when the diff has Markdown, and locks wrap while it is on', () => {

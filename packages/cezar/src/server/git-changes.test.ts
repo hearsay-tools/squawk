@@ -922,9 +922,10 @@ describe('session git API routes', () => {
     expect((await apiRequest(app, `/api/v1/runs/${run.id}/commit/${sha}/file?path=${encodeURIComponent('../x')}`)).status).toBe(400);
     expect((await apiRequest(app, `/api/v1/runs/nope/commit/${sha}/file?path=base.txt`)).status).toBe(404);
 
+    // The working tree moves on first, so the commit read must come from the commit.
+    writeFileSync(join(repoRoot, 'root-base.txt'), 'edited in the main checkout\n');
     const repoAtCommit = await apiRequest(app, `/api/v1/repo/commit/${repoBaseSha}/file?path=root-base.txt`);
     expect(await repoAtCommit.json()).toMatchObject({ type: 'file', content: 'base\n' });
-    writeFileSync(join(repoRoot, 'root-base.txt'), 'edited in the main checkout\n');
     const live = await apiRequest(app, '/api/v1/repo/files?path=root-base.txt');
     expect(await live.json()).toMatchObject({ type: 'file', content: 'edited in the main checkout\n' });
     // A folder is not a file-text read.
