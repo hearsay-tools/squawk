@@ -66,10 +66,11 @@ no saved host, every slice leaves shipped behavior unchanged.
   uses `BatchMode=yes` and a deadline.
 - The runtime archive: the package and its resolved production dependency closure; fail on a
   native module; unpack to a temporary folder, check, rename.
-- `hsq host-server ensure|status|stop --json`: the commands the main server runs on the remote
+- `hsq host-server ensure|status|stop|resume --json`: the commands the main server runs on the remote
   machine. The server process holds the start claim in `host-server.db` itself, from its first
-  action; `ensure` only spawns and reads. The pause record lives in the same store, and every
-  start, pause, resume and stop decision is one transaction there.
+  action; `ensure` only spawns and reads. The pause record lives in the same store and nowhere
+  else, and every start, pause, resume and stop decision is one transaction there.
+  `hsq host-server resume` removes the pause record.
 - An entry with a pinned `port` only adopts the server on that port and never starts one.
 - `hsq host stop` and `hsq host update` compare the remote install id with the entry's before
   they signal anything.
@@ -78,7 +79,8 @@ no saved host, every slice leaves shipped behavior unchanged.
   the existing detached-spawn helper where logind does not end user processes, else the state
   `cannot-persist` and no start.
 - One supervisor per host: jittered capped backoff, one immediate attempt on demand, the states
-  of spec section 6. A paused host gets no attempt.
+  of spec section 6. A paused host is checked at a slow interval and on a gateway call; the
+  check cannot start a server while the pause record exists.
 - `hsq host test <id>` (run the bootstrap once and print each step), `hsq host start <id>`,
   `hsq host stop <id>`, `hsq host update <id> [--now]`.
 - Shell words for remote commands use `shellQuote` (`src/core/shell-env.ts`).
@@ -86,7 +88,9 @@ no saved host, every slice leaves shipped behavior unchanged.
   spec's Lock and Process exits tables, including two `ensure` calls at once that end with
   exactly one server, an `ensure` killed after the spawn and before the server listens followed
   by a retry that ends with exactly one serving server, a stop that races a start from a second cockpit of the home and leaves no server in either
-  order, a pinned `port` with a managed server on another port, a stop after the alias was
+  order, `hsq host stop` and `hsq host start` at the same time from two cockpits ending in the
+  state of the later commit on both, a stop of a server in phase `starting`, a stop while the
+  machine cannot be reached that changes nothing, a pinned `port` with a managed server on another port, a stop after the alias was
   pointed at another managed machine, an interrupted archive copy, and a stopped host that stays
   stopped past the retry interval and a restart; the unpacked runtime starts on a machine with
   no other `node_modules`, built from a global npm install, an `npx` install and a pnpm

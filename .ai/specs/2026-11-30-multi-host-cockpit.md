@@ -112,7 +112,8 @@ Decisions 1 to 4 are the owner's (task `a3af5a68`). The rest are design decision
 10. **The main server never stops a remote server by itself, and never restarts one the operator
     stopped.** T3 Code's desktop app stops the remote server it started when the app quits,
     which cuts running turns. Here only `hsq host stop` and `hsq host update` stop one.
-    `hsq host stop` also pauses the host; only `hsq host start` connects it again.
+    `hsq host stop` also pauses the host; only `hsq host start` connects it again. The pause
+    is recorded in one place, on the machine.
 11. **The host is part of the URL.** A remote project lives under `/h/<hostId>/`. A host switch
     is a page load, so no cached data of one host is shown for another.
 12. **The feature is a bundled feature, `features/hosts/`.** It uses the existing server slots
@@ -132,7 +133,6 @@ interface HostEntry {
   sshAlias: string   // passed to ssh as is; options belong in ~/.ssh/config
   installId?: string // the remote home's install id, recorded at the first connect
   port?: number      // pins the server on this port; a pinned entry never starts a server
-  paused?: boolean   // set by `hsq host stop`, cleared by `hsq host start`
   addedAt: string
 }
 ```
@@ -184,7 +184,9 @@ keeps the first line of `stderr` as the reason.
      phase, port, version, starterInstallId }`. It is written in one committed
      `BEGIN IMMEDIATE` transaction that reads, decides and writes, as `claimJob` does
      (`features/jobs/job.ts`). A claim is live while its recorded process is live.
-   - The same store holds a **pause record** for each main home that stopped its host. Every
+   - The same store holds a **pause record** for each main home that stopped its host. It is
+     the only place that records a pause: the host entry on the main machine has no such
+     field. Every
      decision about a managed server's life (claim, pause, resume, choice of the process to
      stop) is one such transaction in this store. Two decisions therefore never interleave:
      one commits first and the other reads its result.
@@ -206,8 +208,9 @@ keeps the first line of `stderr` as the reason.
        never stopped or replaced. Several live leases: the state is `several-servers` and
        names the ports; the operator pins one with `port`.
      - No live claim and no live lease: spawn a server as above, then read again.
-   - After `ensure` returns, the supervisor reads the host entry again. If the entry is
-     paused, it opens no tunnel.
+   - When `ensure` returns `paused`, the supervisor opens no tunnel and the host state is
+     `paused`. A stop that commits just after `ensure` returned a server ends that server; the
+     tunnel then fails, and the next `ensure` returns `paused`.
    - Two `ensure` calls at once may both spawn. Only one server commits the claim; the other
      exits. An `ensure` that dies at any point changes nothing: the server it spawned holds its
      own claim, and the next `ensure` waits for it or adopts it.
@@ -239,8 +242,10 @@ hosted cockpit.
 
 One supervisor per host owns reconnects: jittered, capped backoff, reset after a connection that
 stays up. A gateway call for a host whose tunnel is down asks the supervisor for one immediate
-attempt. A paused host is the exception: the supervisor does nothing for it, and a gateway call
-does not wake it.
+attempt. For a paused host the supervisor checks again at a slow interval and on a gateway
+call, at most once per backoff interval. A check runs `ensure`, which starts nothing while the
+pause record exists, so a check never undoes a stop. It is how a cockpit learns that another
+cockpit or the CLI started the host again.
 
 ### 3. The gateway
 
@@ -321,23 +326,31 @@ At the root, the All tasks page, search and the attention marks cover every host
 | `not-hosted` | The server there reports `localHandoff: true` | `409 host-not-hosted` |
 | `identity-changed` | The install id differs from the saved one | `409 host-identity-changed` |
 | `several-servers` | Several unmanaged servers run there, no managed one, and the entry pins none | `409 host-several-servers` |
-| `paused` | The operator ran `hsq host stop`; nothing connects until `hsq host start` | `409 host-paused` |
+| `paused` | The machine holds a pause record for this home, written by `hsq host stop`; nothing starts there until `hsq host start` | `409 host-paused` |
 | `cannot-persist` | No start method on the machine survives the end of the SSH session; nothing was started | `502 host-unreachable` |
 
 `hsq host stop <id>` works in this order:
 
-1. It sets `paused` in the entry and closes the tunnel.
-2. It reads the remote install id over SSH and compares it with the entry's. A different id
+1. It reads the remote install id over SSH and compares it with the entry's. A different id
    means the alias now points to another machine: the state becomes `identity-changed` and
    nothing is signalled there.
-3. It runs `hsq host-server stop` on the machine. In one transaction that command writes the
+2. It runs `hsq host-server stop` on the machine. In one transaction that command writes the
    pause record for this home and reads the start claim. If the claim is live and names this
-   home, in phase `starting` or `running`, it stops that process. An unmanaged server is not
-   stopped.
+   home, in phase `starting` or `running`, the command signals the process that the claim
+   records, identified by its process id and start token. An unmanaged server is not stopped.
+3. It closes the tunnel. The host state is `paused`.
 
-A start from another cockpit that runs at the same time either committed its claim first, and
-step 3 stops that process, or reads the pause record and starts nothing. `hsq host start <id>`
-removes the pause record, clears `paused` and connects. Both commands need `settingsAdmin`.
+If the machine cannot be reached, `hsq host stop` fails with a named error and changes
+nothing: no pause exists anywhere, and the supervisor continues to retry.
+
+`hsq host start <id>` runs `hsq host-server resume` on the machine, which removes the pause
+record in one transaction, and then connects. Both commands need `settingsAdmin`.
+
+A stop and a start are each one transaction in one store, so they cannot leave two places in
+disagreement. When two cockpits run them at the same time, the later commit decides, and each
+cockpit reads the result at its next `ensure`. A start from another cockpit that runs during a
+stop either committed its claim first, and step 2 ends that process, or reads the pause record
+and starts nothing.
 
 `hsq host update <id>` replaces a managed server: it stops the server and starts the main
 server's version. It makes the same install id comparison first. It refuses while tasks run
@@ -456,9 +469,10 @@ host, nothing changes. Details and shared files are in
 | Start a remote server | Taken by the server process, not by `ensure`: 1. The start claim, one `BEGIN IMMEDIATE` transaction in `host-server.db`, as its first action. 2. Its cockpit lease when it listens. 3. The start claim again, rewritten to phase `running`. | No claim row, or a row whose process is not live: the server claims. A live claim: the server exits before it opens anything. A database that cannot be read: the server exits and `ensure` refuses with the path; nothing deletes it. |
 | Two `ensure` calls at once on a fresh machine | The start claim, by each spawned server | Both may spawn. One server commits the claim; the other exits. Both `ensure` calls then read the same live claim and return the same server. |
 | `ensure` dies after it spawned a server and before that server listens | The start claim, held by the server | The server's claim is live from its first action, so a retry reads a live `starting` claim and waits. A retry that runs before that first action may spawn a second contender; only one of the two commits the claim and serves, and the other exits. |
-| Stop or update a remote server | 1. `paused` written to the host entry (stop only). 2. The host supervisor's single operation slot on the main server. 3. The install id comparison over SSH. 4. One transaction in `host-server.db`: the pause record (stop only) and the read of the start claim. | A remote install id that differs from the entry's: refuse with `identity-changed`; nothing is signalled. No live claim, or a claim whose `starterInstallId` is another home's: no process is stopped; the server is unmanaged for this home. Tasks running there and no `--now` (update): refuse. |
-| A stop while another cockpit of the home starts the host | The same store: the stop's transaction and the server's claim transaction | The claim committed first: the stop reads the live claim and stops that process, also in phase `starting`. The pause committed first: the server reads the pause record and exits before it opens anything. In both orders no server is left running, and the starting supervisor reads the paused entry and opens no tunnel. |
-| Two cockpits of one main home use the same host | The shared `hosts.json`; one tunnel per cockpit | They share the entry and the one managed server. A stop by either pauses the host for both, because each reads the entry before it acts. This is one owner, the home, not two. |
+| Stop or update a remote server | 1. The host supervisor's single operation slot on the main server. 2. The install id comparison over SSH. 3. One transaction in `host-server.db`: the pause record (stop only) and the read of the start claim. | A remote install id that differs from the entry's: refuse with `identity-changed`; nothing is signalled. No live claim, or a claim whose `starterInstallId` is another home's: no process is stopped; the server is unmanaged for this home. Tasks running there and no `--now` (update): refuse. The machine cannot be reached: the command fails and nothing changes. |
+| A stop while another cockpit of the home starts the host | The same store: the stop's transaction and the server's claim transaction | The claim committed first: the stop reads the live claim and signals that process, also in phase `starting`. The pause committed first: the server reads the pause record and exits before it opens anything. In both orders no server is left running, and the starting cockpit's next `ensure` returns `paused`. |
+| `hsq host stop` and `hsq host start` at the same time, from two cockpits | The same store: one transaction each | The later commit decides whether the pause record exists. No second copy of the pause exists that could disagree. Each cockpit shows the result after its next `ensure`. |
+| Two cockpits of one main home use the same host | The shared `hosts.json`; one tunnel per cockpit; the pause record on the machine | They share the entry and the one managed server. A stop by either pauses the host for both, because the pause is on the machine and each cockpit reads it through `ensure`. This is one owner, the home, not two. |
 | Two main homes add the same machine | None shared on the main side; the start claim on the remote side | Both adopt the one server. Only the home whose install id is the claim's `starterInstallId` may stop or update it. |
 | Tunnel local port | The operating system picks the port; the supervisor holds the child | The port is not stored. After a restart of the main server, a new tunnel gets a new port. |
 
@@ -467,13 +481,13 @@ host, nothing changes. Details and shared files are in
 | Case | What stops it | Behavior at shipped defaults |
 | --- | --- | --- |
 | Remote server, normal stop | `hsq host stop <id>`, `hsq host update <id>`, or the machine's own operator | The main server sends the stop only for the managed server that the start claim names for this home. Running tasks there end as they do on any server stop. |
-| After `hsq host stop <id>` | Nothing starts it again | The entry is `paused` and the machine holds the pause record. The supervisor does not retry, a gateway call answers `409 host-paused`, and a server spawned for this home exits at its claim. This holds past the retry interval, after a restart of the main server and for a second cockpit of the home. Only `hsq host start <id>` connects again. |
+| After `hsq host stop <id>` | Nothing starts it again | The machine holds the pause record. Every `ensure` for this home returns `paused`, a gateway call answers `409 host-paused`, and a server spawned for this home exits at its claim. This holds past the retry interval, after a restart of the main server and for a second cockpit of the home. Only `hsq host start <id>` removes the record. |
 | The SSH command that started the server is interrupted before the server listens | The remote `ensure` may die with it | A server that was already spawned continues and holds its own claim; the next `ensure` waits for it. If no server was spawned, or the server died before it listened, no claim is live and the next `ensure` spawns one. |
 | The SSH command or the SSH session ends after the server started | Nothing | The server continues to run, because `ensure` starts it only by a method checked to survive: a user systemd unit with linger on, or a new session where logind does not end user processes. On a machine where neither holds, no server was started and the host is `cannot-persist`. |
 | The user's last session ends (the tunnel drops) | Nothing | The same: with linger on, the user's systemd stays; with the second method, the process is not tied to a session. |
 | The main server stops or restarts | Nothing stops the remote server | The tunnel child ends with the main server. Tasks on the host continue. After the restart the supervisor connects again. |
 | The remote machine restarts | The machine | No server runs there. The next connect starts one. Tasks that ran there recover as on any server start. |
-| The start claim is deleted or forged | — | Deleted: the server counts as unmanaged and the main server no longer stops it. Forged: a stop reaches only a process that both the claim and a live cockpit lease name, and the server writes its own lease. |
+| The start claim is deleted or forged | — | Deleted: the server counts as unmanaged and the main server no longer stops it. Forged: a stop signals only the process whose process id and start token the live claim records, in phase `starting` or `running`. No lease is required, because a starting server has none yet. Only the remote user can write the store, and that user can signal the same processes without it, so a forged claim gives no new reach. |
 | Tunnel child exits | A network break | The supervisor marks the host `unreachable` and retries with backoff. No remote process is touched. |
 
 The start claim is a row in a `node:sqlite` store, decided in one write transaction, with
