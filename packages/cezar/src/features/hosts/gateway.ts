@@ -31,7 +31,18 @@ import { getHostById } from './registry.ts';
 import type { HostRuntimeSnapshot } from './supervisor.ts';
 
 export const GATEWAY_CONNECT_TIMEOUT_MS = 10_000;
-export const GATEWAY_RESPONSE_HEADERS_TIMEOUT_MS = 30_000;
+/**
+ * Maximum wait from end of request body until response headers arrive for read/poll methods
+ * (`GET` and `HEAD`; SSE streams send headers immediately so body duration is unbounded).
+ */
+export const GATEWAY_READ_HEADERS_TIMEOUT_MS = 60_000;
+/**
+ * Maximum wait from end of request body until response headers arrive for non-read methods
+ * (exceeds the remote server's 600 s clone/create-project budgets). A dead tunnel is detected
+ * by SSH keep-alives and the supervisor within ~45 s and closes the upstream socket, so this
+ * deadline only bounds a remote server that hangs while its tunnel stays alive.
+ */
+export const GATEWAY_MUTATION_HEADERS_TIMEOUT_MS = 630_000;
 
 /** Fixed allowlist of client request headers forwarded to a remote host server. */
 export const GATEWAY_REQUEST_HEADER_ALLOWLIST: ReadonlySet<string> = new Set([
@@ -74,8 +85,10 @@ export interface HostGatewaySupervisor {
 export interface HostGatewayOptions {
   /** Maximum wait for on-demand `ensureConnected` inside a single gateway request. */
   connectTimeoutMs?: number | undefined;
-  /** Maximum wait from end of request body until remote response headers arrive (none on body). */
-  responseHeadersTimeoutMs?: number | undefined;
+  /** Maximum wait for response headers on `GET`/`HEAD` requests (no body deadline). */
+  readHeadersTimeoutMs?: number | undefined;
+  /** Maximum wait for response headers on non-`GET`/`HEAD` requests (no body deadline). */
+  mutationHeadersTimeoutMs?: number | undefined;
 }
 
 type NonConnectedHostState = Exclude<HostState, 'connected'>;
@@ -500,7 +513,7 @@ function forwardOverLoopback(
       responded = true;
       clearHeadersTimer();
       const status = upstreamRes.statusCode ?? 502;
-      if (status >= 300 && status < 400) {
+      if (status >= 300 && status < 400 && status !== 304) {
         detachAbort();
         upstreamRes.destroy();
         if (!upstreamReq.destroyed) upstreamReq.destroy();
@@ -522,7 +535,7 @@ function forwardOverLoopback(
       }
 
       const responseHeaders = buildForwardedResponseHeaders(upstreamRes.headers);
-      const noBody = request.method.toUpperCase() === 'HEAD' || status === 204 || status === 205;
+      const noBody = request.method.toUpperCase() === 'HEAD' || status === 204 || status === 205 || status === 304;
       if (noBody) {
         detachAbort();
         upstreamRes.on('error', () => undefined);
@@ -626,6 +639,10 @@ export async function handleHostGatewayRequest(
   );
   if (!resolved.ok) return resolved.response;
 
-  const responseHeadersTimeoutMs = options.responseHeadersTimeoutMs ?? GATEWAY_RESPONSE_HEADERS_TIMEOUT_MS;
+  const upperMethod = request.method.toUpperCase();
+  const isReadMethod = upperMethod === 'GET' || upperMethod === 'HEAD';
+  const responseHeadersTimeoutMs = isReadMethod
+    ? (options.readHeadersTimeoutMs ?? GATEWAY_READ_HEADERS_TIMEOUT_MS)
+    : (options.mutationHeadersTimeoutMs ?? GATEWAY_MUTATION_HEADERS_TIMEOUT_MS);
   return forwardOverLoopback(request, resolved.localPort, target.upstreamPath, responseHeadersTimeoutMs);
 }

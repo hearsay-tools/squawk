@@ -15,7 +15,7 @@ import { gitEnv, runGit } from '../git-command.ts';
  *  on a slow link, short enough that a hung `gh` (an auth prompt that will
  *  never be answered — `gh` is non-interactive here, but a proxy can still
  *  stall) does not pin a request forever. */
-const CLONE_TIMEOUT_MS = 10 * 60_000;
+export const CLONE_TIMEOUT_MS = 10 * 60_000;
 
 /** Progress lines kept for the error message. `git clone` is chatty and the
  *  useful part of a failure is always at the end. */

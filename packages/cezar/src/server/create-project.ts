@@ -14,7 +14,7 @@ import { ERROR_TAIL_LINES, GH_CREDENTIAL_HELPER_CONFIG, createProgressLineSplitt
  * local work and return recovery warnings.
  */
 
-const COMMAND_TIMEOUT_MS = 10 * 60_000;
+export const COMMAND_TIMEOUT_MS = 10 * 60_000;
 /** How long to wait for GitHub to generate a repo from a template before
  *  cloning anyway. Generation is asynchronous and usually takes a few seconds. */
 const TEMPLATE_WAIT_ATTEMPTS = 15;

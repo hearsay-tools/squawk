@@ -27,6 +27,8 @@ import {
 import { Home } from '../../home/home.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { RunStore } from '../../runs/store.ts';
+import { CLONE_TIMEOUT_MS } from '../../server/checkout.ts';
+import { COMMAND_TIMEOUT_MS } from '../../server/create-project.ts';
 import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { createApp } from '../../server/server.ts';
 import { startServer } from '../../server/start-server.ts';
@@ -34,7 +36,11 @@ import type { RunManager } from '../../workflows/run.ts';
 import { registerProject } from '../../workspace/projects.ts';
 import { addHost } from './registry.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
-import type { HostGatewaySupervisor } from './gateway.ts';
+import {
+  GATEWAY_MUTATION_HEADERS_TIMEOUT_MS,
+  GATEWAY_READ_HEADERS_TIMEOUT_MS,
+  type HostGatewaySupervisor,
+} from './gateway.ts';
 import { createHostsHttpRoute } from './index.ts';
 import type { HostRoutesSupervisor } from './routes.ts';
 import type { HostRuntimeSnapshot } from './supervisor.ts';
@@ -134,7 +140,12 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     repoRoot: string,
     store: RunStore,
     supervisor: FakeHostSupervisor,
-    options: { connectTimeoutMs?: number; responseHeadersTimeoutMs?: number; hostProjectsTimeoutMs?: number } = {},
+    options: {
+      connectTimeoutMs?: number;
+      readHeadersTimeoutMs?: number;
+      mutationHeadersTimeoutMs?: number;
+      hostProjectsTimeoutMs?: number;
+    } = {},
   ) =>
     createApp({
       home,
@@ -150,7 +161,8 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         createHostGatewayHttpRoute({
           supervisor,
           connectTimeoutMs: options.connectTimeoutMs,
-          responseHeadersTimeoutMs: options.responseHeadersTimeoutMs,
+          readHeadersTimeoutMs: options.readHeadersTimeoutMs,
+          mutationHeadersTimeoutMs: options.mutationHeadersTimeoutMs,
         }),
       ],
     });
@@ -303,7 +315,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         return;
       }
       if (req.url === '/api/v1/not-modified') {
-        res.writeHead(304);
+        res.writeHead(304, { etag: '"v1"', 'cache-control': 'private, max-age=60' });
         res.end();
         return;
       }
@@ -400,17 +412,28 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(artRes.headers.get('x-hop-custom')).toBeNull();
     expect(await artRes.text()).toBe('<h1>artifact</h1>');
 
-    // Remote 3xx answers are refused with 502 host-unexpected-redirect and cache-control: no-store.
-    for (const path of ['/api/v1/hosts/box-1/api/v1/redirect', '/api/v1/hosts/box-1/api/v1/not-modified']) {
-      const redirRes = await apiRequest(app, path);
-      expect(redirRes.status, path).toBe(502);
-      expect(redirRes.headers.get('cache-control'), path).toBe('no-store');
-      expect(redirRes.headers.get('location'), path).toBeNull();
-      expect(hostGatewayErrorResponseSchema.parse(await redirRes.json()).code).toBe('host-unexpected-redirect');
-    }
+    // Conditional GET returning 304 Not Modified passes through without a body; redirects stay 502.
+    const notModRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/not-modified', {
+      headers: { 'if-none-match': '"v1"' },
+    });
+    expect(notModRes.status).toBe(304);
+    expect(notModRes.headers.get('etag')).toBe('"v1"');
+    expect(notModRes.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(await notModRes.text()).toBe('');
+
+    const redirRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/redirect');
+    expect(redirRes.status).toBe(502);
+    expect(redirRes.headers.get('cache-control')).toBe('no-store');
+    expect(redirRes.headers.get('location')).toBeNull();
+    expect(hostGatewayErrorResponseSchema.parse(await redirRes.json()).code).toBe('host-unexpected-redirect');
   });
 
-  it('triggers on-demand connect, enforces connect and response-headers deadlines, and never caches tunnel port', async () => {
+  it('triggers on-demand connect, enforces method-based response-headers deadlines, and never caches tunnel port', async () => {
+    // Non-GET gateway deadline must exceed the longest remote server route budgets (clone & create-project).
+    expect(GATEWAY_MUTATION_HEADERS_TIMEOUT_MS).toBeGreaterThan(CLONE_TIMEOUT_MS);
+    expect(GATEWAY_MUTATION_HEADERS_TIMEOUT_MS).toBeGreaterThan(COMMAND_TIMEOUT_MS);
+    expect(GATEWAY_READ_HEADERS_TIMEOUT_MS).toBe(60_000);
+
     const { home, repoRoot, store } = makeHomeAndStore();
     const server1 = await startStubHttpServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -420,9 +443,20 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ server: 2 }));
     });
-    // Hung listener: accepts the TCP connection and never writes response headers.
+    // Slow / hung listener: `/api/v1/hang` never writes headers; `/api/v1/slow-post` answers after read deadline.
     const hungSockets = new Set<IncomingMessage['socket']>();
-    const hungServer = await startStubHttpServer((req, _res) => {
+    const hungServer = await startStubHttpServer((req, res) => {
+      if (req.url === '/api/v1/slow-post') {
+        // bound: answers after readHeadersTimeoutMs (100 ms) but well before mutationHeadersTimeoutMs (600 ms).
+        const timer = setTimeout(() => {
+          if (!res.destroyed) {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ slowPost: true }));
+          }
+        }, 200);
+        timer.unref();
+        return;
+      }
       hungSockets.add(req.socket);
     });
     rawServers.push(server1.server, server2.server, hungServer.server);
@@ -438,7 +472,8 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     });
     const app = makeApp(home, repoRoot, store, supervisor, {
       connectTimeoutMs: 80,
-      responseHeadersTimeoutMs: 120,
+      readHeadersTimeoutMs: 100,
+      mutationHeadersTimeoutMs: 600,
     });
 
     // 1. Tunnel down -> triggers ensureConnected once -> forwards to server 1.
@@ -463,12 +498,21 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(timedOutConnect.headers.get('cache-control')).toBe('no-store');
     expect(hostGatewayErrorResponseSchema.parse(await timedOutConnect.json()).code).toBe('host-unreachable');
 
-    // 4. Connected tunnel accepts TCP connection and never sends response headers -> 502 host-unreachable on responseHeadersTimeoutMs.
+    // 4. Hung GET ends at readHeadersTimeoutMs (502 host-unreachable), while slow POST waits past read deadline and succeeds.
     supervisor.setHost('box-1', { state: 'connected', localPort: hungServer.port });
-    const hungRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang');
-    expect(hungRes.status).toBe(502);
-    expect(hungRes.headers.get('cache-control')).toBe('no-store');
-    expect(hostGatewayErrorResponseSchema.parse(await hungRes.json()).code).toBe('host-unreachable');
+    const hungGetRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang');
+    expect(hungGetRes.status).toBe(502);
+    expect(hungGetRes.headers.get('cache-control')).toBe('no-store');
+    expect(hostGatewayErrorResponseSchema.parse(await hungGetRes.json()).code).toBe('host-unreachable');
+
+    const slowPostRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-post', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://github.com/example/repo' }),
+    });
+    expect(slowPostRes.status).toBe(200);
+    expect(await slowPostRes.json()).toEqual({ slowPost: true });
+
     for (const sock of hungSockets) sock.destroy();
   });
 
