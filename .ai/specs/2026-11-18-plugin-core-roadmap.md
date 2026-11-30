@@ -51,7 +51,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic filed: hearsay-tools/squawk#4559 ([spec](2026-11-30-task-file-store-and-bundled-webhooks-reports.md)), webhooks and reports as bundled feature plugins over a general task file store in the core. Later epics are not filed |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Later epics are not filed |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -408,6 +408,40 @@ whether attachments move onto the store in that epic.
 This epic removes no entry from `layer-import.baseline.json`. By the layer of each entry's
 target, the 17 non-worker entries belong to preview (5), autosave (4), activity (2), agent
 config (2), runner install (2) and server install (2).
+
+Done on 2026-11-30 (fourth epic, hearsay-tools/squawk#4559).
+[ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)
+records the result. `src/task-files/` (`store.ts`, `kind.ts`, `artifact-kind.ts`, `removal-slot.ts`)
+puts one kind-parameterized core store in place with published artifacts as its first kind, zero
+artifact rules in `store.ts`, and `task-files/fixture-kind.test.ts` proving a second kind needs no
+store edit (user attachments follow in hearsay-tools/squawk#4572). `registerLiveTopic`
+(`core/live-topic-registry.ts`, `server/plugin-live-topics.ts`) opens project-scoped WebSocket
+topics for plugins, and `registerServerHook` gains `cockpitOrigin`, `onProjectStoreOpened`, and
+`context.projects.resolveId`/`registryEntry`. `features/reports/` (`feature:reports`;
+`feature:artifacts` removed from `layers.json`) and `features/webhooks/` (`feature:webhooks`) load
+as bundled feature plugins registering solely through `SquawkPluginApi` with typed client parity
+(`ReportsAppType`, `WebhooksAppType`) and zero outside non-test or shared-testkit imports
+(`cez/bundled-feature-import`, zero baseline). `packages/web/src/lib/capabilities.ts` gates Reports
+and webhook surfaces on `capabilities.reports` and `capabilities.webhooks`;
+`workflows/absent-reports-webhooks-features.test.ts` and `packages/web/e2e/reports-webhooks-absent.e2e.ts`
+prove absent-folder boot; and an isolated live run on a real `claude` CLI delivered
+`task.subscribed` and `task.status` to a local receiver and indexed the published HTML report in
+Reports (the [spec's implementation record](2026-11-30-task-file-store-and-bundled-webhooks-reports.md#implementation-record)).
+
+Squeal rule-5 selection counts (`squeal status <path> --json`, stdout `.selection.testFiles | length`
+and `.selection.complete`):
+
+| File (baseline `ddeb7c2af` → `main` `d331164ce`) | Before (`ddeb7c2af`) | `complete` | After (`d331164ce`) | `complete` | Delta |
+| --- | --- | --- | --- | --- | --- |
+| `packages/cezar/src/artifacts/store.ts` → `packages/cezar/src/task-files/store.ts` | 778 | `true` | 772 | `true` | −6 |
+| `packages/cezar/src/artifacts/reports-index.ts` → `packages/cezar/src/features/reports/reports-index.ts` | 292 | `true` | 144 | `true` | −148 |
+| `packages/cezar/src/runs/webhook.ts` → `packages/cezar/src/features/webhooks/webhook.ts` | 282 | `true` | 146 | `true` | −136 |
+| `packages/cezar/src/webhooks/cli.ts` → `packages/cezar/src/features/webhooks/cli.ts` | 183 | `true` | 130 | `true` | −53 |
+| `packages/cezar/src/server/server.ts` | 278 | `true` | 279 | `true` | +1 |
+| `packages/cezar/src/server/project-context.ts` | 293 | `true` | 295 | `true` | +2 |
+| `packages/cezar/src/server/start-server.ts` | 147 | `true` | 148 | `true` | +1 |
+| `packages/cezar/src/core/server-hook-registry.ts` | 655 | `true` | 660 | `true` | +5 |
+| `packages/cezar/src/features/automations/index.ts` (floor of a feature folder) | 149 | `true` | 153 | `true` | +4 |
 
 ### Step 6: cockpit slots
 

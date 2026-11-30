@@ -1,5 +1,5 @@
 # Task file store, and webhooks and reports as bundled feature plugins
-Status: active
+Status: done
 
 Epic hearsay-tools/squawk#4559. Step 5 (fourth epic) of
 [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md). Builds on
@@ -8,8 +8,9 @@ Epic hearsay-tools/squawk#4559. Step 5 (fourth epic) of
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md),
 [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md) and
 [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md).
+Recorded in
+[ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md).
 Baseline: `main` at `ddeb7c2af`. The owner approved this design on 2026-11-30 (task `00a92a1c`).
-The working plan is [the plan file](2026-11-30-task-file-store-and-bundled-webhooks-reports-plan.md).
 Paths are under `packages/cezar/` unless noted.
 
 ## Goal
@@ -287,8 +288,8 @@ Measured on `main` at `ddeb7c2af` (2026-11-30).
   non-test files under `packages/web/src` name webhooks (21 source files and
   `routes/new-task.testkit.tsx`).
 - Baseline Squeal rule-5 selection counts (778 test files for `artifacts/store.ts`, 292 for
-  `artifacts/reports-index.ts`, 282 for `runs/webhook.ts`): the full table is in
-  [the plan file](2026-11-30-task-file-store-and-bundled-webhooks-reports-plan.md#squeal-selection-baseline).
+  `artifacts/reports-index.ts`, 282 for `runs/webhook.ts`): the full before-and-after table is in
+  [Final Squeal rule-5 selection counts](#final-squeal-rule-5-selection-counts).
 
 ## Case tables
 
@@ -320,8 +321,7 @@ keeps its format, so its table states the unchanged order.
 
 ## Plan
 
-Five child issues after S0, one after the other. The plan file holds the slice details, the
-shared-file owners and the structural checks.
+Five child issues executed after S0 landed on `main` (the working `-plan.md` file was deleted in S5):
 
 | Slice | Issue | Scope | Depends on |
 | --- | --- | --- | --- |
@@ -331,3 +331,79 @@ shared-file owners and the structural checks.
 | S3 | hearsay-tools/squawk#4569 | `onProjectStoreOpened`; the registry lookups; webhooks to `features/webhooks/`; capability; `WebhooksAppType`; the `notify` refusal | S2 |
 | S4 | hearsay-tools/squawk#4570 | The cockpit hides Reports and the webhook surfaces on the capabilities; the absent-folder browser spec | S3 |
 | S5 | hearsay-tools/squawk#4571 | The absent-boot unit test; the live run; the ADR; the roadmap with the Squeal counts; this spec `done`; the plan deleted; the epic closed | S4 |
+
+## Implementation record
+
+Completed on 2026-11-30 across six slices:
+
+- **S0 (spec, plan, child issues, and follow-up hearsay-tools/squawk#4572):** PR
+  hearsay-tools/squawk#4573 (merged at `e41b8cb99`).
+- **S1 (core task file store with kinds, closes hearsay-tools/squawk#4567):** PR
+  hearsay-tools/squawk#4575 (merged at `56f3a1daa`).
+- **S2 (`registerLiveTopic`, `cockpitOrigin`, bundled `reports`, closes hearsay-tools/squawk#4568):**
+  PR hearsay-tools/squawk#4576 (merged at `a255764af`).
+- **S3 (`onProjectStoreOpened`, project registry lookups, bundled `webhooks`, `notify` refusal,
+  closes hearsay-tools/squawk#4569):** PR hearsay-tools/squawk#4577 (merged at `b546e98c4`).
+- **S4 (cockpit capability gates and absent-folder browser spec, closes hearsay-tools/squawk#4570):**
+  PR hearsay-tools/squawk#4578 (merged at `d331164ce`).
+- **S5 (acceptance and records, closes hearsay-tools/squawk#4571):** adds
+  `workflows/absent-reports-webhooks-features.test.ts`,
+  [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md),
+  the roadmap step 5 update and Squeal selection table, and the live run record below; sets this
+  spec to `Status: done` and deletes the working plan file. Follow-up for user attachments:
+  hearsay-tools/squawk#4572.
+
+Note on `src/artifacts/`: `packages/cezar/src/artifacts/contract.test.ts` is the last file
+remaining in `src/artifacts/`. It tests the artifact wire contract
+(`@open-mercato/cezar-contract/artifacts`) and stays in place because
+`packages/cezar/src/lint/test-unpinned-clock-date.baseline.json` pins its path (a shrink-only lint
+baseline, so moving it is not a plain `git mv` with import-path edits).
+
+### Final Squeal rule-5 selection counts
+
+Measured on `main` at `d331164ce` (2026-11-30) with `squeal status <path> --json` (stdout only:
+`.selection.testFiles | length` and `.selection.complete`), compared against the S0 baseline at
+`ddeb7c2af`.
+
+| Baseline path (`ddeb7c2af`) | Before (`ddeb7c2af`) | `complete` | Path on `main` (`d331164ce`) | After (`d331164ce`) | `complete` | Delta |
+| --- | --- | --- | --- | --- | --- | --- |
+| `packages/cezar/src/artifacts/store.ts` | 778 | `true` | `packages/cezar/src/task-files/store.ts` | 772 | `true` | −6 |
+| `packages/cezar/src/artifacts/reports-index.ts` | 292 | `true` | `packages/cezar/src/features/reports/reports-index.ts` | 144 | `true` | −148 |
+| `packages/cezar/src/runs/webhook.ts` | 282 | `true` | `packages/cezar/src/features/webhooks/webhook.ts` | 146 | `true` | −136 |
+| `packages/cezar/src/webhooks/cli.ts` | 183 | `true` | `packages/cezar/src/features/webhooks/cli.ts` | 130 | `true` | −53 |
+| `packages/cezar/src/server/server.ts` | 278 | `true` | same | 279 | `true` | +1 |
+| `packages/cezar/src/server/project-context.ts` | 293 | `true` | same | 295 | `true` | +2 |
+| `packages/cezar/src/server/start-server.ts` | 147 | `true` | same | 148 | `true` | +1 |
+| `packages/cezar/src/core/server-hook-registry.ts` | 655 | `true` | same | 660 | `true` | +5 |
+| `packages/cezar/src/features/automations/index.ts` (floor of a feature folder) | 149 | `true` | same | 153 | `true` | +4 |
+
+### Sanitized live acceptance record (2026-11-30)
+
+- **Setup:** `npm run build` and `npm run check:pack` at `d331164ce` (`check:pack ok`, bundled
+  features `automations, github, hosts, jobs, mcp, reports, webhooks`). Started the built CLI on a
+  loopback port (`--port 0 --no-open`) with both `HSQ_HOME` and `CEZ_HOME` set to `<scratch>/home`,
+  a scratch git repository at `<scratch>/repo` with one commit, `HSQ_CLAUDE_PERMISSION_MODE=bypass`,
+  `HSQ_REVIEW_GATE=0`, `HSQ_AUTONAME=0`, and CA variable names passed through
+  `HSQ_ENV_PASSTHROUGH`. `GET /api/v1/projects` listed only the single scratch repository (`id:
+  "repo"`, `status: "ok"`).
+- **Plugins and health:** `hsq plugins` (built CLI, isolated scratch home) listed `reports`
+  (`source: bundled`; `HTTP routes: reports`, `live topics: reports`, `server hooks: reports`,
+  `capabilities: reports`) and `webhooks` (`source: bundled`; `commands: webhook`,
+  `HTTP routes: agent-webhooks, project-webhooks`, `server hooks: webhooks`,
+  `capabilities: webhooks`, `launch parts: webhooks`), with `Skipped (0)`. `GET /api/v1/health`
+  reported `capabilities.reports: true`, `capabilities.webhooks: true`, and both plugins as
+  `bundled`.
+- **Webhook receiver and task run:** Started a loopback HTTP receiver logging method, path,
+  `event`, task status, and body keys (no header values) to `<scratch>/receiver.jsonl`, and
+  registered it on the scratch project (`tasks: true`, no token) via
+  `POST`/`PATCH /api/v1/projects/repo/webhooks`. Started one `quick-task` run on `claude`
+  (`haiku`) via `POST /api/v1/runs` with `notify: true`, instructing the agent to write
+  `report.html` containing `<title>S5 Acceptance Report</title>`, publish it with `hsq artifact
+  publish`, and call `cezar_done`. The run settled `done` (`error: null`).
+- **Observed deliveries and report:** The local receiver recorded two `POST /hook` requests:
+  `event: "task.subscribed"` (task status `queued`) and `event: "task.status"` (task status `done`),
+  each with body keys `deliveryId, event, occurredAt, previousStatus, projectId, runId, seq, state,
+  status, task, url, webhook`. `GET /api/v1/reports` returned `total: 1` with `name: "report.html"`,
+  `title: "S5 Acceptance Report"`, `size: 112`, and `taskStatus: "done"`; `GET /api/v1/reports/state`
+  reported `generation: 1`; `GET /api/v1/runs/<id>/artifacts` listed the published snapshot.
+- **Cleanup:** Stopped the isolated cockpit and receiver via `hsq job stop` and deleted `<scratch>`.
