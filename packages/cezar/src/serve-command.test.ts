@@ -368,12 +368,13 @@ describe('serveCommand', () => {
     ['already-claimed', {
       outcome: 'already-claimed' as const,
       claim: { pid: 9999, startToken: 'tok-9999', phase: 'running' as const, port: 4321, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
-    }],
-    ['paused', { outcome: 'paused' as const, starterInstallId: 'main-1' }],
-  ])('exits before opening anything when --start-claim returns %s', async (_label, outcome) => {
+    }, /start-claim skipped: live claim already held by pid 9999/],
+    ['paused', { outcome: 'paused' as const, starterInstallId: 'main-1' }, /start-claim skipped: host server is paused/],
+  ])('exits before opening anything and logs one stderr line when --start-claim returns %s', async (_label, outcome, expectedMessage) => {
     const f = fixture();
     f.effects.claimHostServerStart.mockReturnValue(outcome);
     await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.console.error).toHaveBeenCalledWith(expect.stringMatching(expectedMessage));
     expect(f.effects.CockpitOwnership).not.toHaveBeenCalled();
     expect(f.effects.acquireServeListener).not.toHaveBeenCalled();
     expect(f.effects.initWorkspace).not.toHaveBeenCalled();
@@ -386,8 +387,31 @@ describe('serveCommand', () => {
     const f = fixture();
     f.effects.markHostServerRunning.mockReturnValue({ outcome: 'paused', starterInstallId: 'main-1' });
     await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.console.error).toHaveBeenCalledWith(expect.stringMatching(/start-claim aborted: host server was paused/));
     expect(f.effects.stopServe).toHaveBeenCalledWith(f.server, 'SIGTERM', { store: undefined });
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
     expect(f.effects.printServeBanner).not.toHaveBeenCalled();
+  });
+
+  it('stops cleanly if another live process owns the claim when promoting to running', async () => {
+    const f = fixture();
+    f.effects.markHostServerRunning.mockReturnValue({
+      outcome: 'lost-claim',
+      liveOwner: { pid: 8888, startToken: 'tok-8888', phase: 'running', port: 4399, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
+    });
+    await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.console.error).toHaveBeenCalledWith(expect.stringMatching(/start-claim aborted: live claim now held by pid 8888/));
+    expect(f.effects.stopServe).toHaveBeenCalledWith(f.server, 'SIGTERM', { store: undefined });
+    expect(f.processStub.exit).toHaveBeenCalledWith(0);
+    expect(f.effects.printServeBanner).not.toHaveBeenCalled();
+  });
+
+  it('continues serving as unmanaged if the claim row was deleted before promoting to running', async () => {
+    const f = fixture();
+    f.effects.markHostServerRunning.mockReturnValue({ outcome: 'lost-claim' });
+    await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.stopServe).not.toHaveBeenCalled();
+    expect(f.processStub.exit).not.toHaveBeenCalled();
+    expect(f.effects.printServeBanner).toHaveBeenCalledOnce();
   });
 });

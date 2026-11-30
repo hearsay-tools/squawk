@@ -80,7 +80,14 @@ export async function serveCommand(
       version: deps.readOwnVersion(),
       starterInstallId: startClaim,
     });
-    if (claimed.outcome !== 'claimed') return;
+    if (claimed.outcome === 'already-claimed') {
+      deps.console.error(`[hsq] start-claim skipped: live claim already held by pid ${claimed.claim.pid} (phase ${claimed.claim.phase})`);
+      return;
+    }
+    if (claimed.outcome === 'paused') {
+      deps.console.error('[hsq] start-claim skipped: host server is paused for this starter home');
+      return;
+    }
   }
   const ownership = new deps.CockpitOwnership();
   deps.process.once('exit', () => ownership.releaseAll());
@@ -170,6 +177,13 @@ async function promoteStartClaim(
       starterInstallId: startClaim,
     });
     if (promoted.outcome === 'paused') {
+      deps.console.error('[hsq] start-claim aborted: host server was paused before listening');
+      await deps.stopServe(server, 'SIGTERM', { store: stop.parts.store });
+      deps.process.exit(0);
+      return false;
+    }
+    if (promoted.outcome === 'lost-claim' && promoted.liveOwner !== undefined) {
+      deps.console.error(`[hsq] start-claim aborted: live claim now held by pid ${promoted.liveOwner.pid} (phase ${promoted.liveOwner.phase})`);
       await deps.stopServe(server, 'SIGTERM', { store: stop.parts.store });
       deps.process.exit(0);
       return false;

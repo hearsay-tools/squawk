@@ -81,7 +81,7 @@ export interface MarkRunningInput {
 export type MarkRunningResult =
   | { outcome: 'running'; claim: HostServerClaim }
   | { outcome: 'paused'; starterInstallId: string }
-  | { outcome: 'lost-claim' };
+  | { outcome: 'lost-claim'; liveOwner?: HostServerClaim | undefined };
 
 export interface HostServerStateSnapshot {
   dbPath: string;
@@ -371,8 +371,13 @@ export function markHostServerRunning(
       return { outcome: 'paused', starterInstallId };
     }
     const existing = selectClaim(db, dbPath);
-    if (!existing || !sameClaimOwner(existing, input.pid, input.startToken)) {
+    if (!existing) {
       return { outcome: 'lost-claim' };
+    }
+    if (!sameClaimOwner(existing, input.pid, input.startToken)) {
+      return isClaimLive(existing, deps)
+        ? { outcome: 'lost-claim', liveOwner: existing }
+        : { outcome: 'lost-claim' };
     }
     db.prepare(`
       UPDATE start_claim

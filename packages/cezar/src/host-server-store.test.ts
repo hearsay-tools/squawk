@@ -195,17 +195,34 @@ describe('host-server.db store (hearsay-tools/squawk#4539)', () => {
     expect(lost).toEqual({ outcome: 'lost-claim' });
     expect(readHostServerState(home, 'main-a').claim).toBeUndefined();
 
-    // Claim again, then pause before markHostServerRunning.
+    // Another live process now owns the claim row: markHostServerRunning reports liveOwner.
+    claimHostServerStart(
+      home,
+      { pid: 4099, startToken: 'tok-4099', version: '0.19.0', starterInstallId: 'main-a' },
+      { isProcessLive, now: FIXED_NOW },
+    );
+    const superseded = markHostServerRunning(
+      home,
+      { pid: 4001, startToken: 'tok-4001', port: 4321, starterInstallId: 'main-a' },
+      { isProcessLive, now: FIXED_NOW },
+    );
+    expect(superseded.outcome).toBe('lost-claim');
+    if (superseded.outcome === 'lost-claim') {
+      expect(superseded.liveOwner?.pid).toBe(4099);
+    }
+
+    // Claim again (once 4099 is dead), then pause before markHostServerRunning.
+    const only4002 = (entry: { pid: number; startToken?: string | undefined }) => entry.pid === 4002;
     claimHostServerStart(
       home,
       { pid: 4002, startToken: 'tok-4002', version: '0.19.0', starterInstallId: 'main-a' },
-      { isProcessLive, now: FIXED_NOW },
+      { isProcessLive: only4002, now: FIXED_NOW },
     );
-    pauseAndReadHostServerClaim(home, 'main-a', { isProcessLive, now: FIXED_NOW });
+    pauseAndReadHostServerClaim(home, 'main-a', { isProcessLive: only4002, now: FIXED_NOW });
     const paused = markHostServerRunning(
       home,
       { pid: 4002, startToken: 'tok-4002', port: 4321, starterInstallId: 'main-a' },
-      { isProcessLive, now: FIXED_NOW },
+      { isProcessLive: only4002, now: FIXED_NOW },
     );
     expect(paused).toEqual({ outcome: 'paused', starterInstallId: 'main-a' });
   });
