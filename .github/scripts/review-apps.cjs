@@ -47,28 +47,38 @@ const CODERABBIT = {
   },
 };
 
-// The Codex connector reviews when a PR opens or turns ready, not on later pushes. It
-// reacts 👀 on the PR while a review runs. Its summary comment carries the review
-// state as `codex-review-state:v1 {json}`.
+// The Codex connector reviews when a PR opens, turns ready or gets an `@codex review`
+// comment, not on later pushes. It reacts 👀 on the PR while a review runs. Its summary
+// comment carries the review state as `codex-review-state:v1 {json}`.
 const CODEX_LOGIN = 'chatgpt-codex-connector[bot]';
 const CODEX_STATE = /codex-review-state:v1 (\{.*?\}) -->/;
+const CODEX_REQUEST = /@codex\s+(?:security\s+)?review\b/i;
 function codexState(comment) {
   try { return JSON.parse(CODEX_STATE.exec(comment.body)[1]); } catch { throw new Error('Malformed Codex review state'); }
 }
+// The last time something asked Codex for a review: the PR opening, a ready-for-review
+// event or an `@codex review` comment.
+function codexTrigger({ pull, comments, events }) {
+  const times = [pull.createdAt,
+    ...events.filter((event) => event?.event === 'ready_for_review').map((event) => event.created_at),
+    ...comments.filter((item) => item?.user?.login !== CODEX_LOGIN && CODEX_REQUEST.test(item?.body ?? '')).map((item) => item.created_at)];
+  return Math.max(...times.map((time) => Date.parse(time)).filter(Number.isFinite));
+}
 const CODEX = {
   name: 'Codex connector',
-  state({ pull, comments, reactions, now }) {
+  state({ pull, comments, reactions, events, now }) {
+    const watching = latest(reactions.filter((item) => item?.user?.login === CODEX_LOGIN && item.content === 'eyes'), 'created_at');
+    if (watching && ageMs(now, watching.created_at) < STALL_MS) return reviewing('is reviewing');
     const comment = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
-    const watching = reactions.some((item) => item?.user?.login === CODEX_LOGIN && item.content === 'eyes');
-    if (!comment) {
-      if (watching) return reviewing('is reviewing');
-      if (ageMs(now, pull.createdAt) < START_GRACE_MS) return reviewing('may still start: the PR opened under 2 minutes ago');
-      return settled('posted no review on this PR');
+    const trigger = codexTrigger({ pull, comments, events });
+    const answered = comment ? Date.parse(comment.updated_at) : -Infinity;
+    if (trigger > answered && now - trigger < START_GRACE_MS) {
+      return reviewing('may still start: the PR opened, turned ready or asked for a review under 2 minutes ago');
     }
+    if (!comment) return settled('posted no review on this PR');
     const state = codexState(comment);
     const reviews = [state.code_review, state.security_review].filter((review) => review?.status);
-    const running = watching || reviews.some((review) => review.status !== 'completed');
-    if (running && ageMs(now, comment.updated_at) < STALL_MS) return reviewing('is reviewing');
+    if (reviews.some((review) => review.status !== 'completed') && ageMs(now, comment.updated_at) < STALL_MS) return reviewing('is reviewing');
     const sha = state.code_review?.commit_sha;
     if (sha === pull.head) return settled('finished reviewing this head');
     return settled(`reviewed ${sha ? sha.slice(0, 9) : 'an earlier head'}; it does not review later pushes`);
@@ -79,12 +89,12 @@ const REVIEW_APPS = [CODERABBIT, CODEX];
 
 /**
  * Each review app's state for the pull request's live head. `read` reads GitHub:
- * `suites(sha)` the head's check suites, `comments()` and `reactions()` the PR's issue
- * comments and reactions. `pull` is `{ head, createdAt }`.
+ * `suites(sha)` the head's check suites, `comments()`, `reactions()` and `events()` the
+ * PR's issue comments, reactions and events. `pull` is `{ head, createdAt }`.
  */
 async function readReviewApps({ read, pull, now = Date.now() }) {
-  const [suites, comments, reactions] = await Promise.all([read.suites(pull.head), read.comments(), read.reactions()]);
-  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, now }) }));
+  const [suites, comments, reactions, events] = await Promise.all([read.suites(pull.head), read.comments(), read.reactions(), read.events()]);
+  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, events, now }) }));
 }
 
 /** The verdict for one pull request: 'settled', 'pending' or 'threads', with one line per fact. */
@@ -140,6 +150,7 @@ function ghReader(fullName, pullNumber) {
     },
     comments: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/comments?per_page=100`),
     reactions: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/reactions?per_page=100`),
+    events: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/events?per_page=100`),
   };
 }
 

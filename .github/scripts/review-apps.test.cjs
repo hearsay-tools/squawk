@@ -22,15 +22,16 @@ const codexComment = (sha, status, { age = 60_000, login = CODEX } = {}) => ({
   user: { login }, updated_at: ago(age),
   body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${sha}","status":"${status}"},"security_review":{"commit_sha":null,"status":null}} -->\nSummary`,
 });
-const eyes = { user: { login: CODEX }, content: 'eyes' };
+const eyes = (age = 30_000) => ({ user: { login: CODEX }, content: 'eyes', created_at: ago(age) });
 
-function reader({ suites = [], comments = [], reactions = [], pulls } = {}) {
+function reader({ suites = [], comments = [], reactions = [], events = [], pulls } = {}) {
   const queue = pulls ?? [{ head: HEAD, createdAt: ago(3_600_000) }];
   return {
     pull: async () => (queue.length > 1 ? queue.shift() : queue[0]),
     suites: async (sha) => { assert.equal(sha, HEAD); return suites; },
     comments: async () => comments,
     reactions: async () => reactions,
+    events: async () => events,
   };
 }
 async function appState(name, state, pull = { head: HEAD, createdAt: ago(3_600_000) }) {
@@ -67,9 +68,9 @@ test('CodeRabbit: only its own latest suite counts', async () => {
 test('Codex: no review state is pending only in the first minutes after the PR opens', async () => {
   const fresh = { head: HEAD, createdAt: ago(START_GRACE_MS - 1) };
   assert.deepEqual(await appState('Codex connector', {}, fresh),
-    { reviewing: true, reason: 'may still start: the PR opened under 2 minutes ago' });
+    { reviewing: true, reason: 'may still start: the PR opened, turned ready or asked for a review under 2 minutes ago' });
   assert.deepEqual(await appState('Codex connector', {}), { reviewing: false, reason: 'posted no review on this PR' });
-  assert.deepEqual(await appState('Codex connector', { reactions: [eyes] }), { reviewing: true, reason: 'is reviewing' });
+  assert.deepEqual(await appState('Codex connector', { reactions: [eyes()] }), { reviewing: true, reason: 'is reviewing' });
 });
 
 test('Codex: a completed review settles every head, including heads pushed after it', async () => {
@@ -81,8 +82,28 @@ test('Codex: a completed review settles every head, including heads pushed after
 
 test('Codex: a running review is pending until it is stuck, and the 👀 reaction counts as running', async () => {
   assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'in_progress')] })).reviewing, true);
-  assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'completed')], reactions: [eyes] })).reviewing, true);
+  assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'completed')], reactions: [eyes()] })).reviewing, true);
   assert.equal((await appState('Codex connector', { comments: [codexComment(HEAD, 'in_progress', { age: STALL_MS + 1 })] })).reviewing, false);
+});
+
+test('Codex: a PR turned ready or a review request restarts the start allowance', async () => {
+  const old = codexComment(OLD, 'completed', { age: 3_600_000 });
+  const ready = { event: 'ready_for_review', created_at: ago(30_000) };
+  assert.deepEqual(await appState('Codex connector', { events: [ready] }), { reviewing: true,
+    reason: 'may still start: the PR opened, turned ready or asked for a review under 2 minutes ago' });
+  assert.equal((await appState('Codex connector', { comments: [old], events: [ready] })).reviewing, true);
+  const request = { user: { login: 'owner' }, created_at: ago(30_000), body: '@codex review' };
+  assert.equal((await appState('Codex connector', { comments: [old, request] })).reviewing, true);
+  const answered = codexComment(HEAD, 'completed', { age: 10_000 });
+  assert.equal((await appState('Codex connector', { comments: [request, answered], events: [ready] })).reviewing, false);
+  const stale = { event: 'ready_for_review', created_at: ago(START_GRACE_MS + 1) };
+  assert.equal((await appState('Codex connector', { comments: [old], events: [stale] })).reviewing, false);
+});
+
+test('Codex: the 👀 reaction keeps its own clock, beside a summary or without one', async () => {
+  const oldSummary = codexComment(OLD, 'completed', { age: STALL_MS + 1 });
+  assert.equal((await appState('Codex connector', { comments: [oldSummary], reactions: [eyes()] })).reviewing, true);
+  assert.deepEqual(await appState('Codex connector', { reactions: [eyes(STALL_MS + 1)] }), { reviewing: false, reason: 'posted no review on this PR' });
 });
 
 test('Codex: a state comment from another author is ignored, and a malformed one is an error', async () => {
@@ -132,7 +153,7 @@ if (argv[0] === 'pr') out({ headRefOid: '${HEAD}', createdAt: '2026-01-01T00:00:
 else if (argv[1] === 'graphql') out({ data: { repository: { pullRequest: { reviewThreads: { nodes: f.threads, pageInfo: { hasNextPage: false } } } } } });
 else if (url.includes('/check-suites')) out([{ check_suites: f.suites }]);
 else if (url.includes('/comments')) out([f.comments]);
-else if (url.includes('/reactions')) out([[]]);
+else if (url.includes('/reactions') || url.includes('/events')) out([[]]);
 else process.exit(3);
 `, { mode: 0o755 });
   return spawnSync(process.execPath, [path.join(__dirname, 'review-apps.cjs'), '--pr', '7', '--repo', 'o/r'], {

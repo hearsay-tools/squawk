@@ -83,8 +83,9 @@ neither check is required:
   "Review limit reached", and its check run says "Review rate limited". The free tier
   allows about one review an hour, so most heads are skipped. No review comes for a
   skipped head. Do not request one with `@coderabbitai review`.
-- **The Codex connector** (`chatgpt-codex-connector`) reviews once, a minute or two
-  after the PR opens or turns ready, and not later heads. It posts no check run. It
+- **The Codex connector** (`chatgpt-codex-connector`) reviews a minute or two after the
+  PR opens, turns ready or gets an `@codex review` comment, and not later heads. It
+  posts no check run. It
   reacts 👀 on the PR while it reviews and 👍 when it finds nothing. Its summary
   comment records the reviewed commit and the status.
 

@@ -39,7 +39,7 @@ const codexDone = { user: { login: 'chatgpt-codex-connector[bot]' }, updated_at:
   body: `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${HEAD}","status":"completed"}} -->` };
 // A review-apps reader (.github/scripts/review-apps.cjs) that serves fixed GitHub state.
 function reader({ pull = async () => ({ head: HEAD, createdAt: OPENED, labels: [] }), suites = [coderabbit('completed')], comments = [codexDone] } = {}) {
-  return { pull, suites: async (sha) => { assert.equal(sha, HEAD); return suites; }, comments: async () => comments, reactions: async () => [] };
+  return { pull, suites: async (sha) => { assert.equal(sha, HEAD); return suites; }, comments: async () => comments, reactions: async () => [], events: async () => [] };
 }
 const args = (github, state) => ({ github, reviewedHead: HEAD, read: reader(state), owner: 'o', repo: 'r', pullNumber: 7, now: NOW });
 
@@ -73,7 +73,7 @@ test('waits while the Codex connector can still post its first review', async ()
   const opened = async () => ({ head: HEAD, createdAt: new Date(NOW - 30_000).toISOString(), labels: [] });
   const result = await decideArm(args(threadPages([]), { pull: opened, comments: [] }));
   assert.equal(result.outcome, 'wait');
-  assert.deepEqual(result.reasons, ['Codex connector may still start: the PR opened under 2 minutes ago: run the check again in 5 minutes']);
+  assert.deepEqual(result.reasons, ['Codex connector may still start: the PR opened, turned ready or asked for a review under 2 minutes ago: run the check again in 5 minutes']);
 });
 
 test('reads the review apps before the review threads', async () => {
@@ -165,7 +165,7 @@ else if (argv[0] === 'pr') {
 else if (argv[1] !== 'graphql') {
   const url = argv[argv.length - 1];
   if (url === 'repos/o/r/commits/' + fixture.head + '/check-suites?per_page=100') process.stdout.write(JSON.stringify([{ check_suites: fixture.suites ?? [] }]));
-  else if (url === 'repos/o/r/issues/7/comments?per_page=100' || url === 'repos/o/r/issues/7/reactions?per_page=100') process.stdout.write('[[]]');
+  else if (['comments', 'reactions', 'events'].some((kind) => url === 'repos/o/r/issues/7/' + kind + '?per_page=100')) process.stdout.write('[[]]');
   else process.exit(3);
 }
 else process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {
