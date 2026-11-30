@@ -1,14 +1,18 @@
 import { type ChildProcess } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { AgentBrowser } from './agent-browser'
+import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
-import { stopFixtureServer } from './fixture-server'
+import { seedRuns } from './seed-runs'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor } from './poll'
 import { spawnViteFixture, waitForViteFixture } from './vite-fixture'
 import { waitForSettledSample } from './visual-ready'
+// fixture-server starts: 1
 
 // hearsay-tools/squawk#4582: below 768 px the completion and archive banner is one closed strip.
 // The real component and the real stylesheet render against a local API double; the banner needs a
@@ -55,7 +59,7 @@ beforeAll(async () => {
     const view = new URLSearchParams(location.search).get('view') || 'archive';
     function Fixture() {
       const [run] = useState(states[view]);
-      return <QueryClientProvider client={client}><MemoryRouter><main className="min-w-0 p-3">
+      return <QueryClientProvider client={client}><MemoryRouter><main className="min-w-0 px-4 py-3">
         <p>Above the banner</p>
         <CompletionStatus run={run} />
         <p>Below the banner</p>
@@ -113,7 +117,14 @@ it.each(phones.flatMap(phone => ['archive', 'blocked', 'pending'].map(view => ({
   expect(closed.controls[0]!.height).toBeGreaterThanOrEqual(44)
   expect(closed.controls[0]!.width).toBeGreaterThanOrEqual(44)
   expect(closed.truncated).toBe(true)
+  // A flat strip: the screen's full width, no radius, shadow or margin, one hairline under it.
+  expect(closed.banner.width).toBe(width)
+  expect(browser.evaluate(`(() => { const s = getComputedStyle(document.querySelector('${banner}')); return [s.borderTopLeftRadius, s.boxShadow, s.marginTop, s.marginBottom, s.borderTopWidth, s.borderBottomWidth].join('|') })()`)).toBe('0px|none|0px|0px|0px|1px')
   expect(closed.overflow).toBe(false)
+  // Pending is progress, not a warning: its icon takes the muted text colour; the others stay amber.
+  const sameInk = browser.evaluate(`getComputedStyle(document.querySelector('${toggle} > svg')).color === getComputedStyle(document.querySelector('${toggle} > .truncate')).color`)
+  expect(sameInk).toBe(view === 'pending')
+  expect(browser.evaluate(`document.querySelector('${toggle} > svg').getAttribute('data-icon') ?? document.querySelector('${toggle} > svg').getAttribute('class')`)).toBeTruthy()
   expect(browser.evaluate(`document.querySelector('${toggle}').getAttribute('aria-expanded')`)).toBe('false')
   // The full reason stays in the accessibility tree while the row shows an ellipsis.
   const status = browser.evaluate(`(() => { const el = document.querySelector('${banner} [role="status"]'); return { live: el.getAttribute('aria-live'), atomic: el.getAttribute('aria-atomic'), hidden: el.checkVisibility(), text: el.textContent } })()`) as { live: string; atomic: string; hidden: boolean; text: string }
@@ -191,3 +202,54 @@ it.each(['light', 'dark'])('keeps the card at 1280 px in %s: no strip, the full 
   expect(card.banner.height).toBeGreaterThan(48)
   browser.screenshot(resolve(artifacts, `card-archive-${theme}-1280.png`), { viewport: true })
 }, 120_000)
+
+describe('inside the real task header', () => {
+  let shell: ChildProcess
+  let root: string
+  let base: string
+  let project: string
+  let tab: AgentBrowser
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), 'cez-strip-'))
+    seedRuns(root, [{ id: 'done', title: 'Strip', task: 'Strip', workflow: 'quick-task', status: RUN_STATUS.done }])
+    shell = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env: fixtureServeEnv(root), stdio: 'ignore' })
+    base = await waitForFixtureServer(shell)
+    project = await bootProjectId(base)
+    tab = AgentBrowser.open(`completion-strip-shell-${process.pid}`)
+  })
+
+  afterAll(async () => {
+    tab?.close()
+    await stopFixtureServer(shell)
+    if (root) rmSync(root, { recursive: true, force: true })
+  })
+
+  // No mock scenario yields an archive blocker, so the run the page reads carries one: the real
+  // record with the field added, served through the browser's network layer.
+  it.each(['light', 'dark'])('adds at most 48 px between the top bar and the tab row while closed, in %s', async theme => {
+    const record = await getJson<Record<string, unknown>>(`${base}/api/v1/p/${project}/runs/done`)
+    tab.routeJson('*/runs/done', { ...record, archiveBlocker: { message: 'PR apptension/toolkit-dev#1021 is not confirmed merged. Check the PR association or archive manually.', runId: 'worker', pullRequestUrl: 'https://github.com/owner/repo/pull/43' } })
+    tab.setViewport(390, 844)
+    tab.goto(`${base}/p/${project}/tasks/done`)
+    tab.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+    tab.goto(`${base}/p/${project}/tasks/done`)
+    tab.waitForFunction(`document.querySelector('${banner}')?.checkVisibility() && document.querySelector('[data-slot="run-tabs"]')?.checkVisibility()`)
+    const gap = () => waitForSettledSample(tab, `(() => {
+      const bar = document.querySelector('[data-slot="mobile-top-bar"]').getBoundingClientRect();
+      const tabs = document.querySelector('[data-slot="run-tabs"]').getBoundingClientRect();
+      const strip = document.querySelector('${banner}').getBoundingClientRect();
+      return { gap: Math.round(tabs.top - bar.bottom), strip: { left: strip.left, width: strip.width, height: strip.height }, viewport: innerWidth };
+    })()`) as { gap: number; strip: { left: number; width: number; height: number }; viewport: number }
+    const closed = gap()
+    expect(closed.gap).toBeLessThanOrEqual(48)
+    expect(closed.strip.left).toBe(0)
+    expect(closed.strip.width).toBe(closed.viewport)
+    tab.screenshot(resolve(artifacts, `shell-closed-${theme}-390.png`), { viewport: true })
+    tab.click(toggle)
+    tab.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`)
+    expect(gap().gap).toBeGreaterThan(closed.gap)
+    tab.screenshot(resolve(artifacts, `shell-open-${theme}-390.png`), { viewport: true })
+    tab.unroute('*/runs/done')
+  }, 120_000)
+})

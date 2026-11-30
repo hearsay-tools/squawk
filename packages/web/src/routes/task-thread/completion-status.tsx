@@ -2,7 +2,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 
 import { usePatchRun } from '@/api/queries'
-import { ArrowUpRightIcon, ChevronDownIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { ArrowUpRightIcon, ChevronDownIcon, RefreshCwIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { useIsDesktopViewport } from '@/components/mobile-run-bar'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
@@ -16,8 +16,9 @@ type ArchiveBlocker = NonNullable<ApiRun['archiveBlocker']>
 type RunPatch = ReturnType<typeof usePatchRun>
 type RunFlags = ReturnType<typeof runActionFlags>
 
-/** One thing the banner says: a heading, the full reason and the buttons that act on it. */
-type Block = { key: string; heading: string; reason: string; actions: ReactNode }
+/** One thing the banner says: a heading, the full reason and the buttons that act on it. A
+ *  pending block is progress, not a warning: the strip gives it a neutral icon. */
+type Block = { key: string; heading: string; reason: string; pending?: boolean; actions: ReactNode }
 
 /** The external-link glyph a phone button shows beside a short "Open PR" label. */
 function PhoneExternal({ phone }: { phone: boolean }) {
@@ -38,6 +39,7 @@ function completionBlock({ run, action, prUrl, patch, phone }: {
     key: 'completion',
     heading: blocked ? 'Completion blocked' : 'Completion pending',
     reason: action.message || (blocked ? 'Completion needs attention.' : 'Checking completion actions.'),
+    pending: !blocked,
     actions: (
       <>
         {prUrl && isHttpUrl(prUrl) ? <Button variant="outline" asChild><a href={prUrl} target="_blank" rel="noopener noreferrer">Open PR<PhoneExternal phone={phone} /></a></Button> : null}
@@ -103,8 +105,9 @@ function CompletionCard({ blocks }: { blocks: Block[] }) {
   )
 }
 
-/** Phone: one closed row (heading, the reason on one line, a chevron). A tap opens the full
- *  reason and the buttons. The polite status lines are in the page in both states — visually
+/** Phone: a flat strip as wide as the screen (it bleeds through the header's 16 px gutter, with
+ *  no radius, shadow or margin and one hairline under it): one closed row (heading, the reason
+ *  on one line, a chevron). A tap opens the full reason and the buttons. The polite status lines are in the page in both states — visually
  *  hidden while closed — so a screen reader always gets the full reason; the row's own copy of
  *  the reason is hidden from it. When both kinds of block exist the row names the first and
  *  counts the rest. */
@@ -115,22 +118,24 @@ function CompletionStrip({ blocks }: { blocks: Block[] }) {
   if (!first) return null
   const more = blocks.length - 1
   return (
-    <section data-slot="completion-status" aria-label="Completion action" className="min-w-0 rounded-lg border border-card-edge bg-card shadow-card [margin-block:0.75rem]">
+    <section data-slot="completion-status" aria-label="Completion action" className="-mx-4 min-w-0 border-b border-card-edge bg-card">
       <button
         type="button"
         data-slot="completion-status-toggle"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(value => !value)}
-        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-start text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="flex min-h-11 w-full items-center gap-2 px-4 text-start text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
       >
-        <TriangleAlertIcon aria-hidden="true" className="size-4 shrink-0 text-semantic-amber" />
+        {first.pending
+          ? <RefreshCwIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          : <TriangleAlertIcon aria-hidden="true" className="size-4 shrink-0 text-semantic-amber" />}
         <span className="shrink-0 font-medium">{first.heading}</span>
         {open ? <span className="flex-1" /> : <span aria-hidden="true" className="min-w-0 flex-1 truncate text-muted-foreground">· {first.reason}</span>}
         {more > 0 ? <><span aria-hidden="true" className="shrink-0 text-muted-foreground">+{more}</span><span className="sr-only">and {more} more</span></> : null}
         <ChevronDownIcon aria-hidden="true" className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-180')} />
       </button>
-      <div id={panelId} className={cn(open && 'grid gap-2 px-3 pb-3')}>
+      <div id={panelId} className={cn(open && 'grid gap-2 px-4 pb-3')}>
         {blocks.map((block, index) => (
           <Fragment key={block.key}>
             <StatusLine
