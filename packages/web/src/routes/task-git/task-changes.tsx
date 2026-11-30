@@ -43,7 +43,8 @@ export function TaskChangesRoute() {
 
   if (run.isPending) return <GitTabLoading tab="changes" />
   if (run.isError) return <GitTabLoadError tab="changes" error={run.error} />
-  return <ChangesView run={run.data} />
+  // One view per task: its line-note drafts and view toggles never carry over to another task.
+  return <ChangesView key={run.data.id} run={run.data} />
 }
 
 function ChangesView({ run }: { run: ApiRun }) {

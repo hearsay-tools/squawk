@@ -1,7 +1,7 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
@@ -657,6 +657,36 @@ describe('diff line notes on the Changes tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(reviewNotesDraft('r1')).toEqual({ open: true, notes: '- `src/util/a.ts:3` — Name it' })
+  })
+
+  it('drops an unsaved line note when the Changes tab moves to another task', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r2': () => jsonResponse({ ...RUN, id: 'r2', worktreePath: '/tmp/wt/r2' }),
+      'GET /api/v1/runs/r2/changes': () => jsonResponse(CHANGES),
+    })
+    function GoToR2() {
+      const navigate = useNavigate()
+      return <button onClick={() => void navigate('/tasks/r2/changes')}>Go to r2</button>
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <GoToR2 />
+          <Routes>
+            <Route path="/tasks/:id/changes" element={<TaskChangesRoute />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add a note on line 3' })[0]!)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' }), { target: { value: 'For r1 only' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to r2' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="run-header"]')?.textContent ?? '').not.toBe(''))
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(screen.queryByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' })).toBeNull()
   })
 
   it('offers no line notes when the task is not at its review gate', async () => {
