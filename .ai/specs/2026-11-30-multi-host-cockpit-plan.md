@@ -22,7 +22,7 @@ no saved host, every slice leaves shipped behavior unchanged.
 | `src/server/plugin-http-routes.ts`, `src/server/server.ts` (body-limit exemption) | S4 | — |
 | `packages/web/src/main.tsx`, `app.tsx`, `components/appearance-provider.tsx`, the storage helper | S4 | S5 (root pages), S6 (composer) |
 | `packages/web/src/routes/global-tasks.tsx`, `components/command-palette.tsx`, `components/use-workspace-signals.ts` | S5 | — |
-| `.env.example`, `docs/configuration.md` | the slice that adds a variable | — |
+| `.env.example` and `docs/configuration.md`, both at the repository root | the slice that adds a variable | — |
 
 ## Slices
 
@@ -68,7 +68,11 @@ no saved host, every slice leaves shipped behavior unchanged.
   native module; unpack to a temporary folder, check, rename.
 - `hsq host-server ensure|status|stop --json`: the commands the main server runs on the remote
   machine. The server process holds the start claim in `host-server.db` itself, from its first
-  action; `ensure` only spawns and reads.
+  action; `ensure` only spawns and reads. The pause record lives in the same store, and every
+  start, pause, resume and stop decision is one transaction there.
+- An entry with a pinned `port` only adopts the server on that port and never starts one.
+- `hsq host stop` and `hsq host update` compare the remote install id with the entry's before
+  they signal anything.
 - The start methods of spec section 2: user systemd with linger on (try
   `loginctl enable-linger` for the own user first), else a new session with no terminal through
   the existing detached-spawn helper where logind does not end user processes, else the state
@@ -81,7 +85,9 @@ no saved host, every slice leaves shipped behavior unchanged.
 - **Verification:** unit tests with a fake `ssh` program for every state and for each row of the
   spec's Lock and Process exits tables, including two `ensure` calls at once that end with
   exactly one server, an `ensure` killed after the spawn and before the server listens followed
-  by a retry that ends with exactly one serving server, an interrupted archive copy, and a stopped host that stays
+  by a retry that ends with exactly one serving server, a stop that races a start from a second cockpit of the home and leaves no server in either
+  order, a pinned `port` with a managed server on another port, a stop after the alias was
+  pointed at another managed machine, an interrupted archive copy, and a stopped host that stays
   stopped past the retry interval and a restart; the unpacked runtime starts on a machine with
   no other `node_modules`, built from a global npm install, an `npx` install and a pnpm
   checkout; live runs on real machines, with the results recorded in the spec's Evidence: with
@@ -145,6 +151,7 @@ no saved host, every slice leaves shipped behavior unchanged.
 
 1. `cez/bundled-feature-import`: no import into `features/hosts/` from outside it.
 2. The layer check: `feature:hosts` imports core only through the plugin API.
-3. Env contract: every new `HSQ_*` name is in `.env.example` in the same commit.
+3. Env contract: every new `HSQ_*` name is in the repository root's `.env.example` in the same
+   commit.
 4. `npm run build && npm run check:pack`: the tarball holds the feature and the commands that
    run on the remote machine.
