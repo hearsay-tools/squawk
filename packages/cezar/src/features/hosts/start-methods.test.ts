@@ -93,36 +93,33 @@ describe('remote host-server start methods (hearsay-tools/squawk#4539)', () => {
     expect(runMac).not.toHaveBeenCalled();
   });
 
-  it('spawns hosted hsq serve via systemd-run --user or detached-process helper with --start-claim', async () => {
+  it('spawns hosted hsq serve via systemd-run --user or detached-process with the same fixed env and no session credentials', async () => {
     const runCommand = fakeRunner(() => ({ code: 0, stdout: '', stderr: '' }));
-    const sysEnv = { PATH: '/usr/bin', HSQ_HOME: root, CEZ_HOME: root, GITHUB_TOKEN: 'gho_secret_token', ANTHROPIC_API_KEY: 'sk-ant-secret' };
+    const sessionEnv = { PATH: '/usr/bin', HOME: root, HSQ_HOME: root, CEZ_HOME: root, GITHUB_TOKEN: 'gho_session', ANTHROPIC_API_KEY: 'sk-ant', SSH_AUTH_SOCK: '/tmp/ssh.sock' };
     const sysSpawned = await spawnHostServerProcess(
-      { method: 'systemd-user', home, starterInstallId: 'main-1', entryArgv: ['/usr/bin/node', '/opt/${USER}/hsq/dist/hsq.js'], env: sysEnv },
+      { method: 'systemd-user', home, starterInstallId: 'main-1', entryArgv: ['/opt/$USER/node', '/opt/${USER}/hsq/dist/hsq.js'], env: sessionEnv },
       { runCommand },
     );
     expect(sysSpawned.method).toBe('systemd-user');
     expect(sysSpawned.unitName).toMatch(/^hsq-host-server-/);
-    expect(runCommand).toHaveBeenCalledWith(
-      'systemd-run',
-      expect.arrayContaining(['--user', '--collect', '--no-block', '--setenv=HSQ_REMOTE=1', `--setenv=HSQ_HOME=${root}`, `--setenv=CEZ_HOME=${root}`, '--setenv=GITHUB_TOKEN', '--setenv=ANTHROPIC_API_KEY', '--', '/usr/bin/node', '/opt/$${USER}/hsq/dist/hsq.js', 'serve', '--no-project', '--no-open', '--port', '0', '--bind-host', '127.0.0.1', '--start-claim', 'main-1']),
-      expect.any(Number),
-      sysEnv,
-    );
-    const passedArgs = runCommand.mock.calls[0]?.[1] as string[];
-    expect(passedArgs.join(' ')).not.toMatch(/gho_secret_token|sk-ant-secret/);
+    const sysArgs = runCommand.mock.calls[0]?.[1] as string[];
+    expect(sysArgs).toEqual(expect.arrayContaining(['--user', '--collect', '--no-block', '--setenv=HSQ_REMOTE=1', `--setenv=HSQ_HOME=${root}`, `--setenv=CEZ_HOME=${root}`, '--', '/opt/$USER/node', '/opt/$${USER}/hsq/dist/hsq.js', 'serve', '--no-project', '--no-open', '--port', '0', '--bind-host', '127.0.0.1', '--start-claim', 'main-1']));
+    const sysEnvNames = sysArgs.filter((a) => a.startsWith('--setenv=')).map((a) => a.slice('--setenv='.length).split('=')[0]!).sort();
 
     const child = Object.assign(new EventEmitter(), { unref: vi.fn() }) as unknown as ChildProcess;
     const spawnDetachedProcess = vi.fn(() => { queueMicrotask(() => child.emit('spawn')); return child; });
     const detSpawned = await spawnHostServerProcess(
-      { method: 'detached', home, starterInstallId: 'main-1', entryArgv: ['/usr/bin/node', '/opt/hsq/dist/hsq.js'], env: { PATH: '/usr/bin', HSQ_HOME: root } },
+      { method: 'detached', home, starterInstallId: 'main-1', entryArgv: ['/opt/$USER/node', '/opt/${USER}/hsq/dist/hsq.js'], env: sessionEnv },
       { spawnDetachedProcess },
     );
     expect(detSpawned.method).toBe('detached');
-    expect(spawnDetachedProcess).toHaveBeenCalledWith(
-      '/usr/bin/node',
-      ['/opt/hsq/dist/hsq.js', 'serve', '--no-project', '--no-open', '--port', '0', '--bind-host', '127.0.0.1', '--start-claim', 'main-1'],
-      expect.objectContaining({ cwd: home.state, stdio: 'ignore', env: expect.objectContaining({ HSQ_REMOTE: '1', HSQ_HOME: root }) }),
-    );
+    const detCall = spawnDetachedProcess.mock.calls[0] as unknown[];
+    const detEnv = (detCall[2] as { env: Record<string, string> }).env;
+    expect(Object.keys(detEnv).sort()).toEqual(sysEnvNames);
+    for (const forbidden of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'SSH_AUTH_SOCK']) {
+      expect(sysEnvNames).not.toContain(forbidden);
+      expect(detEnv[forbidden]).toBeUndefined();
+    }
     expect(child.unref).toHaveBeenCalledOnce();
   });
 });
