@@ -51,6 +51,20 @@ const facts = (): Partial<RunRecord> => ({
   },
 })
 
+/** A root that waits for its worker's reply: the longest status labels ("Waiting for worker
+ *  replies"). */
+const waiting = (): Partial<RunRecord> => {
+  const workerId = randomUUID()
+  return {
+    status: RUN_STATUS.waiting,
+    delegation: {
+      role: 'root', permissions: [],
+      receipts: [{ workerId, requestId: randomUUID(), requestHash: 'c'.repeat(64) }],
+      wait: { id: randomUUID(), deadline: new Date(Date.now() + 3_600_000).toISOString(), phase: 'parked', outcomes: [], workerIds: [workerId], requestIds: [randomUUID()] },
+    },
+  }
+}
+
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   root = mkdtempSync(join(tmpdir(), 'cez-header-phone-'))
@@ -62,6 +76,8 @@ beforeAll(async () => {
     run('served', { worktreePath: root, ...served }),
     run('notifying', { worktreePath: root, ...served, notify: true }),
     run('facts', { worktreePath: root, ...served, notify: true, ...facts() }),
+    // A long waiting status beside Preview and the notifying mark: the pill truncates.
+    run('waiting', { worktreePath: root, ...served, notify: true, ...waiting() }),
     run('handoff', { worktreePath: root }),
     run('rename', { worktreePath: root }),
   ])
@@ -103,6 +119,7 @@ type Header = {
   triggerHits: boolean[]
   summary: Array<{ id: string; hidden: boolean }>
   pill: boolean; chevron: boolean; preview: string | null; notifying: string | null
+  status: string; line: { right: number; chevronRight: number; pillRight: number }
   overflow: boolean; strip: boolean; extras: string[]
 }
 
@@ -125,6 +142,12 @@ const HEADER = `(() => {
     triggerHits: [t.top + 1, t.top + t.height / 2, t.bottom - 1].map(y => hit(trigger, t.left + Math.min(12, t.width / 2), y)),
     summary: [...trigger.querySelectorAll('[data-summary-item]')].map(el => ({ id: el.dataset.summaryItem, hidden: el.dataset.hidden === 'true' })),
     pill: !!trigger.querySelector('[data-slot="mobile-run-status"]')?.getBoundingClientRect().width,
+    status: trigger.querySelector('[data-slot="mobile-run-status"]')?.textContent ?? '',
+    line: {
+      right: Math.max(...[...room.firstElementChild.children].map(el => el.getBoundingClientRect().right)),
+      chevronRight: trigger.querySelector('svg:last-child')?.getBoundingClientRect().right ?? Infinity,
+      pillRight: trigger.querySelector('[data-slot="mobile-run-status"]')?.getBoundingClientRect().right ?? Infinity,
+    },
     chevron: !!trigger.querySelector('svg:last-child')?.getBoundingClientRect().width,
     preview: q('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')?.getAttribute('aria-label') ?? null,
     notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
@@ -149,6 +172,10 @@ const expectTwoRows = (h: Header, width: number) => {
   expect(h.header.bottom - h.tabs.bottom).toBeLessThanOrEqual(1.5)
   if (!h.strip) expect(h.tabs.top - h.header.top).toBeLessThanOrEqual(0.5)
   expect(h.room.height).toBeLessThanOrEqual(18.5)
+  // The status line stays inside the title column: the pill, the chevron and the marks after it.
+  expect(h.line.right).toBeLessThanOrEqual(h.room.right + 0.5)
+  expect(h.line.chevronRight).toBeLessThanOrEqual(h.trigger.right + 0.5)
+  expect(h.line.pillRight).toBeLessThanOrEqual(h.line.chevronRight)
   expect(h.bar.height).toBeLessThanOrEqual(74.5)
   // The buttons beside the title share one line; the trigger sits under the title, in its column.
   const tops = h.controls.filter(c => !c.name.startsWith('Session activity')).map(c => c.top)
@@ -213,6 +240,20 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expect(h.preview).toBe(preview)
       expect(h.notifying).toBe(notifying)
       browser.screenshot(join(artifacts, `${id}-${width}.png`))
+    }
+  })
+
+  it('truncates a long waiting status at 320px beside Preview and the notifying mark', () => {
+    for (const width of WIDTHS) {
+      open('waiting', width)
+      const h = measure()
+      expect(h.status).toMatch(/^Waiting for /)
+      expect(h.preview).toBe('Preview :5173')
+      expect(h.notifying).toBe('Notifying Ops bot')
+      expectTwoRows(h, width)
+      expectHitAreas(h)
+      expectDropOrder(h)
+      browser.screenshot(join(artifacts, `waiting-${width}.png`))
     }
   })
 

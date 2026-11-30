@@ -285,7 +285,7 @@ function MobileStatusLine({ run, statusLine, activityTrigger }: {
     <span data-slot="mobile-status-room" className="flex min-w-0">
       <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
         {activityTrigger ?? (
-          <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 truncate px-2 py-px text-xs leading-4">{statusLine.label}</Pill>
+          <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
         )}
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
         <NotifyingStatus run={run} />

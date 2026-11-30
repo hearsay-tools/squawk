@@ -236,12 +236,14 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
           'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring',
         )}
       >
-        <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="shrink-0 px-2 py-px text-xs leading-4">
-          {facts.line.label}
+        {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
+            out of the column, but only once every fact has left: the facts' track shrinks first. */}
+        <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4">
+          <span className="truncate">{facts.line.label}</span>
         </Pill>
         {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
             line; the summary puts the gap back before its first shown fact (`lead`). */}
-        <span className="-ms-1.5 grid min-w-0 grid-cols-[minmax(0,max-content)]">
+        <span className="-ms-1.5 grid min-w-0 shrink-[1000] grid-cols-[minmax(0,max-content)]">
           <ActivitySummary items={triggerFacts(facts, true)} lead={6} room={MOBILE_STATUS_ROOM} className="h-[18px] gap-1.5 text-xs" />
         </span>
         <ChevronDownIcon
