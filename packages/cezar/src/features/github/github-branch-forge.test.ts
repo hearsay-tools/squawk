@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { __clearPrListCacheForTests, createGithubBranchForge, fetchHeadBatch, fetchOpenPrs, githubBranchForge, HEADS_PER_QUERY, OPEN_PRS_PAGES_MAX, OPEN_PRS_PER_LISTING } from './github-branch-forge.ts';
+import { __clearPrListCacheForTests, COMMITS_PER_QUERY, createGithubBranchForge, fetchCommitBatch, fetchHeadBatch, fetchOpenPrs, githubBranchForge, HEADS_PER_QUERY, OPEN_PRS_PAGES_MAX, OPEN_PRS_PER_LISTING } from './github-branch-forge.ts';
 import { classifyBranches } from '../../server/repo-branches.ts';
 import { commit, git, owners, runRecord, taskBranch } from '../../server/repo-branches.testkit.ts';
 
@@ -118,6 +118,65 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
 
     const noHandle = createGithubBranchForge({ handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
     expect(await noHandle.prsForHeads('/other', ['cez/x'])).toEqual({ available: false, prs: [], incomplete: new Set(['cez/x']) });
+  });
+});
+
+describe('per-commit PR lookup', () => {
+  afterEach(() => {
+    __clearPrListCacheForTests();
+    vi.unstubAllEnvs();
+  });
+
+  const sha = (n: number) => n.toString(16).padStart(40, '0');
+  const connection = (nodes: unknown[], hasNextPage = false) => ({ associatedPullRequests: { pageInfo: { hasNextPage }, nodes } });
+
+  it('files every PR that contains a commit under it, whatever its head, and names a commit with more PRs incomplete', async () => {
+    let seen: { query: string; variables: Record<string, string | number> } | undefined;
+    const result = await fetchCommitBatch(async (query, variables) => {
+      seen = { query, variables };
+      return JSON.stringify({ data: { repository: { c0: connection([node(4, 'fix/other-name')]), c1: null, c2: {}, c3: connection([], true) } } });
+    }, 'acme', 'demo', [sha(1), sha(2), sha(3), sha(4)]);
+    expect(seen?.query).toContain('$c0: GitObjectID!');
+    expect(seen?.query).not.toContain(sha(1));
+    expect(seen?.variables).toMatchObject({ owner: 'acme', name: 'demo', c0: sha(1), c3: sha(4) });
+    expect(result.complete.get(sha(1))).toEqual([expect.objectContaining({ number: 4, headRefName: 'fix/other-name', state: 'merged' })]);
+    // A commit GitHub does not have, or an object that is no commit, is in no PR.
+    expect(result.complete.get(sha(2))).toEqual([]);
+    expect(result.complete.get(sha(3))).toEqual([]);
+    expect(result).toMatchObject({ failed: false, incomplete: [sha(4)] });
+  });
+
+  it('names every commit of a failed or unreadable batch incomplete, and the batch failed', async () => {
+    const commits = [sha(1), sha(2)];
+    for (const reply of [async () => { throw new Error('rate limited'); }, async () => 'not json', async () => JSON.stringify({ data: { repository: null } })]) {
+      expect(await fetchCommitBatch(reply, 'o', 'n', commits)).toMatchObject({ failed: true, incomplete: commits });
+    }
+  });
+
+  it('asks in batches, serves a repeat from the cache, and is unavailable without a repository handle or after a failed batch', async () => {
+    vi.stubEnv('CEZ_DRY_RUN', '');
+    const queries: string[][] = [];
+    const forge = createGithubBranchForge({
+      handle: async () => ({ owner: 'acme', name: 'demo' }),
+      graphql: () => async (_query, variables) => {
+        const commits = Object.entries(variables).filter(([key]) => /^c\d+$/.test(key)).map(([, value]) => String(value));
+        queries.push(commits);
+        return JSON.stringify({ data: { repository: Object.fromEntries(commits.map((_, i) => [`c${i}`, connection([node(i + 1, `fix/${i}`)])])) } });
+      },
+    });
+    const commits = Array.from({ length: COMMITS_PER_QUERY + 5 }, (_, i) => sha(i + 1));
+    const first = await forge.prsForCommits('/repo', commits);
+    expect(queries.map((batch) => batch.length)).toEqual([COMMITS_PER_QUERY, 5]);
+    expect(first).toMatchObject({ available: true, incomplete: new Set() });
+    expect(first.prs.size).toBe(commits.length);
+    const again = await forge.prsForCommits('/repo', commits);
+    expect(queries).toHaveLength(2);
+    expect(again.prs.get(sha(1))?.map((pr) => pr.number)).toEqual([1]);
+
+    const noHandle = createGithubBranchForge({ handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
+    expect(await noHandle.prsForCommits('/other', [sha(1)])).toEqual({ available: false, prs: new Map(), incomplete: new Set([sha(1)]) });
+    const down = createGithubBranchForge({ handle: async () => ({ owner: 'o', name: 'n' }), graphql: () => async () => { throw new Error('GitHub unreachable'); } });
+    expect(await down.prsForCommits('/down', [sha(1)])).toMatchObject({ available: false, incomplete: new Set([sha(1)]) });
   });
 });
 

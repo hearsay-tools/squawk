@@ -11,7 +11,7 @@ task history.
 
 The sweep reads `refs/heads`, not the worktree directories, so it finds a branch whose directory
 is gone or whose run record was deleted. A missing owner never permits a delete on its own: an
-ownerless branch goes only on ancestry or exact merged-PR evidence, and one with commits that are
+ownerless branch goes only on ancestry or merged-PR evidence (ADR 0048), and one with commits that are
 not on the base stays an `orphan` that needs a typed delete.
 
 Each delete goes through `deleteBranches`, which reclassifies first. So the sweep keeps every
@@ -26,8 +26,8 @@ removal keeps is classified like any task branch (hearsay-tools/squawk#911). The
 A configured base `origin` resolves to the concrete branch that `refs/remotes/origin/HEAD` names,
 as `git` resolves it when a worktree forks from it. A ref that git reads before the alias, such as
 a tag `origin`, makes the base ambiguous, and then nothing reads as merged. Merged-PR evidence is
-read per branch head, so it does not depend on how many PRs the repository has. A head that GitHub
-does not answer in full stays kept, and its row says why.
+read per branch head and per tip commit, so it does not depend on how many PRs the repository has.
+A branch whose head or tip GitHub does not answer in full stays kept, and its row says why.
 
 A branch outside `cez/*` is swept only as the exact merged PR that a finished run recorded: same
 head, same tip, same base, and the merge commit on the base. Any other branch outside `cez/*` is

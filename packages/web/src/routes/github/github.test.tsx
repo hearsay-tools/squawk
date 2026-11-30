@@ -90,16 +90,23 @@ describe('the GitHub tab lists', () => {
     expect(document.querySelector('[data-slot="gh-detail"]')).toBeNull()
   })
 
-  it('opens one row summary at a time, with its body, labels and quick actions (hearsay-tools/squawk#4417)', async () => {
+  it('opens one row summary at a time, with its body, author and quick actions (hearsay-tools/squawk#4417)', async () => {
     stubFetch()
     renderAt('/github')
     await waitFor(() => expect(rows()).toHaveLength(2))
+    const rowLabels = () => [...rows()[0]!.querySelectorAll('[data-slot="gh-label"]')].map((chip) => chip.textContent)
+    expect(rowLabels()).toEqual(ISSUE_142.labels)
 
     const summary = await expandRow('142')
     expect(rows()[0]?.getAttribute('aria-expanded')).toBe('true')
     expect(rows()[0]?.getAttribute('aria-controls')).toBe(summary.id)
     await waitFor(() => expect(summary.querySelector('[data-slot="gh-row-body"]')?.textContent).toContain('Repro: log in'))
-    expect([...summary.querySelectorAll('[data-slot="gh-label"]')].map((chip) => chip.textContent)).toEqual(ISSUE_142.labels)
+    // The label pills stay in the row when it opens; the summary does not repeat them.
+    expect(rowLabels()).toEqual(ISSUE_142.labels)
+    expect(summary.querySelector('[data-slot="gh-label"]')).toBeNull()
+    // The author leaves the folded row and is named in the summary.
+    expect(rows()[0]!.textContent).not.toContain(ISSUE_142.author)
+    expect(summary.querySelector('[data-slot="gh-row-facts"]')?.textContent).toBe(`Opened by ${ISSUE_142.author}`)
     // The virtualizer hides rows from the accessibility tree until jsdom measures them.
     const open = summary.querySelector('[data-action="gh-row-open"]')!
     const handoff = summary.querySelector('[data-action="gh-row-handoff"]')!
@@ -268,20 +275,58 @@ describe('the GitHub tab lists', () => {
     expect(badge('139')).toBeNull()
   })
 
-  it('separates a row\'s meta facts with middle dots, and adds none for a missing comment count', async () => {
-    stubFetch()
+  it('draws a row with the shared primitives: state chip, label pills, assignees and age', async () => {
+    stubFetch({
+      'GET /api/v1/github?limit=50': () => jsonResponse({
+        ...GITHUB,
+        issues: [{ ...ISSUE_142, title: '[Task]: Login form drops session', assignees: ['ada', 'bo', 'cy'] }, ISSUE_139],
+      }),
+    })
     renderAt('/github')
 
     await waitFor(() => expect(rows()).toHaveLength(2))
-    const meta = (number: string) =>
-      document.querySelector(`[data-slot="gh-row"][data-number="${number}"] [data-slot="gh-row-meta"]`)!
-    const dots = (number: string) => meta(number).querySelectorAll('[data-slot="gh-row-dot"]')
+    const row = (number: string) => document.querySelector<HTMLElement>(`[data-slot="gh-row"][data-number="${number}"]`)!
+    // The number is the task lists' reference chip. An open-list issue is open, in words too.
+    const chip = row('142').querySelector('[data-slot="issue-chip"]')!
+    expect([chip.textContent, chip.getAttribute('data-status'), chip.getAttribute('data-inert')]).toEqual(['#142', 'open', 'true'])
+    expect(row('142').querySelector('[data-slot="gh-row-ref"]')?.getAttribute('title')).toBe('Open')
+    expect(row('142').querySelector('[data-slot="gh-row-ref"] .sr-only')?.textContent).toBe('Open')
+    // A leading template tag is its own quiet span; the title text stays whole.
+    expect(row('142').querySelector('[data-slot="gh-row-title-prefix"]')?.textContent).toBe('[Task]: ')
+    expect(row('142').querySelector('[data-slot="gh-row-title"]')?.textContent).toBe('[Task]: Login form drops session')
+    expect(row('139').querySelector('[data-slot="gh-row-title-prefix"]')).toBeNull()
+    // Two avatars, then a count; every login is in the tooltip and in the hidden text.
+    const assignees = row('142').querySelector('[data-slot="gh-row-assignees"]')!
+    expect(assignees.querySelectorAll('[data-slot="gh-avatar-fallback"]')).toHaveLength(2)
+    expect(assignees.textContent).toContain('+1')
+    expect(assignees.querySelector('.sr-only')?.textContent).toBe('Assigned to ada, bo, cy')
+    // An unfilled fact leaves an empty slot and no separator; the age closes the facts.
+    expect(row('139').querySelector('[data-slot="gh-row-assignees"]')?.childElementCount).toBe(0)
+    expect(row('139').querySelector('[data-slot="gh-row-task"]')?.childElementCount).toBe(0)
+    expect(row('139').querySelector('[data-slot="gh-row-meta"]')?.lastElementChild?.tagName).toBe('TIME')
+    expect(row('139').querySelector('[data-slot="gh-row-labels"]')).toBeNull()
+  })
 
-    // Row 142: number · author · age · comments. Row 139 has no comments, so no trailing dot.
-    expect(dots('142')).toHaveLength(3)
-    expect(dots('139')).toHaveLength(2)
-    for (const dot of dots('142')) expect(dot.getAttribute('aria-hidden')).toBe('true')
-    expect(meta('139').lastElementChild?.tagName).toBe('TIME')
+  it('shows the state of the newest live task that names an issue', async () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 9, n)).toISOString()
+    const task = (id: string, over: Partial<RunRecord>): RunRecord => ({
+      id, title: id, task: id, workflow: 'quick-task', status: RUN_STATUS.done,
+      createdAt: day(1), tokensUsed: 0, archived: false, steps: [], issueNumber: 142, ...over,
+    })
+    stubFetch({
+      'GET /api/v1/run-summaries': () => jsonResponse([
+        task('older', {}),
+        task('newest', { status: RUN_STATUS.running, createdAt: day(2) }),
+        task('archived', { archived: true, createdAt: day(9) }),
+      ]),
+    })
+    renderAt('/github')
+
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const pill = (number: string) => document.querySelector(`[data-slot="gh-row"][data-number="${number}"] [data-slot="gh-row-task"] [data-slot="pill"]`)
+    await waitFor(() => expect(pill('142')?.textContent).toBe('Running'))
+    expect(pill('142')?.getAttribute('title')).toBe('Newest task: Running')
+    expect(pill('139')).toBeNull()
   })
 
   it('shows the exact open count from the single fast load — no 30+ guesswork (#664)', async () => {

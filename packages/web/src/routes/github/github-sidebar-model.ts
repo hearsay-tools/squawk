@@ -184,6 +184,24 @@ export function linkedIssueTasks(
     Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id))
 }
 
+/** The newest live task of each of this repo's issues: non-archived parent tasks, joined by the
+ *  rule `linkedIssueTasks` uses. A list row shows this task's state. */
+export function newestIssueTasks(
+  runs: readonly RunSummary[],
+  repo: string | undefined,
+  projectId: string | undefined,
+): Map<number, RunSummary> {
+  const newest = new Map<number, RunSummary>()
+  for (const run of runs) {
+    if (run.archived || isOwnedWorker(run)) continue
+    for (const number of ownIssueNumbers(run, repo, projectId)) {
+      const current = newest.get(number)
+      if (!current || Date.parse(run.createdAt) > Date.parse(current.createdAt)) newest.set(number, run)
+    }
+  }
+  return newest
+}
+
 /** Main-list rows for a search-backed filter: the HITS, in GitHub's order — never an intersection
  *  with the open list, which would drop hits past its cap. A listed row wins over the bare hit
  *  because it carries the diff stat the search does not. */

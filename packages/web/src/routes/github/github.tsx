@@ -8,7 +8,7 @@ import { useLocation, useParams } from 'react-router'
 import { Navigate } from '@/lib/project-router'
 
 import { putUiState } from '@/api/client'
-import { queryKeys, useGithubPages, useUiState } from '@/api/queries'
+import { queryKeys, useGithubPages, useReferenceProjectId, useUiState } from '@/api/queries'
 import type {
   GithubData,
   GithubItem,
@@ -18,6 +18,7 @@ import type {
 import { CenteredState } from '@/components/centered-state'
 import { GithubIcon } from '@/components/icons'
 import { GithubItemBackLink, GithubItemDetail } from '@/components/github-item-detail'
+import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
@@ -33,6 +34,7 @@ import { GithubFilterScreen } from './github-filter-screen'
 import { GithubLoading } from './github-loading'
 import { githubHeaderProps, GithubNothingSelected } from './github-masthead'
 import { GithubRow, type GithubDetailLinkState } from './github-row'
+import { referenceColumnWidth, rowReferenceStatus } from './github-row-model'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
@@ -43,6 +45,7 @@ import { HandToAgent } from './hand-to-agent'
 import { focusHandToAgentPrompt, HandoffHeaderAction } from './handoff-header-action'
 import { useHandToAgentState } from './use-hand-to-agent-state'
 import { useGithubBadges, type GithubBadges } from './use-github-badges'
+import { useGithubRowTasks, type GithubRowTask } from './use-github-row-tasks'
 import {
   useGithubFilterParam, useGithubListFilters, useGithubSidebarFilter,
   type GithubFilterGate, type GithubListFilters, type GithubSidebarFilter,
@@ -132,6 +135,7 @@ export function GithubRoute({
   const badges = useGithubBadges(view, list, gh, selection.selectedNumber, search.searchHits, sidebar.openItems)
   const { refresh, openThreadRef } = useGithubRefresh(view, badges.checkPrNumbers, search.debouncedQuery)
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
+  const taskOf = useGithubRowTasks(gh?.available ? gh.repo : undefined)
 
   // The bare `/github` restores the remembered sub-tab (#417). It lives HERE rather than in a
   // wrapper component so `/github` and `/github/issues/:n` render the same element type: React
@@ -200,6 +204,8 @@ export function GithubRoute({
     queued: handToAgent.queued,
     checksMap: badges.checksMap,
     commentsOf: badges.commentsOf,
+    taskOf,
+    referenceWidth: referenceColumnWidth([...search.items, ...search.searchHits]),
   }
   const verdict = githubListVerdict(view, filters, sidebar.filterGate, search)
 
@@ -534,6 +540,10 @@ type GithubRowContext = {
   queued: ReadonlyMap<string, string>
   checksMap: GithubBadges['checksMap']
   commentsOf: GithubBadges['commentsOf']
+  /** The newest live task that names an issue (`useGithubRowTasks`). */
+  taskOf: (item: GithubItem) => GithubRowTask | null
+  /** The number-chip column's width, one for the whole list (`referenceColumnWidth`). */
+  referenceWidth: number
 }
 
 /** The checks glyph to show for an item: the lazily-hydrated value overrides the list's `null`
@@ -542,7 +552,9 @@ function resolvedChecks(item: GithubItem, checksMap: GithubBadges['checksMap']) 
   return item.kind === 'pr' ? checksMap?.[item.number] ?? item.checks : item.checks
 }
 
-function renderGithubRow(item: GithubItem, rows: GithubRowContext) {
+/** `crossState`: the row is a search hit that may be closed or merged, so the list claims no
+ *  state for it. */
+function renderGithubRow(item: GithubItem, rows: GithubRowContext, crossState = false) {
   return (
     <GithubRow
       item={item}
@@ -555,6 +567,9 @@ function renderGithubRow(item: GithubItem, rows: GithubRowContext) {
       queuedRunId={rows.queued.get(item.url) ?? null}
       checks={resolvedChecks(item, rows.checksMap)}
       comments={rows.commentsOf(item)}
+      status={rowReferenceStatus(item, crossState)}
+      task={rows.taskOf(item)}
+      referenceWidth={rows.referenceWidth}
     />
   )
 }
@@ -718,7 +733,14 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
     const open = list.current?.querySelector('[data-slot="gh-row"][aria-expanded="true"]')
     open?.scrollIntoView({ block: 'start' })
   }, [])
+  // A hit can be closed or merged and the search payload does not say which, so the hits' number
+  // chips read the status batch the task lists' chips use.
+  const projectId = useReferenceProjectId()
+  const requests = projectId
+    ? hits.map((item) => ({ projectId, kind: item.kind === 'pr' ? 'PR' as const : 'Issue' as const, number: item.number }))
+    : []
   return (
+    <ReferenceStatusProvider projectId={projectId} requests={requests}>
     <div data-slot="gh-search-hits">
       <p className="px-4 pt-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
         Found on GitHub{searchPayload?.truncated ? ' (first matches)' : ''}
@@ -726,11 +748,12 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
       <ul ref={list} className="flex flex-col gap-0.5 px-2 pb-2">
         {hits.map((item) => (
           <li key={item.url}>
-            {renderGithubRow(item, rows)}
+            {renderGithubRow(item, rows, true)}
           </li>
         ))}
       </ul>
     </div>
+    </ReferenceStatusProvider>
   )
 }
 
