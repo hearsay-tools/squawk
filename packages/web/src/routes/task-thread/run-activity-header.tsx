@@ -6,9 +6,10 @@ import { useRunRelationships } from '@/api/queries'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
+import { ActivitySummary, type SummaryItem } from './activity-summary'
 import { RunActivityDock, useActivityStatusFacts } from './run-activity-dock'
 import { listsWorkers } from './run-relationships'
-import { activeStepIndex, railSteps } from './step-rail'
+import { activeStepIndex, railSteps, stepGlyph } from './step-rail'
 import type { ThreadState } from './thread-state'
 
 export const ULTRAWIDE_ACTIVITY_QUERY = '(min-width: 1600px)'
@@ -47,6 +48,8 @@ function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread:
     allComplete: status.allComplete,
     failed: status.failed,
     activeStepName: activeStep?.name,
+    // A finished step says nothing beside the status. A running, paused or failed step does.
+    shownStepName: activeStep && stepGlyph(activeStep.status, run.status) !== 'done' ? activeStep.name : undefined,
     workerCount,
     agentCounts: status.agentCounts,
     cost: status.cost,
@@ -109,10 +112,25 @@ function ActivityPopover({
   )
 }
 
+/** The trigger's facts after the status. The summary drops whole facts when the title needs the
+ *  width: the step first, then the cost, the subagents and the workers. */
+function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>): SummaryItem[] {
+  return [
+    ...(facts.shownStepName ? [{ id: 'step', priority: 0, content: <span data-slot="run-activity-step" className="max-w-[140px] truncate">{facts.shownStepName}</span> }] : []),
+    ...(facts.workerCount > 0 ? [{ id: 'workers', priority: 3, content: <span data-slot="activity-workers-badge">{facts.workerCount} {facts.workerCount === 1 ? 'worker' : 'workers'}</span> }] : []),
+    ...(facts.agentCounts.total > 0 ? [{ id: 'subagents', priority: 2, content: <span data-slot="activity-subagents-badge">{facts.agentCounts.done}/{facts.agentCounts.total} agents</span> }] : []),
+    ...(facts.cost ? [{ id: 'cost', priority: 1, content: <span data-slot="run-activity-cost" className="font-mono text-xs">{facts.cost}</span> }] : []),
+  ]
+}
+
 /**
  * Desktop header Activity trigger (hearsay-tools/squawk#4374): sits in `RunHeader`'s status slot,
  * opening the Activity popover on standard desktop (`< 1600px` or when Live Preview is open) or
  * toggling the ultra-wide right-hand Activity sidebar (`>= 1600px`).
+ *
+ * The slot takes the width the title leaves (`run-header.css`), and the button takes the width of
+ * what it shows. The status and the chevron always show; the summary shows the facts that fit in
+ * the slot.
  */
 export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
   const { run, thread, currentThread, currentComplete, mode, open, onOpenChange } = props
@@ -129,35 +147,24 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
       aria-label={label}
       onClick={mode === 'sidebar' ? () => onOpenChange(!open) : undefined}
       className={cn(
-        'hidden min-h-9 min-w-0 max-w-full shrink items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[12px] font-medium text-foreground shadow-xs transition-colors md:inline-flex',
+        'inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[12px] font-medium text-foreground shadow-xs transition-colors',
         'pointer-hover:bg-muted/60 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         open && 'border-accent-strong/60',
       )}
     >
-      <span data-slot="pill" className="inline-flex min-w-0 items-center gap-1.5">
+      <span data-slot="pill" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
         {facts.glyph}
-        <span data-slot="run-activity-status" className={cn('truncate', statusColor)}>
+        <span data-slot="run-activity-status" className={statusColor}>
           <span data-slot="run-activity-status-label">{facts.statusText}</span>
         </span>
       </span>
-      {facts.activeStepName ? (
-        <span className="hidden max-w-[140px] truncate text-muted-foreground @min-[1120px]:inline">· {facts.activeStepName}</span>
-      ) : null}
-      {facts.workerCount > 0 ? (
-        <span data-slot="activity-workers-badge" className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground tabular-nums">
-          {facts.workerCount} {facts.workerCount === 1 ? 'worker' : 'workers'}
-        </span>
-      ) : null}
-      {facts.agentCounts.total > 0 ? (
-        <span data-slot="activity-subagents-badge" className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground tabular-nums">
-          {facts.agentCounts.done}/{facts.agentCounts.total} agents
-        </span>
-      ) : null}
-      {facts.cost ? (
-        <span data-slot="run-activity-cost" className="font-mono text-xs text-muted-foreground tabular-nums">
-          {facts.cost}
-        </span>
-      ) : null}
+      {/* The one grid track has a zero minimum: the facts add nothing to the smallest width of
+          the button, so the slot can shrink until only the status and the chevron show. The
+          negative margin returns the button's gap; the summary puts it back before its first
+          shown fact (`lead`). */}
+      <span className="-ms-2 grid min-w-0 grid-cols-[minmax(0,max-content)]">
+        <ActivitySummary items={triggerFacts(facts)} lead={8} room="[data-slot='run-status-slot']" />
+      </span>
       <ChevronDownIcon
         aria-hidden="true"
         className={cn(
@@ -168,17 +175,19 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
     </button>
   )
 
-  if (mode === 'sidebar') return button
-
   return (
-    <ActivityPopover
-      props={props}
-      align="end"
-      sideOffset={6}
-      contentClassName="w-[380px] max-w-[calc(100vw-2rem)] max-h-[min(70dvh,540px)] overflow-y-auto overscroll-contain p-0"
-    >
-      {button}
-    </ActivityPopover>
+    <span data-slot="run-status-slot" className="hidden">
+      {mode === 'sidebar' ? button : (
+        <ActivityPopover
+          props={props}
+          align="end"
+          sideOffset={6}
+          contentClassName="w-[380px] max-w-[calc(100vw-2rem)] max-h-[min(70dvh,540px)] overflow-y-auto overscroll-contain p-0"
+        >
+          {button}
+        </ActivityPopover>
+      )}
+    </span>
   )
 }
 

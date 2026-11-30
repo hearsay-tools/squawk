@@ -181,7 +181,9 @@ function WorkerParentLink({ run, compact = false }: { run: ApiRun; compact?: boo
 /** #281: Archive out of the kebab row, into one fixed header slot on all four tabs, so switching
  *  between Session, Changes, Commits and Files never moves it. A blocker shows the same manual
  *  Archive control beside its reason instead. Phones keep it in the kebab. */
-/** Desktop header status slot: either the Session tab's interactive Activity trigger or the static status pill. */
+/** Desktop header status slot: either the Session tab's interactive Activity trigger or the static
+ *  status pill. Each sits in a `run-status-slot`, which takes the width the title leaves and puts
+ *  its content beside the actions (`run-header.css`). */
 function DesktopHeaderStatus({
   isDesktop,
   desktopActivitySlot,
@@ -195,9 +197,11 @@ function DesktopHeaderStatus({
 }) {
   if (isDesktop && desktopActivitySlot) return <>{desktopActivitySlot}</>
   return (
-    <Pill dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="max-md:hidden">
-      {statusLineText(statusLine)}
-    </Pill>
+    <span data-slot="run-status-slot" className="hidden">
+      <Pill dot={attention.tone} shape={attention.shape} pulse={attention.pulse}>
+        {statusLineText(statusLine)}
+      </Pill>
+    </span>
   )
 }
 

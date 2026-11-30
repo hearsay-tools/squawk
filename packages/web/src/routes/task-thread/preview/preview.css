@@ -89,6 +89,7 @@
 @container (max-width: 640px) {
   [data-slot='task-split'][data-pane='open'] [data-slot='run-title-row'] { flex-wrap: wrap; row-gap: 6px; column-gap: 8px; }
   [data-slot='task-split'][data-pane='open'] [data-slot='run-title-row'] > .group { flex: 1 1 100%; }
+  [data-slot='task-split'][data-pane='open'] [data-slot='run-title-row'] > [data-slot='run-status-slot'] { justify-content: flex-start; }
   [data-slot='task-split'][data-pane='open'] [data-slot='run-title-row'] h1 {
     display: block;
     overflow: hidden;

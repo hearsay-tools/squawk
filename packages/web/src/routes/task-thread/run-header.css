@@ -16,7 +16,6 @@
   [data-slot='run-title-row'] [data-slot='session-kind'] { grid-column: 1; grid-row: 1; }
   [data-slot='run-title-row'] > .group { grid-column: 1 / -1; grid-row: 2; max-width: 100%; }
   [data-slot='run-title-row'] > .group h1 { font-size: 20px; line-height: 1.4; }
-  [data-slot='run-title-row'] > [data-slot='pill'] { grid-column: 2; grid-row: 1; }
   [data-slot='run-title-row'] > span:last-child { grid-column: 3; grid-row: 1; }
 }
 
@@ -57,7 +56,10 @@
 @media (min-width: 768px) {
   [data-slot='run-header'] { padding-block-start: calc(var(--spacing) * 5.5); }
   [data-slot='run-title-row'] { display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; }
-  [data-slot='run-title-row'] > .group { flex: 1; min-inline-size: 0; max-inline-size: none; }
+  /* The title takes the width of its text first. The status slot takes what is left and never
+   * shrinks below its smallest content: when the row is too narrow, the title gives way and wraps. */
+  [data-slot='run-title-row'] > .group { flex: 0 1 auto; min-inline-size: 0; max-inline-size: none; }
+  [data-slot='run-title-row'] > [data-slot='run-status-slot'] { display: flex; flex: 1 1 0%; justify-content: flex-end; }
   [data-slot='run-title-row'] h1 { font-size: 25px; letter-spacing: -0.7px; }
   [data-slot='run-title-row'] > span:last-child { margin-inline-start: 0; }
 }
@@ -68,12 +70,14 @@
 @container (max-width: 960px) {
   [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) { flex-wrap: wrap; row-gap: 8px; }
   [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) > .group { flex: 1 1 100%; }
+  [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) > [data-slot='run-status-slot'] { justify-content: flex-start; }
   [data-slot='run-title-row']:has(> span:last-child > :nth-child(3)) > span:last-child { margin-inline-start: auto; }
 }
 @container (max-width: 560px) {
   [data-slot='run-tabs']:not([data-phone-bar]) { margin-block-start: 6px; }
   [data-slot='run-title-row'] { flex-wrap: wrap; gap: 6px 8px; }
   [data-slot='run-title-row'] > .group { flex: 1 1 100%; }
+  [data-slot='run-title-row'] > [data-slot='run-status-slot'] { justify-content: flex-start; }
   [data-slot='run-title-row'] > span:last-child { flex-wrap: wrap; gap: 6px; margin-inline-start: 0; }
 }
 @container (max-width: 240px) {
