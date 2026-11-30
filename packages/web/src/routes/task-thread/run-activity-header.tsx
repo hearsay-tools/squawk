@@ -239,7 +239,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
         {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
             out of the column, but only once every fact has left: the facts' track shrinks first. */}
         <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4">
-          <span className="truncate">{facts.line.label}</span>
+          <span data-slot="run-activity-status-label" className="truncate">{facts.line.label}</span>
         </Pill>
         {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
             line; the summary puts the gap back before its first shown fact (`lead`). */}

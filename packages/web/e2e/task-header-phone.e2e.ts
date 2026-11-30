@@ -342,7 +342,8 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     openMenu()
     browser.click(item('handoff-stop'))
     browser.waitForFunction(`document.querySelector('${NOTIFYING}') === null`)
-    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify).toBe(false)
+    // The store leaves `notify` out once it is off.
+    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify ?? false).toBe(false)
   })
 
   it('renames the task from the menu', async () => {
