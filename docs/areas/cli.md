@@ -140,7 +140,7 @@ without restarting Squawk; a static `HSQ_MCP_TOKEN` env var (see `docs/configura
 accepted. Without `features/mcp/`, boot succeeds, `/api/v1/mcp` is omitted, and `hsq mcp` exits 1
 with `unknown command: mcp`.
 
-## Remote hosts (`hsq host`)
+## Remote hosts (`hsq host` and `hsq host-server`)
 
 `hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>] [--json]`,
 `hsq host list [--json]`, and `hsq host remove <id> [--json]` are the bundled hosts feature
@@ -151,9 +151,19 @@ hearsay-tools/squawk#4537). The registry lives in `<config>/hosts.json` (mode `0
 without restart, and every write parses the file inside the write lock first and refuses to
 overwrite an unparseable file. Host ids follow `^[a-z0-9][a-z0-9-]{0,31}$` and refuse `local`
 (the default id is the slugged SSH alias). Without `hosts.json`, the CLI and cockpit behave as
-before; with an unparseable `hosts.json`, `hsq host list` prints a warning and zero hosts. Without
-`features/hosts/`, boot succeeds, `/api/v1/hosts*` is omitted, and `hsq host` exits 1 with
-`unknown command: host`.
+before; with an unparseable `hosts.json`, `hsq host list` prints a warning and zero hosts.
+
+The same bundled feature registers `hsq host-server ensure|status|stop|resume|install-runtime`
+for the remote machine (hearsay-tools/squawk#4539). Start claims and per-starter pause records live
+in `<state>/host-server.db` (`node:sqlite`, `BEGIN IMMEDIATE` transactions in `host-server-store.ts`),
+and unpacked remote runtimes live under `<data>/runtime/<version>/` (staged beside `runtime/` as
+`.runtime-tmp-*`, checked with `hsq --version`, and renamed atomically). `hsq serve --start-claim <id>`
+claims `starting` as its first action before opening any resource and promotes to `running` with its
+bound port after listening and holding its cockpit lease; plain `hsq serve` never creates or opens
+`host-server.db`. `ensure` spawns hosted `hsq serve --no-project` only by a persistence-checked
+start method (`systemd-run --user` with linger enabled, else `detached-process.ts` where logind is
+absent or `KillUserProcesses=no`, else `cannot-persist`). Without `features/hosts/`, boot succeeds,
+`/api/v1/hosts*` is omitted, and `hsq host` / `hsq host-server` exit 1 with `unknown command`.
 
 ## Legacy home recovery
 
