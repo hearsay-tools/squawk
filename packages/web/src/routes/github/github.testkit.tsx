@@ -159,6 +159,10 @@ export function githubGetResponse(method: string, path: string): Response | unde
       { path: 'logo.png', status: 'modified', additions: 0, deletions: 0, patchUnavailableReason: 'binary' },
     ],
   })
+  // Reference statuses for cross-state hits default to "nothing known": the chips stay neutral.
+  if (method === 'GET' && path.includes('/github/ref-status')) {
+    return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })
+  }
   // Deferred comment counts (hearsay-tools/cezarion#1183) default to "nothing known".
   if (method === 'GET' && path.startsWith('/api/v1/github/comment-counts')) {
     return jsonResponse({ available: true, counts: {} })

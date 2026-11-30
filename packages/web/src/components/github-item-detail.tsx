@@ -28,14 +28,19 @@ import { Markdown } from '@/routes/task-thread/markdown'
 import { labelChipStyle } from '@/routes/github/github-filter'
 import { githubFilterPath, type GithubFilter } from '@/routes/github/github-sidebar-model'
 
-/** A single label pill, tinted with its GitHub color (or neutral when unknown). */
-export function LabelChip({ label, color, plain = false }: { label: string; color: string | undefined; plain?: boolean }) {
+/**
+ * The label pill: the one way the cockpit draws a GitHub label. It is tinted with the label's
+ * GitHub colour (neutral when unknown) and reads the same in a folded list row, the opened row and
+ * the detail page. A label event in the thread shares its tint (`labelChipStyle`). Only a menu
+ * option draws a label as a colour dot beside its name (`labelDotStyle`).
+ */
+export function LabelChip({ label, color }: { label: string; color: string | undefined }) {
   return (
     <span
       data-slot="gh-label"
       data-label={label}
-      style={plain ? undefined : labelChipStyle(color)}
-      className={plain ? "text-xs font-normal text-muted-foreground" : "rounded-full border px-1.5 py-px text-[12px] font-medium"}
+      style={labelChipStyle(color)}
+      className="rounded-full border px-1.5 py-px text-[12px] font-medium"
     >
       {label}
     </span>
@@ -803,7 +808,7 @@ function ThreadEntry({ comment }: { comment: GithubComment }) {
 
 /** A 20 px comment avatar. Falls back to a letter block when no URL is known or the image fails to
  *  load (private-repo attachments, deleted avatars) — never a broken-image glyph. */
-function Avatar({ url, login }: { url?: string | undefined; login: string }) {
+export function Avatar({ url, login }: { url?: string | undefined; login: string }) {
   const [failed, setFailed] = useState(false)
   if (url && !failed) {
     return (

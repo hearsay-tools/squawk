@@ -35,11 +35,6 @@
 [data-slot='gh-search'] { border-radius: 8px; padding-inline-start: 34px; font-size: 13px; }
 [data-slot='gh-rows'] { gap: 0; }
 [data-slot='gh-row-item'][data-divided] { border-block-start: 1px solid var(--border); }
-[data-slot='gh-row'] { padding-block: 14px; padding-inline: 12px; border-radius: 8px; }
-[data-slot='gh-row'][data-kind='issue'] [data-slot='gh-row-icon'] { display: none; }
-[data-slot='gh-row'][data-kind='issue'] > span { padding-inline-start: 0; }
-[data-slot='gh-row'] > span:first-child > span { font-weight: 400; white-space: normal; }
-[data-slot='gh-row'] > span:nth-child(2) { font-family: inherit; font-size: 12px; }
 [data-slot='gh-detail-inner'] { padding: 24px; }
 [data-slot='gh-hand'] { border-color: color-mix(in oklch, var(--accent-strong) 24%, var(--border)); }
 .gh-prompt-field { gap: 8px; }
@@ -50,11 +45,6 @@
 @media (max-width: 767px) {
   [data-slot='gh-detail-inner'] { padding: 16px; }
 }
-
-[data-slot='gh-row'][data-kind='issue'] > span:first-child { color: var(--foreground); }
-[data-slot='gh-row-labels'] { order: 1; }
-[data-slot='gh-row-labels'] > span + span::before { content: '·'; margin-inline-end: 4px; }
-[data-slot='gh-row'] > span:nth-child(2) { order: 2; }
 
 [data-slot='gh-merge-box'][data-conflicting='true'] h3 { color: var(--conflict); }
 [data-slot='gh-bypass-warning'] { color: var(--pending-strong); }

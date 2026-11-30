@@ -1,28 +1,43 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { PlayIcon } from 'lucide-react'
-import type { DragEvent } from 'react'
-import { ArrowRightIcon, CheckIcon, ChevronDownIcon, CircleDotIcon, GitPullRequestIcon } from '@/components/design-icons'
+import type { CSSProperties, DragEvent } from 'react'
+import { ArrowRightIcon, CheckIcon, ChevronDownIcon } from '@/components/design-icons'
 import { getGithubComments } from '@/api/client'
 import { queryKeys, useGithubComments } from '@/api/queries'
-import type { GithubItem } from '@open-mercato/cezar-api-client'
+import type { GithubItem, ReferenceStatus } from '@open-mercato/cezar-api-client'
 import { RelativeTime } from '@/components/data-primitives'
-import { ChecksBadge, ChecksGlyph, CommentCount, LabelChip } from '@/components/github-item-detail'
+import { Avatar, ChecksBadge, ChecksGlyph, CommentCount, LabelChip } from '@/components/github-item-detail'
+import { Pill } from '@/components/pill'
+import { ReferenceChip } from '@/components/reference-chip'
+import { useReferenceStatus } from '@/components/reference-status'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { githubTaskPrompt } from '@/lib/github-task'
 import { Link } from '@/lib/project-router'
+import { referenceStatusPresentation } from '@/lib/reference-status'
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 import type { GithubView } from './github'
+import { splitTitlePrefix } from './github-row-model'
 import { githubFilterPath, type GithubFilter } from './github-sidebar-model'
+import type { GithubRowTask } from './use-github-row-tasks'
 
 /** Router state that asks the detail page to focus the hand-to-agent prompt once it mounts. */
 export type GithubDetailLinkState = { focusHandoff?: boolean }
 
+/** How many assignee avatars a row draws before it counts the rest. */
+const ASSIGNEES_SHOWN = 2
+
 /**
  * One list row. The row itself is a toggle: it opens a compact summary in place (like a Skills
- * row) with the description, labels, checks and the quick actions. The full detail lives on its
- * own page, reached through the summary's links.
+ * row) with the description, the author, checks and the quick actions. The full detail lives on
+ * its own page, reached through the summary's links.
+ *
+ * The row speaks the task lists' grammar with the shared primitives: the number is the reference
+ * chip, toned by the item's state; the newest task's state is the neutral pill with a status dot;
+ * labels are the label pill; the age is `RelativeTime`. In a wide list the facts keep fixed
+ * columns at the right, so each one is scanned down one column. In a narrow list they wrap under
+ * the labels.
  */
 export function GithubRow({
   item,
@@ -35,6 +50,9 @@ export function GithubRow({
   queuedRunId,
   checks,
   comments,
+  status,
+  task,
+  referenceWidth,
 }: {
   item: GithubItem
   view: GithubView
@@ -51,10 +69,22 @@ export function GithubRow({
   checks?: GithubItem['checks']
   /** Resolved comment count; `undefined` while a deferred count has not landed (#1183). */
   comments: number | undefined
+  /** The state the list knows for the number chip (`rowReferenceStatus`). Absent: the chip reads
+   *  the batched reference status, and paints nothing it does not know. */
+  status?: ReferenceStatus | undefined
+  /** The newest live task that names this issue, if any. */
+  task: GithubRowTask | null
+  /** Width of the number-chip column in px (`referenceColumnWidth`), shared by the whole list. */
+  referenceWidth: number
 }) {
-  const Icon = item.kind === 'issue' ? CircleDotIcon : GitPullRequestIcon
   const queryClient = useQueryClient()
   const summaryId = `gh-row-summary-${item.kind}-${item.number}`
+  const chipKind = item.kind === 'pr' ? 'PR' : 'Issue'
+  // The chip is inert inside the row's button, so it has no hover panel. The row says the state in
+  // words itself: a native tooltip on the chip and hidden text in the button's name.
+  const batched = useReferenceStatus(chipKind, status ? undefined : item.number)
+  const stateLabel = referenceStatusPresentation(status ?? batched.status)?.label
+  const title = splitTitlePrefix(item.title)
 
   // Warm the thread on hover/focus (#664) so the summary and the detail page are usually
   // instant — best-effort, deduped by React Query, with the detail's exact query key/staleTime.
@@ -78,7 +108,12 @@ export function GithubRow({
   }
 
   return (
-    <div data-slot="gh-row-shell" data-expanded={expanded || undefined} className={cn('rounded-md', expanded && 'bg-sidebar-row-selected')}>
+    <div
+      data-slot="gh-row-shell"
+      data-expanded={expanded || undefined}
+      style={{ '--gh-ref-width': `${referenceWidth}px` } as CSSProperties}
+      className={cn('@container rounded-md', expanded && 'bg-sidebar-row-selected')}
+    >
       <button
         type="button"
         draggable
@@ -92,63 +127,38 @@ export function GithubRow({
         aria-expanded={expanded}
         aria-controls={expanded ? summaryId : undefined}
         title="Drag into the composer to prefill a task"
-        className="flex w-full flex-col gap-2 rounded-md px-3 py-4 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2"
+        className="grid w-full grid-cols-[var(--gh-ref-width)_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 @4xl:grid-cols-[var(--gh-ref-width)_minmax(0,1fr)_auto_auto]"
       >
-        <span className="flex w-full min-w-0 items-start gap-2 md:items-center">
-          <Icon
-            aria-hidden="true" data-slot="gh-row-icon"
-            className={cn('mt-0.5 size-3.5 shrink-0 md:mt-0', item.kind === 'issue' ? 'text-success' : 'text-accent-icon')}
-          />
-          <span data-slot="gh-row-title" className={cn('line-clamp-2 min-w-0 flex-1 text-[13px] font-medium md:block md:truncate', expanded && 'font-semibold')}>
-            {item.title}
-          </span>
-          <ChevronDownIcon
-            data-slot="gh-row-cue"
-            aria-hidden="true"
-            className={cn('mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none md:mt-0', expanded && 'rotate-180')}
-          />
+        {/* 18px tall like the title's first line; the 22px chip centres on it. */}
+        <span data-slot="gh-row-ref" title={stateLabel} className="flex h-[18px] items-center">
+          <ReferenceChip reference={{ kind: chipKind, number: item.number }} taskTitle={item.title} status={status} compact inert />
+          {stateLabel ? <span className="sr-only">{stateLabel}</span> : null}
         </span>
-        {/* Middle dots between the facts, the same grammar as the detail header. */}
-        <span data-slot="gh-row-meta" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-[22px] text-xs text-muted-foreground md:flex-nowrap md:gap-y-0">
-          <span className="shrink-0 tabular-nums">#{item.number}</span>
-          <MetaDot />
-          <span data-slot="gh-row-author" className="max-w-full shrink-0 truncate md:min-w-0 md:shrink">{item.author}</span>
-          <MetaDot />
-          <RelativeTime iso={item.createdAt} className="shrink-0" />
-          {comments ? (
-            <>
-              <MetaDot />
-              <CommentCount count={comments} />
-            </>
-          ) : null}
-          {checks ? (
-            <>
-              <MetaDot />
-              <ChecksGlyph checks={checks} />
-            </>
-          ) : null}
-          {queuedRunId ? (
-            <>
-              <MetaDot />
-              <span data-slot="gh-queued-flag" className="shrink-0 font-sans font-medium text-accent-text">
-                ↗ run queued
-              </span>
-            </>
-          ) : null}
+        <span
+          data-slot="gh-row-title"
+          className={cn('line-clamp-2 min-w-0 text-[13px] leading-[18px] font-medium text-foreground [overflow-wrap:anywhere] @4xl:line-clamp-none', expanded && 'font-semibold')}
+        >
+          {title.prefix ? <span data-slot="gh-row-title-prefix" className="font-normal text-soft-foreground">{title.prefix} </span> : null}
+          {title.rest}
         </span>
-        {item.labels.length > 0 && !expanded ? (
-          <span data-slot="gh-row-labels" className="flex flex-wrap gap-1 pl-[22px]">
+        <ChevronDownIcon
+          data-slot="gh-row-cue"
+          aria-hidden="true"
+          className={cn('col-start-3 row-start-1 mt-px size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none @4xl:col-start-4', expanded && 'rotate-180')}
+        />
+        {item.labels.length > 0 ? (
+          <span data-slot="gh-row-labels" className="col-start-2 col-end-4 flex flex-wrap gap-1 @4xl:col-end-3">
             {item.labels.map((label) => (
-              <LabelChip key={label} label={label} color={colors[label]} plain />
+              <LabelChip key={label} label={label} color={colors[label]} />
             ))}
           </span>
         ) : null}
+        <GithubRowFacts item={item} view={view} task={task} queuedRunId={queuedRunId} checks={checks} comments={comments} />
       </button>
       {expanded ? (
         <GithubRowSummary
           id={summaryId}
           item={item}
-          colors={colors}
           checks={checks}
           detailPath={githubFilterPath(view, filter, item.number, '', narrows)}
           queuedRunId={queuedRunId}
@@ -158,11 +168,77 @@ export function GithubRow({
   )
 }
 
-/** The expanded row: a short description, the labels and checks, and the quick actions. */
-function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }: {
+/** The facts of a row, one slot per fact. In a wide list every slot keeps its width, filled or
+ *  not, so the facts line up in columns; in a narrow list an empty slot takes no room. */
+function GithubRowFacts({ item, view, task, queuedRunId, checks, comments }: {
+  item: GithubItem
+  view: GithubView
+  task: GithubRowTask | null
+  queuedRunId: string | null
+  checks: GithubItem['checks'] | undefined
+  comments: number | undefined
+}) {
+  const assignees = item.assignees ?? []
+  return (
+    <span
+      data-slot="gh-row-meta"
+      className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground @4xl:col-start-3 @4xl:col-end-4 @4xl:row-start-1 @4xl:h-[18px] @4xl:flex-nowrap"
+    >
+      <span data-slot="gh-row-task" className={SLOT_CLASS.task}>
+        {task ? (
+          <Pill dot={task.status.tone} shape={task.status.shape} pulse={task.status.pulse} title={`Newest task: ${task.status.label}`} className="max-w-full py-0.5">
+            <span className="truncate">{task.status.label}</span>
+          </Pill>
+        ) : queuedRunId ? (
+          <span data-slot="gh-queued-flag" className="shrink-0 font-sans font-medium text-accent-text">
+            ↗ run queued
+          </span>
+        ) : null}
+      </span>
+      <span data-slot="gh-row-assignees" className={SLOT_CLASS.assignees}>
+        {assignees.length > 0 ? <RowAssignees logins={assignees} /> : null}
+      </span>
+      {view === 'prs' ? (
+        <span data-slot="gh-row-checks-slot" className={SLOT_CLASS.checks}>
+          {checks ? <ChecksGlyph checks={checks} /> : null}
+        </span>
+      ) : null}
+      <span data-slot="gh-row-comments" className={SLOT_CLASS.comments}>
+        {comments ? <CommentCount count={comments} /> : null}
+      </span>
+      <RelativeTime iso={item.createdAt} className="shrink-0 @4xl:w-9 @4xl:text-right" />
+    </span>
+  )
+}
+
+/** The fact slots of a row. `empty:hidden` drops an unfilled slot from a narrow, wrapping row;
+ *  `@4xl:empty:block` keeps its column in a wide one. */
+const SLOT_CLASS = {
+  task: 'flex min-w-0 max-w-full empty:hidden @4xl:w-44 @4xl:empty:block',
+  assignees: 'flex shrink-0 items-center empty:hidden @4xl:w-12 @4xl:justify-center @4xl:empty:block',
+  checks: 'flex shrink-0 empty:hidden @4xl:w-4 @4xl:justify-center @4xl:empty:block',
+  comments: 'flex shrink-0 empty:hidden @4xl:w-10 @4xl:empty:block',
+} as const
+
+/** The issue's assignees: letter avatars, with the logins as a tooltip and as hidden text. */
+function RowAssignees({ logins }: { logins: readonly string[] }) {
+  const names = logins.join(', ')
+  return (
+    <span title={`Assigned to ${names}`} className="flex items-center -space-x-1">
+      {logins.slice(0, ASSIGNEES_SHOWN).map((login) => (
+        <Avatar key={login} login={login} />
+      ))}
+      {logins.length > ASSIGNEES_SHOWN ? <span aria-hidden="true" className="pl-2 tabular-nums">+{logins.length - ASSIGNEES_SHOWN}</span> : null}
+      <span className="sr-only">Assigned to {names}</span>
+    </span>
+  )
+}
+
+/** The expanded row: a short description, the author and checks, and the quick actions. The
+ *  labels stay in the row above, where they were before it opened. */
+function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
   id: string
   item: GithubItem
-  colors: Record<string, string>
   checks: GithubItem['checks'] | undefined
   detailPath: string
   queuedRunId: string | null
@@ -172,7 +248,7 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
   const body = (thread.data?.detail?.body ?? item.body)?.trim()
   const noun = item.kind === 'pr' ? 'PR' : 'issue'
   return (
-    <div id={id} data-slot="gh-row-summary" className="flex flex-col gap-3 px-3 pb-4 md:pl-[34px]">
+    <div id={id} data-slot="gh-row-summary" className="flex flex-col gap-3 px-3 pb-4 @4xl:pl-[calc(var(--gh-ref-width)+1.5rem)]">
       <div data-slot="gh-row-body" className="text-[13px] leading-relaxed text-soft-foreground">
         {body ? (
           // The real Markdown parser in block mode, so paragraphs keep their breaks and fences
@@ -190,14 +266,12 @@ function GithubRowSummary({ id, item, colors, checks, detailPath, queuedRunId }:
           <p className="text-muted-foreground">(no description)</p>
         )}
       </div>
-      {item.labels.length > 0 || checks ? (
-        <div data-slot="gh-row-facts" className="flex flex-wrap items-center gap-1.5">
-          {item.labels.map((label) => (
-            <LabelChip key={label} label={label} color={colors[label]} />
-          ))}
-          {checks ? <ChecksBadge checks={checks} url={item.url} /> : null}
-        </div>
-      ) : null}
+      <div data-slot="gh-row-facts" className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          Opened by <span data-slot="gh-row-author" className="font-medium">{item.author}</span>
+        </span>
+        {checks ? <ChecksBadge checks={checks} url={item.url} /> : null}
+      </div>
       <div data-slot="gh-row-actions" className="flex flex-wrap items-center gap-2">
         {queuedRunId ? (
           <Button asChild variant="outline" size="sm" className="max-md:h-11">
@@ -235,12 +309,3 @@ const ROW_EXCERPT_CLASS = cn(
   '[&_*]:!my-0 [&_p+*]:!mt-1 [&_ul]:list-inside [&_ol]:list-inside',
   '[&_:is(h1,h2,h3,h4,h5,h6,pre,img,table,hr,[data-streamdown="code-block"],[data-streamdown="table-wrapper"],[data-streamdown="image-wrapper"],[data-streamdown="mermaid-block"])]:hidden',
 )
-
-/** The separator between a list row's meta facts; decorative, so screen readers skip it. */
-function MetaDot() {
-  return (
-    <span data-slot="gh-row-dot" aria-hidden="true" className="shrink-0">
-      ·
-    </span>
-  )
-}

@@ -417,6 +417,26 @@ describe('cross-state search fallback (#730)', () => {
     comments: 4,
   }
 
+  it('colours a cross-state hit\'s number chip by the state the status batch reports', async () => {
+    const sent = stubFetch({
+      'GET /api/v1/github/search?kind=issue&q=4507': () =>
+        jsonResponse({ available: true, items: [CLOSED_ISSUE] }),
+      'GET /api/v1/github/ref-status?issues=4507': () =>
+        jsonResponse({ available: true, prs: {}, issues: { 4507: 'completed' }, recheckAfterMs: null }),
+    })
+    renderAt('/github')
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    // An open-list row is known to be open: it asks the batch nothing.
+    expect(rows().map((row) => row.querySelector('[data-slot="issue-chip"]')?.getAttribute('data-status'))).toEqual(['open', 'open'])
+
+    fireEvent.change(searchBox(), { target: { value: '4507' } })
+    await waitFor(() => expect(hits()).not.toBeNull())
+    const hit = () => hits()!.querySelector<HTMLElement>('[data-slot="gh-row"][data-number="4507"]')!
+    await waitFor(() => expect(sent.filter((r) => r.path.includes('/github/ref-status')).map((r) => r.path)).toEqual(['/api/v1/github/ref-status?issues=4507']))
+    await waitFor(() => expect(hit().querySelector('[data-slot="issue-chip"]')?.getAttribute('data-status')).toBe('completed'))
+    expect(hit().querySelector('[data-slot="gh-row-ref"]')?.getAttribute('title')).toBe('Closed as completed')
+  })
+
   /**
    * CLICKING a hit, not deep-linking to it — the test above renders `/github/prs/4507` directly
    * and types, so it never exercises the navigation a real user makes.
