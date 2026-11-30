@@ -4,12 +4,11 @@ Branch cleanup uses one server classifier and reclassifies at delete time. Activ
 are protected. Non-task branches are protected too, except the merged PR branch that a finished
 run recorded. The classifier marks that branch merged only when the PR targets the resolved base
 (the configured base, else the current branch), merged the branch’s current tip, and its merge
-commit is on the base. A `cez/*` task branch is merged when a merged PR proves its work tip
-landed: the PR targets the resolved base, its merge commit is on the base, and its head is the
-work tip or contains it. The PR is found by the branch name or by the work tip commit, so a PR
-pushed under another branch name counts. The work tip is the branch tip under any trailing Squawk
-autosave commits; a branch with only autosave commits off the base keeps its tip. Merged or empty
-branches can be removed in bulk;
+commit is on the base. A `cez/*` task branch is merged when a merged PR proves its tip landed:
+the PR targets the resolved base, its merge commit is on the base, and its head is the tip or
+contains it. The PR is found by the branch name or by the tip commit, so a PR pushed under another
+branch name counts. Squawk autosave commits on top of a merged head are work like any other: they
+keep the branch not landed. Merged or empty branches can be removed in bulk;
 not-landed or orphan work requires one branch and its typed name. The classifier is policy,
 not a promise that every permitted deletion preserves unlanded commits.
 

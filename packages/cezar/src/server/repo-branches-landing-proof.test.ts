@@ -1,22 +1,22 @@
 /**
  * Landing proof for work a squash merge took under another name: a PR pushed from another branch
- * name, a PR whose head went on past the branch, and Squawk autosave commits left on top of the
- * merged head. Each proof needs a merged PR into this base whose merge commit is on the base.
+ * name, and a PR whose head went on past the branch. Each proof needs a merged PR into this base
+ * whose merge commit is on the base. Commits on top of the merged head, autosaves included, keep
+ * the branch not landed.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { autosaveMessage, isAutosaveMessage } from '../autosave-commit.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { classifyBranches, deleteBranches, INCOMPLETE_PR_LOOKUP, type ClassifyInput } from './repo-branches.ts';
 import { commit, fakeForge, git, mergedPr, owners, runRecord, taskBranch } from './repo-branches.testkit.ts';
 
-describe('landing proof by the work a merged PR holds', () => {
+describe('landing proof by the merged PR that holds a branch tip', () => {
   let root: string;
 
   beforeEach(async () => {
-    root = mkdtempSync(join(tmpdir(), 'cez-work-tip-'));
+    root = mkdtempSync(join(tmpdir(), 'cez-landing-proof-'));
     await git(root, 'init', '-q', '-b', 'main');
     await commit(root, 'base.txt', 'base');
   });
@@ -60,45 +60,30 @@ describe('landing proof by the work a merged PR holds', () => {
     expect(await deleteBranches(input(forge, [runRecord('aaaaaaaa-1', 'done')]), ['cez/aaaaaaaa'])).toMatchObject({ deleted: ['cez/aaaaaaaa'], refused: [] });
   });
 
-  it('reads the work under trailing autosave commits, for the head name and the commit lookup alike', async () => {
-    const work = await taskBranch(root, 'cez/aaaaaaaa', 1);
-    await onBranch('cez/aaaaaaaa', autosaveMessage('turn end'), autosaveMessage('run finalize'));
-    const other = await taskBranch(root, 'cez/bbbbbbbb', 1);
-    await onBranch('cez/bbbbbbbb', autosaveMessage('pre-PR'));
-    const squash = await commit(root, 'squash.txt', 'Squash both (#9)');
-    const { forge, calls } = fakeForge({
-      prs: [mergedPr(9, 'cez/aaaaaaaa', work, squash)],
-      commits: { [other]: [mergedPr(10, 'feature/b', other, squash)] },
-    });
-    const { row } = await rowsOf(forge, [runRecord('aaaaaaaa-1', 'done')]);
-    expect(row('cez/aaaaaaaa')).toMatchObject({ class: 'merged', ahead: 3 });
-    expect(row('cez/bbbbbbbb')).toMatchObject({ class: 'merged', pr: { number: 10 } });
-    expect(calls.commits.sort()).toEqual([work, other].sort());
-  });
-
-  it('keeps work that is not under autosaves alone: an agent commit with an autosave subject, work after the merge, autosave-only branches', async () => {
-    expect(isAutosaveMessage(`${autosaveMessage('turn end')}\n`)).toBe(true);
-    expect(isAutosaveMessage(`${autosaveMessage('turn end')}\n\nfixed the parser`)).toBe(false);
-    expect(isAutosaveMessage('cezar autosave (lunch)')).toBe(false);
-    const look = await taskBranch(root, 'cez/aaaaaaaa', 1);
-    await onBranch('cez/aaaaaaaa', `${autosaveMessage('turn end')}\n\nfixed the parser`);
-    const after = await taskBranch(root, 'cez/bbbbbbbb', 1);
-    await onBranch('cez/bbbbbbbb', 'feat: more work after the merge', autosaveMessage('turn end'));
-    // Only autosaves off the base: they are the branch's only copy of its work.
-    await git(root, 'branch', 'cez/cccccccc');
-    const only = await onBranch('cez/cccccccc', autosaveMessage('turn end'));
-    const base = await git(root, 'rev-parse', 'main');
+  it('keeps a branch whose autosave commits sit on top of the merged head: they may hold source work', async () => {
+    const merged = await taskBranch(root, 'cez/aaaaaaaa', 1);
+    await onBranch('cez/aaaaaaaa', 'cezar autosave (turn end)');
     const squash = await commit(root, 'squash.txt', 'Squash (#9)');
-    const { forge } = fakeForge({
-      prs: [mergedPr(9, 'cez/aaaaaaaa', look, squash), mergedPr(10, 'cez/bbbbbbbb', after, squash), mergedPr(11, 'cez/cccccccc', base, squash)],
-    });
-    const { row } = await rowsOf(forge, [runRecord('aaaaaaaa-1', 'done'), runRecord('bbbbbbbb-1', 'done'), runRecord('cccccccc-1', 'done')]);
-    expect(row('cez/aaaaaaaa')?.class).toBe('not-landed');
-    expect(row('cez/bbbbbbbb')?.class).toBe('not-landed');
-    expect(row('cez/cccccccc')).toMatchObject({ class: 'not-landed', lastCommit: { sha: only } });
+    const { forge } = fakeForge({ prs: [mergedPr(9, 'cez/aaaaaaaa', merged, squash)], commits: { [merged]: [mergedPr(9, 'cez/aaaaaaaa', merged, squash)] } });
+    const { row } = await rowsOf(forge, [runRecord('aaaaaaaa-1', 'done')]);
+    expect(row('cez/aaaaaaaa')).toMatchObject({ class: 'not-landed', ahead: 2 });
   });
 
-  it('accepts a merged PR whose head contains the work, never one whose head does not or is not here', async () => {
+  it('shows the PR that proves a reused branch landed, not its older merged one', async () => {
+    const old = await taskBranch(root, 'cez/aaaaaaaa', 1);
+    const tip = await onBranch('cez/aaaaaaaa', 'feat: second round');
+    const squash = await commit(root, 'squash.txt', 'Squash (#2)');
+    const runs = [runRecord('aaaaaaaa-1', 'done', { pullRequestUrl: 'https://github.com/acme/demo/pull/1' })];
+    const { forge } = fakeForge({
+      states: { 1: 'merged' },
+      prs: [mergedPr(1, 'cez/aaaaaaaa', old, squash)],
+      commits: { [tip]: [mergedPr(2, 'feat/second-round', tip, squash)] },
+    });
+    const { row } = await rowsOf(forge, runs);
+    expect(row('cez/aaaaaaaa')).toMatchObject({ class: 'merged', pr: { number: 2, state: 'merged' } });
+  });
+
+  it('accepts a merged PR whose head contains the tip, never one whose head does not or is not here', async () => {
     const inside = await taskBranch(root, 'cez/aaaaaaaa', 1);
     // A later PR carried this branch's commits and more: its head contains the branch tip.
     await git(root, 'checkout', '-q', '-b', 'feature/later', 'cez/aaaaaaaa');

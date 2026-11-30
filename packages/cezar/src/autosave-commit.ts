@@ -8,20 +8,7 @@ import { join, resolve } from 'node:path';
  * Autosave reason. Only periodic saves are opt-in. Every caller passes the task branch when the
  * run has one; draft-PR publish refuses before its pre-PR save when HEAD left it.
  */
-export const AUTOSAVE_REASONS = ['periodic', 'turn end', 'run finalize', 'pre-PR'] as const;
-export type AutosaveReason = typeof AUTOSAVE_REASONS[number];
-
-/** The whole message of an autosave commit. */
-export function autosaveMessage(reason: AutosaveReason): string {
-  return `cezar autosave (${reason})`;
-}
-
-/** Whether a commit's raw message (`%B`) is exactly an autosave commit's message. A subject with
- *  more text after it, or a body, is the agent's own commit. */
-export function isAutosaveMessage(message: string): boolean {
-  const text = message.replace(/\n+$/, '');
-  return AUTOSAVE_REASONS.some((reason) => text === autosaveMessage(reason));
-}
+export type AutosaveReason = 'periodic' | 'turn end' | 'run finalize' | 'pre-PR';
 
 /**
  * Structured autosave outcome. Pre-PR must report refused/failed saves. A task-branch mismatch
@@ -330,7 +317,7 @@ export async function autosaveCommit(dir: string, reason: AutosaveReason, option
       if (pending) return pending;
     }
     if (!(await git(dir, ['add', '-A'])).ok) return 'failed';
-    const message = autosaveMessage(reason);
+    const message = `cezar autosave (${reason})`;
     if (taskBranch === undefined) {
       const identityArgs = await autosaveIdentityArgs(dir, git);
       if (identityArgs === 'failed') return 'failed';
