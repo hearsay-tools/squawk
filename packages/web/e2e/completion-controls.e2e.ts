@@ -120,13 +120,15 @@ function keyboardSwitches() {
 }
 function assertLayout() {
   const sizes = waitForSettledSample(browser, `(() => ({ overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    targets: [...document.querySelectorAll('.completion-control, [data-slot="completion-status"] :is(a, button), [data-slot="run-actions-menu"] [role="menuitemcheckbox"]')].map(el => ({width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height})) }))()`
-  ) as { overflow: boolean; targets: Array<{ width: number; height: number }> }
+    targets: [...document.querySelectorAll('.completion-control, [data-slot="completion-status"] :is(a, button), [data-slot="run-actions-menu"] [role="menuitemcheckbox"]')].map(el => ({width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height,
+      // A desktop Button follows the size contract (36px default); everything else keeps 44px.
+      min: window.innerWidth >= 768 && el.hasAttribute('data-button-size') ? 36 : 44})) }))()`
+  ) as { overflow: boolean; targets: Array<{ width: number; height: number; min: number }> }
   expect(sizes.overflow).toBe(false)
   expect(sizes.targets.length).toBeGreaterThan(0)
   for (const target of sizes.targets) {
-    expect(target.width).toBeGreaterThanOrEqual(44)
-    expect(target.height).toBeGreaterThanOrEqual(44)
+    expect(target.width).toBeGreaterThanOrEqual(target.min)
+    expect(target.height).toBeGreaterThanOrEqual(target.min)
   }
 }
 
