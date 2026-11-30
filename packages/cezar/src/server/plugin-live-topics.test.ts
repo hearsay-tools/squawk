@@ -253,4 +253,75 @@ describe('mountPluginLiveTopics', () => {
       process.off('unhandledRejection', onUnhandled);
     }
   });
+
+  it('rejects unserializable snapshot and publish payloads without crashing the hub or healthy topics', async () => {
+    const warnings: string[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    let emitBad: ((data: unknown) => void) | undefined;
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const cyclic: Record<string, unknown> = {};
+      cyclic.self = cyclic;
+      const srv = await startHubServer(
+        [
+          {
+            id: 'bad-snapshot',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ count: 1n }),
+              start: () => () => undefined,
+            }),
+          },
+          {
+            id: 'bad-publish',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ ready: true }),
+              start(publish) { emitBad = publish; return () => undefined; },
+            }),
+          },
+          {
+            id: 'healthy',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ ok: true }),
+              start: () => () => undefined,
+            }),
+          },
+        ],
+        async (id) => fakeProject(id),
+        (line) => warnings.push(line),
+      );
+      closers.push(srv.close);
+
+      const client = await srv.connect(true);
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'bad-snapshot:project:a' }));
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'bad-publish:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'bad-publish:project:a', data: { ready: true } });
+
+      // Both BigInt and cyclic live publishes are dropped without throwing to the caller.
+      expect(() => emitBad!({ count: 2n })).not.toThrow();
+      expect(() => emitBad!(cyclic)).not.toThrow();
+      emitBad!({ recovered: true });
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'bad-publish:project:a', data: { recovered: true } });
+
+      // Healthy topic continues serving snapshots normally.
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'healthy:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'healthy:project:a', data: { ok: true } });
+
+      client.ws.close();
+      await once(client.ws, 'close');
+
+      // bound: wait for the dropped snapshot warning to be recorded
+      await vi.waitFor(() => {
+        expect(warnings).toHaveLength(2);
+      }, { timeout: 2000 });
+      expect(warnings.some((line) => line.includes('"bad-snapshot"'))).toBe(true);
+      expect(warnings.some((line) => line.includes('"bad-publish"'))).toBe(true);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });

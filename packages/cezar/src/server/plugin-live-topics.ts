@@ -37,6 +37,11 @@ function isLiveTopicPublisher(value: unknown): value is LiveTopicPublisher {
   return typeof candidate.snapshot === 'function' && typeof candidate.start === 'function';
 }
 
+function sanitizePayload(data: unknown): unknown {
+  const encoded = JSON.stringify(data);
+  return encoded === undefined ? undefined : JSON.parse(encoded);
+}
+
 function guardPublisher(
   topicId: string,
   publisher: LiveTopicPublisher,
@@ -45,16 +50,26 @@ function guardPublisher(
   return {
     async snapshot(): Promise<unknown> {
       try {
-        return await publisher.snapshot();
+        return sanitizePayload(await publisher.snapshot());
       } catch (error) {
         warnOnce(topicId, error);
         throw error;
       }
     },
     start(publish: (data: unknown) => void): () => void {
+      const safePublish = (data: unknown): void => {
+        let safe: unknown;
+        try {
+          safe = sanitizePayload(data);
+        } catch (error) {
+          warnOnce(topicId, error);
+          return;
+        }
+        publish(safe);
+      };
       let stop: unknown;
       try {
-        stop = publisher.start(publish);
+        stop = publisher.start(safePublish);
       } catch (error) {
         warnOnce(topicId, error);
         return () => undefined;
