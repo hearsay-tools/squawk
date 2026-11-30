@@ -253,11 +253,22 @@ async function writeInboxOutput(text: string): Promise<void> {
   });
 }
 
-/** Only a dispatched message mutation can have uncertain acceptance. */
-function transportFailure(messageId?: string) {
+type UncertainEffect = { messageId: string } | { requestId: string } | { workerId: string };
+/** Only a dispatched mutation with an idempotent retry can have an uncertain effect: a message send, a spawn or a destroy. */
+function uncertainEffect(operation: string, body: unknown, positionals: string[]): UncertainEffect | undefined {
+  if (['send', 'progress', 'follow-up', 'reply'].includes(operation)) return { messageId: conversationSendRequestSchema.parse(body).id };
+  if (operation === 'spawn') return { requestId: workerSpawnRequestSchema.parse(body).requestId };
+  if (operation === 'destroy') return { workerId: workerParamsSchema.parse({ workerId: positionals[0] }).workerId };
+  return undefined;
+}
+function retryInstruction(effect: UncertainEffect, argv: string[]): string {
+  if ('messageId' in effect) return `Message acceptance is unknown. Retry the exact same command with --id ${effect.messageId}; keep all arguments unchanged.`;
+  if ('requestId' in effect) return `The worker may have been created. Retry the exact same command with --request-id ${effect.requestId}; keep all arguments unchanged. The retry returns the existing worker instead of creating another.`;
+  return `Destroy may have started and may still be running. Run worker ${argv.join(' ')} again; the retry returns the current cleanup state.`;
+}
+function transportFailure(argv: string[], effect?: UncertainEffect) {
   return { code: 'unavailable_transport', error: 'Delegation transport failed or returned an invalid response',
-    ...(messageId ? { effect: conversationSendEffectSchema.enum.unknown, messageId,
-      instruction: `Message acceptance is unknown. Retry the exact same command with --id ${messageId}; keep all arguments unchanged.` } : {}) };
+    ...(effect ? { effect: conversationSendEffectSchema.enum.unknown, ...effect, instruction: retryInstruction(effect, argv) } : {}) };
 }
 async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help: (operation: string) => string = workerHelp): Promise<number> {
   let token: string | undefined;
@@ -279,11 +290,11 @@ async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help
       endpoint = delegationEndpoint(productEnv('DELEGATION_URL', env));
       token = z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(productEnv('DELEGATION_TOKEN', env));
     } catch { throw new DelegationPolicyError('unavailable_transport', 'Delegation session is unavailable'); }
-    let dispatchedMessageId: string | undefined;
+    let dispatched: UncertainEffect | undefined;
     try {
       if (operation === 'list') return await printWorkerList(endpoint, token, print);
       if (operation === 'inbox') return await printInbox(endpoint, token, print);
-      if (['send', 'progress', 'follow-up', 'reply'].includes(operation)) dispatchedMessageId = conversationSendRequestSchema.parse(body).id;
+      dispatched = uncertainEffect(operation, body, positionals);
       const response = await fetch(`${endpoint.href}/${path}`, { method: body === undefined ? 'GET' : 'POST', redirect: 'error',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(45_000) });
@@ -298,7 +309,7 @@ async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help
       return 'delivery' in result && result.delivery === 'not-delivered' ? 1 : 0;
     } catch (error) {
       if (error instanceof DelegationPolicyError) throw error;
-      print(transportFailure(dispatchedMessageId));
+      print(transportFailure(argv, dispatched));
       return 1;
     }
   } catch (error) {
