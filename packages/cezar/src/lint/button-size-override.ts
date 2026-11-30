@@ -8,23 +8,37 @@ const BUTTONS = new Set(['Button', 'PageShellActionButton']);
 /** A height or square-size utility, behind any variant prefix (`max-md:`, `pointer-coarse:`, `@min-[760px]:`). */
 const HEIGHT_UTILITY = /^(?:[^\s:]+:)*!?(?:h|min-h|max-h|size)-\S+$/;
 
-/** An arbitrary variant that selects a child or sibling (`[&_svg]:`, `[&>span]:`): a combinator
- *  outside the variant's own attribute selectors (`[&[class~=x]]:` still selects the button). */
-function selectsAnotherElement(variant: string): boolean {
-  if (!variant.startsWith('[&')) return false;
+/** The compound selectors of an arbitrary variant's selector (`&_button>svg` → `&`, `button`, `svg`),
+ *  split at combinators outside brackets and parentheses (`&[class~=x]` and `&:has(> b)` stay whole). */
+function compounds(selector: string): string[] {
+  const parts = [''];
   let depth = 0;
-  for (const char of variant.slice(1, -1)) {
-    if (char === '[') depth += 1;
-    else if (char === ']') depth -= 1;
-    else if (depth === 0 && /[_>+~]/.test(char)) return true;
+  for (const char of selector) {
+    if (char === '[' || char === '(') depth += 1;
+    else if (char === ']' || char === ')') depth -= 1;
+    if (depth === 0 && /[_>+~]/.test(char)) parts.push('');
+    else parts[parts.length - 1] += char;
   }
-  return false;
+  return parts.filter(Boolean);
+}
+
+/** The selector inside an arbitrary `[&…]:` variant, or undefined for any other variant. */
+function arbitrarySelector(variant: string): string | undefined {
+  return variant.startsWith('[&') && variant.endsWith(']:') ? variant.slice(1, -2) : undefined;
+}
+
+const VARIANTS = /\[[^\s]*?\]:|[^\s:[\]]+:/g;
+
+/** An arbitrary variant that selects a child or sibling (`[&_svg]:`, `[&>span]:`) rather than the element. */
+function selectsAnotherElement(variant: string): boolean {
+  const selector = arbitrarySelector(variant);
+  return selector !== undefined && compounds(selector).length > 1;
 }
 
 /** A height utility that sizes the button itself. */
 const HEIGHT_TOKEN = {
   test: (token: string) => HEIGHT_UTILITY.test(token)
-    && !(token.match(/\[[^\s]*?\]:|[^\s:[\]]+:/g) ?? []).some((variant) => selectsAnotherElement(variant.slice(0, -1))),
+    && !(token.match(VARIANTS) ?? []).some(selectsAnotherElement),
 };
 
 /** The nodes that open a lexical scope for a `const` (a function body is a block too). */
@@ -33,23 +47,28 @@ const SCOPES = ['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFu
 interface Pending { node: EsNode; tag: string; names: string[] }
 interface Scope { constants: Map<string, string[]>; pending: Pending[] }
 
-/** A container rule that sizes the buttons inside it (`[&>button]:h-11`, `max-md:[&_button]:min-h-11`)
- *  without skipping Buttons (`:not([data-button-size])`). */
+/** A container rule that sizes the buttons inside it (`[&>button]:h-11`, `max-md:[&_button]:min-h-11`):
+ *  the element it sizes is a `button` that does not skip Buttons with `:not([data-button-size])`. */
 const CONTAINER_TOKEN = {
   test: (token: string) => HEIGHT_UTILITY.test(token)
-    && (token.match(/\[[^\s]*?\]:/g) ?? []).some((variant) =>
-      variant.startsWith('[&') && /(?:^|[_>+~(])button\b/.test(variant.slice(2)) && !variant.includes('data-button-size')),
+    && (token.match(VARIANTS) ?? []).some((variant) => {
+      const sized = compounds(arbitrarySelector(variant) ?? '').slice(1).at(-1);
+      return sized !== undefined && /^button\b/.test(sized) && !sized.includes(':not([data-button-size])');
+    }),
 };
 
 const HEIGHT_STYLE_PROPS = new Set(['height', 'minHeight', 'maxHeight', 'blockSize', 'minBlockSize', 'maxBlockSize']);
 
+/** The name of an identifier node, as a list so callers can spread it. */
+function identifierName(node: EsNode): string[] {
+  const name = nameOf(node);
+  return name ? [name] : [];
+}
+
 /** The identifiers a `className` expression reads directly, in `cn(...)` arguments, conditions and templates. */
 function classIdentifiers(node: EsNode | undefined): string[] {
   if (!node) return [];
-  if (node.type === 'Identifier') {
-    const name = nameOf(node);
-    return name ? [name] : [];
-  }
+  if (node.type === 'Identifier') return identifierName(node);
   if (node.type === 'JSXExpressionContainer' || node.type === 'TSAsExpression' || node.type === 'TSNonNullExpression') {
     return classIdentifiers(child(node, 'expression'));
   }
@@ -69,10 +88,7 @@ function classIdentifiers(node: EsNode | undefined): string[] {
 /** The names a binding pattern declares: `a`, `{ a, b: c }`, `[a, ...rest]`, `a = 1`. */
 function boundNames(node: EsNode | undefined): string[] {
   if (!node) return [];
-  if (node.type === 'Identifier') {
-    const name = nameOf(node);
-    return name ? [name] : [];
-  }
+  if (node.type === 'Identifier') return identifierName(node);
   if (node.type === 'ObjectPattern') {
     return children(node, 'properties').flatMap((prop) =>
       boundNames(prop.type === 'RestElement' ? child(prop, 'argument') : child(prop, 'value')));

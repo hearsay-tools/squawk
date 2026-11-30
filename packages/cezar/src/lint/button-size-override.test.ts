@@ -75,6 +75,14 @@ describe('cez/button-size-override', () => {
     expect(scan(FILE, wrap('<DialogFooter className="[&_button]:min-h-11">x</DialogFooter>'))).toEqual([expect.stringContaining('"[&_button]:min-h-11"')]);
   });
 
+  it('blocks a container rule that selects Buttons by their marker', () => {
+    expect(scan(FILE, wrap('<div className="[&_button[data-button-size]]:h-8">x</div>'))).toEqual([expect.stringContaining('"[&_button[data-button-size]]:h-8"')]);
+  });
+
+  it('allows a container rule that sizes an icon in a button or the container itself', () => {
+    expect(scan(FILE, wrap('<div className="[&_button>svg]:size-4 [&:has(button)]:h-11">x</div>'))).toEqual([]);
+  });
+
   it('allows a container rule that skips Buttons', () => {
     expect(scan(FILE, wrap('<div className="[&_button:not([data-button-size])]:min-h-11 [&_a]:min-h-11">x</div>'))).toEqual([]);
   });
