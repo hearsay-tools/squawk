@@ -67,7 +67,7 @@ export const NEVER = [
   ] },
   { why: 'prompt text that ships', source: true, globs: [
     'packages/cezar/src/{handoff,planner}.ts', 'packages/cezar/src/delegation/provision.ts',
-    'packages/cezar/src/features/automations/prompts.ts', 'packages/cezar/src/artifacts/lifecycle.ts',
+    'packages/cezar/src/features/automations/prompts.ts', 'packages/cezar/src/task-files/lifecycle.ts',
     'packages/cezar/src/runs/auto-name.ts', 'packages/cezar/src/ci-wait/tools.ts',
   ] },
   { why: 'dependencies, build or release', globs: [
