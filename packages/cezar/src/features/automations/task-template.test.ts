@@ -308,6 +308,18 @@ describe('automation task templates', () => {
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
+  // hearsay-tools/squawk#4547: the stored flag reaches the run, so a non-autonomous schedule's task may ask.
+  it.each([true, false])('launches a scheduled run with autonomous %s from its definition', async (autonomous) => {
+    const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
+    try {
+      const store = RunStore.open(join(root, '.ai/cezar'));
+      const startRun = vi.fn(fakeManager(store).startRun);
+      const definition = { ...scheduled, task: { ...scheduled.task, autonomous } };
+      await launchScheduledRun({ root, manager: { startRun } as unknown as RunManager, store, definition, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });
+      expect(startRun).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ autonomous }));
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it('reconciles a reserved schedule receipt from automationTrigger provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
