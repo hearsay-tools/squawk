@@ -228,7 +228,7 @@ describe('the General page', () => {
     expect(status.textContent).toContain('remove it below')
   })
 
-  it('allows removing the last project when bootProject is null and navigates to /', async () => {
+  it('allows removing the last project when bootProject is null and navigates to / while the registry refetch is still pending', async () => {
     const client = seededClient({ registry: [project('demo')], bootProject: null })
     render(
       <QueryClientProvider client={client}>
@@ -243,11 +243,12 @@ describe('the General page', () => {
     expect(remove.hasAttribute('disabled')).toBe(false)
     fireEvent.click(remove)
     await screen.findByRole('alertdialog')
-    // Clear the registry cache as the invalidation refetch would so `/` renders no-projects.
-    client.setQueryData(workspaceQueryKeys.projects, { projects: [], bootProject: null, projectsDir: '~/cezar/projects' })
+    // `GET /api/v1/projects` stays pending in `serve()` to model a delayed invalidation refetch:
+    // removing the last project must still land on no-projects immediately without bouncing back.
     fireEvent.click(screen.getByRole('button', { name: 'Remove from list' }))
     await waitFor(() => {
       expect(document.querySelector('[data-route="no-projects"]')).not.toBeNull()
     })
+    expect(requests.some((req) => req.method === 'DELETE' && req.url === '/api/v1/projects/demo')).toBe(true)
   })
 })

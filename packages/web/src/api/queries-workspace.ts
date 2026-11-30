@@ -179,7 +179,15 @@ export function useRemoveProject() {
   return useMutation({
     mutationFn: (projectId: string) => removeProject(projectId),
     retry: false,
-    onSuccess: () => {
+    onSuccess: (_data, projectId) => {
+      // Remove the entry from the cached registry synchronously before caller navigation callbacks
+      // run, so navigating to `/` on a `--no-project` server cannot bounce back into the removed
+      // project while the invalidation refetch is still in flight.
+      queryClient.setQueryData<ProjectsResponse>(workspaceQueryKeys.projects, (current) =>
+        current
+          ? { ...current, projects: current.projects.filter((project) => project.id !== projectId) }
+          : current,
+      )
       void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
     },
   })

@@ -1458,6 +1458,35 @@ describe('no boot project workspace pages (hearsay-tools/squawk#4538)', () => {
     expect(location()).toBe('/p/cezar/new')
   })
 
+  it('skips missing projects when choosing the fallback on workspace pages with bootProject null', async () => {
+    const registered = [
+      project({ id: 'gone', name: 'Gone', status: 'missing' }),
+      project({ id: 'shop', name: 'Shop', status: 'ok' }),
+    ]
+    renderPalette({
+      entry: '/tasks',
+      projects: registered,
+      extraRoutes: {
+        '/api/v1/projects': { projects: registered, bootProject: null, projectsDir: '/repos' },
+        '/api/v1/health': { ...health(false), bootProject: null, repoRoot: null, repo: null },
+        '/api/v1/p/shop/run-summaries': [run({ id: 'run-shop', title: 'Shop task' })],
+        '/api/v1/p/shop/config': { defaultRunner: 'claude' },
+        '/api/v1/p/shop/runner-skills?runner=claude': { runner: 'claude', skills: [skill({ name: 'shop-skill', scope: 'repo' })], problems: [], source: 'live' },
+        '/api/v1/p/shop/ui-state': {},
+      },
+    })
+    openWith({ metaKey: true })
+    await screen.findByRole('dialog')
+    await screen.findByText('shop-skill')
+
+    const calledUrls = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/p/gone/'))).toBe(false)
+    expect(calledUrls.some((url) => url.startsWith('/api/v1/p/shop/runner-skills'))).toBe(true)
+
+    fireEvent.click(document.querySelector('[data-nav-to="/new"]') as HTMLElement)
+    expect(location()).toBe('/p/shop/new')
+  })
+
   it('hides project views and fires no project queries when bootProject is null and no projects exist', async () => {
     renderPalette({
       entry: '/',

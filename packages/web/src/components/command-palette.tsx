@@ -689,7 +689,8 @@ function resolvePaletteScope(
     if (registry.bootProject !== null) {
       return { fallbackProjectId: null, queryProjectId: undefined, fetchProjectQueries: true, hasProjectScope: true, runsProjectId: registry.bootProject }
     }
-    const fallbackProjectId = orderProjects(registry.projects, null, projectOrder)[0]?.id ?? null
+    const fallbackProjectId =
+      orderProjects(registry.projects, null, projectOrder).find((project) => project.status !== 'missing')?.id ?? null
     const hasProject = fallbackProjectId !== null
     return {
       fallbackProjectId,
