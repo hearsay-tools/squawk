@@ -13,6 +13,7 @@ import type {
   CreateHostInput,
   HostResponse,
   HostsListResponse,
+  HostsProjectsResponse,
   RemoveHostResponse,
   UpdateHostInput,
 } from '@open-mercato/cezar-contract/hosts';
@@ -25,6 +26,9 @@ export type HostsRoutesSchema = {
     $post:
       | JsonEndpoint<{ json: CreateHostInput }, HostResponse, 201>
       | ErrorEndpoint<{ json: CreateHostInput }, 400 | 409 | 500>;
+  };
+  '/api/v1/hosts/projects': {
+    $get: JsonEndpoint<Record<never, never>, HostsProjectsResponse, 200>;
   };
   '/api/v1/hosts/:id': {
     $patch:

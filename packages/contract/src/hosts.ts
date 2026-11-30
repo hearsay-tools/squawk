@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectListEntrySchema } from './projects.ts';
 
 /**
  * Multi-host cockpit contract (`packages/contract/src/hosts.ts`, spec
@@ -354,3 +355,51 @@ export const hostServerActiveTasksResultSchema = z.object({
   activeCount: z.number().int().min(0),
 });
 export type HostServerActiveTasksResult = z.infer<typeof hostServerActiveTasksResultSchema>;
+
+/**
+ * Machine-readable error codes returned by the main server's host gateway
+ * (`ALL /api/v1/hosts/:hostId/api/v1/*`, spec § Architecture 3 & § 6, hearsay-tools/squawk#4540).
+ */
+export const HOST_GATEWAY_ERROR_CODES = [
+  'host-unreachable',
+  'host-version-mismatch',
+  'host-not-hosted',
+  'host-identity-changed',
+  'host-several-servers',
+  'host-paused',
+  'host-upgrade-unsupported',
+  'host-unexpected-redirect',
+] as const;
+export const hostGatewayErrorCodeSchema = z.enum(HOST_GATEWAY_ERROR_CODES);
+export type HostGatewayErrorCode = z.infer<typeof hostGatewayErrorCodeSchema>;
+
+/** Error body returned by the host gateway on 400 / 409 / 502 refusals. */
+export const hostGatewayErrorResponseSchema = z.object({
+  code: hostGatewayErrorCodeSchema,
+  error: z.string().min(1),
+});
+export type HostGatewayErrorResponse = z.infer<typeof hostGatewayErrorResponseSchema>;
+
+/**
+ * Per-host project listing in `GET /api/v1/hosts/projects` (spec § Architecture 4,
+ * hearsay-tools/squawk#4540). Every session may read it, so it carries ONLY `id`, `label`,
+ * `state`, and `projects` (never `reason`, `sshAlias`, or other admin-only host fields).
+ */
+export const hostProjectsEntrySchema = z.object({
+  id: hostIdSchema,
+  label: hostLabelSchema,
+  state: hostStateSchema,
+  projects: z.array(projectListEntrySchema),
+});
+export type HostProjectsEntry = z.infer<typeof hostProjectsEntrySchema>;
+
+/** `GET /api/v1/hosts/projects` response: local projects plus every saved host's state and projects. */
+export const hostsProjectsResponseSchema = z.object({
+  local: z.object({
+    projects: z.array(projectListEntrySchema),
+    bootProject: z.string().nullable(),
+  }),
+  hosts: z.array(hostProjectsEntrySchema),
+  warning: z.string().optional(),
+});
+export type HostsProjectsResponse = z.infer<typeof hostsProjectsResponseSchema>;
