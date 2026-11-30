@@ -99,7 +99,7 @@ afterAll(async () => {
 describe('the Changes tab against a live dry run', () => {
   it('the Session header tab navigates to /changes: tree, toolbar and the real diff', () => {
     browser.goto(`${baseUrl}${scoped(`/tasks/${runId}`)}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="review-panel"]') !== null && document.querySelector('[data-slot="diff-file"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null && document.querySelector('[data-slot="diff-file"]') !== null`)
     browser.evaluate(`document.fonts.ready.then(() => true)`)
     // Thread arrival intentionally follows the tail. A real upward navigation key releases it;
     // click's programmatic scrollIntoView alone is not reader intent and can be re-pinned.
@@ -116,6 +116,11 @@ describe('the Changes tab against a live dry run', () => {
       throw error
     }
     expect(browser.url()).toBe(`${baseUrl}${scoped(`/tasks/${runId}/changes`)}`)
+
+    // The review strip stays on the Changes tab, and Accept is its only gold button: the
+    // toolbar's Commit is an outline button while the run is at review (hearsay-tools/squawk#4375).
+    expect(browser.isVisible('[data-slot="review-strip"] [data-slot="review-accept"]')).toBe(true)
+    expect(browser.evaluate(`document.querySelector('[data-slot="git-toolbar"] [data-action="commit"]')?.dataset.variant`)).toBe('outline')
 
     // The Changes tab is the active one now, with its changed-file count at every width
     // (hearsay-tools/cezarion#1333): the mock changes one file.

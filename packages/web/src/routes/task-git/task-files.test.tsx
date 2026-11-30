@@ -2,7 +2,7 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-clie
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
@@ -10,12 +10,14 @@ import type { ApiRun, HealthResponse, WorktreeEntry } from '@open-mercato/cezar-
 
 import { clearFilesViewMemory } from './files-view-memory'
 import { TaskReportRoute } from './report-reader'
+import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
 import { TaskFilesRoute } from './task-files'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   clearFilesViewMemory()
+  resetSelectedFiles()
 })
 
 // ---- fixtures --------------------------------------------------------------------------------
@@ -74,6 +76,9 @@ const FILES: Record<string, WorktreeEntry> = {
   'huge.html': { type: 'file', path: 'huge.html', size: 900_000, binary: false, tooLarge: true },
   'report.html': { type: 'file', path: 'report.html', size: 22, binary: false, tooLarge: false, content: '<h1>Quarterly</h1>' },
 }
+
+/** A published artifact; its date is only displayed. */
+const SNAPSHOT = { id: 'report', name: 'decision.txt', createdAt: '2026-09-23T00:00:00Z', size: 8 }
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -362,7 +367,7 @@ describe('the Files tab route', () => {
   it('opens a published snapshot even after the worktree is gone', async () => {
     stubFetch({
       'GET /api/v1/runs/r1/files?path=': () => jsonResponse({ error: 'Worktree removed' }, 409),
-      'GET /api/v1/runs/r1/artifacts/report': () => jsonResponse({ type: 'file', path: 'decision.txt', source: 'artifact', size: 8, binary: false, tooLarge: false, content: 'snapshot', artifact: { id: 'report', name: 'decision.txt', createdAt: '2026-09-23T00:00:00Z', size: 8 } }),
+      'GET /api/v1/runs/r1/artifacts/report': () => jsonResponse({ type: 'file', path: 'decision.txt', source: 'artifact', size: 8, binary: false, tooLarge: false, content: 'snapshot', artifact: SNAPSHOT }),
     })
     renderFilesRoute('?artifact=report')
     await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain('snapshot'))
@@ -565,4 +570,96 @@ it('strips absolute worktree prefixes in the file preview header', async () => {
     expect(document.querySelector('[data-slot="file-preview-head"]')?.textContent).toContain('src/auth/tokens.ts'),
   )
   expect(document.querySelector('[data-slot="file-preview-head"]')?.textContent).not.toContain('.ai/cezar/worktrees')
+})
+
+describe('the task\'s selected file on the Files tab', () => {
+  function LocationProbe() {
+    const location = useLocation()
+    return <output data-slot="location" data-navigation={useNavigationType()}>{location.pathname + location.search}</output>
+  }
+
+  /** Files reached the way a tab click reaches it: a pushed navigation from another page. */
+  function renderFromElsewhere() {
+    function GoToFiles() {
+      const navigate = useNavigate()
+      return <button onClick={() => void navigate('/tasks/r1/files')}>Go to Files</button>
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/elsewhere']}>
+          <HistoryBack />
+          <GoToFiles />
+          <LocationProbe />
+          <ShellMain>
+            <Routes>
+              <Route path="/elsewhere" element={<p>elsewhere</p>} />
+              <Route path="/tasks/:id/files" element={<TaskFilesRoute />} />
+            </Routes>
+          </ShellMain>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Files' }))
+  }
+  const location = () => document.querySelector('[data-slot="location"]')!
+
+  it('opens the selected file when the visit names no file, replacing the bare URL', async () => {
+    setSelectedFile('r1', 'hello.ts')
+    stubFetch()
+    renderFromElsewhere()
+
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain("export const hi = 'world'"))
+    expect(location().textContent).toBe('/tasks/r1/files?path=hello.ts')
+    expect(location().getAttribute('data-navigation')).toBe('REPLACE')
+    fireEvent.click(screen.getByRole('button', { name: 'History Back' }))
+    await screen.findByText('elsewhere')
+  })
+
+  it('opens the selected file even when it is no longer changed', async () => {
+    setSelectedFile('r1', 'src/nested.md')
+    stubFetch()
+    renderFromElsewhere()
+
+    await waitFor(() => expect(location().textContent).toBe('/tasks/r1/files?path=src%2Fnested.md'))
+  })
+
+  it('keeps the file a URL names over the selected file', async () => {
+    setSelectedFile('r1', 'logo.png')
+    stubFetch()
+    renderFilesRoute('?path=hello.ts')
+
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain("export const hi = 'world'"))
+    expect(selectedFile('r1')).toBe('hello.ts')
+  })
+
+  it('stores an absolute worktree path from a file link as the path the Git tabs compare', async () => {
+    stubFetch()
+    renderFilesRoute(`?path=${encodeURIComponent('/tmp/wt/r1/hello.ts')}`)
+
+    await waitFor(() => expect(selectedFile('r1')).toBe('hello.ts'))
+  })
+
+  it('stays bare on Back or Forward to a bare entry', async () => {
+    setSelectedFile('r1', 'hello.ts')
+    stubFetch()
+    renderFilesRoute()
+
+    await waitFor(() => expect(treeButton('files-file', 'hello.ts')).not.toBeNull())
+    expect(document.querySelector('[data-slot="file-preview-code"]')).toBeNull()
+  })
+
+  it('makes a picked file the task\'s selected file, but not a published artifact', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/artifacts': () => jsonResponse({ artifacts: [SNAPSHOT] }),
+      'GET /api/v1/runs/r1/artifacts/report': () => jsonResponse({ type: 'file', path: 'decision.txt', source: 'artifact', size: 8, binary: false, tooLarge: false, content: 'snapshot', artifact: SNAPSHOT }),
+    })
+    renderFilesRoute()
+
+    await openFile('hello.ts')
+    await waitFor(() => expect(selectedFile('r1')).toBe('hello.ts'))
+    fireEvent.click(await screen.findByRole('button', { name: 'decision.txt' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain('snapshot'))
+
+    expect(selectedFile('r1')).toBe('hello.ts')
+  })
 })

@@ -5,7 +5,7 @@ import type { StatusDotTone } from '@/components/status-dot'
 import { shortAge } from '@/lib/format'
 
 import type { ThreadPreviewServer } from '../thread-state'
-import { readPanePercent, readPreviewMemory, rememberPanePercent, rememberPreview, type PreviewTarget } from './preview-memory'
+import { readPanePercent, readPreviewMemory, readSplitWorkbench, rememberPanePercent, rememberPreview, rememberSplitWorkbench, type PreviewTarget } from './preview-memory'
 import { PREVIEW_DOCK_QUERY } from './use-media-query'
 
 /**
@@ -115,6 +115,39 @@ export function usePreviewPane(): PreviewPane | null {
   return useContext(PreviewPaneContext)
 }
 
+/**
+ * What the split's right pane shows (hearsay-tools/squawk#4375): the report reader, the live
+ * preview or the Changes pane, never two at once. A report opened over another pane covers it
+ * until it closes; live preview and the Changes pane each close the other when they open.
+ */
+export type SplitPaneKind = 'report' | 'preview' | 'changes'
+
+export function splitPaneKind(open: { report: boolean; preview: boolean; changes: boolean }): SplitPaneKind | null {
+  return open.report ? 'report' : open.preview ? 'preview' : open.changes ? 'changes' : null
+}
+
+/**
+ * The split workbench: Session on the left, the task's Changes pane on the right, from 1280 px
+ * (hearsay-tools/squawk#4375). The header toggle and the transcript's file links speak through it.
+ * `null` outside a task view.
+ */
+export interface SplitWorkbench {
+  /** The viewport is wide enough to offer it. */
+  available: boolean
+  /** The Changes pane shows beside Session now. */
+  showing: boolean
+  /** On: close live preview and the report reader, and show Session with the pane. Off: back to tabs. */
+  setOn(on: boolean): void
+  /** While the pane shows, select and reveal a changed file there and answer true; otherwise false. */
+  revealChange(path: string): boolean
+}
+
+export const SplitWorkbenchContext = createContext<SplitWorkbench | null>(null)
+
+export function useSplitWorkbench(): SplitWorkbench | null {
+  return useContext(SplitWorkbenchContext)
+}
+
 export interface PreviewPaneState extends PreviewPane {
   /** The latest open request; a new object per call, so asking for the same port twice re-fires. */
   request: PreviewOpenRequest | undefined
@@ -124,6 +157,10 @@ export interface PreviewPaneState extends PreviewPane {
   target: PreviewTarget | undefined
   /** The pane's share of the split, in percent. */
   percent: number
+  /** The split workbench is on in this browser; it shows only on Session from 1280 px. */
+  changes: boolean
+  /** Turn the split workbench on (closing live preview) or off, for every task in this browser. */
+  setChanges(on: boolean): void
   closePane(): void
   showSession(): void
   setLive(live: boolean): void
@@ -176,6 +213,7 @@ export function usePreviewPaneState(scope?: string, worktreeGone = false): Previ
   const [session, setSession] = useState(initial.session)
   const [request, setRequest] = useState<PreviewOpenRequest | undefined>(initial.request)
   const [percent, setPercentState] = useState(initial.percent)
+  const [changes, setChangesState] = useState(readSplitWorkbench)
   const [current, setCurrent] = useState(scope)
   const openRef = useRef(open)
   openRef.current = open
@@ -204,8 +242,16 @@ export function usePreviewPaneState(scope?: string, worktreeGone = false): Previ
     },
     [scope],
   )
+  const changesRef = useRef(changes)
+  changesRef.current = changes
+  const setChanges = useCallback((on: boolean) => {
+    setChangesState(on)
+    rememberSplitWorkbench(on)
+  }, [])
   const openPane = useCallback(
     (next: PreviewOpenRequest) => {
+      // Live preview takes the pane: the split workbench turns off.
+      if (changesRef.current) setChanges(false)
       setRequest({ ...next })
       const shown: PreviewTarget | undefined = next.port !== undefined ? { port: next.port } : next.agent ? { agent: true } : undefined
       setSession(false)
@@ -222,7 +268,7 @@ export function usePreviewPaneState(scope?: string, worktreeGone = false): Previ
         save({ open: true })
       }
     },
-    [save],
+    [save, setChanges],
   )
   const closePane = useCallback(() => {
     setOpen(false)
@@ -247,8 +293,16 @@ export function usePreviewPaneState(scope?: string, worktreeGone = false): Previ
   )
   const showSession = useCallback(() => setSession(true), [])
   const port = targetPort(target)
+  const turnChanges = useCallback(
+    (on: boolean) => {
+      // The Changes pane takes the pane: live preview closes, as its own close button would.
+      if (on && openRef.current) closePane()
+      setChanges(on)
+    },
+    [closePane, setChanges],
+  )
   return useMemo(
-    () => ({ open, live, port, target, percent, request, session, openPane, closePane, showSession, setLive, setTarget, setPercent }),
-    [open, live, port, target, percent, request, session, openPane, closePane, showSession, setTarget, setPercent],
+    () => ({ open, live, port, target, percent, request, session, changes, openPane, closePane, showSession, setLive, setTarget, setPercent, setChanges: turnChanges }),
+    [open, live, port, target, percent, request, session, changes, openPane, closePane, showSession, setTarget, setPercent, turnChanges],
   )
 }

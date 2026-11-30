@@ -129,3 +129,38 @@
 @media (prefers-reduced-motion: reduce) {
   .preview-progress { animation: none; width: 40%; }
 }
+
+/* The task layout (hearsay-tools/squawk#4375): the routed tab, then the review strip. On the git
+ * tabs it adds no box, so the strip sticks to the bottom of the shell's scrolling main. Session
+ * locks to the main's height with its own transcript scroller, so there the layout is a column:
+ * the thread takes what the strip leaves. */
+[data-slot='task-layout'] { display: contents; }
+[data-slot='task-layout']:has([data-route='task-thread']) {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open']:has([data-route='task-thread']),
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='closed'] > [data-slot='task-main'] > [data-route='task-thread'] {
+  flex: 1 1 0;
+  min-block-size: 0;
+}
+/* Session with the review strip below it: the split is bounded by the column, so its pane takes
+ * the split's height, not the whole main's, and the strip never covers the pane's last rows. */
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open']:has([data-route='task-thread']) > .preview-pane {
+  align-self: stretch;
+  height: auto;
+  min-block-size: 0;
+}
+
+
+/* The split workbench's Changes pane (hearsay-tools/squawk#4375): narrower than a page, so below
+ * 900px of pane the file tree stacks above the diff, as on a phone, and the diff keeps the width. */
+[data-slot='changes-split-pane'] { container-type: inline-size; }
+@container (max-width: 899px) {
+  [data-slot='changes-split-pane'] [data-slot='code-workbench'] { flex-direction: column; align-items: stretch; gap: 1rem; }
+  [data-slot='changes-split-pane'] [data-slot='changes-tree-pane'] { position: static; inline-size: 100%; max-block-size: 12rem; }
+  [data-slot='changes-split-pane'] [data-slot='workbench-divider'] { display: none; }
+}

@@ -42,7 +42,6 @@ import { WorkingIndicator } from './thread-items'
 import { useContinueAction } from './follow-up-engine'
 import { findSubagent, subagentEntries } from './subagent-dock'
 import { SubagentSheet } from './subagent-sheet'
-import { AcceptCelebration } from './review-panel'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
@@ -65,7 +64,7 @@ import { AskOriginMarker, pinnedAnswerControl, pinnedAskFocus } from './pending-
 import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
 import { ThreadDecisionZone } from './decision-zone'
-import { useSplitPaneOpen } from './preview/preview-split'
+import { useSplitPaneKind, useSplitPaneOpen } from './preview/preview-split'
 import { usePreviewPane } from './preview/preview-state'
 import { useMediaQuery } from './preview/use-media-query'
 import {
@@ -385,8 +384,6 @@ export function ThreadView({
         ) : null}
       </div>
 
-      <AcceptCelebration status={run.status} />
-
       <SubagentSheet
         runId={run.id}
         renderAsk={renderAsk}
@@ -542,6 +539,8 @@ function ThreadTranscript({
   run, thread, history, footer, issueUrl, sections, renderAsk, renderPermission,
   messageActions, scroll, mode, taskTitles, recipientBackends,
 }: ThreadTranscriptProps) {
+  // The split workbench's Changes pane already shows the diff beside the transcript.
+  const changesBeside = useSplitPaneKind() === 'changes'
   return (
     <div data-slot="session-conversation" className="mx-auto flex w-full max-w-[var(--measure)] flex-1 flex-col gap-2.5 px-[18px] py-3 [padding-block-end:12px] md:gap-3.5 md:px-16 md:py-5 md:[padding-block-end:24px]">
       {history ? (
@@ -615,9 +614,10 @@ function ThreadTranscript({
         </div>
       ) : null}
 
-      {/* Review gate diff stays inside the scrollable transcript; the compact review action bar
-          lives in the fixed bottom DecisionZone (hearsay-tools/squawk#4374). */}
-      {run.status === 'review' ? <RunDiff runId={run.id} /> : null}
+      {/* Review gate diff stays inside the scrollable transcript, unless the split workbench shows
+          the Changes pane beside it; the review strip the task layout pins below every tab holds
+          the gate's actions (hearsay-tools/squawk#4375). */}
+      {run.status === 'review' && !changesBeside ? <RunDiff runId={run.id} /> : null}
     </div>
   )
 }

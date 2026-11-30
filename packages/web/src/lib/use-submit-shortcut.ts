@@ -51,6 +51,16 @@ export function isSubmitShortcut(event: SubmitShortcutEvent): boolean {
   return !isCoarsePointerSurface()
 }
 
+/** The keydown fields a React textarea event carries; IME composition sits on `nativeEvent`. */
+export type ChordSubmitEvent = Omit<SubmitShortcutEvent, 'isComposing'> & { nativeEvent: { isComposing: boolean } }
+
+/** The rule for multi-line prose boxes (review notes, line notes, commit messages): only ⌘↵ /
+ *  Ctrl+↵ send, and plain Enter stays a newline on every device. */
+export function isChordSubmit(event: ChordSubmitEvent): boolean {
+  const { nativeEvent, ...keys } = event
+  return isSubmitShortcut({ ...keys, isComposing: nativeEvent.isComposing }) && (event.metaKey || event.ctrlKey)
+}
+
 /** The kbd hint next to a submit button, in the platform's own symbols (spec: "kbd hints
  *  render the platform's symbol"): ⌘↵ on Apple hardware, Ctrl+↵ everywhere else. The platform
  *  string is injectable for tests; the default reads the browser's. */

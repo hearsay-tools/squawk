@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { taskFileHref } from './file-links'
+import { taskFileHref, worktreeRelative } from './file-links'
 
 const context = { runId: 'task', projectId: 'project' }
 describe('task file links', () => {
@@ -57,3 +57,17 @@ describe('task file links', () => {
     expect(taskFileHref('next.md', { ...context, basePath: '/repo/docs/ADR.md' })).toBe('/p/project/tasks/task/files?path=%2Frepo%2Fdocs%2Fnext.md')
   })
 })
+
+describe('worktreeRelative', () => {
+  it.each([
+    ['/w/repo/src/a.ts', '/w/repo', 'src/a.ts'],
+    ['/w/repo/src/a.ts', '/w/repo/', 'src/a.ts'],
+    ['./src/a.ts', '/w/repo', 'src/a.ts'],
+    ['src/a.ts', undefined, 'src/a.ts'],
+    ['/elsewhere/a.ts', '/w/repo', '/elsewhere/a.ts'],
+    ['/w/repository/a.ts', '/w/repo', '/w/repository/a.ts'],
+  ])('%s in %s reads %s', (path, worktree, relative) => {
+    expect(worktreeRelative(path, worktree)).toBe(relative)
+  })
+})
+

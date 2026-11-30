@@ -1,7 +1,7 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
@@ -9,13 +9,16 @@ import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse } from '@open
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
 
+import { resetReviewNotesDrafts, reviewNotesDraft } from '../task-thread/review-notes-drafts'
 import { GitToolbar } from './git-toolbar'
-import { TaskChangesRoute } from './task-changes'
+import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
+import { ChangesPane, TaskChangesRoute } from './task-changes'
 
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
   vi.unstubAllGlobals()
+  resetSelectedFiles()
 })
 
 // ---- fixtures --------------------------------------------------------------------------------
@@ -446,7 +449,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     )
 
   it('keeps the layout and wrap toggles live when preview is stale and its switch is gone', () => {
-    const bar: GitActionBar = { primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] }
+    const bar: GitActionBar = { primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] }
     const { rerender } = render(
       <GitToolbar bar={bar} mode="unified" wrap={false} preview onPreviewChange={noop} onModeChange={noop} onWrapChange={noop} onAction={noop} />,
     )
@@ -462,7 +465,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
 
   it('disabled entries render disabled with the policy reason as the tooltip', () => {
     renderToolbar({
-      primary: { id: 'commit', label: 'Commit', enabled: false, reason: 'Commit unavailable — no changes to commit' },
+      primary: { id: 'commit', label: 'Commit', enabled: false, reason: 'Commit unavailable — no changes to commit' }, primaryVariant: 'primary',
       secondary: [
         { id: 'push', label: 'Push', enabled: false, reason: 'Push unavailable — no remote configured' },
       ],
@@ -480,7 +483,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
 
   it('view-pr renders as a real external link carrying the policy href', () => {
     renderToolbar({
-      primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'https://github.com/acme/demo/pull/7' },
+      primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'https://github.com/acme/demo/pull/7' }, primaryVariant: 'primary',
       secondary: [{ id: 'commit', label: 'Commit', enabled: true }],
       menu: [],
     })
@@ -494,7 +497,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     render(
       <GitToolbar
         bar={{
-          primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'javascript:void(0)' },
+          primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'javascript:void(0)' }, primaryVariant: 'primary',
           secondary: [],
           menu: [],
         }}
@@ -514,8 +517,16 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     expect(onAction).not.toHaveBeenCalled()
   })
 
+  it('draws the primary in the variant the policy gives it', () => {
+    const { unmount } = renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'outline', secondary: [], menu: [] })
+    expect(screen.getByRole('button', { name: 'Commit' }).dataset.variant).toBe('outline')
+    unmount()
+    renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] })
+    expect(screen.getByRole('button', { name: 'Commit' }).dataset.variant).toBe('primary')
+  })
+
   it('shows the branch chip and the aggregate ± stat', () => {
-    renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] })
+    renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] })
     expect(document.querySelector('[data-slot="branch-chip"]')?.textContent).toContain('cez/abc12345')
     const stat = document.querySelector('[data-slot="changes-stat"]')?.textContent
     expect(stat).toContain('+12')
@@ -527,7 +538,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     const onWrapChange = vi.fn()
     render(
       <GitToolbar
-        bar={{ primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] }}
+        bar={{ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] }}
         mode="unified"
         wrap={false}
         onModeChange={onModeChange}
@@ -630,5 +641,171 @@ describe('Changes tab action and file outcomes', () => {
     expect(screen.queryByRole('heading', { name: 'Unavailable' })).toBeNull()
     expect(document.querySelector('[data-slot="diff-markdown-preview"]')?.textContent).toContain('one')
     expect(sent.some((request) => request.path === '/api/v1/runs/r1/files?path=notes.md')).toBe(true)
+  })
+})
+
+describe('diff line notes on the Changes tab', () => {
+  afterEach(() => resetReviewNotesDrafts())
+
+  it('adds a line note to the Send back draft while the task waits for review', async () => {
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add a note on line 3' })[0]!)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' }), { target: { value: 'Name it' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(reviewNotesDraft('r1')).toEqual({ open: true, notes: '- `src/util/a.ts:3` — Name it' })
+  })
+
+  it('drops an unsaved line note when the Changes tab moves to another task', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r2': () => jsonResponse({ ...RUN, id: 'r2', worktreePath: '/tmp/wt/r2' }),
+      'GET /api/v1/runs/r2/changes': () => jsonResponse(CHANGES),
+    })
+    function GoToR2() {
+      const navigate = useNavigate()
+      return <button onClick={() => void navigate('/tasks/r2/changes')}>Go to r2</button>
+    }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <GoToR2 />
+          <Routes>
+            <Route path="/tasks/:id/changes" element={<TaskChangesRoute />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add a note on line 3' })[0]!)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' }), { target: { value: 'For r1 only' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to r2' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="run-header"]')?.textContent ?? '').not.toBe(''))
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(screen.queryByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' })).toBeNull()
+  })
+
+  it('offers no line notes when the task is not at its review gate', async () => {
+    stubFetch({ 'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, status: RUN_STATUS.done }) })
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull()
+  })
+})
+
+describe('the task\'s selected file on the Changes tab', () => {
+  const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+  afterEach(() => {
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  /** The file cards the diff scrolled into view, by path. */
+  function scrolledPaths() {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    return () => scrollIntoView.mock.contexts
+      .map((element) => (element as HTMLElement).dataset.path)
+      .filter((path) => path !== undefined)
+  }
+
+  it('opens at the task\'s selected file once the changes load', async () => {
+    const scrolled = scrolledPaths()
+    setSelectedFile('r1', 'src/util/a.ts')
+    stubFetch()
+    renderChangesRoute()
+
+    await waitFor(() => expect(scrolled()).toEqual(['src/util/a.ts']))
+    expect(document.querySelector('[data-slot="tree-file"][aria-current="true"]')?.getAttribute('data-path')).toBe('src/util/a.ts')
+  })
+
+  it('stays at the top when the selected file is no longer changed', async () => {
+    const scrolled = scrolledPaths()
+    setSelectedFile('r1', 'src/removed.ts')
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(scrolled()).toEqual([])
+  })
+
+  it('makes a file picked in the tree the task\'s selected file', async () => {
+    const scrolled = scrolledPaths()
+    stubFetch()
+    renderChangesRoute()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+
+    fireEvent.click(document.querySelector('[data-slot="tree-file"][data-path="notes.md"]')!)
+
+    expect(selectedFile('r1')).toBe('notes.md')
+    expect(scrolled()).toEqual(['notes.md'])
+  })
+})
+
+describe('ChangesPane', () => {
+  it('renders the tree and the diff without the run header or git toolbar, with line notes and the selected file', async () => {
+    const scrollIntoView = vi.fn()
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    setSelectedFile('r1', 'notes.md')
+    stubFetch()
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <ChangesPane run={RUN} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    expect(document.querySelector('[data-slot="run-header"]')).toBeNull()
+    expect(document.querySelector('[data-slot="git-toolbar"]')).toBeNull()
+    expect(document.querySelector('[data-slot="changes-tree"]')).not.toBeNull()
+    await waitFor(() => expect((scrollIntoView.mock.contexts[0] as HTMLElement | undefined)?.dataset.path).toBe('notes.md'))
+    expect(screen.getAllByRole('button', { name: 'Add a note on this hunk' })).toHaveLength(2)
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  const renderPane = (revealRef?: { current: ((path: string) => boolean) | null }) =>
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <ChangesPane run={RUN} revealRef={revealRef} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+  it('reveals a changed file through revealRef and refuses any other path (split workbench)', async () => {
+    const scrollIntoView = vi.fn()
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    stubFetch()
+    const revealRef: { current: ((path: string) => boolean) | null } = { current: null }
+    const view = renderPane(revealRef)
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    expect(revealRef.current?.('README.md')).toBe(false)
+    expect(selectedFile('r1')).toBeNull()
+    let revealed: boolean | undefined
+    act(() => { revealed = revealRef.current?.('src/util/a.ts') })
+    expect(revealed).toBe(true)
+    expect(selectedFile('r1')).toBe('src/util/a.ts')
+    await waitFor(() => expect((scrollIntoView.mock.contexts.at(-1) as HTMLElement | undefined)?.dataset.path).toBe('src/util/a.ts'))
+    view.unmount()
+    expect(revealRef.current).toBeNull()
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  it('shows the 409 and empty states in the pane too', async () => {
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — removed' }, 409) })
+    const view = renderPane()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'No changes to show' })).toBeTruthy())
+    view.unmount()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }) })
+    renderPane()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'No changes yet' })).toBeTruthy())
   })
 })
