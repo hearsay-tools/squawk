@@ -95,17 +95,21 @@ describe('remote host-server start methods (hearsay-tools/squawk#4539)', () => {
 
   it('spawns hosted hsq serve via systemd-run --user or detached-process helper with --start-claim', async () => {
     const runCommand = fakeRunner(() => ({ code: 0, stdout: '', stderr: '' }));
+    const sysEnv = { PATH: '/usr/bin', HSQ_HOME: root, CEZ_HOME: root, GITHUB_TOKEN: 'gho_secret_token', ANTHROPIC_API_KEY: 'sk-ant-secret' };
     const sysSpawned = await spawnHostServerProcess(
-      { method: 'systemd-user', home, starterInstallId: 'main-1', entryArgv: ['/usr/bin/node', '/opt/hsq/dist/hsq.js'], env: { PATH: '/usr/bin', HSQ_HOME: root, CEZ_HOME: root } },
+      { method: 'systemd-user', home, starterInstallId: 'main-1', entryArgv: ['/usr/bin/node', '/opt/${USER}/hsq/dist/hsq.js'], env: sysEnv },
       { runCommand },
     );
     expect(sysSpawned.method).toBe('systemd-user');
     expect(sysSpawned.unitName).toMatch(/^hsq-host-server-/);
     expect(runCommand).toHaveBeenCalledWith(
       'systemd-run',
-      expect.arrayContaining(['--user', '--collect', '--no-block', '--setenv=HSQ_REMOTE=1', `--setenv=HSQ_HOME=${root}`, `--setenv=CEZ_HOME=${root}`, '--', '/usr/bin/node', '/opt/hsq/dist/hsq.js', 'serve', '--no-project', '--no-open', '--port', '0', '--bind-host', '127.0.0.1', '--start-claim', 'main-1']),
+      expect.arrayContaining(['--user', '--collect', '--no-block', '--setenv=HSQ_REMOTE=1', `--setenv=HSQ_HOME=${root}`, `--setenv=CEZ_HOME=${root}`, '--setenv=GITHUB_TOKEN', '--setenv=ANTHROPIC_API_KEY', '--', '/usr/bin/node', '/opt/$${USER}/hsq/dist/hsq.js', 'serve', '--no-project', '--no-open', '--port', '0', '--bind-host', '127.0.0.1', '--start-claim', 'main-1']),
       expect.any(Number),
+      sysEnv,
     );
+    const passedArgs = runCommand.mock.calls[0]?.[1] as string[];
+    expect(passedArgs.join(' ')).not.toMatch(/gho_secret_token|sk-ant-secret/);
 
     const child = Object.assign(new EventEmitter(), { unref: vi.fn() }) as unknown as ChildProcess;
     const spawnDetachedProcess = vi.fn(() => { queueMicrotask(() => child.emit('spawn')); return child; });

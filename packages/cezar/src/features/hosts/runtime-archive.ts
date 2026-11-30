@@ -753,9 +753,9 @@ export async function finalizeStagedRuntime(input: {
 
   activeTempDirs.add(stagedRoot);
   try {
-    if (!existsSync(join(stagedRoot, OWNER_FILE_NAME))) {
-      writeTempOwnerAtomically(stagedRoot);
-    }
+    // Always refresh owner.json to this process so retrying a previously dead install reclaims
+    // ownership before verification and another process's sweep cannot delete the staged folder.
+    writeTempOwnerAtomically(stagedRoot);
     sweepStaleRuntimeTempDirs(input.home, deps);
     const verify = deps.verifyRuntime ?? verifyStagedRuntime;
     await verify(pkgDir, version);

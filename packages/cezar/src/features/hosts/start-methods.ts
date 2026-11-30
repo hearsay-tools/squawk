@@ -44,7 +44,12 @@ export type StartMethodDetection =
 export interface StartMethodsDeps {
   platform?: NodeJS.Platform | undefined;
   username?: string | undefined;
-  runCommand?: ((file: string, args: readonly string[], timeoutMs?: number) => Promise<StartMethodCommandResult>) | undefined;
+  runCommand?: (
+    file: string,
+    args: readonly string[],
+    timeoutMs?: number,
+    env?: NodeJS.ProcessEnv,
+  ) => Promise<StartMethodCommandResult>;
   pathExists?: ((path: string) => boolean) | undefined;
   spawnDetachedProcess?: typeof spawnDetached | undefined;
 }
@@ -53,12 +58,14 @@ export async function defaultRunCommand(
   file: string,
   args: readonly string[],
   timeoutMs = PROBE_TIMEOUT_MS,
+  env?: NodeJS.ProcessEnv,
 ): Promise<StartMethodCommandResult> {
   try {
     const result = await execFile(file, [...args], {
       encoding: 'utf8',
       timeout: timeoutMs,
       maxBuffer: 1024 * 1024,
+      ...(env !== undefined ? { env } : {}),
     });
     return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
@@ -208,7 +215,7 @@ function buildHostedServerEnv(baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 function buildSystemdEnvArgs(baseEnv: NodeJS.ProcessEnv): string[] {
-  const pairs: Array<[string, string | undefined]> = [
+  const explicitPairs: Array<[string, string | undefined]> = [
     ['HSQ_REMOTE', '1'],
     ['PATH', baseEnv.PATH],
     ['HOME', baseEnv.HOME],
@@ -221,9 +228,38 @@ function buildSystemdEnvArgs(baseEnv: NodeJS.ProcessEnv): string[] {
     ['CEZ_HOME', legacyHomeEnv(baseEnv)],
     ['HSQ_DRY_RUN', productEnv('DRY_RUN', baseEnv)],
   ];
-  return pairs
+  // Forward supported auth/credential env vars by NAME ONLY (`--setenv=NAME`) so systemd-run copies
+  // values from its own environment and never exposes secret values in argv or `/proc/<pid>/cmdline`.
+  const inheritedPairs: Array<[string, string | undefined]> = [
+    ['GITHUB_TOKEN', baseEnv.GITHUB_TOKEN],
+    ['GH_TOKEN', baseEnv.GH_TOKEN],
+    ['GH_ENTERPRISE_TOKEN', baseEnv.GH_ENTERPRISE_TOKEN],
+    ['GITHUB_ENTERPRISE_TOKEN', baseEnv.GITHUB_ENTERPRISE_TOKEN],
+    ['GH_HOST', baseEnv.GH_HOST],
+    ['GH_CONFIG_DIR', baseEnv.GH_CONFIG_DIR],
+    ['ANTHROPIC_API_KEY', baseEnv.ANTHROPIC_API_KEY],
+    ['ANTHROPIC_AUTH_TOKEN', baseEnv.ANTHROPIC_AUTH_TOKEN],
+    ['OPENAI_API_KEY', baseEnv.OPENAI_API_KEY],
+    ['GEMINI_API_KEY', baseEnv.GEMINI_API_KEY],
+    ['GOOGLE_API_KEY', baseEnv.GOOGLE_API_KEY],
+    ['OPENROUTER_API_KEY', baseEnv.OPENROUTER_API_KEY],
+    ['CLAUDE_CODE_USE_BEDROCK', baseEnv.CLAUDE_CODE_USE_BEDROCK],
+    ['CLAUDE_CODE_USE_VERTEX', baseEnv.CLAUDE_CODE_USE_VERTEX],
+    ['CLAUDE_CODE_USE_FOUNDRY', baseEnv.CLAUDE_CODE_USE_FOUNDRY],
+    ['SSH_AUTH_SOCK', baseEnv.SSH_AUTH_SOCK],
+  ];
+  const explicit = explicitPairs
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
     .map(([name, value]) => `--setenv=${name}=${value}`);
+  const inherited = inheritedPairs
+    .filter((entry): entry is [string, string] => entry[1] !== undefined)
+    .map(([name]) => `--setenv=${name}`);
+  return [...explicit, ...inherited];
+}
+
+/** Escape literal `$` as `$$` so systemd's `ExecStart` environment expansion keeps paths intact. */
+function escapeSystemdArg(arg: string): string {
+  return arg.replaceAll('$', () => '$$');
 }
 
 /**
@@ -250,9 +286,9 @@ export async function spawnHostServerProcess(
       `--working-directory=${input.home.state}`,
       ...buildSystemdEnvArgs(baseEnv),
       '--',
-      ...serveArgv,
+      ...serveArgv.map(escapeSystemdArg),
     ];
-    const result = await runCommand('systemd-run', args, SYSTEMD_RUN_TIMEOUT_MS);
+    const result = await runCommand('systemd-run', args, SYSTEMD_RUN_TIMEOUT_MS, baseEnv);
     if (result.code !== 0) {
       const detail = result.stderr.trim() || result.error || `exit code ${String(result.code)}`;
       throw new Error(`systemd-run --user failed to start host server: ${detail}`);

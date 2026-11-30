@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
@@ -155,13 +155,16 @@ describe('runtime archive builder and staged installer (hearsay-tools/squawk#453
     })).toThrow();
     expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(false);
 
-    // Two concurrent staged installs each use their own temp folder; the dead leftover is swept and duplicate rename is discarded.
+    // Two concurrent staged installs each use their own temp folder; retrying a dead-owned staged dir reclaims owner.json before verification.
     const stagedA = stageWithTar(home, 'conc-a', archive);
+    writeFileSync(join(stagedA, 'owner.json'), JSON.stringify({ pid: 999998, startToken: 'dead-prior' }));
     const stagedB = stageWithTar(home, 'conc-b', archive);
+    let reclaimedPid: number | undefined;
     const [first, second] = await Promise.all([
-      finalizeStagedRuntime({ home, stagedDir: stagedA, version: '0.19.0', deps: { isProcessLive: () => false } }),
+      finalizeStagedRuntime({ home, stagedDir: stagedA, version: '0.19.0', deps: { isProcessLive: () => false, verifyRuntime: async () => { reclaimedPid = (JSON.parse(readFileSync(join(stagedA, 'owner.json'), 'utf8')) as { pid: number }).pid; } } }),
       finalizeStagedRuntime({ home, stagedDir: stagedB, version: '0.19.0', deps: { isProcessLive: () => false } }),
     ]);
+    expect(reclaimedPid).toBe(process.pid);
     expect([first.alreadyInstalled, second.alreadyInstalled].sort()).toEqual([false, true]);
     expect(existsSync(interruptedTemp)).toBe(false);
     expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(true);
