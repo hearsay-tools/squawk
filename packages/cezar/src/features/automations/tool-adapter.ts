@@ -153,6 +153,7 @@ export function createAutomationToolService(
       name: definition.name,
       status: onceStatus(definition, project.automationStore.state(definition.id)) ?? 'paused',
       due_at: utcMinute(onceInstant(schedule) ?? 0),
+      autonomous: definition.task.autonomous === true,
       ...(schedule.latestStartMinutes !== undefined ? { latest_start_minutes: schedule.latestStartMinutes } : {}),
       ...(runId ? { run_id: runId } : {}),
       ...(address ? { url: `${address.origin}/p/${address.projectId}/automations/${definition.id}` } : {}),
@@ -185,8 +186,8 @@ export function createAutomationToolService(
         name: request.name,
         kind: 'schedule',
         schedule,
-        // Nobody waits on a scheduled task: autonomous, as the CLI and the cockpit create it.
-        task: { prompt: request.prompt, autonomous: true, ...taskSettings(request) },
+        // Autonomous unless the caller asks otherwise, as the CLI and the cockpit create it.
+        task: { prompt: request.prompt, autonomous: request.autonomous ?? true, ...taskSettings(request) },
         enable: request.enable === true,
       }));
       if (isRefusal(body)) return body;
@@ -218,7 +219,12 @@ export function createAutomationToolService(
             enabled: stored.enabled,
             kind: stored.kind,
             schedule,
-            task: { ...writableAutomationTask(stored.task), ...(request.prompt !== undefined ? { prompt: request.prompt } : {}), ...taskSettings(request) },
+            task: {
+              ...writableAutomationTask(stored.task),
+              ...(request.prompt !== undefined ? { prompt: request.prompt } : {}),
+              ...(request.autonomous !== undefined ? { autonomous: request.autonomous } : {}),
+              ...taskSettings(request),
+            },
             expectedRevision: stored.revision,
           }));
           if (isRefusal(body)) return body;

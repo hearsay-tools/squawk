@@ -6,6 +6,10 @@ import { request } from 'node:http';
 import { squawkAskAnswerSchema, squawkCancelWaitAnswerSchema, squawkDoneAnswerSchema, squawkWaitAnswerSchema, type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkDoneAnswer, type SquawkWaitAnswer } from '@open-mercato/cezar-contract/wait-tools';
 
 const UNAVAILABLE = 'CI tool unavailable: the owning session is closed or the private IPC connection failed.';
+/** Longer than the 10 s PR lookup bound (`ci-wait/supervisor.ts`), so a normal slow lookup answers its first attempt. */
+const WAIT_FIRST_ATTEMPT_MS = 12_000;
+/** The same-operation retry queues behind the first attempt on the server, so the budget covers both. */
+const WAIT_REGISTRATION_BUDGET_MS = 30_000;
 /** hearsay-tools/cezarion#1233: unparsed like preview, so the server names the failing field. */
 export async function callSquawkWait(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkWaitAnswer> {
   if (!productEnv('TOOL_SOCKET', env) || !productEnv('TOOL_TOKEN', env)) return { ok: false, effect: 'refused', code: 'unavailable', message: 'No local tool capability is configured. Nothing was created.' };
@@ -14,8 +18,8 @@ export async function callSquawkWait(input: unknown, env: NodeJS.ProcessEnv = pr
   const operationId = identified && typeof identified === 'object' && 'operation_id' in identified && typeof identified.operation_id === 'string' ? identified.operation_id : undefined;
   const unknown: SquawkWaitAnswer = { ok: false, effect: 'unknown', code: 'outcome_unknown', ...(operationId ? { operation_id: operationId } : {}),
     message: 'Registration outcome is unknown. Retry the same operation_id and arguments to recover its receipt. Do not assume nothing was created, cancel a retained wait, or add a fallback timer.' };
-  const deadline = Date.now() + 15_000;
-  const first = await callTool(identified, env, 'cezar_wait', squawkWaitAnswerSchema, unknown, 32_768, 7_500, true);
+  const deadline = Date.now() + WAIT_REGISTRATION_BUDGET_MS;
+  const first = await callTool(identified, env, 'cezar_wait', squawkWaitAnswerSchema, unknown, 32_768, WAIT_FIRST_ATTEMPT_MS, true);
   if (first.ok || first.code !== 'outcome_unknown' || !operationId || Date.now() >= deadline) return first;
   return callTool(identified, env, 'cezar_wait', squawkWaitAnswerSchema, unknown, 32_768, Math.max(1, deadline - Date.now()), true);
 }

@@ -17,6 +17,10 @@ import {
   workerCancelWaitResultSchema,
   workerCapacitySchema,
   workerCollectedResultSchema,
+  workerSummaryPageSchema,
+  workerSummaryRequestSchema,
+  WORKER_SUMMARY_LIMIT_MAX,
+  WORKER_SUMMARY_PAGE_CHARS,
   workerCompletionWaitSchema,
   workerContextSchema,
   workerDestroyRequestSchema,
@@ -404,17 +408,31 @@ describe('collected worker results', () => {
 
   it('accepts every evidence state for the summary, head, diff and artifacts', () => {
     const missing = ['no-assistant-output', 'missing', 'unreadable', 'unverified'].map(reason => ({ ...unavailable, reason }));
-    acceptsEach(workerCollectedResultSchema, result, 'summary', [...missing, deleted, { ...result.summary, text: 's'.repeat(4000) }, { ...result.summary, source: 'failure' }]);
+    acceptsEach(workerCollectedResultSchema, result, 'summary', [...missing, deleted, { ...result.summary, text: 's'.repeat(4000) }, { ...result.summary, source: 'failure' },
+      { ...result.summary, truncated: true, totalLines: 120, fullCommand: 'hsq worker summary 00000000-0000-4000-8000-000000000000' }]);
     acceptsEach(workerCollectedResultSchema, result, 'head', [{ state: 'available', sha: SHA40 }, { ...unavailable, sha: SHA40 }, { ...deleted, sha: SHA64 }, deleted]);
     acceptsEach(workerCollectedResultSchema, result, 'diff', [unavailable, deleted, { ...result.diff, path: 'p'.repeat(8192) }]);
     acceptsEach(workerCollectedResultSchema, result, 'artifacts', [unavailable, deleted, { ...result.artifacts, items: [] }]);
-    for (const summary of [{ ...result.summary, text: '' }, { ...result.summary, text: 's'.repeat(4001) }, { ...result.summary, source: 'tool' }]) {
+    for (const summary of [{ ...result.summary, text: '' }, { ...result.summary, text: 's'.repeat(4001) }, { ...result.summary, source: 'tool' }, { ...result.summary, totalLines: 0 }, { ...result.summary, fullCommand: '' }]) {
       refuses(workerCollectedResultSchema, { ...result, summary });
     }
     refuses(workerCollectedResultSchema, { ...result, diff: { ...result.diff, path: '' } });
     refuses(workerCollectedResultSchema, { ...result, summary: { ...deleted, reason: 'unreadable' } });
     refuses(workerCollectedResultSchema, { ...result, model: 'm'.repeat(513) });
     refuses(workerCollectedResultSchema, { ...result, artifacts: { ...result.artifacts, items: Array.from({ length: 33 }, () => result.artifacts.items[0]) } });
+  });
+
+  it('bounds a worker summary page and its line window (hearsay-tools/squawk#4556)', () => {
+    const page = { workerId: result.workerId, revision: 0, source: 'assistant', seq: 4, totalLines: 3, offset: 2, lineCount: 1, text: 'two', nextOffset: 3 };
+    expect(workerSummaryPageSchema.parse(page)).toEqual(page);
+    expect(workerSummaryPageSchema.parse({ ...page, offset: 4, lineCount: 0, text: '', nextOffset: undefined })).toMatchObject({ lineCount: 0 });
+    for (const bad of [{ ...page, offset: 0 }, { ...page, text: 't'.repeat(WORKER_SUMMARY_PAGE_CHARS + 1) }, { ...page, nextOffset: 1 }, { ...page, extra: true }]) {
+      expect(workerSummaryPageSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(workerSummaryRequestSchema.parse({})).toEqual({});
+    for (const bad of [{ offset: 0 }, { limit: 0 }, { limit: WORKER_SUMMARY_LIMIT_MAX + 1 }, { offset: 1.5 }]) {
+      expect(workerSummaryRequestSchema.safeParse(bad).success).toBe(false);
+    }
   });
 
   it('bounds the artifact ids and paths in every state', () => {

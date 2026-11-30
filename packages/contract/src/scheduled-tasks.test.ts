@@ -78,6 +78,13 @@ describe('scheduleTaskRequestSchema', () => {
     expect(scheduleTaskRequestSchema.safeParse({ ...base, delay: '1h', project_id: 'other' }).success).toBe(false);
   });
 
+  it('takes an optional boolean autonomous on create and update', () => {
+    expect(scheduleTaskRequestSchema.safeParse({ ...base, delay: '1h', autonomous: false }).success).toBe(true);
+    expect(scheduleTaskRequestSchema.safeParse({ ...base, delay: '1h', autonomous: 'no' }).success).toBe(false);
+    expect(scheduledTasksRequestSchema.safeParse({ action: 'update', id: 'a1', autonomous: true }).success).toBe(true);
+    expect(scheduledTasksRequestSchema.safeParse({ action: 'pause', id: 'a1', autonomous: true }).success).toBe(false);
+  });
+
   it('accepts a 100 000-character prompt', () => {
     expect(scheduleTaskRequestSchema.safeParse({ ...base, delay: '1h', prompt: 'x'.repeat(100_000) }).success).toBe(true);
   });

@@ -89,7 +89,10 @@ export function renderScheduleTask(
   const trigger = TRIGGER_TEXT[occurrence.trigger];
   // An unknown zone falls back to the UTC wall time above, so label it UTC too.
   const zone = parts ? timeZone : 'UTC';
-  return `${prompt}\n\n---\nScheduled run context\nautomation: ${values.automation}\nproject: ${values.project}\nscheduled for: ${date} ${time} ${zone}\ntrigger: ${trigger}\nThis task was started by an automation, not by a person: nobody is waiting to answer questions, so decide and report.\n---`;
+  const answers = definition.task.autonomous === true
+    ? 'nobody is waiting to answer questions, so decide and report.'
+    : 'it is not autonomous, so ask the user when you need a decision; the task waits for the answer.';
+  return `${prompt}\n\n---\nScheduled run context\nautomation: ${values.automation}\nproject: ${values.project}\nscheduled for: ${date} ${time} ${zone}\ntrigger: ${trigger}\nThis task was started by an automation, not by a person: ${answers}\n---`;
 }
 
 async function resolveWorkflow(root: string, definition: AutomationDefinition): Promise<WorkflowDef> {

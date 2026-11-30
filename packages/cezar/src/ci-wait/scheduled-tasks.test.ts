@@ -9,7 +9,7 @@ import { callScheduleTask, callScheduledTasks } from '../features/automations/to
 
 // hearsay-tools/cezarion#1465: `cezar_schedule_task` and `cezar_scheduled_tasks` on the session's
 // private tool socket. The run and project come from the capability, never from the arguments.
-const task = { id: 'a1', name: 'Check the rollout', status: scheduledTaskSchema.shape.status.enum.waiting, due_at: '2026-10-29T08:00Z' };
+const task = { id: 'a1', name: 'Check the rollout', status: scheduledTaskSchema.shape.status.enum.waiting, due_at: '2026-10-29T08:00Z', autonomous: true };
 const created: ScheduleTaskAnswer = { ok: true, task, note: 'n' };
 const listed: ScheduledTasksAnswer = { ok: true, tasks: [task] };
 const notUsed = async (): Promise<never> => { throw new Error('not used'); };

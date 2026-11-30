@@ -11,6 +11,10 @@ import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attach
 import { workspaceDirectoryRemoved, workspaceKindOf } from './workspace-kinds.ts';
 import { artifactDirectory, listArtifacts, readArtifact } from '../artifacts/store.ts';
 import { workerObservation } from '../runs/delegation-state.ts';
+import { commandText } from '../home/command.ts';
+import { messageLineCount } from './worker-summary.ts';
+
+const SUMMARY_CHARS = 4000;
 
 export const workerRevision = (run: RunRecord): number => run.delegation?.role === 'worker' ? run.delegation.executionRevision ?? 0 : 0;
 
@@ -38,8 +42,7 @@ export async function collectWorkerEvidence(repoRoot: string, store: WorkerEvide
   const previous = store.workerResults.readWorkerResult(delegation.parentRunId, run.id);
   // One async read (#880): an archived transcript decodes with the async brotli API.
   const allEvents = await store.eventLog.readEventsAsync(run.id);
-  const events = allEvents.filter(event => event.seq > (delegation.executionStartSeq ?? -1));
-  const summary = run.status === 'failed' && run.error?.trim() ? failureSummary(run.error, events) : latestAssistantSummary(events);
+  const summary = boundedSummary(run, finalWorkerMessage(run, allEvents));
   const destroyed = delegation.destroy?.phase === 'complete';
   const workspaceRemoved = !!delegation.destroy && workspaceDirectoryRemoved(delegation.workspace, delegation.destroy.remaining);
   const { lastExecutionOutcome } = executionOutcome(run);
@@ -68,21 +71,30 @@ async function readWorkspaceChanges(store: WorkerEvidenceStore, run: RunRecord):
   return changes ? { changes } : {};
 }
 
-/** The newest non-blank top-level assistant text of this execution, bounded to 4000 characters. */
-function latestAssistantSummary(events: RunEvent[]): WorkerCollectedResult['summary'] {
-  let summary: WorkerCollectedResult['summary'] = { state: 'unavailable', reason: 'no-assistant-output' };
+export interface FinalWorkerMessage { text: string; source: 'assistant' | 'failure'; seq: number }
+
+/** The message `collect` and `worker summary` report for this execution. A failed worker's message
+ *  names the runner's failure reason, so its parent can act on it without reading the transcript
+ *  (hearsay-tools/squawk#3337); it takes precedence over the last assistant text. Otherwise it is the
+ *  newest non-blank top-level assistant text of this execution. */
+export function finalWorkerMessage(run: RunRecord, allEvents: RunEvent[]): FinalWorkerMessage | undefined {
+  const startSeq = run.delegation?.role === 'worker' ? run.delegation.executionStartSeq ?? -1 : -1;
+  const events = allEvents.filter(event => event.seq > startSeq);
+  if (run.status === 'failed' && run.error?.trim()) return { text: `Runner failure: ${run.error.trim()}`, source: 'failure', seq: events.at(-1)?.seq ?? 0 };
+  let message: FinalWorkerMessage | undefined;
   for (const event of events) {
     const text = topLevelAssistantText(event);
-    if (text?.trim()) summary = { state: 'available', text: text.slice(0, 4000), source: 'assistant', seq: event.seq, truncated: text.length > 4000 };
+    if (text?.trim()) message = { text, source: 'assistant', seq: event.seq };
   }
-  return summary;
+  return message;
 }
 
-/** A failed worker's summary names the runner's failure reason, so its parent can act on it without
- *  reading the transcript (hearsay-tools/squawk#3337). It takes precedence over the last assistant text. */
-function failureSummary(error: string, events: RunEvent[]): WorkerCollectedResult['summary'] {
-  const text = `Runner failure: ${error.trim()}`;
-  return { state: 'available', text: text.slice(0, 4000), source: 'failure', seq: events.at(-1)?.seq ?? 0, truncated: text.length > 4000 };
+/** The final message bounded to 4000 characters. A cut message names the command that reads all of it by line ranges (hearsay-tools/squawk#4556). */
+function boundedSummary(run: RunRecord, message: FinalWorkerMessage | undefined): WorkerCollectedResult['summary'] {
+  if (!message) return { state: 'unavailable', reason: 'no-assistant-output' };
+  const truncated = message.text.length > SUMMARY_CHARS;
+  return { state: 'available', text: message.text.slice(0, SUMMARY_CHARS), source: message.source, seq: message.seq, truncated,
+    totalLines: messageLineCount(message.text), ...(truncated ? { fullCommand: commandText(`cez worker summary ${run.id}`) } : {}) };
 }
 
 /** The public status as an execution outcome. Settlement also needs private termination proof. */

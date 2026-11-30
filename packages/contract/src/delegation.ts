@@ -230,7 +230,10 @@ export const workerCollectedResultSchema = z.object({
   cleanup: z.enum(['retained', 'requested', 'terminating', 'cleaning', 'complete', 'incomplete']),
   summary: z.discriminatedUnion('state', [
     // `failure`: the worker failed, and the text names the runner's failure reason (hearsay-tools/squawk#3337).
-    z.object({ state: z.literal('available'), text: z.string().min(1).max(4000), source: z.enum(['assistant', 'failure']), seq: z.number().int().nonnegative(), truncated: z.boolean() }).strict(),
+    // `totalLines`: how many lines the full message has. `fullCommand`, set when `truncated`: the
+    // `worker summary` command that reads the full message by line ranges (hearsay-tools/squawk#4556).
+    z.object({ state: z.literal('available'), text: z.string().min(1).max(4000), source: z.enum(['assistant', 'failure']), seq: z.number().int().nonnegative(), truncated: z.boolean(),
+      totalLines: z.number().int().positive().optional(), fullCommand: z.string().min(1).max(512).optional() }).strict(),
     unavailableEvidenceSchema, deletedEvidenceSchema,
   ]),
   head: z.discriminatedUnion('state', [
@@ -497,6 +500,29 @@ export const workerDiffSchema = z.object({
   truncated: z.boolean(),
 });
 export type WorkerDiff = z.infer<typeof workerDiffSchema>;
+
+/** The largest line window one `worker summary` call returns. */
+export const WORKER_SUMMARY_LIMIT_MAX = 5_000;
+/** The most characters one `worker summary` page carries; the page ends at a line boundary before it. */
+export const WORKER_SUMMARY_PAGE_CHARS = 100_000;
+/** A line window of a worker's full final message: `offset` is the first line, counted from 1. A line
+ *  longer than a page counts as several lines of at most `WORKER_SUMMARY_PAGE_CHARS` characters. */
+export const workerSummaryRequestSchema = z.object({
+  offset: z.number().int().min(1).optional(),
+  limit: z.number().int().min(1).max(WORKER_SUMMARY_LIMIT_MAX).optional(),
+}).strict();
+export type WorkerSummaryRequest = z.infer<typeof workerSummaryRequestSchema>;
+export const workerSummaryPageSchema = z.object({
+  workerId: z.uuid(), revision: z.number().int().nonnegative(),
+  source: z.enum(['assistant', 'failure']), seq: z.number().int().nonnegative(),
+  totalLines: z.number().int().positive(),
+  /** The first line `text` holds, counted from 1, and how many lines it holds. */
+  offset: z.number().int().min(1), lineCount: z.number().int().nonnegative(),
+  text: z.string().max(WORKER_SUMMARY_PAGE_CHARS),
+  /** The offset of the next page; absent on the last page. */
+  nextOffset: z.number().int().min(2).optional(),
+}).strict();
+export type WorkerSummaryPage = z.infer<typeof workerSummaryPageSchema>;
 
 export const workerStopResultSchema = z.object({
   workerId: z.uuid(),

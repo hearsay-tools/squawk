@@ -406,6 +406,53 @@ it('recovers the same operation after a committed registration loses its respons
   expect(answer).toMatchObject({ ok: true, effect: 'unchanged', operation_id: committedId, wait_id: wait.id });
 });
 
+describe('slow registration', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  /** A registration handler that parks each call until the test releases it, so fake time decides which attempt answers. */
+  function parkedRegistrations() {
+    const calls: Array<{ operationId: string | undefined; release: () => void }> = [];
+    let entered: () => void = () => {};
+    let released = false;
+    const handler = async (request: { operation_id?: string | undefined }): Promise<WaitRegistration> => {
+      await new Promise<void>(release => { calls.push({ operationId: request.operation_id, release }); entered(); if (released) release(); });
+      return { wait: entry, answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [openWait],
+        ...(request.operation_id ? { operation_id: request.operation_id } : {}), ...(calls.length > 1 ? { effect: 'unchanged' as const, replayed: true } : {}) } };
+    };
+    const next = () => new Promise<void>(resolve => { entered = resolve; });
+    const releaseAll = () => { released = true; for (const call of calls) call.release(); };
+    return { calls, handler, next, releaseAll };
+  }
+
+  it('answers a first registration that takes 11 s without a retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const parked = parkedRegistrations();
+    const session = (await controller()).provision(handlers({ registerWait: parked.handler }));
+    const entered = parked.next();
+    const answer = callSquawkWait({ kind: WAIT_KIND.pr, pr: wait.prUrl }, session.env);
+    await entered;
+    await vi.advanceTimersByTimeAsync(11_000);
+    parked.releaseAll();
+    expect(await answer).toMatchObject({ ok: true, wait_id: wait.id });
+    expect(parked.calls).toHaveLength(1);
+  });
+
+  it('recovers a replay that answers after 15 s when the first response is lost', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const parked = parkedRegistrations();
+    const session = (await controller()).provision(handlers({ registerWait: parked.handler }));
+    let entered = parked.next();
+    const answer = callSquawkWait({ kind: WAIT_KIND.pr, pr: wait.prUrl }, session.env);
+    await entered;
+    entered = parked.next();
+    await vi.advanceTimersByTimeAsync(12_000);
+    await entered;
+    await vi.advanceTimersByTimeAsync(8_000);
+    parked.calls[1]?.release();
+    expect(await answer).toMatchObject({ ok: true, replayed: true, operation_id: parked.calls[0]?.operationId });
+    expect(parked.calls.map(call => call.operationId)).toEqual([parked.calls[0]?.operationId, parked.calls[0]?.operationId]);
+  });
+});
+
 it('reports unknown after both registration responses are lost, with a stable retry ID', async () => {
   const server = await controller();
   const ids: Array<string | undefined> = [];

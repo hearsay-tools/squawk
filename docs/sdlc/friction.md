@@ -64,6 +64,32 @@ previous digest carried forward, by root cause. It checks each group against
 | Watch | A first occurrence below that bar. The digest carries it forward with its count and first-seen date |
 | Drop | Already fixed or tracked, the run doing its job, or a watch item with no new occurrence in 30 days. A group with a `came back` finding is never dropped as fixed |
 
+**Verification.** The digest checks every claim on current `main` before it
+groups or files it. It never takes a claim from a report alone:
+
+- A claim that something is or is not on `main` names the verifying command and
+  the commit SHA. The digest also lists the merged pull requests since the
+  finding date that touch the named files, old and new paths:
+  `git log --oneline --since=<finding date> origin/main -- <paths>`. A merged fix
+  there makes the group a fix check or a drop, never a filed claim.
+- A claim that a test file is or is not selected for a changed path names the
+  selector it is about. For Squeal, the digest runs
+  `squeal status --wait 60000 --json <path>` and reads `.selection.testFiles`
+  only when it reports `"complete": true`. A plain `squeal status` on a dormant
+  daemon lists nothing. Squeal's selection is not CI's. CI selects from a branch
+  diff, and no command answers for one path on a clean worktree. So the digest
+  marks a claim about CI's selection "unverified", and the filed issue asks the
+  fix task to run `npm run test:changed -- --plan --ci` on its own branch first.
+- A finding that blames a merge-queue removal on a CI failure joins a group only
+  after the digest matches the `REMOVED_FROM_MERGE_QUEUE_EVENT` times against the
+  failing job of the pull request's current group.
+- A fix recipe or command copied from a report that does not show its command
+  and output is marked "unverified". A filed issue asks the fix task to probe it
+  first.
+- An open tracked issue whose acceptance criteria a merged pull request already
+  met is listed as "Close? (satisfied by <PR>)". The digest posts no new evidence
+  on it and never closes it. The owner decides.
+
 **Fix check.** A merged fix is not proof that the problem stopped. The check
 takes each issue that a digest filed, that a merged pull request closed in the
 last 30 days, and that no digest has marked `came back`. A finding counts
@@ -106,10 +132,11 @@ The digest writes three things:
 | --- | --- |
 | A comment on the newest issue it reviewed | The full record. Every group with its verdict, evidence links, fix and destination in full, the recommended groups marked, the carried-forward Act groups, the whole watch list and each fix check result. It stands alone: it never says "unchanged" or points to an earlier digest instead of the content |
 | An HTML report, published with `hsq artifact publish` | One card per recommended group, in rank order: title, cost chips (runs, time lost), what happens, the fix, the destination, and the evidence links folded. Everything else is folded at the bottom. The report uses no scripts and no external resources |
-| A comment on each tracked issue that its evidence is new to | The new evidence links. The digest posts these without asking |
+| A comment on each tracked issue that its evidence is new to | The new evidence links. The digest posts these without asking. An issue listed as "Close? (satisfied by <PR>)" gets none |
 
 Then it asks the owner through `cezar_ask`. The card lists the recommended
-groups as a short list and links the report. All of them are filed by default;
+groups as a short list and links the report. It also lists each
+"Close? (satisfied by <PR>)" issue. All groups are filed by default;
 the owner can leave some out, and a group left out carries forward. The digest
 files one issue per approved group:
 
@@ -122,7 +149,8 @@ files one issue per approved group:
 A number that the digest copies from a report into an issue body, such as a count, a
 limit or an estimate, is marked as an estimate and links its source report. The other
 choice is to measure the number on current `main` before filing, and to name the
-command and the commit.
+command and the commit. A recipe or command that no report or probe shows with its
+output is marked "unverified", and the issue asks the fix task to probe it first.
 
 It then adds `friction-inbox-reviewed` to the issues it reviewed and closes
 them. The digest never implements a fix. `node .github/scripts/friction-policy.cjs`
