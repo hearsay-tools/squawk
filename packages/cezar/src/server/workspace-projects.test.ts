@@ -5,7 +5,7 @@ import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { CockpitAlreadyRunningError } from './cockpit-ownership.ts';
 import { ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
-import type { TaskWebhook } from '../runs/webhook.ts';
+import type { TaskWebhook } from '../features/webhooks/webhook.ts';
 import { createTaskWebhooks, createWorkspaceProjectContexts, createWorkspaceProjects } from './workspace-projects.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 

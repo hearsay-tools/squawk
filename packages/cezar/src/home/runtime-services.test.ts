@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { runtimeHomes } from './runtime-isolation.testkit.ts';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
-import { TaskWebhooks } from '../runs/webhook.ts';
+import { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { RunStore } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { ProviderRuntimeAuthObserver } from '../server/provider-auth-runtime.ts';

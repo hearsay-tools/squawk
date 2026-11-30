@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises';
 import { z } from 'zod';
 import { NO_BOOT_PROJECT_ERROR_CODE, type NoBootProjectErrorCode } from '@open-mercato/cezar-contract/projects';
 import { createRunner as defaultCreateRunner } from '../core/runner-registry.ts';
-import { TaskWebhooks } from '../runs/webhook.ts';
+import { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { loadWorkspaceConfig, PROJECT_ID_RE, type WorkspaceProject } from '../workspace/config.ts';
 import { allocateProjectSlug, listProjects } from '../workspace/projects.ts';

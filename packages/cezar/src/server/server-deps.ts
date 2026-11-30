@@ -19,7 +19,7 @@ import {
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
 import { applyProviderEnablement } from '../core/provider-availability.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
-import type { TaskWebhooks } from '../runs/webhook.ts';
+import type { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { openInTerminal } from './open-in-terminal.ts';

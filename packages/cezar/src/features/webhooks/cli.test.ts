@@ -1,9 +1,9 @@
-import { productIdentity } from '../home/identity.ts';
+import { productIdentity } from '../../home/identity.ts';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import type { Cockpit, HttpResult } from '../task-cli/http.ts';
+import type { Cockpit, HttpResult } from '../../task-cli/http.ts';
 import { runWebhookCommand, type WebhookIo } from './cli.ts';
 
 /** `cez webhook` (hearsay-tools/cezarion#1576): what each invocation asks the cockpit, and what
@@ -87,7 +87,7 @@ describe('cez webhook', () => {
 
   // bound: one cold `tsx` start of the whole CLI entry, which loads no server.
   it('is dispatched by the CLI entry before the cockpit flags are parsed', async () => {
-    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url)), 'webhook', '--help']);
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../../index.ts', import.meta.url)), 'webhook', '--help']);
     expect(stdout).toContain(`${productIdentity().command} webhook`);
     expect(stdout).not.toContain('start the cockpit');
   }, 15_000);

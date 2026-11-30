@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WORKER_OPERATIONS, MESSAGE_OPERATIONS } from './delegation/cli.ts';
 import { OPERATIONS as TASK_OPERATIONS } from './task-cli/cli.ts';
 import { AUTOMATION_COMMANDS } from './features/automations/automation-cli.ts';
-import { WEBHOOK_COMMANDS } from './webhooks/cli.ts';
+import { WEBHOOK_COMMANDS } from './features/webhooks/cli.ts';
 import { ARTIFACT_COMMANDS } from './task-files/artifact-cli.ts';
 import { JOB_ACTIONS } from './features/jobs/cli.ts';
 import { BACKUP_COMMANDS } from './home/backup-args.ts';

@@ -31,7 +31,7 @@ import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import type { RunStatus } from '../runs/store.ts';
-import { deliverOnce } from '../runs/webhook.ts';
+import { deliverOnce } from '../features/webhooks/webhook.ts';
 import {
   defaultWorkspaceConfig,
   loadWorkspaceConfig,

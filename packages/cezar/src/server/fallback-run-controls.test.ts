@@ -22,7 +22,7 @@ import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { connectedProviderAuth } from './provider-auth.testkit.ts';
 import { createApp } from './server.ts';
-import { sendAgentReport } from '../runs/webhook.ts';
+import { sendAgentReport } from '../features/webhooks/webhook.ts';
 import { commitAccepted } from '../delegation/conversations.ts';
 import { delegationFailure } from '../delegation/routes.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';

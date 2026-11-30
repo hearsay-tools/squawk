@@ -6,7 +6,7 @@
 import { artifactInstructions, provisionArtifactDirectory } from './task-files/lifecycle.ts';
 import { productEnvEntries } from './core/product-env.ts';
 import { registerLaunchPart, sealLaunchParts, type LaunchPartDefinition } from './core/launch-registry.ts';
-import { agentWebhooksPrompt, webhookCliCommand } from './webhooks/prompt.ts';
+import { agentWebhooksPrompt, webhookCliCommand } from './features/webhooks/prompt.ts';
 import { registryEntry } from './workspace/registry-entry.ts';
 import { agentWebhooks } from './workspace/webhooks.ts';
 

@@ -12,7 +12,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 /** The absolute `cez webhook` command, so an agent needs no `cez` on its PATH. */
 export function webhookCliCommand(): string {
   const source = import.meta.url.endsWith('.ts');
-  const entry = fileURLToPath(new URL(source ? '../index.ts' : '../index.js', import.meta.url));
+  const entry = fileURLToPath(new URL(source ? '../../index.ts' : '../../index.js', import.meta.url));
   return [process.execPath, ...(source ? ['--import', import.meta.resolve('tsx')] : []), entry].map(quote).join(' ') + ' webhook';
 }
 

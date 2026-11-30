@@ -13,7 +13,7 @@ import { SWEEP_MIN_INTERVAL_MS, sweepMergedBranches } from './server/repo-branch
 import { previewToolEnabled } from './preview/tool-env.ts';
 import { PreviewHost } from './preview/host.ts';
 import { ToolActivityTracker } from './activity/tool-activity.ts';
-import { TaskWebhooks } from './runs/webhook.ts';
+import { TaskWebhooks } from './features/webhooks/webhook.ts';
 import type { RunStore } from './runs/store.ts';
 import type { Home } from './home/home.ts';
 import { RunManager } from './workflows/run.ts';

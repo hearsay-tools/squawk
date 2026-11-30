@@ -17,7 +17,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 import { startServer } from './start-server.ts';
 import { createApp, type ServerDeps } from './server.ts';
 
-import { TaskWebhooks } from '../runs/webhook.ts';
+import { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { taskWebhooks } from '../workspace/webhooks.ts';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';

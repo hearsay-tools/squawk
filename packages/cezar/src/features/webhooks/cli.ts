@@ -1,5 +1,5 @@
-import { commandText } from '../home/command.ts';
-import { productEnv } from '../core/product-env.ts';
+import { commandText } from '../../home/command.ts';
+import { productEnv } from '../../core/product-env.ts';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
@@ -8,9 +8,9 @@ import {
   type SendAgentReportInput,
 } from '@open-mercato/cezar-contract/projects';
 import { AGENT_REPORT_MESSAGE_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
-import { EXIT } from '../task-cli/cli.ts';
-import { resolveCockpit, type DiscoverOptions } from '../task-cli/discovery.ts';
-import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from '../task-cli/http.ts';
+import { EXIT } from '../../task-cli/cli.ts';
+import { resolveCockpit, type DiscoverOptions } from '../../task-cli/discovery.ts';
+import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from '../../task-cli/http.ts';
 
 /**
  * `cez webhook` (hearsay-tools/cezarion#1576): list the project webhooks the owner exposed to

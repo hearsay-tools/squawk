@@ -52,7 +52,7 @@ import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { TaskWebhooks } from '../runs/webhook.ts';
+import type { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';

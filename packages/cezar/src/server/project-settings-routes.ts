@@ -27,7 +27,7 @@ import { planChain, slugify } from '../planner.ts';
 import { projectPaths } from '../project-paths.ts';
 import { HistoryCursorError, validateLiveCursor } from '../runs/event-history.ts';
 import { isV2WireEventType } from '../runs/ui-event-sink.ts';
-import { registryEntry, sendAgentReport, type TaskWebhooks } from '../runs/webhook.ts';
+import { registryEntry, sendAgentReport, type TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { mergeWriteProjectUiState, readUiState } from '../ui-state.ts';
 import { loadWorkflows } from '../workflows/load.ts';
 import { normalizeWorkflowDoc, skillStackOf, skillsToSteps, stepsIssue, workflowFileSchema } from '../workflows/types.ts';

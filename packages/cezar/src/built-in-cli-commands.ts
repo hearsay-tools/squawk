@@ -70,7 +70,7 @@ const builtIns: readonly CliCommandDefinition[] = [
   },
   { name: 'webhook', usage: ["  cez webhook               list and send to the project webhooks open to agents (see: webhook --help)"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none',
-    load: async () => (await import('./webhooks/cli.ts')).runWebhookCommand,
+    load: async () => (await import('./features/webhooks/cli.ts')).runWebhookCommand,
   },
   { name: 'artifact', usage: ["  cez artifact publish <path> publish a local task artifact (see: artifact --help)"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none',

@@ -16,7 +16,7 @@ import { runsOn } from '../core/parity-classes.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { attentionFields, projectStatus } from '../task-cli/projections.ts';
 import { endsWait } from '../task-cli/watch.ts';
-import { TaskWebhook, type TaskWebhookPayload } from '../runs/webhook.ts';
+import { TaskWebhook, type TaskWebhookPayload } from '../features/webhooks/webhook.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { manager, store, root, worker, until, semaphore, useWorkerWaitFixture, register, waitOf, toolGenerationOf, bookkeeping, executions, work } from './worker-wait-core.testkit.ts';
 import { MONITORING_TURN_CRITERIA, messagesPrompt, ACK_TEXT } from './monitoring-turn.testkit.ts';

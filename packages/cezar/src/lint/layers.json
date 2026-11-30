@@ -100,7 +100,7 @@
     "feature:skills": ["skills*"],
     "feature:task-cli": ["task-cli/"],
     "feature:update-check": ["update-check.ts"],
-    "feature:webhooks": ["webhooks/", "runs/webhook.ts"],
+    "feature:webhooks": ["features/webhooks/"],
     "feature:workers": ["delegation/", "worker-scope/"]
   }
 }

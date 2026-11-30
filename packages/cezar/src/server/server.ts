@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { Hono, type Context, type Next } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { matchedRoutes } from 'hono/route';
-import { TaskWebhooks } from '../runs/webhook.ts';
+import { TaskWebhooks } from '../features/webhooks/webhook.ts';
 // A contract VALUE, like `workspaceUiStateSchema` in workspace/migrations.ts — the request
 // schema this route validates with is the same one the client compiles against.
 import { registeredRunners } from '../core/runner-registry.ts';

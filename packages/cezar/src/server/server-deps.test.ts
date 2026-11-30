@@ -12,7 +12,7 @@ import { registeredRunners } from '../core/runner-registry.ts';
 const PROVIDER_IDS = registeredRunners().map(({ id }) => id);
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { RunStore } from '../runs/store.ts';
-import type { TaskWebhooks } from '../runs/webhook.ts';
+import type { TaskWebhooks } from '../features/webhooks/webhook.ts';
 import { loadWorkspaceConfig, } from '../workspace/config.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';

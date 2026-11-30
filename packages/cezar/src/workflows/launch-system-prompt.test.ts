@@ -18,7 +18,7 @@ import { automationCliCommand, automationsPrompt } from '../features/automations
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import { handoffInstructions } from '../handoff.ts';
 import { RunStore } from '../runs/store.ts';
-import { agentWebhooksPrompt, webhookCliCommand } from '../webhooks/prompt.ts';
+import { agentWebhooksPrompt, webhookCliCommand } from '../features/webhooks/prompt.ts';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { registerProject } from '../workspace/projects.ts';
 import { registryEntry } from '../workspace/registry-entry.ts';
