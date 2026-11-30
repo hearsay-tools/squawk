@@ -48,32 +48,33 @@ const CODERABBIT = {
 };
 
 // The Codex connector reviews when a PR opens, turns ready or gets an `@codex review`
-// comment, not on later pushes. It reacts 👀 on the PR while a review runs. Its summary
-// comment carries the review state as `codex-review-state:v1 {json}`.
+// comment. A repository setting also makes it review each push. It reacts 👀 on the PR
+// while a review runs. Its summary comment carries the review state as
+// `codex-review-state:v1 {json}`.
 const CODEX_LOGIN = 'chatgpt-codex-connector[bot]';
 const CODEX_STATE = /codex-review-state:v1 (\{.*?\}) -->/;
 const CODEX_REQUEST = /@codex\s+(?:security\s+)?review\b/i;
 function codexState(comment) {
   try { return JSON.parse(CODEX_STATE.exec(comment.body)[1]); } catch { throw new Error('Malformed Codex review state'); }
 }
-// The last time something asked Codex for a review: the PR opening, a ready-for-review
-// event or an `@codex review` comment.
-function codexTrigger({ pull, comments, events }) {
-  const times = [pull.createdAt,
+// The last time something could start a Codex review: the PR opening, the push of the
+// head (its first check suite), a ready-for-review event or an `@codex review` comment.
+function codexTrigger({ pull, suites, comments, events }) {
+  const times = [pull.createdAt, ...suites.map((suite) => suite?.created_at),
     ...events.filter((event) => event?.event === 'ready_for_review').map((event) => event.created_at),
     ...comments.filter((item) => item?.user?.login !== CODEX_LOGIN && CODEX_REQUEST.test(item?.body ?? '')).map((item) => item.created_at)];
   return Math.max(...times.map((time) => Date.parse(time)).filter(Number.isFinite));
 }
 const CODEX = {
   name: 'Codex connector',
-  state({ pull, comments, reactions, events, now }) {
+  state({ pull, suites, comments, reactions, events, now }) {
     const watching = latest(reactions.filter((item) => item?.user?.login === CODEX_LOGIN && item.content === 'eyes'), 'created_at');
     if (watching && ageMs(now, watching.created_at) < STALL_MS) return reviewing('is reviewing');
     const comment = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
-    const trigger = codexTrigger({ pull, comments, events });
+    const trigger = codexTrigger({ pull, suites, comments, events });
     const answered = comment ? Date.parse(comment.updated_at) : -Infinity;
     if (trigger > answered && now - trigger < START_GRACE_MS) {
-      return reviewing('may still start: the PR opened, turned ready or asked for a review under 2 minutes ago');
+      return reviewing('may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago');
     }
     if (!comment) return settled('posted no review on this PR');
     const state = codexState(comment);
@@ -81,7 +82,7 @@ const CODEX = {
     if (reviews.some((review) => review.status !== 'completed') && ageMs(now, comment.updated_at) < STALL_MS) return reviewing('is reviewing');
     const sha = state.code_review?.commit_sha;
     if (sha === pull.head) return settled('finished reviewing this head');
-    return settled(`reviewed ${sha ? sha.slice(0, 9) : 'an earlier head'}; it does not review later pushes`);
+    return settled(`reviewed ${sha ? sha.slice(0, 9) : 'an earlier head'}; it started no review of this head`);
   },
 };
 

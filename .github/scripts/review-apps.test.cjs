@@ -68,7 +68,7 @@ test('CodeRabbit: only its own latest suite counts', async () => {
 test('Codex: no review state is pending only in the first minutes after the PR opens', async () => {
   const fresh = { head: HEAD, createdAt: ago(START_GRACE_MS - 1) };
   assert.deepEqual(await appState('Codex connector', {}, fresh),
-    { reviewing: true, reason: 'may still start: the PR opened, turned ready or asked for a review under 2 minutes ago' });
+    { reviewing: true, reason: 'may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago' });
   assert.deepEqual(await appState('Codex connector', {}), { reviewing: false, reason: 'posted no review on this PR' });
   assert.deepEqual(await appState('Codex connector', { reactions: [eyes()] }), { reviewing: true, reason: 'is reviewing' });
 });
@@ -77,7 +77,7 @@ test('Codex: a completed review settles every head, including heads pushed after
   assert.deepEqual(await appState('Codex connector', { comments: [codexComment(HEAD, 'completed')] }),
     { reviewing: false, reason: 'finished reviewing this head' });
   assert.deepEqual(await appState('Codex connector', { comments: [codexComment(OLD, 'completed')] }),
-    { reviewing: false, reason: `reviewed ${OLD.slice(0, 9)}; it does not review later pushes` });
+    { reviewing: false, reason: `reviewed ${OLD.slice(0, 9)}; it started no review of this head` });
 });
 
 test('Codex: a running review is pending until it is stuck, and the 👀 reaction counts as running', async () => {
@@ -90,7 +90,7 @@ test('Codex: a PR turned ready or a review request restarts the start allowance'
   const old = codexComment(OLD, 'completed', { age: 3_600_000 });
   const ready = { event: 'ready_for_review', created_at: ago(30_000) };
   assert.deepEqual(await appState('Codex connector', { events: [ready] }), { reviewing: true,
-    reason: 'may still start: the PR opened, turned ready or asked for a review under 2 minutes ago' });
+    reason: 'may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago' });
   assert.equal((await appState('Codex connector', { comments: [old], events: [ready] })).reviewing, true);
   const request = { user: { login: 'owner' }, created_at: ago(30_000), body: '@codex review' };
   assert.equal((await appState('Codex connector', { comments: [old, request] })).reviewing, true);
@@ -98,6 +98,14 @@ test('Codex: a PR turned ready or a review request restarts the start allowance'
   assert.equal((await appState('Codex connector', { comments: [request, answered], events: [ready] })).reviewing, false);
   const stale = { event: 'ready_for_review', created_at: ago(START_GRACE_MS + 1) };
   assert.equal((await appState('Codex connector', { comments: [old], events: [stale] })).reviewing, false);
+});
+
+test('Codex: a push of the head restarts the start allowance, for a connector that reviews each push', async () => {
+  const old = codexComment(OLD, 'completed', { age: 3_600_000 });
+  const pushed = (age) => [suite('completed', 'neutral', { age })];
+  assert.equal((await appState('Codex connector', { comments: [old], suites: pushed(30_000) })).reviewing, true);
+  assert.deepEqual(await appState('Codex connector', { comments: [old], suites: pushed(START_GRACE_MS + 1) }),
+    { reviewing: false, reason: `reviewed ${OLD.slice(0, 9)}; it started no review of this head` });
 });
 
 test('Codex: the 👀 reaction keeps its own clock, beside a summary or without one', async () => {
@@ -116,7 +124,7 @@ test('Codex: a state comment from another author is ignored, and a malformed one
 // A GitHub fake that serves one page of review threads.
 const threads = (...nodes) => ({ graphql: async () => ({ repository: { pullRequest: { reviewThreads: {
   nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } }) });
-const settledState = { suites: [suite('completed', 'neutral')], comments: [codexComment(OLD, 'completed')] };
+const settledState = { suites: [suite('completed', 'neutral', { age: 600_000 })], comments: [codexComment(OLD, 'completed')] };
 const decide = (github, state) => decideReviews({ github, read: reader(state), owner: 'o', repo: 'r', pullNumber: 7, now: NOW });
 
 test('the verdict is settled only with no app reviewing and no unresolved thread', async () => {
@@ -166,7 +174,7 @@ test('the command prints SETTLED with each app and exits 0', (t) => {
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, `SETTLED ${HEAD}
 - CodeRabbit skipped this head (rate limited or not reviewable); no review comes for it; do not request one
-- Codex connector reviewed ${OLD.slice(0, 9)}; it does not review later pushes
+- Codex connector reviewed ${OLD.slice(0, 9)}; it started no review of this head
 - 0 unresolved review threads
 No review app can post on this head. Stop watching for reviews; run this again after the next push.
 `);

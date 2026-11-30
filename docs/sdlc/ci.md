@@ -84,8 +84,8 @@ neither check is required:
   allows about one review an hour, so most heads are skipped. No review comes for a
   skipped head. Do not request one with `@coderabbitai review`.
 - **The Codex connector** (`chatgpt-codex-connector`) reviews a minute or two after the
-  PR opens, turns ready or gets an `@codex review` comment, and not later heads. It
-  posts no check run. It
+  PR opens, turns ready or gets an `@codex review` comment. A Codex setting, which the
+  owner controls, also makes it review each push. It posts no check run. It
   reacts 👀 on the PR while it reviews and 👍 when it finds nothing. Its summary
   comment records the reviewed commit and the status.
 
@@ -112,6 +112,11 @@ thread is unresolved, then one line for each app.
   finding of the local review, which the same fix closed, still needs its own reply. The
   reviewer or the owner resolves a thread, so `THREADS` with every thread answered does
   not stop a hand-off.
+- After you push the fix for a Codex thread and reply, post `@codex, is this addressed?`
+  as a second reply in the same thread. Codex reacts 👀 on that comment and answers in
+  about a minute, with links to the lines. Ask once for each fix. Codex cannot resolve the
+  thread, even when you ask it to, so the owner still resolves it. Its answer is the
+  evidence for the hand-off.
 - Arm auto-merge only when `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints
   `ARM <sha>`. It reads the same app signals and threads, and prints `WAIT` while an app
   can still post ([auto-merge](../../.ai/skills/auto-merge/SKILL.md#arm-it-only-after-the-review)).

@@ -73,7 +73,7 @@ test('waits while the Codex connector can still post its first review', async ()
   const opened = async () => ({ head: HEAD, createdAt: new Date(NOW - 30_000).toISOString(), labels: [] });
   const result = await decideArm(args(threadPages([]), { pull: opened, comments: [] }));
   assert.equal(result.outcome, 'wait');
-  assert.deepEqual(result.reasons, ['Codex connector may still start: the PR opened, turned ready or asked for a review under 2 minutes ago: run the check again in 5 minutes']);
+  assert.deepEqual(result.reasons, ['Codex connector may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago: run the check again in 5 minutes']);
 });
 
 test('reads the review apps before the review threads', async () => {
@@ -192,7 +192,8 @@ test('the command prints WAIT and exits 1 while CodeRabbit reviews the head', (t
   const suites = [{ ...coderabbit('in_progress'), created_at: new Date().toISOString() }];
   const run = runCli(t, { head: HEAD, threads: [], suites }, ['--pr', '7', '--head', HEAD]);
   assert.equal(run.status, 1, run.stderr);
-  assert.equal(run.stdout, 'WAIT\n- CodeRabbit is reviewing this head: run the check again in 5 minutes\n');
+  assert.equal(run.stdout, 'WAIT\n- CodeRabbit is reviewing this head: run the check again in 5 minutes\n'
+    + '- Codex connector may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago: run the check again in 5 minutes\n');
 });
 
 test('the command prints DO NOT ARM and exits 1 while the pre-pr-review label is present', (t) => {
