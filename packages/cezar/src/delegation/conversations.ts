@@ -8,7 +8,7 @@ import type { RunStore } from '../runs/store.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
 import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup, RunWrites } from '../runs/ports.ts';
 import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../runs/task-rights.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { activeLedgerHasRoom, INBOX_LIMIT, openRequestsFull } from './questions.ts';
 
 /**

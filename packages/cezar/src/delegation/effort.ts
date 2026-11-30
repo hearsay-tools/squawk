@@ -1,5 +1,5 @@
 import { parseEffort } from '@open-mercato/cezar-contract/effort';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 
 export function parseDelegationEffort(value: string | undefined | null) {
   const parsed = parseEffort(value);

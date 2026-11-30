@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { fixture } from './service.testkit.ts';
 
 sealTestRunners();

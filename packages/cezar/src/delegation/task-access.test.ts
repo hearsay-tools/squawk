@@ -8,7 +8,8 @@ import type { RunRecord } from '../runs/store.ts';
 import { RunStore } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { MESSAGING_OFF, WORKERS_OFF } from './policy.ts';
+import { WORKERS_OFF } from './policy.ts';
+import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { workerCleanups } from './worker-cleanup.ts';
 
 sealTestRunners();

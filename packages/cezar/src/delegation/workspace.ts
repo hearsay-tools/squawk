@@ -12,7 +12,7 @@ import { branchFor, createWorktree, DIFF_CAP, worktreePathFor } from '../git-wor
 import { resolveTaskDiffBase } from '../git-diff-base.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { branchLog, checkedGit, gitCommonDir, liveGitDir, workspaceGit } from './workspace-git.ts';
 import { hash, readIdentityFile, readReceipt, receiptLocation, validateIntent, writeIdentityFile } from './workspace-record.ts';
 

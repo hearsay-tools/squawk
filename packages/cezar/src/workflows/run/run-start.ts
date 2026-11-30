@@ -1,5 +1,5 @@
 import { atTaskHead } from './launch-read-resolver.ts';
-import { DelegationPolicyError } from '../../delegation/policy.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { extractTaskRefs, refineTaskRefs } from '../../runs/task-refs.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';

@@ -1,7 +1,7 @@
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError, PROVIDER_ERROR_LABELS } from '../../core/provider-error.ts';
-import { noJitter, PROVIDER_RETRY_BACKOFF, retryDelayMs } from '../../delegation/retry-backoff.ts';
+import { noJitter, PROVIDER_RETRY_BACKOFF, retryDelayMs } from '../../core/retry-backoff.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';

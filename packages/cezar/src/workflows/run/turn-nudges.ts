@@ -5,7 +5,7 @@ import type { ContentBlock } from '../../core/agent-runner.ts';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunEventInput, RunPatchInput } from '../../runs/ports.ts';
-import { enqueueAgentInput, hasLiveInboxClaim } from '../../delegation/input.ts';
+import { enqueueAgentInput, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { recordRequestRefusal, type CompletionRefusal } from '../completion-policy.ts';
 import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NO_REPLY_NOTE, stepScopedNudge, type TurnEndOutcome } from '../turn-end.ts';
 import type { ActiveRun } from '../active-run.ts';

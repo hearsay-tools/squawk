@@ -1,7 +1,7 @@
 import type { RunModuleContext } from './types.ts';
 import type { RunMemory } from './run-memory.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF, type Backoff } from '../../delegation/retry-backoff.ts';
+import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF, type Backoff } from '../../core/retry-backoff.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 
 interface WakeRetriesHost {

@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
-import { WAKE_RETRY_BACKOFF } from '../delegation/retry-backoff.ts';
+import { WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 // Register the external CI mock before loading RunManager.
 import { externalResource, pr, identity, success, ciWaitOf, lastCiWaitOf, parked, github, register, acquireExternalCiResources } from './ci-wait-fixture.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';

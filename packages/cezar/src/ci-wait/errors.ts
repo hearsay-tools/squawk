@@ -1,7 +1,7 @@
 import { commandText } from '../home/command.ts';
 import type { AskErrorCode, DoneErrorCode, WaitErrorCode, Wait } from '@open-mercato/cezar-contract/waits';
 import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
-import { MESSAGING_OFF } from '../delegation/policy.ts';
+import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
 import type { CiWaitErrorCode } from '@open-mercato/cezar-contract';
 import type { z } from 'zod';

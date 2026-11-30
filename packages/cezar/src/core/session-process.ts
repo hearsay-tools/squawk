@@ -11,7 +11,7 @@ import {
   signalSessionContainer,
   type SessionContainer,
 } from './session-containment.ts';
-import type { SpawnScope } from '../worker-scope/scope.ts';
+import type { SpawnScope } from './spawn-scope.ts';
 
 /**
  * Own POSIX session process groups and per-session OS containers (hearsay-tools/squawk#1345),

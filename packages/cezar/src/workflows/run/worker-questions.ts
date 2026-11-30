@@ -11,7 +11,7 @@ import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { HumanWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
 import type { AskRequest } from '../../core/ask.ts';
 import { askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
-import { enqueueAgentInput, hasLiveInboxClaim } from '../../delegation/input.ts';
+import { enqueueAgentInput, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { commitNewMessage, inboxSlotsUsed, projectConversationEvents } from '../../delegation/conversations.ts';
 import { activeLedgerHasRoom, answersQuestion, INBOX_LIMIT, questionMessage, uuidFrom } from '../../delegation/questions.ts';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';

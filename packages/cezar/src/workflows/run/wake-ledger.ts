@@ -3,7 +3,7 @@ import type { AgentInput } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { applyOutcomes, type RunOutcome } from '../../runs/outcome-commit.ts';
-import { hasLiveInboxClaim } from '../../delegation/input.ts';
+import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitNamedInputIds } from '../waits.ts';
 

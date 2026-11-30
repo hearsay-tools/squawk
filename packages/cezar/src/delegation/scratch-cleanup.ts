@@ -3,7 +3,7 @@ import { agentTmpDirMayExist, removeAgentTmpDir, sweepAgentTmpDirs } from '../ru
 import { deletionRefusal } from '../runs/removal-slots.ts';
 import { workerEvidenceRunIds } from '../runs/worker-execution.ts';
 import type { RunStore } from '../runs/store.ts';
-import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from './retry-backoff.ts';
+import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from '../core/retry-backoff.ts';
 
 type Pending = { at: number; attempts: number; generation?: string | undefined; resourceId?: string | undefined };
 

@@ -1,6 +1,6 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { RunRecord } from '../../runs/store.ts';
-import { agentInputBatch } from '../../delegation/input.ts';
+import { agentInputBatch } from '../../core/agent-input-queue.ts';
 import { resolvedWaits, waitInputId, waitResultText } from '../waits.ts';
 
 export function resolvedWaitInputBatch(

@@ -8,7 +8,7 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { rootsAwaitingPeer } from '../../delegation/conversations.ts';
-import { hasLiveInboxClaim } from '../../delegation/input.ts';
+import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { sessionlessWakePrompt } from '../run-scheduling.ts';
 import { atTaskHead } from './launch-read-resolver.ts';

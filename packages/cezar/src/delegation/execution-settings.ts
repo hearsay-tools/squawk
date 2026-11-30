@@ -10,7 +10,7 @@ import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { resolveProfileEnvForRoot } from '../workspace/agent-profiles.ts';
 import { boundWorkerAccountEnv, captureWorkerAccount, type WorkerAccountBinding } from './execution-identity.ts';
 import { parseDelegationEffort } from './effort.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 
 type ExecutionSelection = { backend?: string | undefined; model?: string | undefined; effort?: string | undefined; agentProfile?: string };
 

@@ -6,7 +6,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parentFileRefusal, type WorkerInput, type WorkerInputRecipe, type WorkerSpawnRequest, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { resolveAttachmentPath } from '../workflows/attachment-path.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { runGit } from '../git-command.ts';
 
 export const WORKER_CONTEXT_BYTES = 8 * 1024 * 1024;

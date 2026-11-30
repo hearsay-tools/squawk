@@ -10,7 +10,7 @@ import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../serve
 import { isLoopbackHostHeader } from '../server/capabilities.ts';
 import { CredentialRegistry, type Caller } from './credentials.ts';
 import type { DelegationService } from './service.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
 import { withProjectAdmission } from '../server/cockpit-ownership.ts';
 

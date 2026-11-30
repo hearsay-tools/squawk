@@ -9,7 +9,8 @@ import { cgroupCommand, cgroupPopulated, ensureCgroup, killCgroup, probeCgroups,
 import { groupEntry, groupsStillStopping, killGroups, liveGroups } from './groups.ts';
 import { jobCommand, jobEmpty, probeJobs, realJobHelper, terminateJob, workerJobName, type JobHelper } from './job.ts';
 import type { ChildProcess } from 'node:child_process';
-import { GUARANTEE, SCOPE_CGROUP_CAP, SCOPE_GROUP_CAP, type ScopeBackend, type ScopeGuarantee, type ScopeRecord, type SpawnScope } from './scope.ts';
+import { GUARANTEE, SCOPE_CGROUP_CAP, SCOPE_GROUP_CAP, type ScopeBackend, type ScopeGuarantee, type ScopeRecord } from './scope.ts';
+import { type SpawnScope } from '../core/spawn-scope.ts';
 
 export type HostScope = { backend: 'cgroup'; base: string } | { backend: 'job' } | { backend: 'groups'; reason: string };
 

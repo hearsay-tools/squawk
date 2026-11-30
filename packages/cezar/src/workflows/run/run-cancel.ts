@@ -3,7 +3,7 @@ import { WAIT_KINDS } from './wait-kinds.ts';
 import type { WorkerStopResult, WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { workerWaitEntryToLegacy, type DeadlinedWorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
-import { DelegationPolicyError } from '../../delegation/policy.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';

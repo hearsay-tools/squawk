@@ -48,7 +48,7 @@ import {
 import { discoveryRequestSchema, discoveredTasksSchema } from '@open-mercato/cezar-contract/discovery';
 
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
-import { DelegationPolicyError } from './policy.ts';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { gitSync } from '../git-command.ts';
 
 /** Accept exactly the endpoint format minted by this installation's private listener. */

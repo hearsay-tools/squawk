@@ -6,7 +6,7 @@ import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePeerWait, makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { DelegationPolicyError, MessagingOffError } from '../delegation/policy.ts';
+import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
 import { delegationWaitRefusal, peerWaitEntry, peerWaitOf, peerWaitResult, runsAwaitingPeer, workerListTarget } from './wait-scope.ts';
 
 // The peer wait's pure rules (hearsay-tools/cezarion#1995, spec 2026-10-27-task-communication-protocol § 7).

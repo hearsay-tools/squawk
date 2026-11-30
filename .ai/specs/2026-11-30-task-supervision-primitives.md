@@ -54,7 +54,8 @@ After the track:
 - **Moving a cockpit view into a plugin:** step 6 of the roadmap.
 - **A new format for saved runs.** A saved run with a `delegation` record, a worker result under
   `<parent id>-worker-results` and an open `worker` or `peer` wait must keep opening
-  (VISION principle 5). Each epic's spec lists what it reads from older versions.
+  (VISION principle 5). The specs of E2 to E6 each list what the epic reads from older versions.
+  E1 has no spec: it moves code and reads no saved data.
 
 ## Done when
 
@@ -353,7 +354,7 @@ column is under `delegation/` unless it has a folder.
 
 | Epic | What | Baseline entries removed | Case tables its spec needs |
 | --- | --- | --- | --- |
-| E1, hearsay-tools/squawk#4590 | Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
+| E1, hearsay-tools/squawk#4590 | Done. Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
 | E2 | A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
 | E3 | The execution-ended and attention facts; one wait on tasks; `task wait` and `task_wait` held by the server | `wait.ts` 1, part of `conversations.ts` | Both ends; Transitions out; Resume cases |
 | E4 | Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |

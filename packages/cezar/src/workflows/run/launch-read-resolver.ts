@@ -13,7 +13,7 @@ import { ModelIdentityError, formatModelIdentity, normalizeModelForBackend } fro
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { parseDelegationEffort } from '../../delegation/effort.ts';
 import { boundWorkerAccountEnv, captureWorkerAccount, continuationDefStep, continuationDefSteps, continuedDefStep, ownedWorkflow, readWorkerIdentity, removedRunnerStepAfter, workerIdentity, workerStepIdentity, WorkerIdentityError, type WorkerAccountBinding, type WorkerStepIdentity } from '../../delegation/execution-identity.ts';
-import { DelegationPolicyError } from '../../delegation/policy.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { QueuedMessage, RunRecord, RunStore, StepState } from '../../runs/store.ts';
 import type { CreateRunInput, RunEventLog, RunLookup } from '../../runs/ports.ts';
 import { makeRunTitle } from '../../runs/run-title.ts';

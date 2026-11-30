@@ -30,7 +30,7 @@ export { productEnv } from '../core/product-env.ts';
 export { agentHomeDir, agentUserHome } from '../paths.ts';
 export type { LeaderState } from '../core/session-process.ts';
 export type { RunnerTimings } from '../core/runner-runtime.ts';
-export type { SpawnScope } from '../worker-scope/scope.ts';
+export type { SpawnScope } from '../core/spawn-scope.ts';
 
 // Cockpit events, hooks, skills, models, config files, and managed-CLI types.
 export type {

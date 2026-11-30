@@ -9,7 +9,7 @@ import { processStartToken, recordedProcessLive } from '../core/process-stat.ts'
 import { spawnDetached, stopGroup, type GroupLeader } from '../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../legacy-runs.ts';
-import type { SpawnScope } from '../worker-scope/scope.ts';
+import type { SpawnScope } from '../core/spawn-scope.ts';
 
 /**
  * Supervisor for one cezar-owned dev server (#781, spec 2026-10-02-live-preview-v1): spawn the

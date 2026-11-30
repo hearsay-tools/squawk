@@ -6,7 +6,7 @@ import { ClaudeCliRunner } from '../runners/claude/claude-cli-runner.ts';
 import { onlyRunner, useRunners } from '../core/runners-under-test.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { enqueueAgentInput } from '../delegation/input.ts';
+import { enqueueAgentInput } from '../core/agent-input-queue.ts';
 import { blockedDone, blockingWorker, describeWaitCells, gated, github, nativeWire, parentTurn, pr, prompted } from './waits-parity-fixture.testkit.ts';
 import { manager, parent, restart, store, terminal, timeline, until } from './worker-wait-core.testkit.ts';
 import { toolCall } from './waits-parity.testkit.ts';

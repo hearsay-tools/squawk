@@ -6,7 +6,7 @@ import {
 } from '@open-mercato/cezar-contract/workspace';
 import { buildCommandEnv } from './core/agent-env.ts';
 import { runGroupedCommand } from './workflows/grouped-command.ts';
-import type { SpawnScope } from './worker-scope/scope.ts';
+import type { SpawnScope } from './core/spawn-scope.ts';
 
 /**
  * Worktree setup (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`): the commands a project
