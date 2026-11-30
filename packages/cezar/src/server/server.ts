@@ -910,7 +910,7 @@ export function createApp(deps: ServerDeps) {
   const liveRoutes = createWorkspaceLiveRoutes({ serverGeneration, resolveBootProject,
     projectFailure: workspaceProjects.projectFailure,
     resolveProject: (id) => workspaceProjects.resolveLiveProject(id),
-  }, { ...deps, localHandoff: () => capabilities().localHandoff });
+  }, { ...deps, version, localHandoff: () => capabilities().localHandoff });
   const workspaceV1 = new Hono()
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))

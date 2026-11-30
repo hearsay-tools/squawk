@@ -1,0 +1,198 @@
+import { z } from 'zod';
+
+/**
+ * Multi-host cockpit contract (`packages/contract/src/hosts.ts`, spec
+ * `.ai/specs/2026-11-30-multi-host-cockpit.md`, epic hearsay-tools/squawk#4536).
+ *
+ * Node-free by construction — `zod` only. S3 widens `HOST_STATES` and `hostStateSchema`; S4 and
+ * S5 add project and index schemas alongside these exports without rewriting them.
+ */
+
+/** Host id grammar: 1–32 lowercase alphanumeric characters or hyphens, starting with `[a-z0-9]`. */
+export const HOST_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Reserved id for the local server; never allowed as a saved remote host id. */
+export const LOCAL_HOST_ID = 'local';
+
+/** Control characters (C0 + DEL), refused in SSH aliases and labels. */
+const CONTROL_CHARS_PATTERN = /[\u0000-\u001f\u007f]/;
+
+/** Whitespace, wildcards, and negated pattern characters refused in SSH aliases. */
+const INVALID_SSH_ALIAS_CHARS = /[\s*?![\]\\'"`]/;
+
+export const hostIdSchema = z
+  .string()
+  .regex(HOST_ID_PATTERN, 'host id must match ^[a-z0-9][a-z0-9-]{0,31}$')
+  .refine((value) => value !== LOCAL_HOST_ID, {
+    message: `host id "${LOCAL_HOST_ID}" is reserved`,
+  });
+export type HostId = z.infer<typeof hostIdSchema>;
+
+export const hostLabelSchema = z
+  .string()
+  .trim()
+  .min(1, 'label must not be empty')
+  .max(200, 'label must be at most 200 characters')
+  .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+    message: 'label must not contain control characters',
+  });
+
+export const hostSshAliasSchema = z
+  .string()
+  .min(1, 'sshAlias must not be empty')
+  .max(255, 'sshAlias must be at most 255 characters')
+  .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+    message: 'sshAlias must not contain control characters',
+  })
+  .refine((value) => !INVALID_SSH_ALIAS_CHARS.test(value), {
+    message: 'sshAlias must not contain whitespace, quotes, or wildcard characters',
+  })
+  .refine((value) => !value.startsWith('-'), {
+    message: 'sshAlias must not start with "-"',
+  });
+
+export const hostPortSchema = z
+  .number()
+  .int('port must be an integer')
+  .min(1, 'port must be between 1 and 65535')
+  .max(65_535, 'port must be between 1 and 65535');
+
+/** Derive the default host id from an SSH alias (lowercased, non-alphanumeric runs to `-`, max 32). */
+export function slugHostId(sshAlias: string): string {
+  return sshAlias
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32)
+    .replace(/-+$/g, '');
+}
+
+/**
+ * Host states. Named schema so S3 can widen it to the full set in spec § 6
+ * (`connecting`, `connected`, `unreachable`, `needs-node`, `version-mismatch`, `not-hosted`,
+ * `identity-changed`, `several-servers`, `paused`, `cannot-persist`).
+ */
+export const HOST_STATES = ['unreachable'] as const;
+export const hostStateSchema = z.enum(HOST_STATES);
+export type HostState = z.infer<typeof hostStateSchema>;
+
+/** Default unreachable reason in S1 before SSH bootstrap (S3) exists. */
+export const HOST_NOT_CONNECTED_REASON = 'not connected yet';
+
+/** Saved host entry in `<config>/hosts.json` (spec § Architecture 1). */
+export const hostEntrySchema = z.object({
+  id: hostIdSchema,
+  label: hostLabelSchema,
+  kind: z.literal('ssh'),
+  sshAlias: hostSshAliasSchema,
+  installId: z.string().min(1).max(128).optional(),
+  port: hostPortSchema.optional(),
+  addedAt: z.iso.datetime(),
+});
+export type HostEntry = z.infer<typeof hostEntrySchema>;
+
+/** On-disk `<config>/hosts.json` document. Rejects invalid entries and duplicate host ids. */
+export const hostsRegistryFileSchema = z
+  .object({
+    hosts: z.array(hostEntrySchema),
+  })
+  .superRefine((data, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, entry] of data.hosts.entries()) {
+      if (seen.has(entry.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['hosts', index, 'id'],
+          message: `duplicate host id "${entry.id}"`,
+        });
+      }
+      seen.add(entry.id);
+    }
+  });
+export type HostsRegistryFile = z.infer<typeof hostsRegistryFileSchema>;
+
+/**
+ * Host item returned by `GET /api/v1/hosts` and host mutation responses.
+ * Non-`settingsAdmin` sessions receive `id`, `label`, `state` (and `reason`) only;
+ * `kind`, `sshAlias`, `installId`, `port` and `addedAt` appear only for `settingsAdmin`.
+ */
+export const hostSummarySchema = z.object({
+  id: hostIdSchema,
+  label: hostLabelSchema,
+  state: hostStateSchema,
+  reason: z.string().optional(),
+  kind: z.literal('ssh').optional(),
+  sshAlias: hostSshAliasSchema.optional(),
+  installId: z.string().min(1).max(128).optional(),
+  port: hostPortSchema.optional(),
+  addedAt: z.iso.datetime().optional(),
+});
+export type HostSummary = z.infer<typeof hostSummarySchema>;
+
+/**
+ * `GET /api/v1/hosts`.
+ * `sshSuggestions` (read-only aliases from `~/.ssh/config`) is present ONLY when the session has
+ * `settingsAdmin`. `warning` is present when `<config>/hosts.json` cannot be parsed.
+ */
+export const hostsListResponseSchema = z.object({
+  hosts: z.array(hostSummarySchema),
+  warning: z.string().optional(),
+  sshSuggestions: z.array(hostSshAliasSchema).optional(),
+});
+export type HostsListResponse = z.infer<typeof hostsListResponseSchema>;
+
+/** Path parameter schema for `/api/v1/hosts/:id`. */
+export const hostRouteParamsSchema = z.object({
+  id: hostIdSchema,
+});
+export type HostRouteParams = z.infer<typeof hostRouteParamsSchema>;
+
+/** `POST /api/v1/hosts` request body (`settingsAdmin` required). */
+export const createHostInputSchema = z
+  .object({
+    sshAlias: hostSshAliasSchema,
+    id: hostIdSchema.optional(),
+    label: hostLabelSchema.optional(),
+    port: hostPortSchema.optional(),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.id !== undefined) return;
+    const derived = slugHostId(data.sshAlias);
+    const parsed = hostIdSchema.safeParse(derived);
+    if (!parsed.success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['id'],
+        message: parsed.error.issues[0]?.message ?? `cannot derive valid host id from "${data.sshAlias}"; provide id explicitly`,
+      });
+    }
+  });
+export type CreateHostInput = z.infer<typeof createHostInputSchema>;
+
+/** `PATCH /api/v1/hosts/:id` request body (`settingsAdmin` required). `port: null` clears a pinned port. */
+export const updateHostInputSchema = z
+  .object({
+    label: hostLabelSchema.optional(),
+    sshAlias: hostSshAliasSchema.optional(),
+    port: hostPortSchema.nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (data) => data.label !== undefined || data.sshAlias !== undefined || data.port !== undefined,
+    { message: 'at least one of label, sshAlias, or port must be provided' },
+  );
+export type UpdateHostInput = z.infer<typeof updateHostInputSchema>;
+
+/** `POST /api/v1/hosts` (201) and `PATCH /api/v1/hosts/:id` (200) response. */
+export const hostResponseSchema = z.object({
+  host: hostSummarySchema,
+});
+export type HostResponse = z.infer<typeof hostResponseSchema>;
+
+/** `DELETE /api/v1/hosts/:id` (200) response. */
+export const removeHostResponseSchema = z.object({
+  removed: z.literal(true),
+  id: hostIdSchema,
+});
+export type RemoveHostResponse = z.infer<typeof removeHostResponseSchema>;
