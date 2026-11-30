@@ -1,0 +1,83 @@
+import type { WireExact } from './contract-parity-wire.testkit.ts';
+import type { InferRequestType, InferResponseType } from 'hono/client';
+import { hc } from 'hono/client';
+import type { ExtractSchema } from 'hono/types';
+import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+import type { HostsAppType } from '@open-mercato/cezar-api-client';
+import type {
+  hostResponseSchema,
+  hostsListResponseSchema,
+  removeHostResponseSchema,
+} from '@open-mercato/cezar-contract';
+import type { AppType } from './app-type.ts';
+import type { createHostsRoutes } from '../features/hosts/routes.ts';
+
+/**
+ * Hosts routes live outside `AppType` RPC inference (hearsay-tools/squawk#4537), and typed
+ * clients compose `AppType | HostsAppType` via `packages/api-client/src/hosts-routes.ts`.
+ *
+ * Bidirectional parity pins BOTH sides:
+ *   1. `HostsAppType` composed with `AppType` matches `@open-mercato/cezar-contract/hosts` schemas;
+ *   2. `HostsAppType` matches the real Hono sub-app returned by `createHostsRoutes` on outputs
+ *      AND request inputs;
+ *   3. `AppType` itself contains no `/api/v1/hosts` or `/api/v1/hosts/:id` route.
+ *
+ * Compile-time; `npm run typecheck` enforces it.
+ */
+describe('src/contract host schemas match HostsAppType and the real handlers', () => {
+  const client = hc<AppType | HostsAppType>('http://127.0.0.1');
+  type HostsHandler = ReturnType<typeof createHostsRoutes>;
+  const handler = hc<HostsHandler>('http://127.0.0.1');
+
+  type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';
+  type Exact<Schema, Route> = Mutual<Schema, Route>;
+  type Assert<T extends true> = T;
+
+  // ---- AppType carries no hosts routes ------------------------------------------------------
+  type CorePaths = keyof ExtractSchema<AppType>;
+  type _NoHostsInCore = [
+    Assert<'/api/v1/hosts' extends CorePaths ? false : true>,
+    Assert<'/api/v1/hosts/:id' extends CorePaths ? false : true>,
+  ];
+
+  // ---- Composed client responses ------------------------------------------------------------
+  type HostsList200 = InferResponseType<typeof client.api.v1.hosts.$get, 200>;
+  type CreateHost201 = InferResponseType<typeof client.api.v1.hosts.$post, 201>;
+  type UpdateHost200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['$patch'], 200>;
+  type RemoveHost200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['$delete'], 200>;
+
+  // ---- Real handler inferred responses ------------------------------------------------------
+  type HandlerHostsList200 = InferResponseType<typeof handler.hosts.$get, 200>;
+  type HandlerCreateHost201 = InferResponseType<typeof handler.hosts.$post, 201>;
+  type HandlerUpdateHost200 = InferResponseType<(typeof handler.hosts)[':id']['$patch'], 200>;
+  type HandlerRemoveHost200 = InferResponseType<(typeof handler.hosts)[':id']['$delete'], 200>;
+
+  // ---- 1. Contract schemas <-> HostsAppType -------------------------------------------------
+  type _ContractChecks = [
+    Assert<WireExact<z.infer<typeof hostsListResponseSchema>, HostsList200>>,
+    Assert<WireExact<z.infer<typeof hostResponseSchema>, CreateHost201>>,
+    Assert<WireExact<z.infer<typeof hostResponseSchema>, UpdateHost200>>,
+    Assert<Exact<z.infer<typeof removeHostResponseSchema>, RemoveHost200>>,
+  ];
+
+  // ---- 2. Real handlers <-> HostsAppType (outputs + inputs) ---------------------------------
+  type _HandlerOutputChecks = [
+    Assert<WireExact<HostsList200, HandlerHostsList200>>,
+    Assert<WireExact<CreateHost201, HandlerCreateHost201>>,
+    Assert<WireExact<UpdateHost200, HandlerUpdateHost200>>,
+    Assert<Exact<RemoveHost200, HandlerRemoveHost200>>,
+  ];
+
+  type _HandlerInputChecks = [
+    Assert<Exact<InferRequestType<typeof client.api.v1.hosts.$post>, InferRequestType<typeof handler.hosts.$post>>>,
+    Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)[':id']['$patch']>, InferRequestType<(typeof handler.hosts)[':id']['$patch']>>>,
+    Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)[':id']['$delete']>, InferRequestType<(typeof handler.hosts)[':id']['$delete']>>>,
+  ];
+
+  it('is enforced by tsc, not at runtime', () => {
+    const wider: Mutual<{ a: string }, { a: string; b: number }> = 'schema-is-wider';
+    const narrower: Mutual<{ a: string; b: number }, { a: string }> = 'route-is-wider';
+    expect([wider, narrower]).toEqual(['schema-is-wider', 'route-is-wider']);
+  });
+});

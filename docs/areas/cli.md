@@ -140,6 +140,21 @@ without restarting Squawk; a static `HSQ_MCP_TOKEN` env var (see `docs/configura
 accepted. Without `features/mcp/`, boot succeeds, `/api/v1/mcp` is omitted, and `hsq mcp` exits 1
 with `unknown command: mcp`.
 
+## Remote hosts (`hsq host`)
+
+`hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>] [--json]`,
+`hsq host list [--json]`, and `hsq host remove <id> [--json]` are the bundled hosts feature
+(`features/hosts/`), registered through `SquawkPluginApi.registerCliCommand` and
+`SquawkPluginApi.registerHttpRoute` (spec `2026-11-30-multi-host-cockpit`,
+hearsay-tools/squawk#4537). The registry lives in `<config>/hosts.json` (mode `0600` through
+`HomeStore`): every read parses the file fresh so multiple cockpits sharing one home stay in sync
+without restart, and every write parses the file inside the write lock first and refuses to
+overwrite an unparseable file. Host ids follow `^[a-z0-9][a-z0-9-]{0,31}$` and refuse `local`
+(the default id is the slugged SSH alias). Without `hosts.json`, the CLI and cockpit behave as
+before; with an unparseable `hosts.json`, `hsq host list` prints a warning and zero hosts. Without
+`features/hosts/`, boot succeeds, `/api/v1/hosts*` is omitted, and `hsq host` exits 1 with
+`unknown command: host`.
+
 ## Legacy home recovery
 
 The host operator can use `hsq backup import <file>` or

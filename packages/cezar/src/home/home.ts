@@ -18,6 +18,8 @@ export interface Home {
   readonly workspaceConfig: string;
   readonly workspaceUiState: string;
   readonly agentAccounts: string;
+  /** Saved remote hosts registry, `<config>/hosts.json`. */
+  readonly hosts: string;
   readonly remoteSettings: string;
   /** Per-port hashed MCP bearer token files, `<config>/mcp-tokens/<port>.json`. */
   readonly mcpTokens: string;
@@ -68,6 +70,7 @@ export function kindHomePaths(roots: HomeRoots, layout: HomeLayout, platform: No
     config: { value: config }, state: { value: state }, data: { value: data },
     runtime: { value: roots.runtime }, layout: { value: layout }, plugins: { value: join(config, 'plugins') },
     mcpTokens: { value: join(config, 'mcp-tokens') },
+    hosts: { value: join(config, 'hosts.json') },
   })) as Home;
 }
 

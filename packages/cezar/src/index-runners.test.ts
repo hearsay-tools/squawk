@@ -68,6 +68,7 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
       projects: [{ root: '/project', agentProfile: { claude: 'work' } }] });
     // The boot loads every bundled feature, so their parts are in the tables cli-boot seals.
     await import('./packages/cezar/src/features/automations/boot.testkit.ts');
+    await import('./packages/cezar/src/features/hosts/cli-command.testkit.ts');
     await import('./packages/cezar/src/features/jobs/jobs.testkit.ts');
     await import('./packages/cezar/src/features/mcp/cli-command.testkit.ts');
     await import('./packages/cezar/src/cli-boot.testkit.ts');

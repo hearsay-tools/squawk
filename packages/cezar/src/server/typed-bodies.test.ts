@@ -1,4 +1,4 @@
-import type { AutomationsAppType } from '@open-mercato/cezar-api-client';
+import type { AutomationsAppType, HostsAppType } from '@open-mercato/cezar-api-client';
 import type { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
 import type { artifactParamsSchema } from '@open-mercato/cezar-contract/artifacts';
 import type { ExtractSchema } from 'hono/types';
@@ -25,6 +25,7 @@ import type { AppType } from './app-type.ts';
 describe('every mutating route carries a typed body into AppType', () => {
   type Schema = ExtractSchema<AppType>;
   type AutomationsSchema = ExtractSchema<AutomationsAppType>;
+  type HostsSchema = ExtractSchema<HostsAppType>;
 
   /** True when `Path` answers `Method` and that method declares a JSON body. */
   type HasTypedBody<Path extends keyof Schema, Method extends PropertyKey> = Schema[Path] extends Record<
@@ -171,6 +172,26 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasAutomationsTypedBody<'/api/v1/p/:projectId/automations/:id/check', '$post'>>,
     Assert<HasAutomationsTypedInput<'/api/v1/automation-log', '$get', 'query'>>,
     Assert<HasAutomationsTypedInput<'/api/v1/p/:projectId/automation-log', '$get', 'query'>>,
+  ];
+
+  // Hosts routes are typed via `HostsAppType`, outside `AppType` (hearsay-tools/squawk#4537).
+  type HasHostsTypedBody<Path extends keyof HostsSchema, Method extends PropertyKey> = HostsSchema[Path] extends Record<
+    Method,
+    { input: { json: unknown } }
+  >
+    ? true
+    : false;
+  type HasHostsTypedInput<
+    Path extends keyof HostsSchema,
+    Method extends PropertyKey,
+    Target extends 'param' | 'query',
+  > = HostsSchema[Path] extends Record<Method, { input: Record<Target, unknown> }> ? true : false;
+
+  type _HostsChecks = [
+    Assert<HasHostsTypedBody<'/api/v1/hosts', '$post'>>,
+    Assert<HasHostsTypedBody<'/api/v1/hosts/:id', '$patch'>>,
+    Assert<HasHostsTypedInput<'/api/v1/hosts/:id', '$patch', 'param'>>,
+    Assert<HasHostsTypedInput<'/api/v1/hosts/:id', '$delete', 'param'>>,
   ];
 
   it('is enforced by tsc, not at runtime', () => {
