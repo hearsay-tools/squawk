@@ -78,7 +78,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(help).toContain('--attach');
     expect(help).not.toContain('invalid_input');
   });
-  it.each(['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'collect', 'wait',
+  it.each(['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'collect', 'summary', 'wait',
     'cancel-wait', 'resume'])(
     'prints human %s help before validating required arguments or accessing transport', async (operation) => {
       for (const flag of ['-h', '--help']) {
@@ -102,6 +102,26 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(waitHelp).toContain('<worker-id>');
     expect(waitHelp).toContain('--mode');
     expect(waitHelp).toContain('--timeout-seconds');
+  });
+  // hearsay-tools/squawk#4556: a parent that reads a cut summary learns how to read all of it.
+  it('documents how to read a truncated collect summary in full, by line ranges', async () => {
+    await runWorkerCommand(['collect', '--help'], {});
+    const collectHelp = String(output.mock.calls.at(-1)?.[0]);
+    expect(collectHelp).toMatch(/When summary\.truncated is true, summary\.fullCommand names worker summary/);
+    await runWorkerCommand(['summary', '--help'], {});
+    const summaryHelp = String(output.mock.calls.at(-1)?.[0]);
+    expect(summaryHelp).toContain('--offset');
+    expect(summaryHelp).toContain('--limit');
+    expect(summaryHelp).toMatch(/nextOffset/);
+  });
+  it('reads a line range of a worker final message and refuses a zero offset', async () => {
+    const { workerId } = await f.service.spawn(f.caller, { task: 'review', workspace: 'shared', requestId: randomUUID() });
+    f.store.eventLog.appendEvent(workerId, { type: 'text', text: 'one\ntwo\nthree' });
+    setRunStatus(f.store, workerId, RUN_STATUS.done);
+    expect(await runWorkerCommand(['summary', workerId, '--offset', '2', '--limit', '1'], env)).toBe(0);
+    expect(json()).toMatchObject({ workerId, totalLines: 3, offset: 2, lineCount: 1, text: 'two', nextOffset: 3 });
+    expect(await runWorkerCommand(['summary', workerId, '--offset', '0'], env)).toBe(1);
+    expect(json()).toEqual({ code: 'invalid_input', error: 'summary has invalid --offset' });
   });
   // hearsay-tools/cezarion#1235: the help a parent reads says waits coexist and how to stop one.
   it('documents that several waits coexist, that messages close none, and how cancel-wait stops one', async () => {

@@ -14,6 +14,8 @@ import { DelegationService } from './service.ts';
 
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 import { workerCleanups } from './worker-cleanup.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 sealTestRunners();
 
@@ -57,6 +59,18 @@ describe('destroy backoff recovery', { timeout: 90_000 }, () => {
     // Nothing a tick can observe explains a throw, so it is never skipped: the next tick completes.
     // bound: every scheduled attempt runs in full (Git and evidence), so attempts are slow under host load; this only ends a hang.
     await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 30_000 });
+  });
+
+  it('a worker that changes during cleanup answers a typed retry hint', async () => {
+    await cadence();
+    const { workerId } = await settled(false);
+    const read = f.store.eventLog.readEventsAsync.bind(f.store.eventLog);
+    vi.spyOn(f.store.eventLog, 'readEventsAsync').mockImplementationOnce(async (...args) => {
+      setRunStatus(f.store, workerId, RUN_STATUS.done);
+      return read(...args);
+    });
+    const failure = await f.service.destroy(f.caller, { workerId }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'incompatible_state', message: `Worker changed during cleanup; run worker destroy ${workerId} again` });
   });
 
   it('a restart resumes the backoff from the persisted next attempt (guard)', async () => {

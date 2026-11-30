@@ -38,6 +38,8 @@ import {
   workerStopResultSchema,
   workerDestroyResultSchema,
   workerDiffSchema,
+  workerSummaryPageSchema,
+  workerSummaryRequestSchema,
   workerWaitResultSchema,
   delegationWaitResultSchema,
   peerWaitRequestSchema,
@@ -59,12 +61,12 @@ export function delegationEndpoint(value: string | undefined): URL {
 }
 
 const conversationOperationSchema = z.enum(['list', 'send', 'progress', 'follow-up', 'reply', 'conversation', 'inbox', 'cancel-request', 'wait-requests']);
-const responseSchemas = { tasks: discoveredTasksSchema, list: workerListResultSchema, send: conversationSendResultSchema, progress: conversationSendResultSchema, 'follow-up': conversationSendResultSchema, reply: conversationSendResultSchema, conversation: conversationInspectResultSchema, 'cancel-request': requestOutcomeSchema, 'wait-requests': workerWaitResultSchema, collect: workerCollectedResultSchema, spawn: workerSpawnResultSchema, inspect: workerInspectionSchema, steer: workerSteerResultSchema,
+const responseSchemas = { tasks: discoveredTasksSchema, list: workerListResultSchema, send: conversationSendResultSchema, progress: conversationSendResultSchema, 'follow-up': conversationSendResultSchema, reply: conversationSendResultSchema, conversation: conversationInspectResultSchema, 'cancel-request': requestOutcomeSchema, 'wait-requests': workerWaitResultSchema, collect: workerCollectedResultSchema, summary: workerSummaryPageSchema, spawn: workerSpawnResultSchema, inspect: workerInspectionSchema, steer: workerSteerResultSchema,
   stop: workerStopResultSchema, destroy: workerDestroyResultSchema, diff: workerDiffSchema, wait: delegationWaitResultSchema, 'cancel-wait': delegationCancelWaitResultSchema };
 const RESPONSE_BYTES = 3_145_728;
 const CLI_FLAG: Record<string, string> = {
   requestId: '--request-id', baseline: '--baseline', workspace: '--workspace', backend: '--runner', model: '--model', effort: '--effort', workflow: '--workflow', skill: '--skill',
-  timeoutSeconds: '--timeout-seconds', mode: '--mode', kind: '--kind', id: '--id', context: '--context',
+  timeoutSeconds: '--timeout-seconds', offset: '--offset', limit: '--limit', mode: '--mode', kind: '--kind', id: '--id', context: '--context',
   requestIds: '--request', peerIds: '--peer', workerIds: 'worker-id', workerId: 'worker-id', waitId: 'wait-id', recipientRunId: 'recipient-run-id',
   task: 'task', text: 'text',
 };
@@ -92,6 +94,7 @@ const WORKER_USAGE = { operations: [
   { name: 'destroy', positionals: 1, optional: ['--discard-work'] },
   { name: 'diff', positionals: 1 },
   { name: 'collect', positionals: 1 },
+  { name: 'summary', positionals: 1, optional: ['--offset', '--limit'] },
   { name: 'wait', positionals: 1, optional: ['--mode', '--timeout-seconds'] },
   { name: 'wait', positionals: 0, required: ['--request'], optional: ['--mode', '--timeout-seconds'] },
   { name: 'cancel-wait', positionals: 1 },
@@ -108,7 +111,8 @@ const WORKER_HELP: Record<string, { args: string; description: string }> = {
   stop: { args: '<worker-id>', description: 'Stop a worker.' },
   destroy: { args: '<worker-id>', description: 'Remove owned worker resources after collecting results. Refuses, naming them, to delete uncommitted changes or unlanded commits.' },
   diff: { args: '<worker-id>', description: 'Show the bounded worker diff.' },
-  collect: { args: '<worker-id>', description: 'Collect the latest worker results; does not merge changes.' },
+  collect: { args: '<worker-id>', description: 'Collect the latest worker results; does not merge changes. summary.text holds at most 4000 characters of the final message and summary.totalLines counts its lines. When summary.truncated is true, summary.fullCommand names worker summary, which reads the full message by line ranges.' },
+  summary: { args: '<worker-id> [--offset <line>] [--limit <lines>]', description: 'Read a line range of the worker\'s full final message, the one collect reports. Returns totalLines, the lines from --offset, and nextOffset while lines remain.' },
   wait: { args: '<worker-id>...', description: 'Register a wait for owned workers, then end your turn. Several waits can be open at once (workers, CI, timers); messages wake you and close no wait.' },
   'cancel-wait': { args: '<wait-id>', description: 'Stops one wait by its id; never cancels requests or workers, and your other waits stay open.' },
 
@@ -128,6 +132,8 @@ const workerFlagHelp = (): Record<string, string> => ({
   '--attach': '<path>                  Copy a git-ignored file from your worktree into the worker worktree at the same path; repeatable.',
   '--mode': '<one|any|all>             Wait mode (default any); one requires one target.',
   '--timeout-seconds': '<1-7200>       Wait or request deadline (default 600 seconds); --resume requests accept 1-86400.',
+  '--offset': '<line>                  First line to read, counted from 1 (default 1).',
+  '--limit': '<lines>                  Most lines to read, 1-5000 (default 500); a page also ends before 100,000 characters, and a longer line counts as several lines.',
   '--request': '<UUID>                 Request to wait for; repeat for multiple requests.',
   '--id': '<UUID>                      Message ID; reuse only for an exact retry.',
   '--kind': '<request|progress>        Whether the message requires an explicit reply.',
@@ -253,11 +259,22 @@ async function writeInboxOutput(text: string): Promise<void> {
   });
 }
 
-/** Only a dispatched message mutation can have uncertain acceptance. */
-function transportFailure(messageId?: string) {
+type UncertainEffect = { messageId: string } | { requestId: string } | { workerId: string };
+/** Only a dispatched mutation with an idempotent retry can have an uncertain effect: a message send, a spawn or a destroy. */
+function uncertainEffect(operation: string, body: unknown, positionals: string[]): UncertainEffect | undefined {
+  if (['send', 'progress', 'follow-up', 'reply'].includes(operation)) return { messageId: conversationSendRequestSchema.parse(body).id };
+  if (operation === 'spawn') return { requestId: workerSpawnRequestSchema.parse(body).requestId };
+  if (operation === 'destroy') return { workerId: workerParamsSchema.parse({ workerId: positionals[0] }).workerId };
+  return undefined;
+}
+function retryInstruction(effect: UncertainEffect, argv: string[]): string {
+  if ('messageId' in effect) return `Message acceptance is unknown. Retry the exact same command with --id ${effect.messageId}; keep all arguments unchanged.`;
+  if ('requestId' in effect) return `The worker may have been created. Retry the exact same command with --request-id ${effect.requestId}; keep all arguments unchanged. The retry returns the existing worker instead of creating another.`;
+  return `Destroy may have started and may still be running. Run worker ${argv.join(' ')} again; the retry returns the current cleanup state.`;
+}
+function transportFailure(argv: string[], effect?: UncertainEffect) {
   return { code: 'unavailable_transport', error: 'Delegation transport failed or returned an invalid response',
-    ...(messageId ? { effect: conversationSendEffectSchema.enum.unknown, messageId,
-      instruction: `Message acceptance is unknown. Retry the exact same command with --id ${messageId}; keep all arguments unchanged.` } : {}) };
+    ...(effect ? { effect: conversationSendEffectSchema.enum.unknown, ...effect, instruction: retryInstruction(effect, argv) } : {}) };
 }
 async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help: (operation: string) => string = workerHelp): Promise<number> {
   let token: string | undefined;
@@ -266,7 +283,7 @@ async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help
     (stderr ? console.error : console.log)(token ? json.replaceAll(token, '[REDACTED]') : json);
   };
   try {
-    const operation = z.enum([...workerOperationSchema.options, ...conversationOperationSchema.options, 'tasks', 'collect', 'cancel-wait']).parse(argv[0]);
+    const operation = z.enum([...workerOperationSchema.options, ...conversationOperationSchema.options, 'tasks', 'collect', 'summary', 'cancel-wait']).parse(argv[0]);
     const { values, positionals } = parseArgs({ args: argv.slice(1), allowPositionals: true, strict: true,
       options: { help: { type: 'boolean', short: 'h' }, ...COMMAND_OPTIONS[operation] } });
     if (values.help) {
@@ -279,11 +296,11 @@ async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help
       endpoint = delegationEndpoint(productEnv('DELEGATION_URL', env));
       token = z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(productEnv('DELEGATION_TOKEN', env));
     } catch { throw new DelegationPolicyError('unavailable_transport', 'Delegation session is unavailable'); }
-    let dispatchedMessageId: string | undefined;
+    let dispatched: UncertainEffect | undefined;
     try {
       if (operation === 'list') return await printWorkerList(endpoint, token, print);
       if (operation === 'inbox') return await printInbox(endpoint, token, print);
-      if (['send', 'progress', 'follow-up', 'reply'].includes(operation)) dispatchedMessageId = conversationSendRequestSchema.parse(body).id;
+      dispatched = uncertainEffect(operation, body, positionals);
       const response = await fetch(`${endpoint.href}/${path}`, { method: body === undefined ? 'GET' : 'POST', redirect: 'error',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(45_000) });
@@ -298,7 +315,7 @@ async function runDelegationCommand(argv: string[], env: NodeJS.ProcessEnv, help
       return 'delivery' in result && result.delivery === 'not-delivered' ? 1 : 0;
     } catch (error) {
       if (error instanceof DelegationPolicyError) throw error;
-      print(transportFailure(dispatchedMessageId));
+      print(transportFailure(argv, dispatched));
       return 1;
     }
   } catch (error) {
@@ -439,7 +456,7 @@ const COMMAND_OPTIONS: Record<string, NonNullable<Parameters<typeof parseArgs>[0
     model: stringFlag, effort: stringFlag, context: stringFlag, 'context-file': stringFlag, attach: repeatedFlag },
   conversation: { before: stringFlag }, tasks: { all: { type: 'boolean' }, offset: stringFlag },
   send: { ...messageOptions, resume: { type: 'boolean' }, model: stringFlag, effort: stringFlag }, progress: messageOptions, reply: messageOptions, 'follow-up': messageOptions,
-  wait: waitOptions, 'wait-requests': waitOptions, destroy: { 'discard-work': { type: 'boolean' } },
+  wait: waitOptions, 'wait-requests': waitOptions, summary: { offset: stringFlag, limit: stringFlag }, destroy: { 'discard-work': { type: 'boolean' } },
 };
 function cliInteger(operation: string, flag: string, value: CliValues[string]): number | undefined {
   if (value === undefined) return;
@@ -501,6 +518,7 @@ function workerPayload(operation: string, values: CliValues, positionals: string
   const path = operation === 'inspect' ? workerId : `${workerId}/${operation}`;
   const body = operation === 'steer' ? workerSteerRequestSchema.parse({ text: positionals[1] })
     : operation === 'destroy' ? workerDestroyRequestSchema.parse(values['discard-work'] ? { discardWork: true } : {})
+    : operation === 'summary' ? workerSummaryRequestSchema.parse({ offset: cliInteger(operation, 'offset', values.offset), limit: cliInteger(operation, 'limit', values.limit) })
     : ['stop', 'collect'].includes(operation) ? {} : undefined;
   return { path, body };
 }

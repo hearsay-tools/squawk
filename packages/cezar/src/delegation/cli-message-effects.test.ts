@@ -52,3 +52,52 @@ describe('message CLI transport effects', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('worker CLI transport effects', () => {
+  let output: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { output = vi.spyOn(console, 'log').mockImplementation(() => {}); });
+  afterEach(() => vi.restoreAllMocks());
+  const json = () => JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+  const lostAfterEffect = (answer: unknown) => {
+    let calls = 0;
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) throw Error('response lost after the side effect');
+      return new Response(JSON.stringify(answer), { status: 201 });
+    });
+  };
+
+  it('names the same --request-id when a spawn response is lost, and the retry returns the existing worker', async () => {
+    const requestId = randomUUID(); const workerId = randomUUID();
+    const args = ['spawn', '--baseline', 'HEAD', '--request-id', requestId, 'Review the parser'];
+    const fetch = lostAfterEffect({ workerId, baselineSha: 'a'.repeat(40) });
+    expect(await runWorkerCommand(args, env)).toBe(1);
+    expect(json()).toMatchObject({ code: 'unavailable_transport', effect: 'unknown', requestId });
+    expect(json().instruction).toContain(`--request-id ${requestId}`);
+    expect(json().instruction).toMatch(/may have been created/i);
+    expect(json().instruction).toMatch(/unchanged/i);
+    expect(await runWorkerCommand(args, env)).toBe(0);
+    expect(json()).toMatchObject({ workerId });
+    expect(fetch.mock.calls.map(call => JSON.parse(String(call[1]?.body)).requestId)).toEqual([requestId, requestId]);
+  });
+
+  it.each([[[]], [['--discard-work']]])('tells the caller to repeat destroy %j when its response is lost, and the retry returns the cleanup state', async flags => {
+    const workerId = randomUUID();
+    const args = ['destroy', workerId, ...flags];
+    const fetch = lostAfterEffect({ workerId, state: 'complete', remaining: [] });
+    expect(await runWorkerCommand(args, env)).toBe(1);
+    expect(json()).toMatchObject({ code: 'unavailable_transport', effect: 'unknown', workerId });
+    expect(json().instruction).toMatch(/may still be running/i);
+    expect(json().instruction).toContain(`worker destroy ${workerId}${flags.map(flag => ` ${flag}`).join('')}`);
+    expect(await runWorkerCommand(args, env)).toBe(0);
+    expect(json()).toEqual({ workerId, state: 'complete', remaining: [] });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not claim an unknown effect when spawn fails before dispatch', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    expect(await runWorkerCommand(['spawn', '--baseline', 'HEAD', '--request-id', randomUUID(), 'task'], {})).toBe(1);
+    expect(json()).toEqual({ code: 'unavailable_transport', error: 'Delegation session is unavailable' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

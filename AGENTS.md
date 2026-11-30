@@ -14,7 +14,7 @@ board calls: list, search and URL lookups miss the old name. Both trackers reuse
 numbers, so never infer the tracker. Cite `hearsay-tools/squawk#N` /
 `open-mercato/cezar#N`, `fork #N` / `upstream #N`, or a qualified GitHub link. An old
 bare `#N` is legacy; CI's `Check issue citations` step fails a change that adds one.
-Run `node .github/scripts/check-citations.cjs` before a PR. An archive under a
+Commit, then run `npm run prepr`. An archive under a
 `> Historical source:` note keeps upstream's bare citations. A verbatim upstream
 commit title keeps its upstream numbers.
 

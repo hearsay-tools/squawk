@@ -44,14 +44,14 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 
 ## Steps
 
-| Step | What | State on 2026-11-28 |
+| Step | What | State on 2026-11-30 |
 | --- | --- | --- |
 | 0 | Draw the line: define the core, add the layer map and `cez/layer-import` | Done: hearsay-tools/squawk#3706, ADR 0065 |
 | 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Later epics are not filed |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic filed: hearsay-tools/squawk#4559, webhooks and reports as bundled feature plugins over a general task file store in the core. Later epics are not filed |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -67,6 +67,12 @@ as a feature layer; the [core layer map spec](2026-11-16-core-layer-map.md) reco
 changed. The account contract lives in each runner's definition and in the run engine, so a
 runner that loads as a plugin gets account support with no accounts plugin.
 hearsay-tools/squawk#3871 and hearsay-tools/squawk#3872 are closed as not planned.
+
+The store for the files of a task is core (owner decision, 2026-11-30). Workers read published
+artifacts directly, so the artifact store cannot be a feature that is absent. The owner set its
+shape: one general store for the files of a task, with a kind for each file (published by the
+agent today; later a file the user attaches or a file a tool generates), not a store tied to
+today's artifacts. The reports index is the feature. Epic hearsay-tools/squawk#4559 builds it.
 
 Remote execution is on the roadmap (owner decision, 2026-11-27): the agent of a task runs on
 another host than the cockpit. It is a track beside the steps, not a numbered step.
@@ -385,6 +391,22 @@ from disk. A feature file that no testkit imports shows that floor: `features/jo
 imported `features/automations/index.ts` before this change, so its count did not drop. A lower
 count needs fewer tests that boot the full runtime.
 
+The fourth epic (hearsay-tools/squawk#4559, filed on 2026-11-30) moves webhooks and the reports
+index. A measurement at `9f01865f4` found no core file that imports either one: 9 production
+files import the webhooks code (`runs/webhook.ts` and `webhooks/`), and 4 import the reports
+index. Webhooks uses registrations that exist: the run lifecycle, routes, a server hook, a CLI
+command and a launch part. The reports index needs one new registration, a live topic. The
+artifact store does not move to a feature folder: `delegation/results.ts` reads it for worker
+collect, and one feature folder may not import another. It becomes the core task file store
+described above. Two stores for task files exist at that commit with no shared code: published
+artifacts (`artifacts/store.ts`, folder `runs/<run id>-artifacts`) and user attachments
+(`workflows/attachment-path.ts`, folder `runs/<run id>-images`). The epic's spec decides
+whether attachments move onto the store in that epic.
+
+This epic removes no entry from `layer-import.baseline.json`. By the layer of each entry's
+target, the 17 non-worker entries belong to preview (5), autosave (4), activity (2), agent
+config (2), runner install (2) and server install (2).
+
 ### Step 6: cockpit slots
 
 The cockpit shell and the basics are core (owner decision, 2026-11-26). Until this step, a
@@ -403,49 +425,27 @@ feature (owner decision, 2026-11-29, hearsay-tools/squawk#4478).
 
 ### Track: remote execution
 
-A runner says which agent CLI runs. An execution host says where it runs. Today the second
-answer is always the host that runs Squawk. Hosted mode (`HSQ_REMOTE=1`) serves the cockpit to
-a remote browser, and every task still runs on the cockpit's host.
+A runner says which agent CLI runs. A host says where it runs. Today the second answer is
+always the machine that runs Squawk. Hosted mode (`HSQ_REMOTE=1`) serves the cockpit to a
+remote browser, and every task still runs on the cockpit's machine.
 
-Two shapes give remote execution, and one does not exclude the other:
+The shape is decided (owner decision, 2026-11-30): every machine runs a full Squawk server with
+its own run engine, run store, projects and agent logins, and one cockpit reaches the other
+servers through its own server. The [multi-host cockpit spec](2026-11-30-multi-host-cockpit.md)
+holds the design, the measurement that came first and the slice plan. It changes no run state.
+Epic hearsay-tools/squawk#4536 tracks its six slices.
 
-- **Several Squawk hosts.** Each host runs its own tasks, and an outside orchestrator drives
-  them. The orchestrator MCP server ([spec](2026-11-27-orchestrator-mcp-server.md)) is the first
-  part: `hsq mcp` over SSH (hearsay-tools/squawk#4401) and an HTTP endpoint with bearer tokens
-  (hearsay-tools/squawk#4402). One cockpit view over several hosts is not designed.
-- **An execution host.** One cockpit and one run store, and the agent of a task runs on another
-  machine. Nothing exists for this shape.
+The other shape, one run store with the agent on another machine behind an execution host
+seam, is not planned. A draft of it drew 15 Critical review findings, and most of them exist
+only because the run engine and the agent would sit on different machines. The spec's Evidence
+section records this.
 
-The plugin API does not give the second shape. A runner that loads as a plugin still starts its
-CLI on the cockpit's host, because the rest of a task is local to that host:
+The orchestrator MCP server ([spec](2026-11-27-orchestrator-mcp-server.md)) stays the way an
+outside orchestrator drives several Squawk servers: `hsq mcp` over SSH
+(hearsay-tools/squawk#4401) and an HTTP endpoint with bearer tokens (hearsay-tools/squawk#4402).
 
-- The worktree, the handoff file, the artifact directory and the temp directory are paths on it.
-- The agent tools reach the run engine through a local socket.
-- `hsq worker` accepts a loopback address only (`delegation/cli.ts`).
-- The proofs before a cleanup
-  ([ADR 0032](../../docs/adr/0032-prove-process-and-workspace-ownership-before-cleanup.md))
-  read process ids and `/proc`.
-
-A text search at `259ec2f8c` on 2026-11-27 counts the non-test service files that do this
-work: 54 import `node:child_process` (11 of them under `runners/`), 32 import
-`git-command.ts`, and 20 read `/proc` or probe a process id. The counts are approximate.
-
-The missing seam for the second shape is an execution host: one interface in front of the
-workspace, Git, files, processes and the tool connection. The proposal follows the method of
-the steps:
-
-- A lint rule with a shrink-only list draws the line, as step 0 did for the core: a file
-  reaches the host only through the interface.
-- The local host is the built-in implementation. A default install does not change.
-- Another kind of host registers through the plugin API, as a runner does.
-- The run engine, the run store, the waits and the cockpit stay on the host that runs Squawk.
-
-The hardest design problem of the second shape is a third outcome. "Host unreachable" is not
-"process dead", and every wait, hold and cleanup proof needs an answer for it.
-
-The track is not filed beyond the MCP server. Its first deliverable is a spec with a new
-measurement. The spec also settles the decisions that [Open decisions](#open-decisions) lists
-for it.
+Machines that are created and destroyed for a task come after the first version, and the spec
+lists the order.
 
 ## Evidence
 
@@ -494,10 +494,10 @@ The owner decides each of these in the spec of the step that needs it.
 | Who writes plugins: only this team, or other people | Step 4 | Only this team: the plan ends after step 3 plus step 5 inside the repository, with no loader, trust gate or API promise |
 | Do plugins run inside the Squawk process or in a child process | Step 4 | pi runs an extension with all of pi's permissions. Squawk runs unattended and holds logins, so that answer does not transfer |
 | Is the cockpit part of the core | Step 6 | Decided on 2026-11-26: the shell and the basics are core, and feature views move to their plugins in step 6. The other answer made the core `hsq run` and the API, with the cockpit as the largest built-in plugin |
-| Which shape comes next after the MCP server: a view over several Squawk hosts, an execution host, or both | Remote execution | Several hosts need no change to the run engine. An execution host needs the new seam and the third outcome |
-| How the cockpit reaches an execution host, and who may add one | Remote execution | It sets the trust model. Today only the host operator adds plugins and grants remote settings |
-| What a task does while its host is unreachable | Remote execution | Waits, holds and cleanup proofs each need a third outcome beside "running" and "dead" |
-| Where the agent logins live for a remote task | Remote execution | Accounts are core, and today they are files in the home of the cockpit's host |
+| Which shape comes next after the MCP server: a view over several Squawk hosts, an execution host, or both | Remote execution | Decided on 2026-11-30: a view over several Squawk servers. It needs no change to the run engine. The execution host is not planned ([spec](2026-11-30-multi-host-cockpit.md)) |
+| How the cockpit reaches another host, and who may add one | Remote execution | Decided on 2026-11-30: the cockpit's own server forwards the calls through an SSH tunnel, and adding a host needs the settings-administration right of ADR 0055 |
+| What a task does while its host is unreachable | Remote execution | Decided on 2026-11-30: it continues to run on its host, whose server holds the run engine. The cockpit marks the host offline |
+| Where the agent logins live for a remote task | Remote execution | Decided on 2026-11-30: on the host that runs the task. Nothing is copied from the cockpit's machine |
 
 ## Not planned
 
