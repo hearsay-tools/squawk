@@ -632,7 +632,9 @@ It reads commits only. It prints the range it read with its commit count, warns 
 stderr about uncommitted or untracked files it would read, and notes an empty range.
 The warning and the note never change the exit code. After work is integrated on
 `main`, `--base origin/main` gives an empty range: pass `--base <phase start SHA>`.
-`check-clones.cjs` and `test-budget.cjs` print the same lines.
+`check-clones.cjs` and `test-budget.cjs` print the same lines, and warn only when
+`--head` is `HEAD`, the default. `npm run prepr` shows this output only on a failure,
+so commit before it runs.
 
 Each failure names the file, the line and the qualified forms to use. The check
 counts each number's bare citations in the changed files before and after the
