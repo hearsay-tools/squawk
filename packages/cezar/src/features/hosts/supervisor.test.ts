@@ -365,6 +365,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     const m0 = makeManager({ pausedCheckIntervalMs: 60, onDemandCooldownMs: 30_000 });
     expect((await m0.ensureConnected('sticky'))?.state).toBe('connected');
     expect((await stopRemoteHost(mainHome, 'sticky', harness.bootstrapDeps())).ok).toBe(true);
+    await waitForHostState(m0, 'sticky', (s) => s.state !== 'connected');
     expect((await m0.ensureConnected('sticky'))?.state).toBe('paused');
 
     // Rate-limit on-demand checks while paused: repeated gateway calls inside 30 s issue zero extra SSH calls.
