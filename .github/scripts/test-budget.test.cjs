@@ -160,3 +160,25 @@ test('the CLI reproduces the count and judges a body file', (t) => {
   fs.writeFileSync(body, SECTION);
   assert.equal(run('--body-file', body).status, 0);
 });
+
+test('the CLI prints the range it read, warns about local test edits it did not read and notes an empty range', (t) => {
+  const r = repository(t);
+  r.git('branch', 'main');
+  r.write('src/new.test.ts', lines(5));
+  const head = r.commit();
+  const script = path.join(__dirname, 'test-budget.cjs');
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { cwd: r.cwd, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
+  const clean = run('--base', 'main');
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, new RegExp(`^test-budget: checked ${r.base.slice(0, 12)}\\.\\.${head.slice(0, 12)} \\(1 commit\\)\\.$`, 'm'));
+  assert.equal(clean.stderr, '');
+  r.write('src/extra.test.ts', lines(900));
+  r.write('src/app.ts', lines(20));
+  const dirty = run('--base', 'main');
+  assert.equal(dirty.status, 0, dirty.stderr);
+  assert.match(dirty.stdout, /\+5 net test lines/, 'uncommitted tests never count');
+  assert.match(dirty.stderr, /^warning: 1 file with uncommitted or untracked changes was not checked: src\/extra\.test\.ts\. test-budget reads commits only/m);
+  assert.equal(run('--base', 'main', '--head', head).stderr, '', 'a named head is not the working tree');
+  const empty = run('--base', 'HEAD', '--head', head);
+  assert.match(empty.stderr, /^note: [0-9a-f]{12}\.\.[0-9a-f]{12} holds 0 commits, so test-budget checked nothing\./m);
+});

@@ -110,7 +110,14 @@ function main(args) {
   const base = opt('--base') ?? 'origin/main';
   const head = opt('--head') ?? 'HEAD';
   const read = (...a) => git(process.cwd(), ...a);
-  const count = countTestLines(read, read('merge-base', base, head).trim(), head);
+  const mergeBase = read('merge-base', base, head).trim();
+  const headSha = read('rev-parse', '--verify', '--end-of-options', `${head}^{commit}`).trim();
+  // CI loads this file alone from RUNNER_TEMP and prepr imports it, so only the CLI loads the helper.
+  const { rangeNotes } = require('./range-notes.cjs');
+  const range = rangeNotes({ cwd: process.cwd(), gate: 'test-budget', base, mergeBase, head: headSha, headIsWorkingTree: head === 'HEAD', reads: isTestFile });
+  console.log(range.summary);
+  for (const note of range.notes) console.error(note);
+  const count = countTestLines(read, mergeBase, headSha);
   console.log(report(count));
   const bodyFile = opt('--body-file');
   if (bodyFile === undefined) return 0;

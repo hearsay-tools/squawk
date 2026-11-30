@@ -383,3 +383,30 @@ test('a failing change that edits the gate says the trusted copy judged it', () 
     assert.match(edited.stdout, /Land the gate or exception change in its own pull request first\.\n$/);
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
+
+test('the CLI prints the range it read, warns about local source edits it did not read and notes an empty range', (t) => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clone-range-')));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd: repo, encoding: 'utf8' }).trim();
+  const write = (name, content) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), content); };
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } });
+  git('init', '--quiet');
+  write('packages/demo/src/a.ts', 'export const a = 1;\n');
+  git('add', '.'); git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  write('packages/demo/src/a.ts', 'export const a = 2;\n');
+  git('add', '.'); git('commit', '-qm', 'change');
+  const head = git('rev-parse', 'HEAD');
+  const clean = run('--base', base);
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.match(clean.stdout, new RegExp(`^check-clones: checked ${base.slice(0, 12)}\\.\\.${head.slice(0, 12)} \\(1 commit\\)\\.$`, 'm'));
+  assert.equal(clean.stderr, '');
+  for (const name of ['packages/demo/src/b.ts', 'packages/demo/src/b.test.ts', 'packages/demo/src/fixtures/c.ts', 'docs/notes.md']) write(name, 'export const b = 1;\n');
+  const dirty = run('--base', base);
+  assert.equal(dirty.status, 0, dirty.stdout + dirty.stderr);
+  assert.match(dirty.stderr, /^warning: 1 file with uncommitted or untracked changes was not checked: packages\/demo\/src\/b\.ts\. check-clones reads commits only/m);
+  assert.equal(run('--base', base, '--head', head).stderr, '', 'a named head is not the working tree');
+  const empty = run('--base', 'HEAD');
+  assert.equal(empty.status, 0, empty.stdout + empty.stderr);
+  assert.match(empty.stderr, /^note: [0-9a-f]{12}\.\.[0-9a-f]{12} holds 0 commits, so check-clones checked nothing\./m);
+});
