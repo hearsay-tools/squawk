@@ -1,10 +1,10 @@
 import { SunMoonIcon } from '@/components/design-icons'
 
 import { useTheme } from '@/components/theme-provider'
-import { Button } from '@/components/ui/button'
 import type { Theme } from '@/lib/theme'
 
-/* A proper icon button (fixes #378 — the legacy text toggle clipped in the sidebar footer).
+/* A rail row, like the rail links beside it: the rail's row class owns its size (fixes #378 — the
+ * legacy text toggle clipped in the sidebar footer).
  * It cycles rather than opening a menu: three states, one target, no popover to hit on mobile.
  * The icon shows the *choice*, not the resolved palette — otherwise `system` would be invisible. */
 
@@ -21,10 +21,8 @@ export function ThemeToggle({ className, showLabel = false, labelClassName }: { 
   const Icon = SunMoonIcon
 
   return (
-    <Button
+    <button
       type="button"
-      variant="ghost"
-      size="icon-sm"
       className={className}
       data-slot="theme-toggle"
       data-theme-pref={theme}
@@ -34,6 +32,6 @@ export function ThemeToggle({ className, showLabel = false, labelClassName }: { 
     >
       <Icon aria-hidden="true" />
       {showLabel ? <span className={labelClassName}>Theme · {theme.charAt(0).toUpperCase() + theme.slice(1)}</span> : null}
-    </Button>
+    </button>
   )
 }

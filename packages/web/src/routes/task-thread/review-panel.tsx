@@ -179,7 +179,7 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
           ) : null}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_a]:min-h-11">
+      <div className="flex flex-wrap items-center gap-2 [&_button:not([data-button-size])]:min-h-11 [&_a:not([data-button-size])]:min-h-11">
         <Button asChild variant="outline" size="sm">
           {projectId ? (
             <RouterLink to={`/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(run.id)}/changes`}><EyeIcon aria-hidden="true" />Review changes</RouterLink>

@@ -123,7 +123,7 @@ export function WbAddStepDialog({
   const selectedSkill = skillPicker.selectedSkill
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-slot="wb-add-dialog" onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] overflow-y-auto sm:max-w-[660px] [&_button]:min-h-11">
+      <DialogContent data-slot="wb-add-dialog" onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] overflow-y-auto sm:max-w-[660px] [&_button:not([data-button-size])]:min-h-11">
         <DialogHeader>
           <DialogTitle className="text-xl font-normal">Add step</DialogTitle>
           <DialogDescription className="sr-only">Choose a skill, write a prompt or a shell command to append to this workflow.</DialogDescription>
