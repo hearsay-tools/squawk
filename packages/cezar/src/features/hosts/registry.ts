@@ -147,13 +147,16 @@ function readHostsForWrite(home: Home): HostEntry[] {
   return parsed.hosts;
 }
 
-function writeHostsTransaction<T>(home: Home, mutate: (hosts: HostEntry[]) => { next: HostEntry[]; result: T }): T {
+function writeHostsTransaction<T>(
+  home: Home,
+  mutate: (hosts: HostEntry[]) => { next?: HostEntry[] | undefined; result: T },
+): T {
   const store = new HomeStore(home);
   try {
     return store.transaction(() => {
       const current = readHostsForWrite(home);
       const { next, result } = mutate(current);
-      store.writeJson(home.hosts, { hosts: next });
+      if (next !== undefined) store.writeJson(home.hosts, { hosts: next });
       return result;
     }, [home.hosts]);
   } catch (error) {
@@ -246,5 +249,43 @@ export function removeHost(home: Home, id: string): HostEntry {
     }
     const next = hosts.filter((entry) => entry.id !== validId.data);
     return { next, result: existing };
+  });
+}
+
+export type RecordHostInstallIdResult =
+  | { status: 'recorded'; entry: HostEntry }
+  | { status: 'matched'; entry: HostEntry }
+  | { status: 'mismatch'; existingInstallId: string; entry: HostEntry }
+  | { status: 'not_found' };
+
+/**
+ * Atomically record the remote home's `installId` at the first verified connect.
+ * Never overwrites an existing different `installId`; reports `mismatch` instead so the caller
+ * refuses the host with `identity-changed` (spec § Architecture 1).
+ */
+export function recordHostInstallId(home: Home, id: string, installId: string): RecordHostInstallIdResult {
+  const validId = hostIdSchema.safeParse(id);
+  if (!validId.success) {
+    throw new HostsRegistryError('invalid_input', validId.error.issues[0]?.message ?? `invalid host id "${id}"`);
+  }
+  const trimmed = installId.trim();
+  if (trimmed.length === 0 || trimmed.length > 128) {
+    throw new HostsRegistryError('invalid_input', 'installId must be 1–128 characters');
+  }
+
+  return writeHostsTransaction(home, (hosts): { next?: HostEntry[] | undefined; result: RecordHostInstallIdResult } => {
+    const index = hosts.findIndex((entry) => entry.id === validId.data);
+    if (index === -1) return { result: { status: 'not_found' } };
+    const existing = hosts[index]!;
+    if (existing.installId !== undefined) {
+      if (existing.installId === trimmed) {
+        return { result: { status: 'matched', entry: existing } };
+      }
+      return { result: { status: 'mismatch', existingInstallId: existing.installId, entry: existing } };
+    }
+    const updated = hostEntrySchema.parse({ ...existing, installId: trimmed });
+    const next = [...hosts];
+    next[index] = updated;
+    return { next, result: { status: 'recorded', entry: updated } };
   });
 }

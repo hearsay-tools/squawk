@@ -14,6 +14,7 @@
 import { createConnection } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type {
+  HostServerActiveTasksResult,
   HostServerEnsureResult,
   HostServerStartMethod,
   HostServerStatusResult,
@@ -45,6 +46,8 @@ const DEFAULT_POLL_INTERVAL_MS = 50;
 const DEFAULT_STOP_GRACE_MS = 10_000;
 const DEFAULT_STOP_KILL_WAIT_MS = 1_000;
 const LOOPBACK_PROBE_TIMEOUT_MS = 1_500;
+const ACTIVE_TASKS_FETCH_TIMEOUT_MS = 5_000;
+const ACTIVE_RUN_STATUSES = new Set(['queued', 'running', 'waiting']);
 
 export interface HostServerOpsDeps {
   isProcessLive?: ((entry: RecordedProcess) => boolean) | undefined;
@@ -61,6 +64,7 @@ export interface HostServerOpsDeps {
   pidAlive?: ((pid: number) => boolean) | undefined;
   sendSignal?: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
   readOwnVersion?: (() => string) | undefined;
+  fetch?: typeof fetch | undefined;
 }
 
 export function defaultProbeLoopbackPort(port: number): Promise<boolean> {
@@ -543,4 +547,44 @@ export function resumeHostServerAction(
     paused: false,
     wasPaused: result.wasPaused,
   };
+}
+
+/**
+ * `hsq host-server active-tasks --port <n>`: count active (`queued` / `running` / `waiting`) tasks
+ * on the local server listening on `127.0.0.1:<port>` via `GET /api/v1/workspace/runs-index`.
+ * Fails closed on any network, HTTP, or payload-shape error so `hsq host update` never treats a
+ * failed read as zero running tasks.
+ */
+export async function countActiveHostServerTasks(
+  port: number,
+  deps: Pick<HostServerOpsDeps, 'fetch'> = {},
+): Promise<HostServerActiveTasksResult> {
+  const fetchFn = deps.fetch ?? fetch;
+  const url = `http://127.0.0.1:${port}/api/v1/workspace/runs-index`;
+  let response: Response;
+  try {
+    response = await fetchFn(url, { signal: AbortSignal.timeout(ACTIVE_TASKS_FETCH_TIMEOUT_MS) });
+  } catch (error) {
+    throw new Error(`Could not query running tasks on 127.0.0.1:${port}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!response.ok) {
+    throw new Error(`Could not query running tasks on 127.0.0.1:${port}: HTTP ${response.status}`);
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new Error(`Invalid JSON from ${url}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (typeof payload !== 'object' || payload === null || !Array.isArray((payload as { runs?: unknown }).runs)) {
+    throw new Error(`Unexpected response shape from ${url}: missing runs array.`);
+  }
+  let activeCount = 0;
+  for (const row of (payload as { runs: unknown[] }).runs) {
+    if (typeof row !== 'object' || row === null || typeof (row as { status?: unknown }).status !== 'string') {
+      throw new Error(`Unexpected run row from ${url}: missing status.`);
+    }
+    if (ACTIVE_RUN_STATUSES.has((row as { status: string }).status)) activeCount++;
+  }
+  return { ok: true, action: 'active-tasks', port, activeCount };
 }
