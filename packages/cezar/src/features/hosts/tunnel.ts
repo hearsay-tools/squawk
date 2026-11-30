@@ -15,6 +15,7 @@ import {
   buildSshLocalEnv,
   buildSshTunnelArgv,
   firstStderrLine,
+  resolveIsolatedSshConfigPath,
   terminateSshChild,
   type SshTransportDeps,
 } from './ssh.ts';
@@ -177,6 +178,7 @@ function spawnTunnelChild(
   const spawnFn = deps.spawn ?? spawn;
   const argv = buildSshTunnelArgv(sshAlias, localPort, remotePort, {
     connectTimeoutSeconds: deps.connectTimeoutSeconds,
+    sshConfigPath: resolveIsolatedSshConfigPath(deps.env),
   });
   const child = spawnFn(deps.sshBin ?? 'ssh', argv, {
     env: buildSshLocalEnv(deps.env),

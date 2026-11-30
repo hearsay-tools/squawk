@@ -35,8 +35,9 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
   });
 
   it('builds isolated SSH argv and scrubbed local env, enforces deadlines, and keeps first stderr line', async () => {
-    const cmdArgv = buildSshCommandArgv('gpu-box', 'echo hi', { connectTimeoutSeconds: 12 });
+    const cmdArgv = buildSshCommandArgv('gpu-box', 'echo hi', { connectTimeoutSeconds: 12, sshConfigPath: '/tmp/iso/.ssh/config' });
     expect(cmdArgv).toEqual([
+      '-F', '/tmp/iso/.ssh/config',
       '-o', 'BatchMode=yes',
       '-o', 'ForwardAgent=no',
       '-o', 'ForwardX11=no',

@@ -12,6 +12,9 @@
  *   child on expiry or abort.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { Writable } from 'node:stream';
 
 export const SSH_CONNECT_TIMEOUT_SECONDS = 15;
@@ -95,8 +98,32 @@ export function buildSshLocalEnv(baseEnv: NodeJS.ProcessEnv = process.env): Reco
   return env;
 }
 
-function commonSshOptions(connectTimeoutSeconds = SSH_CONNECT_TIMEOUT_SECONDS): string[] {
+/**
+ * OpenSSH reads `/etc/passwd`'s `pw_dir/.ssh/config` rather than `$HOME/.ssh/config`. When the
+ * caller explicitly overrides `HOME` to a different directory that holds `.ssh/config` (for
+ * example an isolated home), pass `-F <HOME>/.ssh/config` so `ssh` reads the same config file
+ * that `ssh-config.ts` reads.
+ */
+export function resolveIsolatedSshConfigPath(baseEnv: NodeJS.ProcessEnv = process.env): string | undefined {
+  const overrideHome = baseEnv.HOME?.trim();
+  if (!overrideHome) return undefined;
+  let passwdHome: string | undefined;
+  try {
+    passwdHome = userInfo().homedir;
+  } catch {
+    passwdHome = undefined;
+  }
+  if (passwdHome !== undefined && resolve(overrideHome) === resolve(passwdHome)) {
+    return undefined;
+  }
+  const candidate = join(overrideHome, '.ssh', 'config');
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function commonSshOptions(options: { connectTimeoutSeconds?: number | undefined; sshConfigPath?: string | undefined } = {}): string[] {
+  const connectTimeoutSeconds = options.connectTimeoutSeconds ?? SSH_CONNECT_TIMEOUT_SECONDS;
   return [
+    ...(options.sshConfigPath ? ['-F', options.sshConfigPath] : []),
     '-o', 'BatchMode=yes',
     '-o', 'ForwardAgent=no',
     '-o', 'ForwardX11=no',
@@ -113,10 +140,10 @@ function commonSshOptions(connectTimeoutSeconds = SSH_CONNECT_TIMEOUT_SECONDS): 
 export function buildSshCommandArgv(
   sshAlias: string,
   remoteCommand: string,
-  options: { connectTimeoutSeconds?: number | undefined } = {},
+  options: { connectTimeoutSeconds?: number | undefined; sshConfigPath?: string | undefined } = {},
 ): string[] {
   return [
-    ...commonSshOptions(options.connectTimeoutSeconds),
+    ...commonSshOptions(options),
     '-o', 'ClearAllForwardings=yes',
     '--',
     sshAlias,
@@ -129,11 +156,11 @@ export function buildSshTunnelArgv(
   sshAlias: string,
   localPort: number,
   remotePort: number,
-  options: { connectTimeoutSeconds?: number | undefined } = {},
+  options: { connectTimeoutSeconds?: number | undefined; sshConfigPath?: string | undefined } = {},
 ): string[] {
   return [
     '-N',
-    ...commonSshOptions(options.connectTimeoutSeconds),
+    ...commonSshOptions(options),
     '-o', 'ExitOnForwardFailure=yes',
     '-L', `127.0.0.1:${localPort}:127.0.0.1:${remotePort}`,
     '--',
@@ -251,7 +278,10 @@ export async function runSshCommand(
   }
 
   const spawnFn = deps.spawn ?? spawn;
-  const argv = buildSshCommandArgv(sshAlias, remoteCommand, { connectTimeoutSeconds: deps.connectTimeoutSeconds });
+  const argv = buildSshCommandArgv(sshAlias, remoteCommand, {
+    connectTimeoutSeconds: deps.connectTimeoutSeconds,
+    sshConfigPath: resolveIsolatedSshConfigPath(deps.env),
+  });
   const child = spawnFn(deps.sshBin ?? 'ssh', argv, {
     env: buildSshLocalEnv(deps.env),
     stdio: [options.streamStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],

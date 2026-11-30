@@ -143,17 +143,19 @@ with `unknown command: mcp`.
 ## Remote hosts (`hsq host` and `hsq host-server`)
 
 `hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>] [--json]`,
-`hsq host list [--json]`, and `hsq host remove <id> [--json]` are the bundled hosts feature
-(`features/hosts/`), registered through `SquawkPluginApi.registerCliCommand` and
-`SquawkPluginApi.registerHttpRoute` (spec `2026-11-30-multi-host-cockpit`,
-hearsay-tools/squawk#4537). The registry lives in `<config>/hosts.json` (mode `0600` through
+`hsq host list [--json]`, `hsq host remove <id> [--json]`,
+`hsq host test <id> [--json]`, `hsq host start <id> [--json]`,
+`hsq host stop <id> [--json]`, and `hsq host update <id> [--now] [--json]` are the bundled hosts feature
+(`features/hosts/`), registered through `SquawkPluginApi.registerCliCommand`,
+`SquawkPluginApi.registerHttpRoute`, and `SquawkPluginApi.registerServerHook` (spec
+`2026-11-30-multi-host-cockpit`, hearsay-tools/squawk#4537, hearsay-tools/squawk#4539). The registry lives in `<config>/hosts.json` (mode `0600` through
 `HomeStore`): every read parses the file fresh so multiple cockpits sharing one home stay in sync
 without restart, and every write parses the file inside the write lock first and refuses to
 overwrite an unparseable file. Host ids follow `^[a-z0-9][a-z0-9-]{0,31}$` and refuse `local`
 (the default id is the slugged SSH alias). Without `hosts.json`, the CLI and cockpit behave as
-before; with an unparseable `hosts.json`, `hsq host list` prints a warning and zero hosts.
+before (zero supervisors, timers, or SSH processes); with an unparseable `hosts.json`, `hsq host list` prints a warning and zero hosts. When a local cockpit runs for the same home, `hsq host list` reads live host states from it. Every SSH call runs with `BatchMode=yes`, `ForwardAgent=no`, `SendEnv=-*`, `SetEnv=_=`, a scrubbed local environment, `shellQuote` on remote shell words, and a hard deadline. `hsq host stop`, `start`, and `update` verify the remote `installId` before taking action; `identity-changed` refuses until confirmed with `hsq host remove <id>` followed by `hsq host add <ssh-alias>`. `hsq host update` counts active tasks via `hsq host-server active-tasks` over SSH (failing closed on read errors unless `--now`) and never replaces unmanaged servers.
 
-The same bundled feature registers `hsq host-server ensure|status|stop|resume|install-runtime`
+The same bundled feature registers `hsq host-server ensure|status|stop|resume|install-runtime|active-tasks`
 for the remote machine (hearsay-tools/squawk#4539). Start claims and per-starter pause records live
 in `<state>/host-server.db` (`node:sqlite`, `BEGIN IMMEDIATE` transactions in `host-server-store.ts`),
 and unpacked remote runtimes live under `<data>/runtime/<version>/` (staged beside `runtime/` as

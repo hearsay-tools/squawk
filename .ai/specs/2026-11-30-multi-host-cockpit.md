@@ -240,12 +240,16 @@ it. Slice S2 makes it optional before the bootstrap slice uses it. A fresh host 
 The user adds one in the cockpit under the host prefix, by path or by clone URL, as on any
 hosted cockpit.
 
-One supervisor per host owns reconnects: jittered, capped backoff, reset after a connection that
-stays up. A gateway call for a host whose tunnel is down asks the supervisor for one immediate
-attempt. For a paused host the supervisor checks again at a slow interval and on a gateway
-call, at most once per backoff interval. A check runs `ensure`, which starts nothing while the
-pause record exists, so a check never undoes a stop. It is how a cockpit learns that another
-cockpit or the CLI started the host again.
+One supervisor per host owns reconnects: jittered, capped backoff (2 s initial, doubling to 60 s,
+±25 % jitter), reset after a connection stays up for 30 s. A gateway call for a host whose tunnel
+is down asks the supervisor for one immediate attempt. For a paused host the supervisor checks
+again at a 300 s slow interval and on a gateway call, at most once per backoff interval. A check
+runs `ensure`, which starts nothing while the pause record exists, so a check never undoes a stop.
+It is how a cockpit learns that another cockpit or the CLI started the host again. Operator-action
+states (`needs-node`, `version-mismatch`, `not-hosted`, `identity-changed`, `several-servers`,
+`cannot-persist`) also retry every 300 s and on demand. While connected, the supervisor polls
+`hsq host-server status` over SSH every 30 s (10 s SSH deadline, 40 s max bound) so a stop of an
+unmanaged server pauses every connected cockpit.
 
 ### 3. The gateway
 
@@ -343,8 +347,16 @@ At the root, the All tasks page, search and the attention marks cover every host
 If the machine cannot be reached, `hsq host stop` fails with a named error and changes
 nothing: no pause exists anywhere, and the supervisor continues to retry.
 
-`hsq host start <id>` runs `hsq host-server resume` on the machine, which removes the pause
-record in one transaction, and then connects. Both commands need `settingsAdmin`.
+`hsq host start <id>` first reads the remote install id over SSH and compares it with the entry's
+(as `hsq host stop` does): a different id gives `identity-changed` and leaves any pause record on
+that machine unchanged. When the id matches (or the entry has none yet), it runs
+`hsq host-server resume` on the machine, which removes the pause record in one transaction, and
+then connects. Both commands need `settingsAdmin`.
+
+A host in `identity-changed` stays refused until the operator confirms the new machine by running
+`hsq host remove <id>` followed by `hsq host add <ssh-alias>` (the new entry has no recorded
+install id and records the new machine's id on its first connect). The `identity-changed` reason
+names those two commands.
 
 A stop and a start are each one transaction in one store, so they cannot leave two places in
 disagreement. When two cockpits run them at the same time, the later commit decides, and each
@@ -400,6 +412,29 @@ The findings set these rules: the gateway sends no `Origin` (section 3); the hos
 and in the storage keys (sections 4 and State restore cases); an offline host is marked
 (sections 4 and 5); index rows get a `hostId` (section 5); a server for a host starts with no
 boot project (section 2).
+
+### Live runs on pve2 lab machines (S3b, 2026-11-30)
+
+Main machine: `OpenSSH_9.6p1 Ubuntu-3ubuntu13.20` (`packages/cezar/dist/hsq.js` built from the S3b
+branch, `0.19.0`, `HSQ_DRY_RUN=1`), run in an isolated home `/tmp/hsq-s3b-live` (`env -i HOME=...
+PATH=...`) with `<isolated home>/.ssh/config` (`ProxyJump pve2-ops`, disposable guest keypair,
+`UserKnownHostsFile` pre-seeded via `ssh-keyscan` through `pve2-ops`; host `~/.ssh/config` and
+`~/.ssh/known_hosts` untouched). Each guest had only a standalone Node.js `v24.21.0` binary at
+`/usr/local/bin/node` and zero `node_modules` directories before bootstrap. Both guests (VM 115
+and LXC 117) were destroyed via `bin/destroy 115 117` immediately after verification.
+
+| Guest / Setup | Command(s) | Result |
+| --- | --- | --- |
+| **VM 115** (`s3b-vm`, QEMU VM, Ubuntu 24.04.5 LTS, `OpenSSH_9.6p1 Ubuntu-3ubuntu13.20`, `sshd` `AcceptEnv *`, isolated SSH config with `SendEnv FOO` + `SetEnv BAR=1`, `FOO=main-secret` exported on main) | Control raw `ssh s3b-vm 'env'` vs product `runSshCommand('s3b-vm', 'env')` | Control received `BAR=1` and `FOO=main-secret`. Product `runSshCommand` (`BatchMode=yes`, `ForwardAgent=no`, `SendEnv=-*`, `SetEnv=_=`, scrubbed local env) received `leakedVars: []` (exit 0). |
+| **VM 115** (fresh VM before Node.js installed) | `hsq host add s3b-vm` then `hsq host test s3b-vm` | Exit 1, state `needs-node` (`Node.js >=24.21.0 is required on s3b-vm (node not found).`). |
+| **VM 115** (Node `v24.21.0`, 0 other `node_modules`, user `s3btest`, user systemd available, `KillUserProcesses=yes`, polkit denies `set-self-linger`, linger off) | `hsq host test s3b-vm` | Unpacked runtime `0.19.0` and passed `hsq --version`; `ensure` chose no start method and exited 1 with state `cannot-persist` naming `loginctl enable-linger s3btest`; zero server processes left running. |
+| **VM 115** (`sudo loginctl enable-linger s3btest` -> `Linger=yes`, user systemd available -> start method `systemd-user`) | `hsq host test s3b-vm`, close all `s3btest` sessions, repeat `hsq host test s3b-vm --json`, `hsq host stop s3b-vm`, `hsq host test s3b-vm`, `hsq host start s3b-vm` | First test reached `connected` (`managed`, remote port `37983`, exit 0). With zero active `s3btest` sessions, systemd user unit `hsq-host-server-mx3py9xd-e770bcd3.service` remained `loaded active running`. Second test adopted port `37983` on a new OS local port `39951` (exit 0). `stop` stopped the process and paused host (exit 0; next test returned `paused`, exit 1). `start` resumed and started managed server on port `38615` (PID 19752, PPID `systemd --user`, exit 0). |
+| **LXC 117** (`s3b-lxc`, unprivileged LXC, Ubuntu 24.04 LTS, `OpenSSH_9.6p1 Ubuntu-3ubuntu13`, Node `v24.21.0`, 0 other `node_modules`, user `s3bdetached`, `user@1000.service` masked so user systemd unavailable, `KillUserProcesses=no` -> start method `detached`) | `hsq host add s3b-lxc`, `hsq host test s3b-lxc`, repeat `hsq host test s3b-lxc --json` | First test unpacked runtime `0.19.0`, started via `detached`, reached `connected` (`managed`, remote port `40031`, PID 973, PPID 1, exit 0). Survived SSH session close; second test adopted port `40031` on local port `42195` (exit 0). |
+| **Main server supervisor** (`hsq serve --no-project --no-open --port 0` in `/tmp/hsq-s3b-live` with both hosts saved) | `GET /api/v1/hosts`, `hsq host list`, `SIGTERM` main server, inspect remote `host-server status --json` and local processes | Both `s3b-vm` and `s3b-lxc` reached `connected` in `GET /api/v1/hosts` and `hsq host list`. After main server stopped, zero local tunnel processes remained and both remote servers (`s3b-vm` PID 19752 port `38615`, `s3b-lxc` PID 973 port `40031`) stayed `ready`. |
+
+Note from live runs: OpenSSH reads `/etc/passwd`'s `pw_dir/.ssh/config` rather than `$HOME/.ssh/config`,
+so `ssh.ts` passes `-F <HOME>/.ssh/config` when `HOME` overrides `os.userInfo().homedir` and that
+file exists, matching `ssh-config.ts` in isolated homes without touching `~/.ssh/config`.
 
 ### Code facts at `cad0e7566`
 
@@ -472,7 +507,7 @@ host, nothing changes. Details and shared files are in
 | Stop or update a remote server | 1. The host supervisor's single operation slot on the main server. 2. The install id comparison over SSH. 3. One transaction in `host-server.db`: the pause record (stop only) and the read of the start claim. | A remote install id that differs from the entry's: refuse with `identity-changed`; nothing is signalled. No live claim, or a claim whose `starterInstallId` is another home's: no process is stopped; the server is unmanaged for this home. Tasks running there and no `--now` (update): refuse. The machine cannot be reached: the command fails and nothing changes. |
 | A stop while another cockpit of the home starts the host | The same store: the stop's transaction and the server's claim transaction | The claim committed first: the stop reads the live claim and signals that process, also in phase `starting`. The pause committed first: the server reads the pause record and exits before it opens anything. In both orders no server is left running, and the starting cockpit's next `ensure` returns `paused`. |
 | `hsq host stop` and `hsq host start` at the same time, from two cockpits | The same store: one transaction each | The later commit decides whether the pause record exists. No second copy of the pause exists that could disagree. Each cockpit shows the result after its next `ensure`. |
-| Two cockpits of one main home use the same host | The shared `hosts.json`; one tunnel per cockpit; the pause record on the machine | They share the entry and the one managed server. A stop by either pauses the host for both, because the pause is on the machine and each cockpit reads it through `ensure`. This is one owner, the home, not two. |
+| Two cockpits of one main home use the same host | The shared `hosts.json`; one tunnel per cockpit; the pause record on the machine | They share the entry and the one managed server. A stop by either pauses the host for both, because the pause is on the machine. For a managed server the stop ends the server, the other cockpit's tunnel drops, and its next `ensure` returns `paused`. For an unmanaged server (or one owned by another home) the server stays up, and a connected supervisor polls `hsq host-server status` over SSH every 30 s (10 s deadline), closes its tunnel on `paused: true`, and enters `paused` within 40 s. This is one owner, the home, not two. |
 | Two main homes add the same machine | None shared on the main side; the start claim on the remote side | Both adopt the one server. Only the home whose install id is the claim's `starterInstallId` may stop or update it. |
 | Tunnel local port | The operating system picks the port; the supervisor holds the child | The port is not stored. After a restart of the main server, a new tunnel gets a new port. |
 
@@ -481,7 +516,7 @@ host, nothing changes. Details and shared files are in
 | Case | What stops it | Behavior at shipped defaults |
 | --- | --- | --- |
 | Remote server, normal stop | `hsq host stop <id>`, `hsq host update <id>`, or the machine's own operator | The main server sends the stop only for the managed server that the start claim names for this home. Running tasks there end as they do on any server stop. |
-| After `hsq host stop <id>` | Nothing starts it again | The machine holds the pause record. Every `ensure` for this home returns `paused`, a gateway call answers `409 host-paused`, and a server spawned for this home exits at its claim. This holds past the retry interval, after a restart of the main server and for a second cockpit of the home. Only `hsq host start <id>` removes the record. |
+| After `hsq host stop <id>` | Nothing starts it again | The machine holds the pause record. Every `ensure` for this home returns `paused`, a gateway call answers `409 host-paused`, and a server spawned for this home exits at its claim. For an already-connected second cockpit on an unmanaged server, its supervisor detects the pause record via its 30 s `host-server status` poll (at most 40 s including the 10 s SSH deadline), closes its tunnel, and enters `paused` so gateway calls answer `409 host-paused`. This holds past the retry interval, after a restart of the main server and for a second cockpit of the home. Only `hsq host start <id>` removes the record. |
 | The SSH command that started the server is interrupted before the server listens | The remote `ensure` may die with it | A server that was already spawned continues and holds its own claim; the next `ensure` waits for it. If no server was spawned, or the server died before it listened, no claim is live and the next `ensure` spawns one. |
 | The SSH command or the SSH session ends after the server started | Nothing | The server continues to run, because `ensure` starts it only by a method checked to survive: a user systemd unit with linger on, or a new session where logind does not end user processes. On a machine where neither holds, no server was started and the host is `cannot-persist`. |
 | The user's last session ends (the tunnel drops) | Nothing | The same: with linger on, the user's systemd stays; with the second method, the process is not tied to a session. |
