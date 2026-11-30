@@ -363,9 +363,14 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
 
     // Connect before manager.start(), stop via CLI, then verify manager.start() actually starts the pre-created supervisor (Point B) and periodic checks run without restarting.
     const m0 = makeManager({ pausedCheckIntervalMs: 60, onDemandCooldownMs: 30_000 });
-    expect((await m0.ensureConnected('sticky'))?.state).toBe('connected');
+    expect(m0.getTunnelPort('sticky')).toBeUndefined();
+    const connected = await m0.ensureConnected('sticky');
+    expect(connected?.state).toBe('connected');
+    expect(m0.getTunnelPort('sticky')).toBe(connected?.localPort);
+    expect(m0.getTunnelPort('unknown-host')).toBeUndefined();
     expect((await stopRemoteHost(mainHome, 'sticky', harness.bootstrapDeps())).ok).toBe(true);
     expect((await m0.ensureConnected('sticky'))?.state).toBe('paused');
+    expect(m0.getTunnelPort('sticky')).toBeUndefined();
 
     // Rate-limit on-demand checks while paused: repeated gateway calls inside 30 s issue zero extra SSH calls.
     const pausedCallsBefore = harness.calls.length;

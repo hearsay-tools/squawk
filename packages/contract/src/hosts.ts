@@ -369,6 +369,7 @@ export const HOST_GATEWAY_ERROR_CODES = [
   'host-paused',
   'host-upgrade-unsupported',
   'host-unexpected-redirect',
+  'host-nested-gateway-unsupported',
 ] as const;
 export const hostGatewayErrorCodeSchema = z.enum(HOST_GATEWAY_ERROR_CODES);
 export type HostGatewayErrorCode = z.infer<typeof hostGatewayErrorCodeSchema>;

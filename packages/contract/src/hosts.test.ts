@@ -129,6 +129,7 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
       'host-paused',
       'host-upgrade-unsupported',
       'host-unexpected-redirect',
+      'host-nested-gateway-unsupported',
     ]);
     for (const code of HOST_GATEWAY_ERROR_CODES) {
       expect(hostGatewayErrorCodeSchema.parse(code)).toBe(code);

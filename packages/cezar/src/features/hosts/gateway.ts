@@ -31,6 +31,7 @@ import { getHostById } from './registry.ts';
 import type { HostRuntimeSnapshot } from './supervisor.ts';
 
 export const GATEWAY_CONNECT_TIMEOUT_MS = 10_000;
+export const GATEWAY_RESPONSE_HEADERS_TIMEOUT_MS = 30_000;
 
 /** Fixed allowlist of client request headers forwarded to a remote host server. */
 export const GATEWAY_REQUEST_HEADER_ALLOWLIST: ReadonlySet<string> = new Set([
@@ -61,6 +62,7 @@ export const GATEWAY_HOP_BY_HOP_HEADERS: ReadonlySet<string> = new Set([
 
 const METHODS_WITH_OPTIONAL_BODY = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GATEWAY_PATH_PATTERN = /^\/api\/v1\/hosts\/([^/]+)(\/api\/v1(?:\/.*)?)$/;
+const NESTED_GATEWAY_PATH_PATTERN = /^\/api\/v1\/hosts\/[^/]+\/api\/v1(?:\/|$)/;
 
 export interface HostGatewaySupervisor {
   getState(hostId: string): HostRuntimeSnapshot | undefined;
@@ -72,6 +74,8 @@ export interface HostGatewaySupervisor {
 export interface HostGatewayOptions {
   /** Maximum wait for on-demand `ensureConnected` inside a single gateway request. */
   connectTimeoutMs?: number | undefined;
+  /** Maximum wait from end of request body until remote response headers arrive (none on body). */
+  responseHeadersTimeoutMs?: number | undefined;
 }
 
 type NonConnectedHostState = Exclude<HostState, 'connected'>;
@@ -145,8 +149,10 @@ export function isGatewayUpgradeRequest(request: Request): boolean {
   return parseConnectionTokens(request.headers.get('connection')).has('upgrade');
 }
 
-/** Extract `{ hostId, upstreamPath }` from `/api/v1/hosts/:hostId/api/v1/*[?query]`. */
-export function parseGatewayTarget(requestUrl: string): { hostId: string; upstreamPath: string } | null {
+/** Extract `{ hostId, upstreamPath, normalizedPath }` from `/api/v1/hosts/:hostId/api/v1/*[?query]`. */
+export function parseGatewayTarget(
+  requestUrl: string,
+): { hostId: string; upstreamPath: string; normalizedPath: string } | null {
   let parsed: URL;
   try {
     parsed = new URL(requestUrl);
@@ -164,9 +170,14 @@ export function parseGatewayTarget(requestUrl: string): { hostId: string; upstre
   if (!hostIdSchema.safeParse(hostId).success) return null;
   const remotePath = match[2]!;
   // Ensure normalized remote path stays strictly under `/api/v1`.
-  const normalized = new URL(`http://127.0.0.1${remotePath}`).pathname;
-  if (normalized !== '/api/v1' && !normalized.startsWith('/api/v1/')) return null;
-  return { hostId, upstreamPath: `${remotePath}${parsed.search}` };
+  const normalizedPath = new URL(`http://127.0.0.1${remotePath}`).pathname;
+  if (normalizedPath !== '/api/v1' && !normalizedPath.startsWith('/api/v1/')) return null;
+  return { hostId, upstreamPath: `${remotePath}${parsed.search}`, normalizedPath };
+}
+
+/** True when an upstream path would re-enter a remote server's own host gateway. */
+export function isNestedGatewayPath(normalizedPath: string): boolean {
+  return NESTED_GATEWAY_PATH_PATTERN.test(normalizedPath);
 }
 
 /** Build the outbound loopback request headers using the fixed allowlist only. */
@@ -289,6 +300,7 @@ async function pipeRequestBody(
   body: ReadableStream<Uint8Array>,
   upstreamReq: ClientRequest,
   signal: AbortSignal,
+  onBodyFinished: () => void,
 ): Promise<void> {
   const reader = body.getReader();
   try {
@@ -310,6 +322,7 @@ async function pipeRequestBody(
     }
     if (!signal.aborted && !upstreamReq.destroyed) {
       upstreamReq.end();
+      onBodyFinished();
     }
   } catch (error) {
     await reader.cancel().catch(() => undefined);
@@ -330,7 +343,7 @@ function createStreamingResponseBody(
   let closed = false;
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
 
-  const stop = (abortError?: Error) => {
+  const stop = () => {
     if (closed) return;
     closed = true;
     detachAbort();
@@ -338,14 +351,13 @@ function createStreamingResponseBody(
     if (!upstreamReq.destroyed) upstreamReq.destroy();
     if (streamController) {
       try {
-        if (abortError) streamController.error(abortError);
-        else streamController.close();
+        streamController.close();
       } catch {
         // Stream controller already closed or errored.
       }
     }
   };
-  registerCleanup(() => stop(new Error('Client disconnected from host gateway stream.')));
+  registerCleanup(stop);
 
   return new ReadableStream<Uint8Array>({
     start(controller) {
@@ -403,6 +415,7 @@ function forwardOverLoopback(
   request: Request,
   localPort: number,
   upstreamPath: string,
+  responseHeadersTimeoutMs: number,
 ): Promise<Response> {
   if (request.signal.aborted) {
     return Promise.resolve(gatewayErrorResponse(502, { code: 'host-unreachable', error: 'Request aborted.' }));
@@ -412,6 +425,14 @@ function forwardOverLoopback(
     let settled = false;
     let responded = false;
     let streamCleanup: (() => void) | undefined;
+    let headersTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearHeadersTimer = () => {
+      if (headersTimer !== undefined) {
+        clearTimeout(headersTimer);
+        headersTimer = undefined;
+      }
+    };
 
     const upstreamReq = httpRequest({
       hostname: '127.0.0.1',
@@ -423,13 +444,29 @@ function forwardOverLoopback(
     });
 
     const detachAbort = () => {
+      clearHeadersTimer();
       request.signal.removeEventListener('abort', onClientAbort);
     };
 
     const settle = (response: Response) => {
       if (settled) return;
       settled = true;
+      clearHeadersTimer();
       resolve(response);
+    };
+
+    const startHeadersTimer = () => {
+      if (responded || settled || headersTimer !== undefined) return;
+      headersTimer = setTimeout(() => {
+        if (responded || settled) return;
+        detachAbort();
+        if (!upstreamReq.destroyed) upstreamReq.destroy();
+        settle(gatewayErrorResponse(502, {
+          code: 'host-unreachable',
+          error: 'Host timed out before answering.',
+        }));
+      }, responseHeadersTimeoutMs);
+      headersTimer.unref();
     };
 
     const onClientAbort = () => {
@@ -461,6 +498,7 @@ function forwardOverLoopback(
 
     upstreamReq.once('response', (upstreamRes) => {
       responded = true;
+      clearHeadersTimer();
       const status = upstreamRes.statusCode ?? 502;
       if (status >= 300 && status < 400) {
         detachAbort();
@@ -487,6 +525,7 @@ function forwardOverLoopback(
       const noBody = request.method.toUpperCase() === 'HEAD' || status === 204 || status === 205;
       if (noBody) {
         detachAbort();
+        upstreamRes.on('error', () => undefined);
         upstreamRes.resume();
         settle(new Response(null, { status, headers: responseHeaders }));
         return;
@@ -499,9 +538,10 @@ function forwardOverLoopback(
     });
 
     if (request.body !== null) {
-      void pipeRequestBody(request.body, upstreamReq, request.signal);
+      void pipeRequestBody(request.body, upstreamReq, request.signal, startHeadersTimer);
     } else {
       upstreamReq.end();
+      startHeadersTimer();
     }
   });
 }
@@ -561,6 +601,12 @@ export async function handleHostGatewayRequest(
   if (!loaded.host) {
     return gatewayErrorResponse(404, { error: 'Unknown host.' });
   }
+  if (isNestedGatewayPath(target.normalizedPath)) {
+    return gatewayErrorResponse(404, {
+      code: 'host-nested-gateway-unsupported',
+      error: 'Nested host gateway requests are not supported.',
+    });
+  }
   if (isGatewayUpgradeRequest(request)) {
     return gatewayErrorResponse(400, {
       code: 'host-upgrade-unsupported',
@@ -580,5 +626,6 @@ export async function handleHostGatewayRequest(
   );
   if (!resolved.ok) return resolved.response;
 
-  return forwardOverLoopback(request, resolved.localPort, target.upstreamPath);
+  const responseHeadersTimeoutMs = options.responseHeadersTimeoutMs ?? GATEWAY_RESPONSE_HEADERS_TIMEOUT_MS;
+  return forwardOverLoopback(request, resolved.localPort, target.upstreamPath, responseHeadersTimeoutMs);
 }
