@@ -56,6 +56,13 @@ describe('gitActionPolicy — slots', () => {
     expect(bar.secondary.every((a) => a.id !== 'create-pr')).toBe(true)
   })
 
+  it('draws the primary as outline only while the run waits at review, where Accept is the CTA', () => {
+    expect(gitActionPolicy(withState({ run: { status: RUN_STATUS.running } })).primaryVariant).toBe('primary')
+    expect(gitActionPolicy(withState({ run: { status: RUN_STATUS.review } })).primaryVariant).toBe('outline')
+    expect(gitActionPolicy(withState({ run: { status: RUN_STATUS.review }, prUrl: 'https://github.com/acme/demo/pull/7' })).primaryVariant).toBe('outline')
+    expect(gitActionPolicy(withState({ run: { status: RUN_STATUS.done } })).primaryVariant).toBe('primary')
+  })
+
   it('every disabled action carries a reason — no mute buttons anywhere', () => {
     // A worst-case state: no worktree, no forge, no remote, hosted off, no session.
     const bar = gitActionPolicy(

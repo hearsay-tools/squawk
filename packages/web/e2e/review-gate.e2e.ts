@@ -14,10 +14,10 @@ import { waitForStatus } from './poll'
  * The review gate (R3 Step 2.2) end-to-end, against a LIVE dry run — Squawk's core promise
  * that nothing auto-merges, walked in full: the mock claude's first turn touches `notes.md`
  * in the run's REAL worktree, so finishing the waiting session parks the run at `review`
- * (the settleSuccess rule). This spec then does what a reviewer does: reads the banner and
+ * (the settleSuccess rule). This spec then does what a reviewer does: reads the review strip and
  * the real worktree diff, sends notes back (which must land in the same session — the
  * transcript grows with the `Review feedback:` bubble), lets the run gate again, and accepts
- * — run done, celebration fired, banner gone.
+ * — run done, celebration fired, strip gone.
  *
  * Draft PR success/409 stays in the component tests: even under CEZ_DRY_RUN the endpoint's
  * failure modes are gh-dependent, and the semantics are fully pinned there.
@@ -80,7 +80,7 @@ beforeEach(async () => {
   if (parked !== 'review') throw new Error('cezar e2e: the dry run settled as done — no diff to review?')
 
   browser.goto(`${baseUrl}/tasks/${runId}`)
-  browser.waitForFunction(`document.querySelector('[data-slot="review-panel"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null`)
 }, 180_000)
 
 function revealReviewAction(slot: string): void {
@@ -102,11 +102,11 @@ describe('the review gate against a live parked run', () => {
   it('keeps the notes and every exit reachable on an iPhone viewport, without sideways scroll', () => {
     browser.setViewport(390, 844)
     try {
-      browser.waitForFunction(`document.querySelector('[data-slot="review-banner"]') !== null`)
+      browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null`)
       openReviewNotes()
       for (const slot of ['review-send-back', 'review-draft-pr', 'review-accept']) revealReviewAction(slot)
       browser.waitForFunction(`document.documentElement.scrollWidth <= innerWidth`)
-      browser.evaluate(`document.querySelector('[data-slot="review-banner"]').scrollIntoView() ?? true`)
+      browser.evaluate(`document.querySelector('[data-slot="review-strip"]').scrollIntoView() ?? true`)
       browser.screenshot(`${artifactsDir}/review-gate-iphone.png`)
     } finally {
       browser.setViewport(1440, 900)
@@ -114,7 +114,7 @@ describe('the review gate against a live parked run', () => {
   })
 
   it('reviews the diff, returns feedback, gates again and accepts the run', async () => {
-    expect(browser.isVisible('[data-slot="review-banner"]')).toBe(true)
+    expect(browser.isVisible('[data-slot="review-strip"]')).toBe(true)
     // The diff is REAL — the mock touched notes.md in the worktree, and it renders as an
     // added-file section with added lines.
     browser.waitForFunction(`document.querySelector('[data-slot="diff-file"]') !== null`)
@@ -127,12 +127,12 @@ describe('the review gate against a live parked run', () => {
     // This fixture deliberately has no PR URL, so the third exit is the deterministic Draft PR
     // action. The post-creation PR-link state and duplicate guard are component-tested.
     expect(browser.isVisible('[data-slot="review-send-back"]')).toBe(true)
-    expect(browser.count('[data-slot="review-panel"] [data-slot="pr-link"]')).toBe(0)
+    expect(browser.count('[data-slot="review-strip"] [data-slot="pr-link"]')).toBe(0)
     expect(browser.isVisible('[data-slot="review-draft-pr"]')).toBe(true)
     expect(browser.isVisible('[data-slot="review-accept"]')).toBe(true)
-    // The panel sits below the transcript in an inner scroll region — bring it into the
-    // viewport so the capture shows the review surface, not the top of the thread.
-    browser.evaluate(`document.querySelector('[data-slot="review-banner"]').scrollIntoView() ?? true`)
+    // The strip is pinned below the tab (hearsay-tools/squawk#4375); scrolling it into view is a
+    // no-op kept so the capture never depends on the transcript's scroll position.
+    browser.evaluate(`document.querySelector('[data-slot="review-strip"]').scrollIntoView() ?? true`)
     browser.screenshot(`${artifactsDir}/review-gate-desktop.png`)
 
     openReviewNotes()
@@ -148,15 +148,15 @@ describe('the review gate against a live parked run', () => {
          el.textContent.includes('Review feedback:') &&
          el.textContent.includes('Please also mention the port'))`,
     )
-    // The panel is gone while the agent works — the gate exists only at `review`.
-    browser.waitForFunction(`document.querySelector('[data-slot="review-panel"]') === null`)
+    // The strip is gone while the agent works — the gate exists only at `review`.
+    browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') === null`)
 
     const deadline = Date.now() + 110_000
     await waitForStatus(baseUrl, runId, ['waiting'], { deadline })
     await fetch(`${baseUrl}/api/v1/runs/${runId}/finish`, { method: 'POST' })
     await waitForStatus(baseUrl, runId, ['review'], { deadline })
-    // Re-entry re-renders the panel AND refetches the diff (legacy reload-on-entry parity).
-    browser.waitForFunction(`document.querySelector('[data-slot="review-panel"]') !== null`)
+    // Re-entry re-renders the strip AND refetches the diff (legacy reload-on-entry parity).
+    browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null`)
     browser.waitForFunction(`document.querySelector('[data-slot="diff-file"]') !== null`)
     expect(browser.text('[data-slot="diff-file-path"]')).toContain('notes.md')
 
@@ -176,8 +176,8 @@ describe('the review gate against a live parked run', () => {
     browser.waitForFunction(`window.__cezCelebrated === true`)
     browser.screenshot(`${artifactsDir}/review-accepted.png`)
 
-    // The gate is closed: banner gone, the footer reads as a closed session.
-    browser.waitForFunction(`document.querySelector('[data-slot="review-panel"]') === null`)
+    // The gate is closed: strip gone, the footer reads as a closed session.
+    browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') === null`)
     browser.waitForFunction(
       `document.querySelector('[data-slot="thread-footer"]')?.textContent.includes('Session closed')`,
     )

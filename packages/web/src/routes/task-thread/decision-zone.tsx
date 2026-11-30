@@ -12,7 +12,7 @@ import { AskCard } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
 import { AutoResumeHint } from './auto-resume-hint'
 import type { useContinueAction } from './follow-up-engine'
-import { ReviewPanel } from './review-panel'
+import { showsReviewGate } from './review-gate'
 import { offersComposerFinish, runActionFlags } from './run-actions'
 import { useWorkersLive } from './run-relationships'
 import { runStatusLine } from './run-status'
@@ -48,19 +48,19 @@ export interface ThreadDecisionZoneProps {
 
 function resolveDecisionZoneView({
   pinnedAskId,
-  runStatus,
+  run,
   askModeState,
   replyPending,
   composerPending,
 }: {
   pinnedAskId: string | undefined
-  runStatus: ApiRun['status']
+  run: Pick<ApiRun, 'status' | 'waits'>
   askModeState: { askId: string | undefined; mode: 'options' | 'reply' }
   replyPending: boolean
   composerPending: boolean
 }) {
   const hasPendingAsk = pinnedAskId !== undefined
-  const isReviewGate = !hasPendingAsk && runStatus === 'review'
+  const isReviewGate = showsReviewGate(run, hasPendingAsk)
   const askMode: 'options' | 'reply' = askModeState.askId === pinnedAskId ? askModeState.mode : 'options'
   const unifiedReplyActive = hasPendingAsk && askMode === 'reply'
   const composerHidden = isReviewGate || (hasPendingAsk && askMode === 'options')
@@ -80,8 +80,9 @@ function resolveDecisionZoneView({
 /**
  * Region 2 of the task thread (hearsay-tools/squawk#4374): fixed bottom decision zone
  * rendering the single active human action for the current task state — pending ask (with
- * unified free-text mode), review gate action bar, running composer with one-line status,
- * or terminal follow-up. Keeps one persistent `ThreadComposer` mounted across decision-mode
+ * unified free-text mode), running composer with one-line status, or terminal follow-up. At the
+ * review gate it hides the composer and shows nothing more: the task layout's review strip
+ * (review-strip.tsx) holds the gate's actions on every tab (hearsay-tools/squawk#4375). Keeps one persistent `ThreadComposer` mounted across decision-mode
  * transitions so drafts and pasted attachments survive arriving asks, reply-mode toggles,
  * and review gates, while keeping the composer's Send/Stop toolbar pinned at the bottom.
  */
@@ -113,7 +114,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     optionDeliveryPending,
   } = resolveDecisionZoneView({
     pinnedAskId: pinnedAsk?.id,
-    runStatus: run.status,
+    run,
     askModeState,
     replyPending: reply.isPending,
     composerPending,
@@ -124,7 +125,11 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
       data-slot="thread-dock"
       data-pending-ask={needsAnswer || undefined}
       data-decision-mode={decisionMode}
-      className="relative z-10 shrink-0 bg-background py-1.5 md:pt-2.5 md:pb-4"
+      className={cn(
+        'relative z-10 shrink-0 bg-background py-1.5 md:pt-2.5 md:pb-4',
+        // The review strip below the tab holds the gate: the empty zone takes no room.
+        isReviewGate && 'py-0 md:pt-0 md:pb-0',
+      )}
     >
       {scroll.pillVisible ? (
         <div data-slot="thread-jump" className="pointer-events-none z-30 flex justify-center">
@@ -170,8 +175,6 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             onFinish={offersComposerFinish(run) ? () => finishAction.mutateAsync() : undefined}
             finishing={finishAction.isPending}
           />
-        ) : isReviewGate ? (
-          <ReviewPanel run={run} showDiff={false} />
         ) : null}
 
         <div

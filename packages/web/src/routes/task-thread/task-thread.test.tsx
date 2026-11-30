@@ -447,7 +447,7 @@ describe('ThreadView', () => {
     expect(document.querySelector('[data-slot="follow-up-engine"]')).not.toBeNull()
   })
 
-  it('at the review gate the bottom decision zone pins the review action bar without showing a duplicate composer', async () => {
+  it('at the review gate the bottom decision zone hides the composer and leaves the actions to the layout strip', async () => {
     renderView(
       <ThreadView
         run={run('review', {
@@ -461,11 +461,11 @@ describe('ThreadView', () => {
     )
     const dock = document.querySelector<HTMLElement>('[data-slot="thread-dock"]')
     expect(dock?.dataset.decisionMode).toBe('review')
-    expect(dock?.querySelector('[data-slot="review-panel"]')).not.toBeNull()
+    expect(dock?.querySelector('[data-slot="review-panel"]')).toBeNull()
     expect(dock?.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden')).toBe(true)
     expect(screen.queryByRole('textbox', { name: 'Reply to the agent' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Send back' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
   })
 
   it('preserves composer draft and pasted attachments across an arriving ask and reply-mode switches', async () => {

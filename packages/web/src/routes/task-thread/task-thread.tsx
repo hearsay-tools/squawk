@@ -42,7 +42,6 @@ import { WorkingIndicator } from './thread-items'
 import { useContinueAction } from './follow-up-engine'
 import { findSubagent, subagentEntries } from './subagent-dock'
 import { SubagentSheet } from './subagent-sheet'
-import { AcceptCelebration } from './review-panel'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
@@ -385,8 +384,6 @@ export function ThreadView({
         ) : null}
       </div>
 
-      <AcceptCelebration status={run.status} />
-
       <SubagentSheet
         runId={run.id}
         renderAsk={renderAsk}
@@ -615,8 +612,8 @@ function ThreadTranscript({
         </div>
       ) : null}
 
-      {/* Review gate diff stays inside the scrollable transcript; the compact review action bar
-          lives in the fixed bottom DecisionZone (hearsay-tools/squawk#4374). */}
+      {/* Review gate diff stays inside the scrollable transcript; the review strip the task
+          layout pins below every tab holds the gate's actions (hearsay-tools/squawk#4375). */}
       {run.status === 'review' ? <RunDiff runId={run.id} /> : null}
     </div>
   )

@@ -5,6 +5,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { useHealth, useRun } from '@/api/queries'
 
+import { showsReviewGate } from '../review-gate'
 import { useReportSource } from '../report-source'
 import { ReportCardSourcesContext, useConversationReport } from '../report-selection'
 
@@ -13,9 +14,14 @@ import { PreviewPaneContext, usePreviewPaneState, worktreeRemoved, type PreviewP
 import { useAgentPageLive } from './use-agent-page-live'
 
 const ReportReader = lazy(() => import('../../task-git/report-reader').then(module => { return { default: module.ReportReader } }))
+/** Lazy like the thread chunk they share: the gate's mutations and notes box load with the first task view. */
+const ReviewStrip = lazy(() => import('../review-strip').then(module => ({ default: module.ReviewStrip })))
+const AcceptCelebration = lazy(() => import('../review-panel').then(module => ({ default: module.AcceptCelebration })))
 
 /** A stable split keeps the conversation mounted while reports and live preview share the pane.
- * Reports work at shipped defaults; only live preview reads the opt-in event stream. */
+ * Reports work at shipped defaults; only live preview reads the opt-in event stream. Below every
+ * tab but the report reader, the review strip holds the review gate's actions while
+ * `showsReviewGate` holds (hearsay-tools/squawk#4375); the accept celebration plays on every tab. */
 export function TaskPreviewLayout() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
@@ -34,8 +40,18 @@ export function TaskPreviewLayout() {
   </Suspense> : undefined
   const content = enabled ? <PreviewProvider id={id} run={run.data} pane={pane} removed={removed} report={reader}><Outlet /></PreviewProvider>
     : <PreviewSplit run={run.data} state={{ ...pane, open: false }} report={reader}><Outlet /></PreviewSplit>
-  return <ReportCardSourcesContext.Provider value={report.registry}>{content}</ReportCardSourcesContext.Provider>
+  // The full-screen report reader has its own Back bar and no task tabs.
+  const reviewRun = run.data && showsReviewGate(run.data) && !REPORT_ROUTE.test(location.pathname) ? run.data : undefined
+  return <ReportCardSourcesContext.Provider value={report.registry}>
+    <div data-slot="task-layout">
+      {content}
+      {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
+    </div>
+    {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
+  </ReportCardSourcesContext.Provider>
 }
+
+const REPORT_ROUTE = /\/report\/?$/
 
 
 /** Only with the feature on does the task view read its events for the agent's page. */

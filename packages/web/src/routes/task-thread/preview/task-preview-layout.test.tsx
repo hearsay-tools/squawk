@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useContext, useEffect, useLayoutEffect } from 'react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +44,10 @@ vi.mock('./preview-pane', () => ({
 }))
 
 import { ReportCardSourcesContext } from '../report-selection'
+
+vi.mock('../review-strip', () => ({
+  ReviewStrip: ({ run }: { run: { id: string } }) => <section data-slot="review-strip">review strip for {run.id}</section>,
+}))
 
 vi.mock('../../task-git/report-reader', () => ({ ReportReader: ({ runId, onBack }: {runId: string; onBack: () => void}) => <button onClick={onBack}>report for {runId}</button> }))
 
@@ -94,6 +100,8 @@ function renderAt(path: string) {
           <Route index element={<Tab name="session" />} />
           <Route path="changes" element={<Tab name="changes" />} />
           <Route path="files" element={<Tab name="files" />} />
+          <Route path="commits" element={<Tab name="commits" />} />
+          <Route path="report" element={<Tab name="report" />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -368,3 +376,59 @@ describe('TaskPreviewLayout', () => {
     })
   })
 })
+
+describe('the review strip (hearsay-tools/squawk#4375)', () => {
+  const REVIEW = { id: 'r1', status: RUN_STATUS.review, worktreePath: '/w', previewServers: [], steps: [] }
+
+  beforeEach(() => {
+    state.runLoading = false
+    state.runs = { r1: { ...REVIEW } }
+  })
+
+  it.each(['/tasks/r1', '/tasks/r1/changes', '/tasks/r1/commits', '/tasks/r1/files'])('pins one strip below the tab at %s', async (path) => {
+    renderAt(path)
+    expect((await screen.findByText('review strip for r1')).closest('[data-slot="task-layout"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-slot="review-strip"]')).toHaveLength(1)
+  })
+
+  it('leaves the full-screen report reader alone', async () => {
+    renderAt('/tasks/r1/report')
+    await screen.findByText('report')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('hides while a question waits, even at review', async () => {
+    state.runs = { r1: { ...REVIEW, waits: [makeHumanWait()] } }
+    renderAt('/tasks/r1/changes')
+    await screen.findByText('changes')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('unmounts when the run leaves review, and the accept celebration still plays on any tab', async () => {
+    const view = renderAt('/tasks/r1/files')
+    await screen.findByText('review strip for r1')
+    // The celebration loads lazily; it must be mounted while the run still rests at review.
+    await act(async () => { await import('../review-panel') })
+    state.runs = { r1: { ...REVIEW, status: RUN_STATUS.done } }
+    view.rerender(<MemoryRouter initialEntries={['/tasks/r1/files']}>
+      <Routes>
+        <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+          <Route path="files" element={<Tab name="files" />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>)
+    expect(await screen.findByText('✓ Changes accepted')).toBeTruthy()
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('shows nothing while the run is not at review', async () => {
+    state.runs = { r1: { ...REVIEW, status: RUN_STATUS.running } }
+    renderAt('/tasks/r1')
+    await screen.findByText('session')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+})
+

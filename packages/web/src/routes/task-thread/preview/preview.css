@@ -129,3 +129,21 @@
 @media (prefers-reduced-motion: reduce) {
   .preview-progress { animation: none; width: 40%; }
 }
+
+/* The task layout (hearsay-tools/squawk#4375): the routed tab, then the review strip. On the git
+ * tabs it adds no box, so the strip sticks to the bottom of the shell's scrolling main. Session
+ * locks to the main's height with its own transcript scroller, so there the layout is a column:
+ * the thread takes what the strip leaves. */
+[data-slot='task-layout'] { display: contents; }
+[data-slot='task-layout']:has([data-route='task-thread']) {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open']:has([data-route='task-thread']),
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='closed'] > [data-slot='task-main'] > [data-route='task-thread'] {
+  flex: 1 1 0;
+  min-block-size: 0;
+}

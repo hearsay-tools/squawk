@@ -127,16 +127,13 @@ const diffFetches = (sent: SentRequest[]) =>
   sent.filter((r) => r.method === 'GET' && r.path === '/api/v1/runs/r1/diff').length
 
 describe('the review gate on the thread', () => {
-  it('renders the violet banner + panel ONLY while the run rests at review', () => {
+  it('leaves the gate actions to the task layout strip: Session draws no review bar of its own', () => {
     stubFetch()
-    const { rerenderWithProviders } = renderWithProviders(
-      <ThreadView run={run('review')} thread={reduceThread([])} />,
-    )
-    expect(document.querySelector('[data-slot="review-banner"]')).not.toBeNull()
-    expect(document.querySelector('[data-slot="review-panel"]')).not.toBeNull()
-
-    rerenderWithProviders(<ThreadView run={run('waiting')} thread={reduceThread([])} />)
-    expect(document.querySelector('[data-slot="review-panel"]')).toBeNull()
+    renderWithProviders(<ThreadView run={run('review')} thread={reduceThread([])} />)
+    expect(document.querySelector('[data-slot="thread-dock"]')?.getAttribute('data-decision-mode')).toBe('review')
+    for (const slot of ['review-panel', 'review-banner', 'review-actions', 'review-accept']) {
+      expect(document.querySelector(`[data-slot="${slot}"]`), slot).toBeNull()
+    }
   })
 
   it('shows the working spinner only during a live running turn, not while monitoring', () => {

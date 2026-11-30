@@ -449,7 +449,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     )
 
   it('keeps the layout and wrap toggles live when preview is stale and its switch is gone', () => {
-    const bar: GitActionBar = { primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] }
+    const bar: GitActionBar = { primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] }
     const { rerender } = render(
       <GitToolbar bar={bar} mode="unified" wrap={false} preview onPreviewChange={noop} onModeChange={noop} onWrapChange={noop} onAction={noop} />,
     )
@@ -465,7 +465,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
 
   it('disabled entries render disabled with the policy reason as the tooltip', () => {
     renderToolbar({
-      primary: { id: 'commit', label: 'Commit', enabled: false, reason: 'Commit unavailable — no changes to commit' },
+      primary: { id: 'commit', label: 'Commit', enabled: false, reason: 'Commit unavailable — no changes to commit' }, primaryVariant: 'primary',
       secondary: [
         { id: 'push', label: 'Push', enabled: false, reason: 'Push unavailable — no remote configured' },
       ],
@@ -483,7 +483,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
 
   it('view-pr renders as a real external link carrying the policy href', () => {
     renderToolbar({
-      primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'https://github.com/acme/demo/pull/7' },
+      primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'https://github.com/acme/demo/pull/7' }, primaryVariant: 'primary',
       secondary: [{ id: 'commit', label: 'Commit', enabled: true }],
       menu: [],
     })
@@ -497,7 +497,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     render(
       <GitToolbar
         bar={{
-          primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'javascript:void(0)' },
+          primary: { id: 'view-pr', label: 'View PR', enabled: true, href: 'javascript:void(0)' }, primaryVariant: 'primary',
           secondary: [],
           menu: [],
         }}
@@ -517,8 +517,16 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     expect(onAction).not.toHaveBeenCalled()
   })
 
+  it('draws the primary in the variant the policy gives it', () => {
+    const { unmount } = renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'outline', secondary: [], menu: [] })
+    expect(screen.getByRole('button', { name: 'Commit' }).dataset.variant).toBe('outline')
+    unmount()
+    renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] })
+    expect(screen.getByRole('button', { name: 'Commit' }).dataset.variant).toBe('primary')
+  })
+
   it('shows the branch chip and the aggregate ± stat', () => {
-    renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] })
+    renderToolbar({ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] })
     expect(document.querySelector('[data-slot="branch-chip"]')?.textContent).toContain('cez/abc12345')
     const stat = document.querySelector('[data-slot="changes-stat"]')?.textContent
     expect(stat).toContain('+12')
@@ -530,7 +538,7 @@ describe('GitToolbar renders policy fixtures verbatim', () => {
     const onWrapChange = vi.fn()
     render(
       <GitToolbar
-        bar={{ primary: { id: 'commit', label: 'Commit', enabled: true }, secondary: [], menu: [] }}
+        bar={{ primary: { id: 'commit', label: 'Commit', enabled: true }, primaryVariant: 'primary', secondary: [], menu: [] }}
         mode="unified"
         wrap={false}
         onModeChange={onModeChange}
