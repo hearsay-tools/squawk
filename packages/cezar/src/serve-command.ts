@@ -31,6 +31,13 @@ import { recoverProjectMigration } from './project-migration/recovery.ts';
 import { moveProjectWhenIdle } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
 import { installServeStop, type ServeStop } from './serve-stop.ts';
+import { claimHostServerStart, markHostServerRunning } from './host-server-store.ts';
+import { ownProcessStartToken } from './home/process-identity.ts';
+
+export interface ServeCommandOptions {
+  /** Starter home install id: claim `<state>/host-server.db` before opening any resource. */
+  startClaim?: string | undefined;
+}
 
 /** The new scoped package has no binary named after it, so npx needs its `hsq` binary named. */
 function restartCommand(pkgName: string): string {
@@ -43,7 +50,7 @@ export const defaultServeDeps = {
   cockpitOriginFor, ToolActivityTracker, RunManager, createRunner, sweepMergedBranches, DelegationController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
-  waitForHealth, openUrl, process, console,
+  waitForHealth, openUrl, claimHostServerStart, markHostServerRunning, ownProcessStartToken, process, console,
 };
 
 export type ServeDeps = typeof defaultServeDeps & {
@@ -62,12 +69,31 @@ export async function serveCommand(
   openBrowser: boolean,
   bindHost: string | undefined,
   deps: ServeDeps,
+  options?: ServeCommandOptions,
 ): Promise<void> {
+  const startClaim = options?.startClaim;
+  const startToken = startClaim !== undefined ? deps.ownProcessStartToken() : undefined;
+  if (startClaim !== undefined) {
+    const claimed = deps.claimHostServerStart(home, {
+      pid: deps.process.pid,
+      startToken,
+      version: deps.readOwnVersion(),
+      starterInstallId: startClaim,
+    });
+    if (claimed.outcome === 'already-claimed') {
+      deps.console.error(`[hsq] start-claim skipped: live claim already held by pid ${claimed.claim.pid} (phase ${claimed.claim.phase})`);
+      return;
+    }
+    if (claimed.outcome === 'paused') {
+      deps.console.error('[hsq] start-claim skipped: host server is paused for this starter home');
+      return;
+    }
+  }
   const ownership = new deps.CockpitOwnership();
   deps.process.once('exit', () => ownership.releaseAll());
   const stop = installServeStop(deps);
   try {
-    await bootServe(home, repoRoot, preferredPort, openBrowser, bindHost, deps, ownership, stop);
+    await bootServe(home, repoRoot, preferredPort, openBrowser, bindHost, deps, ownership, stop, startClaim, startToken);
   } catch (error) {
     // A stop closes the store under a boot step; that step's failure is not the boot's.
     if (!stop.stopping) throw error;
@@ -133,6 +159,48 @@ function openBootProject(input: {
   return { store, manager };
 }
 
+async function promoteStartClaim(
+  home: Home,
+  startClaim: string | undefined,
+  startToken: string | undefined,
+  boundPort: number,
+  server: ReturnType<ServeDeps['startServer']>,
+  deps: ServeDeps,
+  stop: ServeStop,
+): Promise<boolean> {
+  if (startClaim === undefined) return true;
+  try {
+    const promoted = deps.markHostServerRunning(home, {
+      pid: deps.process.pid,
+      startToken,
+      port: boundPort,
+      starterInstallId: startClaim,
+    });
+    if (promoted.outcome === 'paused') {
+      deps.console.error('[hsq] start-claim aborted: host server was paused before listening');
+      await deps.stopServe(server, 'SIGTERM', { store: stop.parts.store });
+      deps.process.exit(0);
+      return false;
+    }
+    if (promoted.outcome === 'lost-claim' && promoted.liveOwner !== undefined) {
+      deps.console.error(`[hsq] start-claim aborted: live claim now held by pid ${promoted.liveOwner.pid} (phase ${promoted.liveOwner.phase})`);
+      await deps.stopServe(server, 'SIGTERM', { store: stop.parts.store });
+      deps.process.exit(0);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    await deps.stopServe(server, 'SIGTERM', { store: stop.parts.store }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function openBrowserWhenHealthy(openBrowser: boolean, url: string, deps: ServeDeps): Promise<void> {
+  if (!openBrowser) return;
+  const healthy = await deps.waitForHealth(`${url}/api/v1/health`, 5_000);
+  if (healthy) deps.openUrl(url);
+}
+
 async function bootServe(
   home: Home,
   repoRoot: string | undefined,
@@ -142,6 +210,8 @@ async function bootServe(
   deps: ServeDeps,
   ownership: InstanceType<ServeDeps['CockpitOwnership']>,
   stop: ServeStop,
+  startClaim?: string,
+  startToken?: string,
 ): Promise<void> {
   const { parts } = stop;
   await claimBootProject(home, repoRoot, deps, ownership);
@@ -236,6 +306,7 @@ async function bootServe(
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('cockpit TCP listener is unavailable');
   boundPort = address.port;
+  if (!(await promoteStartClaim(home, startClaim, startToken, boundPort, server, deps, stop))) return;
   const boundHost = address.address;
   const url = `http://${boundHost.includes(':') ? `[${boundHost}]` : boundHost}:${boundPort}`;
 
@@ -245,8 +316,5 @@ async function bootServe(
 
   // Open the browser only once the server actually answers, so the first
   // paint is the cockpit and never a connection error.
-  if (openBrowser) {
-    const healthy = await deps.waitForHealth(`${url}/api/v1/health`, 5_000);
-    if (healthy) deps.openUrl(url);
-  }
+  await openBrowserWhenHealthy(openBrowser, url, deps);
 }

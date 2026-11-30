@@ -26,6 +26,19 @@ export const hostCliCommand: CliCommandDefinition = {
     (await import('./cli.ts')).runHostCommand(argv, env, { home: () => home(env) }),
 };
 
+/** `hsq host-server`: remote-side lifecycle and runtime installer for a managed host server. */
+export const hostServerCliCommand: CliCommandDefinition = {
+  name: 'host-server',
+  usage: [
+    '  cez host-server ensure|status|stop|resume --json  manage a remote hosted Squawk server',
+  ],
+  parseMode: 'subcommand',
+  homeMode: 'conditional',
+  runtimeMode: 'none',
+  load: async (home) => async (argv, env) =>
+    (await import('./host-server-cli.ts')).runHostServerCommand(argv, env, { home: () => home(env) }),
+};
+
 /** Workspace-scoped `/api/v1/hosts` and `/api/v1/hosts/:id` HTTP route bundle. */
 export const hostsHttpRoute: HttpBundleRouteDefinition = {
   kind: 'bundle',
@@ -44,5 +57,6 @@ export const hostsHttpRoute: HttpBundleRouteDefinition = {
 
 export default function setup(api: SquawkPluginApi): void {
   api.registerCliCommand(hostCliCommand);
+  api.registerCliCommand(hostServerCliCommand);
   api.registerHttpRoute(hostsHttpRoute);
 }
