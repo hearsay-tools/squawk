@@ -59,7 +59,7 @@
 .sw-workflow-confirm { padding: 24px; border-radius: 12px; }
 .sw-workflow-confirm [data-slot="alert-dialog-title"] { font-size: 20px; font-weight: 400; }
 .sw-workflow-confirm [data-slot="alert-dialog-footer"] { justify-content: flex-start; }
-.sw-workflow-confirm button { min-height: 44px; }
+.sw-workflow-confirm button:not([data-slot='button']) { min-height: 44px; }
 @media (max-width: 767px) {
   [data-slot="dialog-overlay"]:has(+ [data-slot="wb-import-panel"]) { background: transparent; }
   [data-slot="wb-import-panel"] { width: 100%; max-width: 100%; translate: none; transform: none; inset-block-start: 57px; inset-inline-start: 0; }
@@ -117,7 +117,8 @@
   [data-slot="wb-import-panel"] > p { font-size: 12px; line-height: 1.5; }
   [data-slot="wb-import-text"] { padding: 15px; line-height: 1.8; border-radius: 12px; }
   [data-slot="wb-import-panel"] > div { margin-block-start: 0; }
-  [data-slot="wb-import-panel"] button { min-height: 50px; height: 50px; padding-inline: 15px; }
+  [data-slot="wb-import-panel"] button { padding-inline: 15px; }
+  [data-slot="wb-import-panel"] button:not([data-slot='button']) { min-height: 50px; height: 50px; }
 }
 
 /* Source frame geometry: inset strokes and explicit text line boxes. */
