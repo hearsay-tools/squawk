@@ -73,6 +73,8 @@ const scheduleFields = {
   runner: z.string().trim().min(1).max(32).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   effort: z.string().trim().min(1).max(32).optional(),
+  /** `false` lets the task ask the user (`cezar_ask`) and wait for the answer. A create defaults to `true`. */
+  autonomous: z.boolean().optional(),
 };
 
 const notBoth = (value: { at?: string | undefined; delay?: string | undefined }) => !(value.at && value.delay);
@@ -117,6 +119,8 @@ export const scheduledTaskSchema = z.object({
   /** When it is due, in UTC: `YYYY-MM-DDTHH:MMZ`, the form `at` takes. */
   due_at: z.string(),
   latest_start_minutes: z.number().optional(),
+  /** Whether the launched task runs autonomous: it never waits for the user's answer. */
+  autonomous: z.boolean(),
   /** The task it launched, once archived with one. */
   run_id: z.string().optional(),
   /** The cockpit page of the schedule, when the cockpit's address is known. */

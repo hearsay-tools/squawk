@@ -265,6 +265,10 @@ describe('automation task templates', () => {
     expect(task).toContain('scheduled for: 2026-10-02 04:00 UTC');
     expect(task).toContain('trigger: a scheduled occurrence');
     expect(task).toContain('nobody is waiting to answer questions');
+    // hearsay-tools/squawk#4547: a non-autonomous schedule may ask, so its context says so.
+    const asking = renderScheduleTask({ ...scheduled, task: { ...scheduled.task, autonomous: false } }, occurrence, { projectName: 'demo', timeZone: 'UTC' });
+    expect(asking).not.toContain('nobody is waiting to answer questions');
+    expect(asking).toContain('not autonomous');
     expect(renderScheduleTask(scheduled, { ...occurrence, trigger: 'manual' }, { projectName: 'demo', timeZone: 'Europe/Warsaw' }))
       .toContain('scheduled for: 2026-10-02 06:00 Europe/Warsaw');
     // An unknown zone falls back to UTC wall time, and says so.

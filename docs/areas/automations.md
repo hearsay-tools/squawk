@@ -23,7 +23,14 @@ capabilities and must preview again. Preview calls the existing scheduler withou
 launcher; it cannot create tasks, reserve receipts or move the execution cursor.
 The answer includes the cockpit URL when reachable, and a repeating schedule's next
 occurrence in UTC even while paused. The one-time tools still see only one-time
-schedules. The CLI remains available; there is no built-in automation skill.
+schedules.
+
+`cezar_schedule_task` and the `update` action of `cezar_scheduled_tasks` take an
+optional `autonomous` boolean. A create without it stores `true`; an update without
+it keeps the stored value. With `false`, the launched task may call `cezar_ask` and
+wait in Needs You, and its Scheduled run context tells it to ask instead of
+deciding alone (hearsay-tools/squawk#4547). Every answer reports `autonomous`; a
+schedule stored without the field reports `false`, because it launches that way. The CLI remains available; there is no built-in automation skill.
 
 The preview deadline includes admission and the shared GitHub request queue. It
 allows two bounded poll scans for a canonical-name retry, plus one GitHub command

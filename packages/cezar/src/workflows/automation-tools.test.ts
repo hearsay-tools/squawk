@@ -10,7 +10,7 @@ import { unused } from './unused.testkit.ts';
 // hearsay-tools/cezarion#1465: the schedule tools reach a project-level service, not the run. The
 // server sets it after the boot manager recovers, so a session provisioned before the setter (a
 // recovered run) must still reach it: the handlers read it at call time.
-const task = { id: 'a1', name: 'n', status: 'paused' as const, due_at: '2026-10-29T09:00Z' };
+const task = { id: 'a1', name: 'n', status: 'paused' as const, due_at: '2026-10-29T09:00Z', autonomous: true };
 const created: ScheduleTaskAnswer = { ok: true, task, note: 'note' };
 const listed: ScheduledTasksAnswer = { ok: true, tasks: [task] };
 const signal = new AbortController().signal;

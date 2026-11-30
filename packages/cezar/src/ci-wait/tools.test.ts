@@ -49,7 +49,7 @@ describe('Squawk tool answers', () => {
     expect(shown(await invokeWaitTool(wait))).toEqual({ parts: 1, type: 'text', answer, hint: expect.stringContaining(hint), isError: !answer.ok, details: answer });
   });
 
-  const task = { id: 'a1', name: 'Check the rollout', status: scheduledTaskSchema.shape.status.enum.waiting, due_at: '2026-10-29T08:00Z' };
+  const task = { id: 'a1', name: 'Check the rollout', status: scheduledTaskSchema.shape.status.enum.waiting, due_at: '2026-10-29T08:00Z', autonomous: true };
   it.each<[string, ScheduleTaskAnswer, string]>([
     ['a scheduled task', { ok: true, task, note: 'n' }, 'due_at is UTC'],
     ['automations switched off', { ok: false, code: 'automations_off', message: 'off' }, 'Not scheduled. Tell the user'],
