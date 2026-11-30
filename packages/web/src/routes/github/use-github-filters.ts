@@ -172,16 +172,24 @@ function useGithubBoardFilter(gh: GithubData | undefined, projectFilter: string,
   })
   // A refresh can revoke metadata or unlink a board. Do not leave an invisible active filter.
   const projectsPending = gh?.projectsState === 'refreshing' || gh?.projectsState === 'unavailable'
-  const activeProject = projectsPending || gh?.projects?.some(p => p.id === projectFilter) ? projectFilter : ''
+  const known = projectsPending || gh?.projects?.some(p => p.id === projectFilter) === true
   // Only a payload that answered can say a board is gone; an unavailable one knows no boards.
-  const stale = gh?.available === true && !projectsPending && projectFilter !== '' && activeProject === ''
+  const stale = gh?.available === true && !projectsPending && projectFilter !== '' && !known
+  // The URL drops a stale board in a router transition, so a later payload can link the board
+  // again before the URL changes. The drop is decided here, in render, and holds until the URL
+  // names another board: a board once dropped is never restored (hearsay-tools/squawk#4528).
+  const [dropped, setDropped] = useState('')
+  if (dropped !== '' && dropped !== projectFilter) setDropped('')
+  if (stale && dropped !== projectFilter) setDropped(projectFilter)
+  const dropping = stale || (dropped !== '' && dropped === projectFilter)
+  const activeProject = known && !dropping ? projectFilter : ''
   useEffect(() => {
-    if (stale) writeSearchParams((current) => {
+    if (dropping) writeSearchParams((current) => {
       const params = new URLSearchParams(current)
       params.delete('board')
       return params
     })
-  }, [stale, writeSearchParams])
+  }, [dropping, writeSearchParams])
   return { setProjectFilter, activeProject }
 }
 
