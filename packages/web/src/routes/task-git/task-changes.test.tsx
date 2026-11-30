@@ -739,4 +739,43 @@ describe('ChangesPane', () => {
     expect(screen.getAllByRole('button', { name: 'Add a note on this hunk' })).toHaveLength(2)
     HTMLElement.prototype.scrollIntoView = realScrollIntoView
   })
+
+  const renderPane = (revealRef?: { current: ((path: string) => boolean) | null }) =>
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <ChangesPane run={RUN} revealRef={revealRef} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+  it('reveals a changed file through revealRef and refuses any other path (split workbench)', async () => {
+    const scrollIntoView = vi.fn()
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    stubFetch()
+    const revealRef: { current: ((path: string) => boolean) | null } = { current: null }
+    const view = renderPane(revealRef)
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    expect(revealRef.current?.('README.md')).toBe(false)
+    expect(selectedFile('r1')).toBeNull()
+    let revealed: boolean | undefined
+    act(() => { revealed = revealRef.current?.('src/util/a.ts') })
+    expect(revealed).toBe(true)
+    expect(selectedFile('r1')).toBe('src/util/a.ts')
+    await waitFor(() => expect((scrollIntoView.mock.contexts.at(-1) as HTMLElement | undefined)?.dataset.path).toBe('src/util/a.ts'))
+    view.unmount()
+    expect(revealRef.current).toBeNull()
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  it('shows the 409 and empty states in the pane too', async () => {
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — removed' }, 409) })
+    const view = renderPane()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'No changes to show' })).toBeTruthy())
+    view.unmount()
+    stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }) })
+    renderPane()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'No changes yet' })).toBeTruthy())
+  })
 })

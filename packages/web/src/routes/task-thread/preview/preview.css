@@ -147,3 +147,20 @@
   flex: 1 1 0;
   min-block-size: 0;
 }
+/* Session with the review strip below it: the split is bounded by the column, so its pane takes
+ * the split's height, not the whole main's, and the strip never covers the pane's last rows. */
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open']:has([data-route='task-thread']) > .preview-pane {
+  align-self: stretch;
+  height: auto;
+  min-block-size: 0;
+}
+
+
+/* The split workbench's Changes pane (hearsay-tools/squawk#4375): narrower than a page, so below
+ * 900px of pane the file tree stacks above the diff, as on a phone, and the diff keeps the width. */
+[data-slot='changes-split-pane'] { container-type: inline-size; }
+@container (max-width: 899px) {
+  [data-slot='changes-split-pane'] [data-slot='code-workbench'] { flex-direction: column; align-items: stretch; gap: 1rem; }
+  [data-slot='changes-split-pane'] [data-slot='changes-tree-pane'] { position: static; inline-size: 100%; max-block-size: 12rem; }
+  [data-slot='changes-split-pane'] [data-slot='workbench-divider'] { display: none; }
+}

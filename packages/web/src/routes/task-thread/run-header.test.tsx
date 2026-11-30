@@ -23,7 +23,7 @@ import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
 import { RunHeader, visibleItemTabs, type RunTab } from './run-header'
-import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
+import { PreviewPaneContext, SplitWorkbenchContext, type PreviewPane, type SplitWorkbench } from './preview/preview-state'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 beforeEach(() => {
@@ -1240,3 +1240,51 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
     expect(actionBar().getByRole('menuitemcheckbox', { name: 'Archive when Done' })).toBeTruthy()
   })
 })
+
+describe('the Split view toggle (hearsay-tools/squawk#4375)', () => {
+  function renderSplit(tab: RunTab, workbench: Partial<SplitWorkbench> = {}) {
+    stubFetch()
+    const setOn = vi.fn()
+    const value: SplitWorkbench = { available: true, showing: false, setOn, revealChange: () => false, ...workbench }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <SplitWorkbenchContext.Provider value={value}>
+          <MemoryRouter initialEntries={['/tasks/r1']}>
+            <Routes>
+              <Route path="/tasks/:id" element={<RunHeader run={run('review')} tab={tab} />} />
+            </Routes>
+          </MemoryRouter>
+        </SplitWorkbenchContext.Provider>
+      </QueryClientProvider>,
+    )
+    return setOn
+  }
+  const splitToggle = () => screen.queryByRole('button', { name: 'Split view' })
+
+  it.each(['session', 'changes'] as const)('is offered on %s as a 44px pressed-state button', (tab) => {
+    const setOn = renderSplit(tab)
+    const button = splitToggle()!
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    expect(button.className).toContain('min-h-11')
+    fireEvent.click(button)
+    expect(setOn).toHaveBeenCalledWith(true)
+  })
+
+  it('reads pressed while the pane shows, and turns it off', () => {
+    const setOn = renderSplit('session', { showing: true })
+    expect(splitToggle()?.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(splitToggle()!)
+    expect(setOn).toHaveBeenCalledWith(false)
+  })
+
+  it.each(['commits', 'files'] as const)('is not offered on %s', (tab) => {
+    renderSplit(tab)
+    expect(splitToggle()).toBeNull()
+  })
+
+  it('is not offered below 1280 px', () => {
+    renderSplit('session', { available: false })
+    expect(splitToggle()).toBeNull()
+  })
+})
+

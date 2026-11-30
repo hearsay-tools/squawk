@@ -1,6 +1,6 @@
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AppWindowIcon, FileTextIcon, MailIcon, PencilIcon, PinOffIcon } from 'lucide-react'
+import { AppWindowIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
 import { CircleDotIcon, CopyIcon, EllipsisIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
@@ -25,7 +25,7 @@ import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
-import { usePreviewPane } from './preview/preview-state'
+import { usePreviewPane, useSplitWorkbench } from './preview/preview-state'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -160,6 +160,30 @@ function PreviewToggle({ servers }: { servers: ApiRun['previewServers'] & object
       <AppWindowIcon aria-hidden="true" />
       {previewToggleLabel(servers, agentLive)}
       {pane.live ? <StatusDot tone="success" aria-label="Preview is live" /> : null}
+    </Button>
+  )
+}
+
+/**
+ * The split workbench's header toggle (hearsay-tools/squawk#4375): on Session and Changes from
+ * 1280 px. Pressed while the Changes pane shows beside Session; on the Changes tab, turning it on
+ * moves to Session with the pane open.
+ */
+function SplitViewToggle({ tab }: { tab: RunTab }) {
+  const workbench = useSplitWorkbench()
+  if (!workbench?.available || (tab !== 'session' && tab !== 'changes')) return null
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      data-slot="split-view-toggle"
+      className={cn('min-h-11', workbench.showing && 'border-accent-text/40 bg-muted text-accent-text')}
+      aria-pressed={workbench.showing}
+      title={workbench.showing ? 'Show Session alone' : 'Show Changes beside Session'}
+      onClick={() => workbench.setOn(!workbench.showing)}
+    >
+      <PanelRightIcon aria-hidden="true" />
+      Split view
     </Button>
   )
 }
@@ -494,6 +518,7 @@ export function RunHeader({
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}
+              <SplitViewToggle tab={tab} />
               {previewToggle}
               <HandoffAction run={run} />
               {actionsKebab}

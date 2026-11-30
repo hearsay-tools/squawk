@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { PreviewSplit } from './preview-split'
+import { PreviewSplit, useSplitPaneKind } from './preview-split'
 import { usePreviewPaneState } from './preview-state'
 
 function PendingRunSplit() {
@@ -81,3 +81,36 @@ describe('PreviewSplit scrolling shell', () => {
     expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
   })
 })
+
+function Kind() {
+  return <span data-testid="kind">{String(useSplitPaneKind())}</span>
+}
+
+describe('PreviewSplit with the split workbench (hearsay-tools/squawk#4375)', () => {
+  const RUN = { id: 'r1', worktreePath: '/w', previewServers: [] } as never
+
+  function Workbench({ report = false }: { report?: boolean }) {
+    const state = usePreviewPaneState()
+    return (
+      <PreviewSplit run={RUN} state={state} changes={<p>changes pane</p>} report={report ? <p>report pane</p> : undefined}>
+        <Kind />
+      </PreviewSplit>
+    )
+  }
+
+  it('docks the Changes pane beside the task with its own resize label', () => {
+    render(<Workbench />)
+    expect(screen.getByText('changes pane')).toBeTruthy()
+    expect(screen.getByTestId('kind').textContent).toBe('changes')
+    expect(document.querySelector('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('changes')
+    expect(screen.getByRole('separator', { name: 'Resize changes' })).toBeTruthy()
+  })
+
+  it('a report replaces the Changes pane while it is open', () => {
+    render(<Workbench report />)
+    expect(screen.getByText('report pane')).toBeTruthy()
+    expect(screen.queryByText('changes pane')).toBeNull()
+    expect(screen.getByTestId('kind').textContent).toBe('report')
+  })
+})
+

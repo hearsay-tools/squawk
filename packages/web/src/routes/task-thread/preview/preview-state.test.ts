@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ApiRun, PreviewServer } from '@open-mercato/cezar-api-client'
 import type { ThreadPreviewServer } from '../thread-state'
-import { readPanePercent, readPreviewMemory, rememberPreview } from './preview-memory'
-import { entryFor, opensDirectly, registrationEntry, serverScript, serverStatus, usePreviewPane, usePreviewPaneState, worktreeRemoved } from './preview-state'
+import { readPanePercent, readPreviewMemory, readSplitWorkbench, rememberPreview, rememberSplitWorkbench, SPLIT_WORKBENCH_STORAGE_KEY } from './preview-memory'
+import { entryFor, opensDirectly, registrationEntry, serverScript, serverStatus, splitPaneKind, usePreviewPane, usePreviewPaneState, worktreeRemoved } from './preview-state'
 
 const server: PreviewServer = {
   port: 5173, command: 'npm run dev -- --port 5173', cwd: '.', label: 'web',
@@ -168,3 +168,55 @@ describe('preview pane actions and restore', () => {
     expect(result.current.open).toBe(true)
   })
 })
+
+describe('the split pane kind (hearsay-tools/squawk#4375)', () => {
+  it.each([
+    [{ report: true, preview: true, changes: true }, 'report'],
+    [{ report: false, preview: true, changes: true }, 'preview'],
+    [{ report: false, preview: false, changes: true }, 'changes'],
+    [{ report: false, preview: false, changes: false }, null],
+  ] as const)('%j shows %s', (open, kind) => {
+    expect(splitPaneKind(open)).toBe(kind)
+  })
+})
+
+describe('the split workbench choice', () => {
+  it('is one browser-wide choice that reads off when storage is empty, junk or unreadable', () => {
+    expect(readSplitWorkbench()).toBe(false)
+    rememberSplitWorkbench(true)
+    expect(localStorage.getItem(SPLIT_WORKBENCH_STORAGE_KEY)).toBe('on')
+    expect(readSplitWorkbench()).toBe(true)
+    rememberSplitWorkbench(false)
+    expect(localStorage.getItem(SPLIT_WORKBENCH_STORAGE_KEY)).toBeNull()
+    localStorage.setItem(SPLIT_WORKBENCH_STORAGE_KEY, 'yes')
+    expect(readSplitWorkbench()).toBe(false)
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+    expect(readSplitWorkbench()).toBe(false)
+  })
+
+  it('starts from the saved choice on every task', () => {
+    rememberSplitWorkbench(true)
+    const { result, rerender } = renderHook(({ scope }) => usePreviewPaneState(scope), { initialProps: { scope: 'r1' } })
+    expect(result.current.changes).toBe(true)
+    rerender({ scope: 'r2' })
+    expect(result.current.changes).toBe(true)
+  })
+
+  it('turning it on closes live preview; opening live preview turns it off', () => {
+    const { result } = renderHook(() => usePreviewPaneState('r1'))
+    act(() => result.current.openPane({ port: 5173 }))
+    expect(result.current.open).toBe(true)
+
+    act(() => result.current.setChanges(true))
+    expect(result.current.changes).toBe(true)
+    expect(result.current.open).toBe(false)
+    expect(readPreviewMemory('r1')?.open).toBe(false)
+    expect(readSplitWorkbench()).toBe(true)
+
+    act(() => result.current.openPane({ port: 5173 }))
+    expect(result.current.open).toBe(true)
+    expect(result.current.changes).toBe(false)
+    expect(readSplitWorkbench()).toBe(false)
+  })
+})
+

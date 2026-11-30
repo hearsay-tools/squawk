@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 /** The pane docks beside the transcript from this width; below it the pane takes the main area. */
 export const PREVIEW_DOCK_QUERY = '(min-width: 1180px)'
+/** The split workbench (Session beside Changes) is offered from this width; below it the tabs work alone. */
+export const SPLIT_WORKBENCH_QUERY = '(min-width: 1280px)'
 /** A phone: the pane is full screen and the viewport is always Fit. */
 export const PREVIEW_PHONE_QUERY = '(max-width: 767px)'
 

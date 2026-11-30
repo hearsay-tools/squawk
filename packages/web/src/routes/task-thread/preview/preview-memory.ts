@@ -126,3 +126,26 @@ export function rememberPanePercent(runId: string | undefined, percent: number):
   }
   if (runId !== undefined) rememberPreview(runId, { percent })
 }
+
+/**
+ * Whether the split workbench is on: Session beside the Changes pane (hearsay-tools/squawk#4375).
+ * One choice for every task this browser shows, so not part of a task's entry above.
+ */
+export const SPLIT_WORKBENCH_STORAGE_KEY = 'cez-split-workbench'
+
+export function readSplitWorkbench(): boolean {
+  try {
+    return localStorage.getItem(SPLIT_WORKBENCH_STORAGE_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+export function rememberSplitWorkbench(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SPLIT_WORKBENCH_STORAGE_KEY, 'on')
+    else localStorage.removeItem(SPLIT_WORKBENCH_STORAGE_KEY)
+  } catch {
+    /* a private window keeps the choice for this visit only */
+  }
+}

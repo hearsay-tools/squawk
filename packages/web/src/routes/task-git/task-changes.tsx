@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
@@ -168,13 +168,15 @@ function ChangesView({ run }: { run: ApiRun }) {
  * tree and the diff over `GET /api/runs/:id/changes`. It reads the same changes query as the
  * toolbar above it. The selected file is the task's own (`selected-file.ts`): the diff scrolls to
  * it once the changes load, and a tree pick updates it. At the review gate each diff line takes a
- * note for the Send back box.
+ * note for the Send back box. The split workbench passes `revealRef`: while the pane is mounted
+ * it holds a function that selects and reveals a changed file and answers false for any other path.
  */
-export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false }: {
+export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false, revealRef }: {
   run: ApiRun
   mode?: DiffMode
   wrap?: boolean
   preview?: boolean
+  revealRef?: { current: ((path: string) => boolean) | null } | undefined
 }) {
   const health = useHealth()
   const changes = useRunChanges(run.id, engineOwnsRun(run))
@@ -196,6 +198,18 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
     setSelectedFile(run.id, path)
     diffRef.reveal(path)
   }
+  useEffect(() => {
+    if (!revealRef) return
+    revealRef.current = (path) => {
+      if (!files.some((file) => file.path === path)) return false
+      setSelectedFile(run.id, path)
+      diffRef.reveal(path)
+      return true
+    }
+    return () => {
+      revealRef.current = null
+    }
+  }, [revealRef, files, run.id, diffRef])
 
   return (
     <>

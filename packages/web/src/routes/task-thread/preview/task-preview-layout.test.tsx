@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   runs: {} as Record<string, Record<string, unknown>>,
   requests: [] as unknown[],
   paneMounts: [] as string[],
+  reveals: [] as string[],
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -49,11 +50,25 @@ vi.mock('../review-strip', () => ({
   ReviewStrip: ({ run }: { run: { id: string } }) => <section data-slot="review-strip">review strip for {run.id}</section>,
 }))
 
+vi.mock('../../task-git/task-changes', () => ({
+  ChangesPane: ({ run, revealRef }: { run: { id: string }; revealRef?: { current: ((path: string) => boolean) | null } }) => {
+    useEffect(() => {
+      if (!revealRef) return
+      revealRef.current = (path) => {
+        state.reveals.push(path)
+        return path === 'src/a.ts'
+      }
+      return () => { revealRef.current = null }
+    }, [revealRef])
+    return <p>changes pane for {run.id}</p>
+  },
+}))
+
 vi.mock('../../task-git/report-reader', () => ({ ReportReader: ({ runId, onBack }: {runId: string; onBack: () => void}) => <button onClick={onBack}>report for {runId}</button> }))
 
 import { TaskPreviewLayout } from './task-preview-layout'
-import { usePreviewPane } from './preview-state'
-import { PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview } from './preview-memory'
+import { usePreviewPane, useSplitWorkbench } from './preview-state'
+import { PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, readSplitWorkbench, rememberPreview, rememberSplitWorkbench } from './preview-memory'
 
 afterEach(() => {
   cleanup()
@@ -74,6 +89,7 @@ const mounts = vi.fn()
 
 function Tab({ name }: { name: string }) {
   const pane = usePreviewPane()
+  const workbench = useSplitWorkbench()
   const navigate = useNavigate()
   const sources = useContext(ReportCardSourcesContext)
   useLayoutEffect(() => sources?.register('11111111-1111-4111-8111-111111111111', 'worker'), [sources])
@@ -88,6 +104,10 @@ function Tab({ name }: { name: string }) {
       {pane ? <span data-testid="open">{String(pane.open)}</span> : null}
       {pane ? <span data-testid="agent">{String(pane.agentLive)}</span> : null}
       <button type="button" onClick={() => navigate('/tasks/r2')}>other task</button>
+      {workbench ? <span data-testid="split">{`${String(workbench.available)}:${String(workbench.showing)}`}</span> : null}
+      {workbench ? <button type="button" onClick={() => workbench.setOn(!workbench.showing)}>split toggle</button> : null}
+      {workbench ? <button type="button" onClick={(event) => { event.currentTarget.dataset.revealed = String(workbench.revealChange('/w/src/a.ts')) }}>reveal a</button> : null}
+      {workbench ? <button type="button" onClick={(event) => { event.currentTarget.dataset.revealed = String(workbench.revealChange('docs/other.md')) }}>reveal other</button> : null}
     </div>
   )
 }
@@ -429,6 +449,116 @@ describe('the review strip (hearsay-tools/squawk#4375)', () => {
     await screen.findByText('session')
     await act(async () => {})
     expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+})
+
+describe('the split workbench (hearsay-tools/squawk#4375)', () => {
+  let width = 1440
+  const listeners = new Set<() => void>()
+  /** A live viewport: `resize` fires every media query's change listeners, as a browser would. */
+  function viewport(px: number) {
+    width = px
+    vi.stubGlobal('matchMedia', (query: string) => {
+      const min = /min-width:\s*(\d+)px/.exec(query)
+      const max = /max-width:\s*(\d+)px/.exec(query)
+      return {
+        get matches() { return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1])) },
+        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+      }
+    })
+  }
+  function resize(px: number) {
+    width = px
+    act(() => { for (const listener of [...listeners]) listener() })
+  }
+
+  beforeEach(() => {
+    state.runLoading = false
+    state.preview = true
+    state.runs = {}
+    state.reveals = []
+    listeners.clear()
+    viewport(1440)
+  })
+
+  it('opens Session beside the Changes pane from the saved choice', async () => {
+    rememberSplitWorkbench(true)
+    renderAt('/tasks/r1')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(document.querySelector('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('changes')
+    expect(screen.getByTestId('split').textContent).toBe('true:true')
+  })
+
+  it('on the Changes tab, turning it on moves to Session with the pane open', async () => {
+    renderAt('/tasks/r1/changes')
+    expect(screen.getByTestId('split').textContent).toBe('true:false')
+    fireEvent.click(screen.getByText('split toggle'))
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(readSplitWorkbench()).toBe(true)
+  })
+
+  it('shows no pane on the other tabs, and the saved choice stays on', async () => {
+    rememberSplitWorkbench(true)
+    renderAt('/tasks/r1/files')
+    await act(async () => {})
+    expect(screen.queryByText(/changes pane/)).toBeNull()
+    expect(readSplitWorkbench()).toBe(true)
+  })
+
+  it('below 1280 px gives the tabs back and keeps the choice; at 1280 px the pane returns', async () => {
+    rememberSplitWorkbench(true)
+    viewport(1279)
+    renderAt('/tasks/r1')
+    await act(async () => {})
+    expect(screen.queryByText('changes pane for r1')).toBeNull()
+    expect(screen.getByTestId('split').textContent).toBe('false:false')
+    expect(readSplitWorkbench()).toBe(true)
+    resize(1280)
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+  })
+
+  it('live preview and the Changes pane each close the other', async () => {
+    rememberSplitWorkbench(true)
+    renderAt('/tasks/r1')
+    await screen.findByText('changes pane for r1')
+    fireEvent.click(screen.getByText('open 5173'))
+    expect(await screen.findByText('pane')).toBeTruthy()
+    expect(screen.queryByText('changes pane for r1')).toBeNull()
+    expect(readSplitWorkbench()).toBe(false)
+
+    fireEvent.click(screen.getByText('split toggle'))
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(screen.getByTestId('open').textContent).toBe('false')
+    expect(screen.queryByText('pane')).toBeNull()
+  })
+
+  it('a report replaces the pane until it closes', async () => {
+    rememberSplitWorkbench(true)
+    renderAt('/tasks/r1')
+    await screen.findByText('changes pane for r1')
+    fireEvent.click(screen.getByText('Read report'))
+    expect(await screen.findByText('report for worker')).toBeTruthy()
+    expect(screen.queryByText('changes pane for r1')).toBeNull()
+    expect(screen.getByTestId('split').textContent).toBe('true:false')
+    fireEvent.click(screen.getByText('report for worker'))
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+  })
+
+  it('reveals a changed file in the pane by its worktree path, and refuses other paths or a closed pane', async () => {
+    renderAt('/tasks/r1')
+    fireEvent.click(screen.getByText('reveal a'))
+    expect(screen.getByText('reveal a').dataset.revealed).toBe('false')
+    expect(state.reveals).toEqual([])
+
+    fireEvent.click(screen.getByText('split toggle'))
+    await screen.findByText('changes pane for r1')
+    fireEvent.click(screen.getByText('reveal a'))
+    expect(screen.getByText('reveal a').dataset.revealed).toBe('true')
+    fireEvent.click(screen.getByText('reveal other'))
+    expect(screen.getByText('reveal other').dataset.revealed).toBe('false')
+    expect(state.reveals).toEqual(['src/a.ts', 'docs/other.md'])
   })
 })
 
