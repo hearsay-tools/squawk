@@ -39,7 +39,7 @@ export function DiffViewToggles({
         <ModeButton current={mode} value="unified" onModeChange={onModeChange} disabled={disabled} />
         <ModeButton current={mode} value="split" onModeChange={onModeChange} disabled={disabled} />
       </span>
-      <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={disabled} labelled className="h-11 w-auto min-w-11 gap-1.5 rounded-lg px-3 text-xs font-medium" />
+      <WrapToggle wrap={wrap} onWrapChange={onWrapChange} disabled={disabled} labelled className="gap-1.5 rounded-lg px-3 text-xs font-medium" />
     </span>
   )
 }
@@ -109,9 +109,10 @@ export function MarkdownPreviewHint() {
 }
 
 /** The wrap switch on its own: the diff toolbars and the Files viewer header share one button.
- *  `className` sizes it; the default is a 44px square. `labelled` adds the visible "Wrap" text the
- *  desktop diff toolbars show; the Files viewer header keeps the icon alone. */
-export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg', disabled = false, labelled = false }: {
+ *  `labelled` adds the visible "Wrap" text the desktop diff toolbars show and takes the `default`
+ *  size beside the toolbar's other 36px controls; the Files viewer header keeps the `icon-sm`
+ *  square (docs/areas/web-ui.md § Button sizes). */
+export function WrapToggle({ wrap, onWrapChange, className = 'rounded-lg', disabled = false, labelled = false }: {
   wrap: boolean
   onWrapChange: (wrap: boolean) => void
   className?: string
@@ -121,7 +122,7 @@ export function WrapToggle({ wrap, onWrapChange, className = 'size-11 rounded-lg
   return (
     <Button
       variant="outline"
-      size="icon-sm"
+      size={labelled ? 'default' : 'icon-sm'}
       data-slot="wrap-toggle"
       aria-pressed={wrap}
       aria-label="Wrap long lines"
@@ -159,7 +160,7 @@ export function MarkdownPreviewToggle({
   return (
     <Button
       variant="outline"
-      size="sm"
+      size="default"
       data-slot="markdown-preview-toggle"
       aria-pressed={preview}
       aria-label="Preview Markdown"
@@ -197,7 +198,7 @@ function ModeButton({
       title={disabled ? PREVIEW_ON_TITLE : undefined}
       onClick={() => onModeChange(value)}
       className={cn(
-        'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium capitalize transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50',
+        'inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-xs font-medium capitalize transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50',
         active
           ? 'bg-muted text-foreground'
           : 'text-muted-foreground pointer-hover:text-foreground',
