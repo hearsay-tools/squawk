@@ -36,6 +36,10 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 const HOLD = 'activity-e2e-hold'
 const hourAhead = new Date(Date.now() + 3_600_000).toISOString()
 const minuteAgo = new Date(Date.now() - 60_000).toISOString()
+// real-clock: the service and the browser render ages against their own live clocks, and every
+// date here is an offset from now, so no calendar day boundary changes what the spec sees.
+// An age near the widest `span()` text ("5h 30m"), next to the running task's "12s".
+const hoursAgo = new Date(Date.now() - 5.5 * 3_600_000).toISOString()
 const WAIT_SECONDS = 1800
 
 const senderId = randomUUID()
@@ -109,6 +113,7 @@ beforeAll(async () => {
     }),
     // Waits for its worker, which asks it a question: "Waiting for workers" and "Asks parent".
     record(parentId, titles.parent, {
+      startedAt: hoursAgo,
       delegation: {
         role: 'root', permissions: [], receipts: [{ workerId, requestId: randomUUID(), requestHash: 'c'.repeat(64) }],
         conversation: { messages: [familyRequest], outcomes: [] }, wait: parked({ workerIds: [workerId] }),
@@ -245,6 +250,16 @@ describe('activity view', () => {
     })()`, undefined, { failure: 'the global view never listed the supervision rows' })
     expect(rows.running).toBe('Running')
     expect(rows.parent).toBe('Waiting for workers')
+
+    // Each working row is its own grid. The status column starts at the same x in every row,
+    // whatever the width of the row's elapsed-time text.
+    const columns = browser.waitForValue<{ ages: string[]; verbX: number[] }>(`(() => {
+      const rows = [...document.querySelectorAll('[data-slot="activity-working-row"]')];
+      const ages = rows.map(row => row.querySelector('[data-slot="activity-elapsed"]')?.textContent?.trim() ?? '');
+      const verbX = rows.map(row => Math.round(row.querySelector('[data-slot="activity-verb"]')?.getBoundingClientRect().left ?? -1));
+      return ages.some(age => age.startsWith('5h')) && ages.some(age => age.length <= 3) ? { ages, verbX } : null;
+    })()`, undefined, { failure: 'the working list never showed both a long and a short elapsed time' })
+    expect(new Set(columns.verbX), columns.ages.join(', ')).toEqual(new Set([columns.verbX[0]]))
 
     browser.click('[data-slot="activity-group-toggle"]')
     expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="activity-project-group"][data-project="${project}"]') !== null`))
