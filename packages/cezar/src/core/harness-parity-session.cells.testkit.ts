@@ -5,10 +5,10 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/ceza
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, vi } from 'vitest';
 import { testHome } from '../home/test-home.testkit.ts';
 import { readMockRecords } from '../mock-records.testkit.ts';
+import { mockEnvRecording } from './mock-env-record.testkit.ts';
 import { allowedToolsForStep } from '../workflows/types.ts';
 import type { AgentEvent, AgentRunSpec, AgentRunSpecField, ContentBlock, ToolGrant } from './agent-runner.ts';
 import { AGENT_RUN_SPEC_FIELDS, inputDeliveryOf } from './agent-runner-values.ts';
@@ -677,12 +677,10 @@ export const SESSION_GROUPS = {
           try {
             const provisioned = controller.provision({ registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'none' } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
             const session = previewCdpSession(provisioned, { host, cockpitOrigin: 'http://127.0.0.1:4321', runId: 'run-r125', worktree: true, context: () => undefined });
-            const record = join(dir, 'env.json');
-            const recorder = pathToFileURL(fileURLToPath(new URL('../../scripts/mock-env-record.mjs', import.meta.url))).href;
-            const preload = `${process.env.NODE_OPTIONS ?? ''} --import=${recorder}`.trim();
-            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, env: { ...session.env, NODE_OPTIONS: preload, CEZ_MOCK_ENV_RECORD: record, CEZ_MOCK_ENV_RECORD_NAMES: 'CEZ_PREVIEW_CDP_URL', CEZ_HANDOFF_FILE: '', } } });
+            const recording = mockEnvRecording(dir, ['CEZ_PREVIEW_CDP_URL']);
+            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, env: { ...session.env, ...recording.env, CEZ_HANDOFF_FILE: '', } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
-            const seen = JSON.parse(readFileSync(record, 'utf8')) as { CEZ_PREVIEW_CDP_URL: string | null };
+            const seen = recording.seenByMock(backend);
             if (!enabled) {
               expect(seen.CEZ_PREVIEW_CDP_URL).toBeNull();
               return;
