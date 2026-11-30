@@ -67,7 +67,7 @@ export function GitCheckoutBlock({ scope, repo, info, variant, onNavigate }: {
   const dirty = repo.status.length
   const tracking = checkoutTracking(repo, info)
   const noRemote = 'No remote configured. Add a Git remote before pulling.'
-  const busy = checkout.switchBranch.isPending
+  const busy = checkout.switching
   const pullRef = useRef<HTMLButtonElement>(null)
 
   return (

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { branchOwnerOf } from '../runs/branch-owners.ts';
 import type { RunRecord, RunStatus } from '../runs/store.ts';
 import type { BranchForge, ForgePr } from './repo-branches.ts';
+import type { BranchPrChecks } from './repo-branch-forge.ts';
 
 const exec = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
@@ -50,8 +51,12 @@ export function runRecord(id: string, status: RunStatus, extra: Partial<RunRecor
 
 /** A forge that answers from fixed tables and records what it was asked. `incomplete` heads come
  *  back named incomplete, without their PRs. */
-export function fakeForge(opts: { states?: Record<number, ForgePr['state']>; prs?: ForgePr[]; available?: boolean; incomplete?: string[] } = {}) {
-  const calls = { prStates: 0, prsForHeads: 0, heads: [] as string[] };
+export function fakeForge(opts: {
+  states?: Record<number, ForgePr['state']>; prs?: ForgePr[]; available?: boolean; incomplete?: string[];
+  /** The open-PR listing; `checks`, the CI status by PR number (`'fail'`: the query throws). */
+  open?: ForgePr[]; checks?: Record<number, BranchPrChecks> | 'fail';
+} = {}) {
+  const calls = { prStates: 0, prsForHeads: 0, heads: [] as string[], openPrs: 0, prChecks: [] as number[][] };
   const forge: BranchForge = {
     async prStates(_root, numbers) {
       calls.prStates++;
@@ -64,6 +69,18 @@ export function fakeForge(opts: { states?: Record<number, ForgePr['state']>; prs
       if (opts.available === false) return { available: false, prs: [], incomplete: new Set(heads) };
       const incomplete = new Set(heads.filter((head) => opts.incomplete?.includes(head)));
       return { available: true, prs: (opts.prs ?? []).filter((pr) => heads.includes(pr.headRefName) && !incomplete.has(pr.headRefName)), incomplete };
+    },
+    async openPrs() {
+      calls.openPrs++;
+      return opts.available === false ? { available: false, prs: [] } : { available: true, prs: opts.open ?? [] };
+    },
+    async prChecks(_root, numbers) {
+      calls.prChecks.push([...numbers]);
+      if (opts.checks === 'fail') throw new Error('checks query failed');
+      return Object.fromEntries(numbers.flatMap((n) => {
+        const glyph = opts.checks === undefined || opts.checks === 'fail' ? undefined : opts.checks[n];
+        return glyph ? [[n, glyph]] : [];
+      }));
     },
   };
   return { forge, calls };

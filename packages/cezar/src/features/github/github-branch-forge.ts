@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { productEnv } from '../../core/product-env.ts';
+import type { ForgeOpenPullRequests } from '../../core/forge-registry.ts';
 import { branchReadQueue, clientPrStates, type BranchForge, type ForgePr } from '../../server/repo-branch-forge.ts';
 import { ghGraphqlArgs, resolveRepoHandle, type GraphqlRunner, createGithubDriver } from './github.ts';
 
@@ -30,6 +31,53 @@ const headConnectionSchema = z.object({
 const headReplySchema = z.object({
   data: z.object({ repository: z.record(z.string(), headConnectionSchema.nullable()).nullable() }),
 });
+
+const openNodeSchema = prNodeSchema.extend({ isCrossRepository: z.boolean() });
+const openReplySchema = z.object({
+  data: z.object({ repository: z.object({ pullRequests: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    nodes: z.array(openNodeSchema),
+  }) }).nullable() }),
+});
+
+/** Open PRs per listing page (GitHub's connection cap), most recently updated first. */
+export const OPEN_PRS_PER_LISTING = 100;
+/** Pages one listing reads at most: a repository's open PRs, forks included, up to 1,000. */
+export const OPEN_PRS_PAGES_MAX = 10;
+const OPEN_PRS_QUERY = `query ($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: [OPEN], first: ${OPEN_PRS_PER_LISTING}, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number url headRefName baseRefName headRefOid mergeCommit { oid } state isDraft isCrossRepository }
+    }
+  }
+}`;
+
+/** The open PRs whose head branch is in the repository itself; a fork's PR can carry any branch
+ *  name, so it never stands for a local branch. Every page is read (up to `OPEN_PRS_PAGES_MAX`), so
+ *  newer fork PRs never push a local branch's PR out of the listing. A failed or unreadable first
+ *  page answers unavailable; a later one ends the listing with what it read. */
+export async function fetchOpenPrs(run: GraphqlRunner, owner: string, name: string): Promise<ForgeOpenPullRequests> {
+  const prs: ForgePr[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < OPEN_PRS_PAGES_MAX; page++) {
+    const connection = await openPage(run, owner, name, after);
+    if (!connection) return page === 0 ? { available: false, prs: [] } : { available: true, prs };
+    prs.push(...connection.nodes.filter((node) => !node.isCrossRepository).map(toForgePr));
+    if (!connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) break;
+    after = connection.pageInfo.endCursor;
+  }
+  return { available: true, prs };
+}
+
+async function openPage(run: GraphqlRunner, owner: string, name: string, after: string | undefined) {
+  try {
+    const variables: Record<string, string> = { owner, name, ...(after ? { after } : {}) };
+    return openReplySchema.parse(JSON.parse(await run(OPEN_PRS_QUERY, variables))).data.repository?.pullRequests ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Heads per GraphQL query, and PRs per head: GitHub caps a connection page at 100. */
 export const HEADS_PER_QUERY = 50;
@@ -99,16 +147,37 @@ function defaultGraphql(repoRoot: string): GraphqlRunner {
   };
 }
 
+const openListings = new Map<string, { at: number; answer: Promise<ForgeOpenPullRequests> }>();
+const OPEN_LISTING_MAX = 100;
+
 const headFlights = new Map<string, Promise<Awaited<ReturnType<typeof fetchHeadBatch>>>>();
 const headCache = new Map<string, { at: number; prs: ForgePr[] }>();
 
 /** The default forge: the ref-status cache for created PRs, and per-head GraphQL lookups with a
  *  one-minute cache per head. `CEZ_DRY_RUN=1` never shells out. */
-export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): BranchForge {
+/** The GitHub branch forge: every listing a branch row reads. */
+export type GithubBranchForge = BranchForge & Required<Pick<BranchForge, 'openPrs'>>;
+
+export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): GithubBranchForge {
   const graphql = deps.graphql ?? defaultGraphql;
   const handleOf = deps.handle ?? ((root: string) => resolveRepoHandle(root));
   return {
     prStates: (repoRoot, numbers) => clientPrStates(createGithubDriver(repoRoot, null), numbers),
+    openPrs(repoRoot) {
+      if (productEnv('DRY_RUN') === '1') return Promise.resolve({ available: true, prs: [] });
+      const hit = openListings.get(repoRoot);
+      if (hit && Date.now() - hit.at < HEAD_TTL_MS) return hit.answer;
+      const answer = branchReadQueue(async () => {
+        const handle = await handleOf(repoRoot).catch(() => null);
+        return handle ? fetchOpenPrs(graphql(repoRoot), handle.owner, handle.name) : { available: false, prs: [] };
+      });
+      openListings.delete(repoRoot);
+      openListings.set(repoRoot, { at: Date.now(), answer });
+      // A failed listing is asked again on the next refresh.
+      void answer.then((result) => { if (!result.available && openListings.get(repoRoot)?.answer === answer) openListings.delete(repoRoot); });
+      while (openListings.size > OPEN_LISTING_MAX) openListings.delete(openListings.keys().next().value as string);
+      return answer;
+    },
     async prsForHeads(repoRoot, heads) {
       const wanted = [...new Set(heads)];
       if (productEnv('DRY_RUN') === '1' || wanted.length === 0) return { available: true, prs: [], incomplete: new Set() };
@@ -160,10 +229,11 @@ export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): Branc
   };
 }
 
-export const githubBranchForge: BranchForge = createGithubBranchForge();
+export const githubBranchForge: GithubBranchForge = createGithubBranchForge();
 
 /** Test-only: forget cached per-head answers. */
 export function __clearPrListCacheForTests(): void {
   headCache.clear();
+  openListings.clear();
   headFlights.clear();
 }

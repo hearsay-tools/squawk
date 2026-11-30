@@ -439,15 +439,28 @@ process.exit(result.status ?? 1);
     expect(baseSha).toBeNull();
     expect(baseFullRef).toBeNull();
     expect(payload.base).toBe('missing');
-    expect(payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 3, class: 'orphan', diffStat: null });
+    expect(payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 3, behind: 0, class: 'orphan', diffStat: null });
   });
 
   it.each([{ stdout: '0\n', code: 1 }, { stdout: 'not-a-number\n', code: 0 }])('never calls unreadable counts merged (%j)', async (response) => {
     output([
       { prefix: ['for-each-ref', 'refs/heads', `--format=%(refname:lstrip=2)%00%(ahead-behind:${base})`], stdout: '', code: 1 },
-      { prefix: ['rev-list', '--count'], ...response },
+      { prefix: ['rev-list', '--left-right', '--count'], ...response },
     ]);
-    expect((await classify()).payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 0, class: 'orphan' });
+    expect((await classify()).payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 0, behind: 0, class: 'orphan' });
+  });
+
+  it('counts the commits the branch is behind its base, from the batch and from the fallback', async () => {
+    const moved = await commit(root, 'later.txt', 'base moves on');
+    expect((await classify()).payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 2, behind: 1 });
+    output([{ prefix: ['for-each-ref', 'refs/heads', `--format=%(refname:lstrip=2)%00%(ahead-behind:${moved})`], stdout: '', code: 1 }]);
+    expect((await classify()).payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 2, behind: 1 });
+  });
+
+  it('reads a batch row without a behind count again from the fallback', async () => {
+    output([{ prefix: ['for-each-ref', 'refs/heads', `--format=%(refname:lstrip=2)%00%(ahead-behind:${base})`], stdout: `cez/aaaaaaaa\u00000\n` },
+      { prefix: ['rev-list', '--left-right', '--count'], stdout: '3\t2\n' }]);
+    expect((await classify()).payload.branches.find((row) => row.name === 'cez/aaaaaaaa')).toMatchObject({ ahead: 2, behind: 3 });
   });
   // Git reads core.attributesFile, else $XDG_CONFIG_HOME/git/attributes, else ~/.config/git/attributes.
   it.each([

@@ -12,7 +12,7 @@ import { DeleteBranchDialog, RepoNotLandedSection, notLandedGroups, retainedFini
 
 const BRANCH: RepoBranchEntry = {
   name: 'cez/12345678', class: 'not-landed', runId: 'r1', title: 'Useful work',
-  runStatus: 'done', ahead: 2, pr: null, diffStat: { additions: 12, deletions: 3 },
+  runStatus: 'done', ahead: 2, behind: 0, pr: null, diffStat: { additions: 12, deletions: 3 },
   lastCommit: { sha: 'abcdef123456', subject: 'Save useful work', at: '2026-10-30T12:00:00Z' },
 }
 const response = (body: unknown, status = 200) =>

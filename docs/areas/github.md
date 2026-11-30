@@ -46,6 +46,12 @@ wait to have the GitHub forge imports `features/github/built-in-forges.testkit.t
 - Auto-merge PR on a forge without `prMergeState` and `mergePR` (or without `readyPR` for a
   draft) blocks with "forge `<id>` cannot merge pull requests".
 - PR URLs that `runs/` builds come from the forge of the PR's host (`pullRequestWebUrl`).
+- Git → All branches rows (`server/repo-branch-forge.ts`): a `cez/*` branch's PR comes from
+  `refStatus` and `branchPullRequests`; any other branch's open PR comes from one
+  `openPullRequests` listing per full scan, which leaves fork PRs out; the CI status of an
+  open or draft PR comes from `checks`. A forge without one of these, or a query that fails,
+  leaves the row without that PR or status, never "failing". `/repo/branches/counts` asks
+  neither the listing nor `checks`.
 
 ## One request gate for the pollers
 

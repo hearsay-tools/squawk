@@ -116,6 +116,10 @@ export type BranchClass = z.infer<typeof branchClassSchema>;
 export const branchPrStateSchema = z.enum(['open', 'draft', 'merged', 'closed']);
 export type BranchPrState = z.infer<typeof branchPrStateSchema>;
 
+/** The CI status a branch row shows for its open or draft PR. */
+export const branchPrChecksSchema = z.enum(['passing', 'failing', 'pending']);
+export type BranchPrChecks = z.infer<typeof branchPrChecksSchema>;
+
 export const repoBranchEntrySchema = z.object({
   name: z.string(),
   class: branchClassSchema,
@@ -124,10 +128,20 @@ export const repoBranchEntrySchema = z.object({
   runStatus: runStatusSchema.nullable(),
   /** Commits on the branch that are not reachable from the base. */
   ahead: z.number(),
+  /** Commits on the base that are not reachable from the branch. */
+  behind: z.number(),
   lastCommit: z.object({ sha: z.string(), subject: z.string(), at: z.string() }),
   /** `--shortstat <base>...<branch>`, for `not-landed` and `orphan` rows only. */
   diffStat: z.object({ additions: z.number(), deletions: z.number() }).nullable(),
-  pr: z.object({ number: z.number(), url: z.string(), state: branchPrStateSchema }).nullable(),
+  /** The branch's PR: for a `cez/*` branch the one its task recorded or one GitHub lists for its
+   *  head; for any other branch its open PR. `checks` is the CI status of an open or draft PR,
+   *  absent when the PR has no checks or the forge did not answer. */
+  pr: z.object({
+    number: z.number(),
+    url: z.string(),
+    state: branchPrStateSchema,
+    checks: branchPrChecksSchema.optional(),
+  }).nullable(),
   /** Why a branch that might be merged is kept: present only when GitHub did not return its full
    *  PR history, so no merged PR could be ruled in. */
   keptReason: z.string().optional(),

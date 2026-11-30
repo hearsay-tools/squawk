@@ -1,85 +1,49 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheckIcon, CircleXIcon, Clock3Icon } from 'lucide-react'
-import { GitBranchIcon, GitPullRequestIcon, PlusIcon, SearchIcon } from '@/components/design-icons'
-import { useState, type FormEvent } from 'react'
+import { GitBranchIcon, GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon, SearchIcon } from '@/components/design-icons'
+import { useState } from 'react'
 
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { createRepoBranch } from '@/api/client'
-import { useGithub, useHealth, useRepoBranches } from '@/api/queries'
-import type { BranchClass, GithubItem, HealthResponse, RepoBranchEntry, RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
+import { useRepoBranches } from '@/api/queries'
+import type { BranchClass, RepoBranchEntry, RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
 import { BranchKeptReason } from './branch-kept-reason'
-import { patchHealthRepoBranch } from './use-git-checkout'
-import { branchNameProblem } from '@/lib/git-branch-name'
+import { useSwitchBranch, useSwitchPending } from './use-git-checkout'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 /**
  * The Git view's All branches section (R5 Step 1.7, issue 06 §3): the branch list `GET /api/repo`
- * already carries, with switch/create wired to `POST /api/repo/branch` (1.3) — every predictable
- * git refusal (dirty tree, invalid name) comes back as a 409 whose reason surfaces verbatim as a
- * danger toast. The agents' base-branch picker lives in the checkout block, so it is listed once.
- * Each row carries its class from `GET /repo/branches` (issue 08) as a small label, and a branch
- * that belongs to a task links to it. `GET /repo` leaves the task branches (`cez/*`) out of its
- * switch list; the classified list puts them back here, without a Switch: a task's branch is
- * opened through its task, and is usually checked out in its worktree anyway.
+ * already carries, with Switch wired to `POST /api/repo/branch` (1.3) — every predictable git
+ * refusal (dirty tree, invalid name) comes back as a 409 whose reason surfaces verbatim as a
+ * danger toast. New branch lives in the page header (`NewBranchAction`). The agents' base-branch
+ * picker lives in the checkout block, so it is listed once. `GET /repo` leaves the task branches
+ * (`cez/*`) out of its switch list; the classified list puts them back here, without a Switch: a
+ * task's branch is opened through its task, and is usually checked out in its worktree anyway.
  *
- * Forge-specific rows (open PRs with checks badges) render ONLY when `/api/health` reports
- * the forge driver available — no driver, no PR surface, per the forge-seam doctrine. The
- * component gate doubles as the fetch gate: `<ForgePullRequests>` mounts (and so queries
- * `/api/github`) only behind it.
+ * Each local branch row carries what `GET /repo/branches` knows of it (issue 08,
+ * hearsay-tools/squawk#4378): its class as a small label, its task as a link, its commits ahead
+ * of and behind the base, and its PR with the CI status of an open one. The server leaves the PR
+ * out when the forge cannot answer, so no forge gate is needed here. A remote-only name has no
+ * local head and shows none of these.
  */
 export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: RepoInfo }) {
-  const scope = queryScope()
-  const repoKey = [scope, 'repo'] as const
-  const healthKey = [scope, 'health'] as const
-  const health = useHealth()
   const classified = useRepoBranches()
   const byName = new Map((classified.data?.branches ?? []).map((entry) => [entry.name, entry]))
-  const queryClient = useQueryClient()
-  const onError = (error: Error) => toast(error.message, { tone: 'danger' })
+  const base = classified.data?.base ?? repo.baseBranch ?? info.branch
+  const branchAction = useSwitchBranch(queryScope(), (error) => toast(error.message, { tone: 'danger' }))
+  const switching = useSwitchPending(queryScope())
 
-  const branchAction = useMutation({
-    mutationFn: (name: string) => createRepoBranch({ name }, scope),
-    onSuccess: async (result) => {
-      toast(result.created ? `Created and switched to ${result.branch}` : `Switched to ${result.branch}`)
-      // Refresh the rest of both payloads first, then preserve the mutation's authoritative
-      // checkout result even if a read races and briefly returns the previous HEAD.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: repoKey }),
-        queryClient.invalidateQueries({ queryKey: healthKey }),
-      ])
-      queryClient.setQueryData<RepoResponse>(repoKey, (current) =>
-        current?.info ? { ...current, info: { ...current.info, branch: result.branch } } : current,
-      )
-      // Health is workspace-level, so only patch it when it describes this project.
-      queryClient.setQueryData<HealthResponse>(healthKey, (current) =>
-        patchHealthRepoBranch(current, scope, result.branch),
-      )
-    },
-    onError,
-  })
-
-  const [newName, setNewName] = useState('')
   const [branchQuery, setBranchQuery] = useState('')
   const normalizedBranchQuery = branchQuery.trim().toLowerCase()
   const allBranches = allBranchNames(repo, classified.data?.branches)
   const filteredBranches = normalizedBranchQuery
     ? allBranches.filter((name) => name.toLowerCase().includes(normalizedBranchQuery))
     : allBranches
-  const trimmedNewName = newName.trim()
-  const nameProblem = branchNameProblem(trimmedNewName)
-  const submitCreate = (event: FormEvent) => {
-    event.preventDefault()
-    const name = trimmedNewName
-    if (!name || nameProblem) return
-    branchAction.mutate(name, { onSuccess: () => setNewName('') })
-  }
 
   return (
-    <section data-slot="repo-branches" className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_290px]">
+    <section data-slot="repo-branches" className="min-w-0">
       <div className="min-w-0 rounded-xl border border-border bg-card p-5">
         <h2 className="sr-only">Branches</h2>
         <label className="relative block">
@@ -98,7 +62,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
             const entry = byName.get(name)
             return (
               <li key={name} data-slot="branch-row" data-branch={name} data-branch-class={entry?.class} className="flex min-h-[60px] flex-col items-start justify-center gap-1.5 py-2 md:flex-row md:items-center md:justify-start md:gap-2.5">
-                <span className="flex min-w-0 items-center gap-[8px]">
+                <span className="flex min-w-0 max-w-full items-center gap-[8px]">
                   {entry?.runId ? (
                     <Link
                       to={`/tasks/${entry.runId}`}
@@ -114,6 +78,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
                   {/* The checkout is in use by definition: Current already says so. */}
                   {entry && !(current && entry.class === 'active') ? <BranchClassLabel entry={entry} /> : null}
                 </span>
+                {entry ? <BranchRowFacts entry={entry} base={base} /> : null}
                 {entry ? <BranchKeptReason entry={entry} /> : null}
                 {name.startsWith('cez/') && !current ? null : current ? (
                   <span
@@ -128,7 +93,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
                     size="sm"
                     data-action="switch-branch"
                     className="h-8 max-md:h-11 no-hover:h-11 md:ml-auto"
-                    disabled={branchAction.isPending}
+                    disabled={switching}
                     onClick={() => branchAction.mutate(name)}
                   >
                     <GitBranchIcon size={16} aria-hidden="true" />
@@ -145,99 +110,66 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
           ) : null}
         </ul>
       </div>
-
-      <div className="min-w-0 self-start rounded-xl border border-border bg-card p-5">
-        <h2 className="text-base font-semibold">Create a branch</h2>
-        <form data-slot="branch-create" className="mt-5 flex flex-col items-stretch gap-3" onSubmit={submitCreate}>
-          <label htmlFor="new-branch-name" className="text-sm font-medium">Branch name</label>
-          <p data-slot="branch-create-base" className="-mt-1 text-xs text-muted-foreground">
-            Create from <span className="font-mono text-xs text-foreground">{info.branch}</span>.
-          </p>
-          <Input
-            id="new-branch-name"
-            aria-label="New branch name"
-            placeholder="new-branch-name"
-            className="h-11 bg-background placeholder:text-soft-foreground"
-            value={newName}
-            aria-invalid={nameProblem ? true : undefined}
-            aria-describedby={nameProblem ? 'new-branch-name-hint' : undefined}
-            onChange={(event) => setNewName(event.target.value)}
-          />
-          {nameProblem ? (
-            <p id="new-branch-name-hint" data-slot="branch-name-hint" role="alert" className="-mt-1 text-xs text-danger">
-              {nameProblem}
-            </p>
-          ) : null}
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            className="min-h-11 self-start"
-            data-action="create-branch"
-            disabled={!trimmedNewName || nameProblem !== null || branchAction.isPending}
-          >
-            <PlusIcon size={16} aria-hidden="true" />
-            Create branch
-          </Button>
-        </form>
-        <p data-slot="branch-create-note" className="mt-4 text-xs leading-relaxed text-muted-foreground">Switching branches changes your working tree. Review uncommitted changes first.</p>
-      </div>
-
-      {health.data?.forge?.available ? <ForgePullRequests /> : null}
     </section>
   )
 }
 
-/** Mounted only behind the forge gate, so `/api/github` is fetched only when a driver is
- *  available. The payload itself still degrades (`available:false` + reason) — rendered
- *  honestly rather than hidden, since at this point a forge was detected. */
-function ForgePullRequests() {
-  const github = useGithub({ limit: 20 })
+/** A local branch's counts against the base, its PR and the PR's CI status. */
+function BranchRowFacts({ entry, base }: { entry: RepoBranchEntry; base: string }) {
+  const open = entry.pr?.state === 'open' || entry.pr?.state === 'draft'
   return (
-    <div data-slot="repo-prs" className="min-w-0 rounded-xl border border-border bg-card p-5 md:col-span-2">
-      <h2 className="text-base font-semibold">Open pull requests</h2>
-      {github.isPending ? (
-        <p className="mt-3 text-xs text-muted-foreground">Loading pull requests…</p>
-      ) : github.isError ? (
-        <p className="mt-3 text-xs text-muted-foreground">{github.error.message}</p>
-      ) : !github.data.available ? (
-        <p data-slot="repo-prs-unavailable" className="mt-3 text-xs text-muted-foreground">
-          {github.data.reason ?? 'The forge is unreachable right now.'}
-        </p>
-      ) : github.data.prs.length === 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">No open pull requests.</p>
-      ) : (
-        <ul className="mt-3 flex flex-col divide-y divide-border border-t border-border">
-          {github.data.prs.map((pr) => (
-            <PullRequestRow key={pr.number} pr={pr} />
-          ))}
-        </ul>
-      )}
-    </div>
+    <span data-slot="branch-facts" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span
+        data-slot="branch-counts"
+        title={`${commits(entry.ahead)} ahead of ${base}, ${commits(entry.behind)} behind`}
+        className="shrink-0 font-mono tabular-nums"
+      >
+        <span aria-hidden="true">↑{entry.ahead} ↓{entry.behind}</span>
+        <span className="sr-only">{commits(entry.ahead)} ahead of {base}, {commits(entry.behind)} behind</span>
+      </span>
+      {entry.pr ? <BranchPrChip pr={entry.pr} /> : null}
+      {open && entry.pr?.checks ? <ChecksBadge checks={entry.pr.checks} /> : null}
+    </span>
   )
 }
 
-function PullRequestRow({ pr }: { pr: GithubItem }) {
-  const inner = (
-    <>
-      <GitPullRequestIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="shrink-0 font-mono text-xs text-muted-foreground">#{pr.number}</span>
-      <span className="min-w-0 flex-1 truncate text-[13px]">{pr.title}</span>
-      {pr.checks ? <ChecksBadge checks={pr.checks} /> : null}
-    </>
+const commits = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
+
+type BranchPr = NonNullable<RepoBranchEntry['pr']>
+
+const PR_STATE: Record<BranchPr['state'], { icon: typeof GitPullRequestIcon; className: string }> = {
+  open: { icon: GitPullRequestIcon, className: 'border-success/40 text-semantic-green' },
+  draft: { icon: GitPullRequestDraftIcon, className: 'border-border text-muted-foreground' },
+  merged: { icon: GitMergeIcon, className: 'border-merged-strong/35 text-merged-text' },
+  closed: { icon: GitPullRequestClosedIcon, className: 'border-danger/40 text-semantic-red' },
+}
+
+/** `#<number> <state>`, a link to the PR when its URL is http(s) (#431), else inert. On touch the
+ *  link's box is 44px tall around the 24px chip. */
+function BranchPrChip({ pr }: { pr: BranchPr }) {
+  const { icon: Icon, className } = PR_STATE[pr.state]
+  const chip = (
+    <span className={cn('inline-flex h-6 items-center gap-1 rounded-[4px] border px-1.5 text-xs font-medium group-hover:bg-muted', className)}>
+      <Icon size={12} aria-hidden="true" className="size-3 shrink-0" />
+      <span className="font-mono">#{pr.number}</span>
+      <span>{pr.state}</span>
+    </span>
   )
-  const rowClass = 'flex min-h-11 min-w-0 items-center gap-2 rounded-sm px-1.5 py-2'
-  return (
-    <li data-slot="pr-row" data-number={pr.number}>
-      {/* href protocol guard (#431): link only for http(s) URLs, else inert row. */}
-      {isHttpUrl(pr.url) ? (
-        <a href={pr.url} target="_blank" rel="noopener noreferrer" className={cn(rowClass, 'hover:bg-muted')}>
-          {inner}
-        </a>
-      ) : (
-        <span className={rowClass}>{inner}</span>
-      )}
-    </li>
+  const box = 'inline-flex shrink-0 items-center rounded-[4px] max-md:min-h-11 no-hover:min-h-11'
+  return isHttpUrl(pr.url) ? (
+    <a
+      href={pr.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-slot="branch-pr"
+      data-pr-state={pr.state}
+      title={`Open pull request #${pr.number}`}
+      className={cn(box, 'group focus-visible:outline-2 focus-visible:outline-ring')}
+    >
+      {chip}
+    </a>
+  ) : (
+    <span data-slot="branch-pr" data-pr-state={pr.state} className={box}>{chip}</span>
   )
 }
 
