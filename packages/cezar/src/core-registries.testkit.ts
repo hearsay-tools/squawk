@@ -3,6 +3,7 @@ import './delegation/worker-executions.testkit.ts';
 import { sealRunSlots } from './runs/removal-slots.ts';
 import { sealCapabilities } from './core/capability-registry.ts';
 import { forgesSealed, sealForges } from './core/forge-registry.ts';
+import { sealTaskFileKinds, taskFileKindsSealed } from './task-files/kind.ts';
 import { sealLaunchParts } from './core/launch-registry.ts';
 import { sealServerHooks } from './core/server-hook-registry.ts';
 import { sealWaitKinds } from './workflows/run/wait-kind-registry.ts';
@@ -31,3 +32,5 @@ sealCapabilities();
 
 // No forge: a test that needs the GitHub forge imports `features/github/built-in-forges.testkit.ts` first.
 if (!forgesSealed()) sealForges();
+
+if (!taskFileKindsSealed()) sealTaskFileKinds();

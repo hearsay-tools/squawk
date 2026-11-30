@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { tmpdir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { artifactDirectory, listArtifacts, publishArtifact, readArtifact, readArtifactMetadata, readArtifactMetadataForIndex, artifactTitle } from './store.ts';
+import { artifactDirectory, listArtifacts, publishArtifact, readArtifact, readArtifactMetadata, readArtifactMetadataForIndex, artifactTitle } from './artifact-kind.ts';
 
 let root: string;
 let dir: string;
@@ -69,7 +69,7 @@ describe('publication limits and locking', () => {
     await mkdir(dir, { recursive: true });
     for (let i = 0; i < 63; i++) await mkdir(join(dir, randomUUID()));
     const source = join(root, 'report.md'); await writeFile(source, 'original');
-    const script = `import { publishArtifact } from ${JSON.stringify(new URL('./store.ts', import.meta.url).href)}; await publishArtifact(${JSON.stringify(dir)}, ${JSON.stringify(runId)}, ${JSON.stringify(source)});`;
+    const script = `import { publishArtifact } from ${JSON.stringify(new URL('./artifact-kind.ts', import.meta.url).href)}; await publishArtifact(${JSON.stringify(dir)}, ${JSON.stringify(runId)}, ${JSON.stringify(source)});`;
     const results = await Promise.allSettled(Array.from({ length: 4 }, () => promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script])));
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     expect(await listArtifacts(dir, runId)).toHaveLength(1);

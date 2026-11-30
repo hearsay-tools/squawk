@@ -74,7 +74,7 @@ const builtIns: readonly CliCommandDefinition[] = [
   },
   { name: 'artifact', usage: ["  cez artifact publish <path> publish a local task artifact (see: artifact --help)"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none',
-    load: async () => (await import('./artifacts/cli.ts')).runArtifactCommand,
+    load: async () => (await import('./task-files/artifact-cli.ts')).runArtifactCommand,
   },
   { name: 'plugins', usage: ["  cez plugins               list loaded and skipped plugins and what each adds"],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',

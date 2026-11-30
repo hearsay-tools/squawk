@@ -5,7 +5,7 @@ import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { readArtifact, artifactDirectory } from '../artifacts/store.ts';
+import { readArtifact, artifactDirectory } from '../task-files/artifact-kind.ts';
 import { verifyOwnedWorkspace } from '../delegation/workspace.ts';
 import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
 import { RUNS_DB_FILE } from '../runs/run-database.ts';
@@ -161,8 +161,8 @@ describe('migration entry points', () => {
       .map(path => ({ path, text: readFileSync(join(src, path), 'utf8') }));
     // P4b3 (hearsay-tools/cezarion#3089): early recovery at each entry.
     expect(sources.filter(({ text }) => /project-migration\//.test(text)).map(({ path }) => path).sort()).toEqual([
-      'artifacts/cli.ts', 'built-in-cli-commands.ts', 'cli-dispatch.ts', 'project-commands.ts', 'serve-command.ts', 'server/project-context.ts',
-      'server/server.ts', 'server/start-server.ts', 'server/workspace-projects.ts']);
+      'built-in-cli-commands.ts', 'cli-dispatch.ts', 'project-commands.ts', 'serve-command.ts', 'server/project-context.ts',
+      'server/server.ts', 'server/start-server.ts', 'server/workspace-projects.ts', 'task-files/artifact-cli.ts']);
     // The command, and the cockpit's prepare step (recovery, then the automatic move).
     expect(sources.filter(({ text }) => /\bmigrateProject(?:Offline)?\(|\bmoveProjectWhenIdle\(|\bprepare(?:Project|Projects|BeforeTicks)\(|project-migration\/cli\.ts/.test(text))
       .map(({ path }) => path).sort()).toEqual(['built-in-cli-commands.ts', 'serve-command.ts', 'server/project-context.ts', 'server/server.ts', 'server/start-server.ts']);

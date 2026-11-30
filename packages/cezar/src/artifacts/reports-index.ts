@@ -1,5 +1,4 @@
 import { ReportsWatch, reportMetadataKey } from './reports-watch.ts';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { matchesRunSearch } from '@open-mercato/cezar-contract/run-search';
 import { reportTitle } from '@open-mercato/cezar-contract/report-title';
@@ -11,7 +10,7 @@ import { parseStoredSummary } from '../runs/run-summary-page.ts';
 import type { RunLifecycleEvents, RunLifecycleSource } from '../runs/lifecycle.ts';
 import type { RunAccess, RunLookup, RunPersistence } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { artifactRunsRoot, scanArtifactsForIndex, checkArtifactContentForIndex } from './store.ts';
+import { artifactDirectoryInRunsRoot, artifactRunsRoot, scanArtifactsForIndex, checkArtifactContentForIndex } from '../task-files/artifact-kind.ts';
 
 export { REPORTS_BACKFILL_KEY } from '../runs/report-rows.ts';
 const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);
@@ -58,7 +57,7 @@ export class ReportsIndex {
     try {
       // A fallback run and a task the project move left in `.ai/cezar/` keep their artifacts there.
       const source = this.store.claims.sourceDataDir(runId);
-      return await read(join(source === this.dataDir ? this.root() : artifactRunsRoot(source), `${runId}-artifacts`));
+      return await read(artifactDirectoryInRunsRoot(source === this.dataDir ? this.root() : artifactRunsRoot(source), runId));
     }
     catch (error) { return { state: 'indeterminate' as const, error }; }
   }

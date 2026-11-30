@@ -55,7 +55,7 @@ let hostPluginsLoaded = false;
 /**
  * Register every built-in extension table, load the bundled runners and then the host plugins
  * through the plugin loader, run the optional hook, then seal
- * all twelve registries in this one place. A second call returns the same boot and does not load
+ * all thirteen registries in this one place. A second call returns the same boot and does not load
  * plugins or run the hook again.
  */
 export function bootRuntime(options?: BootRuntimeOptions): Promise<void> {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { removeWorktreesRepo, seedWorktreeRun, worktreesRepo } from '../server/worktrees-api.testkit.ts';
-import { provisionArtifactDirectory } from '../artifacts/lifecycle.ts';
+import { provisionArtifactDirectory } from '../task-files/lifecycle.ts';
 import { reclaimWorktree } from './retention.ts';
 import { runSlotsSealed } from './removal-slots.ts';
 import { setRunStatus, seedRuns } from './run-store.testkit.ts';

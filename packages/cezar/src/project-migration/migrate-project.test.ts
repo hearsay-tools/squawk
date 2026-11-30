@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { runArtifactCommand } from '../artifacts/cli.ts';
+import { runArtifactCommand } from '../task-files/artifact-cli.ts';
 import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import { Home } from '../home/home.ts';

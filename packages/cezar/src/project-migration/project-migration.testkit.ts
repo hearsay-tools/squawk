@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeProcessWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { artifactDirectory, publishArtifact } from '../artifacts/store.ts';
+import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { retainAutosaveCleanup } from '../autosave-cleanup.ts';
 import { ensureDataGitignore } from '../data-gitignore.ts';
 import { createOwnedWorkspace } from '../delegation/workspace.ts';

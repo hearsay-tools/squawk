@@ -33,7 +33,7 @@ import { closingSignal, movedNotice, moveProjectWhenIdle, prepareProjects } from
 import { crashAt, moved, owners, TIMEOUT } from './engine.testkit.ts';
 import { ProjectMigrationRecoveryError } from './recovery.ts';
 import { buildMigrationProject, PARENT, removeMigrationProject, TASK, WORKER, type MigrationProject } from './project-migration.testkit.ts';
-import { artifactDirectory } from '../artifacts/store.ts';
+import { artifactDirectory } from '../task-files/artifact-kind.ts';
 import { handoffPath } from '../handoff.ts';
 import { LEGACY_RUNS_FILE } from '../legacy-runs.ts';
 import { fallbackProjectWriteError, projectPaths } from '../project-paths.ts';

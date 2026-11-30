@@ -1,4 +1,4 @@
-import { artifactDirectory } from '../artifacts/store.ts';
+import { artifactDirectory } from '../task-files/artifact-kind.ts';
 import type { RunAccess } from '../runs/ports.ts';
 
 import type { Context, MiddlewareHandler } from 'hono';

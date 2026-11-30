@@ -18,6 +18,6 @@ a cockpit address there is no id, and the link stays unscoped. Browser file link
 retain the run’s route scope. Publishing produces a snapshot that survives worktree cleanup;
 mentioning a source filename does not publish it. These checks do not imply a general sandbox.
 
-Implementation: [cli.ts](../../packages/cezar/src/artifacts/cli.ts), [launch-context.ts](../../packages/cezar/src/workflows/run/launch-context.ts), [context.ts](../../packages/cezar/src/delegation/context.ts), [task-file-scope.tsx](../../packages/web/src/routes/task-thread/task-file-scope.tsx), [store.ts](../../packages/cezar/src/artifacts/store.ts).
+Implementation: [artifact-cli.ts](../../packages/cezar/src/task-files/artifact-cli.ts), [launch-context.ts](../../packages/cezar/src/workflows/run/launch-context.ts), [context.ts](../../packages/cezar/src/delegation/context.ts), [task-file-scope.tsx](../../packages/web/src/routes/task-thread/task-file-scope.tsx), [store.ts](../../packages/cezar/src/task-files/store.ts), [artifact-kind.ts](../../packages/cezar/src/task-files/artifact-kind.ts).
 
-Coverage: [cli.test.ts](../../packages/cezar/src/artifacts/cli.test.ts), [context.test.ts](../../packages/cezar/src/delegation/context.test.ts), [store.test.ts](../../packages/cezar/src/artifacts/store.test.ts).
+Coverage: [artifact-cli.test.ts](../../packages/cezar/src/task-files/artifact-cli.test.ts), [context.test.ts](../../packages/cezar/src/delegation/context.test.ts), [store.test.ts](../../packages/cezar/src/task-files/store.test.ts).

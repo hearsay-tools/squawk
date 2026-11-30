@@ -3,7 +3,7 @@
  * Each feature adds its system-prompt part, and artifacts its env, through the public launch
  * slot. Their orders keep the default system prompt byte for byte.
  */
-import { artifactInstructions, provisionArtifactDirectory } from './artifacts/lifecycle.ts';
+import { artifactInstructions, provisionArtifactDirectory } from './task-files/lifecycle.ts';
 import { productEnvEntries } from './core/product-env.ts';
 import { registerLaunchPart, sealLaunchParts, type LaunchPartDefinition } from './core/launch-registry.ts';
 import { agentWebhooksPrompt, webhookCliCommand } from './webhooks/prompt.ts';
