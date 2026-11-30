@@ -5,12 +5,30 @@ const OWNER = 'hearsay-tools/squawk#4550';
 
 const BUTTONS = new Set(['Button', 'PageShellActionButton']);
 
-/** A height or square-size utility, behind any variant prefix (`max-md:`, `pointer-coarse:`, `@min-[760px]:`).
- *  A descendant-selector variant (`[&_svg]:size-3`, `[&>span]:h-4`) sizes a child, not the button. */
-const HEIGHT_TOKEN = /^(?!(?:[^\s:]+:)*\[&[^\]]*[_>+~])(?:[^\s:]+:)*!?(?:h|min-h|max-h|size)-\S+$/;
+/** A height or square-size utility, behind any variant prefix (`max-md:`, `pointer-coarse:`, `@min-[760px]:`). */
+const HEIGHT_UTILITY = /^(?:[^\s:]+:)*!?(?:h|min-h|max-h|size)-\S+$/;
 
-/** The nodes that open a lexical scope for a `const`. */
-const SCOPES = ['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'];
+/** An arbitrary variant that selects a child or sibling (`[&_svg]:`, `[&>span]:`): a combinator
+ *  outside the variant's own attribute selectors (`[&[class~=x]]:` still selects the button). */
+function selectsAnotherElement(variant: string): boolean {
+  if (!variant.startsWith('[&')) return false;
+  let depth = 0;
+  for (const char of variant.slice(1, -1)) {
+    if (char === '[') depth += 1;
+    else if (char === ']') depth -= 1;
+    else if (depth === 0 && /[_>+~]/.test(char)) return true;
+  }
+  return false;
+}
+
+/** A height utility that sizes the button itself. */
+const HEIGHT_TOKEN = {
+  test: (token: string) => HEIGHT_UTILITY.test(token)
+    && !(token.match(/\[[^\s]*?\]:|[^\s:[\]]+:/g) ?? []).some((variant) => selectsAnotherElement(variant.slice(0, -1))),
+};
+
+/** The nodes that open a lexical scope for a `const` (a function body is a block too). */
+const SCOPES = ['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'BlockStatement'];
 
 interface Pending { node: EsNode; tag: string; names: string[] }
 interface Scope { constants: Map<string, string[]>; pending: Pending[] }

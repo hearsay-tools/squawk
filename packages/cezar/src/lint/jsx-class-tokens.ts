@@ -60,7 +60,7 @@ export function staticStrings(node: EsNode | undefined): string[] {
   return [];
 }
 
-export function firstMatchingToken(attr: EsNode | undefined, pattern: RegExp): string | undefined {
+export function firstMatchingToken(attr: EsNode | undefined, pattern: Pick<RegExp, 'test'>): string | undefined {
   if (!attr) return undefined;
   for (const text of staticStrings(child(attr, 'value'))) {
     for (const token of text.trim().split(/\s+/)) {

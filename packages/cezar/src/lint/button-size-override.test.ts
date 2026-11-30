@@ -43,6 +43,15 @@ describe('cez/button-size-override', () => {
     expect(scan(FILE, source)).toEqual([expect.stringContaining('"min-h-11"')]);
   });
 
+  it('keeps an outer constant when an inner block shadows its name', () => {
+    const source = `function Demo() { const classes = 'h-4'; if (flag) { const classes = 'px-2'; consume(classes) } return <Button className={classes}>Go</Button> }`;
+    expect(scan(FILE, source)).toEqual([expect.stringContaining('"h-4"')]);
+  });
+
+  it('blocks a self-selector variant whose attribute selector holds a combinator character', () => {
+    expect(scan(FILE, wrap('<Button className="[&[class~=compact]]:h-4">Go</Button>'))).toEqual([expect.stringContaining('[&[class~=compact]]:h-4')]);
+  });
+
   it('allows a descendant-selector variant that sizes a child, not the button', () => {
     expect(scan(FILE, wrap('<Button size="sm" className="[&_svg]:size-3 [&>span]:h-4">Go</Button>'))).toEqual([]);
   });
