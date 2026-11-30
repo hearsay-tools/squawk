@@ -27,7 +27,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -452,12 +452,15 @@ export function sweepStaleRuntimeTempDirs(
   deps: Pick<RuntimeInstallDeps, 'isProcessLive'> = {},
 ): string[] {
   if (!existsSync(home.data)) return [];
+  const dataRoot = realpathSync(home.data);
   const checkLive = deps.isProcessLive ?? recordedProcessLive;
   const removed: string[] = [];
-  for (const name of readdirSync(home.data)) {
+  for (const name of readdirSync(dataRoot)) {
     if (!name.startsWith(TEMP_DIR_PREFIX)) continue;
-    const fullPath = join(home.data, name);
+    const fullPath = join(dataRoot, name);
     if (activeTempDirs.has(fullPath)) continue;
+    const lstat = lstatSync(fullPath);
+    if (lstat.isSymbolicLink()) continue;
     const owner = readTempOwner(fullPath);
     if (owner && checkLive(owner)) continue;
     rmSync(fullPath, { recursive: true, force: true });
@@ -602,6 +605,25 @@ function renameIntoRuntimeDir(pkgDir: string, targetDir: string): boolean {
   }
 }
 
+function validateStagedTempDir(home: Pick<Home, 'data'>, stagedDir: string): string {
+  if (!existsSync(home.data) || !existsSync(stagedDir)) {
+    throw new RuntimeArchiveError('invalid_staged_dir', `Staged runtime directory ${stagedDir} does not exist under ${home.data}.`);
+  }
+  const lstat = lstatSync(stagedDir);
+  if (lstat.isSymbolicLink() || !lstat.isDirectory()) {
+    throw new RuntimeArchiveError('invalid_staged_dir', `Staged runtime path ${stagedDir} must be a non-symlink directory.`);
+  }
+  const realDataRoot = realpathSync(home.data);
+  const realStagedRoot = realpathSync(stagedDir);
+  if (dirname(realStagedRoot) !== realDataRoot || !basename(realStagedRoot).startsWith(TEMP_DIR_PREFIX)) {
+    throw new RuntimeArchiveError(
+      'invalid_staged_dir',
+      `Staged runtime directory ${realStagedRoot} must be a direct ${TEMP_DIR_PREFIX}* folder under ${realDataRoot}.`,
+    );
+  }
+  return realStagedRoot;
+}
+
 /**
  * Verify a staged runtime folder beside `<data>/runtime/`, atomically rename it to
  * `<data>/runtime/<version>/`, clean up the temporary folder, sweep stale temp folders, and prune
@@ -615,10 +637,7 @@ export async function finalizeStagedRuntime(input: {
 }): Promise<InstallRuntimeResult> {
   const version = validateRuntimeVersion(input.version);
   const deps = input.deps ?? {};
-  const stagedRoot = resolve(input.stagedDir);
-  if (!insideRoot(input.home.data, stagedRoot) || !existsSync(stagedRoot)) {
-    throw new RuntimeArchiveError('invalid_staged_dir', `Staged runtime directory ${stagedRoot} must live under ${input.home.data}.`);
-  }
+  const stagedRoot = validateStagedTempDir(input.home, input.stagedDir);
   const pkgDir = existsSync(join(stagedRoot, STAGED_PKG_DIR_NAME))
     ? join(stagedRoot, STAGED_PKG_DIR_NAME)
     : stagedRoot;
@@ -684,7 +703,7 @@ export async function unpackAndInstallRuntime(input: {
   sweepStaleRuntimeTempDirs(input.home, deps);
 
   const tempName = `${TEMP_DIR_PREFIX}${version}-${process.pid}-${randomBytes(4).toString('hex')}`;
-  const tempDir = join(input.home.data, tempName);
+  const tempDir = join(realpathSync(input.home.data), tempName);
   const pkgDir = join(tempDir, STAGED_PKG_DIR_NAME);
   activeTempDirs.add(tempDir);
   try {

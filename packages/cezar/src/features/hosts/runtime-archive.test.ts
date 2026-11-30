@@ -321,5 +321,10 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
 
     // Once pid 5555 dies, sweep removes it.
     expect(sweepStaleRuntimeTempDirs(home, { isProcessLive: () => false })).toEqual(['.runtime-tmp-0.19.0-5555-live']);
+
+    // Refuses non-temp directories (including home.data itself and runtime/) without deleting them.
+    await expect(finalizeStagedRuntime({ home, stagedDir: home.data, version: '0.19.0' })).rejects.toThrow(RuntimeArchiveError);
+    await expect(finalizeStagedRuntime({ home, stagedDir: hostRuntimesDir(home), version: '0.19.0' })).rejects.toThrow(RuntimeArchiveError);
+    expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(true);
   });
 });
