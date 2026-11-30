@@ -2,9 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Home } from '../../home/home.ts';
 import { claimHostServerStart } from '../../host-server-store.ts';
+import { runHostServerCommand } from './host-server-cli.ts';
 import {
   NativeModuleError,
   RuntimeArchiveError,
@@ -15,9 +17,8 @@ import {
   pruneOldRuntimes,
   resolveProductionClosure,
   sweepStaleRuntimeTempDirs,
-  unpackAndInstallRuntime,
 } from './runtime-archive.ts';
-import { buildTarGzBuffer, TarArchiveError } from './tar-gz.ts';
+import { buildTarGzBuffer, streamTarGz, TarArchiveError } from './tar-gz.ts';
 
 function writeFakeSquawkPackage(pkgDir: string, version: string, dependencies: Record<string, string>): void {
   mkdirSync(join(pkgDir, 'dist'), { recursive: true });
@@ -47,7 +48,15 @@ async function buildSimpleFakeArchive(pkgDir: string, version = '0.19.0'): Promi
   return (await buildRuntimeArchive({ packageRoot: pkgDir })).buffer!;
 }
 
-describe('runtime archive builder and unpack installer (hearsay-tools/squawk#4539)', () => {
+/** Stage an archive beside `<data>/runtime/` via system `tar -xzf -`, matching the remote SSH install path. */
+function stageWithTar(home: Home, tag: string, archive: Buffer): string {
+  const stagedDir = join(home.data, `.runtime-tmp-0.19.0-${tag}`);
+  mkdirSync(join(stagedDir, 'pkg'), { recursive: true });
+  execFileSync('tar', ['-xzf', '-', '-C', join(stagedDir, 'pkg')], { input: archive });
+  return stagedDir;
+}
+
+describe('runtime archive builder and staged installer (hearsay-tools/squawk#4539)', () => {
   let root: string;
   let home: Home;
 
@@ -68,18 +77,15 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
       writeDep(join(nmDir, 'dep-b', 'node_modules', 'shared'), 'shared', '2.0.0', `export default '2.0.0';\n`);
     };
 
-    // 1. Global npm layout (nested)
     const globalPkg = join(root, 'global', 'lib', 'node_modules', '@hearsay-tools', 'squawk');
     writeFakeSquawkPackage(globalPkg, '0.19.0', { 'dep-a': '1.0.0', 'dep-b': '1.0.0' });
     writeNestedDeps(join(globalPkg, 'node_modules'));
 
-    // 2. npx / local hoisted layout
     const npxRoot = join(root, 'npx-cache', 'abc123');
     const npxPkg = join(npxRoot, 'node_modules', '@hearsay-tools', 'squawk');
     writeFakeSquawkPackage(npxPkg, '0.19.0', { 'dep-a': '1.0.0', 'dep-b': '1.0.0' });
     writeNestedDeps(join(npxRoot, 'node_modules'));
 
-    // 3. pnpm checkout layout (symlinks into node_modules/.pnpm)
     const pnpmRepo = join(root, 'pnpm-repo');
     const pnpmStore = join(pnpmRepo, 'node_modules', '.pnpm');
     const pnpmPkg = join(pnpmRepo, 'packages', 'cezar');
@@ -102,7 +108,15 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
       const built = await buildRuntimeArchive({ packageRoot: pkgRoot });
       expect(built.version).toBe('0.19.0');
       const isolatedHome = Home.sandbox(join(root, `target-${label}`));
-      const installed = await unpackAndInstallRuntime({ home: isolatedHome, version: '0.19.0', archive: built.buffer! });
+      const stagedDir = stageWithTar(isolatedHome, label, built.buffer!);
+      const stdout: string[] = [];
+      const code = await runHostServerCommand(['install-runtime', '--version', '0.19.0', '--staged', stagedDir, '--json'], {}, {
+        home: () => isolatedHome,
+        stdout: (l) => stdout.push(l),
+        stderr: () => {},
+      });
+      expect(code).toBe(0);
+      const installed = JSON.parse(stdout.join('\n')) as { alreadyInstalled: boolean; runtimeDir: string };
       expect(installed).toMatchObject({ alreadyInstalled: false, runtimeDir: hostRuntimeVersionDir(isolatedHome, '0.19.0') });
       const out = execFileSync(process.execPath, [join(installed.runtimeDir, 'dist', 'hsq.js'), '--check-deps'], {
         cwd: isolatedHome.data,
@@ -129,51 +143,53 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     }
   });
 
-  it('handles interrupted archive copy: leaves no installed version and next install removes the leftover temp folder', async () => {
-    const archive = await buildSimpleFakeArchive(join(root, 'pkg-interrupted'));
-    const staleTemp = join(home.data, '.runtime-tmp-0.19.0-999999-deadbeef');
-    const seedStale = () => {
-      mkdirSync(join(staleTemp, 'pkg'), { recursive: true });
-      writeFileSync(join(staleTemp, 'owner.json'), JSON.stringify({ pid: 999999, startToken: 'dead-token' }));
-    };
-    seedStale();
-
-    const truncated = archive.subarray(0, Math.floor(archive.length / 2));
-    await expect(unpackAndInstallRuntime({ home, version: '0.19.0', archive: truncated })).rejects.toThrow(RuntimeArchiveError);
+  it('handles interrupted archive copy and two concurrent staged installs cleanly', async () => {
+    const archive = await buildSimpleFakeArchive(join(root, 'pkg-lifecycle'));
+    // Interrupted copy leaves a temp folder with dead owner; truncated tar fails and installs nothing.
+    const interruptedTemp = join(home.data, '.runtime-tmp-0.19.0-999999-interrupted');
+    mkdirSync(join(interruptedTemp, 'pkg'), { recursive: true });
+    writeFileSync(join(interruptedTemp, 'owner.json'), JSON.stringify({ pid: 999999, startToken: 'dead-token' }));
+    expect(() => execFileSync('tar', ['-xzf', '-', '-C', join(interruptedTemp, 'pkg')], {
+      input: archive.subarray(0, Math.floor(archive.length / 2)),
+      stdio: 'pipe',
+    })).toThrow();
     expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(false);
 
-    seedStale();
-    const installed = await unpackAndInstallRuntime({ home, version: '0.19.0', archive, deps: { isProcessLive: () => false } });
-    expect(installed.alreadyInstalled).toBe(false);
-    expect(existsSync(staleTemp)).toBe(false);
-    expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(true);
-    expect(readdirSync(home.data).filter((name) => name.startsWith('.runtime-tmp-'))).toEqual([]);
-  });
-
-  it('lets two concurrent installs each use their own temp folder and discard the duplicate on rename', async () => {
-    const archive = await buildSimpleFakeArchive(join(root, 'pkg-concurrent'));
+    // Two concurrent staged installs each use their own temp folder; the dead leftover is swept and duplicate rename is discarded.
+    const stagedA = stageWithTar(home, 'conc-a', archive);
+    const stagedB = stageWithTar(home, 'conc-b', archive);
     const [first, second] = await Promise.all([
-      unpackAndInstallRuntime({ home, version: '0.19.0', archive }),
-      unpackAndInstallRuntime({ home, version: '0.19.0', archive }),
+      finalizeStagedRuntime({ home, stagedDir: stagedA, version: '0.19.0', deps: { isProcessLive: () => false } }),
+      finalizeStagedRuntime({ home, stagedDir: stagedB, version: '0.19.0', deps: { isProcessLive: () => false } }),
     ]);
     expect([first.alreadyInstalled, second.alreadyInstalled].sort()).toEqual([false, true]);
+    expect(existsSync(interruptedTemp)).toBe(false);
     expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(true);
     expect(readdirSync(home.data).filter((name) => name.startsWith('.runtime-tmp-'))).toEqual([]);
   });
 
-  it('prunes old runtime folders only when no server runs from them and keeps active ones', () => {
+  it('prunes old runtimes only when unused and fails safe on lease errors or starting processes', () => {
     const runtimesRoot = hostRuntimesDir(home);
     for (const v of ['0.17.0', '0.18.0', '0.19.0']) mkdirSync(join(runtimesRoot, v), { recursive: true });
     claimHostServerStart(home, { pid: 7777, startToken: 'live-7777', version: '0.18.0', starterInstallId: 'main-a' }, { isProcessLive: () => true });
 
-    expect(pruneOldRuntimes(home, '0.19.0', { isProcessLive: (e) => e.pid === 7777, readLeases: () => [] })).toEqual(['0.17.0']);
+    expect(pruneOldRuntimes(home, '0.19.0', { isProcessLive: (e) => e.pid === 7777, readLeases: () => [], listProcessCommands: () => [] })).toEqual(['0.17.0']);
+    // Failing lease read skips pruning completely.
+    expect(pruneOldRuntimes(home, '0.19.0', { isProcessLive: () => false, readLeases: () => { throw new Error('lock timeout'); }, listProcessCommands: () => [] })).toEqual([]);
+    // Just-spawned process running from 0.18.0 before committing a claim or lease keeps 0.18.0.
+    expect(pruneOldRuntimes(home, '0.19.0', {
+      isProcessLive: () => false,
+      readLeases: () => [],
+      listProcessCommands: () => [`/usr/bin/node ${join(runtimesRoot, '0.18.0', 'dist', 'hsq.js')} serve --start-claim main-a`],
+    })).toEqual([]);
     expect(existsSync(join(runtimesRoot, '0.18.0'))).toBe(true);
-    expect(pruneOldRuntimes(home, '0.19.0', { isProcessLive: () => false, readLeases: () => [] })).toEqual(['0.18.0']);
+    // Once unused everywhere, 0.18.0 is pruned.
+    expect(pruneOldRuntimes(home, '0.19.0', { isProcessLive: () => false, readLeases: () => [], listProcessCommands: () => [] })).toEqual(['0.18.0']);
     expect(existsSync(join(runtimesRoot, '0.18.0'))).toBe(false);
-    expect(existsSync(join(runtimesRoot, '0.19.0'))).toBe(true);
   });
 
-  it('supports PAX long paths, rejects traversal entries, finalizes staged folders safely, and skips active sibling temps', async () => {
+  it('propagates streamTarGz errors/closes, enforces staged symlink/path safety, and respects temp ownership', async () => {
+    // PAX long path + traversal refusal + backpressure error & premature close rejection.
     const longPath = `node_modules/@scope/very-long-package-name/${'nested-segment/'.repeat(12)}file.js`;
     const buf = await buildTarGzBuffer([{ name: longPath, kind: 'file', mode: 0o644, content: Buffer.from('export const ok = true;\n') }]);
     const outDir = join(root, 'pax-out');
@@ -182,25 +198,33 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     expect(existsSync(join(outDir, longPath))).toBe(true);
     await expect(buildTarGzBuffer([{ name: '../escape.txt', kind: 'file', mode: 0o644, content: Buffer.from('no') }])).rejects.toThrow(TarArchiveError);
 
-    const archive = await buildSimpleFakeArchive(join(root, 'pkg-staged'));
+    const bigEntry = [{ name: 'big.bin', kind: 'file' as const, mode: 0o644, content: Buffer.alloc(128 * 1024, 0x41) }];
+    const errDest = new Writable({ highWaterMark: 16, write(_c, _e, cb) { queueMicrotask(() => cb(new Error('simulated EPIPE'))); } });
+    await expect(streamTarGz(errDest, bigEntry)).rejects.toThrow('simulated EPIPE');
+    const closedDest = new Writable({ highWaterMark: 16, write(_c, _e, cb) { this.destroy(); cb(); } });
+    await expect(streamTarGz(closedDest, bigEntry)).rejects.toThrow();
+
+    // Live-owned and fresh unowned temp dirs are preserved; dead-owned and aged unowned dirs are swept.
     mkdirSync(home.data, { recursive: true });
-    const activeOther = join(home.data, '.runtime-tmp-0.19.0-5555-live');
-    mkdirSync(activeOther, { recursive: true });
-    writeFileSync(join(activeOther, 'owner.json'), JSON.stringify({ pid: 5555, startToken: 'tok-5555' }));
+    const liveOwned = join(home.data, '.runtime-tmp-0.19.0-5555-live');
+    mkdirSync(liveOwned, { recursive: true });
+    writeFileSync(join(liveOwned, 'owner.json'), JSON.stringify({ pid: 5555, startToken: 'tok-5555' }));
+    const freshUnowned = join(home.data, '.runtime-tmp-0.19.0-fresh');
+    mkdirSync(freshUnowned, { recursive: true });
+    expect(sweepStaleRuntimeTempDirs(home, { isProcessLive: (e) => e.pid === 5555, nowMs: () => Date.now() })).toEqual([]);
+    expect(sweepStaleRuntimeTempDirs(home, { isProcessLive: () => false, nowMs: () => Date.now() + 15 * 60 * 1000 }).sort()).toEqual([
+      '.runtime-tmp-0.19.0-5555-live',
+      '.runtime-tmp-0.19.0-fresh',
+    ]);
 
-    const stagedDir = join(home.data, '.runtime-tmp-0.19.0-staged');
-    mkdirSync(join(stagedDir, 'pkg'), { recursive: true });
-    execFileSync('tar', ['-xzf', '-', '-C', join(stagedDir, 'pkg')], { input: archive });
-
-    const res = await finalizeStagedRuntime({ home, stagedDir, version: '0.19.0', deps: { isProcessLive: (e) => e.pid === 5555 } });
-    expect(res.alreadyInstalled).toBe(false);
-    expect(existsSync(stagedDir)).toBe(false);
-    expect(existsSync(activeOther)).toBe(true);
-    expect(sweepStaleRuntimeTempDirs(home, { isProcessLive: () => false })).toEqual(['.runtime-tmp-0.19.0-5555-live']);
-
-    // Refuses non-temp directories (including home.data itself and runtime/) without deleting them.
+    // Refuses home.data, runtime/, and symlinked pkg inside a staged folder without deleting home data.
+    mkdirSync(hostRuntimesDir(home), { recursive: true });
     await expect(finalizeStagedRuntime({ home, stagedDir: home.data, version: '0.19.0' })).rejects.toThrow(RuntimeArchiveError);
     await expect(finalizeStagedRuntime({ home, stagedDir: hostRuntimesDir(home), version: '0.19.0' })).rejects.toThrow(RuntimeArchiveError);
-    expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(true);
+    const symlinkStaged = join(home.data, '.runtime-tmp-0.19.0-symlink');
+    mkdirSync(symlinkStaged, { recursive: true });
+    symlinkSync(root, join(symlinkStaged, 'pkg'), 'dir');
+    await expect(finalizeStagedRuntime({ home, stagedDir: symlinkStaged, version: '0.19.0' })).rejects.toThrow(RuntimeArchiveError);
+    expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(false);
   });
 });

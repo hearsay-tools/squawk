@@ -11,10 +11,9 @@
  *   stale temporary folders left by interrupted copies, handles concurrent installs without
  *   clobbering, and prunes old `<data>/runtime/<other>` folders when no server runs from them.
  */
-import { execFile as execFileCallback, spawn, spawnSync } from 'node:child_process';
+import { execFile as execFileCallback, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
-  createReadStream,
   createWriteStream,
   existsSync,
   lstatSync,
@@ -35,7 +34,6 @@ import { recordedProcessLive, type RecordedProcess } from '../../core/process-st
 import type { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { readCockpitLeases, type CockpitLease } from '../../home/leases.ts';
-import { privateDirectory } from '../../home/private-files.ts';
 import { ownProcessStartToken } from '../../home/process-identity.ts';
 import { HostServerStoreError, readHostServerState } from '../../host-server-store.ts';
 import { buildTarGzBuffer, streamTarGz, type TarEntryInput } from './tar-gz.ts';
@@ -50,6 +48,7 @@ const SAFE_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 const NATIVE_FILE_PATTERN = /\.(?:node|so|dylib|dll)$/i;
 const NATIVE_INSTALL_SCRIPT_PATTERN = /\b(?:node-gyp|node-pre-gyp|prebuild-install|cmake-js)\b/;
 const VERIFY_TIMEOUT_MS = 30_000;
+const DEFAULT_UNOWNED_TEMP_GRACE_MS = 10 * 60 * 1000;
 
 /** Active in-process temp folders so concurrent in-process installs never sweep each other. */
 const activeTempDirs = new Set<string>();
@@ -422,8 +421,32 @@ export async function streamRuntimeArchive(
 export interface RuntimeInstallDeps {
   isProcessLive?: ((entry: RecordedProcess) => boolean) | undefined;
   readProcessCommand?: ((pid: number) => string | undefined) | undefined;
+  listProcessCommands?: (() => string[] | undefined) | undefined;
   verifyRuntime?: ((pkgDir: string, expectedVersion: string) => Promise<void>) | undefined;
   readLeases?: ((home: Home) => CockpitLease[]) | undefined;
+  nowMs?: (() => number) | undefined;
+  unownedTempGraceMs?: number | undefined;
+}
+
+function writeTempOwnerAtomically(tempDir: string): void {
+  const startToken = ownProcessStartToken();
+  const payload = JSON.stringify({ pid: process.pid, ...(startToken !== undefined ? { startToken } : {}) });
+  const stageFile = join(tempDir, `.${OWNER_FILE_NAME}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    writeFileSync(stageFile, payload, { mode: 0o600 });
+    renameSync(stageFile, join(tempDir, OWNER_FILE_NAME));
+  } finally {
+    rmSync(stageFile, { force: true });
+  }
+}
+
+function latestTempMtimeMs(fullPath: string, rootMtimeMs: number): number {
+  try {
+    const pkgStat = lstatSync(join(fullPath, STAGED_PKG_DIR_NAME));
+    return Math.max(rootMtimeMs, pkgStat.mtimeMs);
+  } catch {
+    return rootMtimeMs;
+  }
 }
 
 function readTempOwner(tempDir: string): RecordedProcess | undefined {
@@ -441,28 +464,44 @@ function readTempOwner(tempDir: string): RecordedProcess | undefined {
       };
     }
   } catch {
-    // missing or unreadable owner file means interrupted/stale temp folder
+    // missing or unreadable owner file
   }
   return undefined;
 }
 
-/** Remove stale `.runtime-tmp-*` folders beside `<data>/runtime/` whose owner process is dead. */
+/**
+ * Remove stale `.runtime-tmp-*` folders beside `<data>/runtime/`:
+ * - Folders with an `owner.json` whose recorded process is dead are swept immediately.
+ * - Folders without `owner.json` (creation window or external shell `tar` staging) are kept until
+ *   older than `unownedTempGraceMs` so concurrent cross-process installs cannot delete each other.
+ */
 export function sweepStaleRuntimeTempDirs(
   home: Pick<Home, 'data'>,
-  deps: Pick<RuntimeInstallDeps, 'isProcessLive'> = {},
+  deps: Pick<RuntimeInstallDeps, 'isProcessLive' | 'nowMs' | 'unownedTempGraceMs'> = {},
 ): string[] {
   if (!existsSync(home.data)) return [];
   const dataRoot = realpathSync(home.data);
   const checkLive = deps.isProcessLive ?? recordedProcessLive;
+  const nowMs = deps.nowMs ?? Date.now;
+  const graceMs = deps.unownedTempGraceMs ?? DEFAULT_UNOWNED_TEMP_GRACE_MS;
   const removed: string[] = [];
   for (const name of readdirSync(dataRoot)) {
     if (!name.startsWith(TEMP_DIR_PREFIX)) continue;
     const fullPath = join(dataRoot, name);
     if (activeTempDirs.has(fullPath)) continue;
-    const lstat = lstatSync(fullPath);
+    let lstat;
+    try {
+      lstat = lstatSync(fullPath);
+    } catch {
+      continue;
+    }
     if (lstat.isSymbolicLink()) continue;
     const owner = readTempOwner(fullPath);
-    if (owner && checkLive(owner)) continue;
+    if (owner) {
+      if (checkLive(owner)) continue;
+    } else if (nowMs() - latestTempMtimeMs(fullPath, lstat.mtimeMs) < graceMs) {
+      continue;
+    }
     rmSync(fullPath, { recursive: true, force: true });
     removed.push(name);
   }
@@ -522,25 +561,76 @@ function defaultReadProcessCommand(pid: number): string | undefined {
   return undefined;
 }
 
-function safeReadLeases(home: Home, readLeases?: (home: Home) => CockpitLease[]): CockpitLease[] {
-  if (readLeases) return readLeases(home);
-  if (!readInstallMarker(home.root)) return [];
+function defaultListOwnProcessCommands(): string[] | undefined {
+  if (process.platform === 'linux') {
+    try {
+      const commands: string[] = [];
+      for (const entry of readdirSync('/proc')) {
+        if (!/^\d+$/.test(entry)) continue;
+        try {
+          const cmd = readFileSync(`/proc/${entry}/cmdline`, 'utf8').replaceAll('\0', ' ').trim();
+          if (cmd) commands.push(cmd);
+        } catch {
+          // process exited or belongs to another user
+        }
+      }
+      return commands;
+    } catch {
+      return undefined;
+    }
+  }
+  if (process.platform === 'darwin') {
+    const uid = process.getuid?.();
+    const args = uid !== undefined ? ['-u', String(uid), '-o', 'args='] : ['-o', 'args='];
+    const ps = spawnSync('ps', args, { encoding: 'utf8', timeout: 2_000 });
+    if (ps.status !== 0) return undefined;
+    return ps.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
+  }
+  return undefined;
+}
+
+function tryReadLeasesForPrune(
+  home: Home,
+  readLeases?: (home: Home) => CockpitLease[],
+): CockpitLease[] | undefined {
   try {
+    if (readLeases) return readLeases(home);
+    if (!readInstallMarker(home.root)) return [];
     return readCockpitLeases(home);
   } catch {
-    return [];
+    return undefined;
+  }
+}
+
+function markReferencedRuntimes(
+  runtimesRoot: string,
+  resolvedRuntimesRoot: string,
+  candidates: readonly string[],
+  commands: readonly string[],
+  inUse: Set<string>,
+): void {
+  for (const cmd of commands) {
+    for (const candidate of candidates) {
+      const candidatePath = join(runtimesRoot, candidate);
+      const realCandidatePath = join(resolvedRuntimesRoot, candidate);
+      if (cmd.includes(candidatePath) || cmd.includes(realCandidatePath)) {
+        inUse.add(candidate);
+      }
+    }
   }
 }
 
 /**
  * Remove old `<data>/runtime/<version>/` folders when no server runs from them.
- * Fails safe: keeps any version held by a live start claim or a live cockpit lease whose command
- * references it, and skips pruning if `host-server.db` is unreadable or a live lease cannot be inspected.
+ * Fails safe: keeps any version held by a live start claim, a live cockpit lease, or any running
+ * process of the user whose command line references it (protecting servers spawned from an old
+ * runtime before they commit their claim); skips pruning if `host-server.db`, leases, or process
+ * commands cannot be read.
  */
 export function pruneOldRuntimes(
   home: Home,
   keepVersion: string,
-  deps: Pick<RuntimeInstallDeps, 'isProcessLive' | 'readProcessCommand' | 'readLeases'> = {},
+  deps: Pick<RuntimeInstallDeps, 'isProcessLive' | 'readProcessCommand' | 'listProcessCommands' | 'readLeases'> = {},
 ): string[] {
   const runtimesRoot = hostRuntimesDir(home);
   if (!existsSync(runtimesRoot)) return [];
@@ -557,26 +647,25 @@ export function pruneOldRuntimes(
     throw error;
   }
 
-  const leases = safeReadLeases(home, deps.readLeases);
-  const readCmd = deps.readProcessCommand ?? defaultReadProcessCommand;
+  const leases = tryReadLeasesForPrune(home, deps.readLeases);
+  if (leases === undefined) return [];
+  const listCommands = deps.listProcessCommands ?? defaultListOwnProcessCommands;
+  const ownCommands = listCommands();
+  if (ownCommands === undefined) return [];
+
+  const candidates = readdirSync(runtimesRoot);
   const resolvedRuntimesRoot = existsSync(runtimesRoot) ? realpathSync(runtimesRoot) : resolve(runtimesRoot);
+  markReferencedRuntimes(runtimesRoot, resolvedRuntimesRoot, candidates, ownCommands, inUse);
+
+  const readCmd = deps.readProcessCommand ?? defaultReadProcessCommand;
   for (const lease of leases) {
     const cmd = readCmd(lease.pid);
-    if (cmd === undefined) {
-      // Cannot verify which runtime a live cockpit runs from: keep all old runtimes safely.
-      return [];
-    }
-    for (const candidate of readdirSync(runtimesRoot)) {
-      const candidatePath = join(runtimesRoot, candidate);
-      const realCandidatePath = join(resolvedRuntimesRoot, candidate);
-      if (cmd.includes(candidatePath) || cmd.includes(realCandidatePath)) {
-        inUse.add(candidate);
-      }
-    }
+    if (cmd === undefined) return [];
+    markReferencedRuntimes(runtimesRoot, resolvedRuntimesRoot, candidates, [cmd], inUse);
   }
 
   const pruned: string[] = [];
-  for (const name of readdirSync(runtimesRoot)) {
+  for (const name of candidates) {
     if (inUse.has(name)) continue;
     rmSync(join(runtimesRoot, name), { recursive: true, force: true });
     pruned.push(name);
@@ -624,6 +713,28 @@ function validateStagedTempDir(home: Pick<Home, 'data'>, stagedDir: string): str
   return realStagedRoot;
 }
 
+function resolveStagedPkgDir(stagedRoot: string): string {
+  const candidate = join(stagedRoot, STAGED_PKG_DIR_NAME);
+  let pkgStat;
+  try {
+    pkgStat = lstatSync(candidate);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return stagedRoot;
+    throw error;
+  }
+  if (pkgStat.isSymbolicLink() || !pkgStat.isDirectory()) {
+    throw new RuntimeArchiveError(
+      'invalid_staged_dir',
+      `Staged package path ${candidate} must be a non-symlink directory.`,
+    );
+  }
+  const realPkg = realpathSync(candidate);
+  if (!insideRoot(stagedRoot, realPkg)) {
+    throw new RuntimeArchiveError('invalid_staged_dir', `Staged package directory ${candidate} escapes ${stagedRoot}.`);
+  }
+  return realPkg;
+}
+
 /**
  * Verify a staged runtime folder beside `<data>/runtime/`, atomically rename it to
  * `<data>/runtime/<version>/`, clean up the temporary folder, sweep stale temp folders, and prune
@@ -638,12 +749,13 @@ export async function finalizeStagedRuntime(input: {
   const version = validateRuntimeVersion(input.version);
   const deps = input.deps ?? {};
   const stagedRoot = validateStagedTempDir(input.home, input.stagedDir);
-  const pkgDir = existsSync(join(stagedRoot, STAGED_PKG_DIR_NAME))
-    ? join(stagedRoot, STAGED_PKG_DIR_NAME)
-    : stagedRoot;
+  const pkgDir = resolveStagedPkgDir(stagedRoot);
 
   activeTempDirs.add(stagedRoot);
   try {
+    if (!existsSync(join(stagedRoot, OWNER_FILE_NAME))) {
+      writeTempOwnerAtomically(stagedRoot);
+    }
     sweepStaleRuntimeTempDirs(input.home, deps);
     const verify = deps.verifyRuntime ?? verifyStagedRuntime;
     await verify(pkgDir, version);
@@ -654,70 +766,5 @@ export async function finalizeStagedRuntime(input: {
   } finally {
     activeTempDirs.delete(stagedRoot);
     rmSync(stagedRoot, { recursive: true, force: true });
-  }
-}
-
-function extractWithSystemTar(
-  archive: string | Buffer | NodeJS.ReadableStream,
-  destDir: string,
-): Promise<void> {
-  return new Promise((resolveTar, rejectTar) => {
-    const child = spawn('tar', ['-xzf', '-', '-C', destDir], { stdio: ['pipe', 'ignore', 'pipe'] });
-    const stderrChunks: Buffer[] = [];
-    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-    child.once('error', (err) => rejectTar(new RuntimeArchiveError('corrupt_archive', `Failed to run tar: ${err.message}`)));
-    child.once('close', (code) => {
-      if (code === 0) resolveTar();
-      else {
-        const detail = Buffer.concat(stderrChunks).toString('utf8').trim() || `exit ${String(code)}`;
-        rejectTar(new RuntimeArchiveError('corrupt_archive', `tar extraction failed: ${detail}`));
-      }
-    });
-    child.stdin.on('error', () => {
-      // tar may exit early on corrupt input and close stdin
-    });
-    if (Buffer.isBuffer(archive)) {
-      child.stdin.end(archive);
-    } else if (typeof archive === 'string') {
-      createReadStream(archive).pipe(child.stdin);
-    } else {
-      archive.pipe(child.stdin);
-    }
-  });
-}
-
-/**
- * Unpack a runtime `.tar.gz` archive into a temporary folder beside `<data>/runtime/` using the
- * host's `tar -xzf -`, then verify (`hsq --version`), rename to `<data>/runtime/<version>/`, sweep
- * stale temp folders, and prune unused old runtimes through `finalizeStagedRuntime`.
- */
-export async function unpackAndInstallRuntime(input: {
-  home: Home;
-  version: string;
-  archive: string | Buffer | NodeJS.ReadableStream;
-  deps?: RuntimeInstallDeps | undefined;
-}): Promise<InstallRuntimeResult> {
-  const version = validateRuntimeVersion(input.version);
-  const deps = input.deps ?? {};
-  privateDirectory(input.home.data);
-  sweepStaleRuntimeTempDirs(input.home, deps);
-
-  const tempName = `${TEMP_DIR_PREFIX}${version}-${process.pid}-${randomBytes(4).toString('hex')}`;
-  const tempDir = join(realpathSync(input.home.data), tempName);
-  const pkgDir = join(tempDir, STAGED_PKG_DIR_NAME);
-  activeTempDirs.add(tempDir);
-  try {
-    mkdirSync(pkgDir, { recursive: true, mode: 0o700 });
-    const startToken = ownProcessStartToken();
-    writeFileSync(
-      join(tempDir, OWNER_FILE_NAME),
-      JSON.stringify({ pid: process.pid, ...(startToken !== undefined ? { startToken } : {}) }),
-      { mode: 0o600 },
-    );
-    await extractWithSystemTar(input.archive, pkgDir);
-    return await finalizeStagedRuntime({ home: input.home, stagedDir: tempDir, version, deps });
-  } finally {
-    activeTempDirs.delete(tempDir);
-    rmSync(tempDir, { recursive: true, force: true });
   }
 }

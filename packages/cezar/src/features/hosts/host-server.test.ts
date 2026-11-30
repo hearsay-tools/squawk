@@ -102,15 +102,45 @@ describe('hsq host-server ensure|status|stop|resume (hearsay-tools/squawk#4539)'
 
   const detachedMethod = async () => ({ ok: true as const, method: 'detached' as const });
 
-  it('two automatic ensure calls at once end with exactly one serving server', async () => {
+  it('two automatic ensure calls at once end with exactly one serving server and the losing server exits', async () => {
     const deps = { detectStartMethod: detachedMethod, spawnServer: spawnContender(writeContenderScript(root), { TEST_START_DELAY_MS: '60' }) };
     const [first, second] = await Promise.all([
       ensureHostServer(home, { starterInstallId: 'main-a', timeoutMs: 10_000, pollIntervalMs: 20 }, deps),
       ensureHostServer(home, { starterInstallId: 'main-a', timeoutMs: 10_000, pollIntervalMs: 20 }, deps),
     ]);
     expect(first).toMatchObject({ status: 'ready', ownership: 'managed' });
-    expect(second).toMatchObject({ status: 'ready', ownership: 'managed', pid: first.status === 'ready' ? first.pid : -1, port: first.status === 'ready' ? first.port : -1 });
+    const winnerPid = first.status === 'ready' ? first.pid : -1;
+    expect(second).toMatchObject({ status: 'ready', ownership: 'managed', pid: winnerPid, port: first.status === 'ready' ? first.port : -1 });
+    for (const child of spawnedChildren) {
+      if (child.pid === winnerPid) continue;
+      if (child.exitCode === null) await new Promise<void>((res) => child.once('exit', () => res()));
+      expect(child.exitCode).toBe(0);
+    }
     expect((await stopHostServer(home, { starterInstallId: 'main-a', graceMs: 3_000 })).stopped).toBe(true);
+  });
+
+  it('replaces a dead claim row by spawning and enforces ensure priority order when conditions overlap', async () => {
+    // Dead claim row leads to a spawn that replaces it and reaches ready.
+    claimHostServerStart(home, { pid: 999_999, startToken: 'dead-tok', version: '0.18.0', starterInstallId: 'main-a' }, { isProcessLive: () => false });
+    const spawned = await ensureHostServer(
+      home,
+      { starterInstallId: 'main-a', timeoutMs: 10_000, pollIntervalMs: 20 },
+      { detectStartMethod: detachedMethod, spawnServer: spawnContender(writeContenderScript(root), { TEST_START_DELAY_MS: '10' }), readLeases: () => [] },
+    );
+    expect(spawned).toMatchObject({ status: 'ready', ownership: 'managed', version: '0.19.0' });
+    const livePort = spawned.status === 'ready' ? spawned.port : 0;
+
+    // Running claim takes precedence over unmanaged leases when both exist at once.
+    const marker = readInstallMarker(home.root)!;
+    expect(await ensureHostServer(home, { starterInstallId: 'main-a', timeoutMs: 200 }, {
+      readLeases: () => [{ pid: 8101, port: 4321, instance: 'a', installId: marker.installId }, { pid: 8102, port: 4325, instance: 'b', installId: marker.installId }],
+    })).toMatchObject({ status: 'ready', ownership: 'managed', port: livePort });
+
+    // Pause takes precedence over a pinned port even when a live server answers on that port.
+    expect((await stopHostServer(home, { starterInstallId: 'main-a', graceMs: 3_000 })).stopped).toBe(true);
+    expect(await ensureHostServer(home, { starterInstallId: 'main-a', port: 45_000, timeoutMs: 200 }, {
+      readLeases: () => [{ pid: 8101, port: 45_000, instance: 'a', installId: marker.installId }],
+    })).toMatchObject({ status: 'paused', starterInstallId: 'main-a' });
   });
 
   it('an automatic ensure killed after spawn and before listening, followed by a retry, ends with one serving server', async () => {
@@ -254,8 +284,12 @@ describe('hsq host-server ensure|status|stop|resume (hearsay-tools/squawk#4539)'
     expect(sendSignal).not.toHaveBeenCalled();
   });
 
-  it('refuses unreadable host-server.db with its path, reports cannot-persist without spawning, and exposes --json CLI', async () => {
+  it('refuses unreadable host-server.db or lease errors, reports cannot-persist without spawning, and exposes --json CLI', async () => {
     const spawnServer = vi.fn();
+    expect(await ensureHostServer(home, { starterInstallId: 'main-a', timeoutMs: 200 }, {
+      readLeases: () => { throw new Error('home lock busy'); },
+      spawnServer,
+    })).toMatchObject({ status: 'error', code: 'unreadable-leases' });
     expect(await ensureHostServer(home, { starterInstallId: 'main-a', timeoutMs: 200 }, {
       readLeases: () => [],
       detectStartMethod: async () => ({ ok: false, method: 'cannot-persist', operatorCommand: 'loginctl enable-linger alice', reason: 'KillUserProcesses=yes' }),

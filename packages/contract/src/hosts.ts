@@ -198,15 +198,13 @@ export const removeHostResponseSchema = z.object({
 });
 export type RemoveHostResponse = z.infer<typeof removeHostResponseSchema>;
 
-/** Starter install id (a main Squawk home's `installId`), 1–128 chars with no control chars. */
+/** Starter install id (a main Squawk home's `installId`); excludes shell/systemd metacharacters. */
 export const hostStarterInstallIdSchema = z
   .string()
-  .trim()
-  .min(1, 'starterInstallId must not be empty')
-  .max(128, 'starterInstallId must be at most 128 characters')
-  .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
-    message: 'starterInstallId must not contain control characters',
-  });
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/,
+    'starterInstallId must be 1–128 alphanumeric, dot, underscore, or hyphen characters',
+  );
 export type HostStarterInstallId = z.infer<typeof hostStarterInstallIdSchema>;
 
 /** Persistence-checked start methods for remote `hsq serve` (spec § Architecture 2 step 3). */
@@ -277,7 +275,7 @@ export const hostServerEnsureResultSchema = z.discriminatedUnion('status', [
   }),
   z.object({
     status: z.literal('error'),
-    code: z.enum(['unreadable-store', 'timeout', 'start-failed', 'invalid-input']),
+    code: z.enum(['unreadable-store', 'unreadable-leases', 'timeout', 'start-failed', 'invalid-input']),
     error: z.string().min(1),
     dbPath: z.string().min(1).optional(),
   }),

@@ -6,7 +6,8 @@
  * into virtual `node_modules/...` paths that may exceed 255 bytes and stream asynchronously
  * into an SSH child's stdin. Standard GNU and BSD `tar -xzf -` extract the output directly.
  */
-import type { Writable } from 'node:stream';
+import { Readable, type Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 
 export type TarEntryInput =
@@ -129,34 +130,21 @@ export function encodeTarEntry(entry: TarEntryInput): Buffer[] {
   return parts;
 }
 
+function* generateTarChunks(entries: Iterable<TarEntryInput>): Generator<Buffer> {
+  for (const entry of entries) {
+    for (const part of encodeTarEntry(entry)) {
+      if (part.length > 0) yield part;
+    }
+  }
+  yield Buffer.alloc(BLOCK_SIZE * 2);
+}
+
 /** Stream tar entries as gzipped bytes into `destination`. */
 export async function streamTarGz(
   destination: Writable,
   entries: Iterable<TarEntryInput>,
 ): Promise<void> {
-  const gzip = createGzip({ level: 6 });
-  const finished = new Promise<void>((resolveDone, rejectDone) => {
-    gzip.once('error', rejectDone);
-    destination.once('error', rejectDone);
-    destination.once('finish', resolveDone);
-  });
-  gzip.pipe(destination);
-
-  const writeChunk = async (chunk: Buffer): Promise<void> => {
-    if (chunk.length === 0) return;
-    if (!gzip.write(chunk)) {
-      await new Promise<void>((res) => gzip.once('drain', res));
-    }
-  };
-
-  for (const entry of entries) {
-    for (const part of encodeTarEntry(entry)) {
-      await writeChunk(part);
-    }
-  }
-  await writeChunk(Buffer.alloc(BLOCK_SIZE * 2));
-  gzip.end();
-  await finished;
+  await pipeline(Readable.from(generateTarChunks(entries)), createGzip({ level: 6 }), destination);
 }
 
 /** Build a `.tar.gz` buffer from entries. */
@@ -168,12 +156,9 @@ export async function buildTarGzBuffer(entries: Iterable<TarEntryInput>): Promis
     gzip.once('error', rejectDone);
     gzip.once('end', () => resolveDone(Buffer.concat(chunks)));
   });
-  for (const entry of entries) {
-    for (const part of encodeTarEntry(entry)) {
-      if (part.length > 0) gzip.write(part);
-    }
+  for (const chunk of generateTarChunks(entries)) {
+    gzip.write(chunk);
   }
-  gzip.write(Buffer.alloc(BLOCK_SIZE * 2));
   gzip.end();
   return done;
 }

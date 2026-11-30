@@ -1,10 +1,13 @@
 import './built-in-wait-kinds.testkit.ts';
 import { projectPaths } from './project-paths.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { serveCommand, defaultServeDeps, type ServeDeps } from './serve-command.ts';
-import { hostServerDbPath } from './host-server-store.ts';
+import { Home } from './home/home.ts';
+import { HostServerStoreError, claimHostServerStart, hostServerDbPath, markHostServerRunning } from './host-server-store.ts';
 import { testHome } from './home/test-home.testkit.ts';
 import type { WorkerCleanupFactory } from './delegation/service.ts';
 
@@ -348,27 +351,14 @@ describe('serveCommand', () => {
   it('claims starting as its first action under --start-claim and promotes to running after listening', async () => {
     const f = fixture();
     await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
-    expect(f.effects.claimHostServerStart).toHaveBeenCalledWith(f.home, {
-      pid: 4242,
-      startToken: 'tok-4242',
-      version: '1.2.3',
-      starterInstallId: 'main-1',
-    });
+    expect(f.effects.claimHostServerStart).toHaveBeenCalledWith(f.home, { pid: 4242, startToken: 'tok-4242', version: '1.2.3', starterInstallId: 'main-1' });
     expect(f.effects.claimHostServerStart).toHaveBeenCalledBefore(f.effects.acquireServeListener);
     expect(f.effects.startServer).toHaveBeenCalledBefore(f.effects.markHostServerRunning);
-    expect(f.effects.markHostServerRunning).toHaveBeenCalledWith(f.home, {
-      pid: 4242,
-      startToken: 'tok-4242',
-      port: 4322,
-      starterInstallId: 'main-1',
-    });
+    expect(f.effects.markHostServerRunning).toHaveBeenCalledWith(f.home, { pid: 4242, startToken: 'tok-4242', port: 4322, starterInstallId: 'main-1' });
   });
 
   it.each([
-    ['already-claimed', {
-      outcome: 'already-claimed' as const,
-      claim: { pid: 9999, startToken: 'tok-9999', phase: 'running' as const, port: 4321, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
-    }, /start-claim skipped: live claim already held by pid 9999/],
+    ['already-claimed', { outcome: 'already-claimed' as const, claim: { pid: 9999, startToken: 'tok-9999', phase: 'running' as const, port: 4321, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' } }, /start-claim skipped: live claim already held by pid 9999/],
     ['paused', { outcome: 'paused' as const, starterInstallId: 'main-1' }, /start-claim skipped: host server is paused/],
   ])('exits before opening anything and logs one stderr line when --start-claim returns %s', async (_label, outcome, expectedMessage) => {
     const f = fixture();
@@ -383,24 +373,14 @@ describe('serveCommand', () => {
     expect(f.effects.markHostServerRunning).not.toHaveBeenCalled();
   });
 
-  it('stops cleanly if a pause record commits before the server promotes its claim to running', async () => {
+  it.each([
+    ['paused mid-start', { outcome: 'paused' as const, starterInstallId: 'main-1' }, /start-claim aborted: host server was paused/],
+    ['live superseding owner', { outcome: 'lost-claim' as const, liveOwner: { pid: 8888, startToken: 'tok-8888', phase: 'running' as const, port: 4399, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' } }, /start-claim aborted: live claim now held by pid 8888/],
+  ])('stops cleanly when promoting to running reports %s', async (_label, outcome, expectedMessage) => {
     const f = fixture();
-    f.effects.markHostServerRunning.mockReturnValue({ outcome: 'paused', starterInstallId: 'main-1' });
+    f.effects.markHostServerRunning.mockReturnValue(outcome);
     await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
-    expect(f.effects.console.error).toHaveBeenCalledWith(expect.stringMatching(/start-claim aborted: host server was paused/));
-    expect(f.effects.stopServe).toHaveBeenCalledWith(f.server, 'SIGTERM', { store: undefined });
-    expect(f.processStub.exit).toHaveBeenCalledWith(0);
-    expect(f.effects.printServeBanner).not.toHaveBeenCalled();
-  });
-
-  it('stops cleanly if another live process owns the claim when promoting to running', async () => {
-    const f = fixture();
-    f.effects.markHostServerRunning.mockReturnValue({
-      outcome: 'lost-claim',
-      liveOwner: { pid: 8888, startToken: 'tok-8888', phase: 'running', port: 4399, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
-    });
-    await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
-    expect(f.effects.console.error).toHaveBeenCalledWith(expect.stringMatching(/start-claim aborted: live claim now held by pid 8888/));
+    expect(f.effects.console.error).toHaveBeenCalledWith(expect.stringMatching(expectedMessage));
     expect(f.effects.stopServe).toHaveBeenCalledWith(f.server, 'SIGTERM', { store: undefined });
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
     expect(f.effects.printServeBanner).not.toHaveBeenCalled();
@@ -413,5 +393,34 @@ describe('serveCommand', () => {
     expect(f.effects.stopServe).not.toHaveBeenCalled();
     expect(f.processStub.exit).not.toHaveBeenCalled();
     expect(f.effects.printServeBanner).toHaveBeenCalledOnce();
+  });
+
+  it('uses the real store: plain serve creates no host-server.db, while --start-claim creates it and fails on corrupt db', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hsq-serve-real-store-'));
+    try {
+      const realHome = Home.sandbox(join(dir, 'plain'));
+      const plain = fixture();
+      const realStoreDeps = { ...plain.deps, claimHostServerStart, markHostServerRunning };
+      await serveCommand(realHome, undefined, 0, false, '127.0.0.1', realStoreDeps);
+      expect(existsSync(hostServerDbPath(realHome))).toBe(false);
+
+      // Contrast with --start-claim on the same real store: creates host-server.db.
+      await serveCommand(realHome, undefined, 0, false, '127.0.0.1', realStoreDeps, { startClaim: 'main-1' });
+      expect(existsSync(hostServerDbPath(realHome))).toBe(true);
+
+      // Corrupt host-server.db: serve exits with HostServerStoreError before opening anything and preserves the file.
+      const corruptHome = Home.sandbox(join(dir, 'corrupt'));
+      const dbPath = hostServerDbPath(corruptHome);
+      mkdirSync(corruptHome.state, { recursive: true });
+      writeFileSync(dbPath, 'corrupt-db-bytes');
+      const corrupt = fixture();
+      await expect(
+        serveCommand(corruptHome, undefined, 0, false, '127.0.0.1', { ...corrupt.deps, claimHostServerStart, markHostServerRunning }, { startClaim: 'main-1' }),
+      ).rejects.toThrow(HostServerStoreError);
+      expect(corrupt.effects.acquireServeListener).not.toHaveBeenCalled();
+      expect(readFileSync(dbPath, 'utf8')).toBe('corrupt-db-bytes');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

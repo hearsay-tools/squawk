@@ -81,6 +81,7 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(hostStarterInstallIdSchema.safeParse('home-1').success).toBe(true);
     expect(hostStarterInstallIdSchema.safeParse('').success).toBe(false);
     expect(hostStarterInstallIdSchema.safeParse('bad\nid').success).toBe(false);
+    expect(hostStarterInstallIdSchema.safeParse('$HOME').success).toBe(false);
 
     for (const sample of [
       { status: 'ready', ownership: 'managed', port: 4321, pid: 1234, version: '0.19.0', starterInstallId: 'main-1', managedByStarter: true, startMethod: 'systemd-user' },
@@ -89,6 +90,7 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
       { status: 'several-servers', ports: [4321, 4322], reason: 'multiple unmanaged servers' },
       { status: 'cannot-persist', operatorCommand: 'loginctl enable-linger alice', reason: 'linger off' },
       { status: 'error', code: 'unreadable-store', error: 'corrupt db', dbPath: '/state/host-server.db' },
+      { status: 'error', code: 'unreadable-leases', error: 'lock timeout' },
     ]) {
       expect(hostServerEnsureResultSchema.parse(sample).status).toBe(sample.status);
     }

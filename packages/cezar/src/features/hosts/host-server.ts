@@ -87,13 +87,27 @@ function safeReadInstallId(home: Home): string | undefined {
   }
 }
 
-function safeReadLiveLeases(home: Home, deps: HostServerOpsDeps): CockpitLease[] {
+function readLiveLeases(home: Home, deps: HostServerOpsDeps): CockpitLease[] {
   if (deps.readLeases) return deps.readLeases(home);
+  if (!readInstallMarker(home.root)) return [];
+  return readCockpitLeases(home);
+}
+
+function readLeasesForEnsure(
+  home: Home,
+  deps: HostServerOpsDeps,
+): { ok: true; leases: CockpitLease[] } | { ok: false; result: HostServerEnsureResult } {
   try {
-    if (!readInstallMarker(home.root)) return [];
-    return readCockpitLeases(home);
-  } catch {
-    return [];
+    return { ok: true, leases: readLiveLeases(home, deps) };
+  } catch (error) {
+    return {
+      ok: false,
+      result: {
+        status: 'error',
+        code: 'unreadable-leases',
+        error: `Cannot read cockpit leases: ${error instanceof Error ? error.message : String(error)}`,
+      },
+    };
   }
 }
 
@@ -256,6 +270,29 @@ async function attemptSpawnForEnsure(
   }
 }
 
+function evaluateLeasesForEnsure(
+  home: Home,
+  installId: string | undefined,
+  deps: HostServerOpsDeps,
+): HostServerEnsureResult | undefined {
+  const loaded = readLeasesForEnsure(home, deps);
+  if (!loaded.ok) return loaded.result;
+  return evaluateLeases(loaded.leases, installId);
+}
+
+async function resolvePinnedPortForEnsure(
+  home: Home,
+  port: number,
+  state: ReturnType<typeof readHostServerState>,
+  starterInstallId: string,
+  installId: string | undefined,
+  deps: HostServerOpsDeps,
+): Promise<HostServerEnsureResult> {
+  const loaded = readLeasesForEnsure(home, deps);
+  if (!loaded.ok) return loaded.result;
+  return resolvePinnedPort(port, state.claim, state.claimLive, loaded.leases, starterInstallId, installId, deps);
+}
+
 /**
  * `hsq host-server ensure`: inspect `host-server.db` and cockpit leases, spawn a hosted server
  * with `--start-claim` only when needed and persistence is verified, and wait until ready or a
@@ -285,8 +322,7 @@ export async function ensureHostServer(
       return { status: 'paused', starterInstallId: options.starterInstallId, ...(installId !== undefined ? { installId } : {}) };
     }
     if (options.port !== undefined) {
-      const leases = safeReadLiveLeases(home, deps);
-      return resolvePinnedPort(options.port, state.claim, state.claimLive, leases, options.starterInstallId, installId, deps);
+      return resolvePinnedPortForEnsure(home, options.port, state, options.starterInstallId, installId, deps);
     }
 
     if (state.claimLive && state.claim) {
@@ -294,7 +330,7 @@ export async function ensureHostServer(
         return buildManagedReady(state.claim, options.starterInstallId, installId, startMethod);
       }
     } else {
-      const leaseOutcome = evaluateLeases(safeReadLiveLeases(home, deps), installId);
+      const leaseOutcome = evaluateLeasesForEnsure(home, installId, deps);
       if (leaseOutcome) return leaseOutcome;
 
       if (!spawned) {
@@ -324,7 +360,7 @@ export async function getHostServerStatus(
   deps: HostServerOpsDeps = {},
 ): Promise<HostServerStatusResult> {
   const snapshot = readHostServerState(home, options.starterInstallId, { isProcessLive: deps.isProcessLive });
-  const leases = safeReadLiveLeases(home, deps);
+  const leases = readLiveLeases(home, deps);
   const installId = safeReadInstallId(home) ?? null;
   const liveClaim = snapshot.claimLive && snapshot.claim ? snapshot.claim : undefined;
 
