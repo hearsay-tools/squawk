@@ -52,7 +52,8 @@ function completionBlock({ run, action, prUrl, patch, phone }: {
 }
 
 /** The blocked-archive note: why archiving was refused and how to reach what blocks it. On a
- *  phone the buttons show short labels; their accessible names stay the full ones. */
+ *  phone the buttons show short labels, and each accessible name starts with its visible label
+ *  (WCAG 2.5.3) and stays distinct from the completion block's "Open PR". */
 function archiveBlockerBlock({ run, blocker, flags, phone }: {
   run: ApiRun
   blocker: ArchiveBlocker
@@ -65,9 +66,9 @@ function archiveBlockerBlock({ run, blocker, flags, phone }: {
     reason: blocker.message,
     actions: (
       <>
-        {blocker.runId ? <Button variant="outline" asChild><Link to={`/tasks/${blocker.runId}`} aria-label={phone ? 'Open blocking task' : undefined}>{phone ? 'Open task' : 'Open blocking task'}</Link></Button> : null}
-        {blocker.pullRequestUrl && isHttpUrl(blocker.pullRequestUrl) ? <Button variant="outline" asChild><a href={blocker.pullRequestUrl} target="_blank" rel="noopener noreferrer" aria-label={phone ? 'Open blocking PR' : undefined}>{phone ? 'Open PR' : 'Open blocking PR'}<PhoneExternal phone={phone} /></a></Button> : null}
-        {flags.archive ? <ArchiveButton run={run} shortLabel={phone ? 'Archive' : undefined} /> : null}
+        {blocker.runId ? <Button variant="outline" asChild><Link to={`/tasks/${blocker.runId}`} aria-label={phone ? 'Open task that blocks the archive' : undefined}>{phone ? 'Open task' : 'Open blocking task'}</Link></Button> : null}
+        {blocker.pullRequestUrl && isHttpUrl(blocker.pullRequestUrl) ? <Button variant="outline" asChild><a href={blocker.pullRequestUrl} target="_blank" rel="noopener noreferrer" aria-label={phone ? 'Open PR that blocks the archive' : undefined}>{phone ? 'Open PR' : 'Open blocking PR'}<PhoneExternal phone={phone} /></a></Button> : null}
+        {flags.archive ? <ArchiveButton run={run} compact={phone} /> : null}
       </>
     ),
   }

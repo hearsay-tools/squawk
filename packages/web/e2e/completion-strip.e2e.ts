@@ -107,6 +107,11 @@ function measure() {
   })()`) as { banner: Box; controls: Box[]; names: string[]; labels: string[]; truncated: boolean | null; overflow: boolean }
 }
 
+/** WCAG 2.5.3: every phone button's accessible name starts with the text a person sees on it. */
+function expectNamesStartWithLabels({ names, labels }: { names: string[]; labels: string[] }) {
+  names.forEach((name, index) => expect(name.toLowerCase().startsWith(labels[index]!.toLowerCase())).toBe(true))
+}
+
 const phones = [{ width: 390, theme: 'light' }, { width: 390, theme: 'dark' }, { width: 320, theme: 'light' }, { width: 320, theme: 'dark' }]
 
 it.each(phones.flatMap(phone => ['archive', 'blocked', 'pending'].map(view => ({ ...phone, view }))))('closes to one strip of at most 48 px for $view at $width px in $theme', ({ view, width, theme }) => {
@@ -144,7 +149,8 @@ it.each(phones)('opens to the reason and all three archive actions at $width px 
   browser.press('Enter')
   browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`)
   const opened = measure()
-  expect(opened.names.slice(1)).toEqual(['Open blocking task', 'Open blocking PR', 'Archive task'])
+  expectNamesStartWithLabels(opened)
+  expect(opened.names.slice(1)).toEqual(['Open task that blocks the archive', 'Open PR that blocks the archive', 'Archive task'])
   expect(opened.labels.slice(1)).toEqual(['Open task', 'Open PR', 'Archive'])
   // Three actions fit one row at 390 px; at 320 px they wrap inside the card rather than overflow it.
   expect(new Set(opened.controls.slice(1).map(control => control.top)).size).toBe(width >= 390 ? 1 : 2)
@@ -166,6 +172,7 @@ it.each([{ view: 'blocked', width: 390 }, { view: 'pending', width: 390 }])('ope
   browser.click(toggle)
   browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`)
   const opened = measure()
+  expectNamesStartWithLabels(opened)
   expect(opened.names.slice(1)).toEqual(['Open PR', 'Disable auto-merge'])
   expect(new Set(opened.controls.slice(1).map(control => control.top)).size).toBe(1)
   for (const control of opened.controls) expect(control.height).toBeGreaterThanOrEqual(44)
@@ -185,7 +192,8 @@ it.each(['light', 'dark'])('shows the first heading with +1 and opens to both bl
   browser.click(toggle)
   browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`)
   const opened = measure()
-  expect(opened.names.slice(1)).toEqual(['Open PR', 'Disable auto-merge', 'Open blocking task', 'Open blocking PR', 'Archive task'])
+  expectNamesStartWithLabels(opened)
+  expect(opened.names.slice(1)).toEqual(['Open PR', 'Disable auto-merge', 'Open task that blocks the archive', 'Open PR that blocks the archive', 'Archive task'])
   expect(browser.evaluate(`[...document.querySelectorAll('${banner} [role="status"]')].every(el => el.checkVisibility())`)).toBe(true)
   for (const control of opened.controls) expect(control.height).toBeGreaterThanOrEqual(44)
   browser.screenshot(resolve(artifacts, `open-both-${theme}-390.png`), { viewport: true })
