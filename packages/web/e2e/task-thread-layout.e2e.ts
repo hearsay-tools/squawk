@@ -371,7 +371,9 @@ describe('task thread', () => {
     }
     expect(samples.some(each => each.titleLines === 1 && each.hidden.includes('step'))).toBe(true)
     expect(samples.at(-1)).toEqual({ ...whole, titleLines: 2, shown: [], hidden: ['step', 'cost'] })
-    expect(samples.map(each => each.shown.length)).toEqual(samples.map(each => each.shown.length).toSorted((a, b) => b - a))
+    // A narrower page never shows more facts.
+    const counts = samples.map(each => each.shown.length)
+    expect(counts).toEqual([...counts].sort((a, b) => b - a))
     expect(sample(1920)).toEqual(samples[0])
     browser.setViewport(1440, 900)
   })
