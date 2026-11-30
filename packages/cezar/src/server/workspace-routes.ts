@@ -208,7 +208,7 @@ export interface RunsIndexRouteDeps {
   loadPreparedProjects: (projects: ProjectListEntry[]) => Promise<ProjectListEntry[]>;
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
-  bootContext: ProjectContext;
+  bootContext: ProjectContext | undefined;
   contexts: ProjectContexts;
   workspaceProjects: WorkspaceProjects;
   workspaceRunFeed: ReturnType<typeof createWorkspaceRunFeed>;
@@ -255,10 +255,10 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
     }
     const bootId = await resolveBootProject(projects);
     coldRepoHandles.retainRoots(new Set(projects
-      .filter((project) => project.status !== 'missing' && project.id !== bootId && !contexts.peek(project.id))
+      .filter((project) => project.status !== 'missing' && (bootId === null || project.id !== bootId) && !contexts.peek(project.id))
       .map((project) => project.root)));
     return (await loadPreparedProjects(projects)).filter((project) => project.status !== 'missing' && !projectAdmissionRefusal(projectPaths(project.root).write)).map((project) => {
-      const owned = project.id === bootId ? bootContext : contexts.peek(project.id);
+      const owned = bootContext && bootId !== null && project.id === bootId ? bootContext : contexts.peek(project.id);
       return { project, store: owned?.store, dataDir: projectPaths(project.root).write, handle: owned ? undefined : coldRepoHandles.get(project.root) };
     });
   };

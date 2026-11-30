@@ -150,9 +150,12 @@ export function createServerPluginHost(input: CreateServerPluginHostInput): Serv
         if (!hook.onServerStop) continue;
         invokeSync(hook, 'onServerStop', () => hook.onServerStop!(input.context));
       }
-      for (const hook of hooks) {
-        if (!hook.onProjectContextDisposed) continue;
-        invokeSync(hook, 'onProjectContextDisposed', () => hook.onProjectContextDisposed!(input.context.projects.boot, input.context));
+      const boot = input.context.projects.boot;
+      if (boot) {
+        for (const hook of hooks) {
+          if (!hook.onProjectContextDisposed) continue;
+          invokeSync(hook, 'onProjectContextDisposed', () => hook.onProjectContextDisposed!(boot, input.context));
+        }
       }
     },
 

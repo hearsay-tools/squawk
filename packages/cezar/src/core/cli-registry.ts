@@ -10,7 +10,7 @@ export interface RootCommandContext {
   positionals: string[];
   values: {
     port?: string; repo?: string; workflow?: string; model?: string;
-    'no-open'?: boolean; 'no-workers'?: boolean; 'no-messaging'?: boolean;
+    'no-open'?: boolean; 'no-project'?: boolean; 'no-workers'?: boolean; 'no-messaging'?: boolean;
     platform?: string; domain?: string; 'bind-host'?: string; 'external-proxy'?: boolean;
     yes?: boolean; reconfigure?: string; reinstall?: boolean;
   };

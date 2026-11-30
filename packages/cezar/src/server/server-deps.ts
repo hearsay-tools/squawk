@@ -28,6 +28,7 @@ import { unavailableProviderMessage } from './provider-action-gate.ts';
 import { probeNamedAccounts, scopeRunAccounts, type AccountScope } from './run-accounts.ts';
 import type { ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
 import type { Home } from '../home/home.ts';
+import { projectPaths } from '../project-paths.ts';
 import type { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
 import type { ServerDeps, WorkspaceEventBus } from './server.ts';
 
@@ -40,13 +41,13 @@ type HostServices = { [K in HostServiceKey]: Exclude<ServerDeps[K], undefined> }
  * built only when its dependency is absent (`??` short-circuits), in the order below, so a test
  * that injects a service never pays for the real one.
  */
-export function resolveServerDeps(deps: Pick<ServerDeps, HostServiceKey> & Pick<ServerDeps, 'home'>, bootRoot: string): HostServices {
+export function resolveServerDeps(deps: Pick<ServerDeps, HostServiceKey> & Pick<ServerDeps, 'home'>, bootRoot: string | undefined): HostServices {
   const home = deps.home;
   return {
     // One adapter per contract-advertised runner; the map is typed over `modelDiscoveryRunnerSchema`
     // so a runner added to the contract without an adapter fails typecheck (AGENT_PROTOCOL.md §10).
     skillCatalog: deps.skillCatalog ?? new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() }),
-    modelCatalog: deps.modelCatalog ?? new RunnerModelCatalog({ adapters: hostModelCatalogAdapters(bootRoot) }),
+    modelCatalog: deps.modelCatalog ?? new RunnerModelCatalog({ adapters: hostModelCatalogAdapters(bootRoot ?? process.cwd()) }),
     providerAuth: deps.providerAuth ?? new ProviderAuthService(),
     detectEnvironment: deps.detectEnvironment ?? detectEnvironment,
     workspaceConfig: deps.workspaceConfig ?? {
@@ -124,7 +125,10 @@ export function emitProviderRow(workspaceEvents: WorkspaceEventBus, providers: P
  * payloads name the boot project via `resolveBootProject` instead.
  */
 export function createBootContext(
-  deps: Pick<ServerDeps, 'bootProjectId' | 'store' | 'manager' | 'bootProjectState' | 'home'>,
+  deps: Pick<ServerDeps, 'bootProjectId' | 'bootProjectState' | 'home'> & {
+    store: NonNullable<ServerDeps['store']>;
+    manager: NonNullable<ServerDeps['manager']>;
+  },
   bootRoot: string,
   bootDataDir: string,
 ): ProjectContext {
@@ -139,13 +143,42 @@ export function createBootContext(
   };
 }
 
-/** Watch the boot store, every context already built, and each store or context built later. */
+/** Build the boot project's context when `repoRoot` is set, or return `undefined` with `--no-project`. */
+export function createOptionalBootContext(
+  deps: Pick<ServerDeps, 'repoRoot' | 'bootProjectId' | 'store' | 'manager' | 'bootProjectState' | 'home'>,
+): ProjectContext | undefined {
+  if (deps.repoRoot === undefined) return undefined;
+  if (!deps.store || !deps.manager) {
+    throw new Error('createApp requires store and manager whenever repoRoot is provided');
+  }
+  return createBootContext(
+    { ...deps, store: deps.store, manager: deps.manager },
+    deps.repoRoot,
+    projectPaths(deps.repoRoot).write,
+  );
+}
+
+/** Run `attach` once on the optional boot context, every already-built context, and each one built later. */
+export function attachLoadedProjects(
+  bootContext: ProjectContext | undefined,
+  contexts: Pick<ProjectContexts, 'ids' | 'peek' | 'onContextBuilt'>,
+  attach: (project: ProjectContext) => void,
+): void {
+  if (bootContext) attach(bootContext);
+  for (const id of contexts.ids()) {
+    const ctx = contexts.peek(id);
+    if (ctx) attach(ctx);
+  }
+  contexts.onContextBuilt(attach);
+}
+
+/** Watch the boot store (when present), every context already built, and each store or context built later. */
 export function watchProviderRuntimeAuth(
   providerRuntimeAuth: Pick<ProviderRuntimeAuthObserver, 'watch'>,
-  bootContext: Pick<ProjectContext, 'store'>,
+  bootContext: Pick<ProjectContext, 'store'> | undefined,
   contexts: Pick<ProjectContexts, 'ids' | 'peek' | 'onStoreCreated' | 'onContextBuilt'>,
 ): void {
-  providerRuntimeAuth.watch(bootContext.store);
+  if (bootContext) providerRuntimeAuth.watch(bootContext.store);
   for (const id of contexts.ids()) {
     const ctx = contexts.peek(id);
     if (ctx) providerRuntimeAuth.watch(ctx.store);
@@ -159,11 +192,7 @@ export function attachProjectWebhooks(
   taskWebhooks: Pick<TaskWebhooks, 'attach'>,
   contexts: Pick<ProjectContexts, 'ids' | 'peek' | 'onContextBuilt'>,
 ): void {
-  for (const id of contexts.ids()) {
-    const ctx = contexts.peek(id);
-    if (ctx) taskWebhooks.attach(ctx);
-  }
-  contexts.onContextBuilt((ctx) => taskWebhooks.attach(ctx));
+  attachLoadedProjects(undefined, contexts, (ctx) => taskWebhooks.attach(ctx));
 }
 
 function taskWebhookHost(bindHost: string | undefined): string {

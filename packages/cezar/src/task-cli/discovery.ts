@@ -49,7 +49,7 @@ export async function checkoutRoot(dir: string, signal?: AbortSignal): Promise<s
   return realpathOr(top ?? dir);
 }
 
-interface Candidate { origin: string; projects: Array<{ id: string; root: string }>; bootProject: string }
+interface Candidate { origin: string; projects: Array<{ id: string; root: string }>; bootProject: string | null }
 
 /** Health first (cheap, and it proves this is a Squawk), then the registry with its roots. */
 async function probe(origin: string, timeoutMs: number, signal?: AbortSignal, fetchImpl?: FetchFn): Promise<Candidate | undefined> {
@@ -96,6 +96,13 @@ export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit
     // A remote cockpit's roots are its own paths, so no match is the ordinary case there.
     const match = found.projects.find((entry) => entry.root === root);
     const id = match?.id ?? found.bootProject;
+    if (id === null) {
+      throw new TaskCliError(2, {
+        code: 'no-cockpit',
+        error: `cockpit at ${origin} has no boot project and does not serve ${root}`,
+        hint,
+      });
+    }
     return cockpitForProject(origin, id, options.fetch);
   }
   const ports = options.ports ?? COCKPIT_PORTS;

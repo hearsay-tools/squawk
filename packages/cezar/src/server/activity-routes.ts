@@ -126,7 +126,7 @@ export function createActivityRoutes(routeDeps: ActivityRouteDeps) {
         project = await workspaceProjects.resolveLiveProject(raw);
       } catch (error) {
         const failure = workspaceProjects.projectFailure(error, raw);
-        return c.json({ error: failure.error }, failure.status);
+        return c.json({ error: failure.error, ...(failure.code ? { code: failure.code } : {}) }, failure.status);
       }
       if (project.store.unavailable) {
         const failure = workspaceProjects.projectFailure(project.store.unavailable, project.id);

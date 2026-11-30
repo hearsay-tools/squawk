@@ -25,7 +25,7 @@ export const defaultCliDeps = {
 export type CliDeps = typeof defaultCliDeps & {
   resolveCliHome: () => Home;
   readOwnVersion: () => string;
-  serveCommand: (home: Home, root: string, port: number, open: boolean, bindHost: string | undefined) => Promise<void>;
+  serveCommand: (home: Home, root: string | undefined, port: number, open: boolean, bindHost: string | undefined) => Promise<void>;
   serverCommand: typeof serverCommand;
   runCommand: (home: Home, root: string, task: string, workflow: string | undefined, model: string | undefined, access: TaskAccess) => Promise<void>;
   initCommand: (root: string) => void | Promise<void>;
@@ -46,6 +46,7 @@ Options:
       --no-workers            \`run\`: the task cannot start or resume Squawk workers
       --no-messaging          \`run\`: no new peer-task messages; worker messages and replies stay
       --no-open               don't open the browser
+      --no-project            \`serve\`: start with no boot project and register no folder
       --platform <id>         server-install target (ubuntu-vps | macosx-ngrok)
       --domain <host>         server-install (ubuntu-vps): host a SECOND, independent
                               cockpit for this domain (own nginx site + service + port).
@@ -78,6 +79,7 @@ const ROOT_OPTIONS = {
   'no-workers': { type: 'boolean', default: false },
   'no-messaging': { type: 'boolean', default: false },
   'no-open': { type: 'boolean', default: false },
+  'no-project': { type: 'boolean', default: false },
   platform: { type: 'string' },
   domain: { type: 'string' },
   'bind-host': { type: 'string' },
@@ -192,14 +194,27 @@ async function dispatch(deps: CliDeps): Promise<void> {
   if (printCliMetadata(deps, values, help)) return;
 
   const command = positionals[0] ?? 'serve';
+  if (values['no-project'] && command !== 'serve') {
+    deps.console.error('--no-project can only be used with `serve`');
+    deps.process.exitCode = 1;
+    return;
+  }
+  if (values['no-project'] && values.repo !== undefined) {
+    deps.console.error('--no-project cannot be combined with --repo');
+    deps.process.exitCode = 1;
+    return;
+  }
   const definition = cliCommand(command);
   if (definition?.parseMode === 'root') await prepareCommandRuntime(command, positionals.slice(1));
   const task = positionals.slice(1).join(' ').trim();
   homeEntry = cliCommand(command)?.homeEntry?.(positionals) ?? command;
-  const cwd = resolve(values.repo ?? deps.process.cwd());
-  const repoInfo = await deps.getRepoInfo(cwd);
-  const repoRoot = repoInfo?.root ?? cwd;
-  await admitProjectCommand(command, repoRoot);
+  let repoRoot = '';
+  if (!values['no-project']) {
+    const cwd = resolve(values.repo ?? deps.process.cwd());
+    const repoInfo = await deps.getRepoInfo(cwd);
+    repoRoot = repoInfo?.root ?? cwd;
+    await admitProjectCommand(command, repoRoot);
+  }
 
   if (definition?.parseMode === 'root') {
     const run = await definition.load();

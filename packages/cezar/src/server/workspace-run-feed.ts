@@ -44,7 +44,7 @@ export interface FeedStore {
 }
 
 export interface WorkspaceRunFeedDeps {
-  bootStore: FeedStore;
+  bootStore?: FeedStore | undefined;
   contexts: {
     ids(): string[];
     peek(projectId: string): { id: string; store: FeedStore } | undefined;
@@ -65,10 +65,10 @@ export interface WorkspaceRunFeed {
   seq(): number;
   /**
    * Attach one connection, synchronously, so the caller can write `ready` with `seq()` before any
-   * later frame. `bootProject` is the boot project's registry id as this connection resolved it.
-   * Returns the detach.
+   * later frame. `bootProject` is the boot project's registry id as this connection resolved it,
+   * or `null` when the server started with no boot project. Returns the detach.
    */
-  connect(bootProject: string, mode: WorkspaceRunFeedMode, write: WorkspaceFrameWriter): () => void;
+  connect(bootProject: string | null, mode: WorkspaceRunFeedMode, write: WorkspaceFrameWriter): () => void;
 }
 
 /**
@@ -207,7 +207,8 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
   };
 
   /** The boot store lives under the registry id its connection resolved, and under one id only. */
-  const attachBoot = (bootProject: string): void => {
+  const attachBoot = (bootProject: string | null): void => {
+    if (!deps.bootStore || bootProject === null) return;
     if (bootAttachedAs !== undefined && bootAttachedAs !== bootProject && attached.get(bootAttachedAs)?.store === deps.bootStore) {
       detach(bootAttachedAs);
     }

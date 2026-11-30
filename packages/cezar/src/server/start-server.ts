@@ -36,7 +36,8 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const squawkPort = deps.squawkPort ?? (() => listeningPort);
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
   const registeredProjects = () => workspaceProjects.listProjects();
-  const bootProjectId = deps.bootProjectId ?? 'default';
+  const hasBootProject = deps.repoRoot !== undefined;
+  const bootProjectId = hasBootProject ? (deps.bootProjectId ?? 'default') : undefined;
   const taskWebhooks = createTaskWebhooks(deps);
   // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
   // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
@@ -54,8 +55,10 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const projectForge = deps.projectForge ?? resolveRegistryForge;
   const archiveDeps: import('./archive-on-merge.ts').ArchiveOnMergeDeps = prepareBeforeTicks({ ownership: deps.ownership, homes: [deps.home] }, {
     projects: async () => {
+      const registered = await registeredProjects();
+      if (deps.repoRoot === undefined || bootProjectId === undefined) return registered;
       const boot = { id: bootProjectId, root: deps.repoRoot, status: 'ok' as const };
-      return [boot, ...(await registeredProjects()).filter(project => project.id !== bootProjectId && project.root !== deps.repoRoot)];
+      return [boot, ...registered.filter(project => project.id !== bootProjectId && project.root !== deps.repoRoot)];
     },
     enabled: async project => resolveArchiveOnMerge(await loadConfig(project.root, deps.home), await loadWorkspaceConfig(deps.home.workspaceConfig)).enabled,
     repository: async project => {
@@ -67,7 +70,9 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
       return repository.status === 'resolved' ? `https://${forge.remote.host}/${repository.handle.owner}/${repository.handle.name}` : undefined;
     },
     withStore: (project, work) => withProjectAdmission(projectPaths(project.root).write, function admittedStore() {
-      if (project.root === deps.repoRoot) return work(deps.store, id => deps.manager.isActive?.(id) ?? false, () => server.listening);
+      if (deps.repoRoot !== undefined && deps.store && deps.manager && project.root === deps.repoRoot) {
+        return work(deps.store, id => deps.manager?.isActive?.(id) ?? false, () => server.listening);
+      }
       return sharedContexts.withMaintenanceStore(project.id, (store, valid) =>
         work(store, id => sharedContexts.peek(project.id)?.manager.isActive(id) ?? false, valid));
     }, () => undefined),
@@ -120,10 +125,10 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     projectsReady,
   });
   const startBackgroundServices = () => {
-    if (!deps.store.unavailable) reportsIndex(deps.store).start();
+    if (deps.store && !deps.store.unavailable) reportsIndex(deps.store).start();
     void registeredProjects().then(async (projects) => {
-      const all = projects.some((project) => project.root === deps.repoRoot)
-        ? projects : [{ id: deps.bootProjectId ?? 'default', root: deps.repoRoot, status: 'ok' as const }, ...projects];
+      const all = deps.repoRoot === undefined || projects.some((project) => project.root === deps.repoRoot)
+        ? projects : [{ id: bootProjectId ?? 'default', root: deps.repoRoot, status: 'ok' as const }, ...projects];
       await prepareProjects(all, { ownership: deps.ownership, homes: [deps.home], stopped: lifecycle.stopped }); // before any touch below
       if (!lifecycle.stopped()) { archiveOnMerge.start(); completionActions.start(); }
       // #781: every registered project's preview leftovers, not only the boot project's.
@@ -133,16 +138,17 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
       // Not after a close that landed while the registry was being read: `disposeAll` has run, and
       // a warm-up started now would build contexts nothing will ever dispose.
       if (projectWarmupEnabled() && server.listening) {
-        const bootId = deps.bootProjectId ?? 'default';
-        void sharedContexts.warmAll(all.filter((project) => project.id !== bootId && project.root !== deps.repoRoot))
-          .catch(() => undefined);
+        const targets = deps.repoRoot === undefined
+          ? all
+          : all.filter((project) => project.id !== bootProjectId && project.root !== deps.repoRoot);
+        void sharedContexts.warmAll(targets).catch(() => undefined);
       }
       resolveProjectsReady(all);
     }).catch(() => { resolveProjectsReady([]); });
   };
   if (server.listening) startBackgroundServices();
   else server.once('listening', startBackgroundServices);
-  armPreview(deps.store, projectPaths(deps.repoRoot).write, deps.previewHost);
+  if (deps.store && deps.repoRoot !== undefined) armPreview(deps.store, projectPaths(deps.repoRoot).write, deps.previewHost);
   const previewSockets = createPreviewSockets({
     host: deps.previewHost, cockpitOrigin: () => cockpitOrigin,
     verify: (req) => verifyWsUpgrade(req, deps.bindHost),
@@ -160,7 +166,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const shutdownForRestart = async (): Promise<void> => {
     lifecycle.stop(); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
-    deps.store.persistence.flush();
+    deps.store?.persistence.flush();
     socketHub.close();
     // Dev servers run in their own process groups: they outlive Squawk unless stopped here.
     // A failed release must not abort the restart halfway, with the store flushed and the port still bound.
@@ -173,7 +179,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     });
     // Last, with no request left to serve: write what is still pending and release every claim,
     // so the replacement process finds the live runs nobody's, as a clean stop leaves them (#779).
-    deps.store.close();
+    deps.store?.close();
   };
   // The task webhook's thread links name the port the listener BOUND (#594 review): `--port 0`
   // asks for an ephemeral one, so the requested number is not an address. Deliveries queue
@@ -184,7 +190,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     listeningPort = bound;
     cockpitOrigin = cockpitOriginFor(deps.bindHost, bound);
     taskWebhooks.setOrigin(cockpitOrigin);
-    addressManager({ id: bootProjectId, manager: deps.manager });
+    if (bootProjectId !== undefined && deps.manager) addressManager({ id: bootProjectId, manager: deps.manager });
     for (const id of sharedContexts.ids()) {
       const context = sharedContexts.peek(id);
       if (context) addressManager(context);

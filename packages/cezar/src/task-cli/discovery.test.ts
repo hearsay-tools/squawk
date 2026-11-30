@@ -34,12 +34,12 @@ describe('discoverCockpit', () => {
   /** A fake cockpit serving health + the registry; resolves to its port. */
   const cockpit = async (
     projects: Array<ReturnType<typeof project>>,
-    bootProject = projects[0]?.id ?? 'boot',
-    healthOf: (repoRoot: string) => object = health,
+    bootProject: string | null = projects[0]?.id ?? 'boot',
+    healthOf: (repoRoot: string | null) => object = (root) => ({ ...health(root ?? '/'), repoRoot: root, bootProject }),
   ) => {
     const server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
-      if (req.url === '/api/v1/health') res.end(JSON.stringify(healthOf(projects[0]?.root ?? '/')));
+      if (req.url === '/api/v1/health') res.end(JSON.stringify(healthOf(bootProject === null ? null : (projects[0]?.root ?? '/'))));
       else if (req.url === '/api/v1/projects') res.end(JSON.stringify({ projects, bootProject, projectsDir: '/tmp' }));
       else { res.statusCode = 404; res.end('{"error":"not found"}'); }
     });
@@ -65,9 +65,10 @@ describe('discoverCockpit', () => {
   // added since (hearsay-tools/cezarion#2428 added settingsAdmin and remoteSettingsAdmin).
   it('discovers a cockpit whose health lacks capabilities added after its build', async () => {
     const repo = gitRepo();
-    const older = (repoRoot: string) => {
-      const { settingsAdmin: _settingsAdmin, remoteSettingsAdmin: _remoteSettingsAdmin, ...capabilities } = health(repoRoot).capabilities;
-      return { ...health(repoRoot), capabilities };
+    const older = (repoRoot: string | null) => {
+      const base = health(repoRoot ?? '/');
+      const { settingsAdmin: _settingsAdmin, remoteSettingsAdmin: _remoteSettingsAdmin, ...capabilities } = base.capabilities;
+      return { ...base, capabilities };
     };
     const port = await cockpit([project('mine', repo)], 'mine', older);
     expect((await discoverCockpit({ repoDir: repo, ports: [port] })).projectId).toBe('mine');
@@ -139,6 +140,15 @@ describe('discoverCockpit', () => {
   it('with --url pointing at nothing, reports the url as unreachable (exit 2)', async () => {
     const repo = gitRepo();
     const error = await discoverCockpit({ url: 'http://127.0.0.1:1', repoDir: repo }).catch((e: unknown) => e);
+    expect((error as TaskCliError).exitCode).toBe(2);
+    expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit' });
+  });
+
+  it('with --url pointing at a no-boot-project cockpit that does not serve this repo, fails with no-cockpit (exit 2)', async () => {
+    const repo = gitRepo();
+    const port = await cockpit([], null);
+    const error = await discoverCockpit({ url: `http://127.0.0.1:${port}`, repoDir: repo }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TaskCliError);
     expect((error as TaskCliError).exitCode).toBe(2);
     expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit' });
   });

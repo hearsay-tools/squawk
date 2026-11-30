@@ -17,7 +17,7 @@ const builtIns: readonly CliCommandDefinition[] = [
   { name: 'serve', usage: ["  cez                       start the cockpit (server + GUI) for the current repo"],
     parseMode: 'root', homeMode: 'unconditional', runtimeMode: 'always',
     load: async () => async ({ deps, home, repoRoot, values }) => {
-      await deps.serveCommand(home(), repoRoot, Number(values.port), !values['no-open'], values['bind-host']);
+      await deps.serveCommand(home(), values['no-project'] ? undefined : repoRoot, Number(values.port), !values['no-open'], values['bind-host']);
     },
   },
   { name: 'run', usage: ["  cez run \"<task>\"          run a task headless in the terminal"],

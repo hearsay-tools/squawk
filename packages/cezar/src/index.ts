@@ -34,12 +34,12 @@ warnLegacyEnv(process.env);
  * lookup. Undefined when registration was suppressed or the workspace is
  * unavailable; the server then derives a fallback on its own.
  */
-async function initWorkspace(repoRoot: string, home: Home): Promise<string | undefined> {
+async function initWorkspace(repoRoot: string | undefined, home: Home): Promise<string | undefined> {
   try {
     const { runMigrations } = await import('./workspace/migrations.ts');
     const { registerProject, shouldRegisterProject } = await import('./workspace/projects.ts');
-    await runMigrations({ bootRepoRoot: repoRoot, home });
-    if (await shouldRegisterProject(repoRoot)) return (await registerProject(repoRoot, 'local', home)).id;
+    await runMigrations({ bootRepoRoot: repoRoot ?? null, home });
+    if (repoRoot !== undefined && (await shouldRegisterProject(repoRoot))) return (await registerProject(repoRoot, 'local', home)).id;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[hsq] workspace registry unavailable (${message}) — continuing without it`);
