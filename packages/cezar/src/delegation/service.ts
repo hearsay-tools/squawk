@@ -11,7 +11,8 @@ import { assertConversationCapacity, commitAccepted, inboxEntryIn, inboxSlotsUse
   orphanedPeerMessage, resolvePair, takesPart, projectConversationEvents, reconcileConversationState, withReplyOutcome, type InboxEntry } from './conversations.ts';
 export { rootDelegation } from './conversations.ts';
 import { conversationCapacity } from './questions.ts';
-import { collectWorkerEvidence, revalidateRetainedWorkerResult, workerRevision } from './results.ts';
+import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResult, workerRevision } from './results.ts';
+import { summaryPage } from './worker-summary.ts';
 import { workerContextTask } from './context.ts';
 import { workerExecutionsOf } from './worker-executions.ts';
 import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from './execution-identity.ts';
@@ -61,6 +62,7 @@ import {
   peerWaitRequestSchema,
   type PeerWaitRequest,
   workerParamsSchema,
+  workerSummaryRequestSchema,
   workerCancelWaitRequestSchema,
   type WorkerCancelWaitRequest,
   type WorkerListPage,
@@ -71,6 +73,8 @@ import {
   type WorkerParams,
   type WorkerSpawnRequest,
   type WorkerSteerRequest,
+  type WorkerSummaryPage,
+  type WorkerSummaryRequest,
   type WorkerDestroyResult,
   type WorkerWait,
   type WorkerWaitRequest,
@@ -860,6 +864,15 @@ export class DelegationService {
   async stop(caller: Caller, params: WorkerParams) {
     const { project, worker } = this.target(caller, params, 'stop');
     return project.manager.requestWorkerStop(worker.id);
+  }
+  /** A line window of the worker's full final message: the text `collect` cuts at 4000 characters (hearsay-tools/squawk#4556). */
+  async summary(caller: Caller, params: WorkerParams, value: WorkerSummaryRequest): Promise<WorkerSummaryPage> {
+    const request = workerSummaryRequestSchema.parse(value);
+    const { project, worker } = this.target(caller, params, 'inspect');
+    const message = finalWorkerMessage(worker, await project.store.eventLog.readEventsAsync(worker.id));
+    if (!message) throw new DelegationPolicyError('incompatible_state', 'Worker has no final message yet');
+    return { workerId: worker.id, revision: workerRevision(worker), source: message.source, seq: message.seq,
+      ...summaryPage(project.store.redaction.redactText(message.text), request.offset, request.limit) };
   }
   async diff(caller: Caller, params: WorkerParams) {
     const { project, worker } = this.target(caller, params, 'diff');

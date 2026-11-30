@@ -5,7 +5,7 @@ import { ZodError } from 'zod';
 import { z } from 'zod';
 import { discoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
 import { conversationSendRequestSchema, conversationInspectRequestSchema, conversationCancelRequestSchema, inboxReceiptRequestSchema, requestWaitRequestSchema } from '@open-mercato/cezar-contract/conversations';
-import { workerListQuerySchema, workerCancelWaitRequestSchema, workerSpawnRequestSchema, workerSteerRequestSchema, workerWaitRequestSchema, workerParamsSchema, workerEmptyRequestSchema, workerDestroyRequestSchema, peerWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
+import { workerListQuerySchema, workerCancelWaitRequestSchema, workerSpawnRequestSchema, workerSteerRequestSchema, workerWaitRequestSchema, workerParamsSchema, workerSummaryRequestSchema, workerEmptyRequestSchema, workerDestroyRequestSchema, peerWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../server/validators.ts';
 import { isLoopbackHostHeader } from '../server/capabilities.ts';
 import { CredentialRegistry, type Caller } from './credentials.ts';
@@ -79,6 +79,7 @@ export function createDelegationRoutes(service: DelegationService, credentials: 
       const result = await service.destroy(c.get('caller'), c.req.valid('param'), c.req.valid('json'));
       return result.state === 'incomplete' ? c.json(result, 409) : c.json(result, 200);
     })
+    .post('/:workerId/summary', paramZodValidator(workerParamsSchema, invalid), jsonZodValidator(workerSummaryRequestSchema, { ...invalid, absent: {}, malformed: null }), async c => c.json(await service.summary(c.get('caller'), c.req.valid('param'), c.req.valid('json')), 200))
     .get('/:workerId/diff', paramZodValidator(workerParamsSchema, invalid), async c => c.json(await service.diff(c.get('caller'), c.req.valid('param')), 200));
 }
 export type DelegationRoutes = ReturnType<typeof createDelegationRoutes>;
