@@ -197,3 +197,142 @@ export const removeHostResponseSchema = z.object({
   id: hostIdSchema,
 });
 export type RemoveHostResponse = z.infer<typeof removeHostResponseSchema>;
+
+/** Starter install id (a main Squawk home's `installId`), 1–128 chars with no control chars. */
+export const hostStarterInstallIdSchema = z
+  .string()
+  .trim()
+  .min(1, 'starterInstallId must not be empty')
+  .max(128, 'starterInstallId must be at most 128 characters')
+  .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
+    message: 'starterInstallId must not contain control characters',
+  });
+export type HostStarterInstallId = z.infer<typeof hostStarterInstallIdSchema>;
+
+/** Persistence-checked start methods for remote `hsq serve` (spec § Architecture 2 step 3). */
+export const hostServerStartMethodSchema = z.enum(['systemd-user', 'detached']);
+export type HostServerStartMethod = z.infer<typeof hostServerStartMethodSchema>;
+
+/** Phase of a start claim row in `<state>/host-server.db`. */
+export const hostServerClaimPhaseSchema = z.enum(['starting', 'running']);
+export type HostServerClaimPhase = z.infer<typeof hostServerClaimPhaseSchema>;
+
+/** Public summary of a live start claim in `hsq host-server status --json`. */
+export const hostServerClaimSummarySchema = z.object({
+  pid: z.number().int().positive(),
+  phase: hostServerClaimPhaseSchema,
+  port: hostPortSchema.nullable(),
+  version: z.string().min(1),
+  starterInstallId: hostStarterInstallIdSchema,
+  managedByStarter: z.boolean().optional(),
+});
+export type HostServerClaimSummary = z.infer<typeof hostServerClaimSummarySchema>;
+
+/** Live cockpit lease summary reported by `hsq host-server status --json`. */
+export const hostServerLeaseSummarySchema = z.object({
+  pid: z.number().int().positive(),
+  port: hostPortSchema,
+  instance: z.string(),
+  installId: z.string().min(1).max(128),
+});
+export type HostServerLeaseSummary = z.infer<typeof hostServerLeaseSummarySchema>;
+
+/** Output contract of `hsq host-server ensure --json` (parsed by S3b over SSH). */
+export const hostServerEnsureResultSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ready'),
+    ownership: z.enum(['managed', 'unmanaged']),
+    port: hostPortSchema,
+    pid: z.number().int().positive().optional(),
+    version: z.string().min(1).optional(),
+    starterInstallId: hostStarterInstallIdSchema.optional(),
+    managedByStarter: z.boolean().optional(),
+    startMethod: hostServerStartMethodSchema.optional(),
+    installId: z.string().min(1).max(128).optional(),
+  }),
+  z.object({
+    status: z.literal('paused'),
+    starterInstallId: hostStarterInstallIdSchema,
+    installId: z.string().min(1).max(128).optional(),
+  }),
+  z.object({
+    status: z.literal('unreachable'),
+    port: hostPortSchema,
+    reason: z.string().min(1),
+    installId: z.string().min(1).max(128).optional(),
+  }),
+  z.object({
+    status: z.literal('several-servers'),
+    ports: z.array(hostPortSchema).min(2),
+    reason: z.string().min(1),
+    installId: z.string().min(1).max(128).optional(),
+  }),
+  z.object({
+    status: z.literal('cannot-persist'),
+    operatorCommand: z.string().min(1),
+    reason: z.string().min(1),
+    installId: z.string().min(1).max(128).optional(),
+  }),
+  z.object({
+    status: z.literal('error'),
+    code: z.enum(['unreadable-store', 'timeout', 'start-failed', 'invalid-input']),
+    error: z.string().min(1),
+    dbPath: z.string().min(1).optional(),
+  }),
+]);
+export type HostServerEnsureResult = z.infer<typeof hostServerEnsureResultSchema>;
+
+/** Output contract of `hsq host-server status --json`. */
+export const hostServerStatusResultSchema = z.object({
+  ok: z.literal(true),
+  version: z.string().min(1),
+  installId: z.string().min(1).max(128).nullable(),
+  dbPath: z.string().min(1),
+  paused: z.boolean(),
+  claim: hostServerClaimSummarySchema.nullable(),
+  leases: z.array(hostServerLeaseSummarySchema),
+  state: z.enum(['ready', 'starting', 'paused', 'stopped', 'several-servers', 'unreachable']),
+});
+export type HostServerStatusResult = z.infer<typeof hostServerStatusResultSchema>;
+
+/** Output contract of `hsq host-server stop --json`. */
+export const hostServerStopResultSchema = z.object({
+  ok: z.literal(true),
+  action: z.literal('stop'),
+  starterInstallId: hostStarterInstallIdSchema,
+  paused: z.literal(true),
+  stopped: z.boolean(),
+  pid: z.number().int().positive().optional(),
+  phase: hostServerClaimPhaseSchema.optional(),
+  port: hostPortSchema.nullable().optional(),
+  reason: z.enum([
+    'stopped',
+    'already-exited',
+    'signal-failed',
+    'no-managed-server',
+    'owned-by-other-home',
+    'unverifiable-process',
+  ]).optional(),
+});
+export type HostServerStopResult = z.infer<typeof hostServerStopResultSchema>;
+
+/** Output contract of `hsq host-server resume --json`. */
+export const hostServerResumeResultSchema = z.object({
+  ok: z.literal(true),
+  action: z.literal('resume'),
+  starterInstallId: hostStarterInstallIdSchema,
+  paused: z.literal(false),
+  wasPaused: z.boolean(),
+});
+export type HostServerResumeResult = z.infer<typeof hostServerResumeResultSchema>;
+
+/** Output contract of `hsq host-server install-runtime --json`. */
+export const hostServerInstallRuntimeResultSchema = z.object({
+  ok: z.literal(true),
+  action: z.literal('install-runtime'),
+  version: z.string().min(1),
+  runtimeDir: z.string().min(1),
+  alreadyInstalled: z.boolean(),
+  prunedVersions: z.array(z.string()),
+});
+export type HostServerInstallRuntimeResult = z.infer<typeof hostServerInstallRuntimeResultSchema>;

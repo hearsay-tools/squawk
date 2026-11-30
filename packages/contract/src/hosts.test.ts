@@ -2,9 +2,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   HOST_NOT_CONNECTED_REASON,
+  HOST_STATES,
   createHostInputSchema,
   hostEntrySchema,
   hostIdSchema,
+  hostServerEnsureResultSchema,
+  hostServerInstallRuntimeResultSchema,
+  hostServerResumeResultSchema,
+  hostServerStatusResultSchema,
+  hostServerStopResultSchema,
+  hostStarterInstallIdSchema,
   hostsRegistryFileSchema,
   slugHostId,
   updateHostInputSchema,
@@ -67,5 +74,88 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(updateHostInputSchema.safeParse({ port: null }).success).toBe(true);
     expect(updateHostInputSchema.safeParse({ port: 0 }).success).toBe(false);
     expect(updateHostInputSchema.safeParse({ port: 70000 }).success).toBe(false);
+  });
+
+  it('validates hsq host-server JSON contracts without widening HOST_STATES in S3a (hearsay-tools/squawk#4539)', () => {
+    expect(HOST_STATES).toEqual(['unreachable']);
+    expect(hostStarterInstallIdSchema.safeParse('home-1').success).toBe(true);
+    expect(hostStarterInstallIdSchema.safeParse('').success).toBe(false);
+    expect(hostStarterInstallIdSchema.safeParse('bad\nid').success).toBe(false);
+
+    expect(hostServerEnsureResultSchema.parse({
+      status: 'ready',
+      ownership: 'managed',
+      port: 4321,
+      pid: 1234,
+      version: '0.19.0',
+      starterInstallId: 'main-home-1',
+      managedByStarter: true,
+      startMethod: 'systemd-user',
+    }).status).toBe('ready');
+    expect(hostServerEnsureResultSchema.parse({
+      status: 'paused',
+      starterInstallId: 'main-home-1',
+    }).status).toBe('paused');
+    expect(hostServerEnsureResultSchema.parse({
+      status: 'unreachable',
+      port: 4322,
+      reason: 'no server on port 4322',
+    }).status).toBe('unreachable');
+    expect(hostServerEnsureResultSchema.parse({
+      status: 'several-servers',
+      ports: [4321, 4322],
+      reason: 'multiple unmanaged servers are running',
+    }).status).toBe('several-servers');
+    expect(hostServerEnsureResultSchema.parse({
+      status: 'cannot-persist',
+      operatorCommand: 'loginctl enable-linger alice',
+      reason: 'linger is disabled and logind terminates user processes',
+    }).status).toBe('cannot-persist');
+    expect(hostServerEnsureResultSchema.parse({
+      status: 'error',
+      code: 'unreadable-store',
+      error: 'corrupt database',
+      dbPath: '/state/host-server.db',
+    }).status).toBe('error');
+
+    expect(hostServerStatusResultSchema.parse({
+      ok: true,
+      version: '0.19.0',
+      installId: 'remote-home-1',
+      dbPath: '/state/host-server.db',
+      paused: false,
+      claim: null,
+      leases: [],
+      state: 'stopped',
+    }).state).toBe('stopped');
+
+    expect(hostServerStopResultSchema.parse({
+      ok: true,
+      action: 'stop',
+      starterInstallId: 'main-home-1',
+      paused: true,
+      stopped: true,
+      pid: 999,
+      phase: 'starting',
+      port: null,
+      reason: 'stopped',
+    }).stopped).toBe(true);
+
+    expect(hostServerResumeResultSchema.parse({
+      ok: true,
+      action: 'resume',
+      starterInstallId: 'main-home-1',
+      paused: false,
+      wasPaused: true,
+    }).wasPaused).toBe(true);
+
+    expect(hostServerInstallRuntimeResultSchema.parse({
+      ok: true,
+      action: 'install-runtime',
+      version: '0.19.0',
+      runtimeDir: '/data/runtime/0.19.0',
+      alreadyInstalled: false,
+      prunedVersions: ['0.18.0'],
+    }).prunedVersions).toEqual(['0.18.0']);
   });
 });
