@@ -1,8 +1,10 @@
 import './built-in-wait-kinds.testkit.ts';
 import { projectPaths } from './project-paths.ts';
+import { existsSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { serveCommand, defaultServeDeps, type ServeDeps } from './serve-command.ts';
+import { hostServerDbPath } from './host-server-store.ts';
 import { testHome } from './home/test-home.testkit.ts';
 import type { WorkerCleanupFactory } from './delegation/service.ts';
 
@@ -24,7 +26,17 @@ function fixture() {
     listening: true,
     address: vi.fn<() => { address: string; port: number } | string | null>(() => ({ address: '127.0.0.1', port: 4322 })),
   });
-  const processStub = Object.assign(new EventEmitter(), { exit: vi.fn(), cwd: vi.fn(() => '/work') });
+  const processStub = Object.assign(new EventEmitter(), { pid: 4242, exit: vi.fn(), cwd: vi.fn(() => '/work') });
+  const claimHostServerStart = vi.fn<ServeDeps['claimHostServerStart']>(() => ({
+    outcome: 'claimed',
+    replaced: false,
+    claim: { pid: 4242, startToken: 'tok-4242', phase: 'starting', port: null, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
+  }));
+  const markHostServerRunning = vi.fn<ServeDeps['markHostServerRunning']>(() => ({
+    outcome: 'running',
+    claim: { pid: 4242, startToken: 'tok-4242', phase: 'running', port: 4322, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
+  }));
+  const ownProcessStartToken = vi.fn(() => 'tok-4242');
   const effects = {
     ...defaultServeDeps,
     CockpitOwnership: vi.fn(function () { return ownership; }),
@@ -59,6 +71,9 @@ function fixture() {
     ignoreHangupOffTerminal: vi.fn(),
     waitForHealth: vi.fn().mockResolvedValue(true),
     openUrl: vi.fn(),
+    claimHostServerStart,
+    markHostServerRunning,
+    ownProcessStartToken,
     sweepMergedBranches: vi.fn().mockResolvedValue(undefined),
     process: processStub,
     console: { log: vi.fn(), error: vi.fn() },
@@ -325,5 +340,54 @@ describe('serveCommand', () => {
     expect(startArgs.bootProjectId).toBeUndefined();
     expect(startArgs.createRunner).toBe(f.effects.createRunner);
     expect(f.effects.printServeBanner).toHaveBeenCalledWith('1.2.3', undefined, null, [], 'http://127.0.0.1:4322');
+    expect(f.effects.claimHostServerStart).not.toHaveBeenCalled();
+    expect(f.effects.markHostServerRunning).not.toHaveBeenCalled();
+    expect(existsSync(hostServerDbPath(f.home))).toBe(false);
+  });
+
+  it('claims starting as its first action under --start-claim and promotes to running after listening', async () => {
+    const f = fixture();
+    await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.claimHostServerStart).toHaveBeenCalledWith(f.home, {
+      pid: 4242,
+      startToken: 'tok-4242',
+      version: '1.2.3',
+      starterInstallId: 'main-1',
+    });
+    expect(f.effects.claimHostServerStart).toHaveBeenCalledBefore(f.effects.acquireServeListener);
+    expect(f.effects.startServer).toHaveBeenCalledBefore(f.effects.markHostServerRunning);
+    expect(f.effects.markHostServerRunning).toHaveBeenCalledWith(f.home, {
+      pid: 4242,
+      startToken: 'tok-4242',
+      port: 4322,
+      starterInstallId: 'main-1',
+    });
+  });
+
+  it.each([
+    ['already-claimed', {
+      outcome: 'already-claimed' as const,
+      claim: { pid: 9999, startToken: 'tok-9999', phase: 'running' as const, port: 4321, version: '1.2.3', starterInstallId: 'main-1', updatedAt: '' },
+    }],
+    ['paused', { outcome: 'paused' as const, starterInstallId: 'main-1' }],
+  ])('exits before opening anything when --start-claim returns %s', async (_label, outcome) => {
+    const f = fixture();
+    f.effects.claimHostServerStart.mockReturnValue(outcome);
+    await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.CockpitOwnership).not.toHaveBeenCalled();
+    expect(f.effects.acquireServeListener).not.toHaveBeenCalled();
+    expect(f.effects.initWorkspace).not.toHaveBeenCalled();
+    expect(f.effects.DelegationController.start).not.toHaveBeenCalled();
+    expect(f.effects.startServer).not.toHaveBeenCalled();
+    expect(f.effects.markHostServerRunning).not.toHaveBeenCalled();
+  });
+
+  it('stops cleanly if a pause record commits before the server promotes its claim to running', async () => {
+    const f = fixture();
+    f.effects.markHostServerRunning.mockReturnValue({ outcome: 'paused', starterInstallId: 'main-1' });
+    await serveCommand(f.home, undefined, 0, false, '127.0.0.1', f.deps, { startClaim: 'main-1' });
+    expect(f.effects.stopServe).toHaveBeenCalledWith(f.server, 'SIGTERM', { store: undefined });
+    expect(f.processStub.exit).toHaveBeenCalledWith(0);
+    expect(f.effects.printServeBanner).not.toHaveBeenCalled();
   });
 });

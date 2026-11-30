@@ -118,6 +118,23 @@ describe('main dispatch', () => {
     expect(withRun.deps.runCommand).not.toHaveBeenCalled();
   });
 
+  it('forwards --start-claim on serve and rejects invalid or non-serve usage', async () => {
+    const ok = fixture(['serve', '--no-project', '--no-open', '--port', '0', '--bind-host', '127.0.0.1', '--start-claim', 'main-home-1']);
+    await ok.run();
+    expect(ok.processStub.exitCode).toBeUndefined();
+    expect(ok.deps.serveCommand).toHaveBeenCalledExactlyOnceWith(ok.home, undefined, 0, false, '127.0.0.1', { startClaim: 'main-home-1' });
+
+    const nonServe = fixture(['run', '--start-claim', 'main-home-1', 'do something']);
+    await nonServe.run();
+    expect(nonServe.processStub.exitCode).toBe(1);
+    expect(nonServe.deps.runCommand).not.toHaveBeenCalled();
+
+    const blank = fixture(['serve', '--start-claim', '   ']);
+    await blank.run();
+    expect(blank.processStub.exitCode).toBe(1);
+    expect(blank.deps.serveCommand).not.toHaveBeenCalled();
+  });
+
   it('joins and trims run positionals while forwarding workflow, model, and denied access', async () => {
     const f = fixture(['run', '  first', 'second  ', '--workflow', 'checks', '--model', 'chosen-model', '--no-workers', '--no-messaging']);
     await f.run();

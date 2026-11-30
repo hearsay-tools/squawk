@@ -4,6 +4,7 @@ import { builtInCliCommand } from './built-in-cli-commands.ts';
 import { commandText, oldCommandNotice } from './home/command.ts';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
+import { hostStarterInstallIdSchema } from '@open-mercato/cezar-contract/hosts';
 import { operatorHomeEntry, prepareOperatorHome } from './home/entry.ts';
 import { bindManagedCliHome } from './managed-install/runtime-home.ts';
 import type { Home } from './home/home.ts';
@@ -11,6 +12,7 @@ import { runSubcommand, prepareCommandRuntime } from './subcommands.ts';
 import { getRepoInfo } from './core/git.ts';
 import { projectPaths } from './project-paths.ts';
 import { assertProjectAdmitted, projectAdmissionRefusal } from './server/cockpit-ownership.ts';
+import type { ServeCommandOptions } from './serve-command.ts';
 import type { serverCommand } from './server-command.ts';
 import type { TaskAccess } from './headless-run.ts';
 
@@ -25,7 +27,14 @@ export const defaultCliDeps = {
 export type CliDeps = typeof defaultCliDeps & {
   resolveCliHome: () => Home;
   readOwnVersion: () => string;
-  serveCommand: (home: Home, root: string | undefined, port: number, open: boolean, bindHost: string | undefined) => Promise<void>;
+  serveCommand: (
+    home: Home,
+    root: string | undefined,
+    port: number,
+    open: boolean,
+    bindHost: string | undefined,
+    options?: ServeCommandOptions,
+  ) => Promise<void>;
   serverCommand: typeof serverCommand;
   runCommand: (home: Home, root: string, task: string, workflow: string | undefined, model: string | undefined, access: TaskAccess) => Promise<void>;
   initCommand: (root: string) => void | Promise<void>;
@@ -47,6 +56,7 @@ Options:
       --no-messaging          \`run\`: no new peer-task messages; worker messages and replies stay
       --no-open               don't open the browser
       --no-project            \`serve\`: start with no boot project and register no folder
+      --start-claim <id>      \`serve\`: claim the remote host-server slot for this starter home
       --platform <id>         server-install target (ubuntu-vps | macosx-ngrok)
       --domain <host>         server-install (ubuntu-vps): host a SECOND, independent
                               cockpit for this domain (own nginx site + service + port).
@@ -80,6 +90,7 @@ const ROOT_OPTIONS = {
   'no-messaging': { type: 'boolean', default: false },
   'no-open': { type: 'boolean', default: false },
   'no-project': { type: 'boolean', default: false },
+  'start-claim': { type: 'string' },
   platform: { type: 'string' },
   domain: { type: 'string' },
   'bind-host': { type: 'string' },
@@ -149,6 +160,20 @@ export async function main(deps: CliDeps): Promise<void> {
   return dispatch(deps);
 }
 
+function validateServeFlags(
+  command: string,
+  values: { 'no-project'?: boolean; repo?: string; 'start-claim'?: string },
+): string | undefined {
+  if (values['no-project'] && command !== 'serve') return '--no-project can only be used with `serve`';
+  if (values['no-project'] && values.repo !== undefined) return '--no-project cannot be combined with --repo';
+  if (values['start-claim'] !== undefined) {
+    if (command !== 'serve') return '--start-claim can only be used with `serve`';
+    const validClaim = hostStarterInstallIdSchema.safeParse(values['start-claim']);
+    if (!validClaim.success) return `--start-claim: ${validClaim.error.issues[0]?.message ?? 'invalid starter id'}`;
+  }
+  return undefined;
+}
+
 /** Metadata exits before project admission or home preparation. */
 function printCliMetadata(deps: CliDeps, values: { version?: boolean; help?: boolean }, help: () => string): boolean {
   if (values.version) {
@@ -194,13 +219,9 @@ async function dispatch(deps: CliDeps): Promise<void> {
   if (printCliMetadata(deps, values, help)) return;
 
   const command = positionals[0] ?? 'serve';
-  if (values['no-project'] && command !== 'serve') {
-    deps.console.error('--no-project can only be used with `serve`');
-    deps.process.exitCode = 1;
-    return;
-  }
-  if (values['no-project'] && values.repo !== undefined) {
-    deps.console.error('--no-project cannot be combined with --repo');
+  const flagError = validateServeFlags(command, values);
+  if (flagError !== undefined) {
+    deps.console.error(flagError);
     deps.process.exitCode = 1;
     return;
   }

@@ -122,7 +122,7 @@ main({
     await prepareCommandRuntime(`server-${args[0]}`);
     return (await import('./server-command.ts')).serverCommand(...args);
   },
-  serveCommand: async (...args) => {
+  serveCommand: async (home, root, port, open, bindHost, options) => {
     await prepareCommandRuntime('serve');
     const { serveCommand, defaultServeDeps } = await import('./serve-command.ts');
     const { openStore } = await import('./project-commands.ts');
@@ -144,7 +144,7 @@ main({
         return RunStore.unavailable(projectPaths(repoRoot).write, error);
       }
     };
-    return serveCommand(...args, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnName, readOwnVersion, workerCleanup: workerCleanups() });
+    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnName, readOwnVersion, workerCleanup: workerCleanups() }, options);
   },
 }).catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));

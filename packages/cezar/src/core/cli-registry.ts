@@ -11,6 +11,7 @@ export interface RootCommandContext {
   values: {
     port?: string; repo?: string; workflow?: string; model?: string;
     'no-open'?: boolean; 'no-project'?: boolean; 'no-workers'?: boolean; 'no-messaging'?: boolean;
+    'start-claim'?: string;
     platform?: string; domain?: string; 'bind-host'?: string; 'external-proxy'?: boolean;
     yes?: boolean; reconfigure?: string; reinstall?: boolean;
   };
