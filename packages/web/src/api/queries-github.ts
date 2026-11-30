@@ -274,7 +274,7 @@ function cappedNumbers(numbers: Iterable<number>): number[] {
 export function useReferenceProjectId(): string | undefined {
   const scope = useProjectScope()
   const health = useHealth()
-  return scope.projectId ?? health.data?.bootProject
+  return scope.projectId ?? health.data?.bootProject ?? undefined
 }
 
 /**

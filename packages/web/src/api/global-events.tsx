@@ -209,12 +209,12 @@ function bootProjectOf(queryClient: QueryClient): string | undefined {
   // that cache is workspace-led. Health is scope-led, so a mounted non-boot project reads a
   // different entry than the unscoped bootstrap — fall back to `'default'` health last.
   const registry = queryClient.getQueryData<ProjectsResponse>(workspaceQueryKeys.projects)
-  const fromRegistry = registry?.bootProject
-  if (typeof fromRegistry === 'string' && fromRegistry !== '') return fromRegistry
-  return (
+  if (registry?.bootProject === null) return undefined
+  if (typeof registry?.bootProject === 'string' && registry.bootProject !== '') return registry.bootProject
+  const healthBoot =
     queryClient.getQueryData<HealthResponse>(queryKeys.health)?.bootProject ??
     queryClient.getQueryData<HealthResponse>(['default', 'health'])?.bootProject
-  )
+  return healthBoot ?? undefined
 }
 
 /** Sidebar groups key the boot project as `'default'` (`useProjectRuns(..., boot)`); every other

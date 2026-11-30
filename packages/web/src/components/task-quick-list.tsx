@@ -832,11 +832,11 @@ function GroupSweepButton({
  * stream, Step 3.2), the router for which row is open, and the sidebar Active/Automations context —
  * independent of the Tasks table's own tabs.
  */
-export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, boot = false }: { showViewControls?: boolean; projectId?: string | undefined; boot?: boolean }) {
+export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, boot = false, enabled = true }: { showViewControls?: boolean; projectId?: string | undefined; boot?: boolean; enabled?: boolean }) {
   const onNavigate = useSidebarNavigate()
   const scope = explicitProjectId ?? queryScope()
-  const runs = useProjectRuns(scope, true, boot)
-  const uiState = useProjectUiState(scope, true, boot)
+  const runs = useProjectRuns(scope, enabled, boot)
+  const uiState = useProjectUiState(scope, enabled, boot)
   const sidebarLimits = uiState.data?.sidebarLimits ?? {}
   const pin = usePinRun(projectAddress({ projectId: scope, boot }))
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)

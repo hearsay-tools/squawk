@@ -117,7 +117,7 @@ function renderAt(
     runsIndex,
   }: {
     seed?: boolean
-    health?: typeof HEALTH | null
+    health?: (Omit<typeof HEALTH, 'bootProject' | 'repoRoot'> & { bootProject: string | null; repoRoot: string | null }) | null
     registry?: ProjectsResponse | null
     uiState?: WorkspaceUiState | Record<string, unknown> | null
     runsIndex?: RunsIndexResponse | null
@@ -846,5 +846,39 @@ describe('/new query params', () => {
     renderAt('/new')
     expect(routeName()).toBe('new')
     expect(textarea().value).toBe('')
+  })
+})
+
+describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
+  const NO_BOOT_HEALTH = { ...HEALTH, bootProject: null, repoRoot: null, projects: [] }
+  const EMPTY_REGISTRY: ProjectsResponse = { projects: [], bootProject: null, projectsDir: '~/cezar/projects' }
+
+  it('renders the empty no-projects state on bare / when zero projects are registered', () => {
+    renderAt('/', { health: NO_BOOT_HEALTH, registry: EMPTY_REGISTRY })
+    expect(routeName()).toBe('no-projects')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('No projects yet')
+    expect(document.querySelector('[data-action="empty-open-local"]')).not.toBeNull()
+    expect(document.querySelector('[data-action="empty-clone-github"]')).not.toBeNull()
+    expect(document.querySelector('[data-action="empty-create-project"]')).not.toBeNull()
+  })
+
+  it('renders the empty no-projects state on /p/default when zero projects are registered', () => {
+    renderAt('/p/default/', { health: NO_BOOT_HEALTH, registry: EMPTY_REGISTRY })
+    expect(routeName()).toBe('no-projects')
+  })
+
+  it('redirects bare / to the first usable registered project when bootProject is null', () => {
+    renderAt('/', {
+      health: { ...NO_BOOT_HEALTH, projects: [{ id: 'other', name: 'other-repo' }] },
+      registry: { projects: [REGISTRY.projects[1]!], bootProject: null, projectsDir: '~/cezar/projects' },
+    })
+    expect(currentPathname()).toBe('/p/other/')
+  })
+
+  it('shows the unknown-project screen with an Add a project link when zero projects exist', () => {
+    renderAt('/p/missing/', { health: NO_BOOT_HEALTH, registry: EMPTY_REGISTRY })
+    expect(routeName()).toBe('unknown-project')
+    const link = screen.getByRole('link', { name: 'Add a project' })
+    expect(link.getAttribute('href')).toBe('/')
   })
 })

@@ -69,10 +69,11 @@ export function useOpenTargets() {
 }
 
 /** The authoritative run list. */
-export function useRuns() {
+export function useRuns(enabled = true) {
   return useQuery({
     queryKey: queryKeys.runs.list(),
     queryFn: ({ signal }) => getRuns(projectAddress(), { signal }),
+    enabled,
   })
 }
 

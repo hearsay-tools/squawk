@@ -77,15 +77,15 @@ function project(id: 'boot' | 'demo') {
  *
  *  `registry` overrides the seeded entries — a folder that has gone missing, or a workspace
  *  holding only the boot project. */
-function seededClient({ registry }: { registry?: ProjectListEntry[] } = {}) {
+function seededClient({ registry, bootProject = 'boot' }: { registry?: ProjectListEntry[]; bootProject?: string | null } = {}) {
   const client = createQueryClient()
   client.setQueryData(queryKeys.health, {
-    bootProject: 'boot',
+    bootProject,
     capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false },
   })
   client.setQueryData(workspaceQueryKeys.projects, {
     projects: registry ?? [project('boot'), project('demo')],
-    bootProject: 'boot',
+    bootProject,
     projectsDir: '~/cezar/projects',
   })
   client.setQueryData(workspaceQueryKeys.config, {
@@ -226,5 +226,28 @@ describe('the General page', () => {
     // "folder not found" alone does not say what to do about it; the hint points at the Remove
     // field rendered directly below.
     expect(status.textContent).toContain('remove it below')
+  })
+
+  it('allows removing the last project when bootProject is null and navigates to /', async () => {
+    const client = seededClient({ registry: [project('demo')], bootProject: null })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/p/demo/settings']}>
+          <ListViewProvider>
+            <AppRoutes />
+          </ListViewProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const remove = await screen.findByRole('button', { name: /^Remove demo-project from the workspace/ })
+    expect(remove.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(remove)
+    await screen.findByRole('alertdialog')
+    // Clear the registry cache as the invalidation refetch would so `/` renders no-projects.
+    client.setQueryData(workspaceQueryKeys.projects, { projects: [], bootProject: null, projectsDir: '~/cezar/projects' })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from list' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-route="no-projects"]')).not.toBeNull()
+    })
   })
 })

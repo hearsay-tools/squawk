@@ -6,7 +6,7 @@ import { queryKeys, useConfig, useHealth } from './queries'
 import { useResolvedRunner } from './runners'
 
 export function useRunnerSkills(runner?: Runner, account?: string | null, enabled = true) {
-  const config = useConfig()
+  const config = useConfig(undefined, enabled)
   const health = useHealth()
   // The caller's runner, or the stored default, can name a runner whose plugin did not load. The
   // request names the runner the server would run instead (hearsay-tools/squawk#4200).
