@@ -16,11 +16,42 @@ function isWhitespace(ch: string | undefined): boolean {
   return ch !== undefined && /\s/.test(ch);
 }
 
+function findClosingQuote(value: string, start: number, quote: '"' | "'"): number {
+  for (let i = start; i < value.length; i++) {
+    const ch = value[i]!;
+    if (ch === '\\' && quote === '"') {
+      i++;
+      continue;
+    }
+    if (ch === quote) return i;
+  }
+  return -1;
+}
+
+function scanUnquotedRun(value: string, start: number): number {
+  let i = start;
+  while (i < value.length && !isWhitespace(value[i])) {
+    const ch = value[i]!;
+    if (ch === '\\' && i + 1 < value.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const close = findClosingQuote(value, i + 1, ch);
+      if (close < 0) return value.length;
+      i = close + 1;
+      continue;
+    }
+    i++;
+  }
+  return i;
+}
+
 /**
  * Quote-aware tokenization for a `Host` directive's argument list:
  * - `#` starts a comment only at a token boundary (preserving embedded `#` such as `build#blue`).
- * - Quoted arguments remain a single token so whitespace inside quotes fails schema validation as
- *   a whole instead of emitting inner words as suggestions.
+ * - Quoted arguments (including backslash-escaped quotes in double quotes) and escaped spaces
+ *   remain a single token so whitespace inside them fails schema validation as a whole.
  */
 function tokenizeHostArgs(value: string): string[] {
   const tokens: string[] = [];
@@ -32,7 +63,7 @@ function tokenizeHostArgs(value: string): string[] {
 
     const ch = value[i]!;
     if (ch === '"' || ch === "'") {
-      const close = value.indexOf(ch, i + 1);
+      const close = findClosingQuote(value, i + 1, ch);
       if (close < 0) {
         tokens.push(value.slice(i));
         break;
@@ -42,16 +73,15 @@ function tokenizeHostArgs(value: string): string[] {
         i = close + 1;
         continue;
       }
-      const start = i;
-      i = close + 1;
-      while (i < value.length && !isWhitespace(value[i])) i++;
-      tokens.push(value.slice(start, i));
+      const end = scanUnquotedRun(value, close + 1);
+      tokens.push(value.slice(i, end));
+      i = end;
       continue;
     }
 
-    const start = i;
-    while (i < value.length && !isWhitespace(value[i])) i++;
-    tokens.push(value.slice(start, i));
+    const end = scanUnquotedRun(value, i);
+    tokens.push(value.slice(i, end));
+    i = end;
   }
 
   return tokens;

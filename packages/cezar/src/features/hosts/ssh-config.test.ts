@@ -25,7 +25,7 @@ describe('read-only ~/.ssh/config alias discovery (hearsay-tools/squawk#4537)', 
       'host=gpu.box # inline comment words',
       'HOST = "staging-1" prod-1 -badflag # trailing note',
       'Host build#blue # token-boundary comment',
-      'Host "one two three" "four five"extra "unclosed six',
+      'Host "one two three" "one \\" two three" "four five"extra foo"mid quote"bar foo\\ bar "unclosed six',
       'Host *',
       '  ServerAliveInterval 60',
     ].join('\n');
