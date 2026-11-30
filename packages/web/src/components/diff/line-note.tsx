@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
+import { useUnsentDraft } from '@/lib/version-reload'
 import { cn } from '@/lib/utils'
 
 import type { Hunk, HunkLine } from './parse-patch'
@@ -65,6 +66,8 @@ function editorLabel(anchor: DiffNoteAnchor): string {
 export function useLineNotes(onNote: DiffProps['onNote']): LineNotes | undefined {
   const [drafts, setDrafts] = useState<ReadonlyMap<string, LineNoteDraft>>(() => new Map())
   const focusRequest = useRef<string | null>(null)
+  // The text lives here, not in a mounted field: a collapsed or scrolled-off card still holds it.
+  useUnsentDraft([...drafts.values()].some((draft) => draft.text.trim() !== ''))
   if (!onNote) return undefined
   const close = (key: string) =>
     setDrafts((previous) => {

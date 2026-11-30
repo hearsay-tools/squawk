@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { hasUnsentInput } from '@/lib/version-reload'
+
 import { Diff } from './diff'
 import type { DiffFileChange } from './types'
 
@@ -43,6 +45,21 @@ async function renderDiff(ui: React.ReactElement) {
 const noteButton = (name: string) => screen.getAllByRole('button', { name })[0]!
 
 describe('Diff line notes', () => {
+  it('holds a reload while a note box holds text, even when its row is not mounted', async () => {
+    await renderDiff(<Diff files={[MODIFIED]} onNote={vi.fn()} />)
+    // An empty root: only a self-reported draft counts, as when the file card is collapsed.
+    const nothingMounted = document.createElement('div')
+
+    fireEvent.click(noteButton('Add a note on line 4'))
+    expect(hasUnsentInput(nothingMounted)).toBe(false)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 4 of src/a.ts' }), { target: { value: 'Use a constant' } })
+    expect(hasUnsentInput(nothingMounted)).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(hasUnsentInput(nothingMounted)).toBe(false)
+  })
+
+
   it('keeps plain line numbers and hunk headers when the consumer takes no notes', async () => {
     await renderDiff(<Diff files={[MODIFIED]} />)
 

@@ -632,6 +632,13 @@ describe('the task\'s selected file on the Files tab', () => {
     expect(selectedFile('r1')).toBe('hello.ts')
   })
 
+  it('stores an absolute worktree path from a file link as the path the Git tabs compare', async () => {
+    stubFetch()
+    renderFilesRoute(`?path=${encodeURIComponent('/tmp/wt/r1/hello.ts')}`)
+
+    await waitFor(() => expect(selectedFile('r1')).toBe('hello.ts'))
+  })
+
   it('stays bare on Back or Forward to a bare entry', async () => {
     setSelectedFile('r1', 'hello.ts')
     stubFetch()

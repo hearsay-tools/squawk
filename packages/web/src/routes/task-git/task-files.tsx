@@ -13,6 +13,7 @@ import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { ReadingPage } from '@/components/page-shell'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { RunHeader } from '../task-thread/run-header'
+import { worktreeRelative } from '../task-thread/file-links'
 import { TaskFileScope } from '../task-thread/task-file-scope'
 import { LinkedFilePreview } from './linked-file-preview'
 import { FilesTree } from './files-tree'
@@ -46,7 +47,9 @@ function usePreviewSettled(runId: string, path: string | null, artifactId: strin
  * the selected file, replacing the bare URL so Back skips it. Back or Forward to a bare entry
  * (`POP`) stays bare: the reader went there on purpose.
  */
-function useSharedFileSelection(runId: string, path: string | null, artifactId: string | null, conflict: boolean) {
+function useSharedFileSelection(run: ApiRun, path: string | null, artifactId: string | null, conflict: boolean) {
+  const runId = run.id
+  const worktree = run.worktreePath
   const [, writeQuery] = useSearchParamsWriter()
   const arrival = useNavigationType()
   const opened = useRef(false)
@@ -61,8 +64,9 @@ function useSharedFileSelection(runId: string, path: string | null, artifactId: 
     })
   }, [arrival, artifactId, path, runId, writeQuery])
   useEffect(() => {
-    if (path !== null && !conflict) setSelectedFile(runId, path)
-  }, [conflict, path, runId])
+    // A file link may name the file by its absolute worktree path; the Git tabs compare relative ones.
+    if (path !== null && !conflict) setSelectedFile(runId, worktreeRelative(path, worktree))
+  }, [conflict, path, runId, worktree])
 }
 
 function FilesView({ run }: { run: ApiRun }) {
@@ -74,7 +78,7 @@ function FilesView({ run }: { run: ApiRun }) {
   const selected = query.get('path')
   const artifactId = query.get('artifact')
   const conflict = query.getAll('path').length > 1 || query.getAll('artifact').length > 1 || (selected !== null && artifactId !== null)
-  useSharedFileSelection(run.id, selected, artifactId, conflict)
+  useSharedFileSelection(run, selected, artifactId, conflict)
   const [filePath, setFilePath] = useState(selected ?? '')
   useEffect(() => setFilePath(selected ?? ''), [selected])
   const select = (key: 'path' | 'artifact', value: string) => {
