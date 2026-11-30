@@ -39,7 +39,6 @@ export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from 
 export type {
   HttpBundleRouteDefinition,
   HttpHandlerRouteDefinition,
-  HttpRouteBundleContext,
   HttpRouteContext,
   HttpRouteDefinition,
   HttpRouteMethod,

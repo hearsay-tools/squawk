@@ -26,8 +26,6 @@ export interface HttpRouteContext {
   readonly server?: ServerPluginContext | undefined;
 }
 
-export interface HttpRouteBundleContext extends HttpRouteContext {}
-
 export interface HttpHandlerRouteDefinition {
   readonly kind?: 'handler' | undefined;
   readonly id: string;
@@ -50,7 +48,7 @@ export interface HttpBundleRouteDefinition {
    * Build the Hono sub-app mounted under `/api/v1/p/:projectId` and `/api/v1` (when `scope` is
    * `'project'`) or under `/api/v1` only (when `scope` is `'workspace'`).
    */
-  createRoutes(context: HttpRouteBundleContext): Hono<any, any, any>;
+  createRoutes(context: HttpRouteContext): Hono<any, any, any>;
 }
 
 export type HttpRouteDefinition = HttpHandlerRouteDefinition | HttpBundleRouteDefinition;

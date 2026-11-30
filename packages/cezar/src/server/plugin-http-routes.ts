@@ -4,7 +4,7 @@ import {
   isHttpBundleRoute,
   registeredHttpRoutes,
   type HttpBundleRouteDefinition,
-  type HttpRouteBundleContext,
+  type HttpRouteContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
 import type { ServerPluginContext } from '../core/server-hook-registry.ts';
@@ -38,70 +38,11 @@ export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseI
   routed: Hono;
   /** Shared cockpit server context forwarded to handler routes. */
   server?: ServerPluginContext | undefined;
+  /** Called with the mounted Hono handler for each route whose `managesBodyLimit` is true. */
+  onManagedBodyLimitMounted?: ((handler: unknown) => void) | undefined;
 }
 
-/**
- * Compile a Hono route path pattern (exact path, `:param` segments, and optional trailing `*`
- * wildcard) into a segment-boundary pathname matcher.
- */
-export function compileHttpRoutePattern(pattern: string): (pathname: string) => boolean {
-  const segments = pattern.split('/');
-  const trailingWildcard = segments[segments.length - 1] === '*';
-  const fixedSegments = trailingWildcard ? segments.slice(0, -1) : segments;
-
-  return (pathname: string): boolean => {
-    const parts = pathname.split('/');
-    if (parts.includes('..')) return false;
-    if (trailingWildcard) {
-      if (parts.length < fixedSegments.length) return false;
-    } else if (parts.length !== fixedSegments.length) {
-      return false;
-    }
-    for (let i = 0; i < fixedSegments.length; i++) {
-      const expected = fixedSegments[i]!;
-      const actual = parts[i]!;
-      if (expected.startsWith(':') || expected === '*') {
-        if (actual.length === 0) return false;
-        continue;
-      }
-      if (actual !== expected) return false;
-    }
-    return true;
-  };
-}
-
-/**
- * Predicate matching requests whose plugin route manages its own streaming body limit (exact
- * paths such as `/api/v1/mcp` or path patterns such as `/api/v1/hosts/:hostId/api/v1/*`), so
- * the global 32 MiB `bodyLimit` middleware skips them without buffering request bytes.
- */
-export function pluginManagedBodyLimitMatcher(
-  httpRoutes?: readonly HttpRouteDefinition[],
-): (pathname: string, method?: string) => boolean {
-  const routes = httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
-  const entries: Array<{ method: string; matchesPath: (pathname: string) => boolean }> = [];
-  for (const route of routes) {
-    if (!isHttpBundleRoute(route) && route.managesBodyLimit) {
-      entries.push({
-        method: route.method,
-        matchesPath: compileHttpRoutePattern(route.path),
-      });
-    }
-  }
-  if (entries.length === 0) return () => false;
-  return (pathname: string, method?: string): boolean => {
-    const upperMethod = method?.toUpperCase();
-    for (const entry of entries) {
-      if (upperMethod !== undefined && entry.method !== 'ALL' && entry.method !== upperMethod) {
-        continue;
-      }
-      if (entry.matchesPath(pathname)) return true;
-    }
-    return false;
-  };
-}
-
-function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteBundleContext {
+function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteContext {
   const fetchApp = async (request: Request): Promise<Response> => {
     const headers = new Headers(request.headers);
     headers.delete('origin');
@@ -220,6 +161,7 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): void
   const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
     const handler = (c: Context) => route.handle(c.req.raw, routeContext);
+    if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
     else input.routed.on(route.method, route.path, handler);
   }

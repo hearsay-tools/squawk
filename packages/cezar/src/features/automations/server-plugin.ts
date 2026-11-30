@@ -1,11 +1,11 @@
 import type {
   HttpBundleRouteDefinition,
-  HttpRouteBundleContext,
+  HttpRouteContext,
   ServerHookDefinition,
 } from '../../plugin/index.ts';
 import { getAutomationsServerRuntime } from './automations-routes.ts';
 
-function automationsBundles(context: HttpRouteBundleContext) {
+function automationsBundles(context: HttpRouteContext) {
   if (!context.server) throw new Error('HTTP routes: automations bundle requires server plugin context.');
   return getAutomationsServerRuntime(context.server).bundles;
 }
