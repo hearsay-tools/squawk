@@ -208,7 +208,12 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
 
     // Order B: pause commits while automatic ensure from cockpit 2 is in flight -> ensure returns paused and starts nothing.
     const mB = await harness.createMachine();
-    mB.ensureDelayMs = 80;
+    let releaseEnsure!: () => void;
+    const stopCommittedB = new Promise<void>((resolve) => {
+      releaseEnsure = resolve;
+    });
+    mB.beforeEnsureCommit = () => stopCommittedB;
+    mB.onStopCommitted = () => releaseEnsure();
     harness.pointAlias('race-b', mB);
     addHost(mainHome, { sshAlias: 'race-b' });
 
@@ -232,17 +237,29 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     const cockpitB = makeManager();
 
     // Case 1: explicit start commits AFTER stop -> both cockpits end connected.
-    machine.resumeDelayMs = 80;
-    machine.stopDelayMs = 0;
+    let releaseResume!: () => void;
+    const stopCommitted1 = new Promise<void>((resolve) => {
+      releaseResume = resolve;
+    });
+    machine.beforeResumeCommit = () => stopCommitted1;
+    machine.onStopCommitted = () => releaseResume();
     await Promise.all([cockpitA.stopHost('dual'), cockpitB.startHost('dual')]);
+    machine.beforeResumeCommit = undefined;
+    machine.onStopCommitted = undefined;
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(false);
     expect((await cockpitA.ensureConnected('dual'))?.state).toBe('connected');
     expect((await cockpitB.ensureConnected('dual'))?.state).toBe('connected');
 
     // Case 2: stop commits AFTER explicit start's resume -> both cockpits end paused.
-    machine.resumeDelayMs = 0;
-    machine.stopDelayMs = 80;
+    let releaseStop!: () => void;
+    const resumeCommitted2 = new Promise<void>((resolve) => {
+      releaseStop = resolve;
+    });
+    machine.beforeStopCommit = () => resumeCommitted2;
+    machine.onResumeCommitted = () => releaseStop();
     await Promise.all([cockpitA.startHost('dual'), cockpitB.stopHost('dual')]);
+    machine.beforeStopCommit = undefined;
+    machine.onResumeCommitted = undefined;
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(true);
     await waitForHostState(cockpitA, 'dual', (s) => s.state !== 'connected');
     const aAfter = await cockpitA.ensureConnected('dual');

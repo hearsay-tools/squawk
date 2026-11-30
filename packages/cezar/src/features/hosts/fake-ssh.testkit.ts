@@ -55,12 +55,14 @@ export interface FakeRemoteMachineConfig {
   managedRunning?: boolean | undefined;
   /** Hold server in `starting` phase for race tests. */
   holdStarting?: boolean | undefined;
-  /** Delay before `ensure` commits its claim (for race tests). */
-  ensureDelayMs?: number | undefined;
-  /** Delay before `stop` executes its transaction (for race tests). */
-  stopDelayMs?: number | undefined;
-  /** Delay before `resume` executes its transaction (for race tests). */
-  resumeDelayMs?: number | undefined;
+  /** Deterministic hooks for synchronizing concurrent race tests without wall-clock delays. */
+  beforeEnsureCommit?: (() => Promise<void>) | undefined;
+  beforeStopCommit?: (() => Promise<void>) | undefined;
+  onStopCommitted?: (() => void) | undefined;
+  beforeResumeCommit?: (() => Promise<void>) | undefined;
+  onResumeCommitted?: (() => void) | undefined;
+  /** Override installId reported by probe (e.g., `null` for a fresh wiped machine). */
+  probeInstallId?: string | null | undefined;
   /** Fail `stop` signal step with this reason. */
   stopSignalFailure?: 'signal-failed' | 'unverifiable-process' | undefined;
 }
@@ -255,7 +257,7 @@ function argValue(words: string[], flag: string): string | undefined {
 
 async function sleepMs(ms: number): Promise<void> {
   if (ms <= 0) return;
-  // bound: simulated SSH/transaction delay in fake-ssh harness
+  // bound: simulated SSH hang for timeout testing in fake-ssh harness
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
@@ -277,7 +279,7 @@ function handleProbeCommand(machine: FakeRemoteMachineConfig, mainVersion: strin
       runtimeDir,
       runtimeEntry,
       runtimeInstalled: machine.runtimeInstalled ?? true,
-      installId: machine.installId,
+      installId: machine.probeInstallId === undefined ? machine.installId : machine.probeInstallId,
     })}\n`,
     stderr: '',
   };
@@ -364,8 +366,9 @@ async function handleFakeStop(
   isProcessLive: () => boolean,
   killTunnelsForMachine: () => void,
 ) {
-  if (machine.stopDelayMs) await sleepMs(machine.stopDelayMs);
+  if (machine.beforeStopCommit) await machine.beforeStopCommit();
   const paused = pauseAndReadHostServerClaim(machine.home, starterId, { isProcessLive });
+  machine.onStopCommitted?.();
   if (!paused.ownedLiveClaim) {
     return jsonReply({
       ok: true,
@@ -393,8 +396,9 @@ async function handleFakeStop(
 }
 
 async function handleFakeResume(machine: FakeRemoteMachineConfig, starterId: string) {
-  if (machine.resumeDelayMs) await sleepMs(machine.resumeDelayMs);
+  if (machine.beforeResumeCommit) await machine.beforeResumeCommit();
   const resumed = resumeHostServer(machine.home, starterId);
+  machine.onResumeCommitted?.();
   return jsonReply({ ok: true, action: 'resume', starterInstallId: starterId, paused: false, wasPaused: resumed.wasPaused });
 }
 
@@ -462,7 +466,7 @@ async function handleFakeEnsure(
   mainVersion: string,
   isProcessLive: () => boolean,
 ) {
-  if (machine.ensureDelayMs) await sleepMs(machine.ensureDelayMs);
+  if (machine.beforeEnsureCommit) await machine.beforeEnsureCommit();
   const snap = readHostServerState(machine.home, starterId, { isProcessLive });
   if (snap.paused) return jsonReply({ status: 'paused', starterInstallId: starterId, installId: machine.installId });
   if (pinnedPort !== undefined) return resolveFakePinnedEnsure(machine, snap, starterId, pinnedPort);

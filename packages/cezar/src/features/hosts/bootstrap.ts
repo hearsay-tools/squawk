@@ -493,10 +493,14 @@ export async function bootstrapHost(
   }
   steps.push({ step: 'probe', status: 'ok', detail: `node v${probe.nodeVersion} (${probe.platform})` });
 
-  if (entry.installId !== undefined && probe.installId !== null && probe.installId !== entry.installId) {
+  if (
+    entry.installId !== undefined
+    && probe.installId !== entry.installId
+    && (probe.installId !== null || entry.port === undefined)
+  ) {
     const reason = formatIdentityChangedReason(entry, entry.installId, probe.installId);
     steps.push({ step: 'verify', status: 'failed', detail: reason });
-    return { state: 'identity-changed', reason, steps, remoteInstallId: probe.installId, probe };
+    return { state: 'identity-changed', reason, steps, remoteInstallId: probe.installId ?? undefined, probe };
   }
 
   if (probe.runtimeInstalled) {

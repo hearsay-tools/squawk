@@ -188,7 +188,14 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
       await pinnedOk.tunnel?.close();
     }
 
-    // 7. identity-changed names `hsq host remove <id>` + `hsq host add <alias>`, and remove+add confirms the new machine.
+    // 7. identity-changed names `hsq host remove <id>` + `hsq host add <alias>`, refuses wiped machines before install, and remove+add confirms.
+    const machineWiped = await harness.createMachine({ runtimeInstalled: false, startServer: false });
+    machineWiped.probeInstallId = null;
+    harness.pointAlias('box-a', machineWiped);
+    const idWiped = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(idWiped.state).toBe('identity-changed');
+    expect(machineWiped.runtimeInstalled).toBe(false);
+
     const machineB = await harness.createMachine();
     harness.pointAlias('box-a', machineB);
     const idChanged = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());

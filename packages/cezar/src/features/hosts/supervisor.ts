@@ -484,8 +484,8 @@ export class HostSupervisor {
       }
       if (
         loaded.host.installId !== undefined
-        && checked.status.installId !== null
         && checked.status.installId !== loaded.host.installId
+        && (checked.status.installId !== null || loaded.host.port === undefined)
       ) {
         await this.closeActiveTunnel();
         this.transition({
