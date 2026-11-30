@@ -55,12 +55,18 @@ async function refusalDeliveryBound(runner: string, id: string, cell: string, cl
 }
 /** Close the parent's session at its first park, the moment the merge-group cell of
  *  hearsay-tools/squawk#3508 saw `waiting`, and release the held acknowledgement after it.
- *  Returns the parked run's id. */
+ *  The opening session never answers its no-wait nudge, so only the expired reply bound parks
+ *  it; later sessions answer nudges as before. Call it before the parent starts: a mock reads
+ *  its environment when spawned. Returns the parked run's id. */
 function closeAtOpeningPark(release: () => void): () => string {
+  const reply = process.env.CEZ_MOCK_NUDGE_REPLY;
+  process.env.CEZ_MOCK_NUDGE_REPLY = 'ack-only';
   let parked: string | undefined;
   const park = (run: RunRecord) => {
     if (parked || run.status !== 'waiting') return;
     parked = run.id;
+    if (reply === undefined) delete process.env.CEZ_MOCK_NUDGE_REPLY;
+    else process.env.CEZ_MOCK_NUDGE_REPLY = reply;
     queueMicrotask(() => { sessionOf(run.id).end(); release(); });
   };
   const stopPark = onRunWrite(store.lifecycle, park);
@@ -188,9 +194,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         const silence = variant === 'silent' ? silenceRefusals() : undefined;
         if (variant === 'closing') process.env.CEZ_MOCK_COMPLETION_REPLY = refusedDoneReply();
         const opening = heldOpening ? closeAtOpeningPark(release) : undefined;
-        const started = parentWithWorker(runner, 'U22k');
-        if (opening) await silence!.expireReply();
-        const { p, w } = await started;
+        const [{ p, w }] = await Promise.all([parentWithWorker(runner, 'U22k'), opening && silence!.expireReply()]);
         // The aborted nudge carried no input: the close charged nothing and failed nothing.
         if (opening) expectOpeningClosedClean(p.id, opening());
         const refusal = `Workers are still live: ${w.id}.`;
