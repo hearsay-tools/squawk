@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -6,11 +7,12 @@ import { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
 import { readHostServerState } from '../../host-server-store.ts';
-import { bootstrapHost, satisfiesMinNodeVersion, startRemoteHost, stopRemoteHost, updateRemoteHost } from './bootstrap.ts';
+import { bootstrapHost, satisfiesMinNodeVersion } from './bootstrap.ts';
 import { runHostCommand } from './cli.ts';
 import { createFakeSshHarness, readRawHostsJson, type FakeSshHarness } from './fake-ssh.testkit.ts';
+import { startRemoteHost, stopRemoteHost, updateRemoteHost } from './host-actions.ts';
 import { addHost, getHostById, removeHost } from './registry.ts';
-import { buildSshCommandArgv, buildSshLocalEnv, buildSshTunnelArgv, runSshCommand } from './ssh.ts';
+import { buildSshCommandArgv, buildSshLocalEnv, buildSshTunnelArgv, resolveIsolatedSshConfigPath, runSshCommand } from './ssh.ts';
 
 function captureCli() {
   const out: string[] = [];
@@ -72,6 +74,15 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
       HSQ_REMOTE: '1',
     });
     expect(scrubbed).toEqual({ PATH: '/usr/bin', HOME: '/home/alice', USER: 'alice', SSH_AUTH_SOCK: '/tmp/agent.sock' });
+
+    // resolveIsolatedSshConfigPath: account home -> no -F; overridden HOME without config -> no -F; overridden HOME with .ssh/config -> -F.
+    expect(resolveIsolatedSshConfigPath({ HOME: userInfo().homedir })).toBeUndefined(); // test-home-read: compare HOME against account home without writing
+    const isolatedHome = storeRoot();
+    expect(resolveIsolatedSshConfigPath({ HOME: isolatedHome })).toBeUndefined();
+    mkdirSync(join(isolatedHome, '.ssh'), { recursive: true });
+    const isolatedConfig = join(isolatedHome, '.ssh', 'config');
+    writeFileSync(isolatedConfig, 'Host demo\n  HostName 127.0.0.1\n', 'utf8');
+    expect(resolveIsolatedSshConfigPath({ HOME: isolatedHome })).toBe(isolatedConfig);
 
     const remote = await harness.createMachine();
     remote.unreachable = { stderr: 'Permission denied (publickey).\ndebug detail line 2', code: 255 };

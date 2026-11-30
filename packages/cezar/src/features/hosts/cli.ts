@@ -17,13 +17,8 @@ import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { readCockpitLeases } from '../../home/leases.ts';
-import {
-  bootstrapHost,
-  startRemoteHost,
-  stopRemoteHost,
-  updateRemoteHost,
-  type HostBootstrapDeps,
-} from './bootstrap.ts';
+import { bootstrapHost, type HostBootstrapDeps } from './bootstrap.ts';
+import { startRemoteHost, stopRemoteHost, updateRemoteHost } from './host-actions.ts';
 import { HostsRegistryError, addHost, readHostsRegistry, removeHost } from './registry.ts';
 
 const LIVE_LIST_TIMEOUT_MS = 1_000;
@@ -287,6 +282,31 @@ async function runTest(
   }
 }
 
+function emitHostActionResult(
+  id: string,
+  result: { ok: boolean; code: string; state?: HostState | undefined; reason?: string | undefined },
+  extra: Record<string, unknown>,
+  json: boolean,
+  okLine: string,
+  io: HostCliIo,
+): number {
+  if (json) {
+    io.stdout(JSON.stringify({
+      ok: result.ok,
+      code: result.code,
+      hostId: id,
+      ...(result.state !== undefined ? { state: result.state } : {}),
+      ...(result.reason !== undefined ? { reason: result.reason } : {}),
+      ...extra,
+    }, null, 2));
+  } else if (result.ok) {
+    io.stdout(okLine);
+  } else {
+    io.stderr(`${result.code}: ${result.reason ?? result.state ?? 'failed'}`);
+  }
+  return result.ok ? 0 : 1;
+}
+
 async function runStop(
   rest: string[],
   values: ParsedHostValues,
@@ -297,22 +317,17 @@ async function runStop(
   assertNoAddFlags(values, 'stop');
   const id = requireHostIdArg(rest, 'stop');
   const result = await stopRemoteHost(home, id, deps.bootstrapDeps);
-  if (values.json) {
-    io.stdout(JSON.stringify({
-      ok: result.ok,
-      code: result.code,
-      hostId: id,
-      ...(result.state !== undefined ? { state: result.state } : {}),
+  return emitHostActionResult(
+    id,
+    result,
+    {
       stopped: result.stopped,
-      reason: result.reason,
       ...(result.remoteResult !== undefined ? { remoteResult: result.remoteResult } : {}),
-    }, null, 2));
-  } else if (result.ok) {
-    io.stdout(result.reason);
-  } else {
-    io.stderr(`${result.code}: ${result.reason}`);
-  }
-  return result.ok ? 0 : 1;
+    },
+    values.json,
+    result.reason,
+    io,
+  );
 }
 
 async function runStart(
@@ -326,22 +341,17 @@ async function runStart(
   const id = requireHostIdArg(rest, 'start');
   const result = await startRemoteHost(home, id, deps.bootstrapDeps);
   try {
-    if (values.json) {
-      io.stdout(JSON.stringify({
-        ok: result.ok,
-        code: result.code,
-        hostId: id,
-        state: result.state,
-        ...(result.reason !== undefined ? { reason: result.reason } : {}),
+    return emitHostActionResult(
+      id,
+      result,
+      {
         ...(result.wasPaused !== undefined ? { wasPaused: result.wasPaused } : {}),
         ...(result.bootstrap !== undefined ? { steps: result.bootstrap.steps } : {}),
-      }, null, 2));
-    } else if (result.ok) {
-      io.stdout(`started host ${id}: connected (${result.bootstrap?.ownership ?? 'managed'} on port ${String(result.bootstrap?.remotePort ?? '?')})`);
-    } else {
-      io.stderr(`${result.code}: ${result.reason ?? result.state}`);
-    }
-    return result.ok ? 0 : 1;
+      },
+      values.json,
+      `started host ${id}: connected (${result.bootstrap?.ownership ?? 'managed'} on port ${String(result.bootstrap?.remotePort ?? '?')})`,
+      io,
+    );
   } finally {
     await result.bootstrap?.tunnel?.close();
   }
@@ -358,23 +368,18 @@ async function runUpdate(
   const id = requireHostIdArg(rest, 'update');
   const result = await updateRemoteHost(home, id, { now: values.now }, deps.bootstrapDeps);
   try {
-    if (values.json) {
-      io.stdout(JSON.stringify({
-        ok: result.ok,
-        code: result.code,
-        hostId: id,
-        ...(result.state !== undefined ? { state: result.state } : {}),
-        reason: result.reason,
+    return emitHostActionResult(
+      id,
+      result,
+      {
         ...(result.previousVersion !== undefined ? { previousVersion: result.previousVersion } : {}),
         ...(result.version !== undefined ? { version: result.version } : {}),
         ...(result.activeCount !== undefined ? { activeCount: result.activeCount } : {}),
-      }, null, 2));
-    } else if (result.ok) {
-      io.stdout(result.reason);
-    } else {
-      io.stderr(`${result.code}: ${result.reason}`);
-    }
-    return result.ok ? 0 : 1;
+      },
+      values.json,
+      result.reason,
+      io,
+    );
   } finally {
     await result.bootstrap?.tunnel?.close();
   }

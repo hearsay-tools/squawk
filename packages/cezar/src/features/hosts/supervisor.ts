@@ -29,16 +29,18 @@ import {
   bootstrapHost,
   checkRemoteHostStatus,
   formatIdentityChangedReason,
-  startRemoteHost,
-  stopRemoteHost,
-  updateRemoteHost,
   type BootstrapHostResult,
   type HostBootstrapDeps,
   type RemoteHostProbe,
+} from './bootstrap.ts';
+import {
+  startRemoteHost,
+  stopRemoteHost,
+  updateRemoteHost,
   type StartHostActionResult,
   type StopHostActionResult,
   type UpdateHostActionResult,
-} from './bootstrap.ts';
+} from './host-actions.ts';
 import { getHostById, readHostsRegistry } from './registry.ts';
 import type { HostTunnel } from './tunnel.ts';
 
@@ -380,14 +382,7 @@ export class HostSupervisor {
       this.scheduleRetry(this.opts.operatorActionRetryMs);
       return;
     }
-    const delayMs = computeJitteredBackoffMs(this.backoffAttempt, {
-      initialMs: this.opts.initialBackoffMs,
-      maxMs: this.opts.maxBackoffMs,
-      minMs: this.opts.minBackoffMs,
-      jitterRatio: this.opts.jitterRatio,
-      random: this.opts.random,
-    });
-    this.backoffAttempt++;
+    const delayMs = this.nextBackoffDelayMs(true);
     if (this.snapshot.state === 'paused') {
       this.lastPausedCheckAtMs = this.opts.nowMs();
     }
@@ -424,17 +419,22 @@ export class HostSupervisor {
       if (this.disposed || this.tunnelGeneration !== generation) return;
       this.tunnel = undefined;
       this.clearStableAndPauseTimers();
-      const delayMs = computeJitteredBackoffMs(this.backoffAttempt, {
-        initialMs: this.opts.initialBackoffMs,
-        maxMs: this.opts.maxBackoffMs,
-        minMs: this.opts.minBackoffMs,
-        jitterRatio: this.opts.jitterRatio,
-        random: this.opts.random,
-      });
-      this.backoffAttempt++;
+      const delayMs = this.nextBackoffDelayMs(true);
       this.transition({ state: 'unreachable', reason: exitInfo.reason });
       this.scheduleRetry(delayMs);
     });
+  }
+
+  private nextBackoffDelayMs(increment: boolean): number {
+    const delayMs = computeJitteredBackoffMs(this.backoffAttempt, {
+      initialMs: this.opts.initialBackoffMs,
+      maxMs: this.opts.maxBackoffMs,
+      minMs: this.opts.minBackoffMs,
+      jitterRatio: this.opts.jitterRatio,
+      random: this.opts.random,
+    });
+    if (increment) this.backoffAttempt++;
+    return delayMs;
   }
 
   private scheduleConnectedPauseCheck(generation: number): void {
@@ -509,19 +509,27 @@ export class HostSupervisor {
     }
   }
 
+  private async enterClosedOperatorState(state: HostState, reason: string): Promise<void> {
+    await this.closeActiveTunnel();
+    this.transition({ state, reason });
+    this.scheduleRetry(this.opts.operatorActionRetryMs);
+  }
+
+  private async enterClosedPausedState(reason: string): Promise<void> {
+    await this.closeActiveTunnel();
+    this.lastPausedCheckAtMs = this.opts.nowMs();
+    this.backoffAttempt = 0;
+    this.transition({ state: 'paused', reason });
+    this.scheduleRetry(this.opts.pausedCheckIntervalMs);
+  }
+
   private async applyStopResult(res: StopHostActionResult): Promise<void> {
     if (res.code === 'identity-changed') {
-      await this.closeActiveTunnel();
-      this.transition({ state: 'identity-changed', reason: res.reason });
-      this.scheduleRetry(this.opts.operatorActionRetryMs);
+      await this.enterClosedOperatorState('identity-changed', res.reason);
       return;
     }
     if (res.ok || res.state === 'paused') {
-      await this.closeActiveTunnel();
-      this.lastPausedCheckAtMs = this.opts.nowMs();
-      this.backoffAttempt = 0;
-      this.transition({ state: 'paused', reason: res.reason });
-      this.scheduleRetry(this.opts.pausedCheckIntervalMs);
+      await this.enterClosedPausedState(res.reason);
       return;
     }
     // Machine unreachable or failed before stopping: change nothing and keep active timers/retries.
@@ -530,13 +538,7 @@ export class HostSupervisor {
       return;
     }
     if (this.started && this.snapshot.state !== 'connected') {
-      this.scheduleRetry(computeJitteredBackoffMs(this.backoffAttempt, {
-        initialMs: this.opts.initialBackoffMs,
-        maxMs: this.opts.maxBackoffMs,
-        minMs: this.opts.minBackoffMs,
-        jitterRatio: this.opts.jitterRatio,
-        random: this.opts.random,
-      }));
+      this.scheduleRetry(this.nextBackoffDelayMs(false));
     }
   }
 
@@ -552,13 +554,7 @@ export class HostSupervisor {
     }
     this.transition({ state: res.state, reason: res.reason });
     if (this.started) {
-      this.scheduleRetry(computeJitteredBackoffMs(this.backoffAttempt, {
-        initialMs: this.opts.initialBackoffMs,
-        maxMs: this.opts.maxBackoffMs,
-        minMs: this.opts.minBackoffMs,
-        jitterRatio: this.opts.jitterRatio,
-        random: this.opts.random,
-      }));
+      this.scheduleRetry(this.nextBackoffDelayMs(false));
     }
   }
 
@@ -568,22 +564,15 @@ export class HostSupervisor {
       return;
     }
     if (res.code === 'identity-changed') {
-      await this.closeActiveTunnel();
-      this.transition({ state: 'identity-changed', reason: res.reason });
-      this.scheduleRetry(this.opts.operatorActionRetryMs);
+      await this.enterClosedOperatorState('identity-changed', res.reason);
       return;
     }
     if (res.code === 'paused') {
-      await this.closeActiveTunnel();
-      this.lastPausedCheckAtMs = this.opts.nowMs();
-      this.transition({ state: 'paused', reason: res.reason });
-      this.scheduleRetry(this.opts.pausedCheckIntervalMs);
+      await this.enterClosedPausedState(res.reason);
       return;
     }
     if (res.code === 'unmanaged_server' && res.state === 'version-mismatch') {
-      await this.closeActiveTunnel();
-      this.transition({ state: 'version-mismatch', reason: res.reason });
-      this.scheduleRetry(this.opts.operatorActionRetryMs);
+      await this.enterClosedOperatorState('version-mismatch', res.reason);
       return;
     }
     if (this.started && this.snapshot.state === 'connected' && this.tunnel) {

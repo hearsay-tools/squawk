@@ -1,6 +1,6 @@
 /**
- * Main-side SSH bootstrap (steps 1–5) and remote lifecycle actions (`stop`, `start`, `update`,
- * `status`) for saved hosts (spec § Architecture 2 & § 6, hearsay-tools/squawk#4539).
+ * Main-side 5-step SSH bootstrap (Probe -> Install -> Ensure -> Tunnel -> Verify) and remote
+ * status helper for saved hosts (spec § Architecture 2, hearsay-tools/squawk#4539).
  *
  * Every remote shell argument goes through `shellQuote`. Every SSH call runs through `ssh.ts`
  * with `BatchMode=yes`, `ForwardAgent=no`, cleared `SendEnv`/`SetEnv`, scrubbed local env, and a
@@ -12,16 +12,12 @@ import { join, posix } from 'node:path';
 import type { Writable } from 'node:stream';
 import { z } from 'zod';
 import {
-  hostServerActiveTasksResultSchema,
   hostServerEnsureResultSchema,
   hostServerInstallRuntimeResultSchema,
-  hostServerResumeResultSchema,
   hostServerStatusResultSchema,
-  hostServerStopResultSchema,
   type HostEntry,
   type HostServerEnsureResult,
   type HostServerStatusResult,
-  type HostServerStopResult,
   type HostState,
 } from '@open-mercato/cezar-contract/hosts';
 import { shellQuote } from '../../core/shell-env.ts';
@@ -35,7 +31,6 @@ import {
   validateRuntimeVersion,
 } from './runtime-archive.ts';
 import {
-  SSH_CONTROL_TIMEOUT_MS,
   SSH_ENSURE_TIMEOUT_MS,
   SSH_INSTALL_TIMEOUT_MS,
   SSH_PROBE_TIMEOUT_MS,
@@ -101,56 +96,6 @@ export interface BootstrapHostResult {
   readonly probe?: RemoteHostProbe | undefined;
 }
 
-export interface StopHostActionResult {
-  readonly ok: boolean;
-  readonly code:
-    | 'stopped'
-    | 'paused'
-    | 'not_found'
-    | 'unreachable'
-    | 'needs-node'
-    | 'identity-changed'
-    | 'signal-failed'
-    | 'unverifiable-process'
-    | 'error';
-  readonly state?: HostState | undefined;
-  readonly reason: string;
-  readonly stopped: boolean;
-  readonly remoteResult?: HostServerStopResult | undefined;
-}
-
-export interface StartHostActionResult {
-  readonly ok: boolean;
-  readonly code: 'connected' | 'not_found' | 'identity-changed' | 'unreachable' | 'needs-node' | HostState | 'error';
-  readonly state: HostState;
-  readonly reason?: string | undefined;
-  readonly wasPaused?: boolean | undefined;
-  readonly bootstrap?: BootstrapHostResult | undefined;
-}
-
-export interface UpdateHostActionResult {
-  readonly ok: boolean;
-  readonly code:
-    | 'updated'
-    | 'up_to_date'
-    | 'paused'
-    | 'not_found'
-    | 'unreachable'
-    | 'needs-node'
-    | 'identity-changed'
-    | 'unmanaged_server'
-    | 'active_tasks'
-    | 'active_tasks_check_failed'
-    | 'signal-failed'
-    | 'error';
-  readonly state?: HostState | undefined;
-  readonly reason: string;
-  readonly previousVersion?: string | undefined;
-  readonly version?: string | undefined;
-  readonly activeCount?: number | undefined;
-  readonly bootstrap?: BootstrapHostResult | undefined;
-}
-
 /** Package version and `engines.node` requirement of the running main Squawk server. */
 export function readOwnPackageMeta(packageRoot = defaultRunningPackageRoot()): {
   version: string;
@@ -214,7 +159,7 @@ export function formatIdentityChangedReason(
   return `Remote install id changed (expected ${expectedInstallId}, got ${got}). Confirm the new machine with \`${cmd} host remove ${entry.id}\` and \`${cmd} host add ${entry.sshAlias}\`.`;
 }
 
-function readMainInstallId(home: Home): string {
+export function readMainInstallId(home: Home): string {
   const marker = readInstallMarker(home.root);
   if (!marker) {
     throw new Error(`Main home ${home.root} has no install marker; start Squawk through a CLI entry point first.`);
@@ -222,7 +167,7 @@ function readMainInstallId(home: Home): string {
   return marker.installId;
 }
 
-function resolveMeta(deps: HostBootstrapDeps): { packageRoot: string; mainVersion: string; requiredNode: string } {
+export function resolveMeta(deps: HostBootstrapDeps): { packageRoot: string; mainVersion: string; requiredNode: string } {
   const packageRoot = deps.packageRoot ?? defaultRunningPackageRoot();
   const meta = readOwnPackageMeta(packageRoot);
   return {
@@ -275,11 +220,11 @@ function buildInstallRemoteCommand(
   ].join('; ');
 }
 
-function buildHostServerCliCommand(nodePath: string, runtimeEntry: string, args: readonly string[]): string {
+export function buildHostServerCliCommand(nodePath: string, runtimeEntry: string, args: readonly string[]): string {
   return [nodePath, runtimeEntry, 'host-server', ...args].map(shellQuote).join(' ');
 }
 
-function parseJsonStdout<T>(
+export function parseJsonStdout<T>(
   stdout: string,
   schema: z.ZodType<T>,
   label: string,
@@ -406,7 +351,6 @@ async function runRemoteEnsure(
     signal,
     deps,
   });
-  // `ensure` exits 1 with a structured `{ status: 'error', ... }` JSON body when `host-server.db` is unreadable.
   const parsed = parseJsonStdout(res.stdout, hostServerEnsureResultSchema, 'host-server ensure');
   if (parsed.ok) return { ok: true, result: parsed.data };
   return { ok: false, reason: res.reason ?? firstStderrLine(res.stderr, parsed.reason) };
@@ -431,6 +375,18 @@ function mapNonReadyEnsure(
     state: 'unreachable',
     reason: result.dbPath ? `${result.error} (${result.dbPath})` : result.error,
   };
+}
+
+async function failVerifiedTunnel(
+  tunnel: HostTunnel,
+  steps: BootstrapStepRecord[],
+  state: HostState,
+  reason: string,
+  extra: Omit<BootstrapHostResult, 'state' | 'reason' | 'steps'>,
+): Promise<BootstrapHostResult> {
+  await tunnel.close();
+  steps.push({ step: 'verify', status: 'failed', detail: reason });
+  return { state, reason, steps, ...extra };
 }
 
 async function verifyAndRecordTunnel(input: {
@@ -461,49 +417,30 @@ async function verifyAndRecordTunnel(input: {
   }
 
   const { tunnel, identity, localHandoff } = opened;
+  const baseMeta = { remotePort: ensureReady.port, remoteInstallId: identity.installId, probe };
   steps.push({ step: 'tunnel', status: 'ok', detail: `127.0.0.1:${tunnel.localPort} -> 127.0.0.1:${ensureReady.port}` });
 
   if (entry.installId !== undefined && identity.installId !== entry.installId) {
-    const reason = formatIdentityChangedReason(entry, entry.installId, identity.installId);
-    await tunnel.close();
-    steps.push({ step: 'verify', status: 'failed', detail: reason });
-    return { state: 'identity-changed', reason, steps, remotePort: ensureReady.port, remoteInstallId: identity.installId, probe };
+    return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, entry.installId, identity.installId), baseMeta);
   }
   if (localHandoff) {
-    const reason = `Remote server on ${entry.sshAlias} reports localHandoff: true; remote hosts must run in hosted mode.`;
-    await tunnel.close();
-    steps.push({ step: 'verify', status: 'failed', detail: reason });
-    return { state: 'not-hosted', reason, steps, remotePort: ensureReady.port, remoteInstallId: identity.installId, probe };
+    return failVerifiedTunnel(tunnel, steps, 'not-hosted', `Remote server on ${entry.sshAlias} reports localHandoff: true; remote hosts must run in hosted mode.`, baseMeta);
   }
   if (identity.version !== mainVersion) {
-    const reason = `Remote server runs version ${identity.version}, main server runs ${mainVersion}.`;
-    await tunnel.close();
-    steps.push({ step: 'verify', status: 'failed', detail: reason });
-    return {
-      state: 'version-mismatch',
-      reason,
-      steps,
-      remotePort: ensureReady.port,
+    return failVerifiedTunnel(tunnel, steps, 'version-mismatch', `Remote server runs version ${identity.version}, main server runs ${mainVersion}.`, {
+      ...baseMeta,
       ownership: ensureReady.ownership,
       managedByStarter: ensureReady.managedByStarter,
       remoteVersion: identity.version,
-      remoteInstallId: identity.installId,
-      probe,
-    };
+    });
   }
 
   const recorded = recordHostInstallId(home, entry.id, identity.installId);
   if (recorded.status === 'mismatch') {
-    const reason = formatIdentityChangedReason(entry, recorded.existingInstallId, identity.installId);
-    await tunnel.close();
-    steps.push({ step: 'verify', status: 'failed', detail: reason });
-    return { state: 'identity-changed', reason, steps, remotePort: ensureReady.port, remoteInstallId: identity.installId, probe };
+    return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, identity.installId), baseMeta);
   }
   if (recorded.status === 'not_found') {
-    const reason = `Host "${entry.id}" was removed during connect.`;
-    await tunnel.close();
-    steps.push({ step: 'verify', status: 'failed', detail: reason });
-    return { state: 'unreachable', reason, steps, probe };
+    return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was removed during connect.`, { probe });
   }
 
   steps.push({
@@ -605,430 +542,4 @@ export async function bootstrapHost(
     deps,
     signal: options.signal,
   });
-}
-
-type VerifiedRemoteForControl =
-  | { ok: true; entry: HostEntry; mainInstallId: string; probe: RemoteHostProbe; status: HostServerStatusResult }
-  | { ok: false; code: 'not_found' | 'unreachable' | 'needs-node' | 'identity-changed'; state?: HostState | undefined; reason: string };
-
-/**
- * Shared pre-flight for `stop`, `start`, and `update`:
- * 1. Re-read entry fresh.
- * 2. Probe over SSH (if unreachable, change nothing).
- * 3. Compare remote install id BEFORE installing anything or running any control command.
- * 4. Ensure runtime is installed, then read `host-server status` and re-verify install id.
- */
-async function verifyRemoteIdentityForControl(
-  home: Home,
-  hostId: string,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<VerifiedRemoteForControl> {
-  const loaded = getHostById(home, hostId);
-  if (!loaded.host) {
-    return { ok: false, code: 'not_found', reason: loaded.warning ?? `Host "${hostId}" was not found.` };
-  }
-  const entry = loaded.host;
-  const mainInstallId = readMainInstallId(home);
-
-  const probed = await probeRemoteHost(entry.sshAlias, deps, signal);
-  if (!probed.ok) {
-    return { ok: false, code: probed.state, state: probed.state, reason: probed.reason };
-  }
-  let probe = probed.probe;
-
-  if (entry.installId !== undefined && probe.installId !== entry.installId) {
-    return {
-      ok: false,
-      code: 'identity-changed',
-      state: 'identity-changed',
-      reason: formatIdentityChangedReason(entry, entry.installId, probe.installId),
-    };
-  }
-
-  if (!probe.runtimeInstalled) {
-    const installed = await installRemoteRuntime(entry.sshAlias, probe, deps, signal);
-    if (!installed.ok) {
-      return { ok: false, code: 'unreachable', state: 'unreachable', reason: installed.reason };
-    }
-    probe = { ...probe, runtimeInstalled: true };
-  }
-
-  const statusRes = await checkRemoteHostStatus(entry.sshAlias, probe, mainInstallId, entry.port, deps, signal);
-  if (!statusRes.ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: statusRes.reason };
-  }
-  if (entry.installId !== undefined && statusRes.status.installId !== entry.installId) {
-    return {
-      ok: false,
-      code: 'identity-changed',
-      state: 'identity-changed',
-      reason: formatIdentityChangedReason(entry, entry.installId, statusRes.status.installId),
-    };
-  }
-
-  return { ok: true, entry, mainInstallId, probe, status: statusRes.status };
-}
-
-/**
- * `hsq host stop <id>`: verify install id first, write the remote pause record and signal ONLY a
- * managed server owned by this home, leaving unmanaged servers and unreachable machines untouched.
- */
-export async function stopRemoteHost(
-  home: Home,
-  hostId: string,
-  deps: HostBootstrapDeps = {},
-  signal?: AbortSignal,
-): Promise<StopHostActionResult> {
-  const checked = await verifyRemoteIdentityForControl(home, hostId, deps, signal);
-  if (!checked.ok) {
-    return { ok: false, code: checked.code, state: checked.state, reason: checked.reason, stopped: false };
-  }
-
-  const cmd = buildHostServerCliCommand(checked.probe.nodePath, checked.probe.runtimeEntry, [
-    'stop', '--starter-id', checked.mainInstallId, '--json',
-  ]);
-  const res = await runSshCommand(checked.entry.sshAlias, cmd, {
-    timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
-    signal,
-    deps,
-  });
-  const parsed = parseJsonStdout(res.stdout, hostServerStopResultSchema, 'host-server stop');
-  if (!parsed.ok) {
-    return {
-      ok: false,
-      code: 'unreachable',
-      state: 'unreachable',
-      reason: res.reason ?? parsed.reason,
-      stopped: false,
-    };
-  }
-  const stopData = parsed.data;
-  if (stopData.reason === 'signal-failed' || stopData.reason === 'unverifiable-process') {
-    return {
-      ok: false,
-      code: stopData.reason,
-      state: 'paused',
-      reason: `Host "${hostId}" is paused, but stopping its managed process failed (${stopData.reason}).`,
-      stopped: false,
-      remoteResult: stopData,
-    };
-  }
-  const detail = stopData.stopped
-    ? `Stopped managed server on ${checked.entry.sshAlias} and paused host "${hostId}".`
-    : `Paused host "${hostId}" (${stopData.reason ?? 'no managed server running'}).`;
-  return {
-    ok: true,
-    code: stopData.stopped ? 'stopped' : 'paused',
-    state: 'paused',
-    reason: detail,
-    stopped: stopData.stopped,
-    remoteResult: stopData,
-  };
-}
-
-/**
- * Explicit start (`hsq host start <id>`, spec § 6 + issue #4539 open point 6b):
- * compare remote install id FIRST (mismatch -> `identity-changed`, pause record untouched), then
- * run `hsq host-server resume` and connect.
- */
-export async function startRemoteHost(
-  home: Home,
-  hostId: string,
-  deps: HostBootstrapDeps = {},
-  signal?: AbortSignal,
-): Promise<StartHostActionResult> {
-  const checked = await verifyRemoteIdentityForControl(home, hostId, deps, signal);
-  if (!checked.ok) {
-    return {
-      ok: false,
-      code: checked.code,
-      state: checked.state ?? 'unreachable',
-      reason: checked.reason,
-    };
-  }
-
-  const resumeCmd = buildHostServerCliCommand(checked.probe.nodePath, checked.probe.runtimeEntry, [
-    'resume', '--starter-id', checked.mainInstallId, '--json',
-  ]);
-  const res = await runSshCommand(checked.entry.sshAlias, resumeCmd, {
-    timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
-    signal,
-    deps,
-  });
-  if (!res.ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: res.reason ?? 'Remote host-server resume failed' };
-  }
-  const parsed = parseJsonStdout(res.stdout, hostServerResumeResultSchema, 'host-server resume');
-  if (!parsed.ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: parsed.reason };
-  }
-
-  const bootstrap = await bootstrapHost(home, hostId, deps, { signal, preProbed: checked.probe });
-  return {
-    ok: bootstrap.state === 'connected',
-    code: bootstrap.state,
-    state: bootstrap.state,
-    reason: bootstrap.reason,
-    wasPaused: parsed.data.wasPaused,
-    bootstrap,
-  };
-}
-
-async function queryRemoteActiveTasks(
-  sshAlias: string,
-  probe: RemoteHostProbe,
-  port: number,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<{ ok: true; activeCount: number } | { ok: false; reason: string }> {
-  const cmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, [
-    'active-tasks', '--port', String(port), '--json',
-  ]);
-  const res = await runSshCommand(sshAlias, cmd, {
-    timeoutMs: deps.statusTimeoutMs ?? SSH_STATUS_TIMEOUT_MS,
-    signal,
-    deps,
-  });
-  if (!res.ok) {
-    return { ok: false, reason: res.reason ?? 'Could not query active tasks on remote server.' };
-  }
-  const parsed = parseJsonStdout(res.stdout, hostServerActiveTasksResultSchema, 'host-server active-tasks');
-  return parsed.ok ? { ok: true, activeCount: parsed.data.activeCount } : { ok: false, reason: parsed.reason };
-}
-
-async function probeUnmanagedRemoteVersion(
-  sshAlias: string,
-  remotePort: number | undefined,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<string | undefined> {
-  if (remotePort === undefined) return undefined;
-  const opened = await openSshTunnel({ sshAlias, remotePort, timeoutMs: deps.tunnelTimeoutMs, signal, deps });
-  if (!opened.ok) return undefined;
-  const version = opened.identity.version;
-  await opened.tunnel.close();
-  return version;
-}
-
-async function checkActiveTasksBeforeUpdate(input: {
-  hostId: string;
-  sshAlias: string;
-  probe: RemoteHostProbe;
-  port: number | null;
-  now: boolean;
-  deps: HostBootstrapDeps;
-  signal?: AbortSignal | undefined;
-}): Promise<UpdateHostActionResult | undefined> {
-  if (input.now || input.port === null) return undefined;
-  const active = await queryRemoteActiveTasks(input.sshAlias, input.probe, input.port, input.deps, input.signal);
-  if (!active.ok) {
-    return {
-      ok: false,
-      code: 'active_tasks_check_failed',
-      reason: `Refusing to update host "${input.hostId}": could not check running tasks (${active.reason}). Re-run with --now to force.`,
-    };
-  }
-  if (active.activeCount > 0) {
-    return {
-      ok: false,
-      code: 'active_tasks',
-      activeCount: active.activeCount,
-      reason: `Refusing to update host "${input.hostId}": ${active.activeCount} task(s) are still running. Wait for them to finish or re-run with --now.`,
-    };
-  }
-  return undefined;
-}
-
-async function stopForUpdate(
-  hostId: string,
-  sshAlias: string,
-  probe: RemoteHostProbe,
-  mainInstallId: string,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<UpdateHostActionResult | undefined> {
-  const stopCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, ['stop', '--starter-id', mainInstallId, '--json']);
-  const stopRes = await runSshCommand(sshAlias, stopCmd, {
-    timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
-    signal,
-    deps,
-  });
-  const parsed = parseJsonStdout(stopRes.stdout, hostServerStopResultSchema, 'host-server stop');
-  if (!parsed.ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: stopRes.reason ?? parsed.reason };
-  }
-  if (parsed.data.reason === 'signal-failed' || parsed.data.reason === 'unverifiable-process') {
-    return {
-      ok: false,
-      code: 'signal-failed',
-      reason: `Could not stop managed server on host "${hostId}" (${parsed.data.reason}).`,
-    };
-  }
-  return undefined;
-}
-
-async function resumeAfterUpdateStop(
-  sshAlias: string,
-  probe: RemoteHostProbe,
-  mainInstallId: string,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<UpdateHostActionResult | undefined> {
-  const resumeCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, ['resume', '--starter-id', mainInstallId, '--json']);
-  const resumeRes = await runSshCommand(sshAlias, resumeCmd, {
-    timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
-    signal,
-    deps,
-  });
-  if (!resumeRes.ok || !parseJsonStdout(resumeRes.stdout, hostServerResumeResultSchema, 'host-server resume').ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: resumeRes.reason ?? 'Failed to clear update pause on remote host.' };
-  }
-  return undefined;
-}
-
-function updateResultFromBootstrap(
-  bootstrap: BootstrapHostResult,
-  codeOnConnected: 'updated' | 'up_to_date',
-  successReason: string,
-  version: string,
-  previousVersion?: string,
-): UpdateHostActionResult {
-  const ok = bootstrap.state === 'connected';
-  return {
-    ok,
-    code: ok ? codeOnConnected : 'error',
-    state: bootstrap.state,
-    ...(previousVersion !== undefined ? { previousVersion } : {}),
-    version,
-    reason: ok ? successReason : (bootstrap.reason ?? 'Failed to start updated remote server.'),
-    bootstrap,
-  };
-}
-
-async function updateManagedServer(input: {
-  home: Home;
-  hostId: string;
-  entry: HostEntry;
-  mainInstallId: string;
-  mainVersion: string;
-  probe: RemoteHostProbe;
-  status: HostServerStatusResult;
-  claim: NonNullable<HostServerStatusResult['claim']>;
-  now: boolean;
-  deps: HostBootstrapDeps;
-  signal?: AbortSignal | undefined;
-}): Promise<UpdateHostActionResult> {
-  const { home, hostId, entry, mainInstallId, mainVersion, probe, status, claim, now, deps, signal } = input;
-  if (claim.version === mainVersion && !status.paused) {
-    const bootstrap = await bootstrapHost(home, hostId, deps, { signal, preProbed: probe });
-    return updateResultFromBootstrap(bootstrap, 'up_to_date', `Host "${hostId}" already runs version ${mainVersion}.`, mainVersion, claim.version);
-  }
-
-  const blocked = await checkActiveTasksBeforeUpdate({ hostId, sshAlias: entry.sshAlias, probe, port: claim.port, now, deps, signal });
-  if (blocked) return blocked;
-
-  const stopErr = await stopForUpdate(hostId, entry.sshAlias, probe, mainInstallId, deps, signal);
-  if (stopErr) return stopErr;
-
-  if (status.paused) {
-    return {
-      ok: true,
-      code: 'paused',
-      state: 'paused',
-      previousVersion: claim.version,
-      version: mainVersion,
-      reason: `Stopped old server (${claim.version}) and installed runtime ${mainVersion}; host "${hostId}" remains paused.`,
-    };
-  }
-
-  const resumeErr = await resumeAfterUpdateStop(entry.sshAlias, probe, mainInstallId, deps, signal);
-  if (resumeErr) return resumeErr;
-
-  const bootstrap = await bootstrapHost(home, hostId, deps, { signal, preProbed: probe });
-  return updateResultFromBootstrap(bootstrap, 'updated', `Updated host "${hostId}" from ${claim.version} to ${mainVersion}.`, mainVersion, claim.version);
-}
-
-function ownedManagedClaimOf(entry: HostEntry, status: HostServerStatusResult) {
-  if (!status.claim || status.claim.managedByStarter !== true) return undefined;
-  if (entry.port !== undefined && status.claim.port !== entry.port) return undefined;
-  return status.claim;
-}
-
-function hasUnmanagedRemoteServer(entry: HostEntry, status: HostServerStatusResult): boolean {
-  return (status.claim !== null && !status.claim.managedByStarter)
-    || status.leases.length > 0
-    || (entry.port !== undefined && status.state === 'ready');
-}
-
-async function refuseUnmanagedUpdate(
-  hostId: string,
-  entry: HostEntry,
-  status: HostServerStatusResult,
-  mainVersion: string,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<UpdateHostActionResult> {
-  const unmanagedPort = entry.port ?? status.claim?.port ?? status.leases[0]?.port;
-  const remoteVersion = status.claim?.version
-    ?? (await probeUnmanagedRemoteVersion(entry.sshAlias, unmanagedPort, deps, signal))
-    ?? 'unknown';
-  return {
-    ok: false,
-    code: 'unmanaged_server',
-    state: remoteVersion !== mainVersion ? 'version-mismatch' : undefined,
-    previousVersion: remoteVersion,
-    version: mainVersion,
-    reason: `Host "${hostId}" runs an unmanaged server (remote version ${remoteVersion}, main version ${mainVersion}); unmanaged servers are never replaced automatically.`,
-  };
-}
-
-/**
- * `hsq host update <id> [--now]`: verify install id first, install main's runtime, check running
- * tasks via the remote CLI (unless `--now`), stop ONLY a managed server owned by this home, and
- * start main's version. Never stops or replaces an unmanaged server.
- */
-export async function updateRemoteHost(
-  home: Home,
-  hostId: string,
-  options: { now?: boolean | undefined; signal?: AbortSignal | undefined } = {},
-  deps: HostBootstrapDeps = {},
-): Promise<UpdateHostActionResult> {
-  const checked = await verifyRemoteIdentityForControl(home, hostId, deps, options.signal);
-  if (!checked.ok) {
-    return { ok: false, code: checked.code, state: checked.state, reason: checked.reason };
-  }
-  const { entry, mainInstallId, probe, status } = checked;
-  const { mainVersion } = resolveMeta(deps);
-  const ownedManagedClaim = ownedManagedClaimOf(entry, status);
-
-  if (ownedManagedClaim) {
-    return updateManagedServer({
-      home, hostId, entry, mainInstallId, mainVersion, probe, status,
-      claim: ownedManagedClaim, now: Boolean(options.now), deps, signal: options.signal,
-    });
-  }
-  if (hasUnmanagedRemoteServer(entry, status)) {
-    return refuseUnmanagedUpdate(hostId, entry, status, mainVersion, deps, options.signal);
-  }
-  if (status.paused) {
-    return {
-      ok: true,
-      code: 'paused',
-      state: 'paused',
-      version: mainVersion,
-      reason: `Installed runtime ${mainVersion} on "${hostId}"; host is paused (run \`${productIdentity().command} host start ${hostId}\` to start it).`,
-    };
-  }
-  if (entry.port !== undefined) {
-    return {
-      ok: false,
-      code: 'unreachable',
-      state: 'unreachable',
-      reason: `No server on pinned port ${entry.port}; a pinned host entry never starts a server.`,
-    };
-  }
-
-  const bootstrap = await bootstrapHost(home, hostId, deps, { signal: options.signal, preProbed: probe });
-  return updateResultFromBootstrap(bootstrap, 'updated', `Installed and started version ${mainVersion} on host "${hostId}".`, mainVersion);
 }
