@@ -4,15 +4,18 @@
  *
  * Security boundary (owner rule 2026-11-30: nothing is sent from one host to another):
  * - Every SSH call passes `BatchMode=yes`, `ForwardAgent=no`, `ForwardX11=no`, `RequestTTY=no`,
- *   `SendEnv=-*`, `SetEnv=_=` (OpenSSH first-match-wins clears any config `SetEnv`), and `--`.
+ *   `SetEnv=_=` (OpenSSH first-match-wins clears any config `SetEnv`), `ControlMaster=no`,
+ *   `ControlPath=none`, `ControlPersist=no`, `ForkAfterAuthentication=no`, and `--`.
  * - Every SSH child runs with a minimal allowlisted local environment (`PATH`, `HOME`, `USER`,
- *   `LOGNAME`, `SSH_AUTH_SOCK`, `TMPDIR`) so system or user `SendEnv` directives cannot transmit
- *   main-host variables or credentials.
+ *   `LOGNAME`, `SSH_AUTH_SOCK`, `TMPDIR`). That scrubbed local environment is what blocks config
+ *   `SendEnv` directives from transmitting main-host variables or credentials; a config `SendEnv`
+ *   naming one of the six kept variables would still send it, which is acceptable because none is
+ *   a credential (`SSH_AUTH_SOCK` is a local socket path and `ForwardAgent=no` blocks forwarding).
  * - Every call has both an OpenSSH `ConnectTimeout` and a hard process deadline that kills the
  *   child on expiry or abort.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Writable } from 'node:stream';
@@ -98,11 +101,19 @@ export function buildSshLocalEnv(baseEnv: NodeJS.ProcessEnv = process.env): Reco
   return env;
 }
 
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 /**
  * OpenSSH reads `/etc/passwd`'s `pw_dir/.ssh/config` rather than `$HOME/.ssh/config`. When the
- * caller explicitly overrides `HOME` to a different directory that holds `.ssh/config` (for
- * example an isolated home), pass `-F <HOME>/.ssh/config` so `ssh` reads the same config file
- * that `ssh-config.ts` reads.
+ * caller explicitly overrides `HOME` to a different directory (compared by real path so a
+ * symlinked home is not treated as overridden) that holds `.ssh/config`, pass
+ * `-F <HOME>/.ssh/config` so `ssh` reads the same config file that `ssh-config.ts` reads.
  */
 export function resolveIsolatedSshConfigPath(baseEnv: NodeJS.ProcessEnv = process.env): string | undefined {
   const overrideHome = baseEnv.HOME?.trim();
@@ -113,7 +124,7 @@ export function resolveIsolatedSshConfigPath(baseEnv: NodeJS.ProcessEnv = proces
   } catch {
     passwdHome = undefined;
   }
-  if (passwdHome !== undefined && resolve(overrideHome) === resolve(passwdHome)) {
+  if (passwdHome !== undefined && canonicalPath(overrideHome) === canonicalPath(passwdHome)) {
     return undefined;
   }
   const candidate = join(overrideHome, '.ssh', 'config');
@@ -128,7 +139,6 @@ function commonSshOptions(options: { connectTimeoutSeconds?: number | undefined;
     '-o', 'ForwardAgent=no',
     '-o', 'ForwardX11=no',
     '-o', 'RequestTTY=no',
-    '-o', 'SendEnv=-*',
     '-o', 'SetEnv=_=',
     '-o', 'ControlMaster=no',
     '-o', 'ControlPath=none',

@@ -3,7 +3,7 @@
  * status helper for saved hosts (spec § Architecture 2, hearsay-tools/squawk#4539).
  *
  * Every remote shell argument goes through `shellQuote`. Every SSH call runs through `ssh.ts`
- * with `BatchMode=yes`, `ForwardAgent=no`, cleared `SendEnv`/`SetEnv`, scrubbed local env, and a
+ * with `BatchMode=yes`, `ForwardAgent=no`, `SetEnv=_=`, scrubbed local env, and a
  * hard deadline.
  */
 import { randomBytes } from 'node:crypto';
@@ -89,6 +89,7 @@ export interface BootstrapHostResult {
   readonly steps: BootstrapStepRecord[];
   readonly tunnel?: HostTunnel | undefined;
   readonly remotePort?: number | undefined;
+  readonly remotePid?: number | undefined;
   readonly ownership?: 'managed' | 'unmanaged' | undefined;
   readonly managedByStarter?: boolean | undefined;
   readonly remoteVersion?: string | undefined;
@@ -224,15 +225,43 @@ export function buildHostServerCliCommand(nodePath: string, runtimeEntry: string
   return [nodePath, runtimeEntry, 'host-server', ...args].map(shellQuote).join(' ');
 }
 
+function tryParseJsonObject(raw: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Not a JSON object.
+  }
+  return undefined;
+}
+
+/**
+ * Parse a remote command's JSON object stdout robustly: tolerate shell rc banners or extra lines
+ * before the JSON by checking the whole trimmed stdout first, then scanning from the last
+ * non-empty line upward for the last JSON object line, and validating it with `schema`.
+ */
 export function parseJsonStdout<T>(
   stdout: string,
   schema: z.ZodType<T>,
   label: string,
 ): { ok: true; data: T } | { ok: false; reason: string } {
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(stdout.trim());
-  } catch {
+  const trimmed = stdout.trim();
+  let decoded: unknown = trimmed.length > 0 ? tryParseJsonObject(trimmed) : undefined;
+  if (decoded === undefined) {
+    const lines = stdout.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const candidate = lines[i]!.trim();
+      if (candidate.length === 0) continue;
+      const parsedObj = tryParseJsonObject(candidate);
+      if (parsedObj !== undefined) {
+        decoded = parsedObj;
+        break;
+      }
+    }
+  }
+  if (decoded === undefined) {
     return { ok: false, reason: `Remote ${label} returned non-JSON output.` };
   }
   const parsed = schema.safeParse(decoded);
@@ -400,9 +429,16 @@ async function verifyAndRecordTunnel(input: {
   signal?: AbortSignal | undefined;
 }): Promise<BootstrapHostResult> {
   const { home, entry, mainVersion, ensureReady, probe, steps, deps, signal } = input;
+  const expectedInstallId = ensureReady.installId;
+  if (!expectedInstallId) {
+    const reason = `Remote ensure on ${entry.sshAlias} did not report an install id.`;
+    steps.push({ step: 'verify', status: 'failed', detail: reason });
+    return { state: 'unreachable', reason, steps, remotePort: ensureReady.port, probe };
+  }
   const opened = await openSshTunnel({
     sshAlias: entry.sshAlias,
     remotePort: ensureReady.port,
+    expectedInstallId,
     timeoutMs: deps.tunnelTimeoutMs,
     signal,
     deps,
@@ -417,11 +453,11 @@ async function verifyAndRecordTunnel(input: {
   }
 
   const { tunnel, identity, localHandoff } = opened;
-  const baseMeta = { remotePort: ensureReady.port, remoteInstallId: identity.installId, probe };
+  const baseMeta = { remotePort: ensureReady.port, remotePid: ensureReady.pid, remoteInstallId: expectedInstallId, probe };
   steps.push({ step: 'tunnel', status: 'ok', detail: `127.0.0.1:${tunnel.localPort} -> 127.0.0.1:${ensureReady.port}` });
 
-  if (entry.installId !== undefined && identity.installId !== entry.installId) {
-    return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, entry.installId, identity.installId), baseMeta);
+  if (entry.installId !== undefined && expectedInstallId !== entry.installId) {
+    return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, entry.installId, expectedInstallId), baseMeta);
   }
   if (localHandoff) {
     return failVerifiedTunnel(tunnel, steps, 'not-hosted', `Remote server on ${entry.sshAlias} reports localHandoff: true; remote hosts must run in hosted mode.`, baseMeta);
@@ -435,24 +471,24 @@ async function verifyAndRecordTunnel(input: {
     });
   }
 
-  if (entry.installId === identity.installId) {
+  if (entry.installId === expectedInstallId) {
     const current = getHostById(home, entry.id);
     if (!current.host) {
       return failVerifiedTunnel(tunnel, steps, 'unreachable', current.warning ?? `Host "${entry.id}" was removed during connect.`, { probe });
     }
-    if (current.host.installId !== undefined && current.host.installId !== identity.installId) {
-      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, current.host.installId, identity.installId), baseMeta);
+    if (current.host.installId !== undefined && current.host.installId !== expectedInstallId) {
+      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, current.host.installId, expectedInstallId), baseMeta);
     }
   } else {
     let recorded: ReturnType<typeof recordHostInstallId>;
     try {
-      recorded = recordHostInstallId(home, entry.id, identity.installId);
+      recorded = recordHostInstallId(home, entry.id, expectedInstallId);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       return failVerifiedTunnel(tunnel, steps, 'unreachable', `Could not record host install id for "${entry.id}": ${detail}`, baseMeta);
     }
     if (recorded.status === 'mismatch') {
-      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, identity.installId), baseMeta);
+      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, expectedInstallId), baseMeta);
     }
     if (recorded.status === 'not_found') {
       return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was removed during connect.`, { probe });
@@ -462,17 +498,18 @@ async function verifyAndRecordTunnel(input: {
   steps.push({
     step: 'verify',
     status: 'ok',
-    detail: `installId=${identity.installId} version=${identity.version} hosted=true (${ensureReady.ownership})`,
+    detail: `installId=${expectedInstallId} version=${identity.version} hosted=true (${ensureReady.ownership})`,
   });
   return {
     state: 'connected',
     steps,
     tunnel,
     remotePort: ensureReady.port,
+    remotePid: ensureReady.pid,
     ownership: ensureReady.ownership,
     managedByStarter: ensureReady.managedByStarter,
     remoteVersion: identity.version,
-    remoteInstallId: identity.installId,
+    remoteInstallId: expectedInstallId,
     probe,
   };
 }
@@ -509,11 +546,7 @@ export async function bootstrapHost(
   }
   steps.push({ step: 'probe', status: 'ok', detail: `node v${probe.nodeVersion} (${probe.platform})` });
 
-  if (
-    entry.installId !== undefined
-    && probe.installId !== entry.installId
-    && (probe.installId !== null || entry.port === undefined)
-  ) {
+  if (entry.installId !== undefined && probe.installId !== entry.installId) {
     const reason = formatIdentityChangedReason(entry, entry.installId, probe.installId);
     steps.push({ step: 'verify', status: 'failed', detail: reason });
     return { state: 'identity-changed', reason, steps, remoteInstallId: probe.installId ?? undefined, probe };

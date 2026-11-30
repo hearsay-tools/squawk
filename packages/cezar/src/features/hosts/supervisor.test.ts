@@ -13,7 +13,8 @@ import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { createApp } from '../../server/server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { createFakeSshHarness, type FakeSshHarness } from './fake-ssh.testkit.ts';
-import { addHost } from './registry.ts';
+import { startRemoteHost, stopRemoteHost } from './host-actions.ts';
+import { addHost, removeHost, updateHost } from './registry.ts';
 import { createHostsRoutes } from './routes.ts';
 import {
   HostSupervisorManager,
@@ -99,7 +100,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     addHost(mainHome, { sshAlias: 'box' });
 
     const events: HostStateChangeEvent[] = [];
-    const manager = makeManager();
+    const manager = makeManager({ initialBackoffMs: 220, minBackoffMs: 220, maxBackoffMs: 440, jitterRatio: 0 });
     const unsub = manager.onStateChange((ev) => events.push(ev));
     manager.start();
 
@@ -108,13 +109,23 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(events.some((e) => e.state === 'connected')).toBe(true);
     unsub();
 
-    // Tunnel drop -> unreachable -> reconnects with a fresh OS-picked local port.
+    // Gap 2: tunnel child exit sets unreachable, next attempt waits for the backoff delay, and reconnects on a fresh port.
+    let unreachableAt = 0;
+    let retryingAt = 0;
+    const unsubTiming = manager.onStateChange((ev) => {
+      if (ev.hostId !== 'box') return;
+      if (ev.state === 'unreachable' && unreachableAt === 0) unreachableAt = Date.now();
+      else if (ev.state === 'connecting' && unreachableAt > 0 && retryingAt === 0) retryingAt = Date.now();
+    });
     harness.killTunnels('box');
     const reconnected = await waitForHostState(
       manager,
       'box',
       (snap) => snap.state === 'connected' && snap.localPort !== undefined && snap.localPort !== firstPort,
     );
+    unsubTiming();
+    expect(unreachableAt).toBeGreaterThan(0);
+    expect(retryingAt - unreachableAt).toBeGreaterThanOrEqual(180);
     expect(reconnected.localPort).not.toBe(firstPort);
 
     // Remote server stops while SSH tunnel stays open -> connected status poll detects stopped and reconnects.
@@ -128,10 +139,37 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(afterRemoteStop.localPort).not.toBe(secondPort);
     expect(machine.managedRunning).toBe(true);
 
-    // Main server stop closes tunnel child without stopping the remote server (Decision 10).
+    // Main server stop ends the tunnel child without stopping the remote server (Decision 10).
+    const liveTunnelPids = [...(harness.activeTunnelPids.get('box') ?? [])];
+    expect(liveTunnelPids.length).toBeGreaterThan(0);
     await manager.stop();
+    for (const pid of liveTunnelPids) {
+      expect(() => process.kill(pid, 0)).toThrow();
+    }
     expect(machine.managedRunning).toBe(true);
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(false);
+
+    // Point G: alias edit on a connected host closes old tunnel and reconnects even when old alias fails; external remove stops supervisor.
+    const deadAlias = await harness.createMachine({ startServer: false });
+    deadAlias.unreachable = { stderr: 'old alias dead', code: 255 };
+    harness.pointAlias('box-new', machine);
+    const liveManager = makeManager({ connectedPauseCheckIntervalMs: 50 });
+    liveManager.start();
+    const beforeEdit = await waitForHostState(liveManager, 'box', (s) => s.state === 'connected');
+    harness.pointAlias('box', deadAlias);
+    updateHost(mainHome, 'box', { sshAlias: 'box-new' });
+    const afterEdit = await waitForHostState(
+      liveManager,
+      'box',
+      (s) => s.state === 'connected' && s.localPort !== undefined && s.localPort !== beforeEdit.localPort,
+    );
+    expect(afterEdit.localPort).not.toBe(beforeEdit.localPort);
+    expect(harness.calls.some((c) => c.alias === 'box-new')).toBe(true);
+    removeHost(mainHome, 'box');
+    await waitForHostState(liveManager, 'box', (s) => (s.reason ?? '').includes('was removed'));
+    await Promise.resolve();
+    expect(liveManager.supervisorCount()).toBe(0);
+    harness.pointAlias('box', machine);
 
     // Corrupt hosts.json during first-time install-id recording settles cleanly as unreachable without throwing.
     const corruptMachine = await harness.createMachine();
@@ -198,14 +236,16 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(snapA.ownership).toBe('unmanaged');
     expect(snapB.ownership).toBe('unmanaged');
 
-    // Cockpit A stops the host: writes pause record, does NOT kill unmanaged server.
-    const stopped = await cockpitA.stopHost('shared');
+    // CLI `hsq host stop` writes pause record, does NOT kill unmanaged server.
+    const stopped = await stopRemoteHost(mainHome, 'shared', harness.bootstrapDeps());
     expect(stopped.ok).toBe(true);
     expect(stopped.stopped).toBe(false);
-    expect(cockpitA.getState('shared')?.state).toBe('paused');
 
-    // Cockpit B's connected supervisor detects the pause record, closes its tunnel, and gateway-side ensureConnected answers paused.
-    await waitForHostState(cockpitB, 'shared', (s) => s.state === 'paused');
+    // Both connected supervisors detect the pause record via status polling, close their tunnels, and gateway-side ensureConnected answers paused.
+    await Promise.all([
+      waitForHostState(cockpitA, 'shared', (s) => s.state === 'paused'),
+      waitForHostState(cockpitB, 'shared', (s) => s.state === 'paused'),
+    ]);
     const gatewaySnap = await cockpitB.ensureConnected('shared');
     expect(gatewaySnap?.state).toBe('paused');
     expect(gatewaySnap?.localPort).toBeUndefined();
@@ -219,9 +259,8 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     claimHostServerStart(mA.home, { pid: 8800, startToken: 'tok-8800', version: harness.mainVersion, starterInstallId: mainInstallId }, { isProcessLive: () => false });
     mA.holdStarting = true;
 
-    const cockpit1A = makeManager();
     const cockpit2A = makeManager();
-    const stopResA = await cockpit1A.stopHost('race-a');
+    const stopResA = await stopRemoteHost(mainHome, 'race-a', harness.bootstrapDeps());
     expect(stopResA.ok).toBe(true);
     expect(stopResA.stopped).toBe(true);
     expect(mA.managedRunning).toBe(false);
@@ -240,11 +279,10 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     harness.pointAlias('race-b', mB);
     addHost(mainHome, { sshAlias: 'race-b' });
 
-    const cockpit1B = makeManager();
     const cockpit2B = makeManager();
     const [autoEnsure, stopResB] = await Promise.all([
       cockpit2B.ensureConnected('race-b'),
-      cockpit1B.stopHost('race-b'),
+      stopRemoteHost(mainHome, 'race-b', harness.bootstrapDeps()),
     ]);
     expect(stopResB.ok).toBe(true);
     expect(autoEnsure?.state).toBe('paused');
@@ -256,8 +294,8 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     harness.pointAlias('dual', machine);
     addHost(mainHome, { sshAlias: 'dual' });
 
-    const cockpitA = makeManager();
-    const cockpitB = makeManager();
+    const cockpitA = makeManager({ onDemandCooldownMs: 0 });
+    const cockpitB = makeManager({ onDemandCooldownMs: 0 });
 
     // Case 1: explicit start commits AFTER stop -> both cockpits end connected.
     let releaseResume!: () => void;
@@ -266,7 +304,11 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     });
     machine.beforeResumeCommit = () => stopCommitted1;
     machine.onStopCommitted = () => releaseResume();
-    await Promise.all([cockpitA.stopHost('dual'), cockpitB.startHost('dual')]);
+    const [, startRes1] = await Promise.all([
+      stopRemoteHost(mainHome, 'dual', harness.bootstrapDeps()),
+      startRemoteHost(mainHome, 'dual', harness.bootstrapDeps()),
+    ]);
+    await startRes1.bootstrap?.tunnel?.close();
     machine.beforeResumeCommit = undefined;
     machine.onStopCommitted = undefined;
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(false);
@@ -280,61 +322,87 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     });
     machine.beforeStopCommit = () => resumeCommitted2;
     machine.onResumeCommitted = () => releaseStop();
-    await Promise.all([cockpitA.startHost('dual'), cockpitB.stopHost('dual')]);
+    const [startRes2] = await Promise.all([
+      startRemoteHost(mainHome, 'dual', harness.bootstrapDeps()),
+      stopRemoteHost(mainHome, 'dual', harness.bootstrapDeps()),
+    ]);
+    await startRes2.bootstrap?.tunnel?.close();
     machine.beforeStopCommit = undefined;
     machine.onResumeCommitted = undefined;
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(true);
     await waitForHostState(cockpitA, 'dual', (s) => s.state !== 'connected');
-    const aAfter = await cockpitA.ensureConnected('dual');
-    const bAfter = await cockpitB.ensureConnected('dual');
-    expect(aAfter?.state).toBe('paused');
-    expect(bAfter?.state).toBe('paused');
+    await waitForHostState(cockpitB, 'dual', (s) => s.state !== 'connected');
+    expect((await cockpitA.ensureConnected('dual'))?.state).toBe('paused');
+    expect((await cockpitB.ensureConnected('dual'))?.state).toBe('paused');
   });
 
-  it('keeps a stopped host paused past retry intervals and main server restart, rate-limits paused on-demand checks, and leaves unreachable stop untouched', async () => {
+  it('keeps a stopped host paused past periodic checks and restart, rate-limits on-demand checks in paused and operator-action states, and leaves unreachable stop untouched', async () => {
     const machine = await harness.createMachine();
     harness.pointAlias('sticky', machine);
     addHost(mainHome, { sshAlias: 'sticky' });
 
+    // Point A: operator-action state (`needs-node`) rate-limits rapid ensureConnected calls to 1 SSH check per 30 s window.
+    const mNoNode = await harness.createMachine({ missingNode: true, startServer: false });
+    harness.pointAlias('no-node', mNoNode);
+    addHost(mainHome, { sshAlias: 'no-node' });
+    const rateMgr = makeManager({ onDemandCooldownMs: 30_000 });
+    expect((await rateMgr.ensureConnected('no-node'))?.state).toBe('needs-node');
+    const noNodeCallsBefore = harness.calls.length;
+    for (let i = 0; i < 5; i++) {
+      expect((await rateMgr.ensureConnected('no-node'))?.state).toBe('needs-node');
+    }
+    expect(harness.calls.length).toBe(noNodeCallsBefore);
+
     // Stop while unreachable fails with named error and changes nothing.
     machine.unreachable = { stderr: 'ssh: connect failed', code: 255 };
-    const m0 = makeManager();
-    const unreachStop = await m0.stopHost('sticky');
+    const unreachStop = await stopRemoteHost(mainHome, 'sticky', harness.bootstrapDeps());
     expect(unreachStop.ok).toBe(false);
     expect(unreachStop.code).toBe('unreachable');
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(false);
     machine.unreachable = undefined;
 
-    // Connect, then stop.
+    // Connect before manager.start(), stop via CLI, then verify manager.start() actually starts the pre-created supervisor (Point B) and periodic checks run without restarting.
+    const m0 = makeManager({ pausedCheckIntervalMs: 60, onDemandCooldownMs: 30_000 });
     expect((await m0.ensureConnected('sticky'))?.state).toBe('connected');
-    expect((await m0.stopHost('sticky')).ok).toBe(true);
-    expect(m0.getState('sticky')?.state).toBe('paused');
+    expect((await stopRemoteHost(mainHome, 'sticky', harness.bootstrapDeps())).ok).toBe(true);
+    expect((await m0.ensureConnected('sticky'))?.state).toBe('paused');
 
-    // Rate-limit on-demand checks while paused: repeated gateway calls within backoff interval issue no extra SSH calls.
-    const callsBefore = harness.calls.length;
+    // Rate-limit on-demand checks while paused: repeated gateway calls inside 30 s issue zero extra SSH calls.
+    const pausedCallsBefore = harness.calls.length;
     const rapid: Array<HostRuntimeSnapshot | undefined> = await Promise.all([
       m0.ensureConnected('sticky'),
       m0.ensureConnected('sticky'),
       m0.ensureConnected('sticky'),
     ]);
     expect(rapid.every((s) => s?.state === 'paused')).toBe(true);
-    expect(harness.calls.length).toBe(callsBefore);
+    expect(harness.calls.length).toBe(pausedCallsBefore);
 
-    // Survives past retry interval and across a restart of the main server until explicit start.
+    // Point B: start() must start the already-tracked supervisor so periodic paused checks actually run (>=2 checks) and never start the server.
+    let pausedChecks = 0;
+    let sawTwoChecks!: () => void;
+    const twoChecksDone = new Promise<void>((resolve) => {
+      sawTwoChecks = resolve;
+    });
+    machine.beforeEnsureCommit = async () => {
+      if (++pausedChecks >= 2) sawTwoChecks();
+    };
     m0.start();
-    // bound: wait past 2x pausedCheckIntervalMs (150 ms) to verify automatic ensure does not restart it
-    await new Promise((resolve) => setTimeout(resolve, 320));
+    await twoChecksDone;
+    machine.beforeEnsureCommit = undefined;
+    expect(pausedChecks).toBeGreaterThanOrEqual(2);
     expect(m0.getState('sticky')?.state).toBe('paused');
     expect(machine.managedRunning).toBe(false);
 
+    // Survives across main server restart until explicit start.
     await m0.stop();
     const restarted = makeManager();
     restarted.start();
     await waitForHostState(restarted, 'sticky', (s) => s.state === 'paused');
     expect(machine.managedRunning).toBe(false);
 
-    const started = await restarted.startHost('sticky');
+    const started = await startRemoteHost(mainHome, 'sticky', harness.bootstrapDeps());
+    await started.bootstrap?.tunnel?.close();
     expect(started.ok).toBe(true);
-    expect(restarted.getState('sticky')?.state).toBe('connected');
+    await waitForHostState(restarted, 'sticky', (s) => s.state === 'connected');
   });
 });

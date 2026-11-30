@@ -63,6 +63,12 @@ export interface FakeRemoteMachineConfig {
   onResumeCommitted?: (() => void) | undefined;
   /** Override installId reported by probe (e.g., `null` for a fresh wiped machine). */
   probeInstallId?: string | null | undefined;
+  /** Optional stdout banner emitted before probe JSON (simulates remote shell rc output). */
+  probeBanner?: string | undefined;
+  /** Force `host-server resume` to fail (for update stop->resume failure test). */
+  failResume?: boolean | undefined;
+  /** Count of managed server spawns performed by `ensure`. */
+  managedSpawnCount?: number | undefined;
   /** Fail `stop` signal step with this reason. */
   stopSignalFailure?: 'signal-failed' | 'unverifiable-process' | undefined;
 }
@@ -281,9 +287,10 @@ function handleProbeCommand(machine: FakeRemoteMachineConfig, mainVersion: strin
   }
   const runtimeDir = join(machine.home.data, 'runtime', mainVersion);
   const runtimeEntry = join(runtimeDir, 'dist', 'hsq.js');
+  const prefix = machine.probeBanner ? `${machine.probeBanner}\n` : '';
   return {
     code: 0,
-    stdout: `${JSON.stringify({
+    stdout: `${prefix}${JSON.stringify({
       ok: true,
       nodePath: process.execPath,
       nodeVersion: machine.nodeVersion ?? '24.21.0',
@@ -411,6 +418,9 @@ async function handleFakeStop(
 
 async function handleFakeResume(machine: FakeRemoteMachineConfig, starterId: string) {
   if (machine.beforeResumeCommit) await machine.beforeResumeCommit();
+  if (machine.failResume) {
+    return { code: 255, stdout: '', stderr: 'ssh: resume connection lost\n' };
+  }
   const resumed = resumeHostServer(machine.home, starterId);
   machine.onResumeCommitted?.();
   return jsonReply({ ok: true, action: 'resume', starterInstallId: starterId, paused: false, wasPaused: resumed.wasPaused });
@@ -518,6 +528,7 @@ async function handleFakeEnsure(
   );
   if (markRes.outcome === 'paused') return jsonReply({ status: 'paused', starterInstallId: starterId, installId: machine.installId });
   machine.managedRunning = true;
+  machine.managedSpawnCount = (machine.managedSpawnCount ?? 0) + 1;
   machine.managedVersion = mainVersion;
   machine.managedStarterInstallId = starterId;
   return jsonReply({

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
 import { readHostServerState } from '../../host-server-store.ts';
 import { bootstrapHost, satisfiesMinNodeVersion } from './bootstrap.ts';
 import { runHostCommand } from './cli.ts';
-import { createFakeSshHarness, readRawHostsJson, type FakeSshHarness } from './fake-ssh.testkit.ts';
+import { createFakeSshHarness, readRawHostsJson, startFakeRemoteHttpServer, type FakeSshHarness } from './fake-ssh.testkit.ts';
 import { startRemoteHost, stopRemoteHost, updateRemoteHost } from './host-actions.ts';
 import { countActiveHostServerTasks } from './host-server.ts';
 import { addHost, getHostById, removeHost } from './registry.ts';
@@ -45,7 +45,6 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
       '-o', 'ForwardAgent=no',
       '-o', 'ForwardX11=no',
       '-o', 'RequestTTY=no',
-      '-o', 'SendEnv=-*',
       '-o', 'SetEnv=_=',
       '-o', 'ControlMaster=no',
       '-o', 'ControlPath=none',
@@ -62,7 +61,7 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     expect(tunnelArgv).toContain('-N');
     expect(tunnelArgv).toContain('BatchMode=yes');
     expect(tunnelArgv).toContain('ForwardAgent=no');
-    expect(tunnelArgv).toContain('SendEnv=-*');
+    expect(tunnelArgv).not.toContain('SendEnv=-*');
     expect(tunnelArgv).toContain('SetEnv=_=');
     expect(tunnelArgv).toContain('ControlMaster=no');
     expect(tunnelArgv).toContain('ControlPath=none');
@@ -84,8 +83,12 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     });
     expect(scrubbed).toEqual({ PATH: '/usr/bin', HOME: '/home/alice', USER: 'alice', SSH_AUTH_SOCK: '/tmp/agent.sock' });
 
-    // resolveIsolatedSshConfigPath: account home -> no -F; overridden HOME without config -> no -F; overridden HOME with .ssh/config -> -F.
-    expect(resolveIsolatedSshConfigPath({ HOME: userInfo().homedir })).toBeUndefined(); // test-home-read: compare HOME against account home without writing
+    // resolveIsolatedSshConfigPath: account home & symlink to account home -> no -F; overridden HOME without/with .ssh/config -> no -F / -F.
+    const accountHome = userInfo().homedir; // test-home-read: compare HOME against account home without writing
+    expect(resolveIsolatedSshConfigPath({ HOME: accountHome })).toBeUndefined();
+    const symlinkHome = join(storeRoot(), 'home-link');
+    symlinkSync(accountHome, symlinkHome);
+    expect(resolveIsolatedSshConfigPath({ HOME: symlinkHome })).toBeUndefined();
     const isolatedHome = storeRoot();
     expect(resolveIsolatedSshConfigPath({ HOME: isolatedHome })).toBeUndefined();
     mkdirSync(join(isolatedHome, '.ssh'), { recursive: true });
@@ -142,7 +145,18 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     expect(existsSync(join(machineA.home.data, `.runtime-tmp-${harness.mainVersion}-interrupted`))).toBe(true);
     machineA.interruptInstall = false;
 
-    // 3. Successful bootstrap: installs runtime, records installId, never stores tunnel localPort.
+    // 3. Successful bootstrap (tolerating a shell rc banner before JSON), records installId, and second unpinned connect adopts same pid/port with no second spawn.
+    machineA.probeBanner = 'Welcome to Ubuntu 24.04 LTS';
+    const rogueLocal = await startFakeRemoteHttpServer({ installId: 'rogue-local-server', version: harness.mainVersion });
+    try {
+      // Point D: another local listener on the picked port is rejected as a tunnel failure (never identity-changed, writes nothing).
+      const hijacked = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps({ pickLocalPort: async () => rogueLocal.port }));
+      expect(hijacked.state).toBe('unreachable');
+      expect(getHostById(mainHome, 'box-a').host?.installId).toBeUndefined();
+    } finally {
+      await rogueLocal.close();
+    }
+
     const connected = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
     try {
       expect(connected.state).toBe('connected');
@@ -154,6 +168,16 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     } finally {
       await connected.tunnel?.close();
     }
+    const adopted = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    try {
+      expect(adopted.state).toBe('connected');
+      expect(adopted.remotePort).toBe(connected.remotePort);
+      expect(adopted.remotePid).toBe(connected.remotePid);
+      expect(machineA.managedSpawnCount).toBe(1);
+    } finally {
+      await adopted.tunnel?.close();
+    }
+    machineA.probeBanner = undefined;
 
     // 4. not-hosted (localHandoff: true) and version-mismatch close tunnel and refuse.
     machineA.server!.localHandoff = true;
@@ -197,12 +221,15 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
       await pinnedOk.tunnel?.close();
     }
 
-    // 7. identity-changed names `hsq host remove <id>` + `hsq host add <alias>`, refuses wiped machines before install, and remove+add confirms.
+    // 7. identity-changed names `hsq host remove <id>` + `hsq host add <alias>`, refuses wiped machines before install (both unpinned and pinned), and remove+add confirms.
     const machineWiped = await harness.createMachine({ runtimeInstalled: false, startServer: false });
     machineWiped.probeInstallId = null;
     harness.pointAlias('box-a', machineWiped);
     const idWiped = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
     expect(idWiped.state).toBe('identity-changed');
+    expect(machineWiped.runtimeInstalled).toBe(false);
+    const idWipedPinned = await bootstrapHost(mainHome, 'box-pinned-ok', harness.bootstrapDeps());
+    expect(idWipedPinned.state).toBe('identity-changed');
     expect(machineWiped.runtimeInstalled).toBe(false);
 
     const machineB = await harness.createMachine();
@@ -314,5 +341,28 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     const updateMismatch = await updateRemoteHost(mainHome, 'box-a', { now: true }, harness.bootstrapDeps());
     expect(updateMismatch.code).toBe('identity-changed');
     expect(machineB.managedRunning).toBe(true);
+
+    // Point E: never-connected entry (no recorded installId) stopped by this home writes pause record and never signals another home's server.
+    const mOtherHome = await harness.createMachine({ managedStarterInstallId: 'other-home-install-id' });
+    harness.pointAlias('other-home', mOtherHome);
+    addHost(mainHome, { sshAlias: 'other-home' });
+    const stopNeverConnected = await stopRemoteHost(mainHome, 'other-home', harness.bootstrapDeps());
+    expect(stopNeverConnected.ok).toBe(true);
+    expect(stopNeverConnected.stopped).toBe(false);
+    expect(mOtherHome.managedRunning).toBe(true);
+    expect(readHostServerState(mOtherHome.home, mainInstallId).paused).toBe(true);
+
+    // Point H: update when stop succeeds and resume fails returns named `stopped_paused` error naming `hsq host start <id>`.
+    const mResumeFail = await harness.createMachine({ version: '0.18.0', managedStarterInstallId: mainInstallId });
+    harness.pointAlias('upd-fail', mResumeFail);
+    addHost(mainHome, { sshAlias: 'upd-fail' });
+    mResumeFail.failResume = true;
+    const updResumeFail = await updateRemoteHost(mainHome, 'upd-fail', { now: true }, harness.bootstrapDeps());
+    expect(updResumeFail.ok).toBe(false);
+    expect(updResumeFail.code).toBe('stopped_paused');
+    expect(updResumeFail.state).toBe('paused');
+    expect(updResumeFail.reason).toContain('hsq host start upd-fail');
+    expect(mResumeFail.managedRunning).toBe(false);
+    expect(readHostServerState(mResumeFail.home, mainInstallId).paused).toBe(true);
   });
 });

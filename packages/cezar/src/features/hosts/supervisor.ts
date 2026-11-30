@@ -8,14 +8,16 @@
  *   and explicit `stop`/`start`/`update` calls on the main server.
  * - Backoff: 2 s initial, 2x exponential, 60 s cap, +-25% jitter (min 500 ms), reset after 30 s
  *   stable connection.
- * - Paused host: slow check every 300 s and on demand (at most once per backoff interval); runs
+ * - Paused host: slow check every 300 s and on demand (at most once per 30 s per host); runs
  *   `ensure` and therefore cannot start a server while the pause record exists.
  * - Operator-action states (`needs-node`, `version-mismatch`, `not-hosted`, `identity-changed`,
- *   `several-servers`, `cannot-persist`): retry every 300 s and on demand.
+ *   `several-servers`, `cannot-persist`): retry every 300 s and on demand (at most once per 30 s
+ *   per host).
  * - Connected host (open point 6a): polls `hsq host-server status` every 30 s (10 s SSH deadline
- *   -> max 40 s detection bound) so a stop of an unmanaged server pauses every connected cockpit.
- * - Decision 10: stopping the main server closes only local tunnel children; it never stops a
- *   remote Squawk server.
+ *   -> max 40 s detection bound when the machine answers) so a remote `hsq host stop` pauses the
+ *   host even when the SSH tunnel stays open, and a stopped remote server triggers reconnect.
+ * - Decision 10: on a normal stop of the main server, local tunnel children end with it; it never
+ *   stops a remote Squawk server.
  */
 import {
   HOST_NOT_CONNECTED_REASON,
@@ -34,14 +36,6 @@ import {
   type HostBootstrapDeps,
   type RemoteHostProbe,
 } from './bootstrap.ts';
-import {
-  startRemoteHost,
-  stopRemoteHost,
-  updateRemoteHost,
-  type StartHostActionResult,
-  type StopHostActionResult,
-  type UpdateHostActionResult,
-} from './host-actions.ts';
 import { getHostById, readHostsRegistry } from './registry.ts';
 import type { HostTunnel } from './tunnel.ts';
 
@@ -52,6 +46,7 @@ export const SUPERVISOR_BACKOFF_JITTER_RATIO = 0.25;
 export const SUPERVISOR_STABLE_RESET_MS = 30_000;
 export const SUPERVISOR_PAUSED_CHECK_INTERVAL_MS = 300_000;
 export const SUPERVISOR_OPERATOR_ACTION_RETRY_MS = 300_000;
+export const SUPERVISOR_ON_DEMAND_COOLDOWN_MS = 30_000;
 export const SUPERVISOR_CONNECTED_PAUSE_CHECK_INTERVAL_MS = 30_000;
 
 const OPERATOR_ACTION_STATES: ReadonlySet<HostState> = new Set([
@@ -96,10 +91,12 @@ export interface HostSupervisorOptions {
   stableResetMs?: number | undefined;
   pausedCheckIntervalMs?: number | undefined;
   operatorActionRetryMs?: number | undefined;
+  onDemandCooldownMs?: number | undefined;
   connectedPauseCheckIntervalMs?: number | undefined;
   nowMs?: (() => number) | undefined;
   random?: (() => number) | undefined;
   onStateChange?: HostStateChangeListener | undefined;
+  onStale?: (() => void) | undefined;
 }
 
 export interface BackoffOptions {
@@ -136,6 +133,7 @@ function entryFingerprint(entry: HostEntry): string {
 interface ResolvedSupervisorOptions {
   readonly bootstrapDeps?: HostBootstrapDeps | undefined;
   readonly onStateChange?: HostStateChangeListener | undefined;
+  readonly onStale?: (() => void) | undefined;
   readonly initialBackoffMs: number;
   readonly maxBackoffMs: number;
   readonly minBackoffMs: number;
@@ -143,6 +141,7 @@ interface ResolvedSupervisorOptions {
   readonly stableResetMs: number;
   readonly pausedCheckIntervalMs: number;
   readonly operatorActionRetryMs: number;
+  readonly onDemandCooldownMs: number;
   readonly connectedPauseCheckIntervalMs: number;
   readonly nowMs: () => number;
   readonly random: () => number;
@@ -150,12 +149,15 @@ interface ResolvedSupervisorOptions {
 
 /**
  * Supervises one saved remote host: owns its tunnel child, single operation slot, backoff
- * schedule, paused-host rate-limited checks, and connected pause-status polling.
+ * schedule, rate-limited on-demand checks (paused and operator-action states), and connected
+ * status polling.
  */
 export class HostSupervisor {
   readonly hostId: string;
   private readonly home: Home;
   private readonly opts: ResolvedSupervisorOptions;
+  private readonly trackedAlias: string | undefined;
+  private readonly trackedPort: number | undefined;
 
   private snapshot: HostRuntimeSnapshot;
   private tunnel: HostTunnel | undefined;
@@ -163,7 +165,7 @@ export class HostSupervisor {
   private started = false;
   private disposed = false;
   private backoffAttempt = 0;
-  private lastPausedCheckAtMs: number | undefined;
+  private lastRateLimitedCheckAtMs: number | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stableTimer: ReturnType<typeof setTimeout> | undefined;
   private connectedPauseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -175,9 +177,13 @@ export class HostSupervisor {
   constructor(home: Home, hostId: string, options: HostSupervisorOptions = {}) {
     this.home = home;
     this.hostId = hostId;
+    const initialEntry = getHostById(home, hostId).host;
+    this.trackedAlias = initialEntry?.sshAlias;
+    this.trackedPort = initialEntry?.port;
     this.opts = {
       bootstrapDeps: options.bootstrapDeps,
       onStateChange: options.onStateChange,
+      onStale: options.onStale,
       initialBackoffMs: options.initialBackoffMs ?? SUPERVISOR_INITIAL_BACKOFF_MS,
       maxBackoffMs: options.maxBackoffMs ?? SUPERVISOR_MAX_BACKOFF_MS,
       minBackoffMs: options.minBackoffMs ?? SUPERVISOR_MIN_BACKOFF_MS,
@@ -185,6 +191,7 @@ export class HostSupervisor {
       stableResetMs: options.stableResetMs ?? SUPERVISOR_STABLE_RESET_MS,
       pausedCheckIntervalMs: options.pausedCheckIntervalMs ?? SUPERVISOR_PAUSED_CHECK_INTERVAL_MS,
       operatorActionRetryMs: options.operatorActionRetryMs ?? SUPERVISOR_OPERATOR_ACTION_RETRY_MS,
+      onDemandCooldownMs: options.onDemandCooldownMs ?? SUPERVISOR_ON_DEMAND_COOLDOWN_MS,
       connectedPauseCheckIntervalMs: options.connectedPauseCheckIntervalMs ?? SUPERVISOR_CONNECTED_PAUSE_CHECK_INTERVAL_MS,
       nowMs: options.nowMs ?? Date.now,
       random: options.random ?? Math.random,
@@ -210,8 +217,8 @@ export class HostSupervisor {
   /**
    * Gateway / on-demand entry point (spec § Architecture 2, S4):
    * - Connected with live tunnel: returns immediately.
-   * - Paused: runs one `ensure` check at most once per backoff interval (never starts a server
-   *   while paused).
+   * - Paused or any operator-action state: starts SSH at most once per `onDemandCooldownMs`
+   *   (default 30 s) per host; calls inside the window get the current state immediately.
    * - Otherwise: awaits any in-flight attempt or triggers one immediate attempt right now.
    */
   async ensureConnected(): Promise<HostRuntimeSnapshot> {
@@ -222,66 +229,11 @@ export class HostSupervisor {
     if (this.inFlightEnsure) {
       return this.inFlightEnsure;
     }
-    if (this.snapshot.state === 'paused' && this.isPausedDemandCooledDown()) {
+    if (this.isOnDemandRateLimited()) {
       return this.snapshot;
     }
     this.clearRetryTimer();
     return this.triggerEnsure();
-  }
-
-  /** Explicit `stop` serialized in the supervisor's single operation slot. */
-  stopHost(): Promise<StopHostActionResult> {
-    return this.enqueue(async () => {
-      if (this.disposed) {
-        return { ok: false, code: 'error', reason: 'Host supervisor has stopped.', stopped: false };
-      }
-      this.clearTimers();
-      const abort = this.beginOperationAbort();
-      try {
-        const res = await stopRemoteHost(this.home, this.hostId, this.opts.bootstrapDeps, abort.signal);
-        await this.applyStopResult(res);
-        return res;
-      } finally {
-        this.endOperationAbort(abort);
-      }
-    });
-  }
-
-  /** Explicit `start` (`resume` + connect) serialized in the supervisor's single operation slot. */
-  startHost(): Promise<StartHostActionResult> {
-    return this.enqueue(async () => {
-      if (this.disposed) {
-        return { ok: false, code: 'error', state: 'unreachable', reason: 'Host supervisor has stopped.' };
-      }
-      this.clearTimers();
-      await this.closeActiveTunnel();
-      const abort = this.beginOperationAbort();
-      try {
-        const res = await startRemoteHost(this.home, this.hostId, this.opts.bootstrapDeps, abort.signal);
-        await this.applyStartResult(res);
-        return res;
-      } finally {
-        this.endOperationAbort(abort);
-      }
-    });
-  }
-
-  /** Explicit `update` serialized in the supervisor's single operation slot. */
-  updateHost(options: { now?: boolean | undefined } = {}): Promise<UpdateHostActionResult> {
-    return this.enqueue(async () => {
-      if (this.disposed) {
-        return { ok: false, code: 'error', reason: 'Host supervisor has stopped.' };
-      }
-      this.clearTimers();
-      const abort = this.beginOperationAbort();
-      try {
-        const res = await updateRemoteHost(this.home, this.hostId, { now: options.now, signal: abort.signal }, this.opts.bootstrapDeps);
-        await this.applyUpdateResult(res);
-        return res;
-      } finally {
-        this.endOperationAbort(abort);
-      }
-    });
   }
 
   /** Stop timers, abort in-flight SSH commands, and close the local tunnel child (never stops remote server). */
@@ -311,13 +263,37 @@ export class HostSupervisor {
     if (this.activeAbort === abort) this.activeAbort = undefined;
   }
 
-  private isPausedDemandCooledDown(): boolean {
-    if (this.lastPausedCheckAtMs === undefined) return false;
-    const cooldownMs = computeBackoffBaseMs(this.backoffAttempt, {
-      initialMs: this.opts.initialBackoffMs,
-      maxMs: this.opts.maxBackoffMs,
-    });
-    return this.opts.nowMs() - this.lastPausedCheckAtMs < cooldownMs;
+  private isOnDemandRateLimited(): boolean {
+    const state = this.snapshot.state;
+    if (state !== 'paused' && !OPERATOR_ACTION_STATES.has(state)) return false;
+    if (this.lastRateLimitedCheckAtMs === undefined) return false;
+    return this.opts.nowMs() - this.lastRateLimitedCheckAtMs < this.opts.onDemandCooldownMs;
+  }
+
+  /**
+   * Re-read `<config>/hosts.json` on each tick (spec § Architecture 1):
+   * - Missing entry: close tunnel, stop timers, notify manager to remove this supervisor.
+   * - Changed alias or port: close old tunnel immediately, notify manager to reconcile and reconnect.
+   */
+  private async checkEntryFreshness(): Promise<HostEntry | undefined> {
+    const loaded = getHostById(this.home, this.hostId);
+    if (!loaded.host) {
+      await this.closeActiveTunnel();
+      this.clearTimers();
+      this.transition({ state: 'unreachable', reason: `Host "${this.hostId}" was removed.` });
+      this.opts.onStale?.();
+      return undefined;
+    }
+    if (
+      this.trackedAlias !== undefined
+      && (loaded.host.sshAlias !== this.trackedAlias || loaded.host.port !== this.trackedPort)
+    ) {
+      await this.closeActiveTunnel();
+      this.clearTimers();
+      this.opts.onStale?.();
+      return undefined;
+    }
+    return loaded.host;
   }
 
   private triggerEnsure(): Promise<HostRuntimeSnapshot> {
@@ -336,9 +312,13 @@ export class HostSupervisor {
     if (this.snapshot.state === 'connected' && this.tunnel !== undefined) {
       return this.snapshot;
     }
+    const freshEntry = await this.checkEntryFreshness();
+    if (!freshEntry || this.disposed) return this.snapshot;
+
     this.clearTimers();
+    const prevState = this.snapshot.state;
     // Preserve `paused` while polling so a concurrent gateway request still answers `409 host-paused`.
-    if (this.snapshot.state !== 'paused') {
+    if (prevState !== 'paused') {
       this.transition({ state: 'connecting', reason: undefined });
     }
 
@@ -349,14 +329,14 @@ export class HostSupervisor {
         await result.tunnel?.close();
         return this.snapshot;
       }
-      await this.applyBootstrapResult(result);
+      await this.applyBootstrapResult(result, prevState);
       return this.snapshot;
     } catch (error) {
       if (this.disposed) return this.snapshot;
       const reason = error instanceof Error ? error.message : String(error);
       const delayMs = this.nextBackoffDelayMs(true);
-      if (this.snapshot.state === 'paused') {
-        this.lastPausedCheckAtMs = this.opts.nowMs();
+      if (prevState === 'paused' || OPERATOR_ACTION_STATES.has(prevState)) {
+        this.lastRateLimitedCheckAtMs = this.opts.nowMs();
       }
       this.transition({ state: 'unreachable', reason });
       this.scheduleRetry(delayMs);
@@ -366,21 +346,23 @@ export class HostSupervisor {
     }
   }
 
-  private async applyBootstrapResult(result: BootstrapHostResult): Promise<void> {
+  private async applyBootstrapResult(result: BootstrapHostResult, prevState: HostState): Promise<void> {
     if (result.probe) this.lastProbe = result.probe;
     if (result.state === 'connected' && result.tunnel) {
+      this.lastRateLimitedCheckAtMs = undefined;
       await this.adoptConnectedTunnel(result);
       return;
     }
     await result.tunnel?.close();
     if (result.state === 'paused') {
-      this.lastPausedCheckAtMs = this.opts.nowMs();
+      this.lastRateLimitedCheckAtMs = this.opts.nowMs();
       this.backoffAttempt = 0;
       this.transition({ state: 'paused', reason: result.reason });
       this.scheduleRetry(this.opts.pausedCheckIntervalMs);
       return;
     }
     if (OPERATOR_ACTION_STATES.has(result.state)) {
+      this.lastRateLimitedCheckAtMs = this.opts.nowMs();
       this.backoffAttempt = 0;
       this.transition({
         state: result.state,
@@ -395,8 +377,8 @@ export class HostSupervisor {
       return;
     }
     const delayMs = this.nextBackoffDelayMs(true);
-    if (this.snapshot.state === 'paused') {
-      this.lastPausedCheckAtMs = this.opts.nowMs();
+    if (prevState === 'paused' || OPERATOR_ACTION_STATES.has(prevState)) {
+      this.lastRateLimitedCheckAtMs = this.opts.nowMs();
     }
     this.transition({ state: 'unreachable', reason: result.reason });
     this.scheduleRetry(delayMs);
@@ -466,12 +448,8 @@ export class HostSupervisor {
    */
   private async runConnectedPauseCheck(generation: number): Promise<void> {
     if (this.disposed || this.tunnelGeneration !== generation || this.snapshot.state !== 'connected') return;
-    const loaded = getHostById(this.home, this.hostId);
-    if (!loaded.host) {
-      await this.closeActiveTunnel();
-      this.transition({ state: 'unreachable', reason: `Host "${this.hostId}" was removed.` });
-      return;
-    }
+    const freshEntry = await this.checkEntryFreshness();
+    if (!freshEntry || this.disposed || this.tunnelGeneration !== generation) return;
     const probe = this.lastProbe;
     const mainInstallId = readInstallMarker(this.home.root)?.installId;
     if (!probe || !mainInstallId) {
@@ -482,10 +460,10 @@ export class HostSupervisor {
     const abort = this.beginOperationAbort();
     try {
       const checked = await checkRemoteHostStatus(
-        loaded.host.sshAlias,
+        freshEntry.sshAlias,
         probe,
         mainInstallId,
-        loaded.host.port,
+        freshEntry.port,
         this.opts.bootstrapDeps,
         abort.signal,
       );
@@ -495,7 +473,7 @@ export class HostSupervisor {
         this.scheduleConnectedPauseCheck(generation);
         return;
       }
-      await this.handleConnectedStatus(loaded.host, checked.status, generation);
+      await this.handleConnectedStatus(freshEntry, checked.status, generation);
     } catch {
       if (!this.disposed && this.tunnelGeneration === generation) {
         this.scheduleConnectedPauseCheck(generation);
@@ -510,11 +488,7 @@ export class HostSupervisor {
     status: HostServerStatusResult,
     generation: number,
   ): Promise<void> {
-    if (
-      host.installId !== undefined
-      && status.installId !== host.installId
-      && (status.installId !== null || host.port === undefined)
-    ) {
+    if (host.installId !== undefined && status.installId !== host.installId) {
       await this.enterClosedOperatorState(
         'identity-changed',
         formatIdentityChangedReason(host, host.installId, status.installId),
@@ -553,73 +527,18 @@ export class HostSupervisor {
 
   private async enterClosedOperatorState(state: HostState, reason: string): Promise<void> {
     await this.closeActiveTunnel();
+    this.lastRateLimitedCheckAtMs = this.opts.nowMs();
+    this.backoffAttempt = 0;
     this.transition({ state, reason });
     this.scheduleRetry(this.opts.operatorActionRetryMs);
   }
 
   private async enterClosedPausedState(reason: string): Promise<void> {
     await this.closeActiveTunnel();
-    this.lastPausedCheckAtMs = this.opts.nowMs();
+    this.lastRateLimitedCheckAtMs = this.opts.nowMs();
     this.backoffAttempt = 0;
     this.transition({ state: 'paused', reason });
     this.scheduleRetry(this.opts.pausedCheckIntervalMs);
-  }
-
-  private async applyStopResult(res: StopHostActionResult): Promise<void> {
-    if (res.code === 'identity-changed') {
-      await this.enterClosedOperatorState('identity-changed', res.reason);
-      return;
-    }
-    if (res.ok || res.state === 'paused') {
-      await this.enterClosedPausedState(res.reason);
-      return;
-    }
-    // Machine unreachable or failed before stopping: change nothing and keep active timers/retries.
-    if (this.started && this.snapshot.state === 'connected' && this.tunnel) {
-      this.scheduleConnectedPauseCheck(this.tunnelGeneration);
-      return;
-    }
-    if (this.started && this.snapshot.state !== 'connected') {
-      this.scheduleRetry(this.nextBackoffDelayMs(false));
-    }
-  }
-
-  private async applyStartResult(res: StartHostActionResult): Promise<void> {
-    if (res.bootstrap) {
-      await this.applyBootstrapResult(res.bootstrap);
-      return;
-    }
-    if (res.state === 'identity-changed' || OPERATOR_ACTION_STATES.has(res.state)) {
-      this.transition({ state: res.state, reason: res.reason });
-      this.scheduleRetry(this.opts.operatorActionRetryMs);
-      return;
-    }
-    this.transition({ state: res.state, reason: res.reason });
-    if (this.started) {
-      this.scheduleRetry(this.nextBackoffDelayMs(false));
-    }
-  }
-
-  private async applyUpdateResult(res: UpdateHostActionResult): Promise<void> {
-    if (res.bootstrap) {
-      await this.applyBootstrapResult(res.bootstrap);
-      return;
-    }
-    if (res.code === 'identity-changed') {
-      await this.enterClosedOperatorState('identity-changed', res.reason);
-      return;
-    }
-    if (res.code === 'paused') {
-      await this.enterClosedPausedState(res.reason);
-      return;
-    }
-    if (res.code === 'unmanaged_server' && res.state === 'version-mismatch') {
-      await this.enterClosedOperatorState('version-mismatch', res.reason);
-      return;
-    }
-    if (this.started && this.snapshot.state === 'connected' && this.tunnel) {
-      this.scheduleConnectedPauseCheck(this.tunnelGeneration);
-    }
   }
 
   private async closeActiveTunnel(): Promise<void> {
@@ -757,7 +676,11 @@ export class HostSupervisorManager {
     if (!this.running) return;
 
     for (const entry of hosts) {
-      if (this.supervisors.has(entry.id)) continue;
+      const existing = this.supervisors.get(entry.id);
+      if (existing) {
+        existing.supervisor.start();
+        continue;
+      }
       const supervisor = this.createSupervisor(entry);
       this.supervisors.set(entry.id, { supervisor, fingerprint: entryFingerprint(entry) });
       supervisor.start();
@@ -770,40 +693,13 @@ export class HostSupervisorManager {
 
   /**
    * Gateway entry point (S4): returns `undefined` for an unknown host, or triggers/awaits an
-   * on-demand connect attempt (respecting the paused-host rate limit).
+   * on-demand connect attempt (respecting the 30 s cooldown in paused and operator-action states).
    */
   async ensureConnected(hostId: string): Promise<HostRuntimeSnapshot | undefined> {
     this.reconcile();
     const tracked = this.ensureTrackedSupervisor(hostId);
     if (!tracked) return undefined;
     return tracked.supervisor.ensureConnected();
-  }
-
-  async stopHost(hostId: string): Promise<StopHostActionResult> {
-    this.reconcile();
-    const tracked = this.ensureTrackedSupervisor(hostId);
-    if (!tracked) {
-      return { ok: false, code: 'not_found', reason: `Host "${hostId}" was not found.`, stopped: false };
-    }
-    return tracked.supervisor.stopHost();
-  }
-
-  async startHost(hostId: string): Promise<StartHostActionResult> {
-    this.reconcile();
-    const tracked = this.ensureTrackedSupervisor(hostId);
-    if (!tracked) {
-      return { ok: false, code: 'not_found', state: 'unreachable', reason: `Host "${hostId}" was not found.` };
-    }
-    return tracked.supervisor.startHost();
-  }
-
-  async updateHost(hostId: string, options: { now?: boolean | undefined } = {}): Promise<UpdateHostActionResult> {
-    this.reconcile();
-    const tracked = this.ensureTrackedSupervisor(hostId);
-    if (!tracked) {
-      return { ok: false, code: 'not_found', reason: `Host "${hostId}" was not found.` };
-    }
-    return tracked.supervisor.updateHost(options);
   }
 
   private ensureTrackedSupervisor(hostId: string): TrackedSupervisor | undefined {
@@ -821,6 +717,9 @@ export class HostSupervisorManager {
   private createSupervisor(entry: HostEntry): HostSupervisor {
     return new HostSupervisor(this.home, entry.id, {
       ...this.options,
+      onStale: () => {
+        this.reconcile();
+      },
       onStateChange: (event) => {
         for (const listener of this.listeners) {
           try {

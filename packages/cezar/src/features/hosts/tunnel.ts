@@ -167,6 +167,7 @@ async function probeTunnelIdentity(
 interface SpawnedTunnelHandle {
   tunnel: HostTunnel;
   exitedNow: () => TunnelExitInfo | undefined;
+  isAlive: () => boolean;
 }
 
 function spawnTunnelChild(
@@ -220,24 +221,33 @@ function spawnTunnelChild(
       await exited;
     },
   };
-  return { tunnel, exitedNow: () => exitInfo };
+  return {
+    tunnel,
+    exitedNow: () => exitInfo,
+    isAlive: () => exitInfo === undefined && child.exitCode === null && child.signalCode === null,
+  };
+}
+
+function isBindRaceReason(reason: string): boolean {
+  return /address already in use|could not request local forwarding/i.test(reason);
 }
 
 async function openTunnelOnce(input: {
   sshAlias: string;
   remotePort: number;
+  expectedInstallId: string;
   timeoutMs: number;
   signal?: AbortSignal | undefined;
   deps: TunnelDeps;
 }): Promise<OpenTunnelResult & { bindRace?: boolean }> {
-  const { sshAlias, remotePort, timeoutMs, signal, deps } = input;
+  const { sshAlias, remotePort, expectedInstallId, timeoutMs, signal, deps } = input;
   const pickPort = deps.pickLocalPort ?? pickFreeLoopbackPort;
   const fetchFn = deps.fetch ?? fetch;
   const nowMs = deps.nowMs ?? Date.now;
   const waitMs = deps.waitMs ?? ((ms: number) => delay(ms));
 
   const localPort = await pickPort();
-  const { tunnel, exitedNow } = spawnTunnelChild(sshAlias, localPort, remotePort, deps);
+  const { tunnel, exitedNow, isAlive } = spawnTunnelChild(sshAlias, localPort, remotePort, deps);
   const deadline = nowMs() + timeoutMs;
 
   while (true) {
@@ -247,19 +257,33 @@ async function openTunnelOnce(input: {
     }
     const earlyExit = exitedNow();
     if (earlyExit) {
-      const bindRace = /address already in use|could not request local forwarding/i.test(earlyExit.reason);
-      return { ok: false, state: 'unreachable', reason: earlyExit.reason, bindRace };
+      return { ok: false, state: 'unreachable', reason: earlyExit.reason, bindRace: isBindRaceReason(earlyExit.reason) };
     }
     const probe = await probeTunnelIdentity(localPort, fetchFn, signal);
     if (probe.status === 'ready') {
       const exitAfterProbe = exitedNow();
-      if (exitAfterProbe) {
-        return { ok: false, state: 'unreachable', reason: exitAfterProbe.reason };
+      if (exitAfterProbe || !isAlive()) {
+        const reason = exitAfterProbe?.reason ?? 'SSH tunnel exited during identity verification.';
+        await tunnel.close();
+        return { ok: false, state: 'unreachable', reason, bindRace: isBindRaceReason(reason) };
+      }
+      if (probe.identity.installId !== expectedInstallId) {
+        await tunnel.close();
+        return {
+          ok: false,
+          state: 'unreachable',
+          reason: 'Local tunnel port answered with an unexpected install id (port collision).',
+          bindRace: true,
+        };
       }
       return { ok: true, tunnel, identity: probe.identity, localHandoff: probe.localHandoff };
     }
     if (probe.status === 'failed') {
+      const exitAfterFail = exitedNow();
       await tunnel.close();
+      if (exitAfterFail) {
+        return { ok: false, state: 'unreachable', reason: exitAfterFail.reason, bindRace: isBindRaceReason(exitAfterFail.reason) };
+      }
       return { ok: false, state: probe.state, reason: probe.reason };
     }
     if (nowMs() >= deadline) {
@@ -272,12 +296,14 @@ async function openTunnelOnce(input: {
 
 /**
  * Open an SSH loopback tunnel to `127.0.0.1:<remotePort>` on `sshAlias` and verify it via
- * `GET /api/v1/workspace/identity` and `GET /api/v1/health`. Retries once if the ephemeral local
- * port raced with another local process before `ssh` bound it.
+ * `GET /api/v1/workspace/identity` (requiring an exact match with `expectedInstallId` from
+ * `ensure` over SSH while the SSH child stays alive) and `GET /api/v1/health`. Retries on a
+ * fresh ephemeral port if another local process claimed the port first.
  */
 export async function openSshTunnel(input: {
   sshAlias: string;
   remotePort: number;
+  expectedInstallId: string;
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
   deps?: TunnelDeps | undefined;
@@ -288,6 +314,7 @@ export async function openSshTunnel(input: {
     const result = await openTunnelOnce({
       sshAlias: input.sshAlias,
       remotePort: input.remotePort,
+      expectedInstallId: input.expectedInstallId,
       timeoutMs,
       signal: input.signal,
       deps,

@@ -75,6 +75,7 @@ export interface UpdateHostActionResult {
     | 'active_tasks'
     | 'active_tasks_check_failed'
     | 'signal-failed'
+    | 'stopped_paused'
     | 'error';
   readonly state?: HostState | undefined;
   readonly reason: string;
@@ -114,6 +115,9 @@ async function verifyRemoteIdentityForControl(
   }
   let probe = probed.probe;
 
+  // When `entry.installId` is unset (host has never connected yet), there is no recorded id to
+  // compare against: `stop` may write this home's pause record, and `host-server stop` signals
+  // ONLY a live claim whose `starterInstallId` matches this home.
   if (entry.installId !== undefined && probe.installId !== entry.installId) {
     return {
       ok: false,
@@ -277,11 +281,19 @@ async function queryRemoteActiveTasks(
 async function probeUnmanagedRemoteVersion(
   sshAlias: string,
   remotePort: number | undefined,
+  expectedInstallId: string | null | undefined,
   deps: HostBootstrapDeps,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
-  if (remotePort === undefined) return undefined;
-  const opened = await openSshTunnel({ sshAlias, remotePort, timeoutMs: deps.tunnelTimeoutMs, signal, deps });
+  if (remotePort === undefined || !expectedInstallId) return undefined;
+  const opened = await openSshTunnel({
+    sshAlias,
+    remotePort,
+    expectedInstallId,
+    timeoutMs: deps.tunnelTimeoutMs,
+    signal,
+    deps,
+  });
   if (!opened.ok) return undefined;
   const version = opened.identity.version;
   await opened.tunnel.close();
@@ -345,13 +357,17 @@ async function stopForUpdate(
   return undefined;
 }
 
-async function resumeAfterUpdateStop(
-  sshAlias: string,
-  probe: RemoteHostProbe,
-  mainInstallId: string,
-  deps: HostBootstrapDeps,
-  signal?: AbortSignal,
-): Promise<UpdateHostActionResult | undefined> {
+async function resumeAfterUpdateStop(input: {
+  hostId: string;
+  sshAlias: string;
+  probe: RemoteHostProbe;
+  mainInstallId: string;
+  previousVersion: string;
+  mainVersion: string;
+  deps: HostBootstrapDeps;
+  signal?: AbortSignal | undefined;
+}): Promise<UpdateHostActionResult | undefined> {
+  const { hostId, sshAlias, probe, mainInstallId, previousVersion, mainVersion, deps, signal } = input;
   const resumeCmd = buildHostServerCliCommand(probe.nodePath, probe.runtimeEntry, ['resume', '--starter-id', mainInstallId, '--json']);
   const resumeRes = await runSshCommand(sshAlias, resumeCmd, {
     timeoutMs: deps.controlTimeoutMs ?? SSH_CONTROL_TIMEOUT_MS,
@@ -359,7 +375,16 @@ async function resumeAfterUpdateStop(
     deps,
   });
   if (!resumeRes.ok || !parseJsonStdout(resumeRes.stdout, hostServerResumeResultSchema, 'host-server resume').ok) {
-    return { ok: false, code: 'unreachable', state: 'unreachable', reason: resumeRes.reason ?? 'Failed to clear update pause on remote host.' };
+    const cmd = productIdentity().command;
+    const detail = resumeRes.reason ?? 'Failed to clear update pause on remote host.';
+    return {
+      ok: false,
+      code: 'stopped_paused',
+      state: 'paused',
+      previousVersion,
+      version: mainVersion,
+      reason: `Stopped old server (${previousVersion}) on host "${hostId}", but could not clear the pause record (${detail}). The server remains stopped and paused; run \`${cmd} host start ${hostId}\` to resume it.`,
+    };
   }
   return undefined;
 }
@@ -419,7 +444,16 @@ async function updateManagedServer(input: {
     };
   }
 
-  const resumeErr = await resumeAfterUpdateStop(entry.sshAlias, probe, mainInstallId, deps, signal);
+  const resumeErr = await resumeAfterUpdateStop({
+    hostId,
+    sshAlias: entry.sshAlias,
+    probe,
+    mainInstallId,
+    previousVersion: claim.version,
+    mainVersion,
+    deps,
+    signal,
+  });
   if (resumeErr) return resumeErr;
 
   const bootstrap = await bootstrapHost(home, hostId, deps, { signal, preProbed: probe });
@@ -448,7 +482,7 @@ async function refuseUnmanagedUpdate(
 ): Promise<UpdateHostActionResult> {
   const unmanagedPort = entry.port ?? status.claim?.port ?? status.leases[0]?.port;
   const remoteVersion = status.claim?.version
-    ?? (await probeUnmanagedRemoteVersion(entry.sshAlias, unmanagedPort, deps, signal))
+    ?? (await probeUnmanagedRemoteVersion(entry.sshAlias, unmanagedPort, status.installId, deps, signal))
     ?? 'unknown';
   return {
     ok: false,
