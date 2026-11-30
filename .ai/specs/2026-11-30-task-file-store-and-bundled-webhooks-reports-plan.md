@@ -32,12 +32,20 @@ known-gap list fails the exit.
 
 | Epic criterion | Check | Known gaps until |
 | --- | --- | --- |
-| No source file and no shared testkit outside `features/reports/` or `features/webhooks/` imports it | `npm run lint` (`cez/bundled-feature-import`, zero baseline), and `git grep -lE "artifacts/reports-(index|watch)\|runs/webhook\|webhooks/(cli\|prompt)" -- packages/cezar/src ':!*.test.ts' ':!*.json'` prints only files inside the two feature folders | S2 for reports (the 4 importers in the spec's Evidence); S3 for webhooks (the 9 importers and the one testkit in the spec's Evidence) |
-| One core store holds task files by kind, and it names no artifact rule | `git grep -ci artifact packages/cezar/src/task-files/store.ts` prints `0`; `task-files/fixture-kind.test.ts` passes (`squeal status --wait 60000 packages/cezar/src/task-files/fixture-kind.test.ts`) | S1 |
+| No source file and no shared testkit outside `features/reports/` or `features/webhooks/` imports it | `npm run lint` (`cez/bundled-feature-import`, zero baseline), and the outside-importers `git grep` command below prints only files inside the two feature folders | S2 for reports (the 4 importers in the spec's Evidence); S3 for webhooks (the 9 importers and the one testkit in the spec's Evidence) |
+| One core store holds task files by kind, and it names no artifact rule | The store-naming `git grep` command below prints nothing; `task-files/fixture-kind.test.ts` passes (`squeal status --wait 60000 packages/cezar/src/task-files/fixture-kind.test.ts`) | S1 |
 | The feature layer for artifacts is gone | `git grep -n "feature:artifacts" packages/cezar/src/lint/layers.json` prints nothing | S2 |
 | `hsq plugins` lists webhooks and reports as bundled and names what each adds | `plugin/cli.test.ts` and the absent-boot test of S5 | S3 |
 | Every child issue is closed | `gh issue view <n> --repo hearsay-tools/squawk --json state` for each child | S5 |
 | A default install keeps its routes, responses, launch prompt and saved webhooks | The existing tests pass with their expected values unchanged: `server/artifacts-api.test.ts`, `server/reports-api.test.ts`, `server/task-webhook-api.test.ts`, `workflows/launch-system-prompt.test.ts`, `workflows/system-prompt.test.ts`, the contract tests. The one intended response change is the two new `capabilities` keys in `GET /api/v1/health` | — (holds at every exit) |
+
+```sh
+# Row 1: outside importers of reports and webhooks (prints only files inside the two feature folders)
+git grep -lE "artifacts/reports-(index|watch)|runs/webhook|webhooks/(cli|prompt)" -- packages/cezar/src ':!*.test.ts' ':!*.json'
+
+# Row 2: core task file store names no artifact rule (prints nothing)
+git grep -i artifact -- packages/cezar/src/task-files/store.ts
+```
 
 ## Squeal selection baseline
 

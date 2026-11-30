@@ -57,9 +57,9 @@ bundled feature plugins. After this epic:
   roadmap reports the Squeal selection counts before and after.
 - **Proof:** `npm run lint` passes with `cez/bundled-feature-import` at zero baseline;
   `layers.json` holds `feature:reports` and `feature:webhooks` for the two folders and no
-  `feature:artifacts`; `git grep -ci artifact packages/cezar/src/task-files/store.ts` prints `0`;
-  the fixture-kind test passes; `hsq plugins` lists `reports` and `webhooks` as `bundled` with
-  what each adds; the absent-boot unit test and the absent-folder browser spec pass; in a live
+  `feature:artifacts`; `git grep -i artifact -- packages/cezar/src/task-files/store.ts` prints
+  nothing; the fixture-kind test passes; `hsq plugins` lists `reports` and `webhooks` as `bundled`
+  with what each adds; the absent-boot unit test and the absent-folder browser spec pass; in a live
   cockpit a task on a real runner CLI delivers a webhook to a local receiver and its report
   appears in Reports.
 - **Failure:** A non-test source file or a shared testkit outside `src/features/reports/` or
