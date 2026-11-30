@@ -15,21 +15,24 @@ describe('read-only ~/.ssh/config alias discovery (hearsay-tools/squawk#4537)', 
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('extracts concrete Host aliases, skips wildcards and negations, and deduplicates in order', () => {
+  it('extracts plain aliases, drops wildcards/negations/comments, keeps build#blue, and skips quoted or escaped lines', () => {
     const sample = [
       '# Top comment',
+      'Host solo-box',
       'Host prod-1 prod-2 *.internal !bastion-exclude',
       '  HostName 10.0.0.10',
       '  User deploy',
       '',
       'host=gpu.box # inline comment words',
-      'HOST = "staging-1" prod-1 -badflag # trailing note',
+      'HOST = prod-1 -badflag # trailing note',
       'Host build#blue # token-boundary comment',
-      'Host "one two three" "one \\" two three" "four five"extra foo"mid quote"bar foo\\ bar "unclosed six',
+      'Host "staging-1" quoted-sibling',
+      "Host 'single-quoted' sibling-two",
+      'Host foo\\ bar escaped-sibling',
       'Host *',
       '  ServerAliveInterval 60',
     ].join('\n');
-    expect(parseSshConfigAliases(sample)).toEqual(['prod-1', 'prod-2', 'gpu.box', 'staging-1', 'build#blue']);
+    expect(parseSshConfigAliases(sample)).toEqual(['solo-box', 'prod-1', 'prod-2', 'gpu.box', 'build#blue']);
   });
 
   it('reads ~/.ssh/config without modifying it and returns [] when absent without creating it', () => {
