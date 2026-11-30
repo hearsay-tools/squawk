@@ -1,4 +1,4 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { noticeLegacyProject, projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';

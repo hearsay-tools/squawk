@@ -1,4 +1,4 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import * as fs from 'node:fs/promises';

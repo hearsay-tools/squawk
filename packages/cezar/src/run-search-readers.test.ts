@@ -18,7 +18,7 @@ const SUBPATHS = ['@open-mercato/cezar-contract/run-search', '@open-mercato/ceza
 
 /** Each reader, and what it must call. The prefilter belongs to the two that read SQL rows. */
 const READERS: Record<string, readonly string[]> = {
-  'packages/cezar/src/artifacts/reports-index.ts': ['matchesRunSearch'],
+  'packages/cezar/src/features/reports/reports-index.ts': ['matchesRunSearch'],
   'packages/cezar/src/runs/run-queries.ts': ['matchesRunSearch', 'sqlPrefilterTokens'],
   'packages/cezar/src/runs/run-index.ts': ['matchesRunSearch', 'sqlPrefilterTokens'],
   'packages/web/src/lib/tasks-table.ts': ['matchesRunSearch'],
@@ -37,7 +37,7 @@ describe('run search readers', () => {
   }
 
   it('the Reports shelf uses stored source-task search', () => {
-    expect(read('packages/cezar/src/artifacts/reports-index.ts')).toContain("matchesRunSearch(summary, q, { scope: 'stored' })");
+    expect(read('packages/cezar/src/features/reports/reports-index.ts')).toContain("matchesRunSearch(summary, q, { scope: 'stored' })");
   });
 
   it('the contract module imports only types, so the cold reader that loads it stays cheap', () => {

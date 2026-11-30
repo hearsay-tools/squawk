@@ -15,7 +15,7 @@ import { reportsResponseSchema, reportsStateSchema, REPORTS_QUERY_MAX } from '@o
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { artifactDirectory, publishArtifact, readArtifact } from '../task-files/artifact-kind.ts';
-import { reportsIndex, REPORTS_BACKFILL_KEY } from '../artifacts/reports-index.ts';
+import { reportsIndex, REPORTS_BACKFILL_KEY } from '../features/reports/reports-index.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.

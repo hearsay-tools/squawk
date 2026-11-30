@@ -1,4 +1,4 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { artifactDirectory, publishArtifact, readArtifact } from '../task-files/artifact-kind.ts';
 import { reclaimWorktrees } from './retention.ts';

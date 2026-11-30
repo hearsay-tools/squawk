@@ -1,4 +1,4 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { projectPaths } from '../project-paths.ts';
 import { prepareHomeLifecycle } from '../home/entry.ts';
 import { defined } from '../core/defined.ts';

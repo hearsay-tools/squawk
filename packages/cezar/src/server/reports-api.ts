@@ -1,4 +1,4 @@
-import { reportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex } from '../features/reports/reports-index.ts';
 import { Hono } from 'hono';
 import { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
 import type { ProjectApiEnv } from './server.ts';

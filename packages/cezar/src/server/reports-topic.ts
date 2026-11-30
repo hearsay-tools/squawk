@@ -1,5 +1,5 @@
 import type { ReportsFrame, ReportsMetadata } from '@open-mercato/cezar-contract/reports';
-import { reportsIndex, type ReportsIndex } from '../artifacts/reports-index.ts';
+import { reportsIndex, type ReportsIndex } from '../features/reports/reports-index.ts';
 import type { SocketHub, TopicPublisher } from './ws.ts';
 import type { WorkspaceProjects } from './workspace-projects.ts';
 
