@@ -23,8 +23,9 @@ const seededRunId = randomUUID()
 beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-reports-webhooks-absent-')))
   const repoDir = join(root, 'repo')
-  execFileSync('git', ['init', '-q', '-b', 'main', repoDir])
+  mkdirSync(repoDir, { recursive: true })
   const env = fixtureServeEnv(repoDir)
+  execFileSync('git', ['init', '-q', '-b', 'main', repoDir], { env })
   mkdirSync(env.CEZ_HOME!, { recursive: true })
   const home = Home.sandbox(env.CEZ_HOME!)
   Home.seedBytes(

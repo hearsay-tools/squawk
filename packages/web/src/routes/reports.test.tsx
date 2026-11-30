@@ -1,5 +1,5 @@
 import { productCommand } from '@/lib/product-name'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -179,5 +179,31 @@ describe('Reports shelf', () => {
     expect(screen.getByText('Page not found')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Back to tasks' })).toBeTruthy()
     expect(mocks.useReports).not.toHaveBeenCalled()
+  })
+
+  it('shows a recoverable error without calling useReports when the initial health request fails', async () => {
+    mocks.useReports.mockReturnValue(result())
+    let attempts = 0
+    vi.stubGlobal('fetch', vi.fn(() => {
+      attempts += 1
+      if (attempts === 1) return Promise.reject(new Error('Server unreachable'))
+      return Promise.resolve(new Response(JSON.stringify({ capabilities: { reports: true } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }))
+    }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    render(
+      <MemoryRouter initialEntries={['/p/shop/reports']}><Routes><Route path="/p/:projectId/reports" element={<ReportsRoute />} /></Routes></MemoryRouter>,
+      { wrapper },
+    )
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/cannot reach/i))
+    expect(mocks.useReports).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getByText('No published reports yet')).toBeTruthy())
+    expect(attempts).toBe(2)
+    expect(mocks.useReports).toHaveBeenCalled()
   })
 })

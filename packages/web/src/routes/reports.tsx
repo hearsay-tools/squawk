@@ -2,7 +2,7 @@ import { QueryClientContext } from '@tanstack/react-query'
 import { productCommand } from '@/lib/product-name'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
-import { useArtifact } from '@/api/queries'
+import { useArtifact, useHealth } from '@/api/queries'
 import { useReports } from '@/api/reports'
 import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { REPORTS_QUERY_MAX } from '@open-mercato/cezar-api-client/contract/reports'
@@ -38,6 +38,7 @@ const REPORTS_HEADER = {
 
 export function ReportsRoute() {
   const availability = useReportsAvailability()
+  const health = useHealth()
   // Wait for health before calling `/reports` or subscribing to `reports:project:<id>`, so an
   // absent plugin renders Not Found without issuing a 404 request or topic demand.
   if (availability === 'unknown') {
@@ -50,7 +51,17 @@ export function ReportsRoute() {
         header={REPORTS_HEADER}
       >
         <div data-slot="reports-list" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <p role="status" className="py-4 text-sm text-muted-foreground">Loading reports…</p>
+          {health.isError && !health.isFetching ? (
+            <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-5">
+              <p className="text-sm font-medium text-foreground">Could not load reports</p>
+              <p className="text-sm text-muted-foreground">
+                {health.error instanceof Error ? health.error.message : 'Could not reach the server'}
+              </p>
+              <Button variant="outline" onClick={() => void health.refetch()}>Retry</Button>
+            </div>
+          ) : (
+            <p role="status" className="py-4 text-sm text-muted-foreground">Loading reports…</p>
+          )}
         </div>
       </SplitPage>
     )
