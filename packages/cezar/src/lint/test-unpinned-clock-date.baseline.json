@@ -239,7 +239,6 @@
     "packages/contract/src/waits.test.ts": 69,
     "packages/contract/src/worker-destroy.test.ts": 2,
     "packages/contract/src/workspace-events.test.ts": 1,
-    "packages/web/e2e/activity.e2e.ts": 2,
     "packages/web/e2e/artifact-project-links.e2e.ts": 1,
     "packages/web/e2e/assistant-reply-copy.e2e.ts": 1,
     "packages/web/e2e/github-paging.e2e.ts": 2,
