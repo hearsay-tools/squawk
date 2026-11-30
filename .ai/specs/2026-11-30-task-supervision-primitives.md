@@ -83,7 +83,7 @@ The [core layer map spec](2026-11-16-core-layer-map.md) puts `delegation/` and `
 | Target | Entries | What the core takes from it |
 | --- | --- | --- |
 | `delegation/execution-identity.ts` | 10 | The runner, account, model and effort that a worker's step is pinned to |
-| `delegation/input.ts` | 10 | The input queue of a run: enqueue, claim, batch. It has no worker rule |
+| `delegation/input.ts` | 10 | The input queue of a run: enqueue, claim, batch. Its one worker rule refuses input for a worker under destroy |
 | `delegation/policy.ts` | 6 | One error class and the text of a refusal |
 | `delegation/conversations.ts` | 6 | Family queries, the ledger write, inbox slot counts |
 | `worker-scope/scope.ts` | 4 | The type `SpawnScope`, a parameter of process containment |
@@ -93,8 +93,10 @@ The [core layer map spec](2026-11-16-core-layer-map.md) puts `delegation/` and `
 | `delegation/questions.ts` | 2 | Inbox and ledger limits, the format of a question message |
 | `delegation/execution-settings.ts`, `delegation/readiness.ts`, `delegation/wait.ts`, `delegation/effort.ts`, `delegation/park-notice.ts` | 1 each | Launch settings, the done gate's blocker list, the rule that matches a wait to outcomes, an effort parser, notice text |
 
-About 3,400 more lines of logic that only workers use sit in core files that import nothing
-from `delegation/`, so the rule does not see them: `runs/task-rights.ts`,
+17 core files exist for workers, families and their messages, in 2,583 lines. Ten of them import nothing
+from `delegation/`, so the rule does not see them. The other seven, all under `workflows/`, are
+in the baseline, where the rule counts their import lines and not their logic. The files:
+`runs/task-rights.ts`,
 `runs/owned-run-create.ts`, `runs/worker-results.ts`, `runs/worker-result-commit.ts`,
 `runs/worker-execution.ts`, five `runs/conversation-*.ts` files,
 `workflows/run/family-reconciler.ts`, `workflows/run/worker-questions.ts`,
@@ -136,7 +138,7 @@ code. Every other row is two implementations.
 | Send input | `worker steer`, `message progress` | `task send`, `task_send` |
 | Request with a reply | `message request`, `reply`, `follow-up` | Absent |
 | Status | `worker inspect` | `task status`, `task_status` |
-| Wait | The server holds it and wakes the session (`delegation/wait-kinds.ts`) | The client reads `GET /runs` every 1.5 s (`task-cli/watch.ts:21`) |
+| Wait | The server holds it and wakes the session (`delegation/wait-kinds.ts`) | The client reads `GET /run-summaries` every 1.5 s (`task-cli/watch.ts:21`) |
 | Result | `worker collect`: summary, head SHA, a stored diff snapshot, files (`delegation/results.ts`). It survives the removal of the worker | Absent. The diff is read from the worktree and is lost with it |
 | Diff, stop, resume | Yes | Yes |
 | Remove | `worker destroy`: the project's `worktreeTeardown` commands, a process stop with proof, a refusal to lose unlanded work, phases with retries (`delegation/worker-cleanup.ts`) | `DELETE /runs/:id` and `POST /runs/:id/remove-worktree` call `releaseThenRemoveWorktree` with no option (`server/runs-routes.ts`). No teardown command runs |
@@ -341,13 +343,15 @@ cockpit hides it (owner decision, 2026-11-26).
 
 ## Plan
 
-Six epics. Each leaves `main` usable at shipped defaults, removes baseline entries (roadmap rule
-3) and reports what Squeal selects before and after (roadmap rule 5). A file name in the third
+Six epics. Each leaves `main` usable at shipped defaults and reports what Squeal selects before
+and after (roadmap rule 5). Each removes baseline entries (roadmap rule 3), with one exception:
+E2 removes none, because no core file imports `delegation/results.ts` and the rest of the result
+code is in core files already. The track as a whole removes all 53. A file name in the third
 column is under `delegation/` unless it has a folder.
 
 | Epic | What | Baseline entries removed | Case tables its spec needs |
 | --- | --- | --- | --- |
-| E1 | Move the code with no worker rule into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
+| E1 | Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
 | E2 | A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
 | E3 | The execution-ended and attention facts; one wait on tasks; `task wait` and `task_wait` held by the server | `wait.ts` 1, part of `conversations.ts` | Both ends; Transitions out; Resume cases |
 | E4 | Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |

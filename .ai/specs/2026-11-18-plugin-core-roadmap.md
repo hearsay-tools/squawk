@@ -454,7 +454,7 @@ lists the order.
 "Worker" is not a concept of the core (owner decision, 2026-11-30). A worker is a task that
 another task supervises. The layer map called `delegation/` a feature with no removal planned,
 but 53 of the 70 entries in `layer-import.baseline.json` are core files that import it, and
-about 3,400 more lines of worker-only logic sit in core files. `hsq worker` and `hsq task` are
+17 core files exist only for workers, families and their messages, in about 2,600 lines. `hsq worker` and `hsq task` are
 also two stacks for one idea: start, steer, wait, read the result, stop and remove a task.
 
 The [task supervision spec](2026-11-30-task-supervision-primitives.md) holds the decomposition.
@@ -463,8 +463,8 @@ grants, supervisor, inbox, events and waits, result. One task API serves a perso
 client and a task. What stays a feature is the agent's surface for starting tasks, and
 conversations between tasks.
 
-The track has six epics and is not a numbered step. Its first epic moves code with no worker
-rule into the core and removes 23 baseline entries. Its next three epics give every task a
+The track has six epics and is not a numbered step. Its first epic moves shared helper code
+into the core and removes 23 baseline entries. Its next three epics give every task a
 result, a server-held wait and a verified removal, so the orchestrator MCP server gains them.
 No epic is filed. Each epic's spec confirms its part of the design, and the task supervision
 spec says which epic waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
