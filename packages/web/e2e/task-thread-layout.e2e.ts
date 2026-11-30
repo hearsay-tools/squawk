@@ -501,6 +501,12 @@ function expectUsableHeaderArchive(facts: SessionLayout, width: number): void {
 }
 
 // #478/#460: real fixture values and real browser geometry, including the narrow action collision.
+/** A phone folds the engine pickers into one summary line (hearsay-tools/squawk#4583): open it there. */
+function openPhoneEnginePickers() {
+  browser.waitForFunction(`document.querySelector('[data-slot="follow-up-engine"]') !== null`)
+  if (browser.count('[data-slot="follow-up-engine-summary"]') > 0) browser.click('[data-slot="follow-up-engine-summary"]')
+}
+
 describe('responsive session composer', () => {
   it.each([
     { width: 360, height: 640 }, { width: 390, height: 844 },
@@ -508,6 +514,7 @@ describe('responsive session composer', () => {
   ].flatMap(size => ['light', 'dark'].map(theme => ({ ...size, theme }))))('keeps settings and actions usable at $width×$height / $theme', ({ width, height, theme }) => {
     browser.setViewport(width, height)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
+    openPhoneEnginePickers()
     browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.textContent?.includes('${LONG_RUN.model}') === true && !!document.querySelector('[data-slot="composer-actions"] [aria-label="Continue"]')`)
     browser.evaluate(`document.documentElement.style.setProperty('--default-transition-duration', '0s'); document.documentElement.classList.toggle('light', ${theme === 'light'}); document.querySelector('[data-slot="composer-editor"]').scrollIntoView({block:'end'})`)
     const facts = waitForSettledSample(browser, sessionLayoutExpression) as SessionLayout
@@ -646,7 +653,8 @@ describe('responsive session composer', () => {
   it('keeps Runner, Model and Effort together while dictation is recording', () => {
     browser.setViewport(390, 844)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.textContent?.includes('${LONG_RUN.model}') === true`)
+    // A phone shows the engine as its folded summary line, which names all three values.
+    browser.waitForFunction(`document.querySelector('[data-slot="follow-up-engine-summary"]')?.textContent?.includes('${LONG_RUN.model}') === true`)
     browser.evaluate(`(() => {
       class FakeRecognition { start() {} stop() {} abort() {} }
       window.SpeechRecognition = FakeRecognition
@@ -660,12 +668,11 @@ describe('responsive session composer', () => {
       const groups = [...document.querySelectorAll('[data-slot="composer"] [data-slot="session-controls"]')]
       if (!overlay || groups.length !== 1) return null
       const group = document.querySelector('[data-slot="composer"] [data-slot="session-controls"]')
-      return { runner: !!group?.querySelector('[aria-label^="Runner · "]'), model: group?.querySelector('[data-slot="follow-up-model-pill"]')?.textContent ?? null, effort: !!group?.querySelector('[data-slot="follow-up-effort-pill"]') }
-    })()`) as { runner: boolean; model: string | null; effort: boolean }
-    expect(recording.runner).toBe(true)
-    expect(recording.model, 'Model stays in the recording settings group').not.toBeNull()
-    expect(recording.model ?? '').toContain(LONG_RUN.model)
-    expect(recording.effort).toBe(true)
+      return { summary: group?.querySelector('[data-slot="follow-up-engine-summary"]')?.textContent ?? null }
+    })()`) as { summary: string | null }
+    expect(recording.summary, 'The engine summary stays in the recording settings group').not.toBeNull()
+    expect(recording.summary ?? '').toContain(LONG_RUN.model)
+    expect((recording.summary ?? '').split(' · ')).toHaveLength(3)
     browser.click('[aria-label="Cancel dictation"]')
     browser.waitForFunction(`document.querySelector('[data-slot="dictation-overlay"]') === null && document.querySelector('[data-slot="composer-toolbar"]') !== null`)
   }, 90_000)
@@ -676,6 +683,7 @@ it.each(TYPO_RUNS.flatMap(run => [360, 906, 1280].map(width => ({ run, width }))
     browser.setViewport(width, 800)
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '264')`)
     browser.goto(`${baseUrl}${scoped(`/tasks/${run.id}`)}`)
+    openPhoneEnginePickers()
     browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.getAttribute('aria-label') === 'Model · ${run.model}'`)
     const facts = waitForSettledSample(browser, `(() => {
       const group = document.querySelector('.session-engine-controls');
