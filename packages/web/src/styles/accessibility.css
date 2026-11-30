@@ -32,7 +32,7 @@
   [data-slot='code-editor'] textarea:focus-visible,
   :is([data-slot='picker-search'], [data-slot='command-input-wrapper']) > input:focus-visible { outline-width: 0; }
 }
-:where(button, [role='button'], a[data-slot='button']):not(:disabled):not([aria-disabled='true']):active {
+:where(button, [role='button'], a[data-button-size]):not(:disabled):not([aria-disabled='true']):active {
   filter: brightness(0.9);
 }
 @media (width < 48rem), (any-pointer: coarse) {
@@ -70,7 +70,7 @@
     font-size: max(16px, 1rem) !important;
   }
   :is(button, select, summary, [role='button'], [role='menuitem'], [role='menuitemradio'],
-    [role='menuitemcheckbox'], [role='option'], nav a, a[data-slot='button'], [data-slot='run-tabs'] a,
+    [role='menuitemcheckbox'], [role='option'], nav a, a[data-button-size], [data-slot='run-tabs'] a,
     input:not([type='hidden'], [type='checkbox'], [type='radio'], [type='range'], [type='file'])):not([role='switch']) {
     min-inline-size: 44px !important;
     min-block-size: 44px !important;

@@ -95,7 +95,7 @@ function useSplitWorkbenchPane(run: ApiRun | undefined, pane: PreviewPaneState, 
   const changes = paneRun ? <div data-slot="changes-split-pane" data-scroll-root className="h-full overflow-y-auto overscroll-contain">
     <div className="flex items-center justify-between gap-2 border-b border-border bg-background ps-4 pe-1 md:ps-9">
       <h2 className="text-xs font-semibold">Changes</h2>
-      <Button variant="ghost" size="icon" className="size-11" aria-label="Close split view" onClick={() => workbench.setOn(false)}>
+      <Button variant="ghost" size="icon" aria-label="Close split view" onClick={() => workbench.setOn(false)}>
         <XIcon aria-hidden="true" />
       </Button>
     </div>

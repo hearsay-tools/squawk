@@ -61,7 +61,7 @@ export function GitToolbar({
     <div
       data-slot="git-toolbar"
       data-health-ready={healthReady}
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 md:px-9 [&_button]:min-h-11"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 md:px-9 [&_button:not([data-button-size])]:min-h-11"
     >
       <span className="flex min-w-0 items-center gap-2.5">
         {branch ? <BranchChip branch={branch} /> : null}
@@ -102,7 +102,7 @@ export function GitToolbar({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="More git actions"
-                className="max-md:min-w-11 max-md:border max-md:border-border max-md:bg-card"
+                className="max-md:border max-md:border-border max-md:bg-card"
               >
                 <EllipsisVerticalIcon aria-hidden="true" />
               </Button>

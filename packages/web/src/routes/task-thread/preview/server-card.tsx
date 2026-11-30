@@ -126,7 +126,7 @@ function CardAction({ entry, inPreview, action, onOpen }: {
     <Button
       variant={showingHere || action.label === 'View' || (action.label === 'Open' && entry.state === 'starting') ? 'outline' : 'contrast'}
       size="sm"
-      className="max-md:h-11 max-md:px-3.5"
+      className="max-md:px-3.5"
       onClick={() => onOpen?.({ port: server.port, run: action.run })}
     >
       <Icon aria-hidden="true" />

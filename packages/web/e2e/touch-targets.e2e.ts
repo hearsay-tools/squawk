@@ -260,7 +260,8 @@ describe('density-independent mobile action targets (#166)', () => {
           browser.press('ArrowDown')
           browser.press('Enter')
           browser.waitForFunction(`document.querySelector('[role="menu"]') === null`)
-          if (!mobile) expect(region('[data-slot="model-pill"]', false).height).toBeGreaterThanOrEqual(44)
+          // Desktop composer controls share the default Button height (web-ui.md § Button sizes).
+          if (!mobile) expect(region('[data-slot="model-pill"]', false).height).toBeGreaterThanOrEqual(36)
           browser.screenshot(`${artifacts}/${width}-${density}-${theme}-composer.png`, { viewport: true })
           if (mobile) {
             tapEdge('[aria-label^="Open projects"]', true)

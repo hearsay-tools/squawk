@@ -147,7 +147,9 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       const truncatedValues = boxes.truncated.filter((slot) => slot !== 'model-pill')
       expect(truncatedValues, `${width}px ${theme}: selected values truncated`).toEqual([])
       expect(browser.text('[data-slot="model-pill"]')).toContain('opencode/muse-spark-1.3-contributor-free')
-      for (const pill of [boxes.runner, boxes.model, boxes.effort]) expect(pill.height).toBeGreaterThanOrEqual(44)
+      // Composer pills share the Button contract: 36px on desktop, 44px below 48rem (web-ui.md § Button sizes).
+      const minPill = width < 768 ? 44 : 36
+      for (const pill of [boxes.runner, boxes.model, boxes.effort]) expect(pill.height).toBeGreaterThanOrEqual(minPill)
       if (width >= 1280) {
         expect(boxes.runner.top).toBe(boxes.model.top)
         expect(boxes.model.top).toBe(boxes.effort.top)

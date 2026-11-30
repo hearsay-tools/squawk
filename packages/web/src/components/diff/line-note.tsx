@@ -151,7 +151,6 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
           variant="ghost"
           size="sm"
           data-slot="diff-note-cancel"
-          className="max-md:h-11 no-hover:h-11"
           onClick={() => notes.close(noteKey)}
         >
           Cancel
@@ -161,7 +160,6 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
           variant="outline"
           size="sm"
           data-slot="diff-note-save"
-          className="max-md:h-11 no-hover:h-11"
           disabled={empty}
           onClick={() => notes.save(noteKey)}
         >

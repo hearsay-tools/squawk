@@ -61,8 +61,10 @@
   gap: 10px;
 }
 [data-slot="global-tasks-filters"] button {
-  min-height: 40px;
   border-radius: 8px;
+}
+[data-slot="global-tasks-filters"] button:not([data-button-size]) {
+  min-height: 40px;
 }
 
 /* Status group spacing. */

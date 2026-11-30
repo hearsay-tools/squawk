@@ -477,7 +477,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
               <Button
                 ref={addStepButton}
                 variant="outline"
-                className="mt-4 min-h-11"
+                className="mt-4"
                 onClick={() => { setSelectedSkill(null); setAddQuery(''); setAddKind('skill'); setAddText(''); setAddOpen(true) }}
               >
                 <PlusIcon aria-hidden="true" className="size-4" />

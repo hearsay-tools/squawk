@@ -24,7 +24,7 @@
 .settings-panel [data-slot="agents-default-runner"],
 .settings-panel [data-slot="projects-browse-root"],
 .settings-panel [data-slot="projects-checkout-root"] { width: 100%; max-width: none; }
-.settings-panel button:not([role=switch]):not([data-slot=project-tag-suggestion]) { min-height: 40px; }
+.settings-panel button:not([data-button-size]):not([role=switch]):not([data-slot=project-tag-suggestion]) { min-height: 40px; }
 .settings-panel [data-slot="resources-composer-defaults"] { grid-template-columns: 1fr; gap: 24px; }
 .settings-panel [data-slot="prompt-template-row"] { gap: 6px; }
 .settings-panel [data-slot="agent-config-agents"] { padding: 4px; background: color-mix(in oklch, var(--muted) 60%, transparent); border: 1px solid var(--border); border-radius: 8px; gap: 4px; width: fit-content; max-width: 100%; }
@@ -78,7 +78,7 @@
 @media (max-width: 767px) {
   .settings-route-body { gap: 20px; max-width: none; }
   .settings-panel { padding: 16px; }
-  .settings-panel button:not([role=switch]):not([data-slot=project-tag-suggestion]):not([data-slot=prompt-template-skill-chip]) { min-height: 44px; }
+  .settings-panel button:not([data-button-size]):not([role=switch]):not([data-slot=project-tag-suggestion]):not([data-slot=prompt-template-skill-chip]) { min-height: 44px; }
   .settings-panel [data-slot=agent-config-agents] { flex-wrap: wrap; }
   .settings-panel [data-slot=agent-config-group] li { max-width: 100%; }
   .settings-panel [data-slot=appearance-section] [role=radiogroup] { display: grid; width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -219,7 +219,8 @@
 .settings-agent-summary-item { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .settings-agent-summary-sep { padding-inline: 6px; color: var(--soft-foreground); }
 .settings-account-actions { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
-.settings-panel .settings-agent-card .settings-account-actions button:not([data-slot=account-rename-input]) { min-height: 32px; padding-inline: 12px; font-size: 12px; }
+.settings-panel .settings-agent-card .settings-account-actions button:not([data-slot=account-rename-input]) { padding-inline: 12px; font-size: 12px; }
+.settings-panel .settings-agent-card .settings-account-actions button:not([data-button-size]):not([data-slot=account-rename-input]) { min-height: 32px; }
 .settings-agent-accounts { display: flex; flex-direction: column; }
 .settings-account-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-inline: 16px; padding-block: 8px 10px; border-block-start: 1px solid var(--border); }
 .settings-account-readout { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
@@ -236,7 +237,7 @@
 @media (max-width: 767px) {
   .settings-agent-head { padding: 12px; }
   .settings-account-meta, .settings-account-line, .settings-agent-note, .settings-agent-card > section[aria-label="CLI installation"] { margin-inline: 12px; }
-  .settings-panel .settings-agent-card .settings-account-actions button:not([data-slot=account-rename-input]) { min-height: 44px; }
+  .settings-panel .settings-agent-card .settings-account-actions button:not([data-button-size]):not([data-slot=account-rename-input]) { min-height: 44px; }
 }
 
 /* ONE control border on every settings page (pass 8). Inputs drew the bright --control-border and

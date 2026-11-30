@@ -73,8 +73,8 @@
 .session-composer [data-slot='composer-toolbar'] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-block: 0 12px; padding-inline: 12px; }
 .session-composer [data-slot='composer-toolbar'] > [data-slot='session-controls'] { grid-column: 1 / -1; grid-row: 1; min-inline-size: 0; padding: 0; }
 .session-composer [data-slot='composer-footer-start'] { grid-column: 1; grid-row: 2; flex-wrap: nowrap; gap: 8px; }
-.session-composer [aria-label='Attach files'], .session-composer [aria-label='Start dictation'] { inline-size: 44px; block-size: 44px; border: 1px solid var(--border); border-radius: 9px; }
-.session-composer [data-slot='follow-up-model-pill'] { min-block-size: 44px; }
+.session-composer [aria-label='Attach files'], .session-composer [aria-label='Start dictation'] { border: 1px solid var(--border); border-radius: 9px; }
+.session-composer [data-slot='follow-up-model-pill'] { min-block-size: 36px; }
 .session-composer [data-slot='follow-up-model-pill'] > svg:last-child { margin-inline-start: auto; }
 .session-composer [data-slot='composer-submit-row'] { grid-column: 2; grid-row: 2; margin: 0; flex: none; }
 /* Review gate: the folded engine summary joins the tool row, so the composer is one row shorter. */

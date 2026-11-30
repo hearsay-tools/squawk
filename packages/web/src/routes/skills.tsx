@@ -68,7 +68,7 @@ export function SkillsRoute() {
           <PageShellSparseFooter
             summary={`${matches.length} ${matches.length === 1 ? 'skill' : 'skills'} available for this runner. Type / in New task to invoke one, or chain them into a workflow.`}
             actions={
-              <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+              <Button variant="outline" size="sm" asChild>
                 <Link to="/workflows">Open workflows</Link>
               </Button>
             }
@@ -105,7 +105,7 @@ function SkillsResult({ skills, matches, search, onClearSearch, onRefresh, openI
         icon={<SparklesIcon />}
         title="No skills reported by this runner and account."
         description="Add a skill to this repository or your runner home, then re-read to refresh the inventory."
-        actions={<Button variant="outline" className="max-md:min-h-11" onClick={onRefresh}>Re-read skills</Button>}
+        actions={<Button variant="outline" onClick={onRefresh}>Re-read skills</Button>}
       />
     )
   }
@@ -115,7 +115,7 @@ function SkillsResult({ skills, matches, search, onClearSearch, onRefresh, openI
         icon={<SearchIcon />}
         title={`No skills match “${search.trim()}”.`}
         description="Try a different keyword or clear the filter to browse every available skill."
-        actions={<Button variant="outline" className="max-md:min-h-11" onClick={onClearSearch}>Clear filter</Button>}
+        actions={<Button variant="outline" onClick={onClearSearch}>Clear filter</Button>}
       />
     )
   }

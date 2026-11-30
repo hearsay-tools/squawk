@@ -66,7 +66,7 @@ const contrastOf = (selector: string) => browser.evaluate(contrastSampleExpressi
 describe('settings → session context', () => {
   for (const variant of contrastQaVariants.filter((v) => v.density === 'comfortable')) {
     // Rule: docs/areas/web-ui.md § Touch and phone rules and § Accessibility rules (contrast).
-    it(`${variant.id}: shows the server's problems, fits the viewport, 44×44 targets, AA text`, () => {
+    it(`${variant.id}: shows the server's problems, fits the viewport, sized targets, AA text`, () => {
       open()
       applyContrastQaVariant(browser, variant)
       try {
@@ -81,14 +81,15 @@ describe('settings → session context', () => {
         const targets = [
           '[data-slot="session-context-scope"][data-scope="local"]',
           '[data-slot="session-context-scope"][data-scope="shared"]',
-          '[data-slot="session-context-add-rule"]',
         ]
-        if (phone) targets.push('[data-slot="session-context-pane"]', '[data-slot="session-context-line"]')
+        if (phone) targets.push('[data-slot="session-context-add-rule"]', '[data-slot="session-context-pane"]', '[data-slot="session-context-line"]')
         for (const selector of targets) {
           const rect = rectOf(selector)
           expect(rect.height, selector).toBeGreaterThanOrEqual(44)
           expect(rect.width, selector).toBeGreaterThanOrEqual(44)
         }
+        // On desktop Add rule is a `default` Button (web-ui.md § Button sizes): 36px high.
+        if (!phone) expect(rectOf('[data-slot="session-context-add-rule"]').height).toBeGreaterThanOrEqual(36)
         for (const selector of ['[data-slot="session-context-problem"]', '[data-slot="session-context-note"]']) {
           const sample = contrastOf(selector)
           expect(sample.ratio, `${selector} ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(AA_NORMAL_TEXT)

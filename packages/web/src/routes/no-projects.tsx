@@ -32,7 +32,6 @@ export function NoProjectsRoute() {
             type="button"
             variant="primary"
             data-action="empty-open-local"
-            className="max-md:min-h-11"
             onClick={() => setBrowsing(true)}
           >
             <FolderIcon aria-hidden="true" />
@@ -42,7 +41,6 @@ export function NoProjectsRoute() {
             type="button"
             variant="outline"
             data-action="empty-clone-github"
-            className="max-md:min-h-11"
             onClick={() => setCloning(true)}
           >
             <GithubIcon aria-hidden="true" />
@@ -52,7 +50,6 @@ export function NoProjectsRoute() {
             type="button"
             variant="outline"
             data-action="empty-create-project"
-            className="max-md:min-h-11"
             onClick={() => setCreating(true)}
           >
             <FolderPlusIcon aria-hidden="true" />

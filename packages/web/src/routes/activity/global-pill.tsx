@@ -92,7 +92,7 @@ export function ActivityPill({ projectId, task, requests, waits = NO_WAITS, inde
           <span data-slot="activity-main" className={cn(box.mono && 'font-mono text-xs')}>{box.main}</span>
         </p>
         {box.action ? (
-          <Button asChild size="sm" variant={box.action === 'answer' ? 'primary' : 'outline'} className="relative z-[1] h-7 px-2 text-[12px] max-md:min-h-11">
+          <Button asChild size="sm" variant={box.action === 'answer' ? 'primary' : 'outline'} className="relative z-[1] px-2 text-[12px]">
             <Link data-slot="activity-pill-action" to={projectTaskPath(projectId, task.runId)}>{box.action === 'answer' ? 'Answer' : 'Open task'}</Link>
           </Button>
         ) : null}

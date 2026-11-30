@@ -82,8 +82,8 @@ export interface PageShellProps {
 }
 
 /**
- * Canonical header button inside `PageShell`: inherits the shell's single header button size
- * (`36px` on desktop, `44px` on mobile/touch) without route-level height overrides.
+ * Canonical header button inside `PageShell`: the `default` button size (`36px` on desktop,
+ * `44px` on touch; docs/areas/web-ui.md § Button sizes).
  */
 export function PageShellActionButton({
   variant = 'outline',
@@ -93,6 +93,7 @@ export function PageShellActionButton({
   return (
     <Button
       variant={variant}
+      size="default"
       data-page-shell-action=""
       className={cn('shrink-0', className)}
       {...props}

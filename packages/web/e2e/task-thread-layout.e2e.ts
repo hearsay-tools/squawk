@@ -449,9 +449,12 @@ function overlaps(a: LayoutRect, b: LayoutRect): boolean {
 function expectUsableSessionControls(facts: SessionLayout, width: number, height: number): void {
   const { runner, model, effort, attach, dictation, continue: submit } = facts.controls
   expect(Math.min(attach.top, dictation.top, submit.top)).toBeGreaterThanOrEqual(Math.max(runner.bottom, model.bottom, effort.bottom) - 1)
+  // Composer controls share the default Button height: 36px from 48rem up, 44px below
+  // (docs/areas/web-ui.md § Button sizes).
+  const minTarget = width < 768 ? 44 : 36
   for (const [name, rect] of Object.entries(facts.controls)) {
-    expect(rect.width, `${name} width`).toBeGreaterThanOrEqual(44)
-    expect(rect.height, `${name} height`).toBeGreaterThanOrEqual(44)
+    expect(rect.width, `${name} width`).toBeGreaterThanOrEqual(minTarget)
+    expect(rect.height, `${name} height`).toBeGreaterThanOrEqual(minTarget)
     expect(rect.left, `${name} left edge`).toBeGreaterThanOrEqual(-1)
     expect(rect.right, `${name} right edge`).toBeLessThanOrEqual(width + 1)
     expect(rect.top, `${name} top edge`).toBeGreaterThanOrEqual(-1)
@@ -485,8 +488,9 @@ function expectUsableHeaderArchive(facts: SessionLayout, width: number): void {
   expect(archive, 'desktop header carries Archive').not.toBeNull()
   if (!archive) return
   expect(archive.text).toContain('Archive task')
-  expect(archive.width).toBeGreaterThanOrEqual(44)
-  expect(archive.height).toBeGreaterThanOrEqual(44)
+  // The desktop header's default Button: 36px (docs/areas/web-ui.md § Button sizes).
+  expect(archive.width).toBeGreaterThanOrEqual(36)
+  expect(archive.height).toBeGreaterThanOrEqual(36)
   expect(archive.left).toBeGreaterThanOrEqual(-1)
   expect(archive.right).toBeLessThanOrEqual(width + 1)
   expect(archive.top).toBeGreaterThanOrEqual(-1)

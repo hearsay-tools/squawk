@@ -67,7 +67,7 @@ function ToolVersion({ mode, version, rawVersion }: { mode: { label: string } | 
 }
 
 /** The compact outline button the page's links wear, so they read as the controls they are. */
-const TOOL_ACTION_CLASS = 'h-8 text-xs font-medium max-md:h-11 no-hover:h-11'
+const TOOL_ACTION_CLASS = 'text-xs font-medium'
 
 /** Compact project onboarding below the diagnostics: the three ways to add a project, and the
  *  folder new clones go to. The page is about the workspace, so no single project's paths lead it. */
@@ -164,8 +164,8 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
       </dl> : null}
       {health.data?.checks.length === 0 ? <p className="text-sm text-muted-foreground">No tool diagnostics reported by this server.</p> : null}
       <div className="flex flex-wrap items-center gap-2.5">
-        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" disabled={health.isFetching} onClick={() => void onRecheck()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>
-        <Button variant="outline" className="h-10 rounded-lg px-3.5 text-xs font-medium max-md:h-11" disabled={!health.data || copying} onClick={() => void onCopy()}>{copying ? 'Copying…' : 'Copy diagnostics'}</Button>
+        <Button variant="outline" className="rounded-lg px-3.5 text-xs font-medium" disabled={health.isFetching} onClick={() => void onRecheck()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>
+        <Button variant="outline" className="rounded-lg px-3.5 text-xs font-medium" disabled={!health.data || copying} onClick={() => void onCopy()}>{copying ? 'Copying…' : 'Copy diagnostics'}</Button>
         {/* Always mounted, so a screen reader announces the line when a recheck fills it. */}
         <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
           {recheckStatus ? <span data-slot="recheck-status">{recheckStatus}</span> : null}

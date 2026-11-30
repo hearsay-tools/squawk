@@ -227,7 +227,7 @@ export function WbAutoPanel({
   return (
     <div
       data-slot="wb-auto-panel"
-      className="rounded-xl border border-border bg-card p-5 [&_button]:min-h-11"
+      className="rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-11"
     >
       <h2 className="text-lg font-normal">Build a chain from a prompt</h2>
       <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">
@@ -303,7 +303,7 @@ export function WbImportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false}
         data-slot="wb-import-panel"
-        className="max-md:translate-x-0 max-md:translate-y-0 sm:max-w-[660px] rounded-xl border border-border bg-card p-5 [&_button]:min-h-11"
+        className="max-md:translate-x-0 max-md:translate-y-0 sm:max-w-[660px] rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-11"
       >
         <DialogTitle className="text-xl font-normal">Import workflow YAML</DialogTitle>
         <DialogDescription className="sr-only">Paste a portable workflow definition to import.</DialogDescription>
@@ -673,7 +673,6 @@ function StepMoveButtons({
       <Button
         variant="outline"
         size="sm"
-        className="min-h-11"
         aria-label={`Move step ${index + 1} up`}
         disabled={!onMoveUp}
         onClick={onMoveUp}
@@ -684,7 +683,6 @@ function StepMoveButtons({
       <Button
         variant="outline"
         size="sm"
-        className="min-h-11"
         aria-label={`Move step ${index + 1} down`}
         disabled={!onMoveDown}
         onClick={onMoveDown}

@@ -613,7 +613,7 @@ export function PreviewEmptyState({
               <span className="font-semibold text-foreground">Agent's page</span>
               <span className="text-muted-foreground">The agent drives this page through agent-browser.</span>
             </span>
-            <Button variant="outline" size="sm" className="max-md:h-11" aria-label="Open the agent's page" onClick={onOpenAgent}>
+            <Button variant="outline" size="sm" aria-label="Open the agent's page" onClick={onOpenAgent}>
               Open
             </Button>
           </div>
@@ -636,7 +636,7 @@ export function PreviewEmptyState({
                     <span className="font-mono text-muted-foreground">:{server.port}</span>
                     <span className="text-muted-foreground">{look.text}</span>
                   </span>
-                  <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => onOpen(server.port)}>
+                  <Button variant="outline" size="sm" onClick={() => onOpen(server.port)}>
                     {opensDirectly(entry) ? 'Open' : 'Review'}
                   </Button>
                 </li>

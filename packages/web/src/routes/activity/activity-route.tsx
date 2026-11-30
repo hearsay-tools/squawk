@@ -48,7 +48,7 @@ export function ProjectActivityRoute() {
       >
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-5 text-[13px] text-muted-foreground">
           {activity.error ? `Could not load activity: ${activity.error.message}` : 'This project has no activity snapshot.'}
-          <Button size="sm" variant="outline" onClick={() => void activity.refetch()} className="max-md:min-h-11">Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void activity.refetch()}>Retry</Button>
         </div>
       </BoardPage>
     )

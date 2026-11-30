@@ -11,7 +11,7 @@ import { Link } from '@/lib/project-router'
 export function HandoffHeaderAction({ item, queuedRunId }: { item: GithubItem; queuedRunId: string | null }) {
   if (queuedRunId) {
     return (
-      <Button asChild variant="outline" size="sm" className="max-md:h-11 no-hover:h-11">
+      <Button asChild variant="outline" size="sm">
         <Link to={`/tasks/${queuedRunId}`} data-action="gh-header-view-task">
           <CheckIcon size={16} aria-hidden="true" className="size-3.5 text-success" />
           Open queued task
@@ -26,7 +26,6 @@ export function HandoffHeaderAction({ item, queuedRunId }: { item: GithubItem; q
       size="sm"
       data-action="gh-header-handoff"
       title={`Write the prompt and pick the workflow and runner for this ${item.kind === 'pr' ? 'PR' : 'issue'}`}
-      className="max-md:h-11 no-hover:h-11"
       onClick={focusHandToAgentPrompt}
     >
       <PlayIcon aria-hidden="true" className="size-3.5" />

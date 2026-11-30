@@ -179,7 +179,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
           ) : null}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2 [&_button]:min-h-11 [&_a]:min-h-11">
+      <div className="flex flex-wrap items-center gap-2 [&_button:not([data-button-size])]:min-h-11 [&_a:not([data-button-size])]:min-h-11">
         {reviewLink ? <Button asChild variant="outline" size="sm">
           {projectId ? (
             <RouterLink to={`/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(run.id)}/changes`}><EyeIcon aria-hidden="true" />Review changes</RouterLink>
@@ -290,7 +290,6 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
               data-slot="review-notes-cancel"
               variant="ghost"
               size="sm"
-              className="min-h-11"
               title="Fold the notes box and drop the notes"
               onClick={() => {
                 setNotesError(null)

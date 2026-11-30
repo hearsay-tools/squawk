@@ -64,13 +64,13 @@ export function CopyAsCliCard({ draft, saveLabel, editing }: { draft: Automation
           aria-expanded={open}
           aria-controls={boxId}
           aria-label={open ? 'Hide command' : 'Show command'}
-          className="min-w-0 shrink gap-1 px-1.5 text-[12px] font-medium max-md:h-11 no-hover:h-11"
+          className="min-w-0 shrink gap-1 px-1.5 text-[12px] font-medium"
           onClick={() => setOpen((value) => !value)}
         >
           <span className="truncate">{open ? 'Hide' : 'Show'}</span>
           <ChevronDownIcon aria-hidden="true" className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
         </Button>
-        <Button type="button" variant="outline" size="sm" className="ms-auto gap-1.5 px-2 text-[12px] font-medium max-md:h-11 no-hover:h-11" onClick={() => void copy()}>
+        <Button type="button" variant="outline" size="sm" className="ms-auto gap-1.5 px-2 text-[12px] font-medium" onClick={() => void copy()}>
           {state === 'copied' ? <CheckIcon aria-hidden="true" className="size-3.5" /> : <CopyIcon aria-hidden="true" className="size-3.5" />}
           {state === 'copied' ? 'Copied' : 'Copy'}
         </Button>

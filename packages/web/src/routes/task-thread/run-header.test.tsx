@@ -1261,11 +1261,12 @@ describe('the Split view toggle (hearsay-tools/squawk#4375)', () => {
   }
   const splitToggle = () => screen.queryByRole('button', { name: 'Split view' })
 
-  it.each(['session', 'changes'] as const)('is offered on %s as a 44px pressed-state button', (tab) => {
+  it.each(['session', 'changes'] as const)('is offered on %s as a header-size pressed-state button', (tab) => {
     const setOn = renderSplit(tab)
     const button = splitToggle()!
     expect(button.getAttribute('aria-pressed')).toBe('false')
-    expect(button.className).toContain('min-h-11')
+    // The header's `default` Button size: 36px desktop, 44px touch (docs/areas/web-ui.md § Button sizes).
+    expect(button.dataset.buttonSize).toBe('default')
     fireEvent.click(button)
     expect(setOn).toHaveBeenCalledWith(true)
   })

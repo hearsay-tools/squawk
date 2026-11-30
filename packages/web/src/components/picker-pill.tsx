@@ -290,7 +290,7 @@ export function PickerPill({
     if (searchRef.current && document.activeElement === searchRef.current) event.preventDefault()
   }
 
-  const presentation = icon ? ' h-11 gap-2 rounded-lg border-border px-3 text-foreground' : ''
+  const presentation = icon ? ' h-9 touch:h-11 gap-2 rounded-lg border-border px-3 text-foreground' : ''
   const fullLabel = pillFullLabel({ fieldLabel, ariaLabel, label, options, value })
   const explanation = pillExplanation({ readOnly, disabled, hint, disabledHint })
   const title = pillTitle({ fieldLabel, fullLabel, explanation })

@@ -65,7 +65,7 @@ export function VersionReloadNotice({ reload }: { reload?: () => void }) {
             : `Squawk was updated to ${target}. Reload to use the new version.`}
       </span>
       {phase === 'reloading' ? null : (
-        <Button type="button" size="sm" variant="outline" className="ml-auto max-md:min-h-11" data-action="version-reload" onClick={() => reloadForVersion(target, reload)}>
+        <Button type="button" size="sm" variant="outline" className="ml-auto" data-action="version-reload" onClick={() => reloadForVersion(target, reload)}>
           Reload now
         </Button>
       )}

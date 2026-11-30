@@ -285,7 +285,7 @@ function globalTasksSparseFooter(
       summary={`Showing ${visibleCount} ${visibleCount === 1 ? 'task' : 'tasks'} across registered projects.`}
       actions={
         newTaskProject !== null ? (
-          <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+          <Button variant="outline" size="sm" asChild>
             <Link to={scopeTo(newTaskProject ?? 'default', '/new')}>Start a task</Link>
           </Button>
         ) : undefined
@@ -514,7 +514,7 @@ export function GlobalTasksRoute() {
       data-slot="filters-toggle"
       data-active={filterDetailsOpen || narrowing > 0}
       className={cn(
-        'max-md:min-h-11 max-md:min-w-11 max-md:px-2.5 md:h-9',
+        'max-md:px-2.5',
         (filterDetailsOpen || narrowing > 0) &&
           'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
       )}

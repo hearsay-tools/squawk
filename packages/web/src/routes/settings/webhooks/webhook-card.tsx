@@ -21,7 +21,6 @@ import { ImplicitSubmit, useSettingsDraft } from '../settings-save-bar'
 
 type Feedback = { tone: 'ok' | 'danger' | 'alert'; text: string }
 
-const button = 'max-sm:h-11'
 
 /** A save error keeps the form as typed and says how to recover. */
 const notSaved = (error: Error, action: 'Save' | 'Create'): Feedback => ({
@@ -137,7 +136,6 @@ export function WebhookCard({
               <Button
                 type="button"
                 size="sm"
-                className={button}
                 variant="outline"
                 data-action="webhook-test"
                 disabled={busy || !complete}
@@ -154,7 +152,6 @@ export function WebhookCard({
                 <Button
                   type="button"
                   size="sm"
-                  className={button}
                   variant="ghost"
                   data-action="webhook-clear-token"
                   disabled={busy}
@@ -174,7 +171,6 @@ export function WebhookCard({
               <Button
                 type="button"
                 size="sm"
-                className={button}
                 variant="danger-ghost"
                 data-action="webhook-remove"
                 aria-label={`Remove ${webhook.name}`}
@@ -237,10 +233,10 @@ export function NewWebhookCard({
       <form data-slot="webhook-form" data-reports-dirty="" aria-label="New webhook" className={formClass} onSubmit={onSubmit}>
         <WebhookFields draft={draft} tokenSet={false} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" className={button} variant="outline" data-action="webhook-create" disabled={create.isPending || !complete}>
+          <Button type="submit" size="sm" variant="outline" data-action="webhook-create" disabled={create.isPending || !complete}>
             Create
           </Button>
-          <Button type="button" size="sm" className={button} variant="ghost" data-action="webhook-cancel" disabled={create.isPending} onClick={onCancel}>
+          <Button type="button" size="sm" variant="ghost" data-action="webhook-cancel" disabled={create.isPending} onClick={onCancel}>
             Cancel
           </Button>
         </div>

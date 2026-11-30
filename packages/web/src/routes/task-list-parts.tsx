@@ -209,11 +209,10 @@ export function TaskBulkActions({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           data-slot="mark-all-read"
           disabled={markReadPending}
           aria-busy={markReadPending}
-          className="hidden h-8 md:inline-flex"
+          className="hidden md:inline-flex"
           onClick={onMarkAllRead}
         >
           <CheckCheckIcon className="size-3.5" aria-hidden="true" />
@@ -224,9 +223,8 @@ export function TaskBulkActions({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           data-slot="archive-finished"
-          className="hidden h-8 md:inline-flex"
+          className="hidden md:inline-flex"
           disabled={archivePending}
           aria-busy={archivePending}
           onClick={onArchiveFinished}
@@ -242,7 +240,7 @@ export function TaskBulkActions({
               type="button"
               variant="outline"
               size="icon"
-              className="min-h-11 min-w-11 md:hidden"
+              className="md:hidden"
               aria-label="Task actions"
               aria-busy={archivePending || markReadPending}
             >
@@ -313,7 +311,7 @@ export function TaskColumnsPopover({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button data-slot="task-columns-trigger" variant="outline" className="hidden h-9 md:inline-flex">
+        <Button data-slot="task-columns-trigger" variant="outline" className="hidden md:inline-flex">
           Columns
         </Button>
       </PopoverTrigger>
@@ -454,7 +452,7 @@ export function TaskControlStrip({
             aria-expanded={ownOriginOpen}
             onClick={() => setOwnOriginOpen((open) => !open)}
             className={cn(
-              'min-h-11 min-w-11 shrink-0 md:hidden',
+              'shrink-0 md:hidden',
               (ownOriginOpen || origin !== 'all') &&
                 'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
             )}
@@ -585,7 +583,7 @@ export function tasksOverviewSparseFooter(ready: boolean, visibleCount: number, 
     <PageShellSparseFooter
       summary={`${visibleCount} ${view} ${visibleCount === 1 ? 'task' : 'tasks'} in this project.`}
       actions={
-        <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+        <Button variant="outline" size="sm" asChild>
           <Link to="/new">Start another task</Link>
         </Button>
       }
@@ -659,7 +657,7 @@ export function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
     return (
       <p role="alert" data-slot="archived-older-error" className="mt-3.5 flex items-center justify-center gap-2.5 text-[13px] text-muted-foreground">
         Could not load older archived tasks.
-        <Button variant="outline" className="min-h-11" onClick={pages.onLoadMore}>
+        <Button variant="outline" onClick={pages.onLoadMore}>
           Retry
         </Button>
       </p>
@@ -670,7 +668,7 @@ export function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
     <Button
       data-slot="archived-older"
       variant="outline"
-      className="mt-3.5 min-h-11 self-center"
+      className="mt-3.5 self-center"
       disabled={pages.loading}
       onClick={pages.onLoadMore}
     >

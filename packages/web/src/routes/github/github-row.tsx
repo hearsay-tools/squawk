@@ -277,14 +277,14 @@ function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
       </div>
       <div data-slot="gh-row-actions" className="flex flex-wrap items-center gap-2">
         {queuedRunId ? (
-          <Button asChild variant="outline" size="sm" className="max-md:h-11">
+          <Button asChild variant="outline" size="sm">
             <Link to={`/tasks/${queuedRunId}`} data-action="gh-row-view-task">
               <CheckIcon size={16} aria-hidden="true" className="size-3.5 text-success" />
               Open queued task
             </Link>
           </Button>
         ) : (
-          <Button asChild variant="primary" size="sm" className="max-md:h-11">
+          <Button asChild variant="primary" size="sm">
             <Link
               to={detailPath}
               state={{ focusHandoff: true } satisfies GithubDetailLinkState}
@@ -296,7 +296,7 @@ function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
             </Link>
           </Button>
         )}
-        <Button asChild variant="outline" size="sm" className="max-md:h-11">
+        <Button asChild variant="outline" size="sm">
           <Link to={detailPath} data-action="gh-row-open">
             Open {noun}
             <ArrowRightIcon size={16} aria-hidden="true" className="size-3.5" />

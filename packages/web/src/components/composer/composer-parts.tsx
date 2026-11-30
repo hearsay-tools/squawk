@@ -34,6 +34,7 @@ import {
   composerShowSubmitLabel,
   composerStopClass,
   composerSubmitClass,
+  composerSubmitSize,
   composerSubmitRowClass,
   composerTextareaClass,
   composerThumbClass,
@@ -54,7 +55,7 @@ export function ComposerDictationButton({
     <Button
       type="button"
       variant="ghost"
-      size="icon-sm"
+      size="icon"
       disabled={mode.disabled || mode.readOnly}
       aria-label="Start dictation"
       title="Dictation"
@@ -87,7 +88,7 @@ export function ComposerFinishButton({
       aria-busy={mode.finishing || undefined}
       title={mode.finishTitle}
       disabled={mode.busy || mode.stopPending || mode.finishing}
-      className="h-11 w-auto gap-[7px] px-5 active:opacity-80"
+      className="w-auto gap-[7px] px-5 active:opacity-80"
       onClick={onFinish}
     >
       <CheckIcon aria-hidden="true" />
@@ -107,7 +108,7 @@ export function ComposerStopButton({
     <Button
       type="button"
       variant="outline"
-      size="icon-sm"
+      size={mode.labelledStop ? 'default' : 'icon'}
       aria-label={mode.stopPending ? 'Stopping…' : 'Stop'}
       aria-busy={mode.stopPending || undefined}
       title={mode.stopPending ? 'Waiting for execution to stop' : 'Stop execution; keep existing work'}
@@ -204,7 +205,7 @@ export function ComposerSubmitRow({
         {composerShowSend(mode.primaryStop, mode.primaryFinish) ? (
           <Button
             type="button"
-            size="icon-sm"
+            size={composerSubmitSize(mode, emptySubmitLabel)}
             variant={mode.hasContent ? 'primary' : emptySubmitVariant ?? 'primary'}
             aria-label={mode.submitLabel}
             aria-busy={composerAriaBusy(mode.busy, mode.stopPending)}
@@ -366,7 +367,7 @@ export function ComposerDictationBar({
         variant="ghost"
         size="icon-sm"
         aria-label="Cancel dictation"
-        className="size-11 text-muted-foreground md:size-8"
+        className="text-muted-foreground"
         onClick={onCancel}
       >
         <XIcon aria-hidden="true" />
@@ -377,7 +378,6 @@ export function ComposerDictationBar({
         size="icon-sm"
         disabled={insertionDisabled}
         aria-label="Insert transcription"
-        className="size-11 md:size-8"
         onClick={onInsert}
       >
         <CheckIcon aria-hidden="true" />
@@ -387,7 +387,6 @@ export function ComposerDictationBar({
         size="icon-sm"
         disabled={insertionDisabled}
         aria-label="Insert transcription and send"
-        className="size-11 md:size-8"
         onClick={onInsertAndSend}
       >
         <ArrowUpIcon aria-hidden="true" />
@@ -410,7 +409,7 @@ export function ComposerExpandButton({
       type="button"
       variant="ghost"
       size="icon-sm"
-      className="size-11 md:hidden"
+      className="md:hidden"
       aria-label={mobileOpen ? 'Collapse composer' : 'Expand composer'}
       aria-expanded={mobileOpen}
       aria-controls={controls}
@@ -445,7 +444,7 @@ export function ComposerAttachButton({
       <Button
         type="button"
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         aria-label="Attach files"
         title="Attach an image, PDF, TXT or MD file (or paste a screenshot)"
         disabled={disabled}

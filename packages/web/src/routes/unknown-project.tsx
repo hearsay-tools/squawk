@@ -58,7 +58,7 @@ export function UnknownProjectRoute({
             ))}
           </ul>
         ) : (
-          <Button asChild variant="primary" className="max-md:min-h-11">
+          <Button asChild variant="primary">
             <Link to="/">Add a project</Link>
           </Button>
         )}

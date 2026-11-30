@@ -121,7 +121,7 @@ export function AskOriginMarker({ onGoToQuestion }: { onGoToQuestion: () => void
         variant="ghost"
         size="sm"
         data-slot="ask-go-to-question"
-        className="min-h-11 min-w-11 px-2 text-foreground underline underline-offset-4"
+        className="px-2 text-foreground underline underline-offset-4"
         onClick={onGoToQuestion}
       >
         Go to the question

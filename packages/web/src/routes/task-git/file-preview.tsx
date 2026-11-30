@@ -158,7 +158,7 @@ export function FileEntryView({
         </span>
         <span data-slot="file-preview-size" className="ml-auto shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{formatFileSize(entry.size)}</span>
         {/* Compact beside the size on a desktop mouse; the 44px target on a phone or touch pointer. */}
-        {code ? <WrapToggle wrap={wrap} onWrapChange={setWrap} className="size-8 rounded-md max-md:size-11 pointer-coarse:size-11" /> : null}
+        {code ? <WrapToggle wrap={wrap} onWrapChange={setWrap} className="rounded-md" /> : null}
       </header>
       {hasActions ? <PreviewActions snapshot={snapshot} downloadUrl={downloadUrl} source={view.toggle ? source : null}
         onSource={() => setSource(value => !value)} readerHref={view.html && view.kind === 'text' ? readerHref : undefined} /> : null}

@@ -151,9 +151,7 @@ function PreviewToggle({ servers }: { servers: ApiRun['previewServers'] & object
   return (
     <Button
       variant="outline"
-      size="sm"
       data-slot="preview-toggle"
-      className="max-md:h-11"
       aria-pressed={pane.open}
       onClick={() => pane.openPane(request)}
     >
@@ -175,9 +173,8 @@ function SplitViewToggle({ tab }: { tab: RunTab }) {
   return (
     <Button
       variant="outline"
-      size="sm"
       data-slot="split-view-toggle"
-      className={cn('min-h-11', workbench.showing && 'border-accent-text/40 bg-muted text-accent-text')}
+      className={cn(workbench.showing && 'border-accent-text/40 bg-muted text-accent-text')}
       aria-pressed={workbench.showing}
       title={workbench.showing ? 'Show Session alone' : 'Show Changes beside Session'}
       onClick={() => workbench.setOn(!workbench.showing)}
@@ -728,7 +725,7 @@ function ActionsKebab({
     <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="size-11" aria-label="Run actions">
+        <Button variant="ghost" size="icon" aria-label="Run actions">
           <EllipsisIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
