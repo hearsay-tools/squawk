@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { runsIndexResponseSchema } from '@open-mercato/cezar-contract/workspace-events';
-import { runArtifactCommand } from '../artifacts/cli.ts';
+import { runArtifactCommand } from '../task-files/artifact-cli.ts';
 import { defaultCliDeps, main, type CliDeps } from '../cli-dispatch.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { processStartToken } from '../core/process-stat.ts';

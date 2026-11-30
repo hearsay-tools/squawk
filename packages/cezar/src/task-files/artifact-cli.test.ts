@@ -1,6 +1,6 @@
 import { productIdentity } from '../home/identity.ts';
 import { afterEach, expect, it, vi } from 'vitest';
-import { runArtifactCommand } from './cli.ts';
+import { runArtifactCommand } from './artifact-cli.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';

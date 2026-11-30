@@ -11,7 +11,7 @@ import * as fsp from 'node:fs/promises';
 // A spreadable copy, so the refusal test can watch the resolver's filesystem calls.
 vi.mock('node:fs/promises', async (importOriginal) => ({ ...await importOriginal<typeof import('node:fs/promises')>() }));
 import { RunStore } from '../runs/store.ts';
-import { artifactDirectory, publishArtifact } from '../artifacts/store.ts';
+import { artifactDirectory, publishArtifact } from '../task-files/store.ts';
 import { artifactListSchema, artifactMetadataResponseSchema, fileLinkResultSchema, filePreviewDataSchema } from '@open-mercato/cezar-contract/artifacts';
 import type { RunManager } from '../workflows/run.ts';
 import { ProjectContexts } from './project-context.ts';

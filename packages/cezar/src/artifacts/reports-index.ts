@@ -11,7 +11,7 @@ import { parseStoredSummary } from '../runs/run-summary-page.ts';
 import type { RunLifecycleEvents, RunLifecycleSource } from '../runs/lifecycle.ts';
 import type { RunAccess, RunLookup, RunPersistence } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { artifactRunsRoot, scanArtifactsForIndex, checkArtifactContentForIndex } from './store.ts';
+import { artifactRunsRoot, scanArtifactsForIndex, checkArtifactContentForIndex } from '../task-files/store.ts';
 
 export { REPORTS_BACKFILL_KEY } from '../runs/report-rows.ts';
 const cursorSchema = z.tuple([z.iso.datetime(), z.uuid()]);

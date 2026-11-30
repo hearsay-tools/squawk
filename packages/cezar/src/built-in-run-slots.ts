@@ -1,6 +1,6 @@
 import { registerRunSlots, sealRunSlots, type RunSlots } from './runs/removal-slots.ts';
 import { autosaveDeletionGate, autosaveRemovalCleanup } from './autosave-removal-slots.ts';
-import { artifactsRemovalCleanup } from './artifacts/removal-slot.ts';
+import { artifactsRemovalCleanup } from './task-files/removal-slot.ts';
 import { workerEvidencePreparation } from './delegation/removal-slot.ts';
 import { registerWorkerExecutions, sealWorkerExecutions } from './runs/worker-executions-registry.ts';
 import { createWorkerExecutions } from './delegation/worker-executions.ts';

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handoffInstructions } from '../handoff.ts';
-import { artifactInstructions } from '../artifacts/lifecycle.ts';
+import { artifactInstructions } from '../task-files/lifecycle.ts';
 import { jobInstructions } from '../features/jobs/command.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';

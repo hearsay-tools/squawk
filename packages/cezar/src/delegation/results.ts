@@ -9,7 +9,7 @@ import type { RunAccess, RunEventLog, WorkerExecutions, WorkerResults } from '..
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attachment-path.ts';
 import { workspaceDirectoryRemoved, workspaceKindOf } from './workspace-kinds.ts';
-import { artifactDirectory, listArtifacts, readArtifact } from '../artifacts/store.ts';
+import { artifactDirectory, listArtifacts, readArtifact } from '../task-files/store.ts';
 import { workerObservation } from '../runs/delegation-state.ts';
 import { commandText } from '../home/command.ts';
 import { messageLineCount } from './worker-summary.ts';
