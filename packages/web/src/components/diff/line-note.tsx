@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { isSubmitShortcut } from '@/lib/use-submit-shortcut'
+import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn } from '@/lib/utils'
 
 import type { Hunk, HunkLine } from './parse-patch'
@@ -134,17 +134,8 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
             notes.close(noteKey)
             return
           }
-          const submits = isSubmitShortcut({
-            key: event.key,
-            shiftKey: event.shiftKey,
-            metaKey: event.metaKey,
-            ctrlKey: event.ctrlKey,
-            altKey: event.altKey,
-            repeat: event.repeat,
-            isComposing: event.nativeEvent.isComposing,
-          })
           // Plain Enter stays a newline: a note is prose, as in the Send back box.
-          if (submits && (event.metaKey || event.ctrlKey)) {
+          if (isChordSubmit(event)) {
             event.preventDefault()
             notes.save(noteKey)
           }

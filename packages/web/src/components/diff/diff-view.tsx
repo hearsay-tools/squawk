@@ -337,8 +337,7 @@ function DiffFileCard({
   imageSrc,
   onOpenInApp,
   notes,
-}: {
-  file: DiffFileChange
+}: DiffFileBodyProps & {
   open: boolean
   onToggle: () => void
   /** Render this (Markdown) file as a document — already narrowed by `canPreviewMarkdown`. */
@@ -346,14 +345,6 @@ function DiffFileCard({
   /** Present only on a previewable Markdown card of a diff that offers the preview. */
   onPreviewChange?: ((preview: boolean) => void) | undefined
   loadFileText?: ((path: string) => Promise<string | null>) | undefined
-  expanded: ExpandedGaps
-  onExpand: (gap: ContextGap) => void
-  mode: 'unified' | 'split'
-  wrap: boolean
-  canExpand: boolean
-  imageSrc?: ((path: string) => string) | undefined
-  onOpenInApp?: ((path: string) => void) | undefined
-  notes: LineNotes | undefined
 }) {
   const badge = STATUS_BADGE[file.status]
   const fullPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
@@ -448,6 +439,18 @@ function DiffFileCard({
   )
 }
 
+type DiffFileBodyProps = {
+  file: DiffFileChange
+  expanded: ExpandedGaps
+  onExpand: (gap: ContextGap) => void
+  mode: 'unified' | 'split'
+  wrap: boolean
+  canExpand: boolean
+  imageSrc?: ((path: string) => string) | undefined
+  onOpenInApp?: ((path: string) => void) | undefined
+  notes: LineNotes | undefined
+}
+
 function DiffFileBody({
   file,
   expanded,
@@ -458,17 +461,7 @@ function DiffFileBody({
   imageSrc,
   onOpenInApp,
   notes,
-}: {
-  file: DiffFileChange
-  expanded: ExpandedGaps
-  onExpand: (gap: ContextGap) => void
-  mode: 'unified' | 'split'
-  wrap: boolean
-  canExpand: boolean
-  imageSrc?: ((path: string) => string) | undefined
-  onOpenInApp?: ((path: string) => void) | undefined
-  notes: LineNotes | undefined
-}) {
+}: DiffFileBodyProps) {
   const parsed = useMemo(() => parsePatch(file.patch), [file.patch])
   // The trailing (after-last-hunk) region has an unknown length — only offer it when a
   // loader can actually materialize it, and never for fully-new or deleted files.

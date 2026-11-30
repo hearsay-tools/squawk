@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { Link } from '@/lib/project-router'
-import { isSubmitShortcut } from '@/lib/use-submit-shortcut'
+import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 import { finishTitle } from './run-actions'
@@ -268,16 +268,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
               // The spec's cross-surface chord: ⌘↵ / Ctrl+↵ submit review notes. Unlike the
               // composer, plain Enter stays a newline — notes are multi-line prose, and this box
               // has no legacy Enter-sends muscle memory to keep.
-              const submits = isSubmitShortcut({
-                key: event.key,
-                shiftKey: event.shiftKey,
-                metaKey: event.metaKey,
-                ctrlKey: event.ctrlKey,
-                altKey: event.altKey,
-                repeat: event.repeat,
-                isComposing: event.nativeEvent.isComposing,
-              })
-              if (submits && (event.metaKey || event.ctrlKey)) {
+              if (isChordSubmit(event)) {
                 event.preventDefault()
                 submitNotes()
               }

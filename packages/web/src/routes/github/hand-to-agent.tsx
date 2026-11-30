@@ -42,7 +42,7 @@ import {
   searchWorkflows,
   skillKeywords,
 } from '@/lib/skills'
-import { isSubmitShortcut, submitShortcutHint } from '@/lib/use-submit-shortcut'
+import { isChordSubmit, submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
 
 import { readFollowupPrompt, writeFollowupPrompt } from './hand-to-agent-draft'
@@ -224,17 +224,8 @@ export function HandToAgent({
   })
 
   const submitShortcut = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    const shouldSubmit =
-      isSubmitShortcut({
-        key: event.key,
-        shiftKey: event.shiftKey,
-        metaKey: event.metaKey,
-        ctrlKey: event.ctrlKey,
-        altKey: event.altKey,
-        repeat: event.repeat,
-        isComposing: event.nativeEvent.isComposing,
-      }) && (event.metaKey || event.ctrlKey) // multi-line box: bare Enter inserts a newline
-    if (!shouldSubmit) return
+    // multi-line box: bare Enter inserts a newline
+    if (!isChordSubmit(event)) return
     event.preventDefault()
     if (!start.isPending && resolved.canRun) start.mutate()
   }
