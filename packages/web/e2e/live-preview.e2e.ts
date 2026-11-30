@@ -152,7 +152,9 @@ afterAll(async () => {
  *  (hearsay-tools/squawk#4581). Ends with the pane open again at 1440 × 900. */
 async function phoneHeaderWhileLive() {
   // Settled on the top bar: the streaming page below it never holds still.
-  const sample = (notifying: string | null) => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
+  // The project list loaded before the webhook was added, so the mark may name no webhook yet:
+  // only its presence is checked here (task-header-phone.e2e.ts checks the name).
+  const sample = (notifying: boolean) => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
     const q = s => document.querySelector(s);
     const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]'), room = q('[data-slot="mobile-status-room"]');
     if (!bar || !header || !tabs || !room) return null;
@@ -163,7 +165,7 @@ async function phoneHeaderWhileLive() {
       tabsOffset: strip ? 0 : tabs.getBoundingClientRect().top - header.getBoundingClientRect().top, room: h(room),
       dot: !!toggle?.querySelector('[data-slot="preview-live-dot"]'), toggle: toggle ? Math.min(toggle.getBoundingClientRect().width, h(toggle)) : 0,
       notifying: q('[data-slot="notifying-status"]')?.getAttribute('aria-label') ?? null, overflow: document.documentElement.scrollWidth > innerWidth };
-  })()`, value => value !== null && value.notifying === notifying, '[data-slot="mobile-top-bar"]')!
+  })()`, value => value !== null && (value.notifying?.startsWith('Notifying') ?? false) === notifying, '[data-slot="mobile-top-bar"]')!
   const expectTwoRows = (header: PhoneHeader) => {
     expect(header.header - header.tabs).toBeLessThanOrEqual(1.5)
     expect(header.tabsOffset).toBeLessThanOrEqual(0.5)
@@ -187,7 +189,7 @@ async function phoneHeaderWhileLive() {
     const session = `[...document.querySelectorAll('[data-slot="preview-pane"] button')].find(b => b.textContent.trim() === 'Session')`
     browser.waitForFunction(`!!${session}`)
     browser.evaluate(`${session}.click()`)
-    expectTwoRows(sample(null))
+    expectTwoRows(sample(false))
     if (width === 390) shoot('live')
     browser.click('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')
     browser.waitForFunction(`!!${session}`)
@@ -207,7 +209,7 @@ async function phoneHeaderWhileLive() {
     const session = `[...document.querySelectorAll('[data-slot="preview-pane"] button')].find(b => b.textContent.trim() === 'Session')`
     browser.waitForFunction(`!!${session}`)
     browser.evaluate(`${session}.click()`)
-    expectTwoRows(sample('Notifying Ops bot'))
+    expectTwoRows(sample(true))
     if (width === 390) shoot('live-notifying')
     browser.click('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')
     browser.waitForFunction(`!!${session}`)
