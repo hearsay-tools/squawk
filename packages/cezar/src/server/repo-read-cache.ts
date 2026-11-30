@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import type { RepoResponse, RepoInfo } from '@open-mercato/cezar-contract';
 import type { RunQueries } from '../runs/ports.ts';
 import { getBranches, getLogWithParents, getTracking } from '../core/git.ts';
-import { attributeLog } from './repo-branches.ts';
+import { attributeLog } from './repo-log-attribution.ts';
 import { configFilesKey, readGitDirStamp } from '../core/git-dir-stamp.ts';
 import { boundedReadCache } from './bounded-read-cache.ts';
 
