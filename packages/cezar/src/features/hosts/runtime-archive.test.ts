@@ -12,12 +12,12 @@ import {
   finalizeStagedRuntime,
   hostRuntimeVersionDir,
   hostRuntimesDir,
-  installRuntimeArchive,
   pruneOldRuntimes,
   resolveProductionClosure,
   sweepStaleRuntimeTempDirs,
+  unpackAndInstallRuntime,
 } from './runtime-archive.ts';
-import { buildTarGzBuffer, extractTarGz, TarArchiveError } from './tar-gz.ts';
+import { buildTarGzBuffer, TarArchiveError } from './tar-gz.ts';
 
 function writeFakeSquawkPackage(pkgDir: string, version: string, dependencies: Record<string, string>): void {
   mkdirSync(join(pkgDir, 'dist'), { recursive: true });
@@ -117,7 +117,7 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
       expect(built.buffer).toBeInstanceOf(Buffer);
 
       const isolatedHome = Home.sandbox(join(root, `target-${label}`));
-      const installed = await installRuntimeArchive({
+      const installed = await unpackAndInstallRuntime({
         home: isolatedHome,
         version: '0.19.0',
         archive: built.buffer!,
@@ -205,7 +205,7 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     // A truncated stream fails cleanly and does not install runtime/0.19.0.
     const truncated = built.buffer!.subarray(0, Math.floor(built.buffer!.length / 2));
     await expect(
-      installRuntimeArchive({ home, version: '0.19.0', archive: truncated }),
+      unpackAndInstallRuntime({ home, version: '0.19.0', archive: truncated }),
     ).rejects.toThrow(RuntimeArchiveError);
     expect(existsSync(hostRuntimeVersionDir(home, '0.19.0'))).toBe(false);
 
@@ -214,7 +214,7 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     mkdirSync(join(staleTemp, 'pkg'), { recursive: true });
     writeFileSync(join(staleTemp, 'owner.json'), JSON.stringify({ pid: 999999, startToken: 'dead-token' }));
 
-    const installed = await installRuntimeArchive({
+    const installed = await unpackAndInstallRuntime({
       home,
       version: '0.19.0',
       archive: built.buffer!,
@@ -234,8 +234,8 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     const built = await buildRuntimeArchive({ packageRoot: pkg });
 
     const [first, second] = await Promise.all([
-      installRuntimeArchive({ home, version: '0.19.0', archive: built.buffer! }),
-      installRuntimeArchive({ home, version: '0.19.0', archive: built.buffer! }),
+      unpackAndInstallRuntime({ home, version: '0.19.0', archive: built.buffer! }),
+      unpackAndInstallRuntime({ home, version: '0.19.0', archive: built.buffer! }),
     ]);
 
     expect([first.alreadyInstalled, second.alreadyInstalled].sort()).toEqual([false, true]);
@@ -275,15 +275,15 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     expect(existsSync(join(runtimesRoot, '0.19.0'))).toBe(true);
   });
 
-  it('supports PAX long paths and rejects traversal entries on tar.gz extraction', async () => {
+  it('supports PAX long paths extracted by system tar and rejects traversal entries when building', async () => {
     const longPath = `node_modules/@scope/very-long-package-name/${'nested-segment/'.repeat(12)}file.js`;
     expect(longPath.length).toBeGreaterThan(200);
     const buf = await buildTarGzBuffer([
       { name: longPath, kind: 'file', mode: 0o644, content: Buffer.from('export const ok = true;\n') },
     ]);
     const outDir = join(root, 'pax-out');
-    const extracted = await extractTarGz(buf, outDir);
-    expect(extracted.fileCount).toBe(1);
+    mkdirSync(outDir, { recursive: true });
+    execFileSync('tar', ['-xzf', '-', '-C', outDir], { input: buf });
     expect(existsSync(join(outDir, longPath))).toBe(true);
 
     await expect(
@@ -305,7 +305,8 @@ describe('runtime archive builder and unpack installer (hearsay-tools/squawk#453
     writeFileSync(join(activeOther, 'owner.json'), JSON.stringify({ pid: 5555, startToken: 'tok-5555' }));
 
     const stagedDir = join(home.data, '.runtime-tmp-0.19.0-staged');
-    await extractTarGz(built.buffer!, join(stagedDir, 'pkg'));
+    mkdirSync(join(stagedDir, 'pkg'), { recursive: true });
+    execFileSync('tar', ['-xzf', '-', '-C', join(stagedDir, 'pkg')], { input: built.buffer! });
 
     const res = await finalizeStagedRuntime({
       home,

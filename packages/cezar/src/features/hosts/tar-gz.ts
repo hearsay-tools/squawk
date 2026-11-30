@@ -1,23 +1,17 @@
 /**
- * Minimal pure-Node POSIX ustar + PAX `.tar.gz` writer and strict extractor (`node:zlib`).
+ * Minimal streaming POSIX ustar + PAX `.tar.gz` writer (`node:zlib`).
  *
- * Used by `runtime-archive.ts` so runtime archives work identically on Linux and macOS without
- * invoking an external `tar` binary, support paths longer than 100 bytes via PAX extended headers,
- * and reject escaping paths, symlinks, hardlinks, and truncated streams on extraction.
+ * Unlike `home/migration-files.ts` (which synchronously tars a single directory tree with a
+ * 255-byte ustar limit), runtime archives assemble files from multiple resolved package roots
+ * into virtual `node_modules/...` paths that may exceed 255 bytes and stream asynchronously
+ * into an SSH child's stdin. Standard GNU and BSD `tar -xzf -` extract the output directly.
  */
-import { createReadStream, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { Readable, type Writable } from 'node:stream';
-import { createGunzip, createGzip } from 'node:zlib';
+import type { Writable } from 'node:stream';
+import { createGzip } from 'node:zlib';
 
 export type TarEntryInput =
   | { name: string; kind: 'dir'; mode?: number; mtimeSeconds?: number }
   | { name: string; kind: 'file'; mode: number; content: Buffer; mtimeSeconds?: number };
-
-export interface ExtractTarGzOptions {
-  maxBytes?: number;
-  maxEntries?: number;
-}
 
 export class TarArchiveError extends Error {
   constructor(message: string) {
@@ -26,8 +20,6 @@ export class TarArchiveError extends Error {
   }
 }
 
-const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
-const DEFAULT_MAX_ENTRIES = 100_000;
 const BLOCK_SIZE = 512;
 
 function normalizeArchiveName(raw: string): string {
@@ -162,7 +154,6 @@ export async function streamTarGz(
       await writeChunk(part);
     }
   }
-  // Two 512-byte zero blocks mark end of archive.
   await writeChunk(Buffer.alloc(BLOCK_SIZE * 2));
   gzip.end();
   await finished;
@@ -185,197 +176,4 @@ export async function buildTarGzBuffer(entries: Iterable<TarEntryInput>): Promis
   gzip.write(Buffer.alloc(BLOCK_SIZE * 2));
   gzip.end();
   return done;
-}
-
-function readTarString(header: Buffer, start: number, end: number): string {
-  return header.subarray(start, end).toString('utf8').replace(/\0.*$/s, '');
-}
-
-function parseOctalField(header: Buffer, start: number, end: number, label: string): number {
-  const raw = readTarString(header, start, end).trim();
-  if (!raw) return 0;
-  if (!/^[0-7]+$/.test(raw)) {
-    throw new TarArchiveError(`Invalid octal ${label} in tar header: ${JSON.stringify(raw)}`);
-  }
-  return parseInt(raw, 8);
-}
-
-function verifyHeaderChecksum(header: Buffer): void {
-  const expected = parseOctalField(header, 148, 156, 'checksum');
-  let sum = 0;
-  for (let i = 0; i < BLOCK_SIZE; i++) {
-    sum += i >= 148 && i < 156 ? 32 : header[i]!;
-  }
-  if (sum !== expected) {
-    throw new TarArchiveError('Corrupt tar header checksum');
-  }
-}
-
-function parsePaxRecords(data: Buffer): Record<string, string> {
-  const text = data.toString('utf8');
-  const records: Record<string, string> = {};
-  let pos = 0;
-  while (pos < text.length) {
-    const space = text.indexOf(' ', pos);
-    if (space === -1) break;
-    const len = Number(text.slice(pos, space));
-    if (!Number.isInteger(len) || len <= 0) break;
-    const recordBytes = Buffer.from(text.slice(pos), 'utf8').subarray(0, len).toString('utf8');
-    const eq = recordBytes.indexOf('=', space - pos + 1);
-    if (eq !== -1) {
-      const key = recordBytes.slice(space - pos + 1, eq);
-      const value = recordBytes.slice(eq + 1).replace(/\n$/, '');
-      records[key] = value;
-    }
-    pos += recordBytes.length;
-  }
-  return records;
-}
-
-function safeTargetPath(destRoot: string, rawPath: string): string {
-  const normalized = normalizeArchiveName(rawPath);
-  const target = resolve(destRoot, normalized);
-  const rel = relative(destRoot, target);
-  if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
-    throw new TarArchiveError(`Archive entry escapes destination: ${rawPath}`);
-  }
-  return target;
-}
-
-function isZeroBlock(block: Buffer): boolean {
-  for (let i = 0; i < block.length; i++) {
-    if (block[i] !== 0) return false;
-  }
-  return true;
-}
-
-async function gunzipToBuffer(
-  input: string | Buffer | NodeJS.ReadableStream,
-  maxBytes: number,
-): Promise<Buffer> {
-  const source: NodeJS.ReadableStream =
-    typeof input === 'string'
-      ? createReadStream(input)
-      : Buffer.isBuffer(input)
-        ? Readable.from([input])
-        : input;
-  const gunzip = createGunzip();
-  source.pipe(gunzip);
-  const chunks: Buffer[] = [];
-  let total = 0;
-  try {
-    for await (const chunk of gunzip) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-      total += buf.length;
-      if (total > maxBytes) {
-        throw new TarArchiveError(`Archive exceeds maximum uncompressed size (${maxBytes} bytes)`);
-      }
-      chunks.push(buf);
-    }
-  } catch (error) {
-    gunzip.destroy();
-    if (error instanceof TarArchiveError) throw error;
-    throw new TarArchiveError(`Failed to decompress archive: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  return Buffer.concat(chunks);
-}
-
-interface ExtractState {
-  nextPax?: Record<string, string> | undefined;
-  nextLongName?: string | undefined;
-  entryCount: number;
-  fileCount: number;
-}
-
-function readEntryPayload(tar: Buffer, offset: number, header: Buffer, pax: Record<string, string> | undefined): { payload: Buffer; nextOffset: number } {
-  const headerSize = parseOctalField(header, 124, 136, 'size');
-  const size = pax?.size !== undefined ? Number(pax.size) : headerSize;
-  if (!Number.isSafeInteger(size) || size < 0 || offset + size > tar.length) {
-    throw new TarArchiveError('Truncated archive: entry payload exceeds stream length');
-  }
-  const padded = Math.ceil(size / BLOCK_SIZE) * BLOCK_SIZE;
-  if (offset + padded > tar.length) {
-    throw new TarArchiveError('Truncated archive: incomplete padding block');
-  }
-  return { payload: tar.subarray(offset, offset + size), nextOffset: offset + padded };
-}
-
-function resolveEntryName(header: Buffer, state: ExtractState): string {
-  const prefix = readTarString(header, 345, 500);
-  const shortName = readTarString(header, 0, 100);
-  const rawName = state.nextPax?.path ?? state.nextLongName ?? (prefix ? `${prefix}/${shortName}` : shortName);
-  state.nextPax = undefined;
-  state.nextLongName = undefined;
-  return rawName;
-}
-
-function writeExtractedEntry(destRoot: string, header: Buffer, payload: Buffer, typeFlag: string, state: ExtractState, maxEntries: number): void {
-  const rawName = resolveEntryName(header, state);
-  if (++state.entryCount > maxEntries) {
-    throw new TarArchiveError(`Archive exceeds maximum entry count (${maxEntries})`);
-  }
-  const mode = parseOctalField(header, 100, 108, 'mode');
-  const target = safeTargetPath(destRoot, rawName);
-  if (typeFlag === '5') {
-    mkdirSync(target, { recursive: true, mode: 0o755 });
-    return;
-  }
-  if (typeFlag === '0' || typeFlag === '\0') {
-    mkdirSync(dirname(target), { recursive: true, mode: 0o755 });
-    writeFileSync(target, payload);
-    chmodSync(target, mode & 0o100 ? 0o755 : 0o644);
-    state.fileCount++;
-    return;
-  }
-  throw new TarArchiveError(`Unsupported tar entry type ${JSON.stringify(typeFlag)} for ${rawName}`);
-}
-
-/**
- * Extract a `.tar.gz` archive strictly into `destDir`.
- * Only regular files (`'0'` / `'\0'`) and directories (`'5'`) are accepted; links, special files,
- * absolute paths, and `..` traversals are rejected.
- */
-export async function extractTarGz(
-  input: string | Buffer | NodeJS.ReadableStream,
-  destDir: string,
-  options: ExtractTarGzOptions = {},
-): Promise<{ fileCount: number }> {
-  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-  const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
-  const tar = await gunzipToBuffer(input, maxBytes);
-  if (tar.length === 0 || tar.length % BLOCK_SIZE !== 0) {
-    throw new TarArchiveError('Archive tar stream is empty or truncated');
-  }
-
-  const destRoot = resolve(destDir);
-  mkdirSync(destRoot, { recursive: true, mode: 0o700 });
-
-  let offset = 0;
-  const state: ExtractState = { entryCount: 0, fileCount: 0 };
-
-  while (offset + BLOCK_SIZE <= tar.length) {
-    const header = tar.subarray(offset, offset + BLOCK_SIZE);
-    offset += BLOCK_SIZE;
-    if (isZeroBlock(header)) {
-      if (state.nextPax || state.nextLongName) {
-        throw new TarArchiveError('Truncated archive: orphaned extended header before EOF');
-      }
-      return { fileCount: state.fileCount };
-    }
-
-    verifyHeaderChecksum(header);
-    const typeFlag = String.fromCharCode(header[156]!);
-    const { payload, nextOffset } = readEntryPayload(tar, offset, header, state.nextPax);
-    offset = nextOffset;
-
-    if (typeFlag === 'x') {
-      state.nextPax = parsePaxRecords(payload);
-    } else if (typeFlag === 'L') {
-      state.nextLongName = payload.toString('utf8').replace(/\0.*$/s, '');
-    } else if (typeFlag !== 'g') {
-      writeExtractedEntry(destRoot, header, payload, typeFlag, state, maxEntries);
-    }
-  }
-
-  throw new TarArchiveError('Truncated archive: missing end-of-archive blocks');
 }

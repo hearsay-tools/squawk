@@ -237,6 +237,8 @@ export const hostServerLeaseSummarySchema = z.object({
 });
 export type HostServerLeaseSummary = z.infer<typeof hostServerLeaseSummarySchema>;
 
+const installIdFieldSchema = z.string().min(1).max(128);
+
 /** Output contract of `hsq host-server ensure --json` (parsed by S3b over SSH). */
 export const hostServerEnsureResultSchema = z.discriminatedUnion('status', [
   z.object({
@@ -248,30 +250,30 @@ export const hostServerEnsureResultSchema = z.discriminatedUnion('status', [
     starterInstallId: hostStarterInstallIdSchema.optional(),
     managedByStarter: z.boolean().optional(),
     startMethod: hostServerStartMethodSchema.optional(),
-    installId: z.string().min(1).max(128).optional(),
+    installId: installIdFieldSchema.optional(),
   }),
   z.object({
     status: z.literal('paused'),
     starterInstallId: hostStarterInstallIdSchema,
-    installId: z.string().min(1).max(128).optional(),
+    installId: installIdFieldSchema.optional(),
   }),
   z.object({
     status: z.literal('unreachable'),
     port: hostPortSchema,
     reason: z.string().min(1),
-    installId: z.string().min(1).max(128).optional(),
+    installId: installIdFieldSchema.optional(),
   }),
   z.object({
     status: z.literal('several-servers'),
     ports: z.array(hostPortSchema).min(2),
     reason: z.string().min(1),
-    installId: z.string().min(1).max(128).optional(),
+    installId: installIdFieldSchema.optional(),
   }),
   z.object({
     status: z.literal('cannot-persist'),
     operatorCommand: z.string().min(1),
     reason: z.string().min(1),
-    installId: z.string().min(1).max(128).optional(),
+    installId: installIdFieldSchema.optional(),
   }),
   z.object({
     status: z.literal('error'),

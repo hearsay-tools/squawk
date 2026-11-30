@@ -11,9 +11,10 @@
  *   stale temporary folders left by interrupted copies, handles concurrent installs without
  *   clobbering, and prunes old `<data>/runtime/<other>` folders when no server runs from them.
  */
-import { execFile as execFileCallback, spawnSync } from 'node:child_process';
+import { execFile as execFileCallback, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  createReadStream,
   createWriteStream,
   existsSync,
   lstatSync,
@@ -37,7 +38,7 @@ import { readCockpitLeases, type CockpitLease } from '../../home/leases.ts';
 import { privateDirectory } from '../../home/private-files.ts';
 import { ownProcessStartToken } from '../../home/process-identity.ts';
 import { HostServerStoreError, readHostServerState } from '../../host-server-store.ts';
-import { buildTarGzBuffer, extractTarGz, streamTarGz, TarArchiveError, type TarEntryInput } from './tar-gz.ts';
+import { buildTarGzBuffer, streamTarGz, type TarEntryInput } from './tar-gz.ts';
 
 const execFile = promisify(execFileCallback);
 
@@ -637,12 +638,41 @@ export async function finalizeStagedRuntime(input: {
   }
 }
 
+function extractWithSystemTar(
+  archive: string | Buffer | NodeJS.ReadableStream,
+  destDir: string,
+): Promise<void> {
+  return new Promise((resolveTar, rejectTar) => {
+    const child = spawn('tar', ['-xzf', '-', '-C', destDir], { stdio: ['pipe', 'ignore', 'pipe'] });
+    const stderrChunks: Buffer[] = [];
+    child.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    child.once('error', (err) => rejectTar(new RuntimeArchiveError('corrupt_archive', `Failed to run tar: ${err.message}`)));
+    child.once('close', (code) => {
+      if (code === 0) resolveTar();
+      else {
+        const detail = Buffer.concat(stderrChunks).toString('utf8').trim() || `exit ${String(code)}`;
+        rejectTar(new RuntimeArchiveError('corrupt_archive', `tar extraction failed: ${detail}`));
+      }
+    });
+    child.stdin.on('error', () => {
+      // tar may exit early on corrupt input and close stdin
+    });
+    if (Buffer.isBuffer(archive)) {
+      child.stdin.end(archive);
+    } else if (typeof archive === 'string') {
+      createReadStream(archive).pipe(child.stdin);
+    } else {
+      archive.pipe(child.stdin);
+    }
+  });
+}
+
 /**
- * Full remote install step: sweep stale temp folders, unpack `.tar.gz` into a fresh temp folder
- * beside `<data>/runtime/`, verify `hsq --version`, atomically rename to `<data>/runtime/<version>/`,
- * and prune unused old runtimes.
+ * Unpack a runtime `.tar.gz` archive into a temporary folder beside `<data>/runtime/` using the
+ * host's `tar -xzf -`, then verify (`hsq --version`), rename to `<data>/runtime/<version>/`, sweep
+ * stale temp folders, and prune unused old runtimes through `finalizeStagedRuntime`.
  */
-export async function installRuntimeArchive(input: {
+export async function unpackAndInstallRuntime(input: {
   home: Home;
   version: string;
   archive: string | Buffer | NodeJS.ReadableStream;
@@ -665,20 +695,8 @@ export async function installRuntimeArchive(input: {
       JSON.stringify({ pid: process.pid, ...(startToken !== undefined ? { startToken } : {}) }),
       { mode: 0o600 },
     );
-    try {
-      await extractTarGz(input.archive, pkgDir);
-    } catch (error) {
-      if (error instanceof TarArchiveError) {
-        throw new RuntimeArchiveError('corrupt_archive', error.message);
-      }
-      throw error;
-    }
-    const verify = deps.verifyRuntime ?? verifyStagedRuntime;
-    await verify(pkgDir, version);
-    const targetDir = hostRuntimeVersionDir(input.home, version);
-    const alreadyInstalled = renameIntoRuntimeDir(pkgDir, targetDir);
-    const prunedVersions = pruneOldRuntimes(input.home, version, deps);
-    return { version, runtimeDir: targetDir, alreadyInstalled, prunedVersions };
+    await extractWithSystemTar(input.archive, pkgDir);
+    return await finalizeStagedRuntime({ home: input.home, stagedDir: tempDir, version, deps });
   } finally {
     activeTempDirs.delete(tempDir);
     rmSync(tempDir, { recursive: true, force: true });
