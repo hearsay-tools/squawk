@@ -82,6 +82,9 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
           receiptId: receipt.receiptId, expiresAt: receipt.expiresAt, generation, memberIds: [second.id],
         } });
         expect(manager.acknowledgeInbox(runId, generation, receipt.receiptId)).toBe('acknowledged');
+        // A wire whose first agent work acknowledges the input can record the ACK before the
+        // runner closes the text block. Wait for the turn's text before counting turns.
+        await waitFor(() => texts(store, runId).some(text => text.includes(first.text)));
         const turns = store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes('Agent conversation'));
         expect(turns).toHaveLength(1); expect(String(turns[0]!.text)).not.toContain(second.id);
       });
