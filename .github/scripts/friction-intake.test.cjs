@@ -224,6 +224,30 @@ test('the daily digest checks whether each merged fix made its signal go quiet b
   }
 });
 
+test('the daily digest verifies each claim live before it gives verdicts or files', () => {
+  const { prompt } = buildDigestAutomation().task;
+  for (const text of [
+    // 1. A "checked on main" claim names its command and commit, and the merged PRs since the finding.
+    'names the verifying command and the commit SHA',
+    'git log --oneline --since=<finding date> origin/main -- <paths>',
+    // 2. Selection claims run both selectors live; a dormant Squeal lists nothing.
+    'squeal status --wait 60000 --json <path>',
+    '"complete": true',
+    "import {classify} from './scripts/test-inputs.mjs'",
+    'name the selector that misses the file',
+    // 3. Queue-removal blame is checked against the removal timeline.
+    'REMOVED_FROM_MERGE_QUEUE_EVENT',
+    "failing job of the PR's current group",
+    // 4. Copied recipes without proof are marked unverified.
+    'mark it "unverified"',
+    'probe it first',
+    // 5. Satisfied issues are flagged for the owner, not given new evidence.
+    'Close? (satisfied by',
+  ]) assert.ok(prompt.includes(text), text);
+  assert.ok(prompt.indexOf('Verify every claim') < prompt.indexOf('4. Give each group one verdict'), 'verification runs before the verdicts');
+  assert.ok(/never close/i.test(prompt), 'the owner closes satisfied issues');
+});
+
 test('inbox labels stay out of the routing labels the intake applicator manages', () => {
   const managed = LABELS.map(label => label.name);
   for (const label of [INBOX.label, INBOX.reviewedLabel]) assert.ok(!managed.includes(label), label);
