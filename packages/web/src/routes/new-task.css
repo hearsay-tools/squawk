@@ -12,19 +12,21 @@
 .new-task-submission [data-slot='composer-footer-end'] { grid-row: 2; width: 100%; }
 .new-task-submission [data-slot='composer-actions'] { grid-row: 4; width: 100%; }
 .new-task-submission kbd { display: none; }
-.new-task-submission [data-slot='mode-seg'] { display: flex; width: 100%; height: 48px; }
-.new-task-submission [data-slot='mode-seg'] button { flex: 1; height: 42px; }
+/* Composer controls share the `default` Button height: 36px on desktop; the touch floor in
+   styles/accessibility.css lifts every control to 44px (docs/areas/web-ui.md § Button sizes). */
+.new-task-submission [data-slot='mode-seg'] { display: flex; width: 100%; height: 36px; }
+.new-task-submission [data-slot='mode-seg'] button { flex: 1; height: 30px; }
 .new-task-agent-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .new-task-agent-options > * { min-width: 0; }
 .new-task-agent-options [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 1; min-height: 60px; }
 .new-task-agent-options button { width: 100%; justify-content: flex-start; }
-.new-task-agent-options button:not([data-slot='button']) { min-height: 44px; }
+.new-task-agent-options button:not([data-slot='button']) { min-height: 36px; }
 .new-task-run-settings { display: flex; flex-direction: column; gap: 0; }
 .new-task-run-settings > * { min-height: 48px; }
 .new-task-run-settings > label { width: 100%; border: 0; border-block-start: 1px solid var(--border); border-radius: 0; background: transparent; }
 .new-task-run-settings [data-slot='base-pill'] { border: 0; color: var(--accent-text); }
 .new-task-editor [data-slot='composer-footer-start'] { gap: 8px; padding-block: 8px 12px; padding-inline: 12px; }
-.new-task-editor [data-slot='composer-footer-start'] button:not([data-slot='button']) { min-height: 44px; }
+.new-task-editor [data-slot='composer-footer-start'] button:not([data-slot='button']) { min-height: 36px; }
 @container new-task-layout (min-width: 60rem) {
   /* The sidebar may grow without adding space between the editor and its controls. */
   /* The last row takes the settings card's extra height, so the left column stays packed and the
@@ -50,7 +52,7 @@
 .new-task-submission [data-slot='composer-actions'] { min-width: 170px; }
 .new-task-submission { margin-inline-start: 0; width: 100%; }
 .new-task-editor [data-slot='composer-footer-start'] button[aria-label='Start dictation'],
-.new-task-editor [data-slot='composer-footer-start'] button[aria-label='Attach files'] { border: 1px solid var(--border); border-radius: 9px; width: 44px; padding: 0; }
+.new-task-editor [data-slot='composer-footer-start'] button[aria-label='Attach files'] { border: 1px solid var(--border); border-radius: 9px; padding: 0; }
 @media (max-width: 767px) {
   .new-task-editor:focus-within { box-shadow: none; }
 }
@@ -81,8 +83,8 @@
   [data-route='new'] .new-task-agent-options [data-slot='effort-pill'] { grid-column: 2; grid-row: 1; }
   [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) [data-slot='effort-pill'] { grid-column: 1 / -1; }
 }
-[data-route='new'] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 44px; }
-[data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: 44px; min-height: 44px; padding-block: 0; padding-inline: 12px; }
+[data-route='new'] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 36px; }
+[data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: 36px; min-height: 36px; padding-block: 0; padding-inline: 12px; }
 [data-route='new'] .new-task-agent-options [data-slot='model-pill'] > svg { width: 18px; height: 18px; }
 [data-route='new'] .new-task-agent-options [data-slot='runner-pill'],
 [data-route='new'] .new-task-agent-options [data-slot='effort-pill'] { background: var(--background); }
@@ -153,6 +155,9 @@
 }
 
 /* The clear (✕) of the selected skill or workflow: a centered square touch target on phones. */
+@media (width < 48rem), (any-pointer: coarse) {
+  .new-task-submission [data-slot='mode-seg'], [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: auto; }
+}
 @media (max-width: 767px) {
   [data-route='new'] .new-task-source-clear { inline-size: 44px; block-size: 44px; padding: 0; }
 }
