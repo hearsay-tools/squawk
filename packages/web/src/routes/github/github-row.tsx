@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { githubTaskPrompt } from '@/lib/github-task'
 import { Link } from '@/lib/project-router'
-import { referenceStatusPresentation } from '@/lib/reference-status'
+import { REFERENCE_CONFLICT, referenceStatusPresentation } from '@/lib/reference-status'
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 import type { GithubView } from './github'
@@ -81,9 +81,11 @@ export function GithubRow({
   const summaryId = `gh-row-summary-${item.kind}-${item.number}`
   const chipKind = item.kind === 'pr' ? 'PR' : 'Issue'
   // The chip is inert inside the row's button, so it has no hover panel. The row says the state in
-  // words itself: a native tooltip on the chip and hidden text in the button's name.
-  const batched = useReferenceStatus(chipKind, status ? undefined : item.number)
-  const stateLabel = referenceStatusPresentation(status ?? batched.status)?.label
+  // words itself: a native tooltip on the chip and hidden text in the button's name. It reads the
+  // entry the chip reads and, like the chip, lets a merge conflict take the words over.
+  const batched = useReferenceStatus(chipKind, item.number)
+  const conflicting = chipKind === 'PR' && batched.conflicting === true
+  const stateLabel = (conflicting ? REFERENCE_CONFLICT : referenceStatusPresentation(status ?? batched.status))?.label
   const title = splitTitlePrefix(item.title)
 
   // Warm the thread on hover/focus (#664) so the summary and the detail page are usually

@@ -437,6 +437,24 @@ describe('cross-state search fallback (#730)', () => {
     expect(hit().querySelector('[data-slot="gh-row-ref"]')?.getAttribute('title')).toBe('Closed as completed')
   })
 
+  it('says a conflicting pull request hit has merge conflicts, as its chip does, not its review state', async () => {
+    stubFetch({
+      'GET /api/v1/github/search?kind=pr&q=4507': () =>
+        jsonResponse({ available: true, items: [MERGED_PR] }),
+      'GET /api/v1/github/ref-status?prs=4507': () =>
+        jsonResponse({ available: true, prs: { 4507: 'ready' }, issues: {}, conflicts: [4507], recheckAfterMs: null }),
+    })
+    renderAt('/github/prs')
+    await waitFor(() => expect(rows()).toHaveLength(1))
+
+    fireEvent.change(searchBox(), { target: { value: '4507' } })
+    await waitFor(() => expect(hits()).not.toBeNull())
+    const hit = () => hits()!.querySelector<HTMLElement>('[data-slot="gh-row"][data-number="4507"]')!
+    await waitFor(() => expect(hit().querySelector('[data-slot="pr-chip"]')?.getAttribute('data-conflicting')).toBe('true'))
+    expect(hit().querySelector('[data-slot="gh-row-ref"]')?.getAttribute('title')).toBe('Merge conflicts')
+    expect(hit().querySelector('[data-slot="gh-row-ref"] .sr-only')?.textContent).toBe('Merge conflicts')
+  })
+
   /**
    * CLICKING a hit, not deep-linking to it — the test above renders `/github/prs/4507` directly
    * and types, so it never exercises the navigation a real user makes.
