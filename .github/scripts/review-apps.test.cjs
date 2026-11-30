@@ -104,6 +104,9 @@ test('Codex: a push of the head restarts the start allowance, for a connector th
   const old = codexComment(OLD, 'completed', { age: 3_600_000 });
   const pushed = (age) => [suite('completed', 'neutral', { age })];
   assert.equal((await appState('Codex connector', { comments: [old], suites: pushed(30_000) })).reviewing, true);
+  const done = codexComment(HEAD, 'completed', { age: 300_000 });
+  const laterSuite = [...pushed(600_000), suite('completed', 'success', { age: 30_000, slug: 'github-actions' })];
+  assert.equal((await appState('Codex connector', { comments: [done], suites: laterSuite })).reviewing, false);
   assert.deepEqual(await appState('Codex connector', { comments: [old], suites: pushed(START_GRACE_MS + 1) }),
     { reviewing: false, reason: `reviewed ${OLD.slice(0, 9)}; it started no review of this head` });
 });

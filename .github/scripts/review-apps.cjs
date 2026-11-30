@@ -59,8 +59,11 @@ function codexState(comment) {
 }
 // The last time something could start a Codex review: the PR opening, the push of the
 // head (its first check suite), a ready-for-review event or an `@codex review` comment.
+const firstTime = (times) => Math.min(...times.map((time) => Date.parse(time)).filter(Number.isFinite));
 function codexTrigger({ pull, suites, comments, events }) {
-  const times = [pull.createdAt, ...suites.map((suite) => suite?.created_at),
+  // A workflow can open a later suite on the same head; only the first one marks the push.
+  const pushed = firstTime(suites.map((suite) => suite?.created_at));
+  const times = [pull.createdAt, ...(Number.isFinite(pushed) ? [new Date(pushed).toISOString()] : []),
     ...events.filter((event) => event?.event === 'ready_for_review').map((event) => event.created_at),
     ...comments.filter((item) => item?.user?.login !== CODEX_LOGIN && CODEX_REQUEST.test(item?.body ?? '')).map((item) => item.created_at)];
   return Math.max(...times.map((time) => Date.parse(time)).filter(Number.isFinite));
