@@ -19,7 +19,7 @@ import type { RunStatus } from '../runs/store.ts';
 import type { RunQueries } from '../runs/ports.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { refNumberFromUrl } from '@open-mercato/cezar-contract/run-search';
-import { getBranches, getRepoInfo, type LogEntryWithParents } from '../core/git.ts';
+import { getBranches, getRepoInfo } from '../core/git.ts';
 import type { BranchForge, BranchPrChecks, ForgePr } from './repo-branch-forge.ts';
 
 export { projectBranchForge, type BranchForge, type ForgePr } from './repo-branch-forge.ts';
@@ -156,7 +156,7 @@ async function checkedOutBranches(root: string): Promise<(name: string) => boole
 
 /** The branch a run owns: its recorded `branch`, or `cez/<id8>` for an old worktree run — the
  *  store's `branch` column already says which (`encodeRunRow`). */
-function runBranch(run: BranchOwner): string | undefined {
+export function runBranch(run: BranchOwner): string | undefined {
   return run.branch;
 }
 
@@ -445,21 +445,48 @@ function selectDisplayedPrs(rows: Draft[], byHead: Map<string, ForgePr[]>, prByB
   }
 }
 
-/** Each branch's merged PRs that prove its tip landed: the PR targets `prBase`, merged this exact
- *  tip, and its merge commit is on the base as read. */
-async function mergedPrBranches(root: string, prBase: string | null, baseSha: string | null, rows: Draft[], byHead: Map<string, ForgePr[]>) {
+/** The PRs that may prove a row landed: those of its head name, and those that contain its tip
+ *  under any head name. */
+function candidatePrs(d: Draft, byHead: Map<string, ForgePr[]>, byCommit: ReadonlyMap<string, ForgePr[]>): ForgePr[] {
+  const prs = new Map<number, ForgePr>();
+  for (const pr of [...(byHead.get(d.head.name) ?? []), ...(byCommit.get(d.head.sha) ?? [])]) prs.set(pr.number, pr);
+  return [...prs.values()];
+}
+
+/** Each branch's merged PRs that prove its tip landed: the PR targets `prBase`, its head is the
+ *  tip or, for a task branch, contains it, and its merge commit is on the base as read. A branch
+ *  outside `cez/*` needs the exact tip (ADR 0054). */
+async function mergedPrBranches(root: string, prBase: string | null, baseSha: string | null, rows: Draft[],
+  byHead: Map<string, ForgePr[]>, byCommit: ReadonlyMap<string, ForgePr[]> = new Map()) {
   const merged = new Map<string, ForgePr[]>();
-  const onBase = async (sha: string | null) =>
-    !!sha && !!baseSha && FULL_SHA.test(sha) && (await git(root, ['merge-base', '--is-ancestor', sha, baseSha])).ok;
-  const checks = new Map<string | null, Promise<boolean>>();
+  const isAncestor = (sha: string | null, of: string | null) =>
+    !!sha && !!of && FULL_SHA.test(sha) && FULL_SHA.test(of) && git(root, ['merge-base', '--is-ancestor', sha, of]).then((res) => res.ok);
+  const checks = new Map<string, Promise<boolean>>();
+  const cached = (sha: string | null, of: string | null) => {
+    const key = `${sha}\0${of}`;
+    if (!checks.has(key)) checks.set(key, Promise.resolve(isAncestor(sha, of)));
+    return checks.get(key) as Promise<boolean>;
+  };
   await Promise.all(rows.map(async (d) => {
-    for (const pr of byHead.get(d.head.name) ?? []) {
-      if (pr.state !== 'merged' || pr.baseRefName !== prBase || pr.headRefOid !== d.head.sha) continue;
-      if (!checks.has(pr.mergeCommitOid)) checks.set(pr.mergeCommitOid, onBase(pr.mergeCommitOid));
-      if (await checks.get(pr.mergeCommitOid)) merged.set(d.head.name, [...(merged.get(d.head.name) ?? []), pr]);
+    for (const pr of candidatePrs(d, byHead, byCommit)) {
+      if (pr.state !== 'merged' || pr.baseRefName !== prBase) continue;
+      const contains = d.head.name.startsWith(TASK_PREFIX) && (await cached(d.head.sha, pr.headRefOid));
+      if (pr.headRefOid !== d.head.sha && !contains) continue;
+      if (await cached(pr.mergeCommitOid, baseSha)) merged.set(d.head.name, [...(merged.get(d.head.name) ?? []), pr]);
     }
   }));
   return merged;
+}
+
+/** The PRs that contain each pending row's tip, under any head name, keyed by tip; `incomplete`
+ *  and `available` as the forge answered. */
+async function tipPrs(input: ClassifyInput, pending: Draft[]) {
+  const commits = [...new Set(pending.map((d) => d.head.sha).filter((sha) => FULL_SHA.test(sha)))];
+  const answer = input.forge.prsForCommits && commits.length > 0
+    ? await input.forge.prsForCommits(input.root, commits)
+    : { available: true, prs: new Map<string, ForgePr[]>(), incomplete: new Set<string>() };
+  const incomplete = new Set(pending.filter((d) => answer.incomplete.has(d.head.sha)).map((d) => d.head.name));
+  return { available: answer.available, byCommit: answer.prs, incomplete };
 }
 
 /** PR state for the rows ancestry left open (`pending`) and for the non-task branches that may be
@@ -475,9 +502,10 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   const taskRows = displayPrs ? drafts.filter((d) => d.head.name.startsWith(TASK_PREFIX)) : pending;
   const needHeads = taskRows.filter((d) => !d.run?.pullRequestUrl || refNumberFromUrl(d.run.pullRequestUrl) === null);
   const initialHeads = [...needHeads, ...named].map((d) => d.head.name);
-  const [recorded, initial] = await Promise.all([
+  const [recorded, initial, commits] = await Promise.all([
     recordedPrs(input, taskRows),
     initialHeads.length > 0 ? input.forge.prsForHeads(input.root, initialHeads) : Promise.resolve({ available: true, prs: [] as ForgePr[], incomplete: new Set<string>() }),
+    tipPrs(input, pending),
   ]);
   const { created, needList, prByBranch, available } = recorded;
   // Settled recorded PRs need the lookup for both the merge verdict and replacement display.
@@ -488,12 +516,30 @@ async function branchPrState(input: ClassifyInput, drafts: Draft[], pending: Dra
   const extra = asked.length > 0
     ? await input.forge.prsForHeads(input.root, asked)
     : { available: true, prs: [] as ForgePr[], incomplete: new Set<string>() };
-  const list = { available: initial.available && extra.available, prs: [...initial.prs, ...extra.prs], incomplete: new Set([...initial.incomplete, ...extra.incomplete]) };
+  const list = {
+    available: initial.available && extra.available && commits.available,
+    prs: [...initial.prs, ...extra.prs],
+    incomplete: new Set([...initial.incomplete, ...extra.incomplete, ...commits.incomplete]),
+  };
   const byHead = new Map<string, ForgePr[]>();
   for (const pr of list.prs) byHead.set(pr.headRefName, [...(byHead.get(pr.headRefName) ?? []), pr]);
   selectDisplayedPrs([...needList, ...recordedSettled], byHead, prByBranch);
-  const mergedByPr = await mergedPrBranches(input.root, prBase, baseSha, [...pending, ...named], byHead);
+  const mergedByPr = await mergedPrBranches(input.root, prBase, baseSha, [...pending, ...named], byHead, commits.byCommit);
   return { prByBranch, mergedByPr, incomplete: list.incomplete, prStateKnown: nothingToDecide || (available && list.available) };
+}
+
+/** A pending row is merged when a merged PR proves its tip landed, and then shows a PR that proves
+ *  it. Otherwise it is not-landed, or an orphan without a run. */
+function settlePending(pending: Draft[], mergedByPr: Map<string, ForgePr[]>, prByBranch: Map<string, RepoBranchEntry['pr']>): void {
+  for (const d of pending) {
+    const proofs = mergedByPr.get(d.head.name) ?? [];
+    const proof = proofs[0];
+    d.cls = proof ? 'merged' : d.run ? 'not-landed' : 'orphan';
+    const shown = prByBranch.get(d.head.name)?.number;
+    if (proof && !proofs.some((pr) => pr.number === shown)) {
+      prByBranch.set(d.head.name, { number: proof.number, url: proof.url, state: proof.state });
+    }
+  }
 }
 
 /** One open-PR listing per full scan, asked beside the classification's own lookups; none for the
@@ -601,10 +647,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
   const named = byPrUrl.size > 0 ? drafts.filter((d) => d.cls === 'other' && !d.head.symbolic) : [];
   const openListing = startOpenListing(input, options);
   const { prByBranch, mergedByPr, incomplete, prStateKnown } = await branchPrState(input, drafts, pending, named, prBase, baseSha, options);
-  for (const d of pending) {
-    if (mergedByPr.has(d.head.name)) d.cls = 'merged';
-    else d.cls = d.run ? 'not-landed' : 'orphan';
-  }
+  settlePending(pending, mergedByPr, prByBranch);
   keepOrphanLandedBranches(drafts, released);
   // A named branch is cleanable only as the exact merged PR a finished run recorded. Any other
   // branch stays the user's, however merged it looks.
@@ -907,79 +950,4 @@ export async function deleteBranches(
   }
   for (const release of releases) release();
   return { deleted, refused, ...(dropped ? { dropped } : {}) };
-}
-
-// ---- log attribution -----------------------------------------------------------------------
-
-export interface LogSource { runId: string; title: string; prNumber: number | null }
-
-const MERGE_PR = /^Merge pull request #(\d+) from [^/\s]+\/(\S+)/;
-const MERGE_BRANCH = /^Merge (?:remote-tracking )?branch '([^']+)'/;
-const SQUASH_PR = /\(#(\d+)\)\s*$/;
-
-/**
- * Best-effort task attribution for base-branch commits (issue 08 §B5). A merge commit maps its
- * second parent to a run by `branch` (through any ref still pointing at it, else the branch its
- * subject names); a squash commit maps its trailing `(#123)` to a run by `pullRequestUrl`.
- * Commits nothing maps stay unattributed — `null` in the returned list, never a guess.
- */
-export async function attributeLog(
-  root: string,
-  entries: readonly LogEntryWithParents[],
-  runs: readonly BranchOwner[],
-): Promise<Array<LogSource | null>> {
-  if (runs.length === 0) return entries.map(() => null);
-  const byBranch = new Map<string, BranchOwner>();
-  const byPr = new Map<number, BranchOwner>();
-  for (const run of runs) {
-    const branch = runBranch(run);
-    if (branch) byBranch.set(branch, run);
-    const n = run.pullRequestUrl ? refNumberFromUrl(run.pullRequestUrl) : null;
-    if (n !== null) byPr.set(n, run);
-  }
-  // One scan, shared by every entry: the entries are attributed concurrently, so the cache holds
-  // the PROMISE — a map published before it was filled let later merge rows read it empty.
-  let tips: Promise<Map<string, string[]>> | undefined;
-  const refsAt = async (sha: string): Promise<string[]> => {
-    tips ??= git(root, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads', 'refs/remotes']).then((res) => {
-      const map = new Map<string, string[]>();
-      for (const line of res.stdout.split('\n')) {
-        const [objectname, ref = ''] = line.split(' ');
-        if (objectname && ref) map.set(objectname, [...(map.get(objectname) ?? []), ref.replace(/^[^/]+\/(?=cez\/)/, '')]);
-      }
-      return map;
-    });
-    return (await tips).get(sha) ?? [];
-  };
-  const source = (run: BranchOwner, prNumber: number | null): LogSource => ({
-    runId: run.id,
-    title: run.title ?? run.id,
-    prNumber: prNumber ?? (run.pullRequestUrl ? refNumberFromUrl(run.pullRequestUrl) : null),
-  });
-  return Promise.all(
-    entries.map(async (entry) => {
-      const mergePr = MERGE_PR.exec(entry.subject);
-      const prNumber = mergePr ? Number(mergePr[1]) : null;
-      if (entry.parents.length >= 2) {
-        // What the merge itself recorded comes first — the PR a task opened, then the branch the
-        // subject names. A ref at the second parent is only a fallback: a later task branched at
-        // that tip points there too, without having produced any of the work.
-        if (prNumber !== null && byPr.has(prNumber)) return source(byPr.get(prNumber) as BranchOwner, prNumber);
-        const named = mergePr?.[2] ?? MERGE_BRANCH.exec(entry.subject)?.[1];
-        const run = named ? byBranch.get(named.replace(/^origin\//, '')) : undefined;
-        if (run) return source(run, prNumber);
-        for (const ref of await refsAt(entry.parents[1] as string)) {
-          const atTip = byBranch.get(ref);
-          if (atTip) return source(atTip, prNumber);
-        }
-        return null;
-      }
-      const squash = SQUASH_PR.exec(entry.subject);
-      if (squash) {
-        const run = byPr.get(Number(squash[1]));
-        if (run) return source(run, Number(squash[1]));
-      }
-      return null;
-    }),
-  );
 }

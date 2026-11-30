@@ -7,7 +7,7 @@ import type { BranchPrState } from '@open-mercato/cezar-contract';
 import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import { readQueue } from './bounded-read-cache.ts';
-import type { ForgeBranchPullRequest, ForgeHeadPullRequests, ForgeOpenPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
+import type { ForgeBranchPullRequest, ForgeCommitPullRequests, ForgeHeadPullRequests, ForgeOpenPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
 import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 
 export type ForgePr = ForgeBranchPullRequest;
@@ -16,6 +16,9 @@ export type ForgePr = ForgeBranchPullRequest;
  *  full. `available` is false once the forge did not answer, which a classification must report
  *  as unknown PR state. */
 export type HeadPrs = ForgeHeadPullRequests;
+
+/** The PRs that contain some commits, by commit. */
+export type CommitPrs = ForgeCommitPullRequests;
 
 /** The CI status a branch row shows for an open or draft PR. */
 export type BranchPrChecks = 'passing' | 'failing' | 'pending';
@@ -30,6 +33,9 @@ export interface BranchForge {
   /** Every PR whose head is one of `heads`, with the base and head a `merged` verdict is checked
    *  against. */
   prsForHeads(repoRoot: string, heads: readonly string[]): Promise<HeadPrs>;
+  /** Every PR that contains one of `commits`, under any head name: a task's work pushed under
+   *  another branch name, or carried by a later PR. Absent, a branch has only its head's PRs. */
+  prsForCommits?(repoRoot: string, commits: readonly string[]): Promise<CommitPrs>;
   /** The repository's open PRs from its own branches, in one listing: the PRs of branches outside
    *  `cez/*`. Display only. Absent, those rows show no PR. */
   openPrs?(repoRoot: string): Promise<ForgeOpenPullRequests>;
@@ -75,7 +81,7 @@ function knownChecks(data: Awaited<ReturnType<Required<ForgeProjectClient>['chec
 
 /**
  * The branch forge of a project's matched forge: created-PR states from its `refStatus`, head PRs
- * from its `branchPullRequests`, open PRs from its `openPullRequests`, CI status from its `checks`. A project without a forge, or a forge without the method,
+ * from its `branchPullRequests`, commit PRs from its `commitPullRequests`, open PRs from its `openPullRequests`, CI status from its `checks`. A project without a forge, or a forge without the method,
  * answers unavailable, and the classifier falls back to ancestry.
  */
 export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjectForge): BranchForge {
@@ -89,6 +95,11 @@ export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjec
       if (heads.length === 0) return { available: true, prs: [], incomplete: new Set() };
       const client = (await resolve(repoRoot))?.client;
       return client?.branchPullRequests ? client.branchPullRequests(heads) : { available: false, prs: [], incomplete: new Set(heads) };
+    },
+    async prsForCommits(repoRoot, commits) {
+      const client = commits.length > 0 ? (await resolve(repoRoot))?.client : undefined;
+      // Extra evidence only: a forge without the lookup leaves each branch its head's PRs.
+      return client?.commitPullRequests ? client.commitPullRequests(commits) : { available: true, prs: new Map(), incomplete: new Set() };
     },
     async openPrs(repoRoot) {
       const client = (await resolve(repoRoot))?.client;
