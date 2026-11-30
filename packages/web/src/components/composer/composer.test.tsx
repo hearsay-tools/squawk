@@ -977,6 +977,31 @@ describe('phone composer rest state', () => {
     expect(atRest()).toBe(false)
   })
 
+  it('keeps the active state for a draft of only newlines, which still grows the field', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    type(textarea, '\n\n\n')
+    act(() => textarea.blur())
+    expect(atRest()).toBe(false)
+  })
+
+  it('starts in use when phone mode begins while the field holds the focus', () => {
+    stubSkillsFetch({})
+    const client = createQueryClient()
+    const view = (phoneRest: boolean) => (
+      <QueryClientProvider client={client}>
+        <Composer onSubmit={vi.fn()} phoneRest={phoneRest} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view(false))
+    const textarea = screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement
+    act(() => textarea.focus())
+    rerender(view(true))
+    expect(atRest()).toBe(false)
+    rerender(view(false))
+    expect(atRest()).toBe(false)
+  })
+
   it('returns to rest on a press outside the composer', () => {
     const { textarea } = renderComposer({ phoneRest: true })
     act(() => textarea.focus())

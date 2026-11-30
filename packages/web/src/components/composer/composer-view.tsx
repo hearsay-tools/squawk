@@ -105,9 +105,10 @@ export function composerSendRefused(
   return disabled || stopping || busy || (messageText.trim() === '' && imageCount === 0 && !allowEmptySubmit)
 }
 
-/** At rest: unused (no focus on the field or a tool), empty, not dictating and with nothing to report. */
-export function composerAtRest(idle: boolean, hasContent: boolean, recording: boolean, hasCompactFeedback: boolean): boolean {
-  return idle && !hasContent && !recording && !hasCompactFeedback
+/** At rest: unused (no focus on the field or a tool), holding no draft at all (a draft of only
+ *  newlines still grows the field), not dictating and with nothing to report. */
+export function composerAtRest(idle: boolean, hasDraft: boolean, recording: boolean, hasCompactFeedback: boolean): boolean {
+  return idle && !hasDraft && !recording && !hasCompactFeedback
 }
 
 export function composerErrorMessage(error: unknown): string {

@@ -286,8 +286,7 @@ describe('the phone task composer', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="composer"] [aria-label="Stop"]') !== null`)
     sample((value) => value.rest)
     await touchTap('[data-slot="composer"] [aria-label="Stop"]')
-    // Five seconds, well inside the 25-second turn: only the tap can end the run this soon.
-    const status = await waitForStatus(baseUrl, id, ['waiting', 'review', 'done', 'failed', 'cancelled'], { tries: 10, intervalMs: 500 })
-    expect(status).not.toBe('running')
+    // Only a stop cancels the run: the turn's own end parks it at waiting.
+    expect(await waitForStatus(baseUrl, id, ['cancelled', 'waiting', 'review', 'done', 'failed'])).toBe('cancelled')
   })
 })

@@ -709,7 +709,7 @@ export function Composer(props: ComposerProps) {
   }
   const recording = dictation.recording
   const hasCompactFeedback = composerHasCompactFeedback(stopPending, busy, submissionError, idleFeedback)
-  const atRest = composerAtRest(phoneRest && !engaged, hasContent, recording !== null, hasCompactFeedback)
+  const atRest = composerAtRest(phoneRest && !engaged, text !== '' || images.length > 0, recording !== null, hasCompactFeedback)
   useUnsentDraft(composerHoldsUnsentInput(text, images.length, recording !== null, draftPersisted === true))
   const dictationButton = dictation.supported ? <ComposerDictationButton mode={mode} onStart={() => { if (!editsBlocked()) dictation.start() }} /> : null
   const finishControl = mode.primaryFinish ? <ComposerFinishButton mode={mode} onFinish={() => void onFinish?.()} /> : null

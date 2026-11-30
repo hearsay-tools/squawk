@@ -67,12 +67,16 @@ export function useComposerEngaged(enabled: boolean, rootRef: RefObject<HTMLElem
       release()
       if (owns(event.target) && !isRestControl(event.target as Element)) setEngaged(true)
     }
+    // Phone mode can start (a resize below 768 px) while the field already holds the focus.
+    const focused = document.activeElement
+    if (owns(focused) && !isRestControl(focused as Element)) setEngaged(true)
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('focusin', onFocusIn, true)
     document.addEventListener('focusout', onFocusOut, true)
     document.addEventListener('click', onClick, true)
     document.addEventListener('pointercancel', release, true)
     return () => {
+      setEngaged(false)
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('focusout', onFocusOut, true)
