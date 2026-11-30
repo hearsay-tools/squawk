@@ -248,8 +248,10 @@ describe.each([
 
     const marker = '[data-slot="ask-go-to-question"]'
     const box = browser.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(marker)}).getBoundingClientRect(); return { w: r.width, h: r.height } })()`) as { w: number; h: number }
-    expect(box.w).toBeGreaterThanOrEqual(44)
-    expect(box.h).toBeGreaterThanOrEqual(44)
+    // An `sm` Button: 32px on desktop, 44×44 on a phone (docs/areas/web-ui.md § Button sizes).
+    const minTarget = width < 768 ? 44 : 32
+    expect(box.w).toBeGreaterThanOrEqual(minTarget)
+    expect(box.h).toBeGreaterThanOrEqual(minTarget)
     for (const theme of ['dark', 'light'] as const) {
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
       const sample = waitForSettledSample<ContrastSample>(browser, contrastSampleExpression(marker), (value) => value !== null, marker)
