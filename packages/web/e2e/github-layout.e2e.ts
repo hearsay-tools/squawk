@@ -196,73 +196,79 @@ describe('the GitHub tab against the live dry-run server', () => {
         clickGitHubTab(path)
         browser.waitForFunction(
           `document.querySelector('[data-slot="gh-row"]')?.getAttribute('data-kind') === ${JSON.stringify(view === 'issues' ? 'issue' : 'pr')}
-             && document.querySelector('[data-slot="gh-row"]').textContent.includes(${JSON.stringify(longAuthor)})`,
+             && document.querySelector('[data-slot="gh-row"]').textContent.includes(${JSON.stringify(longTitle)})`,
         )
         const facts = waitForSettledSample(browser, `(() => {
           const row = document.querySelector('[data-slot="gh-row"]')
-          const icon = row.querySelector('[data-slot="gh-row-icon"]')
+          const ref = row.querySelector('[data-slot="gh-row-ref"]')
           const title = row.querySelector('[data-slot="gh-row-title"]')
           const meta = row.querySelector('[data-slot="gh-row-meta"]')
           const labels = row.querySelector('[data-slot="gh-row-labels"]')
           const titleStyle = getComputedStyle(title)
           const titleRect = title.getBoundingClientRect()
-          const iconRect = icon.getBoundingClientRect()
+          const refRect = ref.getBoundingClientRect()
           const metaRect = meta.getBoundingClientRect()
           const labelsRect = labels?.getBoundingClientRect()
           const lineHeight = Number.parseFloat(titleStyle.lineHeight)
-          const metaLines = new Set([...meta.children].map((child) => Math.round(child.getBoundingClientRect().top))).size
+          const shown = [...meta.children].filter((child) => child.checkVisibility() && child.getBoundingClientRect().width > 0)
           return {
             titleLines: Math.round(titleRect.height / lineHeight),
             titleClamped: title.scrollHeight > title.clientHeight,
             titleOverflowing: title.scrollWidth > title.clientWidth,
-            textOverflow: titleStyle.textOverflow,
-            iconOffset: icon.checkVisibility() ? Math.abs(iconRect.top - titleRect.top) : 0,
-            metaLines,
-            metaBelowTitle: metaRect.top >= titleRect.bottom,
-            labelsBeforeMeta: !labelsRect || (labelsRect.top >= titleRect.bottom && labelsRect.bottom <= metaRect.top),
+            refOffset: Math.abs(refRect.top - titleRect.top),
+            refBeforeTitle: refRect.right <= titleRect.left,
+            labelsBelowTitle: !labelsRect || (labelsRect.top >= titleRect.bottom && labelsRect.left === titleRect.left),
+            metaBesideTitle: metaRect.left >= titleRect.right && Math.abs(metaRect.top - titleRect.top) <= 1,
+            metaBelowLabels: metaRect.top >= (labelsRect?.bottom ?? titleRect.bottom) && metaRect.left === titleRect.left,
+            metaLines: new Set(shown.map((child) => Math.round(child.getBoundingClientRect().top + child.getBoundingClientRect().height / 2))).size,
+            authorInRow: row.textContent.includes(${JSON.stringify(longAuthor)}),
             pageOverflow: document.documentElement.scrollWidth > innerWidth,
             listWidth: document.querySelector('[data-slot="gh-list"]').getBoundingClientRect().width,
             light: document.documentElement.classList.contains('light'),
             appliedDensity: document.documentElement.dataset.density ?? 'comfortable',
             titleText: title.textContent,
-            authorText: row.querySelector('[data-slot="gh-row-author"]').textContent,
           }
         })()`) as {
           titleLines: number
           titleClamped: boolean
           titleOverflowing: boolean
-          textOverflow: string
-          iconOffset: number
+          refOffset: number
+          refBeforeTitle: boolean
+          labelsBelowTitle: boolean
+          metaBesideTitle: boolean
+          metaBelowLabels: boolean
           metaLines: number
-          metaBelowTitle: boolean
-          labelsBeforeMeta: boolean
+          authorInRow: boolean
           pageOverflow: boolean
           listWidth: number
           light: boolean
           appliedDensity: string
           titleText: string
-          authorText: string
         }
 
         observations.push({ viewport, theme, density, view, ...facts })
-        // The row really is laying out the long strings, and they came from the payload.
+        // The row really is laying out the long title, and it came from the payload.
         expect(facts.titleText).toBe(longTitle)
-        expect(facts.authorText).toBe(longAuthor)
+        // The author is named in the opened summary, never in the folded row.
+        expect(facts.authorInRow).toBe(false)
         expect(facts.light).toBe(theme === 'light')
         expect(facts.appliedDensity).toBe(density)
-        expect(facts.metaBelowTitle).toBe(true)
-        expect(facts.labelsBeforeMeta).toBe(true)
+        // The number chip leads the row on the title's first line; labels sit under the title.
+        expect(facts.refBeforeTitle).toBe(true)
+        expect(facts.refOffset).toBeLessThanOrEqual(3)
+        expect(facts.labelsBelowTitle).toBe(true)
         expect(facts.pageOverflow).toBe(false)
         if (viewport.width === REVIEW_PHONE.width) {
+          // A narrow list clamps the title and wraps the facts under the labels.
           expect(facts.titleLines).toBe(2)
           expect(facts.titleClamped).toBe(true)
-          expect(facts.iconOffset).toBeLessThanOrEqual(3)
-          expect(facts.metaLines).toBeGreaterThan(1)
+          expect(facts.metaBelowLabels).toBe(true)
         } else {
-          // Desktop cards now wrap full titles; metadata must remain below them.
+          // A wide list shows the whole title and keeps the facts in one line beside it.
           expect(facts.titleLines).toBeGreaterThanOrEqual(1)
           expect(facts.titleOverflowing).toBe(false)
-          expect(facts.metaLines).toBeGreaterThanOrEqual(1)
+          expect(facts.metaBesideTitle).toBe(true)
+          expect(facts.metaLines).toBe(1)
           expect(facts.listWidth).toBeGreaterThan(0)
         }
       }

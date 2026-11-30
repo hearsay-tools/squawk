@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AppShell, routeOwnsScrollArrival, scrollArrivalKey, type AppShellProps } from './app-shell'
 import { ThemeProvider } from './theme-provider'
+import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 
 afterEach(() => {
   cleanup()
@@ -197,6 +198,31 @@ describe('AppShell', () => {
 
     fireEvent.click(within(main).getByRole('link', { name: 'Switch Git view' }))
 
+    expect(main.scrollTop).toBe(0)
+  })
+
+  it('keeps the scroll on desktop when only the selected commit changes, so a click deep in the list stays put', () => {
+    // This file's matchMedia matches nothing (a phone); match the desktop query alone.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
+    renderShell('/tasks/run-1/commits/aaa', {}, <RouterLink to="/tasks/run-1/commits/bbb">Next commit</RouterLink>)
+    const main = screen.getByRole('main')
+    main.scrollTop = 640
+
+    fireEvent.click(within(main).getByRole('link', { name: 'Next commit' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('/tasks/run-1/commits/bbb')
+    expect(main.scrollTop).toBe(640)
+  })
+
+  it('resets the scroll on a phone, where a commit opens on a page of its own', () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    renderShell('/git/commits/aaa', {}, <RouterLink to="/git/commits/bbb">Next commit</RouterLink>)
+    const main = screen.getByRole('main')
+    main.scrollTop = 640
+
+    fireEvent.click(within(main).getByRole('link', { name: 'Next commit' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('/git/commits/bbb')
     expect(main.scrollTop).toBe(0)
   })
 

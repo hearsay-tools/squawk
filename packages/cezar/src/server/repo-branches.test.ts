@@ -10,7 +10,6 @@ import { createOwnedWorkspace } from '../delegation/workspace.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { getTracking } from '../core/git.ts';
 import {
-  attributeLog,
   classifyBranches,
   deleteBranches,
   forgetRepoBranches,
@@ -21,6 +20,7 @@ import {
   type ForgePr,
 } from './repo-branches.ts';
 import { getLogWithParents } from '../core/git.ts';
+import { attributeLog } from './repo-log-attribution.ts';
 import { commit, fakeForge, git, mergedPr, owners, runRecord, taskBranch } from './repo-branches.testkit.ts';
 
 describe('the branch classifier (issue 08 §A)', () => {

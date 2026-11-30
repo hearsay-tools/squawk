@@ -55,7 +55,8 @@ vi.mock('../git-worktree-lock.ts', async (original) => {
   };
 });
 
-const { attributeLog, classifyBranches, deleteBranches } = await import('./repo-branches.ts');
+const { classifyBranches, deleteBranches } = await import('./repo-branches.ts');
+const { attributeLog } = await import('./repo-log-attribution.ts');
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   return (await exec('git', [...GIT_ID, ...args], { cwd })).stdout.trim();

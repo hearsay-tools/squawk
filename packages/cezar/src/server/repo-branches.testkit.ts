@@ -55,8 +55,11 @@ export function fakeForge(opts: {
   states?: Record<number, ForgePr['state']>; prs?: ForgePr[]; available?: boolean; incomplete?: string[];
   /** The open-PR listing; `checks`, the CI status by PR number (`'fail'`: the query throws). */
   open?: ForgePr[]; checks?: Record<number, BranchPrChecks> | 'fail';
+  /** The PRs that contain each commit, under any head name; `commitsIncomplete` come back named
+   *  incomplete, and `commitsAvailable: false` fails the lookup. */
+  commits?: Record<string, ForgePr[]>; commitsIncomplete?: string[]; commitsAvailable?: boolean;
 } = {}) {
-  const calls = { prStates: 0, prsForHeads: 0, heads: [] as string[], openPrs: 0, prChecks: [] as number[][] };
+  const calls = { prStates: 0, prsForHeads: 0, heads: [] as string[], openPrs: 0, prChecks: [] as number[][], commits: [] as string[] };
   const forge: BranchForge = {
     async prStates(_root, numbers) {
       calls.prStates++;
@@ -69,6 +72,13 @@ export function fakeForge(opts: {
       if (opts.available === false) return { available: false, prs: [], incomplete: new Set(heads) };
       const incomplete = new Set(heads.filter((head) => opts.incomplete?.includes(head)));
       return { available: true, prs: (opts.prs ?? []).filter((pr) => heads.includes(pr.headRefName) && !incomplete.has(pr.headRefName)), incomplete };
+    },
+    async prsForCommits(_root, commits) {
+      calls.commits.push(...commits);
+      if (opts.available === false || opts.commitsAvailable === false) return { available: false, prs: new Map(), incomplete: new Set(commits) };
+      const incomplete = new Set(commits.filter((sha) => opts.commitsIncomplete?.includes(sha)));
+      const prs = new Map(commits.filter((sha) => !incomplete.has(sha)).map((sha) => [sha, opts.commits?.[sha] ?? []]));
+      return { available: true, prs, incomplete };
     },
     async openPrs() {
       calls.openPrs++;
