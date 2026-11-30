@@ -35,6 +35,15 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(createHostInputSchema.safeParse({ sshAlias: '___' }).success).toBe(false);
     expect(createHostInputSchema.safeParse({ sshAlias: '-oProxyCommand=bad' }).success).toBe(false);
     expect(createHostInputSchema.safeParse({ sshAlias: 'has space' }).success).toBe(false);
+    const maxAlias = 'a'.repeat(255);
+    expect(createHostInputSchema.safeParse({ sshAlias: maxAlias }).success).toBe(true);
+    expect(hostEntrySchema.safeParse({
+      id: slugHostId(maxAlias),
+      label: maxAlias,
+      kind: 'ssh',
+      sshAlias: maxAlias,
+      addedAt: '2026-11-30T12:00:00.000Z',
+    }).success).toBe(true);
   });
 
   it('validates HostEntry and rejects duplicate ids in hosts.json', () => {

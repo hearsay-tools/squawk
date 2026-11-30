@@ -59,6 +59,16 @@ describe('GET /api/v1/workspace/identity (hearsay-tools/squawk#4537)', () => {
     writeFileSync(join(dir, 'install.json'), '{not-json');
     const corrupt = await routes.request('/workspace/identity');
     expect(corrupt.status).toBe(503);
-    expect(await corrupt.json()).toMatchObject({ error: expect.any(String) });
+    expect(await corrupt.json()).toEqual({ error: 'Workspace install identity is unreadable.' });
+
+    // Even when reading install.json throws an OS error naming the host path (e.g. EISDIR/EACCES),
+    // the 503 response returns the fixed message and never leaks the home directory path.
+    rmSync(join(dir, 'install.json'), { force: true });
+    mkdirSync(join(dir, 'install.json'));
+    const unreadable = await routes.request('/workspace/identity');
+    expect(unreadable.status).toBe(503);
+    const unreadableBody = await unreadable.json() as { error: string };
+    expect(unreadableBody).toEqual({ error: 'Workspace install identity is unreadable.' });
+    expect(unreadableBody.error).not.toContain(dir);
   });
 });

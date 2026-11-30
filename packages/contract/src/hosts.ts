@@ -32,7 +32,7 @@ export const hostLabelSchema = z
   .string()
   .trim()
   .min(1, 'label must not be empty')
-  .max(200, 'label must be at most 200 characters')
+  .max(255, 'label must be at most 255 characters')
   .refine((value) => !CONTROL_CHARS_PATTERN.test(value), {
     message: 'label must not contain control characters',
   });

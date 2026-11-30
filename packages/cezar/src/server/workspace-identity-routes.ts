@@ -19,11 +19,8 @@ export function createWorkspaceIdentityRoutes({ home, version }: WorkspaceIdenti
         return c.json({ error: 'Workspace install identity is unavailable.' }, 503);
       }
       return c.json({ installId: marker.installId, version }, 200);
-    } catch (error) {
-      return c.json(
-        { error: error instanceof Error ? error.message : 'Workspace install identity is unreadable.' },
-        503,
-      );
+    } catch {
+      return c.json({ error: 'Workspace install identity is unreadable.' }, 503);
     }
   });
 }

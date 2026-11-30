@@ -128,6 +128,12 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       removed: true,
       id: 'gpu-box',
     });
+
+    const longAlias = `host-${'a'.repeat(250)}`;
+    const longRes = await postHost(app, { sshAlias: longAlias });
+    expect(longRes.status).toBe(201);
+    const longBody = hostResponseSchema.parse(await longRes.json());
+    expect(longBody.host.label).toBe(longAlias);
   });
 
   it('enforces the 409 matrix in hosted mode without grant, and passes when remote-settings is granted', async () => {
