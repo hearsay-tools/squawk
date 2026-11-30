@@ -95,7 +95,11 @@ describe('remote host-server start methods (hearsay-tools/squawk#4539)', () => {
 
   it('spawns hosted hsq serve via systemd-run --user or detached-process with the same fixed env and no session credentials', async () => {
     const runCommand = fakeRunner(() => ({ code: 0, stdout: '', stderr: '' }));
-    const sessionEnv = { PATH: '/usr/bin', HOME: root, HSQ_HOME: root, CEZ_HOME: root, GITHUB_TOKEN: 'gho_session', ANTHROPIC_API_KEY: 'sk-ant', SSH_AUTH_SOCK: '/tmp/ssh.sock' };
+    const localeAndUser = ['USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ'] as const;
+    const sessionEnv = {
+      PATH: '/usr/bin', HOME: root, USER: 'alice', LOGNAME: 'alice', SHELL: '/bin/zsh', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', LC_CTYPE: 'UTF-8', TZ: 'UTC',
+      HSQ_HOME: root, CEZ_HOME: root, GITHUB_TOKEN: 'gho_session', ANTHROPIC_API_KEY: 'sk-ant', SSH_AUTH_SOCK: '/tmp/ssh.sock',
+    };
     const sysSpawned = await spawnHostServerProcess(
       { method: 'systemd-user', home, starterInstallId: 'main-1', entryArgv: ['/opt/$USER/node', '/opt/${USER}/hsq/dist/hsq.js'], env: sessionEnv },
       { runCommand },
@@ -113,13 +117,10 @@ describe('remote host-server start methods (hearsay-tools/squawk#4539)', () => {
       { spawnDetachedProcess },
     );
     expect(detSpawned.method).toBe('detached');
-    const detCall = spawnDetachedProcess.mock.calls[0] as unknown[];
-    const detEnv = (detCall[2] as { env: Record<string, string> }).env;
+    const detEnv = ((spawnDetachedProcess.mock.calls[0] as unknown[])[2] as { env: Record<string, string> }).env;
     expect(Object.keys(detEnv).sort()).toEqual(sysEnvNames);
-    for (const forbidden of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'SSH_AUTH_SOCK']) {
-      expect(sysEnvNames).not.toContain(forbidden);
-      expect(detEnv[forbidden]).toBeUndefined();
-    }
+    for (const kept of localeAndUser) { expect(sysArgs).toContain(`--setenv=${kept}=${sessionEnv[kept]}`); expect(detEnv[kept]).toBe(sessionEnv[kept]); }
+    for (const forbidden of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'SSH_AUTH_SOCK']) { expect(sysEnvNames).not.toContain(forbidden); expect(detEnv[forbidden]).toBeUndefined(); }
     expect(child.unref).toHaveBeenCalledOnce();
   });
 });
