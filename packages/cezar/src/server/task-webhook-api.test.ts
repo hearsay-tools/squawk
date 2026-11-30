@@ -1,4 +1,6 @@
+import '../features/webhooks/http-routes.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
+import { useWebhookFetch, waitForWebhookIdle } from '../features/webhooks/fetch.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
@@ -17,7 +19,6 @@ import { apiRequest } from './loopback-request.testkit.ts';
 import { startServer } from './start-server.ts';
 import { createApp, type ServerDeps } from './server.ts';
 
-import { TaskWebhooks } from '../runs/webhook.ts';
 import { taskWebhooks } from '../workspace/webhooks.ts';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -57,9 +58,11 @@ describe('task webhook API', () => {
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     started = [];
     posted = [];
+    useWebhookFetch(fakeFetch);
   });
 
   afterEach(() => {
+    useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
     for (const [key, env] of [['home', 'CEZ_HOME'], ['dryRun', 'CEZ_DRY_RUN']] as const) {
@@ -76,7 +79,7 @@ describe('task webhook API', () => {
   } as unknown as RunManager;
 
   const makeApp = (over: Partial<ServerDeps> = {}) =>
-    createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', bootProjectId: projectId, taskWebhookFetch: fakeFetch, ...over });
+    createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', bootProjectId: projectId, ...over });
 
   const send = async (path: string, method: string, body?: unknown, over: Partial<ServerDeps> = {}) => {
     const res = await apiRequest(makeApp(over), path, {
@@ -252,13 +255,12 @@ describe('task webhook API', () => {
       await mergeWriteWorkspaceConfig((config) => {
         config.projects.find((p) => p.id === projectId)!.webhook = { url: 'https://bot.example/hook', token: 't' };
       }, testHome());
-      const taskWebhooks = new TaskWebhooks({ home: testHome(), fetch: fakeFetch });
-      const server = startServer({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', bootProjectId: projectId, taskWebhooks }, 0);
+      const server = startServer({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', bootProjectId: projectId }, 0);
       try {
         if (!server.listening) await once(server, 'listening');
         const port = (server.address() as AddressInfo).port;
         const run = store.createRun({ title: 't', workflow: 'quick-task', task: 't', notify: true, steps: [] });
-        await taskWebhooks.get(store)!.idle();
+        await waitForWebhookIdle(store);
         expect(posted[0]!.body.url).toBe(`http://127.0.0.1:${port}/p/${projectId}/tasks/${run.id}`);
       } finally {
         await new Promise((done) => server.close(done));

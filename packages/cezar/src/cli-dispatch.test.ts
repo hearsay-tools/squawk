@@ -2,6 +2,7 @@ import './features/automations/boot.testkit.ts';
 import './features/hosts/cli-command.testkit.ts';
 import './features/jobs/jobs.testkit.ts';
 import './features/mcp/cli-command.testkit.ts';
+import './features/webhooks/boot.testkit.ts';
 import './cli-boot.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { cliNeedsRuntime, defaultCliDeps, main, type CliDeps } from './cli-dispatch.ts';
@@ -278,11 +279,11 @@ describe('boot choice', () => {
   it.each([
     [['--help'], true], [['-h'], true], [['--version'], false], [['-v'], false], [['run', '--help'], true],
     [['artifact', 'publish', 'f'], false], [['message', 'inbox'], false],
-    [['webhook'], false], [['backup', '--help'], false], [['remote-settings', '--help'], false],
+    [['backup', '--help'], false], [['remote-settings', '--help'], false],
     [['worker', 'list'], false], [['worker', 'inspect', 'id'], false], [['worker', 'collect'], false], [['worker', 'wait'], false],
     [['--no-such-flag'], false],
     [[], true], [['--port', '5000'], true], [['run', 'task'], true], [['init'], true], [['discover'], true], [['task'], true],
-    [['plugins'], true], [['worker', 'spawn'], true], [['backup', 'list'], true], [['automation', 'list'], true], [['job', 'start', 'x'], true],
+    [['plugins'], true], [['worker', 'spawn'], true], [['backup', 'list'], true], [['automation', 'list'], true], [['job', 'start', 'x'], true], [['webhook'], true],
     [['my-plugin-command'], true], [['nope', '--flag'], true], [['--repo', '/r', 'nope'], true],
   ] as const)('%j boots the runtime: %s', (argv, runtime) => {
     expect(cliNeedsRuntime(argv)).toBe(runtime);

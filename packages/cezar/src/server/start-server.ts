@@ -4,7 +4,7 @@ import { defined } from '../core/defined.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
 import { resolveArchiveOnMerge } from '../archive-on-merge-setting.ts';
-import { createWorkspaceProjects, createWorkspaceProjectContexts, createTaskWebhooks } from './workspace-projects.ts';
+import { createWorkspaceProjects, createWorkspaceProjectContexts } from './workspace-projects.ts';
 import type { Server } from 'node:http';
 import { getRequestListener, serve, type ServerType } from '@hono/node-server';
 import type { ServerProjectEntry } from '../core/server-hook-registry.ts';
@@ -37,7 +37,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const registeredProjects = () => workspaceProjects.listProjects();
   const hasBootProject = deps.repoRoot !== undefined;
   const bootProjectId = hasBootProject ? (deps.bootProjectId ?? 'default') : undefined;
-  const taskWebhooks = createTaskWebhooks(deps);
   // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
   // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
   // addressed in `prepareManager`, before its recovery resumes anything.
@@ -47,7 +46,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const addressManager = (project: { id: string; manager: Pick<RunManager, 'setCockpitAddress'> }) => {
     if (cockpitOrigin) project.manager.setCockpitAddress?.({ origin: cockpitOrigin, projectId: project.id });
   };
-  const sharedContexts = createWorkspaceProjectContexts(deps, taskWebhooks, {
+  const sharedContexts = createWorkspaceProjectContexts(deps, {
     ownership: deps.ownership,
     listProjects: registeredProjects,
     squawkPort,
@@ -90,7 +89,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   sharedContexts.onContextBuilt(addressManager);
   const app = createApp({
     ...deps,
-    taskWebhooks,
     contexts: sharedContexts,
     workspaceEvents,
     socketHub,
@@ -183,23 +181,22 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     // so the replacement process finds the live runs nobody's, as a clean stop leaves them (#779).
     deps.store?.close();
   };
-  // The task webhook's thread links name the port the listener BOUND (#594 review): `--port 0`
-  // asks for an ephemeral one, so the requested number is not an address. Deliveries queue
-  // behind this, so none goes out before it is set.
-  const setTaskWebhookOrigin = () => {
+  // Thread links and `CEZ_COCKPIT_URL` name the port the listener BOUND (#594 review): `--port 0`
+  // asks for an ephemeral one, so the requested number is not an address. Server hooks that need
+  // the origin wait on `context.cockpitOrigin`.
+  const publishBoundOrigin = () => {
     const address = server.address();
     const bound = address && typeof address === 'object' ? address.port : port;
     listeningPort = bound;
     cockpitOrigin = cockpitOriginFor(deps.bindHost, bound);
     resolveCockpitOrigin(cockpitOrigin);
-    taskWebhooks.setOrigin(cockpitOrigin);
     if (bootProjectId !== undefined && deps.manager) addressManager({ id: bootProjectId, manager: deps.manager });
     for (const id of sharedContexts.ids()) {
       const context = sharedContexts.peek(id);
       if (context) addressManager(context);
     }
   };
-  if (server.listening) setTaskWebhookOrigin();
-  else server.once('listening', setTaskWebhookOrigin);
+  if (server.listening) publishBoundOrigin();
+  else server.once('listening', publishBoundOrigin);
   return Object.assign(server, { shutdownForRestart });
 }

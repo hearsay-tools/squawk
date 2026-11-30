@@ -267,7 +267,7 @@
     "tier": "guards",
     "guards": [
       "shutdownForRestart",
-      "setTaskWebhookOrigin"
+      "publishBoundOrigin"
     ]
   },
   "packages/cezar/src/server-command.ts": {

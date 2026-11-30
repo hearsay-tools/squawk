@@ -114,7 +114,7 @@
     "packages/cezar/src/runs/transcript-facts.test.ts": 1,
     "packages/cezar/src/runs/unregistered-runner-saved-data.test.ts": 2,
     "packages/cezar/src/runs/wait-phases.test.ts": 1,
-    "packages/cezar/src/runs/webhook.test.ts": 5,
+    "packages/cezar/src/features/webhooks/webhook.test.ts": 5,
     "packages/cezar/src/server-install/binary-identity.test.ts": 1,
     "packages/cezar/src/server-install/engine.test.ts": 5,
     "packages/cezar/src/server-install/macosx-server-migrate.test.ts": 1,

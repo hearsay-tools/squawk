@@ -1,3 +1,4 @@
+import '../features/webhooks/capability.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { productIdentity } from '../home/identity.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';

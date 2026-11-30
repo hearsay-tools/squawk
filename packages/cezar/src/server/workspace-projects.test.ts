@@ -5,8 +5,7 @@ import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { CockpitAlreadyRunningError } from './cockpit-ownership.ts';
 import { ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
-import type { TaskWebhook } from '../runs/webhook.ts';
-import { createTaskWebhooks, createWorkspaceProjectContexts, createWorkspaceProjects } from './workspace-projects.ts';
+import { createWorkspaceProjectContexts, createWorkspaceProjects } from './workspace-projects.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 
 const { constructed } = vi.hoisted(() => ({ constructed: [] as ProjectContextDeps[] }));
@@ -107,36 +106,32 @@ describe('project build failure policies', () => {
   });
 });
 
-it('keeps injected context and webhook services and builds absent services once', () => {
+it('keeps injected context service and builds absent service once', () => {
   const options = { createRunner: noRunners, home: testHome(), listProjects: vi.fn() };
   const contexts = new ProjectContexts(options);
-  expect(createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners }, contexts }, createTaskWebhooks({ home: testHome(),}), options)).toBe(contexts);
-  expect(createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners } }, createTaskWebhooks({ home: testHome(),}), options)).toBeInstanceOf(ProjectContexts);
-  const webhooks = createTaskWebhooks({ home: testHome(),}, '');
-  expect(webhooks.currentOrigin()).toBe('');
-  expect(createTaskWebhooks({ home: testHome(),}).currentOrigin()).toBeUndefined();
-  expect(createTaskWebhooks({ home: testHome(), taskWebhooks: webhooks })).toBe(webhooks);
+  expect(createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners }, contexts }, options)).toBe(contexts);
+  expect(createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners } }, options)).toBeInstanceOf(ProjectContexts);
 });
 
 it('assembles shared context options and keeps prepare/recovery side effects in order', () => {
   const order: string[] = [];
   const detach = vi.fn();
-  const webhooks = { attach: () => { order.push('webhooks'); return {} as TaskWebhook; } };
+  const serverHooks = [{ id: 'test-store-hook', onProjectStoreOpened: () => { order.push('store-opened'); } }];
   const delegation = {
     attachProject: () => { order.push('delegation'); return detach; },
     service: { armDestroyRetries: () => { order.push('destroy retries'); } },
   };
   const list = vi.fn();
-  createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners }, delegation }, webhooks, {
+  createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners }, delegation, serverHooks }, {
     listProjects: list,
     addressManager: () => { order.push('address'); },
   });
   const options = constructed.at(-1)!;
   expect(options.listProjects).toBe(list);
-  const project = { home: testHome(), id: 'other' } as ProjectContext;
+  const project = { home: testHome(), id: 'other', root: '/repos/other', store: {} } as ProjectContext;
   expect(options.prepareManager!(project)).toBe(detach);
   options.afterRecover!(project);
-  expect(order).toEqual(['webhooks', 'address', 'delegation', 'destroy retries']);
+  expect(order).toEqual(['store-opened', 'address', 'delegation', 'destroy retries']);
 });
 
 it('removal validates first and reads boot identity only once, including a fallback alias', async () => {

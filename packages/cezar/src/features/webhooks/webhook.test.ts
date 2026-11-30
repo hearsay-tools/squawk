@@ -1,4 +1,4 @@
-import { testHome } from '../home/test-home.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 import {
   makeRunRecord,
   makeStepState,
@@ -16,13 +16,13 @@ import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { historyPaths } from './history-file.ts';
-import { publishRunWrite, RunLifecycle, snapshotRun } from './lifecycle.ts';
+import { historyPaths } from '../../runs/history-file.ts';
+import { publishRunWrite, RunLifecycle, snapshotRun } from '../../runs/lifecycle.ts';
 import type { Wait } from '@open-mercato/cezar-contract';
-import type { RunEvent, RunRecord } from './store.ts';
-import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
-import { registerProject } from '../workspace/projects.ts';
-import * as registry from '../workspace/registry-entry.ts';
+import type { RunEvent, RunRecord } from '../../runs/store.ts';
+import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
+import { registerProject } from '../../workspace/projects.ts';
+import * as registry from '../../workspace/registry-entry.ts';
 import { WEBHOOK_TRIGGERS, type WebhookTrigger } from '@open-mercato/cezar-contract/attention';
 import { sendAgentReport, TaskWebhook, TaskWebhooks, WEBHOOK_ATTEMPTS, type TaskWebhookOptions, type TaskWebhookStore, type TaskWebhookTarget } from './webhook.ts';
 

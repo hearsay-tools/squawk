@@ -2,6 +2,7 @@ import '../features/automations/boot.testkit.ts';
 import '../features/hosts/cli-command.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
 import '../features/mcp/cli-command.testkit.ts';
+import '../features/webhooks/boot.testkit.ts';
 import '../cli-boot.testkit.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';

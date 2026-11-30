@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { agentWebhooksPrompt, webhookCliCommand } from './prompt.ts';
 
@@ -18,6 +19,9 @@ describe('agentWebhooksPrompt (#1576)', () => {
   });
 
   it('names the absolute command, ending in the webhook subcommand', () => {
-    expect(webhookCliCommand()).toMatch(/index\.(ts|js)' webhook$/);
+    const command = webhookCliCommand();
+    expect(command).toMatch(/index\.(ts|js)' webhook$/);
+    const entry = command.match(/'([^']+index\.(?:ts|js))' webhook$/)?.[1];
+    expect(entry && existsSync(entry)).toBe(true);
   });
 });

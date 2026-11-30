@@ -1,4 +1,6 @@
+import '../features/webhooks/http-routes.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
+import { useWebhookFetch } from '../features/webhooks/fetch.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -41,9 +43,11 @@ describe('project webhooks API', () => {
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     posted = [];
+    useWebhookFetch(fakeFetch);
   });
 
   afterEach(() => {
+    useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
     for (const [key, env] of [['home', 'CEZ_HOME'], ['dryRun', 'CEZ_DRY_RUN']] as const) {
@@ -54,7 +58,7 @@ describe('project webhooks API', () => {
 
   const manager = {} as unknown as RunManager;
   const app = (over: Partial<ServerDeps> = {}) =>
-    createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', bootProjectId: projectId, taskWebhookFetch: fakeFetch, ...over });
+    createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', bootProjectId: projectId, ...over });
   const send = async (path: string, method: string, body?: unknown) => {
     const res = await apiRequest(app(), path, {
       method,

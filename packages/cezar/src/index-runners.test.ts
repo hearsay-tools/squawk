@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest';
 // Cold processes prove metadata and HTTP/file commands never evaluate the service graph.
 it.each([
   ['--version'], ['-v'],
-  ...['artifact', 'message', 'webhook', 'backup', 'remote-settings'].map(command => [command, '--help']),
+  ...['artifact', 'message', 'backup', 'remote-settings'].map(command => [command, '--help']),
 ].map(argv => ({ argv, status: 0 })).concat(
   ['list', 'inspect', 'collect', 'wait'].map(operation => ({ argv: ['worker', operation], status: 1 })),
 ))('keeps the service and runner modules unloaded for $argv', ({ argv, status }) => {
@@ -71,6 +71,7 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
     await import('./packages/cezar/src/features/hosts/cli-command.testkit.ts');
     await import('./packages/cezar/src/features/jobs/jobs.testkit.ts');
     await import('./packages/cezar/src/features/mcp/cli-command.testkit.ts');
+    await import('./packages/cezar/src/features/webhooks/boot.testkit.ts');
     await import('./packages/cezar/src/cli-boot.testkit.ts');
     const env = { HSQ_URL: 'http://127.0.0.1:1' };
     assert.equal(await runSubcommand(['remote-settings', 'status'], env,

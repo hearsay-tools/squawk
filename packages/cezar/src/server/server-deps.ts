@@ -19,7 +19,6 @@ import {
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
 import { applyProviderEnablement } from '../core/provider-availability.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
-import type { TaskWebhooks } from '../runs/webhook.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { openInTerminal } from './open-in-terminal.ts';
@@ -187,20 +186,12 @@ export function watchProviderRuntimeAuth(
   contexts.onContextBuilt((ctx) => providerRuntimeAuth.watch(ctx.store));
 }
 
-/** Injected contexts (tests) skip `prepareManager`; attach those now, and each one built later. */
-export function attachProjectWebhooks(
-  taskWebhooks: Pick<TaskWebhooks, 'attach'>,
-  contexts: Pick<ProjectContexts, 'ids' | 'peek' | 'onContextBuilt'>,
-): void {
-  attachLoadedProjects(undefined, contexts, (ctx) => taskWebhooks.attach(ctx));
-}
-
-function taskWebhookHost(bindHost: string | undefined): string {
+function cockpitHost(bindHost: string | undefined): string {
   if (!bindHost || bindHost === '0.0.0.0' || bindHost === '::') return '127.0.0.1';
   return bindHost.includes(':') ? `[${bindHost}]` : bindHost;
 }
 
-/** The origin a local client reaches this cockpit at: `CEZ_COCKPIT_URL` and the task webhook's links (hearsay-tools/cezarion#774, hearsay-tools/cezarion#594). */
+/** The origin a local client reaches this cockpit at: `CEZ_COCKPIT_URL` and thread links (hearsay-tools/cezarion#774, hearsay-tools/cezarion#594). */
 export function cockpitOriginFor(bindHost: string | undefined, port: number): string {
-  return `http://${taskWebhookHost(bindHost)}:${port}`;
+  return `http://${cockpitHost(bindHost)}:${port}`;
 }

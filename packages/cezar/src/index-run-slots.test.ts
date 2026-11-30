@@ -9,6 +9,7 @@ async function freshCliBoot(): Promise<void> {
   await import('./features/hosts/cli-command.testkit.ts');
   await import('./features/jobs/jobs.testkit.ts');
   await import('./features/mcp/cli-command.testkit.ts');
+  await import('./features/webhooks/boot.testkit.ts');
   await import('./cli-boot.testkit.ts');
 }
 

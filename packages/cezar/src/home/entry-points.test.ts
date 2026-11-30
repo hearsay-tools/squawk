@@ -2,6 +2,7 @@ import '../features/automations/boot.testkit.ts';
 import '../features/hosts/cli-command.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
 import '../features/mcp/cli-command.testkit.ts';
+import '../features/webhooks/boot.testkit.ts';
 import '../cli-boot.testkit.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { resolveHome } from './resolve.ts'; // test-home-read: import for the annotated sandbox and refusal probes

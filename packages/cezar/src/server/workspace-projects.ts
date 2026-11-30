@@ -3,16 +3,17 @@ import { realpath } from 'node:fs/promises';
 import { z } from 'zod';
 import { NO_BOOT_PROJECT_ERROR_CODE, type NoBootProjectErrorCode } from '@open-mercato/cezar-contract/projects';
 import { createRunner as defaultCreateRunner } from '../core/runner-registry.ts';
-import { TaskWebhooks } from '../runs/webhook.ts';
+import { projectPaths } from '../project-paths.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { loadWorkspaceConfig, PROJECT_ID_RE, type WorkspaceProject } from '../workspace/config.ts';
 import { allocateProjectSlug, listProjects } from '../workspace/projects.ts';
 import { assertProjectAdmitted, CockpitAlreadyRunningError, projectAdmissionRefusal, ProjectMigrationFencedError } from './cockpit-ownership.ts';
 import { ProjectMigrationRecoveryError } from '../project-migration/recovery.ts';
+import { notifyProjectStoreOpened } from './plugin-server-hooks.ts';
 import type { ServerDeps } from './server.ts';
 import { NO_BOOT_PROJECT_ERROR, ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
 
-type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'previewHost' | 'projectForge' | 'toolActivity' | 'home'> & {
+type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'previewHost' | 'projectForge' | 'toolActivity' | 'home' | 'serverHooks'> & {
   /** Every project's manager builds runners the way the boot manager does, when a boot manager exists. */
   manager?: Pick<NonNullable<ServerDeps['manager']>, 'createRunner'> | undefined;
   delegation?: Pick<NonNullable<ServerDeps['delegation']>, 'attachProject'> & {
@@ -23,7 +24,6 @@ type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRu
 /** Assemble the shared lazy-context wiring once; entry points supply only their differences. */
 export function createWorkspaceProjectContexts(
   deps: ContextServices,
-  taskWebhooks: Pick<TaskWebhooks, 'attach'>,
   options: Pick<ProjectContextDeps, 'listProjects' | 'ownership' | 'squawkPort'> & {
     addressManager?: (project: Parameters<NonNullable<ProjectContextDeps['prepareManager']>>[0]) => void;
   },
@@ -39,23 +39,17 @@ export function createWorkspaceProjectContexts(
     preview: deps.previewHost,
     toolActivity: deps.toolActivity,
     prepareManager: (project) => {
-      taskWebhooks.attach(project);
+      notifyProjectStoreOpened({
+        home: project.home,
+        id: project.id,
+        root: project.root,
+        dataDir: projectPaths(project.root).write,
+        store: project.store,
+      }, { serverHooks: deps.serverHooks });
       options.addressManager?.(project);
       return deps.delegation?.attachProject(project);
     },
     afterRecover: (project) => deps.delegation?.service.armDestroyRetries(project.id),
-  });
-}
-
-/** createApp supplies an empty origin; startServer leaves origin absent until listen. */
-export function createTaskWebhooks(
-  deps: Pick<ServerDeps, 'taskWebhooks' | 'taskWebhookFetch' | 'home'>,
-  origin?: string,
-): TaskWebhooks {
-  return deps.taskWebhooks ?? new TaskWebhooks({
-    home: deps.home,
-    fetch: deps.taskWebhookFetch,
-    ...(origin === undefined ? {} : { origin }),
   });
 }
 

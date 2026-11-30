@@ -10,19 +10,38 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, describe } from 'vitest';
-import { deriveAttention, WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract/attention';
+import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import type { ApiRun, TimerWaitEntry } from '@open-mercato/cezar-contract';
 import { runsOn } from '../core/parity-classes.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { attentionFields, projectStatus } from '../task-cli/projections.ts';
 import { endsWait } from '../task-cli/watch.ts';
-import { TaskWebhook, type TaskWebhookPayload } from '../runs/webhook.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { manager, store, root, worker, until, semaphore, useWorkerWaitFixture, register, waitOf, toolGenerationOf, bookkeeping, executions, work } from './worker-wait-core.testkit.ts';
 import { MONITORING_TURN_CRITERIA, messagesPrompt, ACK_TEXT } from './monitoring-turn.testkit.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { thenSay, toolCall } from './waits-parity.testkit.ts';
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+
+export interface MonitoringWebhookCall {
+  event: string;
+  state: string | null;
+  task: Record<string, unknown>;
+}
+
+export interface MonitoringWebhookProbe {
+  readonly calls: readonly MonitoringWebhookCall[];
+  idle(): Promise<void>;
+  dispose(): void;
+}
+
+export type MonitoringWebhookFactory = (runStore: typeof store, projectRoot: string) => MonitoringWebhookProbe;
+
+let monitoringWebhookFactory: MonitoringWebhookFactory | undefined;
+
+export function setMonitoringWebhookFactory(factory: MonitoringWebhookFactory): void {
+  monitoringWebhookFactory = factory;
+}
 
 type MonitoringRun = NonNullable<ReturnType<typeof store.getRun>>;
 interface RowContext {
@@ -40,7 +59,7 @@ interface RowSpec {
   setup?(ctx: RowContext): Promise<void>;
   body(ctx: RowContext): Promise<void>;
   /** Runs after the webhook went idle and its last delivery matched the run's label. */
-  webhook?(calls: TaskWebhookPayload[]): void;
+  webhook?(calls: readonly MonitoringWebhookCall[]): void;
 }
 const QUESTIONS = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }];
 const WAIT = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the load campaign.' });
@@ -70,7 +89,7 @@ async function monitoringSurvivesAck({ runId, send, attention, run }: RowContext
   await until(() => store.eventLog.readEvents(runId).filter(event => event.type === 'turn-end').length > boundaries && run().status === 'waiting' && !agentTimer(run()));
   attention('needs you', true);
 }
-function sawMonitoringDelivery(calls: TaskWebhookPayload[]): void {
+function sawMonitoringDelivery(calls: readonly MonitoringWebhookCall[]): void {
   expect(calls.some(call => call.task.status === 'waiting' && call.task.attentionLabel === 'monitoring')).toBe(true);
 }
 
@@ -191,7 +210,11 @@ const ROW_SPECS: Record<RowId, RowSpec> = {
 };
 
 // The run start, the Continue path, `attention`, `send` and the webhook check are the same for every row.
-export async function runMonitoringRow(backend: string, mode: 'fresh' | 'continuation', row: { id: RowId }): Promise<void> {
+export async function runMonitoringRow(
+  backend: string,
+  mode: 'fresh' | 'continuation',
+  row: { id: RowId },
+): Promise<void> {
   process.env.CEZ_DRY_RUN = '0';
   process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
   const idleClock = observationClock(delay => delay === IDLE_TIMEOUT_MS &&
@@ -219,19 +242,15 @@ export async function runMonitoringRow(backend: string, mode: 'fresh' | 'continu
   const ctx: RowContext = { backend, runId: p.id, run, attention, send, idleClock };
   const spec = ROW_SPECS[row.id];
   await spec.setup?.(ctx);
-  const calls: TaskWebhookPayload[] = [];
-  const hook = new TaskWebhook(store.lifecycle, store, { dataDir: join(root, '.ai/cezar'), dryRun: false,
-    // Every state: these rows pin what a delivery says, not which states send one (#1356).
-    resolveProject: async () => ({ id: 'project', webhooks: [{ id: 'hook', name: 'Hook', url: 'https://example.test/hook', triggers: WEBHOOK_TRIGGERS }] }), origin: () => 'http://localhost',
-    fetch: (async (_url, init) => { calls.push(JSON.parse(String(init?.body))); return new Response(null, { status: 204 }); }) as typeof fetch,
-  });
+  if (!monitoringWebhookFactory) throw new Error('monitoring-turn tests must register a webhook factory via setMonitoringWebhookFactory');
+  const hook = monitoringWebhookFactory(store, root);
   store.updateRun(p.id, { notify: true });
   try {
     await spec.body(ctx);
     await hook.idle();
-    const final = calls.at(-1)!;
+    const final = hook.calls.at(-1)!;
     expect(final.task.attentionLabel).toBe(deriveAttention(run()).label);
-    spec.webhook?.(calls);
+    spec.webhook?.(hook.calls);
   } finally { hook.dispose(); }
 }
 

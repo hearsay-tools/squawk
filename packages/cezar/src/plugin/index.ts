@@ -52,12 +52,14 @@ export type {
 } from '../core/live-topic-registry.ts';
 export type {
   ProjectPluginState,
+  ResolvedProjectId,
   ServerForgePort,
   ServerHookDefinition,
   ServerPluginContext,
   ServerProjectEntry,
   ServerProjectHandle,
   ServerProjectManagerPort,
+  ServerProjectStoreHandle,
   ServerStartContext,
   ServerWorkspaceEventsPort,
 } from '../core/server-hook-registry.ts';

@@ -38,6 +38,6 @@ it('passes the selected Home to branch-classification config loading', async () 
 
 it('passes the selected Home to lazy project contexts', () => {
   const { selected } = runtimeHomes();
-  createWorkspaceProjectContexts({ home: selected, manager: { createRunner: noRunners } }, { attach: vi.fn() }, { listProjects: async () => [] });
+  createWorkspaceProjectContexts({ home: selected, manager: { createRunner: noRunners } }, { listProjects: async () => [] });
   expect(ProjectContexts).toHaveBeenCalledWith(expect.objectContaining({ home: selected }));
 });

@@ -7,7 +7,7 @@
     "reason": "server is always a node:http Server: the listener parameter is typed node:http Server and serve() is called without createServer, which makes a node:http server; the check only narrows the ServerType union for TypeScript."
   },
   {
-    "function": "setTaskWebhookOrigin",
+    "function": "publishBoundOrigin",
     "mutator": "ConditionalExpression",
     "original": "context",
     "replacement": "true",

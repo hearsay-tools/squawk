@@ -1,3 +1,4 @@
+import '../features/webhooks/capability.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
 import { randomUUID } from 'node:crypto';

@@ -1,18 +1,18 @@
-import { projectPaths } from '../project-paths.ts';
-import { productEnv } from '../core/product-env.ts';
-import type { Home } from '../home/home.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { productEnv } from '../../core/product-env.ts';
+import type { Home } from '../../home/home.ts';
 import { randomUUID } from 'node:crypto';
 import type { ApiRun, RunStatus, WebhookTrigger } from '@open-mercato/cezar-contract';
 import { DEFAULT_WEBHOOK_TRIGGERS, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
 import { pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
-import { projectStatus } from '../task-cli/projections.ts';
-import { registryEntry } from '../workspace/registry-entry.ts';
-import { taskWebhooks } from '../workspace/webhooks.ts';
-import { deriveRunContextEvents } from './event-history.ts';
-import type { RunLifecycleEvents, RunLifecycleSource } from './lifecycle.ts';
-import type { RunAccess, RunEventLog, RunLookup, RunWrites } from './ports.ts';
-import type { RunRecord } from './store.ts';
+import { projectStatus } from '../../task-cli/projections.ts';
+import { registryEntry } from '../../workspace/registry-entry.ts';
+import { taskWebhooks } from '../../workspace/webhooks.ts';
+import { deriveRunContextEvents } from '../../runs/event-history.ts';
+import type { RunLifecycleEvents, RunLifecycleSource } from '../../runs/lifecycle.ts';
+import type { RunAccess, RunEventLog, RunLookup, RunWrites } from '../../runs/ports.ts';
+import type { RunRecord } from '../../runs/store.ts';
 
 /**
  * Opted-in task webhooks from selected derived-state entries. One lifecycle subscriber queues
@@ -172,6 +172,12 @@ export class TaskWebhook {
     this.unsubscribe = lifecycle.subscribe({
       'run.created': ({ run }) => this.created(run),
       'run.updated': (update) => this.updated(update),
+      'run.event': ({ runId, event }) => {
+        if (!this.disposed && event.type === 'handoff' && event.notify === true) {
+          this.subscribed(runId, typeof event.message === 'string' ? event.message : undefined);
+        }
+      },
+      'store.closed': () => this.dispose(),
     });
   }
 
@@ -486,5 +492,5 @@ async function registryWebhooks(id: string, root: string, home: Home): Promise<{
   return entry ? { id: entry.id, webhooks: taskWebhooks(entry) } : undefined;
 }
 
-export { registryEntry } from '../workspace/registry-entry.ts';
+export { registryEntry } from '../../workspace/registry-entry.ts';
 

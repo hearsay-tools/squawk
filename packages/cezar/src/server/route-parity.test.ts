@@ -22,6 +22,7 @@ import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 import '../features/reports/register-http-routes.testkit.ts';
+import '../features/webhooks/register-http-routes.testkit.ts';
 import '../features/automations/http-routes.testkit.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 
