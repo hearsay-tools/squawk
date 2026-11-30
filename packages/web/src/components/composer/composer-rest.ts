@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react'
 
 /** The controls a phone shows at rest. Chrome focuses a button on press, so focusing one of these
  *  must not unfold the composer between the press and the click: the tap would miss. */
 const REST_CONTROLS = '[data-slot="composer-submit-row"], [data-slot="composer-dictation"], [data-folded]'
 /** A popup a control inside the composer opened: a picker menu renders in a portal on `body`. */
 const POPUP = '[role="menu"], [role="listbox"], [role="dialog"]'
+
+/** Whether the composer around a control rests now: a host control (the engine summary) folds back with it. */
+export const ComposerRestContext = createContext(false)
+
+export function useComposerAtRest(): boolean {
+  return useContext(ComposerRestContext)
+}
 
 function isRestControl(target: Element): boolean {
   return target.closest(REST_CONTROLS) !== null
@@ -26,8 +33,11 @@ export function composerOwns(root: Element, target: EventTarget | null): boolean
  * Native document listeners decide it from the DOM, because Radix moves focus into a menu while
  * React commits, when React reports no focus event.
  *
- * Focus on the field, an attach button, a picker or its menu starts the use. A press or focus
- * outside ends it, and so does the field losing focus to nothing (the soft keyboard closed).
+ * Focus on the field, an attach button, a picker or its menu starts the use, and so does a press
+ * on one of them: a phone can leave the focus in the field after a press outside, so a second
+ * press on the field brings no focus event. That press counts at its click, after the tap.
+ * A press or focus outside ends the use, and so does the field losing focus to nothing (the soft
+ * keyboard closed).
  */
 export function useComposerEngaged(enabled: boolean, rootRef: RefObject<HTMLElement | null>): boolean {
   const [engaged, setEngaged] = useState(false)
@@ -53,16 +63,20 @@ export function useComposerEngaged(enabled: boolean, rootRef: RefObject<HTMLElem
     const release = () => {
       pressing.current = false
     }
+    const onClick = (event: Event) => {
+      release()
+      if (owns(event.target) && !isRestControl(event.target as Element)) setEngaged(true)
+    }
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('focusin', onFocusIn, true)
     document.addEventListener('focusout', onFocusOut, true)
-    document.addEventListener('click', release, true)
+    document.addEventListener('click', onClick, true)
     document.addEventListener('pointercancel', release, true)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('focusout', onFocusOut, true)
-      document.removeEventListener('click', release, true)
+      document.removeEventListener('click', onClick, true)
       document.removeEventListener('pointercancel', release, true)
     }
   }, [enabled, rootRef])

@@ -32,7 +32,7 @@ import {
   type PendingAttachment,
 } from './composer-attachments'
 import { applyCompletion, detectTrigger, type TriggerState } from './composer-text'
-import { useComposerEngaged } from './composer-rest'
+import { ComposerRestContext, useComposerEngaged } from './composer-rest'
 import { useDictation } from './dictation'
 import {
   ComposerDictationButton,
@@ -744,62 +744,64 @@ export function Composer(props: ComposerProps) {
   )
 
   return (
-    <ComposerFrame
-      open={menuOpen}
-      onClose={closeMenu}
-      rootRef={rootRef}
-      disabled={disabled}
-      atRest={atRest}
-      onDrop={onDrop}
-      className={composerRootClass(executionOptions, sessionControls, disabled)}
-      menu={(
-        <ComposerMenuList
-          menuListRef={menuListRef}
-          trigger={trigger?.trigger}
-          activeValue={activeValue}
-          skillsPending={skills.isPending}
-          candidates={candidates}
-          onValueChange={setMenuValue}
-          onPick={pick}
-        />
-      )}
-    >
-      <ComposerEditor
-        mode={mode}
-        executionOptions={executionOptions}
-        sessionControls={sessionControls}
-        images={images}
-        onRemoveImage={(index) => { if (!editsBlocked()) setImages((current) => current.filter((_, item) => item !== index)) }}
-        textareaId={textareaId}
-        textareaRef={textareaRef}
-        text={text}
+    <ComposerRestContext value={atRest}>
+      <ComposerFrame
+        open={menuOpen}
+        onClose={closeMenu}
+        rootRef={rootRef}
         disabled={disabled}
-        retainDraftUntilSuccess={retainDraftUntilSuccess}
-        ariaLabel={ariaLabel}
-        disabledReason={disabledReason}
-        placeholder={placeholder}
-        onTextChange={(next) => { if (!editsBlocked()) { setText(next); syncTrigger() } }}
-        onKeyDown={onKeyDown}
-        onSelect={syncTrigger}
-        onPaste={(event) => {
-          const files = composerPasteFiles(event.clipboardData?.items)
-          if (files.length === 0) return
-          event.preventDefault()
-          addFiles(files)
-        }}
-        recording={recording}
-        onCancelDictation={dictation.cancel}
-        onInsertTranscript={() => insertTranscript(false)}
-        onInsertAndSend={() => insertTranscript(true)}
-        stopControl={stopControl}
-        footerStart={footerStart}
-        attachInputRef={attachInputRef}
-        addFiles={addFiles}
-        dictationButton={dictationButton}
-        submissionControls={submissionControls}
-        feedback={feedback}
-        agentOptions={agentOptions}
-      />
-    </ComposerFrame>
+        atRest={atRest}
+        onDrop={onDrop}
+        className={composerRootClass(executionOptions, sessionControls, disabled)}
+        menu={(
+          <ComposerMenuList
+            menuListRef={menuListRef}
+            trigger={trigger?.trigger}
+            activeValue={activeValue}
+            skillsPending={skills.isPending}
+            candidates={candidates}
+            onValueChange={setMenuValue}
+            onPick={pick}
+          />
+        )}
+      >
+        <ComposerEditor
+          mode={mode}
+          executionOptions={executionOptions}
+          sessionControls={sessionControls}
+          images={images}
+          onRemoveImage={(index) => { if (!editsBlocked()) setImages((current) => current.filter((_, item) => item !== index)) }}
+          textareaId={textareaId}
+          textareaRef={textareaRef}
+          text={text}
+          disabled={disabled}
+          retainDraftUntilSuccess={retainDraftUntilSuccess}
+          ariaLabel={ariaLabel}
+          disabledReason={disabledReason}
+          placeholder={placeholder}
+          onTextChange={(next) => { if (!editsBlocked()) { setText(next); syncTrigger() } }}
+          onKeyDown={onKeyDown}
+          onSelect={syncTrigger}
+          onPaste={(event) => {
+            const files = composerPasteFiles(event.clipboardData?.items)
+            if (files.length === 0) return
+            event.preventDefault()
+            addFiles(files)
+          }}
+          recording={recording}
+          onCancelDictation={dictation.cancel}
+          onInsertTranscript={() => insertTranscript(false)}
+          onInsertAndSend={() => insertTranscript(true)}
+          stopControl={stopControl}
+          footerStart={footerStart}
+          attachInputRef={attachInputRef}
+          addFiles={addFiles}
+          dictationButton={dictationButton}
+          submissionControls={submissionControls}
+          feedback={feedback}
+          agentOptions={agentOptions}
+        />
+      </ComposerFrame>
+    </ComposerRestContext>
   )
 }

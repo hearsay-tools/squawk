@@ -162,6 +162,15 @@ describe('the phone task composer', () => {
     pressOutside()
     expect(sample((value) => value.rest).attach).toBe(false)
 
+    // A phone can leave the focus in the field after a press outside: the next press on the field
+    // brings no focus event, and still starts the use.
+    browser.click('[data-slot="composer"] textarea')
+    sample((value) => value.focusInField && !value.rest)
+    browser.evaluate(`document.querySelector('[data-slot="thread-transcript"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`)
+    expect(sample((value) => value.rest).focusInField).toBe(true)
+    browser.click('[data-slot="composer"] textarea')
+    expect(sample((value) => !value.rest)).toMatchObject({ attach: true, focusInField: true })
+
     browser.fill('[data-slot="composer"] textarea', 'A draft that stays')
     pressOutside()
     expect(waitForSettledSample<{ rest: boolean; draft: string }>(browser, `(() => ({
@@ -188,6 +197,15 @@ describe('the phone task composer', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.textContent.includes('sonnet') && !document.querySelector('[role="menu"]')`)
     expect(sample().rest).toBe(false)
 
+    // Back at rest the pickers fold into the summary, which names the picked model.
+    pressOutside()
+    const folded = sample((value) => value.rest)
+    expect(folded).toMatchObject({ rest: true, folded: true })
+    expect(folded.dock).toBeLessThanOrEqual(110)
+    expect(folded.summary).toContain('sonnet')
+
+    browser.click('[data-slot="composer"] textarea')
+    sample((value) => !value.rest)
     browser.fill('[data-slot="composer"] textarea', 'Carry on. mock:cezar-done')
     browser.click('[data-slot="composer"] [aria-label="Send"]')
     const model = await pollFor(async (signal) => {

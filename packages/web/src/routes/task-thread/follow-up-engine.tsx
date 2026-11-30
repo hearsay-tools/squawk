@@ -23,6 +23,7 @@ import { useContinuationProvider } from './continuation-provider'
 import { isStoppedBeforeStarting, runActionFlags } from './run-actions'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { useComposerAtRest } from '@/components/composer/composer-rest'
 
 /** What the thread needs to offer Continue from its composer. */
 export interface ContinueAction {
@@ -308,10 +309,19 @@ export function useContinueAction(run: ApiRun): ContinueAction {
  * The runner, model and effort pills. On the review gate the gate itself is the thing to act on,
  * so the pills fold into one quiet summary line (`Claude Code · sonnet · auto ▾`) that sits in the
  * tool row; one click opens the three pickers and moves focus to the first one. A phone folds them
- * the same way in every state, so the composer stays short (hearsay-tools/squawk#4583).
+ * the same way in every state, and again when its composer returns to rest, so the composer stays
+ * short (hearsay-tools/squawk#4583).
  */
 function EngineControls({ compact, summary, children }: { compact: boolean; summary: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  // A phone composer that returns to rest folds the opened pickers back into the summary, which
+  // names the values picked. Desktop never rests, so the review gate keeps them open as today.
+  const atRest = useComposerAtRest()
+  const [wasAtRest, setWasAtRest] = useState(atRest)
+  if (atRest !== wasAtRest) {
+    setWasAtRest(atRest)
+    if (atRest) setOpen(false)
+  }
   const ref = useRef<HTMLDivElement>(null)
   const folded = compact && !open
   // The summary button unmounts on click, so focus follows to the first picker it opened.

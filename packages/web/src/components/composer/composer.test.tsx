@@ -966,6 +966,17 @@ describe('phone composer rest state', () => {
     expect(atRest()).toBe(false)
   })
 
+  it('starts the use on a press in a field that kept its focus through a press outside', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    fireEvent.pointerDown(document.body)
+    expect(atRest()).toBe(true)
+    expect(document.activeElement).toBe(textarea)
+    fireEvent.pointerDown(textarea)
+    fireEvent.click(textarea)
+    expect(atRest()).toBe(false)
+  })
+
   it('returns to rest on a press outside the composer', () => {
     const { textarea } = renderComposer({ phoneRest: true })
     act(() => textarea.focus())
