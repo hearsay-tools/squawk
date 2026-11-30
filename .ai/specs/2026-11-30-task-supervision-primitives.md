@@ -390,8 +390,9 @@ The owner decides each one in the spec of the epic named.
 
 ## Case tables
 
-This spec changes no code. Each epic's spec carries the tables that the Plan names, with every
-required case, and the owner reviews them before the epic starts.
+This spec changes no code. The spec of each epic from E2 to E6 carries the tables that the Plan
+names, with every required case, and the owner reviews them before the epic starts. E1 needs
+no table and has no spec.
 
 ### Removed rule text
 

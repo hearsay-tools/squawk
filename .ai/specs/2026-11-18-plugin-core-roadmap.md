@@ -467,8 +467,9 @@ The track has six epics and is not a numbered step. Its first epic moves shared 
 into the core and removes 23 baseline entries. Its next three epics give every task a
 result, a server-held wait and a verified removal, so the orchestrator MCP server gains them.
 Epic hearsay-tools/squawk#4589 tracks the whole track. Its first part is filed:
-hearsay-tools/squawk#4590. Each later part gets its issue when it can start. Each part's spec
-confirms its part of the design, and the task supervision spec says which part waits for
+hearsay-tools/squawk#4590. Each later part gets its issue when it can start. The first part changes no
+behavior and has no spec of its own. The spec of each later part confirms its part of the
+design, and the task supervision spec says which part waits for
 hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
 
 ## Evidence
