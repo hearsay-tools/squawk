@@ -10,6 +10,7 @@ import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinit
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
+import { checkLiveTopicRegistration, registerLiveTopic, type LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import { checkServerHookRegistration, registerServerHook, type ServerHookDefinition } from '../core/server-hook-registry.ts';
 import type { RunnerDefinition } from '../core/runner-definition.ts';
 import { checkRunnerRegistration, registerRunner } from '../core/runner-registry.ts';
@@ -27,6 +28,7 @@ export interface SquawkPluginApi {
   registerStepKind(step: StepKindDefinition): void;
   registerCliCommand(command: CliCommandDefinition): void;
   registerHttpRoute(route: HttpRouteDefinition): void;
+  registerLiveTopic(topic: LiveTopicDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
   registerCapability(capability: CapabilityDefinition): void;
   /** Add a git forge. A project's forge is the first registered forge whose `matchRemote` accepts its remote. */
@@ -73,6 +75,9 @@ const cliCommands: KeyedTable<CliCommandDefinition> = {
 const httpRoutes: KeyedTable<HttpRouteDefinition> = {
   name: 'HTTP routes', key: value => value.id, check: checkHttpRouteRegistration, commit: registerHttpRoute,
 };
+const liveTopics: KeyedTable<LiveTopicDefinition> = {
+  name: 'Live topics', key: value => value.id, check: checkLiveTopicRegistration, commit: registerLiveTopic,
+};
 const serverHooks: KeyedTable<ServerHookDefinition> = {
   name: 'Server hooks', key: value => value.id, check: checkServerHookRegistration, commit: registerServerHook,
 };
@@ -94,6 +99,7 @@ interface StagedPlugin {
   stepKinds: StepKindDefinition[];
   cliCommands: CliCommandDefinition[];
   httpRoutes: HttpRouteDefinition[];
+  liveTopics: LiveTopicDefinition[];
   serverHooks: ServerHookDefinition[];
   capabilities: CapabilityDefinition[];
   forges: ForgeDefinition[];
@@ -154,6 +160,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(cliCommands, staged.cliCommands);
   checkKeyed(httpRoutes, staged.httpRoutes);
   checkStagedHttpPaths(staged.httpRoutes);
+  checkKeyed(liveTopics, staged.liveTopics);
   checkKeyed(serverHooks, staged.serverHooks);
   checkKeyed(capabilities, staged.capabilities);
   checkKeyed(forges, staged.forges);
@@ -172,6 +179,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.stepKinds) stepKinds.commit(value);
   for (const value of staged.cliCommands) cliCommands.commit(value);
   for (const value of staged.httpRoutes) httpRoutes.commit(value);
+  for (const value of staged.liveTopics) liveTopics.commit(value);
   for (const value of staged.serverHooks) serverHooks.commit(value);
   for (const value of staged.capabilities) capabilities.commit(value);
   for (const value of staged.forges) forges.commit(value);
@@ -192,6 +200,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerStepKind: stage(staged.stepKinds),
     registerCliCommand: stage(staged.cliCommands),
     registerHttpRoute: stage(staged.httpRoutes),
+    registerLiveTopic: stage(staged.liveTopics),
     registerServerHook: stage(staged.serverHooks),
     registerCapability: stage(staged.capabilities),
     registerForge: stage(staged.forges),
@@ -209,6 +218,7 @@ export interface PluginContributions {
   stepKinds: string[];
   cliCommands: string[];
   httpRoutes: string[];
+  liveTopics: string[];
   serverHooks: string[];
   capabilities: string[];
   forges: string[];
@@ -225,6 +235,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     stepKinds: staged.stepKinds.map(value => value.kind),
     cliCommands: staged.cliCommands.map(value => value.name),
     httpRoutes: staged.httpRoutes.map(value => value.id),
+    liveTopics: staged.liveTopics.map(value => value.id),
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
     forges: staged.forges.map(value => value.id),
@@ -241,7 +252,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

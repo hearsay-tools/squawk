@@ -7,8 +7,8 @@
  * handlers is enforced in `packages/cezar/src/server/contract-parity.automations.test.ts`.
  */
 import type { Hono } from 'hono';
-import type { BlankEnv, Endpoint } from 'hono/types';
-import type { EmptyEndpoint, ErrorEndpoint, JsonEndpoint } from './route-types.ts';
+import type { BlankEnv } from 'hono/types';
+import type { EmptyEndpoint, ErrorEndpoint, JsonEndpoint, ScopeProjectRoutes } from './route-types.ts';
 import type {
   AutomationCheckRequest,
   AutomationCreateRequest,
@@ -27,27 +27,6 @@ import type {
   AutomationRunResponse,
   AutomationsResponse,
 } from '@open-mercato/cezar-contract/automations';
-
-type WithProjectParam<Input> = Input extends { param: infer P }
-  ? Omit<Input, 'param'> & { param: P & { projectId: string } }
-  : Input & { param: { projectId: string } };
-
-type ScopeEndpoint<E> = E extends {
-  input: infer I;
-  output: infer O;
-  outputFormat: infer F;
-  status: infer St;
-}
-  ? { input: WithProjectParam<I>; output: O; outputFormat: F; status: St }
-  : never;
-
-type ScopeProjectRoutes<S extends Record<string, Record<string, Endpoint>>> = {
-  [Path in keyof S as `/api/v1${Path & string}`]: S[Path];
-} & {
-  [Path in keyof S as `/api/v1/p/:projectId${Path & string}`]: {
-    [Method in keyof S[Path]]: ScopeEndpoint<S[Path][Method]>;
-  };
-};
 
 type IdParam = { param: { id: string } };
 type ReceiptParam = { param: { receiptId: string } };

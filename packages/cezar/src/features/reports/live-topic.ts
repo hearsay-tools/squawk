@@ -1,9 +1,8 @@
 import type { ReportsFrame, ReportsMetadata } from '@open-mercato/cezar-contract/reports';
-import { reportsIndex, type ReportsIndex } from '../features/reports/reports-index.ts';
-import type { SocketHub, TopicPublisher } from './ws.ts';
-import type { WorkspaceProjects } from './workspace-projects.ts';
+import type { LiveTopicDefinition, LiveTopicPublisher } from '../../plugin/index.ts';
+import { reportsIndex, type ReportsIndex } from './reports-index.ts';
 
-export function reportsPublisher(index: ReportsIndex): TopicPublisher {
+export function reportsPublisher(index: ReportsIndex): LiveTopicPublisher {
   return {
     snapshot: async () => ({ type: 'snapshot', ...index.state() }),
     start(publish) {
@@ -27,10 +26,13 @@ export function reportsPublisher(index: ReportsIndex): TopicPublisher {
   };
 }
 
-export function registerReportsTopic(hub: SocketHub, projects: Pick<WorkspaceProjects, 'resolveLiveProject'>): void {
-  hub.registerTopicFamily('reports:project:', async projectId => {
-    const project = await projects.resolveLiveProject(projectId);
+/** Project-scoped live topic `reports:project:<project id>`. */
+export const reportsLiveTopic: LiveTopicDefinition = {
+  id: 'reports',
+  scope: 'project',
+  loopbackReadable: false,
+  publisher(project) {
     if (project.store.unavailable) return undefined;
     return reportsPublisher(reportsIndex(project.store));
-  }, { loopbackReadable: false });
-}
+  },
+};

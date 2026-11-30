@@ -199,4 +199,33 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     const body = await search.json() as { runs: Array<{ id: string }> };
     expect(body.runs.map((run) => run.id)).toEqual([record.id]);
   });
+
+  it('resolves cockpitOrigin to "" on createApp without a listener and forwards an injected origin promise', async () => {
+    let defaultOrigin: Promise<string> | undefined;
+    createApp({
+      home: testHome(),
+      repoRoot,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      serverHooks: [{ id: 'default-origin', onAppCreated: (ctx) => { defaultOrigin = ctx.cockpitOrigin; } }],
+    });
+    expect(await defaultOrigin).toBe('');
+
+    let resolveOrigin!: (origin: string) => void;
+    const injected = new Promise<string>((resolve) => { resolveOrigin = resolve; });
+    let capturedOrigin: Promise<string> | undefined;
+    createApp({
+      home: testHome(),
+      repoRoot,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      cockpitOrigin: injected,
+      serverHooks: [{ id: 'injected-origin', onAppCreated: (ctx) => { capturedOrigin = ctx.cockpitOrigin; } }],
+    });
+    expect(capturedOrigin).toBe(injected);
+    resolveOrigin('http://127.0.0.1:4321');
+    expect(await capturedOrigin).toBe('http://127.0.0.1:4321');
+  });
 });

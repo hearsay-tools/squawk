@@ -1,4 +1,3 @@
-import { reportsIndex } from '../features/reports/reports-index.ts';
 import { projectPaths } from '../project-paths.ts';
 import { prepareHomeLifecycle } from '../home/entry.ts';
 import { defined } from '../core/defined.ts';
@@ -43,6 +42,8 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
   // addressed in `prepareManager`, before its recovery resumes anything.
   let cockpitOrigin: string | undefined;
+  let resolveCockpitOrigin!: (origin: string) => void;
+  const cockpitOriginPromise = new Promise<string>((resolve) => { resolveCockpitOrigin = resolve; });
   const addressManager = (project: { id: string; manager: Pick<RunManager, 'setCockpitAddress'> }) => {
     if (cockpitOrigin) project.manager.setCockpitAddress?.({ origin: cockpitOrigin, projectId: project.id });
   };
@@ -94,6 +95,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     workspaceEvents,
     socketHub,
     squawkPort,
+    cockpitOrigin: cockpitOriginPromise,
     workspaceProjects,
     archiveOnMergeChanged: () => archiveOnMerge.invalidate(),
   });
@@ -125,7 +127,6 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     projectsReady,
   });
   const startBackgroundServices = () => {
-    if (deps.store && !deps.store.unavailable) reportsIndex(deps.store).start();
     void registeredProjects().then(async (projects) => {
       const all = deps.repoRoot === undefined || projects.some((project) => project.root === deps.repoRoot)
         ? projects : [{ id: bootProjectId ?? 'default', root: deps.repoRoot, status: 'ok' as const }, ...projects];
@@ -155,6 +156,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     resolveProject: (projectId) => workspaceProjects.lookupProject(projectId),
   });
   server.once('close', () => {
+    resolveCockpitOrigin('');
     resolveProjectsReady([]);
     archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void deps.delegation?.close();
     socketHub.close();
@@ -164,7 +166,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // The one `upgrade` listener: the subscription bus and the preview's sockets (hearsay-tools/cezarion#781).
   attachUpgradeRouter(server, [socketHubRoute(socketHub, (req) => verifyWsUpgrade(req, deps.bindHost)), ...previewSockets.routes]);
   const shutdownForRestart = async (): Promise<void> => {
-    lifecycle.stop(); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop();
+    lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
     deps.store?.persistence.flush();
     socketHub.close();
@@ -189,6 +191,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     const bound = address && typeof address === 'object' ? address.port : port;
     listeningPort = bound;
     cockpitOrigin = cockpitOriginFor(deps.bindHost, bound);
+    resolveCockpitOrigin(cockpitOrigin);
     taskWebhooks.setOrigin(cockpitOrigin);
     if (bootProjectId !== undefined && deps.manager) addressManager({ id: bootProjectId, manager: deps.manager });
     for (const id of sharedContexts.ids()) {

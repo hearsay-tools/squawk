@@ -15,7 +15,7 @@ import { publishRunWrite, snapshotRun } from '../runs/lifecycle.ts';
 import { RunDatabase } from '../runs/run-database.ts';
 import { encodeRunRow } from '../runs/run-row.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { reportsPublisher } from './reports-topic.ts';
+import { reportsPublisher } from '../features/reports/live-topic.ts';
 
 /**
  * The store the index reads, over a real runs database and with no `RunStore`: each write commits

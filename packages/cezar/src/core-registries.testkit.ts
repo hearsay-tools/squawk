@@ -5,6 +5,7 @@ import { sealCapabilities } from './core/capability-registry.ts';
 import { forgesSealed, sealForges } from './core/forge-registry.ts';
 import { sealTaskFileKinds, taskFileKindsSealed } from './task-files/kind.ts';
 import { sealLaunchParts } from './core/launch-registry.ts';
+import { liveTopicsSealed, sealLiveTopics } from './core/live-topic-registry.ts';
 import { sealServerHooks } from './core/server-hook-registry.ts';
 import { sealWaitKinds } from './workflows/run/wait-kind-registry.ts';
 import { registerCoreWaitKinds, registerSubagentWaitKind } from './workflows/run/wait-kinds.ts';
@@ -27,6 +28,8 @@ sealRunSlots();
 sealLaunchParts();
 
 sealServerHooks();
+
+if (!liveTopicsSealed()) sealLiveTopics();
 
 sealCapabilities();
 

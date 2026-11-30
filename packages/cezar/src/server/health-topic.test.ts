@@ -1,3 +1,4 @@
+import '../features/reports/live-topic.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';

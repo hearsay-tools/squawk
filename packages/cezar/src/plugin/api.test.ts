@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -13,6 +13,7 @@ async function fresh() {
   const steps = await import('../workflows/step-kind-registry.ts');
   const cli = await import('../core/cli-registry.ts');
   const httpRoutes = await import('../core/http-route-registry.ts');
+  const liveTopics = await import('../core/live-topic-registry.ts');
   const serverHooks = await import('../core/server-hook-registry.ts');
   const capabilities = await import('../core/capability-registry.ts');
   const forges = await import('../core/forge-registry.ts');
@@ -22,7 +23,7 @@ async function fresh() {
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -30,6 +31,7 @@ async function fresh() {
       steps: steps.knownStepKinds(),
       cli: cli.registeredCliCommands().map(command => command.name),
       httpRoutes: httpRoutes.registeredHttpRoutes().map(route => route.id),
+      liveTopics: liveTopics.registeredLiveTopics().map(topic => topic.id),
       serverHooks: serverHooks.registeredServerHooks().map(hook => hook.id),
       capabilities: capabilities.registeredCapabilities().map(cap => cap.name),
       forges: forges.registeredForges().map(forge => forge.id),
@@ -38,7 +40,7 @@ async function fresh() {
       launch: launch.registeredLaunchParts().map(part => part.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, serverHooks, capabilities, forges, slots, lifecycle, launch, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges, slots, lifecycle, launch, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -47,6 +49,7 @@ const wait = (kind: string, requestKinds = [kind]) => ({ kind, requestKinds, isP
 const step = (kind: string): StepKindDefinition => ({ kind, requiresRunner: false, execute: async () => ({ kind: 'next' }) });
 const command = (name: string) => ({ name }) as unknown as CliCommandDefinition;
 const httpRoute = (id: string, path = `/api/v1/${id}`): HttpRouteDefinition => ({ id, method: 'POST', path, handle: () => new Response('ok') });
+const liveTopic = (id: string): LiveTopicDefinition => ({ id, scope: 'project', publisher: () => ({ snapshot: async () => ({}), start: () => () => undefined }) });
 const serverHook = (id: string): ServerHookDefinition => ({ id, onAppCreated: () => {} });
 const capability = (name: string): CapabilityDefinition => ({ name, evaluate: () => true });
 const forge = (id: string): ForgeDefinition => ({
@@ -66,6 +69,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerStepKind(step('fixture-step'));
     api.registerCliCommand(command('fixture-cmd'));
     api.registerHttpRoute(httpRoute('fixture-route'));
+    api.registerLiveTopic(liveTopic('fixture-topic'));
     api.registerServerHook(serverHook('fixture-hook'));
     api.registerCapability(capability('fixture-cap'));
     api.registerForge(forge('fixture-forge'));
@@ -76,7 +80,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -87,6 +91,7 @@ describe('runPluginSetup', () => {
       env.steps.checkStepKindRegistration(step('fixture-step'));
       env.cli.checkCliCommandRegistration(command('fixture-cmd'));
       env.httpRoutes.checkHttpRouteRegistration(httpRoute('fixture-route'));
+      env.liveTopics.checkLiveTopicRegistration(liveTopic('fixture-topic'));
       env.serverHooks.checkServerHookRegistration(serverHook('fixture-hook'));
       env.capabilities.checkCapabilityRegistration(capability('fixture-cap'));
       env.forges.checkForgeRegistration(forge('fixture-forge'));
@@ -95,7 +100,7 @@ describe('runPluginSetup', () => {
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
     });
   });
 
@@ -122,6 +127,13 @@ describe('runPluginSetup', () => {
     ['an HTTP route outside /api/v1/', api => api.registerHttpRoute(httpRoute('bad-path', '/mcp')), /path must start with '\/api\/v1\/'/],
     ['an HTTP bundle with an invalid scope', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'global', createRoutes: () => ({}) } as unknown as HttpRouteDefinition), /unsupported scope/],
     ['an HTTP bundle without createRoutes', api => api.registerHttpRoute({ kind: 'bundle', id: 'bad-bundle', scope: 'project' } as unknown as HttpRouteDefinition), /createRoutes function/],
+    ['a duplicate live topic id in the plugin', api => api.registerLiveTopic(liveTopic('fixture-topic')), /registers 'fixture-topic' twice/],
+    ['a live topic id that is not a lowercase slug', api => api.registerLiveTopic(liveTopic('Bad:Topic')), /lowercase slug/],
+    ['a reserved live topic id (activity)', api => api.registerLiveTopic(liveTopic('activity')), /reserved for core/],
+    ['a reserved live topic id (health)', api => api.registerLiveTopic(liveTopic('health')), /reserved for core/],
+    ['a reserved live topic id (home)', api => api.registerLiveTopic(liveTopic('home')), /reserved for core/],
+    ['a live topic with an invalid scope', api => api.registerLiveTopic({ ...liveTopic('bad-scope'), scope: 'workspace' } as unknown as LiveTopicDefinition), /unsupported scope/],
+    ['a live topic without a publisher', api => api.registerLiveTopic({ id: 'no-pub', scope: 'project' } as unknown as LiveTopicDefinition), /publisher function/],
     ['a duplicate server hook id in the plugin', api => api.registerServerHook(serverHook('fixture-hook')), /registers 'fixture-hook' twice/],
     ['an async onAppCreated server hook', api => api.registerServerHook({ id: 'async-hook', onAppCreated: async () => {} } as unknown as ServerHookDefinition), /must be synchronous/],
     ['an empty launch part id', api => api.registerLaunchPart(launchPart('')), /Launch parts: invalid id/],
@@ -167,6 +179,17 @@ describe('runPluginSetup', () => {
     const contributions = await other.runPluginSetup(api => { api.registerForge(forge('b')); api.registerForge(forge('a')); });
     expect(contributions.forges).toEqual(['b', 'a']);
     expect(other.committed().forges).toEqual(['b', 'a']);
+  });
+
+  it('commits nothing when a live topic already holds the id, and reports committed live topics', async () => {
+    const env = await fresh();
+    env.liveTopics.registerLiveTopic(liveTopic('fixture-topic'));
+    await expect(env.runPluginSetup(everywhere())).rejects.toThrow(/Live topics: conflicting registration for 'fixture-topic'/);
+    expect(env.committed()).toEqual({ ...empty, liveTopics: ['fixture-topic'] });
+    const other = await fresh();
+    const contributions = await other.runPluginSetup(api => { api.registerLiveTopic(liveTopic('b-topic')); api.registerLiveTopic(liveTopic('a-topic')); });
+    expect(contributions.liveTopics).toEqual(['b-topic', 'a-topic']);
+    expect(other.committed().liveTopics).toEqual(['b-topic', 'a-topic']);
   });
 
   it('commits nothing when a live wait kind owns a staged request kind', async () => {

@@ -1,4 +1,3 @@
-import type { reportsResponseSchema, reportsStateSchema } from '@open-mercato/cezar-contract/reports';
 import type { JSONParsed } from 'hono/utils/types';
 import type { InferResponseType } from 'hono/client';
 import { hc } from 'hono/client';
@@ -60,9 +59,6 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
 
   type Runs = typeof client.api.v1.runs;
   type Run = Runs[':id'];
-
-  type _ReportsState = Assert<Exact<z.infer<typeof reportsStateSchema>, InferResponseType<(typeof client.api.v1)['reports']['state']['$get'], 200>>>;
-  type _Reports = Assert<Exact<z.infer<typeof reportsResponseSchema>, InferResponseType<(typeof client.api.v1)['reports']['$get'], 200>>>;
 
   type RunsList200 = InferResponseType<Runs['$get'], 200>;
   type RunSummaries200 = InferResponseType<(typeof client.api.v1)['run-summaries']['$get'], 200>;
