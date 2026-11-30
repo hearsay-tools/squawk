@@ -1,7 +1,8 @@
 # Multi-host cockpit — working plan
-Status: draft
+Status: active
 
-Working plan for [the multi-host cockpit spec](2026-11-30-multi-host-cockpit.md). Delete this
+Working plan for [the multi-host cockpit spec](2026-11-30-multi-host-cockpit.md), epic
+hearsay-tools/squawk#4536. Delete this
 file when slice S6 merges and the spec moves to `Status: done`. Paths are under
 `packages/cezar/` unless noted.
 
@@ -25,7 +26,7 @@ no saved host, every slice leaves shipped behavior unchanged.
 
 ## Slices
 
-### S1 — Host registry and trust rules
+### S1 — Host registry and trust rules (hearsay-tools/squawk#4537)
 
 - Add `src/features/hosts/` as a bundled feature and its `feature:hosts` row in
   `src/lint/layers.json`. `cez/bundled-feature-import` keeps a zero baseline.
@@ -42,7 +43,7 @@ no saved host, every slice leaves shipped behavior unchanged.
   home), route tests for the `409` matrix in local, hosted and granted mode, `hsq plugins` lists
   `hosts` as bundled, a boot without the folder succeeds.
 
-### S2 — A server with no boot project
+### S2 — A server with no boot project (hearsay-tools/squawk#4538)
 
 - The boot project becomes optional: `ServerPluginContext.projects.boot` and `bootProjectId`
   (`src/core/server-hook-registry.ts`), the project routes' `bootProject`, and every reader in
@@ -59,7 +60,7 @@ no saved host, every slice leaves shipped behavior unchanged.
   no boot project; a browser spec for the empty state; the saved-state rule holds: a home that
   has projects opens them unchanged.
 
-### S3 — SSH bootstrap, tunnel and host states
+### S3 — SSH bootstrap, tunnel and host states (hearsay-tools/squawk#4539)
 
 - Probe, install, adopt or start, tunnel and verify, as spec section 2 describes. Every SSH call
   uses `BatchMode=yes` and a deadline.
@@ -89,7 +90,7 @@ no saved host, every slice leaves shipped behavior unchanged.
   process is left; on a machine with no user systemd, the second method survives; a second
   connect adopts the running server.
 
-### S4 — Gateway and the cockpit under a host prefix
+### S4 — Gateway and the cockpit under a host prefix (hearsay-tools/squawk#4540)
 
 - `ALL /api/v1/hosts/:hostId/api/v1/*` through `registerHttpRoute`: streamed request and
   response, the fixed request header list, no `Origin`, no `Cookie`, no `Authorization`, the
@@ -111,7 +112,7 @@ no saved host, every slice leaves shipped behavior unchanged.
   appearance row; browser screenshots of the rail, a remote task and the offline banner in
   light and dark.
 
-### S5 — Merged task index, search, attention and row actions
+### S5 — Merged task index, search, attention and row actions (hearsay-tools/squawk#4541)
 
 - The main server keeps each connected host's task index in memory: read on connect, refreshed
   when the host's workspace event feed reports a change, marked `stale` when the host is not
@@ -128,7 +129,7 @@ no saved host, every slice leaves shipped behavior unchanged.
   unchanged; a benchmark with several hosts and several thousand rows per host before the page
   change, with the numbers in the PR.
 
-### S6 — Run on, live acceptance and close-out
+### S6 — Run on, live acceptance and close-out (hearsay-tools/squawk#4542)
 
 - **Run on** in the composer at the root: hosts that have a project with the same repository
   identity. The draft text moves to the chosen host's composer.

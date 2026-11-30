@@ -1,13 +1,16 @@
 # Multi-host cockpit (remote execution on full Squawk servers)
-Status: draft
+Status: active
 
 Track: remote execution of [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md#track-remote-execution).
 Builds on [ADR 0055](../../docs/adr/0055-grant-remote-settings-administration-from-the-host.md),
 [ADR 0065](../../docs/adr/0065-define-the-core-by-a-layer-map.md),
 [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md) and the
 [orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
+Epic: hearsay-tools/squawk#4536. Slices: hearsay-tools/squawk#4537 (S1), hearsay-tools/squawk#4538 (S2), hearsay-tools/squawk#4539 (S3), hearsay-tools/squawk#4540 (S4),
+hearsay-tools/squawk#4541 (S5) and hearsay-tools/squawk#4542 (S6).
 Baseline: `main` at `cad0e7566` (2026-11-29). Owner decisions from 2026-11-29 and 2026-11-30
-(task `a3af5a68`). Paths are under `packages/cezar/` unless noted.
+(task `a3af5a68`); the owner approved this spec on 2026-11-30. Paths are under `packages/cezar/`
+unless noted.
 
 ## Goal
 
@@ -414,12 +417,12 @@ host, nothing changes. Details and shared files are in
 
 | Slice | Scope | Proves |
 | --- | --- | --- |
-| S1 | `features/hosts/`: registry file, `hsq host add\|list\|remove`, host routes with the ADR 0055 gate, identity route | Trust rules; no host, no change |
-| S2 | A server with no boot project: the plugin context, the routes and the cockpit accept zero projects | A hosted server starts with an empty project list |
-| S3 | SSH bootstrap: runtime archive, start claim, tunnel supervisor, host states, `hsq host test\|start\|stop\|update` | A real machine reaches `connected`; the server outlives the SSH session; a stopped host stays stopped |
-| S4 | Gateway route, cockpit under `/h/<hostId>`, per-host client state, project rail with hosts, offline banner | The spike's task flow in product code |
-| S5 | Merged task index, search, attention and row actions at the root | One list over all hosts; an action reaches the row's host |
-| S6 | **Run on** in the composer, live acceptance on a real machine, ADR, docs | Done when |
+| S1, hearsay-tools/squawk#4537 | `features/hosts/`: registry file, `hsq host add\|list\|remove`, host routes with the ADR 0055 gate, identity route | Trust rules; no host, no change |
+| S2, hearsay-tools/squawk#4538 | A server with no boot project: the plugin context, the routes and the cockpit accept zero projects | A hosted server starts with an empty project list |
+| S3, hearsay-tools/squawk#4539 | SSH bootstrap: runtime archive, start claim, tunnel supervisor, host states, `hsq host test\|start\|stop\|update` | A real machine reaches `connected`; the server outlives the SSH session; a stopped host stays stopped |
+| S4, hearsay-tools/squawk#4540 | Gateway route, cockpit under `/h/<hostId>`, per-host client state, project rail with hosts, offline banner | The spike's task flow in product code |
+| S5, hearsay-tools/squawk#4541 | Merged task index, search, attention and row actions at the root | One list over all hosts; an action reaches the row's host |
+| S6, hearsay-tools/squawk#4542 | **Run on** in the composer, live acceptance on a real machine, ADR, docs | Done when |
 
 ## Case tables
 
