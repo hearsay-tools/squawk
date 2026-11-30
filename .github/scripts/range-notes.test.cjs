@@ -50,7 +50,7 @@ test('an empty range adds a note that nothing was checked and how to name a base
     + ' When the commits to check are already on origin/main, pass --base <ref> with the commit before them, such as the phase start SHA.']);
 });
 
-test('dirty paths hold modified, staged, untracked and renamed files, with spaces kept', (t) => {
+test('dirty paths hold modified, staged, untracked and renamed files, both rename paths, with spaces kept', (t) => {
   const repo = fixtureRepo(t);
   repo.commit({ 'kept.md': 'one\n', 'old name.md': 'moved\n', 'code.ts': 'x\n' });
   repo.write('kept.md', 'edited\n');
@@ -59,7 +59,7 @@ test('dirty paths hold modified, staged, untracked and renamed files, with space
   repo.write('deep/dir/new.md', 'untracked\n');
   repo.write('code.ts', 'y\n');
   repo.git('add', 'code.ts');
-  assert.deepEqual(dirtyPaths((args) => execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8' })).sort(), ['code.ts', 'deep/dir/new.md', 'docs/new name.md', 'kept.md']);
+  assert.deepEqual(dirtyPaths((args) => execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8' })).sort(), ['code.ts', 'deep/dir/new.md', 'docs/new name.md', 'kept.md', 'old name.md']);
 });
 
 test('the warning lists only the files the gate reads, at most five, and the rest as a count', (t) => {
@@ -84,4 +84,13 @@ test('the warning stays off when the gate did not judge HEAD or runs in GitHub A
   assert.equal(notesFor(repo, base, head).notes.length, 1);
   assert.deepEqual(notesFor(repo, base, head, { headIsWorkingTree: false }).notes, []);
   assert.deepEqual(notesFor(repo, base, head, { env: { GITHUB_ACTIONS: 'true' } }).notes, []);
+});
+
+test('a rename out of the files the gate reads still warns, naming the source path', (t) => {
+  const repo = fixtureRepo(t);
+  const base = repo.commit({ 'seed.md': 'seed\n' });
+  const head = repo.commit({ 'seed.md': 'next\n' });
+  repo.git('mv', 'seed.md', 'seed.txt');
+  const [warning] = notesFor(repo, base, head).notes;
+  assert.match(warning, /^warning: 1 file with uncommitted or untracked changes was not checked: seed\.md\. /);
 });

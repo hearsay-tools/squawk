@@ -5,7 +5,7 @@ const { execFileSync } = require('node:child_process');
 
 const SHOWN = 5;
 
-/** Paths with uncommitted or untracked changes. A rename or copy names its new path. */
+/** Paths with uncommitted or untracked changes. A rename or copy names its new and its source path. */
 function dirtyPaths(git) {
   const fields = git(['status', '--porcelain=v1', '-z', '--untracked-files=all']).split('\0');
   const paths = [];
@@ -13,7 +13,7 @@ function dirtyPaths(git) {
     const entry = fields[i];
     if (entry.length < 4) continue;
     paths.push(entry.slice(3));
-    if (/[RC]/.test(entry.slice(0, 2))) i++; // The next field is the source path.
+    if (/[RC]/.test(entry.slice(0, 2)) && fields[i + 1]) paths.push(fields[++i]); // The next field is the source path.
   }
   return paths;
 }
