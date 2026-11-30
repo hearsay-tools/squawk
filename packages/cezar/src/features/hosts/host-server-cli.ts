@@ -8,7 +8,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
 import {
   hostServerEnsureResultSchema,
   hostServerInstallRuntimeResultSchema,
@@ -20,6 +19,13 @@ import {
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { HostServerStoreError } from '../../host-server-store.ts';
+import {
+  HostCliUsageError,
+  isHostCliHelp,
+  parseStrictHostArgs,
+  resolveHostCliIo,
+  type HostCliIo,
+} from './cli.ts';
 import {
   ensureHostServer,
   getHostServerStatus,
@@ -55,13 +61,6 @@ export interface HostServerCliDeps {
   readOwnVersion?: () => string;
 }
 
-interface CliIo {
-  stdout(line: string): void;
-  stderr(line: string): void;
-}
-
-class HostServerCliUsageError extends Error {}
-
 function readPackageVersion(): string {
   try {
     const pkg = JSON.parse(readFileSync(join(defaultRunningPackageRoot(), 'package.json'), 'utf8')) as {
@@ -76,22 +75,22 @@ function readPackageVersion(): string {
 function parsePositiveInt(value: string | undefined, flag: string, max?: number): number | undefined {
   if (value === undefined) return undefined;
   if (!/^[1-9]\d*$/.test(value)) {
-    throw new HostServerCliUsageError(`${flag} must be a positive integer, not "${value}"`);
+    throw new HostCliUsageError(`${flag} must be a positive integer, not "${value}"`);
   }
   const num = Number(value);
   if (!Number.isSafeInteger(num) || (max !== undefined && num > max)) {
-    throw new HostServerCliUsageError(`${flag} is out of range: "${value}"`);
+    throw new HostCliUsageError(`${flag} is out of range: "${value}"`);
   }
   return num;
 }
 
 function requireStarterId(value: string | undefined, action: string): string {
   if (value === undefined) {
-    throw new HostServerCliUsageError(`${action} requires --starter-id <id>`);
+    throw new HostCliUsageError(`${action} requires --starter-id <id>`);
   }
   const parsed = hostStarterInstallIdSchema.safeParse(value);
   if (!parsed.success) {
-    throw new HostServerCliUsageError(`--starter-id: ${parsed.error.issues[0]?.message ?? 'invalid starter id'}`);
+    throw new HostCliUsageError(`--starter-id: ${parsed.error.issues[0]?.message ?? 'invalid starter id'}`);
   }
   return parsed.data;
 }
@@ -100,45 +99,34 @@ function parseOptionalStarterId(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const parsed = hostStarterInstallIdSchema.safeParse(value);
   if (!parsed.success) {
-    throw new HostServerCliUsageError(`--starter-id: ${parsed.error.issues[0]?.message ?? 'invalid starter id'}`);
+    throw new HostCliUsageError(`--starter-id: ${parsed.error.issues[0]?.message ?? 'invalid starter id'}`);
   }
   return parsed.data;
 }
 
 function parseHostServerArgv(argv: string[]) {
-  try {
-    return parseArgs({
-      args: argv,
-      options: {
-        'starter-id': { type: 'string' },
-        port: { type: 'string' },
-        'timeout-ms': { type: 'string' },
-        'grace-ms': { type: 'string' },
-        version: { type: 'string' },
-        staged: { type: 'string' },
-        json: { type: 'boolean', default: false },
-        help: { type: 'boolean', short: 'h', default: false },
-      },
-      allowPositionals: true,
-      strict: true,
-    });
-  } catch (error) {
-    throw new HostServerCliUsageError(error instanceof Error ? error.message : 'invalid arguments');
-  }
+  return parseStrictHostArgs(argv, {
+    'starter-id': { type: 'string' },
+    port: { type: 'string' },
+    'timeout-ms': { type: 'string' },
+    'grace-ms': { type: 'string' },
+    version: { type: 'string' },
+    staged: { type: 'string' },
+  });
 }
 
 type ParsedValues = ReturnType<typeof parseHostServerArgv>['values'];
 
 function ensureNoUnexpectedArgs(rest: readonly string[], action: string): void {
   if (rest.length > 0) {
-    throw new HostServerCliUsageError(`${action}: unexpected argument "${rest[0]}"`);
+    throw new HostCliUsageError(`${action}: unexpected argument "${rest[0]}"`);
   }
 }
 
 async function handleEnsure(
   values: ParsedValues,
   home: Home,
-  io: CliIo,
+  io: HostCliIo,
   env: NodeJS.ProcessEnv,
   deps: HostServerCliDeps,
 ): Promise<number> {
@@ -169,7 +157,7 @@ async function handleEnsure(
 async function handleStatus(
   values: ParsedValues,
   home: Home,
-  io: CliIo,
+  io: HostCliIo,
   deps: HostServerCliDeps,
 ): Promise<number> {
   const starterInstallId = parseOptionalStarterId(values['starter-id']);
@@ -189,7 +177,7 @@ async function handleStatus(
 async function handleStop(
   values: ParsedValues,
   home: Home,
-  io: CliIo,
+  io: HostCliIo,
   deps: HostServerCliDeps,
 ): Promise<number> {
   const starterInstallId = requireStarterId(values['starter-id'], 'stop');
@@ -208,7 +196,7 @@ async function handleStop(
 function handleResume(
   values: ParsedValues,
   home: Home,
-  io: CliIo,
+  io: HostCliIo,
 ): number {
   const starterInstallId = requireStarterId(values['starter-id'], 'resume');
   const result = hostServerResumeResultSchema.parse(resumeHostServerAction(home, starterInstallId));
@@ -223,14 +211,14 @@ function handleResume(
 async function handleInstallRuntime(
   values: ParsedValues,
   home: Home,
-  io: CliIo,
+  io: HostCliIo,
   deps: HostServerCliDeps,
 ): Promise<number> {
   if (!values.version) {
-    throw new HostServerCliUsageError('install-runtime requires --version <ver>');
+    throw new HostCliUsageError('install-runtime requires --version <ver>');
   }
   if (!values.staged) {
-    throw new HostServerCliUsageError('install-runtime requires --staged <dir>');
+    throw new HostCliUsageError('install-runtime requires --staged <dir>');
   }
   const installed = await finalizeStagedRuntime({
     home,
@@ -252,14 +240,14 @@ async function handleInstallRuntime(
   return 0;
 }
 
-function reportCliError(error: unknown, action: string | undefined, json: boolean, io: CliIo): number {
+function reportCliError(error: unknown, action: string | undefined, json: boolean, io: HostCliIo): number {
   const message = error instanceof Error ? error.message : String(error);
-  const exitCode = error instanceof HostServerCliUsageError ? 64 : 1;
+  const exitCode = error instanceof HostCliUsageError ? 64 : 1;
   if (json) {
     if (action === 'ensure') {
       const code = error instanceof HostServerStoreError && error.code === 'unreadable'
         ? 'unreadable-store'
-        : error instanceof HostServerCliUsageError
+        : error instanceof HostCliUsageError
           ? 'invalid-input'
           : 'start-failed';
       io.stdout(JSON.stringify({
@@ -273,7 +261,7 @@ function reportCliError(error: unknown, action: string | undefined, json: boolea
         ? (error.code === 'unreadable' ? 'unreadable-store' : 'invalid-input')
         : error instanceof RuntimeArchiveError
           ? error.code
-          : error instanceof HostServerCliUsageError
+          : error instanceof HostCliUsageError
             ? 'invalid-input'
             : 'error';
       io.stdout(JSON.stringify({
@@ -285,7 +273,7 @@ function reportCliError(error: unknown, action: string | undefined, json: boolea
     }
   } else {
     io.stderr(message);
-    if (error instanceof HostServerCliUsageError) io.stderr(`\n${HOST_SERVER_CLI_USAGE}`);
+    if (error instanceof HostCliUsageError) io.stderr(`\n${HOST_SERVER_CLI_USAGE}`);
   }
   return exitCode;
 }
@@ -295,11 +283,8 @@ export async function runHostServerCommand(
   env: NodeJS.ProcessEnv,
   deps: HostServerCliDeps = {},
 ): Promise<number> {
-  const io: CliIo = {
-    stdout: deps.stdout ?? ((line) => console.log(line)),
-    stderr: deps.stderr ?? ((line) => console.error(line)),
-  };
-  if (argv.length === 0 || argv[0] === 'help' || argv.includes('--help') || argv.includes('-h')) {
+  const io = resolveHostCliIo(deps);
+  if (isHostCliHelp(argv)) {
     io.stdout(HOST_SERVER_CLI_USAGE);
     return 0;
   }
@@ -321,7 +306,7 @@ export async function runHostServerCommand(
     if (action === 'stop') return await handleStop(values, home, io, deps);
     if (action === 'resume') return handleResume(values, home, io);
     if (action === 'install-runtime') return await handleInstallRuntime(values, home, io, deps);
-    throw new HostServerCliUsageError(`unknown host-server subcommand: ${action}`);
+    throw new HostCliUsageError(`unknown host-server subcommand: ${action}`);
   } catch (error) {
     return reportCliError(error, action, wantsJson, io);
   }

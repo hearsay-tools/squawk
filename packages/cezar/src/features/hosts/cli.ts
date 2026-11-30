@@ -4,7 +4,7 @@
  * Host-operator CLI for managing `<config>/hosts.json` directly through `HomeStore`.
  * Works with no cockpit running; running cockpits of the same home see updates on the next read.
  */
-import { parseArgs } from 'node:util';
+import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { HOST_NOT_CONNECTED_REASON, type HostEntry } from '@open-mercato/cezar-contract/hosts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
@@ -23,12 +23,40 @@ export interface HostCliDeps {
   stderr?: (line: string) => void;
 }
 
-interface HostCliIo {
+export interface HostCliIo {
   stdout(line: string): void;
   stderr(line: string): void;
 }
 
-class HostCliUsageError extends Error {}
+export class HostCliUsageError extends Error {}
+
+export function resolveHostCliIo(deps: Pick<HostCliDeps, 'stdout' | 'stderr'>): HostCliIo {
+  return {
+    stdout: deps.stdout ?? ((line) => console.log(line)),
+    stderr: deps.stderr ?? ((line) => console.error(line)),
+  };
+}
+
+export function isHostCliHelp(argv: readonly string[]): boolean {
+  return argv.length === 0 || argv[0] === 'help' || argv.includes('--help') || argv.includes('-h');
+}
+
+export function parseStrictHostArgs<T extends ParseArgsOptionsConfig>(argv: string[], options: T) {
+  try {
+    return parseArgs({
+      args: argv,
+      options: {
+        ...options,
+        json: { type: 'boolean', default: false },
+        help: { type: 'boolean', short: 'h', default: false },
+      },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (error) {
+    throw new HostCliUsageError(error instanceof Error ? error.message : 'invalid arguments');
+  }
+}
 
 function parsePortFlag(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
@@ -39,22 +67,11 @@ function parsePortFlag(value: string | undefined): number | undefined {
 }
 
 function parseHostArgv(argv: string[]) {
-  try {
-    return parseArgs({
-      args: argv,
-      options: {
-        id: { type: 'string' },
-        label: { type: 'string' },
-        port: { type: 'string' },
-        json: { type: 'boolean', default: false },
-        help: { type: 'boolean', short: 'h', default: false },
-      },
-      allowPositionals: true,
-      strict: true,
-    });
-  } catch (error) {
-    throw new HostCliUsageError(error instanceof Error ? error.message : 'invalid arguments');
-  }
+  return parseStrictHostArgs(argv, {
+    id: { type: 'string' },
+    label: { type: 'string' },
+    port: { type: 'string' },
+  });
 }
 
 function formatHostRow(entry: HostEntry, idWidth: number, labelWidth: number): string {
@@ -153,11 +170,8 @@ export async function runHostCommand(
   _env: NodeJS.ProcessEnv,
   deps: HostCliDeps = {},
 ): Promise<number> {
-  const io: HostCliIo = {
-    stdout: deps.stdout ?? ((line) => console.log(line)),
-    stderr: deps.stderr ?? ((line) => console.error(line)),
-  };
-  if (argv.length === 0 || argv[0] === 'help' || argv.includes('--help') || argv.includes('-h')) {
+  const io = resolveHostCliIo(deps);
+  if (isHostCliHelp(argv)) {
     io.stdout(HOST_CLI_USAGE);
     return 0;
   }
