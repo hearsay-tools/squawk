@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runSubcommand } from './subcommands.ts';
-import { artifactDirectory } from './task-files/store.ts';
+import { artifactDirectory } from './task-files/artifact-kind.ts';
 
 const reads = vi.hoisted(() => ({ home: '', paths: [] as string[],
   observe(path: unknown) {

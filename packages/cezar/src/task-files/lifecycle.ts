@@ -1,27 +1,10 @@
-import { mkdirSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { artifactDirectory } from './store.ts';
 import { fileURLToPath } from 'node:url';
+import { artifactKind } from './artifact-kind.ts';
+import { provisionTaskFileDirectory } from './store.ts';
 
 /** Generated run-owned location; never let inherited parent session paths leak into a child. */
 export function provisionArtifactDirectory(dataDir: string, runId: string): string {
-  try {
-    const directory = artifactDirectory(dataDir, runId);
-    const parent = dirname(directory);
-    if (realpathSync(parent) !== parent) return '';
-    try { mkdirSync(directory, { mode: 0o700 }); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return '';
-    }
-    return realpathSync(directory) === directory && statSync(directory).isDirectory() ? directory : '';
-  } catch { return ''; }
-}
-
-export function removeArtifacts(dataDir: string, runId: string): void {
-  const directory = artifactDirectory(dataDir, runId);
-  const parent = dirname(directory);
-  if (realpathSync(parent) !== parent) throw Error('Artifact storage redirected');
-  // rm removes a final symlink itself, never the directory it points at.
-  rmSync(directory, { recursive: true, force: true });
+  return provisionTaskFileDirectory(artifactKind, dataDir, runId);
 }
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;

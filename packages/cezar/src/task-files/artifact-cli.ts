@@ -2,7 +2,7 @@ import { commandText } from '../home/command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { dirname, join } from 'node:path';
 import { movedProjectPath } from '../project-paths.ts';
-import { publishArtifact } from './store.ts';
+import { publishArtifact } from './artifact-kind.ts';
 import { assertProjectAdmitted, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
 
 const HELP = commandText(`Usage: cez artifact publish <path>

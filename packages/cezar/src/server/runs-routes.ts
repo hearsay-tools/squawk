@@ -28,7 +28,7 @@ import {
   runSummariesQuerySchema,
 } from '@open-mercato/cezar-contract/runs';
 import { artifactPreview, loadFileLink, rasterMime } from './file-link.ts';
-import { listArtifacts, readArtifact, readArtifactMetadata } from '../task-files/store.ts';
+import { listArtifacts, readArtifact, readArtifactMetadata } from '../task-files/artifact-kind.ts';
 import { loadConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { profileEnv } from '../core/agent-profiles.ts';

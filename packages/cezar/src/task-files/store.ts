@@ -1,101 +1,86 @@
 import { runDataDir } from '../legacy-runs.ts';
 import { randomUUID, createHash } from 'node:crypto';
-import { constants, realpathSync, type BigIntStats } from 'node:fs';
+import { constants, lstatSync, mkdirSync, realpathSync, rmSync, statSync, type BigIntStats } from 'node:fs';
 import { mkdir, open, opendir, realpath, lstat, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { hostname } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import { publishedArtifactSchema, type PublishedArtifact } from '@open-mercato/cezar-contract/artifacts';
 import { assertProjectAdmitted, projectWriteRefused } from '../project-fence.ts';
+import type { TaskFileKind, TaskFileRecord } from './kind.ts';
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_METADATA_BYTES = 32 * 1024;
-const MAX_RUN_BYTES = 64 * 1024 * 1024;
-const MAX_ARTIFACTS = 64;
 const MAX_DIRECTORY_ENTRIES = 1024;
-class InvalidArtifactError extends Error {}
-class ArtifactLimitError extends Error {}
-class RedirectedArtifactError extends Error {}
+class InvalidTaskFileError extends Error {}
+class TaskFileLimitError extends Error {}
+class RedirectedTaskFileError extends Error {}
 
 const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-const TITLE_PREFIX_BYTES = 64 * 1024;
-const TITLE_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', AMP: '&', LT: '<', GT: '>', QUOT: '"' };
+export type TaskFileIndexResult<T> =
+  | { state: 'read'; value: T }
+  | { state: 'missing' }
+  | { state: 'indeterminate'; error: unknown };
 
-// HTML numeric-reference replacements; the five unmapped C1 controls stay controls.
-const TITLE_NUMERIC: Record<number, number> = {
-  128: 0x20ac, 130: 0x201a, 131: 0x192, 132: 0x201e, 133: 0x2026, 134: 0x2020, 135: 0x2021,
-  136: 0x2c6, 137: 0x2030, 138: 0x160, 139: 0x2039, 140: 0x152, 142: 0x17d,
-  145: 0x2018, 146: 0x2019, 147: 0x201c, 148: 0x201d, 149: 0x2022, 150: 0x2013, 151: 0x2014,
-  152: 0x2dc, 153: 0x2122, 154: 0x161, 155: 0x203a, 156: 0x153, 158: 0x17e, 159: 0x178,
-};
-
-/** Read display text only. RCDATA markup stays literal; nothing is loaded or executed. */
-export function artifactTitle(name: string, bytes: Buffer): string | undefined {
-  if (!/\.html?$/i.test(name)) return undefined;
-  const html = bytes.subarray(0, TITLE_PREFIX_BYTES).toString('utf8');
-  // Consume whole quoted attributes before interpreting another tag, including in templates.
-  const tail = String.raw`(?:[^"'>]|"[^"]*"|'[^']*')*>`;
-  const incomplete = String.raw`<[a-z/](?:[^"'>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*$`;
-  const tags = new RegExp(String.raw`<!--(?:>|->|[\s\S]*?(?:--!?>|$))|<![^>]*(?:>|$)|<\?[^>]*(?:>|$)|<\/[^a-z>][^>]*(?:>|$)|<\/>|<(\/?)([a-z][^\s/>]*)(?=[\s/>])${tail}|(${incomplete})`, 'gi');
-  let templateDepth = 0;
-  let foreignDepth = 0;
-  for (let tag = tags.exec(html); tag; tag = tags.exec(html)) {
-    const kind = tag[2]?.toLowerCase();
-    if (tag[3]) return undefined;
-    if (!kind) continue;
-    const closing = tag[1] === '/';
-    if (/^(?:svg|math)$/.test(kind)) {
-      if (closing) foreignDepth = Math.max(0, foreignDepth - 1);
-      else if (!tag[0].endsWith('/>')) foreignDepth++;
-      continue;
-    }
-    if (kind === 'template') {
-      templateDepth = closing ? Math.max(0, templateDepth - 1) : templateDepth + 1;
-      continue;
-    }
-    if (closing) continue;
-    if (kind === 'plaintext') return undefined;
-    if (kind === 'title' && templateDepth + foreignDepth === 0) {
-      const end = new RegExp(String.raw`<\/title(?=[\s/>])${tail}`, 'gi');
-      end.lastIndex = tags.lastIndex;
-      const close = end.exec(html);
-      if (!close) return undefined;
-      const title = html.slice(tags.lastIndex, close.index).replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, (entity, code: string) => {
-        if (!code.startsWith('#')) return TITLE_ENTITIES[code] ?? entity;
-        const numeric = code[1]?.toLowerCase() === 'x' ? Number.parseInt(code.slice(2), 16) : Number(code.slice(1));
-        const value = TITLE_NUMERIC[numeric] ?? numeric;
-        return value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : '\uFFFD';
-      }).replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/, '');
-      return title || undefined;
-    }
-    // Skip raw text even in a template: its literal closing tags cannot end the template.
-    if (/^(?:script|style|textarea|xmp|noscript|iframe|noembed|noframes|title)$/.test(kind)) {
-      const end = new RegExp(String.raw`<\/${kind}(?=[\s/>])${tail}`, 'gi');
-      end.lastIndex = tags.lastIndex;
-      if (!end.exec(html)) return undefined;
-      tags.lastIndex = end.lastIndex;
-    }
-  }
-  return undefined;
-}
-
-function validateContext(directory: string, runId: string): void {
+function validateContext(kind: Pick<TaskFileKind, 'id' | 'folderSuffix'>, directory: string, runId: string): void {
   z.uuid().parse(runId);
-  if (!isAbsolute(directory) || basename(directory) !== `${runId}-artifacts`) throw new Error('Invalid artifact task directory');
+  if (!isAbsolute(directory) || basename(directory) !== `${runId}-${kind.folderSuffix}`) {
+    throw new Error(`Invalid task file directory for kind '${kind.id}'`);
+  }
 }
+
 /** Resolve only the trusted data root; runs and task redirects remain forbidden. */
-export function artifactRunsRoot(dataDir: string): string {
+export function taskFileRunsRoot(dataDir: string): string {
   return join(realpathSync(resolve(dataDir)), 'runs');
 }
-export function artifactDirectory(runsDataDir: string, runId: string): string {
+
+/** Build the task-file directory for a kind under an already-resolved runs root. */
+export function taskFileDirectoryInRunsRoot(kind: Pick<TaskFileKind, 'folderSuffix'>, runsRoot: string, runId: string): string {
+  z.uuid().parse(runId);
+  return join(runsRoot, `${runId}-${kind.folderSuffix}`);
+}
+
+export function taskFileDirectory(kind: Pick<TaskFileKind, 'folderSuffix'>, runsDataDir: string, runId: string): string {
   z.uuid().parse(runId);
   const dataDir = runDataDir(runsDataDir, runId);
   let root: string;
-  try { root = artifactRunsRoot(dataDir); }
+  try { root = taskFileRunsRoot(dataDir); }
   catch { root = join(resolve(dataDir), 'runs'); } // Preserve unavailable-storage behavior for public readers.
-  return join(root, `${runId}-artifacts`);
+  return join(root, `${runId}-${kind.folderSuffix}`);
+}
+
+/** Return the stored content file path for one entry inside a kind's run directory. */
+export function taskFileContentPath(directory: string, id: string): string {
+  z.uuid().parse(id);
+  return join(directory, id, 'content');
+}
+
+/** Provision a run-owned directory for a kind without following a redirected parent or folder. */
+export function provisionTaskFileDirectory(kind: Pick<TaskFileKind, 'folderSuffix'>, dataDir: string, runId: string): string {
+  try {
+    const directory = taskFileDirectory(kind, dataDir, runId);
+    const parent = dirname(directory);
+    if (realpathSync(parent) !== parent) return '';
+    try { mkdirSync(directory, { mode: 0o700 }); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return '';
+    }
+    return realpathSync(directory) === directory && statSync(directory).isDirectory() ? directory : '';
+  } catch { return ''; }
+}
+
+/** Remove a run's folder for a kind. A redirected parent throws; a missing folder is not an error. */
+export function removeTaskFiles(kind: Pick<TaskFileKind, 'folderSuffix'>, dataDir: string, runId: string): void {
+  const directory = taskFileDirectory(kind, dataDir, runId);
+  const parent = dirname(directory);
+  let parentStat;
+  try { parentStat = lstatSync(parent); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  if (parentStat.isSymbolicLink() || realpathSync(parent) !== parent) throw new Error('Task file storage redirected');
+  // rm removes a final symlink itself, never the directory it points at.
+  rmSync(directory, { recursive: true, force: true });
 }
 
 function sameFile(a: BigIntStats, b: BigIntStats): boolean {
@@ -110,9 +95,9 @@ async function boundedRead(path: string, limit: number, stored = false, prefixBy
   const file = await open(path, readFlags);
   try {
     const before = await file.stat({ bigint: true });
-    if (before.size > BigInt(limit)) throw new ArtifactLimitError('Artifact must be a bounded regular file');
-    if (!before.isFile() || (stored && before.nlink !== 1n)) throw new InvalidArtifactError('Artifact must be a bounded regular file');
-    if (expectedSize !== undefined && before.size !== BigInt(expectedSize)) throw new InvalidArtifactError('Artifact size mismatch');
+    if (before.size > BigInt(limit)) throw new TaskFileLimitError(`Task file exceeds byte limit (${limit} bytes)`);
+    if (!before.isFile() || (stored && before.nlink !== 1n)) throw new InvalidTaskFileError('Task file must be a bounded regular file');
+    if (expectedSize !== undefined && before.size !== BigInt(expectedSize)) throw new InvalidTaskFileError('Task file size mismatch');
     const expectedRead = Math.min(Number(before.size), prefixBytes ?? Number(before.size));
     const buffer = Buffer.alloc(prefixBytes === undefined ? expectedRead + 1 : expectedRead);
     let count = 0;
@@ -123,7 +108,9 @@ async function boundedRead(path: string, limit: number, stored = false, prefixBy
     }
     const after = await file.stat({ bigint: true });
     const current = await lstat(path, { bigint: true });
-    if (count !== expectedRead || !sameSnapshot(before, after) || !sameFile(after, current) || current.isSymbolicLink()) throw new Error('File changed while publishing or reading artifact');
+    if (count !== expectedRead || !sameSnapshot(before, after) || !sameFile(after, current) || current.isSymbolicLink()) {
+      throw new Error('File changed while publishing or reading task file');
+    }
     return buffer.subarray(0, count);
   } finally { await file.close(); }
 }
@@ -133,7 +120,7 @@ type Directory = { path: string; check: () => Promise<void>; close: () => Promis
  * descriptors; other platforms revalidate identity before/after use, not a same-user sandbox. */
 async function storageDirectory(path: string, create = false): Promise<Directory> {
   const absolute = resolve(path);
-  // A writer re-checks the migration fence of `<dataDir>/runs/<task>-artifacts` before each write.
+  // A writer re-checks the migration fence of `<dataDir>/runs/<task>-<suffix>` before each write.
   const admitted = () => { if (create) assertProjectAdmitted(dirname(dirname(absolute))); };
   let file: FileHandle | undefined;
   const root = parse(absolute).root;
@@ -152,7 +139,9 @@ async function storageDirectory(path: string, create = false): Promise<Directory
     const original = await handle.stat({ bigint: true });
     const check = async () => {
       admitted();
-      if (await realpath(absolute) !== absolute || !sameFile(original, await lstat(absolute, { bigint: true }))) throw new RedirectedArtifactError('Redirected artifact storage');
+      if (await realpath(absolute) !== absolute || !sameFile(original, await lstat(absolute, { bigint: true }))) {
+        throw new RedirectedTaskFileError('Redirected task file storage');
+      }
     };
     await check();
     return { path: process.platform === 'linux' ? `/proc/self/fd/${handle.fd}` : absolute, check, close: () => handle.close(), admit: admitted,
@@ -161,9 +150,7 @@ async function storageDirectory(path: string, create = false): Promise<Directory
 }
 
 /** Internal index access uses the reader's anchored, no-follow storage validation. */
-async function inspectArtifactStorageForIndex<T>(directory: string, inspect: (root: Directory) => Promise<T>): Promise<
-  { state: 'read'; value: T } | { state: 'missing' } | { state: 'indeterminate'; error: unknown }
-> {
+async function inspectStorageForIndex<T>(directory: string, inspect: (root: Directory) => Promise<T>): Promise<TaskFileIndexResult<T>> {
   let root: Directory | undefined;
   try {
     root = await storageDirectory(directory);
@@ -180,7 +167,7 @@ async function* entries(path: string): AsyncGenerator<string> {
   const stream = await opendir(path);
   let count = 0;
   for await (const entry of stream) {
-    if (++count > MAX_DIRECTORY_ENTRIES) throw new Error('Artifact directory entry limit exceeded');
+    if (++count > MAX_DIRECTORY_ENTRIES) throw new Error('Task file directory entry limit exceeded');
     yield entry.name;
   }
 }
@@ -239,33 +226,48 @@ async function acquireLock(root: Directory): Promise<() => Promise<void>> {
       } catch (error) {
         if (!['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       }
-      if (performance.now() >= deadline) throw new Error('Artifact publication lock is busy or has an unverifiable owner');
+      if (performance.now() >= deadline) throw new Error('Task file publication lock is busy or has an unverifiable owner');
       await reclaimDeadLock(root);
       await delay(20);
     }
   } finally { if (root.writable()) await rm(candidate, { recursive: true, force: true }); }
 }
-async function checkCapacity(root: Directory, incomingBytes: number): Promise<void> {
+
+async function checkCapacity(kind: Pick<TaskFileKind, 'limits'>, root: Directory, incomingBytes: number): Promise<void> {
+  if (incomingBytes > kind.limits.maxRunBytes) {
+    throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxRunBytes} bytes)`);
+  }
   let count = 0;
   let bytes = 0;
   for await (const id of entries(root.path)) {
     if (!z.uuid().safeParse(id).success && !/^\.pending-[0-9a-f-]{36}$/i.test(id)) continue;
-    if (++count >= MAX_ARTIFACTS) throw new Error('Artifact count limit exceeded');
+    if (++count >= kind.limits.maxFiles) {
+      throw new TaskFileLimitError(`Task file count limit exceeded (${kind.limits.maxFiles} files)`);
+    }
     let entry: FileHandle | undefined;
     try {
       entry = await open(join(root.path, id), readFlags | constants.O_DIRECTORY);
       const pinned = process.platform === 'linux' ? `/proc/self/fd/${entry.fd}` : join(root.path, id);
       const stat = await lstat(join(pinned, 'content'), { bigint: true });
-      if (!stat.isFile() || stat.nlink !== 1n || stat.size > BigInt(MAX_FILE_BYTES)) throw new Error('Unsafe stored artifact');
+      if (!stat.isFile() || stat.nlink !== 1n || stat.size > BigInt(kind.limits.maxFileBytes)) {
+        throw new Error('Unsafe stored task file');
+      }
       bytes += Number(stat.size);
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     finally { await entry?.close(); }
-    if (bytes + incomingBytes > MAX_RUN_BYTES) throw new Error('Artifact task byte limit exceeded');
+    if (bytes + incomingBytes > kind.limits.maxRunBytes) {
+      throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxRunBytes} bytes)`);
+    }
   }
 }
 
-export async function publishArtifact(directory: string, runId: string, source: string): Promise<PublishedArtifact> {
-  validateContext(directory, runId);
+export async function publishTaskFile<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+  source: string,
+): Promise<TRecord> {
+  validateContext(kind, directory, runId);
   const root = await storageDirectory(directory, true);
   let release: (() => Promise<void>) | undefined;
   let pending: string | undefined;
@@ -277,14 +279,23 @@ export async function publishArtifact(directory: string, runId: string, source: 
     for await (const id of entries(root.path)) {
       if (/^\.pending-[0-9a-f-]{36}$/i.test(id)) { root.admit(); await rm(join(root.path, id), { recursive: true, force: true }); }
     }
-    const bytes = await boundedRead(source, MAX_FILE_BYTES);
+    const bytes = await boundedRead(source, kind.limits.maxFileBytes);
     // A same-size rewrite inside one timestamp tick leaves the stat snapshot above
     // unchanged, so reread and compare: any mutation that landed before this second
     // read surfaces as differing bytes. Later mutations stay covered by the snapshot.
-    const reread = await boundedRead(source, MAX_FILE_BYTES);
-    if (!bytes.equals(reread)) throw new InvalidArtifactError('File changed while publishing or reading artifact');
-    await checkCapacity(root, bytes.length);
-    const metadata = publishedArtifactSchema.parse({ id: randomUUID(), runId, name: basename(source), sourcePath: resolve(source), createdAt: new Date().toISOString(), size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
+    const reread = await boundedRead(source, kind.limits.maxFileBytes);
+    if (!bytes.equals(reread)) throw new InvalidTaskFileError('File changed while publishing or reading task file');
+    await checkCapacity(kind, root, bytes.length);
+    const metadata = kind.recordSchema.parse(kind.buildRecord({
+      id: randomUUID(),
+      runId,
+      name: basename(source),
+      sourcePath: resolve(source),
+      createdAt: new Date().toISOString(),
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      bytes,
+    }));
     pending = join(root.path, `.pending-${metadata.id}`);
     await root.check();
     root.admit();
@@ -295,7 +306,9 @@ export async function publishArtifact(directory: string, runId: string, source: 
     await writeFile(join(pinned, 'content'), bytes, { mode: 0o600, flag: 'wx' });
     root.admit();
     await writeFile(join(pinned, 'metadata.json'), JSON.stringify(metadata), { mode: 0o600, flag: 'wx' });
-    if (!sameFile(await staging.stat({ bigint: true }), await lstat(pending, { bigint: true }))) throw new Error('Redirected artifact staging');
+    if (!sameFile(await staging.stat({ bigint: true }), await lstat(pending, { bigint: true }))) {
+      throw new Error('Redirected task file staging');
+    }
     await root.check();
     root.admit();
     await rename(pending, join(root.path, metadata.id));
@@ -307,101 +320,166 @@ export async function publishArtifact(directory: string, runId: string, source: 
   }
 }
 
-async function readEntry(root: Directory, runId: string, id: string, metadataOnly = false, strict = false): Promise<{ metadata: PublishedArtifact; bytes: Buffer } | null> {
+function prefixLimit<TRecord extends TaskFileRecord>(kind: TaskFileKind<TRecord>, metadata: TRecord): number {
+  const requested = kind.metadataPrefixBytes?.(metadata) ?? 0;
+  return Math.max(0, Math.min(kind.limits.maxFileBytes, requested));
+}
+
+async function readEntry<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  root: Directory,
+  runId: string,
+  id: string,
+  metadataOnly = false,
+  strict = false,
+): Promise<{ metadata: TRecord; bytes: Buffer } | null> {
   if (!z.uuid().safeParse(id).success) return null;
   let entry: FileHandle | undefined;
   try {
     await root.check();
     entry = await open(join(root.path, id), readFlags | constants.O_DIRECTORY);
     const path = process.platform === 'linux' ? `/proc/self/fd/${entry.fd}` : join(root.path, id);
-    const metadata = publishedArtifactSchema.parse(JSON.parse((await boundedRead(join(path, 'metadata.json'), MAX_METADATA_BYTES, true)).toString('utf8')));
+    const metadata = kind.recordSchema.parse(JSON.parse((await boundedRead(join(path, 'metadata.json'), MAX_METADATA_BYTES, true)).toString('utf8')));
     if (metadata.runId !== runId || metadata.id !== id) return null;
-    if (metadata.size > MAX_FILE_BYTES) throw new ArtifactLimitError('Artifact file byte limit exceeded');
-    const prefix = /\.html?$/i.test(metadata.name) ? TITLE_PREFIX_BYTES : 0;
-    const bytes = await boundedRead(join(path, 'content'), MAX_FILE_BYTES, true, metadataOnly ? prefix : undefined, metadata.size);
+    if (metadata.size > kind.limits.maxFileBytes) {
+      throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxFileBytes} bytes)`);
+    }
+    const bytes = await boundedRead(
+      join(path, 'content'),
+      kind.limits.maxFileBytes,
+      true,
+      metadataOnly ? prefixLimit(kind, metadata) : undefined,
+      metadata.size,
+    );
     if (!metadataOnly && createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) return null;
-    if (!sameFile(await entry.stat({ bigint: true }), await lstat(join(root.path, id), { bigint: true }))) throw new RedirectedArtifactError('Redirected artifact storage');
+    if (!sameFile(await entry.stat({ bigint: true }), await lstat(join(root.path, id), { bigint: true }))) {
+      throw new RedirectedTaskFileError('Redirected task file storage');
+    }
     await root.check();
-    return { metadata: { ...metadata, title: artifactTitle(metadata.name, bytes) }, bytes };
+    return { metadata: kind.computeOnRead ? kind.computeOnRead(metadata, bytes) : metadata, bytes };
   } catch (error) { if (strict) throw error; return null; } finally { await entry?.close(); }
 }
-async function readStoredArtifact(directory: string, runId: string, id: string, metadataOnly: boolean, strict = false): Promise<{ metadata: PublishedArtifact; bytes: Buffer } | null> {
+
+async function readStoredTaskFile<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+  id: string,
+  metadataOnly: boolean,
+  strict = false,
+): Promise<{ metadata: TRecord; bytes: Buffer } | null> {
   let root: Directory | undefined;
   try {
-    validateContext(directory, runId);
+    validateContext(kind, directory, runId);
     root = await storageDirectory(directory);
-    return await readEntry(root, runId, id, metadataOnly, strict);
+    return await readEntry(kind, root, runId, id, metadataOnly, strict);
   } catch (error) { if (strict) throw error; return null; } finally { await root?.close(); }
 }
-export async function readArtifact(directory: string, runId: string, id: string): Promise<{ metadata: PublishedArtifact; bytes: Buffer } | null> {
-  return readStoredArtifact(directory, runId, id, false);
+
+export async function readTaskFile<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+  id: string,
+): Promise<{ metadata: TRecord; bytes: Buffer } | null> {
+  return readStoredTaskFile(kind, directory, runId, id, false);
 }
-export async function readArtifactMetadata(directory: string, runId: string, id: string): Promise<PublishedArtifact | null> {
-  return (await readStoredArtifact(directory, runId, id, true))?.metadata ?? null;
+
+export async function readTaskFileRecord<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+  id: string,
+): Promise<TRecord | null> {
+  return (await readStoredTaskFile(kind, directory, runId, id, true))?.metadata ?? null;
 }
-type IndexResult<T> = { state: 'read'; value: T } | { state: 'missing' } | { state: 'indeterminate'; error: unknown };
-function indexReadFailure(error: unknown): Exclude<IndexResult<never>, { state: 'read' }> {
-  if (error instanceof InvalidArtifactError || error instanceof SyntaxError || error instanceof z.ZodError || (error as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'missing' };
+
+function indexReadFailure(error: unknown): Exclude<TaskFileIndexResult<never>, { state: 'read' }> {
+  if (error instanceof InvalidTaskFileError || error instanceof SyntaxError || error instanceof z.ZodError || (error as NodeJS.ErrnoException).code === 'ENOENT') {
+    return { state: 'missing' };
+  }
   return { state: 'indeterminate', error };
 }
+
 /** Internal index read: an I/O failure cannot prove that a published snapshot is gone. */
-export async function readArtifactMetadataForIndex(directory: string, runId: string, id: string): Promise<
-  { state: 'read'; artifact: PublishedArtifact } | { state: 'missing' } | { state: 'indeterminate'; error: unknown }
-> {
+export async function readTaskFileRecordForIndex<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+  id: string,
+): Promise<TaskFileIndexResult<TRecord>> {
   try {
-    const entry = await readStoredArtifact(directory, runId, id, true, true);
-    return entry ? { state: 'read', artifact: entry.metadata } : { state: 'missing' };
+    const entry = await readStoredTaskFile(kind, directory, runId, id, true, true);
+    return entry ? { state: 'read', value: entry.metadata } : { state: 'missing' };
   } catch (error) { return indexReadFailure(error); }
 }
 
 /** Shares the public list's validated bounded walk and per-entry reader, preserving uncertain IDs. */
-export async function scanArtifactsForIndex(directory: string, runId: string): Promise<IndexResult<{ artifacts: PublishedArtifact[]; indeterminate: string[] }>> {
-  validateContext(directory, runId);
-  return inspectArtifactStorageForIndex(directory, async root => {
-    const artifacts: PublishedArtifact[] = [], indeterminate: string[] = [];
+export async function scanTaskFilesForIndex<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+): Promise<TaskFileIndexResult<{ records: TRecord[]; indeterminate: string[] }>> {
+  validateContext(kind, directory, runId);
+  return inspectStorageForIndex(directory, async root => {
+    const records: TRecord[] = [], indeterminate: string[] = [];
     let bytes = 0;
     for await (const id of entries(root.path)) {
       let entry;
-      try { entry = await readEntry(root, runId, id, true, true); }
+      try { entry = await readEntry(kind, root, runId, id, true, true); }
       catch (error) {
-        if (error instanceof ArtifactLimitError) throw error; // A cap failure invalidates the whole scan.
+        if (error instanceof TaskFileLimitError) throw error; // A cap failure invalidates the whole scan.
         if (indexReadFailure(error).state === 'indeterminate') indeterminate.push(id);
         continue;
       }
       if (!entry) continue;
-      artifacts.push(entry.metadata); bytes += entry.metadata.size;
-      if (artifacts.length > MAX_ARTIFACTS || bytes > MAX_RUN_BYTES) throw new ArtifactLimitError('Artifact task capacity exceeded');
+      records.push(entry.metadata); bytes += entry.metadata.size;
+      if (records.length > kind.limits.maxFiles || bytes > kind.limits.maxRunBytes) {
+        throw new TaskFileLimitError(`Task file capacity limit exceeded (${kind.limits.maxFiles} files, ${kind.limits.maxRunBytes} bytes)`);
+      }
     }
-    return { artifacts, indeterminate };
+    return { records, indeterminate };
   });
 }
 
 /** Page checks use the same validated storage components and per-file cap as the reader. */
-export async function checkArtifactContentForIndex(directory: string, runId: string, id: string, size: number): Promise<IndexResult<boolean>> {
-  validateContext(directory, runId); z.uuid().parse(id);
-  return inspectArtifactStorageForIndex(join(directory, id), async root => {
+export async function checkTaskFileContentForIndex(
+  kind: Pick<TaskFileKind, 'id' | 'folderSuffix' | 'limits'>,
+  directory: string,
+  runId: string,
+  id: string,
+  size: number,
+): Promise<TaskFileIndexResult<boolean>> {
+  validateContext(kind, directory, runId); z.uuid().parse(id);
+  return inspectStorageForIndex(join(directory, id), async root => {
     const file = await lstat(join(root.path, 'content'));
-    if (file.isSymbolicLink()) throw new RedirectedArtifactError('Redirected artifact storage');
-    if (file.size > MAX_FILE_BYTES) throw new ArtifactLimitError('Artifact file byte limit exceeded');
+    if (file.isSymbolicLink()) throw new RedirectedTaskFileError('Redirected task file storage');
+    if (file.size > kind.limits.maxFileBytes) {
+      throw new TaskFileLimitError(`Task file byte limit exceeded (${kind.limits.maxFileBytes} bytes)`);
+    }
     return file.isFile() && file.nlink === 1 && file.size === size;
   });
 }
 
-export async function listArtifacts(directory: string, runId: string): Promise<PublishedArtifact[]> {
+export async function listTaskFiles<TRecord extends TaskFileRecord>(
+  kind: TaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+): Promise<TRecord[]> {
   let root: Directory | undefined;
   try {
-    validateContext(directory, runId);
+    validateContext(kind, directory, runId);
     root = await storageDirectory(directory);
-    const artifacts: PublishedArtifact[] = [];
+    const records: TRecord[] = [];
     let bytes = 0;
     for await (const id of entries(root.path)) {
-      const entry = await readEntry(root, runId, id);
+      const entry = await readEntry(kind, root, runId, id);
       if (entry) {
         bytes += entry.metadata.size;
-        artifacts.push(entry.metadata);
-        if (artifacts.length > MAX_ARTIFACTS || bytes > MAX_RUN_BYTES) return [];
+        records.push(entry.metadata);
+        if (records.length > kind.limits.maxFiles || bytes > kind.limits.maxRunBytes) return [];
       }
     }
-    return artifacts.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    return records.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   } catch { return []; } finally { await root?.close(); }
 }

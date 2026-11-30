@@ -6,11 +6,14 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { artifactInstructions, provisionArtifactDirectory } from './lifecycle.ts';
-import { artifactDirectory } from './store.ts';
+import { artifactDirectory, artifactKind } from './artifact-kind.ts';
+import { registerTaskFileKind, sealTaskFileKinds } from './kind.ts';
 import { sealTestRunSlots } from '../runs/removal-slots.testkit.ts';
-import { artifactsRemovalCleanup } from './removal-slot.ts';
+import { taskFilesRemovalCleanup } from './removal-slot.ts';
 
-sealTestRunSlots({ cleanups: [artifactsRemovalCleanup] });
+registerTaskFileKind(artifactKind);
+sealTaskFileKinds();
+sealTestRunSlots({ cleanups: [taskFilesRemovalCleanup] });
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });

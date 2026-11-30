@@ -15,7 +15,7 @@ const indexSeed = args.includes('--index')
 const [root, serverPackage = resolve('.ai/qa/build/cezar'), authMode, taskList, sizesJson] = args.filter(arg => !arg.startsWith('--'))
 const sizes = sizesJson ? JSON.parse(sizesJson) : undefined
 const load = file => import(pathToFileURL(resolve(serverPackage, 'dist', file)).href)
-const { publishArtifact, artifactDirectory } = await load('task-files/store.js')
+const { publishArtifact, artifactDirectory } = await load('task-files/artifact-kind.js')
 const { RunStore } = await load('runs/store.js')
 const { projectPaths } = await load('project-paths.js')
 const { UiEventSink } = await load('runs/ui-event-sink.js')

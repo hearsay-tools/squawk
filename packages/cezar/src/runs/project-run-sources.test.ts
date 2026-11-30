@@ -1,6 +1,6 @@
 import { reportsIndex } from '../artifacts/reports-index.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { artifactDirectory, publishArtifact, readArtifact } from '../task-files/store.ts';
+import { artifactDirectory, publishArtifact, readArtifact } from '../task-files/artifact-kind.ts';
 import { reclaimWorktrees } from './retention.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

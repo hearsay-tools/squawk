@@ -20,7 +20,7 @@ import { runArtifactCommand } from '../task-files/artifact-cli.ts';
 import { AutomationStore } from '../features/automations/store.ts';
 import { AutomationCoordinator } from '../features/automations/coordinator.ts';
 import { rebaselineIdleAutomations } from '../features/automations/task-template.ts';
-import { publishArtifact } from '../task-files/store.ts';
+import { publishArtifact } from '../task-files/artifact-kind.ts';
 import { CredentialRegistry } from '../delegation/credentials.ts';
 import { createDelegationRoutes } from '../delegation/routes.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';

@@ -6,7 +6,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FileLinkResult, FilePreviewData, PublishedArtifact } from '@open-mercato/cezar-contract';
 import { FILE_CONTENT_CAP } from './git-changes.ts';
-import { artifactDirectory, listArtifacts, readArtifact } from '../task-files/store.ts';
+import { artifactDirectory, listArtifacts, readArtifact } from '../task-files/artifact-kind.ts';
 
 const IMAGE_CAP = 10 * 1024 * 1024;
 const contained = (root: string, path: string) => path === root || path.startsWith(root + sep);

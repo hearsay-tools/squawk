@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs/promises';
 import { win32 } from 'node:path';
-import { publishArtifact } from './store.ts';
+import { publishArtifact } from './artifact-kind.ts';
 
 // Exercise the actual storage traversal with Windows path semantics on any CI host.
 // Stop before the first child directory opens; no simulated path reaches the host filesystem.

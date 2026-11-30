@@ -1,8 +1,15 @@
 import type { RemovalCleanup } from '../runs/removal-slots.ts';
-import { removeArtifacts } from './lifecycle.ts';
+import { registeredTaskFileKinds } from './kind.ts';
+import { removeTaskFiles } from './store.ts';
 
-/** Removes the run's published artifacts with its history. */
-export const artifactsRemovalCleanup: RemovalCleanup = {
-  name: 'artifacts',
-  removed: (runId, dataDir) => removeArtifacts(dataDir, runId),
+/** Removes every registered task file kind's folder for a run when its history goes. */
+export const taskFilesRemovalCleanup: RemovalCleanup = {
+  name: 'task-files',
+  removed(runId, dataDir) {
+    const failures: unknown[] = [];
+    for (const kind of registeredTaskFileKinds()) {
+      try { removeTaskFiles(kind, dataDir, runId); } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw failures[0];
+  },
 };

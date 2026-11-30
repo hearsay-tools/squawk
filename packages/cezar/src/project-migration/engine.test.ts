@@ -5,7 +5,7 @@ import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { readArtifact, artifactDirectory } from '../task-files/store.ts';
+import { readArtifact, artifactDirectory } from '../task-files/artifact-kind.ts';
 import { verifyOwnedWorkspace } from '../delegation/workspace.ts';
 import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
 import { RUNS_DB_FILE } from '../runs/run-database.ts';

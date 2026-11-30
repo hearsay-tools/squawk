@@ -9,7 +9,7 @@ import type { RunAccess, RunEventLog, WorkerExecutions, WorkerResults } from '..
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attachment-path.ts';
 import { workspaceDirectoryRemoved, workspaceKindOf } from './workspace-kinds.ts';
-import { artifactDirectory, listArtifacts, readArtifact } from '../task-files/store.ts';
+import { artifactContentPath, artifactDirectory, listArtifacts, readArtifact } from '../task-files/artifact-kind.ts';
 import { workerObservation } from '../runs/delegation-state.ts';
 import { commandText } from '../home/command.ts';
 import { messageLineCount } from './worker-summary.ts';
@@ -153,8 +153,9 @@ async function listWorkerArtifacts(dataDir: string, run: RunRecord, delegation: 
   for (const input of delegation.context?.inputs ?? []) if (input.source.kind === 'parent-attachment') {
     const name = input.path.split('/').at(-1)!; if (isAttachmentFileName(name)) ids.add(name);
   }
-  const published = await listArtifacts(artifactDirectory(dataDir, run.id), run.id);
-  const publishedItems = published.slice().reverse().map(item => ({ state: 'available' as const, id: `published:${item.id}`, path: join(artifactDirectory(dataDir, run.id), item.id, 'content') }));
+  const dir = artifactDirectory(dataDir, run.id);
+  const published = await listArtifacts(dir, run.id);
+  const publishedItems = published.slice().reverse().map(item => ({ state: 'available' as const, id: `published:${item.id}`, path: artifactContentPath(dir, item.id) }));
   const items: Extract<WorkerCollectedResult['artifacts'], { state: 'available' }>['items'] = [...publishedItems, ...[...ids].map((id): Extract<WorkerCollectedResult['artifacts'], { state: 'available' }>['items'][number] => {
     const path = join(runDataDir(dataDir, run.id), 'runs', `${run.id}-images`, id);
     if (resolveAttachmentPath(dataDir, run.id, id)) return { state: 'available', id, path };

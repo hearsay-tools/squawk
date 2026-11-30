@@ -26,6 +26,7 @@ const SEAL_ALLOWLIST = new Set([
   'runs/lifecycle-registry.ts',
   'runs/removal-slots.ts',
   'runs/worker-executions-registry.ts',
+  'task-files/kind.ts',
   'workflows/step-kind-registry.ts',
   'ci-wait/tool-registry.ts',
   'workflows/run/wait-kind-registry.ts',
@@ -40,7 +41,7 @@ function productionSources(dir = ''): string[] {
   });
 }
 
-it('seals all twelve registries and runs beforeSeal only on the first full boot', async () => {
+it('seals all thirteen registries and runs beforeSeal only on the first full boot', async () => {
   vi.resetModules();
   const boot = await import('./boot.ts');
   const order: string[] = [];
@@ -57,11 +58,13 @@ it('seals all twelve registries and runs beforeSeal only on the first full boot'
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
+  const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
     cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
+    taskFileKinds: taskFileKinds.taskFileKindsSealed(),
   });
   expect(Object.values(sealed()).some(Boolean)).toBe(false);
   await boot.bootRuntime({ beforeSeal: () => {
@@ -71,10 +74,11 @@ it('seals all twelve registries and runs beforeSeal only on the first full boot'
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true,
+    cli: true, httpRoutes: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs']);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
+  expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
   expect(order).toEqual(['hook']);
 });
@@ -101,11 +105,12 @@ it('seals only the CLI command table on a cold boot', async () => {
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
+  const taskFileKinds = await import('./task-files/kind.ts');
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), workers.workerExecutionsSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(),
-  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false]);
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), taskFileKinds.taskFileKindsSealed(),
+  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false]);
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });

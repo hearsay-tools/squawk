@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { artifactDirectory, readArtifact } from './store.ts';
+import { artifactDirectory, readArtifact } from './artifact-kind.ts';
 afterEach(() => vi.restoreAllMocks());
 it('dispatches artifact help before ordinary CLI parsing', async () => {
   const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../index.ts', import.meta.url)), 'artifact', '--help']);
