@@ -318,7 +318,7 @@ describe('serveCommand', () => {
     expect(f.effects.reconcileServeWorktrees).not.toHaveBeenCalled();
     expect(f.effects.recoverServeProject).not.toHaveBeenCalled();
     expect(f.effects.createHostDiscovery).toHaveBeenCalledWith('/work', expect.anything(), f.home);
-    const startArgs = f.effects.startServer.mock.calls[0]![0] as Record<string, unknown>;
+    const [startArgs] = f.effects.startServer.mock.calls[0] as unknown as [Record<string, unknown>];
     expect(startArgs.repoRoot).toBeUndefined();
     expect(startArgs.store).toBeUndefined();
     expect(startArgs.manager).toBeUndefined();

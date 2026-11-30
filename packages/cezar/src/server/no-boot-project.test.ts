@@ -13,6 +13,7 @@ import { NO_BOOT_PROJECT_ERROR_CODE, projectsResponseSchema } from '@open-mercat
 import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import { testHome } from '../home/test-home.testkit.ts';
 import { registerProject } from '../workspace/projects.ts';
+import { projectPaths } from '../project-paths.ts';
 import { RunStore } from '../runs/store.ts';
 import { RunManager } from '../workflows/run.ts';
 import { createRunner } from '../core/runner-registry.ts';
@@ -174,7 +175,7 @@ describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
       const deps = stubDeps();
       const root = kind === 'git-repo' ? makeGitRepo('plain-repo') : makeTempDir('hsq-plain-folder-');
       const registered = await registerProject(root, 'local', deps.home);
-      const store = new RunStore(root);
+      const store = RunStore.open(projectPaths(root).write);
       try {
         const manager = new RunManager(store, root, { createRunner, home: deps.home, acquireCiResources });
         const app = createApp({ ...deps, repoRoot: root, bootProjectId: registered.id, store, manager });
