@@ -70,12 +70,42 @@ describe('createAutomationToolService', () => {
     expect(project.automationStore.get(answer.ok ? answer.task.id : '')?.schedule).toMatchObject({ at: '2026-10-29T09:00', timeZone: 'Europe/Warsaw' });
   });
 
-  // Review of #1469: nobody waits on a scheduled task, so it runs autonomous, as from the CLI and
-  // the cockpit, and never parks on a question.
-  it('creates the task autonomous, as the CLI and the cockpit do', async () => {
+  // Review of #1469: a scheduled task runs autonomous unless the caller asks otherwise, as from
+  // the CLI and the cockpit.
+  it('creates the task autonomous when autonomous is left out', async () => {
     const { project, tools } = fixture();
     const answer = await tools.scheduleTask({ name: 'Check', prompt: 'Check it', delay: '1d' });
+    expect(answer.ok && answer.task).toMatchObject({ autonomous: true });
     expect(project.automationStore.get(answer.ok ? answer.task.id : '')?.task).toMatchObject({ autonomous: true });
+  });
+
+  // hearsay-tools/squawk#4547: a scheduled prompt that needs the user's answers runs non-autonomous,
+  // so its cezar_ask parks the task instead of being refused with autonomous_run.
+  it('creates the task non-autonomous when asked', async () => {
+    const { project, tools } = fixture();
+    const answer = await tools.scheduleTask({ name: 'Check', prompt: 'Check it', delay: '1d', autonomous: false });
+    expect(answer.ok && answer.task).toMatchObject({ autonomous: false });
+    expect(project.automationStore.get(answer.ok ? answer.task.id : '')?.task).toMatchObject({ autonomous: false });
+  });
+
+  it('update toggles autonomous and keeps it when left out', async () => {
+    const { project, tools } = fixture();
+    const created = await tools.scheduleTask({ name: 'Check', prompt: 'Check it', delay: '1d' });
+    const id = created.ok ? created.task.id : '';
+    await expect(tools.scheduledTasks({ action: 'update', id, autonomous: false })).resolves.toMatchObject({ ok: true, task: { autonomous: false } });
+    await expect(tools.scheduledTasks({ action: 'update', id, name: 'Renamed' })).resolves.toMatchObject({ ok: true, task: { autonomous: false } });
+    expect(project.automationStore.get(id)?.task).toMatchObject({ autonomous: false });
+    await expect(tools.scheduledTasks({ action: 'update', id, autonomous: true })).resolves.toMatchObject({ ok: true, task: { autonomous: true } });
+    await expect(tools.scheduledTasks({ action: 'show', id })).resolves.toMatchObject({ ok: true, task: { autonomous: true } });
+  });
+
+  // A schedule stored without the field launches non-autonomous, so the view says so.
+  it('reports a schedule stored without autonomous as not autonomous', async () => {
+    const { project, tools } = fixture();
+    const made = await tools.scheduleTask({ name: 'Made', prompt: 'p', delay: '1d' });
+    const schedule = project.automationStore.get(made.ok ? made.task.id : '')?.schedule;
+    const { id } = project.automationStore.create({ name: 'Once', kind: 'schedule', enabled: false, ...(schedule ? { schedule } : {}), task: { prompt: 'p' } });
+    await expect(tools.scheduledTasks({ action: 'show', id })).resolves.toMatchObject({ ok: true, task: { autonomous: false } });
   });
 
   it('enables only when asked and reports the cockpit link and latest start', async () => {

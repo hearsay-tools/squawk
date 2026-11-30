@@ -265,6 +265,10 @@ describe('automation task templates', () => {
     expect(task).toContain('scheduled for: 2026-10-02 04:00 UTC');
     expect(task).toContain('trigger: a scheduled occurrence');
     expect(task).toContain('nobody is waiting to answer questions');
+    // hearsay-tools/squawk#4547: a non-autonomous schedule may ask, so its context says so.
+    const asking = renderScheduleTask({ ...scheduled, task: { ...scheduled.task, autonomous: false } }, occurrence, { projectName: 'demo', timeZone: 'UTC' });
+    expect(asking).not.toContain('nobody is waiting to answer questions');
+    expect(asking).toContain('not autonomous');
     expect(renderScheduleTask(scheduled, { ...occurrence, trigger: 'manual' }, { projectName: 'demo', timeZone: 'Europe/Warsaw' }))
       .toContain('scheduled for: 2026-10-02 06:00 Europe/Warsaw');
     // An unknown zone falls back to UTC wall time, and says so.
@@ -301,6 +305,18 @@ describe('automation task templates', () => {
       expect(run?.automationTrigger).toEqual({ automationId: 'nightly', automationRevision: 2, receiptId: 'receipt', trigger: 'schedule', occurrenceAt: occurrence.at });
       expect(run?.automation).toBeUndefined();
       expect(run?.task).toContain('scheduled for: 2026-10-02 04:00 UTC');
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  // hearsay-tools/squawk#4547: the stored flag reaches the run, so a non-autonomous schedule's task may ask.
+  it.each([true, false])('launches a scheduled run with autonomous %s from its definition', async (autonomous) => {
+    const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
+    try {
+      const store = RunStore.open(join(root, '.ai/cezar'));
+      const startRun = vi.fn(fakeManager(store).startRun);
+      const definition = { ...scheduled, task: { ...scheduled.task, autonomous } };
+      await launchScheduledRun({ root, manager: { startRun } as unknown as RunManager, store, definition, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });
+      expect(startRun).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ autonomous }));
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
