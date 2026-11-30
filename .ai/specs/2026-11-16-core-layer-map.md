@@ -15,15 +15,19 @@ each with a reason, and the list only shrinks.
 
 ## Product decisions (owner, 2026-11-16)
 
-1. **`delegation/` (workers and messages) → `feature:workers`.** The rule stops new ties. No
-   removal is planned: it is the deepest feature. `worker-scope/` (per-worker process ownership,
-   hearsay-tools/squawk#2180) joins `feature:workers`.
+1. **`delegation/` (workers and messages) → `feature:workers`.** `worker-scope/` (per-worker
+   process ownership, hearsay-tools/squawk#2180) joins `feature:workers`. Both keep that layer
+   until the [task supervision track](2026-11-30-task-supervision-primitives.md) ends (owner
+   decision, 2026-11-30): it moves what every task needs into the core and leaves two thin
+   features.
 2. **Wait kinds.** The wait engine (`workflows/run/wait-engine.ts`) is core. `human`, `timer` and
    `process` ship with the core. `pr` belongs to `feature:forge`, `worker` and `peer` to
    `feature:workers`, and `subagent` to the runners. Today the engine imports
    `ci-wait/supervisor.ts`; the baseline lists that import. The engine also branches on the
    `worker` watch; the rule reads imports only, so that branch is recorded here, not in the
-   baseline, and the step that moves the `worker` kind removes it.
+   baseline, and the step that moves the `worker` kind removes it. The task supervision track
+   plans one core kind that waits on tasks in place of `worker` and `peer`; until its epic
+   lands, this decision stands.
 3. **Agent tools.** `cezar_ask`, `cezar_done` and `cezar_wait` are core. The preview tools and the
    schedule tools belong to their features.
 4. **Type-only imports count.** A type still ties two layers, and the fix (move the type to
