@@ -2,8 +2,8 @@ import { FileTextIcon, FolderTreeIcon } from 'lucide-react'
 import { ChevronRightIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useEffect, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '@/api/client'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
@@ -11,12 +11,15 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { ReadingPage } from '@/components/page-shell'
+import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { RunHeader } from '../task-thread/run-header'
+import { worktreeRelative } from '../task-thread/file-links'
 import { TaskFileScope } from '../task-thread/task-file-scope'
 import { LinkedFilePreview } from './linked-file-preview'
 import { FilesTree } from './files-tree'
 import { FolderMemoryContext, useFilesViewGeneration, useFilesViewMemory } from './files-view-memory'
 import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
+import { selectedFile, setSelectedFile } from './selected-file'
 
 /** URL selection is the source of truth: bookmarks, reload and Back select the same file. */
 export function TaskFilesRoute() {
@@ -38,6 +41,34 @@ function usePreviewSettled(runId: string, path: string | null, artifactId: strin
   return !(artifactId !== null ? published : live).isPending
 }
 
+/**
+ * Files and the task's selected file (`selected-file.ts`) stay in step: the path the URL names
+ * becomes the selected file (a published artifact does not), and a visit that names neither opens
+ * the selected file, replacing the bare URL so Back skips it. Back or Forward to a bare entry
+ * (`POP`) stays bare: the reader went there on purpose.
+ */
+function useSharedFileSelection(run: ApiRun, path: string | null, artifactId: string | null, conflict: boolean) {
+  const runId = run.id
+  const worktree = run.worktreePath
+  const [, writeQuery] = useSearchParamsWriter()
+  const arrival = useNavigationType()
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    const stored = selectedFile(runId)
+    if (arrival === 'POP' || path !== null || artifactId !== null || stored === null) return
+    writeQuery((current) => {
+      current.set('path', stored)
+      return current
+    })
+  }, [arrival, artifactId, path, runId, writeQuery])
+  useEffect(() => {
+    // A file link may name the file by its absolute worktree path; the Git tabs compare relative ones.
+    if (path !== null && !conflict) setSelectedFile(runId, worktreeRelative(path, worktree))
+  }, [conflict, path, runId, worktree])
+}
+
 function FilesView({ run }: { run: ApiRun }) {
   const root = useRunFile(run.id, '')
   const artifacts = useArtifacts(run.id)
@@ -47,6 +78,7 @@ function FilesView({ run }: { run: ApiRun }) {
   const selected = query.get('path')
   const artifactId = query.get('artifact')
   const conflict = query.getAll('path').length > 1 || query.getAll('artifact').length > 1 || (selected !== null && artifactId !== null)
+  useSharedFileSelection(run, selected, artifactId, conflict)
   const [filePath, setFilePath] = useState(selected ?? '')
   useEffect(() => setFilePath(selected ?? ''), [selected])
   const select = (key: 'path' | 'artifact', value: string) => {

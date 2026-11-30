@@ -1,5 +1,5 @@
 import { ChevronRightIcon, EyeIcon } from 'lucide-react'
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 
 import type { DiffStat } from '@open-mercato/cezar-api-client'
@@ -16,6 +16,16 @@ import {
 } from './diff-scroll'
 import { DiffTotals } from './diff-totals'
 import { ImagePreview, shouldPreviewImage } from './image-preview'
+import {
+  hunkNoteAnchor,
+  LineNoteEditor,
+  lineNoteAnchor,
+  NOTE_BUTTON_CLASS,
+  noteAnchorKey,
+  noteButtonLabel,
+  useLineNotes,
+  type LineNotes,
+} from './line-note'
 import { canPreviewMarkdown } from './markdown'
 import { MarkdownPreview } from './markdown-preview'
 
@@ -33,9 +43,13 @@ import {
   type SplitRow,
   type UnifiedRow,
 } from './parse-patch'
-import type { DiffFileChange, DiffProps } from './types'
+import type { DiffFileChange, DiffNoteAnchor, DiffProps } from './types'
 import { overlaySegments } from './word-diff'
 
+
+/** The diff scrolls with the nearest of these: a pane that scrolls on its own (the split
+ *  workbench's Changes pane marks itself `data-scroll-root`), else the app shell's main. */
+const DIFF_SCROLLER = '[data-scroll-root], [data-slot="main"]'
 /**
  * The default `<Diff>` renderer (R5 Step 1.4) — our own implementation of the facade
  * contract, loaded lazily by `diff.tsx`. Unified and split layouts over the pure row
@@ -75,6 +89,7 @@ export function DiffView({
   loadFileText,
   imageSrc,
   onOpenInApp,
+  onNote,
   viewRef,
   totals = true,
   actions,
@@ -131,6 +146,9 @@ export function DiffView({
     [loadFileText],
   )
 
+  // Open note boxes, keyed by anchor — here for the same reason as `collapsed` above.
+  const notes = useLineNotes(onNote)
+
   const rowCount = useMemo(() => diffRowCount(files), [files])
   // The `?diff=` override is a measurement/debugging seam, not reactive state — read once so
   // this module stays router-free (it renders in tests and in the repo view alike).
@@ -176,6 +194,7 @@ export function DiffView({
         canExpand={loadFileText !== undefined}
         imageSrc={imageSrc}
         onOpenInApp={onOpenInApp}
+        notes={notes}
       />
     )
   }
@@ -184,7 +203,7 @@ export function DiffView({
     <div
       ref={(el) => {
         rootRef.current = el
-        if (el) scrollElRef.current = el.closest<HTMLElement>('[data-slot="main"]')
+        if (el) scrollElRef.current = el.closest<HTMLElement>(DIFF_SCROLLER)
       }}
       data-slot="diff"
       data-mode={mode}
@@ -220,7 +239,8 @@ export function DiffView({
 
 /**
  * The file cards through virtua, on the app shell's scroller (`[data-slot="main"]`) — the one
- * scroll owner, exactly as the thread does it. No `shift`: a diff only ever changes in place,
+ * scroll owner, exactly as the thread does it — or on a pane that scrolls on its own
+ * (`DIFF_SCROLLER`). No `shift`: a diff only ever changes in place,
  * so start-anchored offsets stay correct.
  *
  * No measurement cache (the thread's `CacheSnapshot` trick): virtua's snapshot is only valid
@@ -273,7 +293,7 @@ function VirtualFiles({
     <div
       ref={(el) => {
         containerRef.current = el
-        if (el) scrollElRef.current = el.closest<HTMLElement>('[data-slot="main"]')
+        if (el) scrollElRef.current = el.closest<HTMLElement>(DIFF_SCROLLER)
       }}
       data-slot="diff-files"
       data-virtualized="true"
@@ -316,8 +336,8 @@ function DiffFileCard({
   canExpand,
   imageSrc,
   onOpenInApp,
-}: {
-  file: DiffFileChange
+  notes,
+}: DiffFileBodyProps & {
   open: boolean
   onToggle: () => void
   /** Render this (Markdown) file as a document — already narrowed by `canPreviewMarkdown`. */
@@ -325,13 +345,6 @@ function DiffFileCard({
   /** Present only on a previewable Markdown card of a diff that offers the preview. */
   onPreviewChange?: ((preview: boolean) => void) | undefined
   loadFileText?: ((path: string) => Promise<string | null>) | undefined
-  expanded: ExpandedGaps
-  onExpand: (gap: ContextGap) => void
-  mode: 'unified' | 'split'
-  wrap: boolean
-  canExpand: boolean
-  imageSrc?: ((path: string) => string) | undefined
-  onOpenInApp?: ((path: string) => void) | undefined
 }) {
   const badge = STATUS_BADGE[file.status]
   const fullPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
@@ -419,10 +432,23 @@ function DiffFileCard({
           canExpand={canExpand}
           imageSrc={imageSrc}
           onOpenInApp={onOpenInApp}
+          notes={notes}
         />
       ) : null}
     </section>
   )
+}
+
+type DiffFileBodyProps = {
+  file: DiffFileChange
+  expanded: ExpandedGaps
+  onExpand: (gap: ContextGap) => void
+  mode: 'unified' | 'split'
+  wrap: boolean
+  canExpand: boolean
+  imageSrc?: ((path: string) => string) | undefined
+  onOpenInApp?: ((path: string) => void) | undefined
+  notes: LineNotes | undefined
 }
 
 function DiffFileBody({
@@ -434,16 +460,8 @@ function DiffFileBody({
   canExpand,
   imageSrc,
   onOpenInApp,
-}: {
-  file: DiffFileChange
-  expanded: ExpandedGaps
-  onExpand: (gap: ContextGap) => void
-  mode: 'unified' | 'split'
-  wrap: boolean
-  canExpand: boolean
-  imageSrc?: ((path: string) => string) | undefined
-  onOpenInApp?: ((path: string) => void) | undefined
-}) {
+  notes,
+}: DiffFileBodyProps) {
   const parsed = useMemo(() => parsePatch(file.patch), [file.patch])
   // The trailing (after-last-hunk) region has an unknown length — only offer it when a
   // loader can actually materialize it, and never for fully-new or deleted files.
@@ -510,7 +528,7 @@ function DiffFileBody({
     <div
       data-slot="diff-file-body"
       data-wrap={wrap || undefined}
-      className={cn('py-1 font-mono text-xs leading-[1.7]', !wrap && 'overflow-x-auto')}
+      className={cn('py-1 font-mono text-xs leading-[1.7]', !wrap && 'overflow-x-auto', notes && '@container')}
     >
       {/* Every row gets `content-visibility: auto` — the tier that bounds the cost of ONE
           enormous file, which card-level virtualization cannot (its rows are a single item).
@@ -525,12 +543,18 @@ function DiffFileBody({
       >
         {rows
           ? rows.map((row, index) => (
-              <UnifiedRowView key={index} row={row} wrap={wrap} tokensFor={tokensFor} onExpand={expandable ? onExpand : undefined} />
+              <Fragment key={index}>
+                <UnifiedRowView row={row} wrap={wrap} tokensFor={tokensFor} onExpand={expandable ? onExpand : undefined} path={file.path} notes={notes} />
+                <NoteEditors anchors={unifiedRowAnchors(file.path, row)} notes={notes} />
+              </Fragment>
             ))
           : null}
         {splitRows
           ? splitRows.map((row, index) => (
-              <SplitRowView key={index} row={row} wrap={wrap} tokensFor={tokensFor} onExpand={expandable ? onExpand : undefined} />
+              <Fragment key={index}>
+                <SplitRowView row={row} wrap={wrap} tokensFor={tokensFor} onExpand={expandable ? onExpand : undefined} path={file.path} notes={notes} />
+                <NoteEditors anchors={splitRowAnchors(file.path, row)} notes={notes} />
+              </Fragment>
             ))
           : null}
       </div>
@@ -579,16 +603,27 @@ const MARKER: Record<HunkLine['kind'], string> = { add: '+', del: '−', context
  *  Each row paints inside `content-visibility: auto`, which clips overflow, so the header
  *  never runs past the card edge: it wraps with the body lines, or ends in an ellipsis
  *  (full text in the tooltip) when wrap is off. */
-function HunkHeaderRow({ hunk, wrap }: { hunk: Hunk; wrap: boolean }) {
+function HunkHeaderRow({ hunk, wrap, onNote }: { hunk: Hunk; wrap: boolean; onNote?: (() => void) | undefined }) {
+  const className = cn(
+    'border-y border-border/70 bg-muted/60 px-4 py-0.5 text-muted-foreground max-sm:px-2',
+    wrap ? 'break-words whitespace-pre-wrap' : 'truncate',
+  )
+  if (onNote) {
+    return (
+      <button
+        type="button"
+        data-slot="diff-hunk"
+        aria-label="Add a note on this hunk"
+        title={hunk.header}
+        onClick={onNote}
+        className={cn(className, NOTE_BUTTON_CLASS, 'block w-full text-left hover:bg-muted hover:no-underline')}
+      >
+        {hunk.header}
+      </button>
+    )
+  }
   return (
-    <div
-      data-slot="diff-hunk"
-      title={wrap ? undefined : hunk.header}
-      className={cn(
-        'border-y border-border/70 bg-muted/60 px-4 py-0.5 text-muted-foreground max-sm:px-2',
-        wrap ? 'break-words whitespace-pre-wrap' : 'truncate',
-      )}
-    >
+    <div data-slot="diff-hunk" title={wrap ? undefined : hunk.header} className={className}>
       {hunk.header}
     </div>
   )
@@ -641,7 +676,22 @@ function LineContent({ cell, tokens, wrap }: { cell: DiffCell; tokens: SynToken[
 /** A line-number cell. Below `sm` (a phone held upright) it narrows to 28px with a 6px gap,
  *  still room for a three-digit number at 12px mono, so the code column keeps the width a long
  *  line needs to wrap in a few rows, not six. */
-function Gutter({ value, className }: { value: number | undefined; className?: string }) {
+function Gutter({ value, className, onNote }: { value: number | undefined; className?: string; onNote?: NoteTarget | undefined }) {
+  if (onNote && value !== undefined) {
+    return (
+      <button
+        type="button"
+        data-slot="diff-gutter"
+        aria-label={noteButtonLabel(onNote.anchor)}
+        onClick={() => onNote.notes.open(onNote.anchor)}
+        // A button centres its content; a number belongs on its line's first row, as in the
+        // plain column, so the content starts at the top.
+        className={cn('flex w-10 shrink-0 items-start justify-end pr-2 text-right text-muted-foreground tabular-nums select-none max-sm:w-7 max-sm:pr-1.5', NOTE_BUTTON_CLASS, className)}
+      >
+        {value}
+      </button>
+    )
+  }
   return (
     <span
       data-slot="diff-gutter"
@@ -663,32 +713,72 @@ type DiffRowViewProps<R> = {
   wrap: boolean
   tokensFor: (line: HunkLine) => SynToken[] | null
   onExpand?: ((gap: ContextGap) => void) | undefined
+  path: string
+  notes: LineNotes | undefined
 }
 
-function UnifiedRowView({ row, wrap, tokensFor, onExpand }: DiffRowViewProps<UnifiedRow>) {
-  if (row.type === 'hunk') return <HunkHeaderRow hunk={row.hunk} wrap={wrap} />
+/** A line-number button's anchor and the note boxes it opens. */
+type NoteTarget = { anchor: DiffNoteAnchor; notes: LineNotes }
+
+function hunkNote(path: string, hunk: Hunk, notes: LineNotes | undefined): (() => void) | undefined {
+  return notes ? () => notes.open(hunkNoteAnchor(path, hunk)) : undefined
+}
+
+/** The note target of one number column: only the column a line's note counts in is a button,
+ *  so each line has one button — a kept line's old number stays plain text. */
+function noteTarget(path: string, line: HunkLine, side: 'old' | 'new', notes: LineNotes | undefined): NoteTarget | undefined {
+  if (!notes) return undefined
+  const anchor = lineNoteAnchor(path, line)
+  return anchor.side === side ? { anchor, notes } : undefined
+}
+
+function unifiedRowAnchors(path: string, row: UnifiedRow): DiffNoteAnchor[] {
+  if (row.type === 'hunk') return [hunkNoteAnchor(path, row.hunk)]
+  if (row.type === 'gap') return []
+  return [lineNoteAnchor(path, row.cell.line)]
+}
+
+function splitRowAnchors(path: string, row: SplitRow): DiffNoteAnchor[] {
+  if (row.type === 'hunk') return [hunkNoteAnchor(path, row.hunk)]
+  if (row.type === 'gap') return []
+  const anchors = [row.left, row.right].flatMap((cell) => (cell ? [lineNoteAnchor(path, cell.line)] : []))
+  return anchors.filter((anchor, index) => anchors.findIndex((other) => noteAnchorKey(other) === noteAnchorKey(anchor)) === index)
+}
+
+/** The open note boxes of one row, under it. */
+function NoteEditors({ anchors, notes }: { anchors: DiffNoteAnchor[]; notes: LineNotes | undefined }) {
+  if (!notes) return null
+  return anchors.map((anchor) => {
+    const key = noteAnchorKey(anchor)
+    const draft = notes.drafts.get(key)
+    return draft ? <LineNoteEditor key={key} noteKey={key} draft={draft} notes={notes} /> : null
+  })
+}
+
+function UnifiedRowView({ row, wrap, tokensFor, onExpand, path, notes }: DiffRowViewProps<UnifiedRow>) {
+  if (row.type === 'hunk') return <HunkHeaderRow hunk={row.hunk} wrap={wrap} onNote={hunkNote(path, row.hunk, notes)} />
   if (row.type === 'gap') return <GapRow gap={row.gap} onExpand={onExpand} />
   const { line } = row.cell
   return (
     <div data-slot="diff-line" data-line={line.kind} className={cn('flex', LINE_BG[line.kind])}>
       {/* Below `sm` one number column, not two: the new line's number, or the old one on a
           deleted line (the − marker says which). Two gutters ate a quarter of a 390px screen. */}
-      <Gutter value={line.oldLine} className="max-sm:hidden" />
-      <Gutter value={line.newLine} className="max-sm:hidden" />
-      <Gutter value={line.newLine ?? line.oldLine} className="sm:hidden" />
+      <Gutter value={line.oldLine} className="max-sm:hidden" onNote={noteTarget(path, line, 'old', notes)} />
+      <Gutter value={line.newLine} className="max-sm:hidden" onNote={noteTarget(path, line, 'new', notes)} />
+      <Gutter value={line.newLine ?? line.oldLine} className="sm:hidden" onNote={notes ? { anchor: lineNoteAnchor(path, line), notes } : undefined} />
       <Marker kind={line.kind} />
       <LineContent cell={row.cell} tokens={tokensFor(line)} wrap={wrap} />
     </div>
   )
 }
 
-function SplitRowView({ row, wrap, tokensFor, onExpand }: DiffRowViewProps<SplitRow>) {
-  if (row.type === 'hunk') return <HunkHeaderRow hunk={row.hunk} wrap={wrap} />
+function SplitRowView({ row, wrap, tokensFor, onExpand, path, notes }: DiffRowViewProps<SplitRow>) {
+  if (row.type === 'hunk') return <HunkHeaderRow hunk={row.hunk} wrap={wrap} onNote={hunkNote(path, row.hunk, notes)} />
   if (row.type === 'gap') return <GapRow gap={row.gap} onExpand={onExpand} />
   return (
     <div data-slot="diff-pair" className="grid grid-cols-2">
-      <SplitCell cell={row.left} side="old" tokensFor={tokensFor} wrap={wrap} />
-      <SplitCell cell={row.right} side="new" tokensFor={tokensFor} wrap={wrap} />
+      <SplitCell cell={row.left} side="old" tokensFor={tokensFor} wrap={wrap} path={path} notes={notes} />
+      <SplitCell cell={row.right} side="new" tokensFor={tokensFor} wrap={wrap} path={path} notes={notes} />
     </div>
   )
 }
@@ -698,11 +788,15 @@ function SplitCell({
   side,
   tokensFor,
   wrap,
+  path,
+  notes,
 }: {
   cell?: DiffCell | undefined
   side: 'old' | 'new'
   tokensFor: (line: HunkLine) => SynToken[] | null
   wrap: boolean
+  path: string
+  notes: LineNotes | undefined
 }) {
   if (!cell) {
     // The other side has no counterpart line — an honest hatch-free blank.
@@ -715,7 +809,7 @@ function SplitCell({
       data-line={line.kind}
       className={cn('flex min-w-0 overflow-x-auto', LINE_BG[line.kind], side === 'new' && 'border-l border-border/70')}
     >
-      <Gutter value={side === 'old' ? line.oldLine : line.newLine} />
+      <Gutter value={side === 'old' ? line.oldLine : line.newLine} onNote={noteTarget(path, line, side, notes)} />
       <Marker kind={line.kind} />
       <LineContent cell={cell} tokens={tokensFor(line)} wrap={wrap} />
     </div>

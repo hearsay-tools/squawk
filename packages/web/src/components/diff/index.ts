@@ -6,4 +6,4 @@
  */
 export { Diff } from './diff'
 export { canPreviewMarkdown } from './markdown'
-export type { DiffFileChange, DiffHandle, DiffMode, DiffProps } from './types'
+export type { DiffFileChange, DiffHandle, DiffLineRange, DiffMode, DiffNoteAnchor, DiffProps } from './types'

@@ -92,7 +92,7 @@ export function GitToolbar({
           {bar.secondary.map((action) => (
             <ActionButton key={action.id} action={action} variant="outline" onAction={onAction} />
           ))}
-          <ActionButton action={bar.primary} variant="primary" onAction={onAction} />
+          <ActionButton action={bar.primary} variant={bar.primaryVariant} onAction={onAction} />
         </span>
 
         {bar.menu.length > 0 ? (

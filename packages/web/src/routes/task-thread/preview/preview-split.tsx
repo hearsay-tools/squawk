@@ -5,7 +5,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { clampPanePercent as clamp, MAX_PANE_PERCENT as MAX_PERCENT, MIN_PANE_PERCENT as MIN_PERCENT } from './preview-memory'
-import type { PreviewPaneState } from './preview-state'
+import { splitPaneKind, type PreviewPaneState, type SplitPaneKind } from './preview-state'
 import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from './use-media-query'
 
 /**
@@ -23,11 +23,16 @@ const PreviewPane = lazy(() => import('./preview-pane-connected').then(module =>
 
 const KEY_STEP = 2
 
-const SplitPaneOpenContext = createContext(false)
+const SplitPaneKindContext = createContext<SplitPaneKind | null>(null)
 
-/** True whenever the right-hand split pane is open (live preview or report reader). */
+/** True whenever the right-hand split pane is open (live preview, report reader or Changes). */
 export function useSplitPaneOpen(): boolean {
-  return useContext(SplitPaneOpenContext)
+  return useContext(SplitPaneKindContext) !== null
+}
+
+/** What the right-hand split pane shows, or `null` when it is closed. */
+export function useSplitPaneKind(): SplitPaneKind | null {
+  return useContext(SplitPaneKindContext)
 }
 
 /** The height of the shell's scrolling main: the pane sticks to it while the transcript scrolls. */
@@ -46,7 +51,14 @@ function useScrollerHeight(element: { current: HTMLElement | null }): number | u
   return height
 }
 
-export function PreviewSplit({ run, state, children, report }: { run: ApiRun | undefined; state: PreviewPaneState; children: ReactNode; report?: ReactNode }) {
+/** `changes` is the split workbench's Changes pane, given only while the workbench may show it. */
+export function PreviewSplit({ run, state, children, report, changes }: {
+  run: ApiRun | undefined
+  state: PreviewPaneState
+  children: ReactNode
+  report?: ReactNode
+  changes?: ReactNode
+}) {
   const docked = useMediaQuery(PREVIEW_DOCK_QUERY, true)
   const phone = useMediaQuery(PREVIEW_PHONE_QUERY, false)
   const wrapper = useRef<HTMLDivElement>(null)
@@ -54,31 +66,14 @@ export function PreviewSplit({ run, state, children, report }: { run: ApiRun | u
   // Each task keeps its own width (hearsay-tools/cezarion#2077); the state saves every change.
   const { percent, setPercent } = state
 
-  const showPane = Boolean(report) || (state.open && run !== undefined)
+  const kind = splitPaneKind({ report: Boolean(report), preview: state.open && run !== undefined, changes: Boolean(changes) })
+  const showPane = kind !== null
   const takeover = showPane && !docked
   // Pane in front: below 1180 px it takes the main area, under the task header (design 02); on a
   // phone it is the whole screen and the task view steps aside entirely.
   const session = report ? false : state.session
   const paneInFront = takeover && !session
   const paneHidden = takeover && session
-
-  const dragTo = (clientX: number) => {
-    const box = wrapper.current?.getBoundingClientRect()
-    if (!box || box.width === 0) return
-    setPercent(clamp(((box.right - clientX) / box.width) * 100))
-  }
-  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    event.currentTarget.setPointerCapture?.(event.pointerId)
-  }
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) dragTo(event.clientX)
-  }
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowLeft') setPercent(clamp(percent + KEY_STEP))
-    else if (event.key === 'ArrowRight') setPercent(clamp(percent - KEY_STEP))
-    else return
-    event.preventDefault()
-  }
 
   const style = {
     '--preview-pane': `${percent}%`,
@@ -100,46 +95,18 @@ export function PreviewSplit({ run, state, children, report }: { run: ApiRun | u
         data-collapsed={paneInFront && !phone ? '' : undefined}
         className="min-w-0 flex-1"
       >
-        <SplitPaneOpenContext.Provider value={showPane}>
+        <SplitPaneKindContext.Provider value={kind}>
           {children}
-        </SplitPaneOpenContext.Provider>
+        </SplitPaneKindContext.Provider>
       </div>
       {showPane ? (
         <>
-          {docked ? (
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize preview"
-              aria-valuemin={MIN_PERCENT}
-              aria-valuemax={MAX_PERCENT}
-              aria-valuenow={percent}
-              tabIndex={0}
-              data-slot="preview-divider"
-              className="preview-divider"
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onKeyDown={onKeyDown}
-            />
-          ) : null}
-          <aside data-slot="preview-pane" data-phone={phone ? '' : undefined} hidden={paneHidden} className="preview-pane">
+          {docked ? <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={kind === 'changes' ? 'Resize changes' : 'Resize preview'} /> : null}
+          <aside data-slot="preview-pane" data-kind={kind} data-phone={phone ? '' : undefined} hidden={paneHidden} className="preview-pane">
             {report}
-            <div hidden={Boolean(report)} className="h-full">
-              {state.open && run ? <PreviewErrorBoundary onClose={state.closePane}>
-                <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Opening the preview…</p>}>
-                  {/* One mount per task: a pane carried over from another task would reopen its target here. */}
-                  <PreviewPane
-                    key={run.id}
-                    run={run}
-                    servers={run.previewServers ?? []}
-                    request={state.request}
-                    onSession={paneInFront ? state.showSession : undefined}
-                    onTarget={state.setTarget}
-                    onLive={state.setLive}
-                    onClose={state.closePane}
-                  />
-                </Suspense>
-              </PreviewErrorBoundary> : null}
+            {kind === 'changes' ? changes : null}
+            <div hidden={kind !== 'preview'} className="h-full">
+              {state.open && run ? <LivePreview run={run} state={state} inFront={paneInFront} /> : null}
             </div>
           </aside>
         </>
@@ -147,3 +114,67 @@ export function PreviewSplit({ run, state, children, report }: { run: ApiRun | u
     </div>
   )
 }
+
+/** The draggable divider between the task view and the pane; ←/→ move it by `KEY_STEP` percent. */
+function PaneDivider({ wrapper, percent, setPercent, label }: {
+  wrapper: { current: HTMLDivElement | null }
+  percent: number
+  setPercent: (percent: number) => void
+  label: string
+}) {
+  const dragTo = (clientX: number) => {
+    const box = wrapper.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return
+    setPercent(clamp(((box.right - clientX) / box.width) * 100))
+  }
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) dragTo(event.clientX)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') setPercent(clamp(percent + KEY_STEP))
+    else if (event.key === 'ArrowRight') setPercent(clamp(percent - KEY_STEP))
+    else return
+    event.preventDefault()
+  }
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={MIN_PERCENT}
+      aria-valuemax={MAX_PERCENT}
+      aria-valuenow={percent}
+      tabIndex={0}
+      data-slot="preview-divider"
+      className="preview-divider"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onKeyDown={onKeyDown}
+    />
+  )
+}
+
+/** The live preview pane, kept mounted under a report so its stream survives the report. */
+function LivePreview({ run, state, inFront }: { run: ApiRun; state: PreviewPaneState; inFront: boolean }) {
+  return (
+    <PreviewErrorBoundary onClose={state.closePane}>
+      <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Opening the preview…</p>}>
+        {/* One mount per task: a pane carried over from another task would reopen its target here. */}
+        <PreviewPane
+          key={run.id}
+          run={run}
+          servers={run.previewServers ?? []}
+          request={state.request}
+          onSession={inFront ? state.showSession : undefined}
+          onTarget={state.setTarget}
+          onLive={state.setLive}
+          onClose={state.closePane}
+        />
+      </Suspense>
+    </PreviewErrorBoundary>
+  )
+}
+

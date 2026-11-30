@@ -59,3 +59,11 @@ export function taskFileHref(destination: string, context: TaskFileContextValue)
   if (path === null) return null
   return `${prefix}${isHtmlPath(path) ? reader : files}?path=${encodeURIComponent(path)}${fragment}`
 }
+
+/** A file link's path as the task's changes name it: relative to the worktree, without a leading `./`. */
+export function worktreeRelative(path: string, worktree: string | undefined): string {
+  const clean = path.replace(/^\.\//, '')
+  if (!worktree) return clean
+  const root = `${worktree.replace(/\/+$/, '')}/`
+  return clean.startsWith(root) ? clean.slice(root.length) : clean
+}

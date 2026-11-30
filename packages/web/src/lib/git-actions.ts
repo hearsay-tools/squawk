@@ -55,6 +55,9 @@ export interface GitAction {
 export interface GitActionBar {
   /** The one accent CTA. */
   primary: GitAction
+  /** `outline` while the run waits at its review gate: the review strip's Accept is then the
+   *  only gold button on the page (hearsay-tools/squawk#4375). */
+  primaryVariant: 'primary' | 'outline'
   /** Outline/ghost buttons next to it, in order. */
   secondary: GitAction[]
   /** Overflow entries (kebab). Empty array = no menu at all. */
@@ -110,7 +113,8 @@ function createPrAction(state: GitActionState): GitAction {
 
 /**
  * The policy. Slots:
- *  - primary: **View PR** once a PR URL is known, otherwise **Commit** (the workhorse).
+ *  - primary: **View PR** once a PR URL is known, otherwise **Commit** (the workhorse). It is
+ *    drawn as an outline button while the run is at `review`, where Accept is the page's CTA.
  *  - secondary: **Push**, then **Draft PR** while there is no PR yet.
  *  - menu: **Open in terminal** (the open-in-cli session handoff) — present ONLY in local
  *    mode; hosted mode (`localHandoff: false`) hides it entirely, per the deployment-modes
@@ -147,5 +151,5 @@ export function gitActionPolicy(state: GitActionState): GitActionBar {
     menu.push(terminal)
   }
 
-  return { primary, secondary, menu }
+  return { primary, primaryVariant: state.run.status === 'review' ? 'outline' : 'primary', secondary, menu }
 }

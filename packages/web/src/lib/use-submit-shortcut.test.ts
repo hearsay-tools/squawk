@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { isSubmitShortcut, submitShortcutHint, type SubmitShortcutEvent } from './use-submit-shortcut'
+import { isChordSubmit, isSubmitShortcut, submitShortcutHint, type SubmitShortcutEvent } from './use-submit-shortcut'
 
 const COARSE_POINTER_QUERY = '(hover: none) and (pointer: coarse)'
 
@@ -48,6 +48,24 @@ describe('isSubmitShortcut — the spec matrix (Enter / Shift+Enter / ⌘↵ / C
       expect(isSubmitShortcut(input)).toBe(sends)
     })
   }
+})
+
+describe('isChordSubmit — multi-line boxes send only on ⌘↵ / Ctrl+↵', () => {
+  const keydown = (overrides: Partial<SubmitShortcutEvent> = {}) => {
+    const { isComposing = false, ...rest } = event(overrides)
+    return { ...rest, repeat: rest.repeat ?? false, nativeEvent: { isComposing } }
+  }
+  it.each([
+    ['plain Enter stays a newline on desktop', keydown(), false],
+    ['⌘↵ sends', keydown({ metaKey: true }), true],
+    ['Ctrl+↵ sends', keydown({ ctrlKey: true }), true],
+    ['Shift+⌘↵ stays a newline', keydown({ metaKey: true, shiftKey: true }), false],
+    ['⌘↵ mid-composition does not send', keydown({ metaKey: true, isComposing: true }), false],
+    ['a held ⌘↵ does not repeat', keydown({ metaKey: true, repeat: true }), false],
+  ])('%s', (_name, input, sends) => {
+    stubCoarsePointer(false)
+    expect(isChordSubmit(input)).toBe(sends)
+  })
 })
 
 describe('submitShortcutHint — the platform’s own symbols', () => {

@@ -1,17 +1,19 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ChangesPayload, RunCommitsResponse } from '@open-mercato/cezar-api-client'
 
+import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
 import { TaskCommitsRoute } from './task-commits'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  resetSelectedFiles()
 })
 
 const RUN: ApiRun = {
@@ -158,5 +160,60 @@ describe('the Commits tab route', () => {
   it('says so when the task has not committed yet', async () => {
     renderCommits(RUN, { commits: [] })
     await waitFor(() => expect(screen.getByRole('heading', { name: 'No commits yet' })).toBeTruthy())
+  })
+})
+
+describe('the task\'s selected file on the Commits tab', () => {
+  const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+  afterEach(() => {
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  const TWO_FILES = {
+    ...COMMIT_DETAIL,
+    stat: { adds: 4, dels: 1, files: 2 },
+    files: [
+      ...COMMIT_DETAIL.files,
+      { path: 'src/x.ts', status: 'added', adds: 1, dels: 0, binary: false, patch: 'diff --git a/src/x.ts b/src/x.ts\n@@ -0,0 +1 @@\n+x\n' },
+    ],
+  }
+  const withTwoFiles = { [`/api/v1/runs/r1/commit/${'a'.repeat(40)}`]: () => json(TWO_FILES) }
+
+  /** The diff file cards scrolled into view, by path. */
+  function scrolledFiles() {
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    return () => scrollIntoView.mock.contexts
+      .map((element) => (element as HTMLElement).dataset.path)
+      .filter((path) => path !== undefined)
+  }
+
+  it('scrolls the selected commit to the task\'s selected file when the commit touches it', async () => {
+    const scrolled = scrolledFiles()
+    setSelectedFile('r1', 'src/x.ts')
+    renderCommits(RUN, COMMITS, '/tasks/r1/commits', withTwoFiles)
+
+    await waitFor(() => expect(scrolled()).toEqual(['src/x.ts']))
+    expect(document.querySelector('[data-slot="task-commit-file"][aria-current="true"]')?.textContent).toContain('src/x.ts')
+  })
+
+  it('stays at the top of a commit that does not touch the selected file', async () => {
+    const scrolled = scrolledFiles()
+    setSelectedFile('r1', 'elsewhere.ts')
+    renderCommits(RUN, COMMITS, '/tasks/r1/commits', withTwoFiles)
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="task-commit-preview"] [data-slot="diff-file"]')).toHaveLength(2))
+
+    expect(scrolled()).toEqual([])
+  })
+
+  it('makes a file picked in the commit the task\'s selected file', async () => {
+    const scrolled = scrolledFiles()
+    renderCommits(RUN, COMMITS, '/tasks/r1/commits', withTwoFiles)
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="task-commit-preview"] [data-slot="diff-file"]')).toHaveLength(2))
+
+    fireEvent.click([...document.querySelectorAll('[data-slot="task-commit-file"]')].find((row) => row.textContent?.includes('src/x.ts'))!)
+
+    expect(selectedFile('r1')).toBe('src/x.ts')
+    expect(scrolled()).toEqual(['src/x.ts'])
   })
 })

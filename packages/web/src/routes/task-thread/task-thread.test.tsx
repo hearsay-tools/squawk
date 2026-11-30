@@ -40,6 +40,8 @@ import type {
 
 import { resetActivityDisclosureForTests } from './run-activity-dock'
 import { TaskThreadRoute, ThreadView } from './task-thread'
+import { PreviewSplit } from './preview/preview-split'
+import { usePreviewPaneState } from './preview/preview-state'
 import { buildTranscriptRows, mainTranscriptSections } from './session-transcript'
 import { reduceThread } from './thread-state'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
@@ -447,7 +449,7 @@ describe('ThreadView', () => {
     expect(document.querySelector('[data-slot="follow-up-engine"]')).not.toBeNull()
   })
 
-  it('at the review gate the bottom decision zone pins the review action bar without showing a duplicate composer', async () => {
+  it('at the review gate the bottom decision zone hides the composer and leaves the actions to the layout strip', async () => {
     renderView(
       <ThreadView
         run={run('review', {
@@ -461,11 +463,11 @@ describe('ThreadView', () => {
     )
     const dock = document.querySelector<HTMLElement>('[data-slot="thread-dock"]')
     expect(dock?.dataset.decisionMode).toBe('review')
-    expect(dock?.querySelector('[data-slot="review-panel"]')).not.toBeNull()
+    expect(dock?.querySelector('[data-slot="review-panel"]')).toBeNull()
     expect(dock?.querySelector('[data-slot="thread-composer-slot"]')?.hasAttribute('hidden')).toBe(true)
     expect(screen.queryByRole('textbox', { name: 'Reply to the agent' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Send back' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
   })
 
   it('preserves composer draft and pasted attachments across an arriving ask and reply-mode switches', async () => {
@@ -2170,3 +2172,44 @@ describe('folded provider failure in thread (hearsay-tools/squawk#4018)', () => 
     expect(details.textContent).toContain(`run failed — step "task" failed: ${cause}`)
   })
 })
+
+describe('the split workbench beside Session (hearsay-tools/squawk#4375)', () => {
+  /** 1600 px and up: wide enough for the Activity sidebar and for a docked pane. */
+  function ultrawide() {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+  }
+
+  function SplitSession({ changes, status }: { changes: boolean; status: RunStatus }) {
+    const state = usePreviewPaneState()
+    const record = run(status)
+    return (
+      <PreviewSplit run={record} state={state} changes={changes ? <p>changes pane</p> : undefined}>
+        <ThreadView run={record} thread={reduceThread(EVENTS)} />
+      </PreviewSplit>
+    )
+  }
+
+  it('demotes the Activity sidebar to its popover while the Changes pane is open', () => {
+    ultrawide()
+    const view = renderView(<SplitSession changes={false} status={RUN_STATUS.waiting} />)
+    expect(document.querySelector('[data-slot="thread-activity-sidebar"]')).not.toBeNull()
+    view.unmount()
+    renderView(<SplitSession changes status={RUN_STATUS.waiting} />)
+    expect(screen.getByText('changes pane')).toBeTruthy()
+    expect(document.querySelector('[data-slot="thread-activity-sidebar"]')).toBeNull()
+  })
+
+  it('drops the inline review diff while the Changes pane shows it beside the transcript', () => {
+    ultrawide()
+    const view = renderView(<SplitSession changes={false} status={RUN_STATUS.review} />)
+    expect(screen.getByText('Loading diff…')).toBeTruthy()
+    view.unmount()
+    renderView(<SplitSession changes status={RUN_STATUS.review} />)
+    expect(screen.queryByText('Loading diff…')).toBeNull()
+  })
+})
+

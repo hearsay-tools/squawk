@@ -17,7 +17,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { runTitle } from '@/lib/task-groups'
-import { isSubmitShortcut } from '@/lib/use-submit-shortcut'
+import { isChordSubmit } from '@/lib/use-submit-shortcut'
 
 /**
  * The Commit dialog (spec #390: "message box prefilled with auto-summary; commit -A").
@@ -86,16 +86,7 @@ export function CommitDialog({
           onKeyDown={(event) => {
             // Like the review notes box: ⌘↵ / Ctrl+↵ submit, plain Enter stays a newline —
             // commit messages are multi-line prose with no Enter-sends muscle memory.
-            const submits = isSubmitShortcut({
-              key: event.key,
-              shiftKey: event.shiftKey,
-              metaKey: event.metaKey,
-              ctrlKey: event.ctrlKey,
-              altKey: event.altKey,
-              repeat: event.repeat,
-              isComposing: event.nativeEvent.isComposing,
-            })
-            if (submits && (event.metaKey || event.ctrlKey)) {
+            if (isChordSubmit(event)) {
               event.preventDefault()
               submit()
             }
