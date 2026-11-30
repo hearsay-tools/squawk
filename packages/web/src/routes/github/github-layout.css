@@ -17,7 +17,7 @@
   [data-slot='gh-hand'] { padding: 16px; }
   [data-slot='gh-merge-box'] { padding: 16px; }
 }
-[data-slot='gh-hand'] > [data-slot='prompt-template-trigger'] { align-self: flex-start; min-height: 44px; border-radius: 8px; padding-block: 0; padding-inline: 12px; }
+[data-slot='gh-hand'] > [data-slot='prompt-template-trigger'] { align-self: flex-start; border-radius: 8px; padding-block: 0; padding-inline: 12px; }
 
 [data-slot='gh-merge-box'] > div > svg { display: none; }
 [data-slot='gh-merge-box'] h3 { font-size: 18px; font-weight: 400; }
