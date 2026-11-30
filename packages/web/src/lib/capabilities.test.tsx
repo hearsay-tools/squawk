@@ -5,7 +5,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
-import { automationsAvailable, useAutomationsAvailability, useAutomationsAvailable } from '@/lib/capabilities'
+import {
+  automationsAvailable,
+  reportsAvailability,
+  reportsAvailable,
+  useAutomationsAvailability,
+  useAutomationsAvailable,
+  useReportsAvailability,
+  useWebhooksAvailability,
+  webhooksAvailability,
+  webhooksAvailable,
+} from '@/lib/capabilities'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -51,5 +61,63 @@ describe('useAutomationsAvailability', () => {
     hook.rerender()
     expect(client.getQueryData(queryKeys.health)).toBeUndefined()
     expect(hook.result.current).toEqual({ availability: 'available', available: true })
+  })
+})
+
+describe.each([
+  {
+    name: 'reports',
+    availabilityOf: reportsAvailability,
+    availableOf: reportsAvailable,
+    useAvailability: useReportsAvailability,
+  },
+  {
+    name: 'webhooks',
+    availabilityOf: webhooksAvailability,
+    availableOf: webhooksAvailable,
+    useAvailability: useWebhooksAvailability,
+  },
+])('$name capability reader', ({ name, availabilityOf, availableOf, useAvailability }) => {
+  function mount(health?: unknown) {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    const client = createQueryClient()
+    if (health !== undefined) client.setQueryData(queryKeys.health, health)
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const hook = renderHook(() => useAvailability(), { wrapper })
+    return { client, hook }
+  }
+
+  it('distinguishes unknown, available and absent from a payload', () => {
+    expect(availabilityOf(undefined)).toBe('unknown')
+    expect(availabilityOf(null)).toBe('unknown')
+    expect(availabilityOf({ capabilities: { [name]: true } })).toBe('available')
+    expect(availabilityOf({ capabilities: { [name]: false } })).toBe('absent')
+    expect(availabilityOf({ capabilities: {} })).toBe('absent')
+    expect(availabilityOf({})).toBe('absent')
+
+    expect(availableOf({ capabilities: { [name]: true } })).toBe(true)
+    expect(availableOf({ capabilities: { [name]: false } })).toBe(false)
+    expect(availableOf({ capabilities: {} })).toBe(false)
+    expect(availableOf({})).toBe(false)
+    expect(availableOf(undefined)).toBe(false)
+    expect(availableOf(null)).toBe(false)
+  })
+
+  it('is unknown until health has answered and follows later payloads', async () => {
+    const { client, hook } = mount()
+    expect(hook.result.current).toBe('unknown')
+    act(() => { client.setQueryData(queryKeys.health, { capabilities: {} }) })
+    await waitFor(() => expect(hook.result.current).toBe('absent'))
+    act(() => { client.setQueryData(queryKeys.health, { capabilities: { [name]: true } }) })
+    await waitFor(() => expect(hook.result.current).toBe('available'))
+  })
+
+  it('keeps the last known answer while the health payload is gone', () => {
+    const { client, hook } = mount({ capabilities: { [name]: true } })
+    expect(hook.result.current).toBe('available')
+    act(() => { client.removeQueries({ queryKey: queryKeys.health }) })
+    hook.rerender()
+    expect(client.getQueryData(queryKeys.health)).toBeUndefined()
+    expect(hook.result.current).toBe('available')
   })
 })

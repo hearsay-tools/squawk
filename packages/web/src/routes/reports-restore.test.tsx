@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider, useInfiniteQuery } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { ReportsRoute } from './reports'
 
 const fixture = vi.hoisted(() => ({ fetch: vi.fn(), removed: false, failed: false }))
@@ -31,7 +32,7 @@ function Reader() {
 afterEach(() => { cleanup(); vi.clearAllMocks(); fixture.removed = false; fixture.failed = false })
 
 it.each([false, true])('restores a page-two selection after cache removal (row removed: %s)', async removed => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = seedHealthCapabilities(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/p/shop/reports?q=deep-${removed}`]}><Routes>
     <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
     <Route path="/p/:projectId/tasks/:id/report" element={<Reader />} />
@@ -57,7 +58,7 @@ it.each([false, true])('restores a page-two selection after cache removal (row r
 })
 
 it('latches a failed deep-page restore at the top and leaves Load more as a manual retry', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = seedHealthCapabilities(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/shop/reports?q=failed-restore']}><Routes>
     <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
     <Route path="/p/:projectId/tasks/:id/report" element={<Reader />} />
@@ -85,7 +86,7 @@ it('latches a failed deep-page restore at the top and leaves Load more as a manu
 })
 
 it('restores scroll position and selection after opening the reader from the preview pane', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = seedHealthCapabilities(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/shop/reports?q=preview-restore']}><Routes>
     <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
     <Route path="/p/:projectId/tasks/:id/report" element={<Reader />} />

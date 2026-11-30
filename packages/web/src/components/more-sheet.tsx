@@ -8,10 +8,10 @@ import { cn } from '@/lib/utils'
 
 /**
  * The tab bar's "More" destination (#621): a bottom sheet holding the views that do not earn a
- * permanent slot. Git, Skills, Workflows, Reports and Project settings are always there; Automations
- * sit below a divider and only exist while their flag is on, so `items` (the shell's
- * `visibleNavItems`) is the single gate — the same list the desktop sidebar and the ⌘K palette
- * render from, which is what keeps the three from disagreeing.
+ * permanent slot. Git, Skills, Workflows and Project settings are always there; Reports appears
+ * when the reports plugin is loaded; Automations sit below a divider and only exist while their
+ * flag is on, so `items` (the shell's `visibleNavItems`) is the single gate — the same list the
+ * desktop sidebar and the ⌘K palette render from, which is what keeps the three from disagreeing.
  *
  * A row closes the sheet AND navigates. Closing on the click, rather than waiting for the route
  * effect, is what covers re-tapping the row of the route the user is already on: no pathname

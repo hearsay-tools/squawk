@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
+import { useWebhooksAvailability } from '@/lib/capabilities'
 import { useActiveProjectId } from '@/lib/project-router'
 import { taskWebhooks, webhookLabel, webhookNames, type TaskWebhookTarget } from '@/lib/webhook'
 
@@ -53,17 +54,20 @@ const destinations = (targets: readonly TaskWebhookTarget[]) =>
 /** Whether `HandoffAction` renders anything for this run — for a container that should not
  *  render an empty row around it (the phone actions row, hearsay-tools/cezarion#1333). */
 export function useHandoffActionVisible(run: ApiRun): boolean {
-  return useTaskWebhooks().length > 0 || run.notify === true
+  const webhooks = useWebhooksAvailability()
+  const targets = useTaskWebhooks()
+  return webhooks !== 'absent' && (targets.length > 0 || run.notify === true)
 }
 
 export function HandoffAction({ run }: { run: ApiRun }) {
+  const webhooks = useWebhooksAvailability()
   const targets = useTaskWebhooks()
   const reachable = targets.length > 0
   const notify = useNotifyRun(run.id)
   const [dialog, setDialog] = useState<'handoff' | 'note' | null>(null)
 
   const notifying = run.notify === true
-  if (!reachable && !notifying) return null
+  if (webhooks === 'absent' || (!reachable && !notifying)) return null
 
   const stop = () =>
     notify.mutate(

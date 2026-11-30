@@ -8,7 +8,7 @@ import type { HealthResponse, ProjectListEntry, ProjectsResponse, RunSummary } f
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { ListViewProvider } from '@/components/list-view'
-import { automationsAvailable } from '@/lib/capabilities'
+import { automationsAvailable, reportsAvailability } from '@/lib/capabilities'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
 import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -192,6 +192,9 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const shellHealth = health.data ?? lastKnownHealth.current
   // Without the server's word for it the nav must not offer a tab whose every request would 409.
   const automations = automationsAvailable(shellHealth)
+  // Reports ships on a default install: keep it visible while health is loading (`unknown`), and
+  // hide it once health confirms the bundled feature is absent.
+  const reports = reportsAvailability(shellHealth) !== 'absent'
   // Unread done items (#unread-done-items) for the Tasks badge. Reads the same active-scope run
   // list the sidebar quick-list and Tasks table already hold — one cache entry, no extra fetch.
   const projectsQuery = useProjects()
@@ -200,7 +203,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // and drawer paint from this one result.
   const workspace = useWorkspaceSignals()
   const projectSwitch = useProjectSwitch()
-  const titleContext = pageTitleContext(pathname)
+  const titleContext = pageTitleContext(pathname, { reports })
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
@@ -264,6 +267,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         forgeAvailable={forgeAvailable}
         // Hidden unless health reports the opt-in automations capability (#801).
         automationsAvailable={automations}
+        // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
+        reportsAvailable={reports}
         {...projectSlots}
         banner={<><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
         sidebarList={viewSidebar}

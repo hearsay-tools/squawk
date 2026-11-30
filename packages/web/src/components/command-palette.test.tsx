@@ -36,6 +36,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { THEME_STORAGE_KEY, type Theme } from '@/lib/theme'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import { matchProjectRoute } from '@/routes'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
 afterEach(cleanup)
 
@@ -115,7 +116,7 @@ function project(overrides: Partial<ProjectListEntry> & { id: string }): Project
 }
 
 /** Health with/without a working forge — what gates the Views group's GitHub row (R6 1.1). */
-function health(forgeAvailable: boolean, automations = false): HealthResponse {
+function health(forgeAvailable: boolean, automations = false, reports = true): HealthResponse {
   return {
     version: '0.0.0-test',
     projects: [],
@@ -126,7 +127,18 @@ function health(forgeAvailable: boolean, automations = false): HealthResponse {
     checks: [],
     defaultRunner: 'claude',
     forge: forgeAvailable ? { kind: 'github', available: true } : null,
-    capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true, automations, preview: false },
+    capabilities: {
+      ...BUNDLED_FEATURE_CAPABILITIES,
+      localHandoff: true,
+      settingsAdmin: true,
+      remoteSettingsAdmin: false,
+      tokenMetrics: true,
+      tokenUsageMetrics: true,
+      costMetrics: true,
+      automations,
+      preview: false,
+      ...(reports ? { reports: true } : { reports: undefined }),
+    },
   }
 }
 
@@ -156,6 +168,7 @@ function renderPalette({
   theme,
   forge = true,
   automations = false,
+  reports = true,
   uiState = {} as Record<string, unknown>,
   entry = '/',
   extraRoutes = {} as Record<string, unknown>,
@@ -170,6 +183,8 @@ function renderPalette({
   forge?: boolean
   /** `capabilities.automations` (#801) — off by default, exactly as a default server reports. */
   automations?: boolean
+  /** `capabilities.reports` (hearsay-tools/squawk#4570) — on by default. */
+  reports?: boolean
   uiState?: Record<string, unknown>
   /** The URL to mount at. `/p/<id>/…` is what gives the palette an ACTIVE project. */
   entry?: string
@@ -180,7 +195,7 @@ function renderPalette({
   serve({
     '/api/v1/run-summaries': runs,
     '/api/v1/runner-skills?runner=claude': { runner: 'claude', skills, problems: [], source: 'live' },
-    '/api/v1/health': health(forge, automations),
+    '/api/v1/health': health(forge, automations, reports),
     '/api/v1/ui-state': uiState,
     '/api/v1/projects': { projects, bootProject: projects[0]?.id ?? 'default', projectsDir: '/repos' },
     '/api/v1/workspace/runs-index': { runs: indexed, perProjectLimit: 200, truncated },
@@ -365,6 +380,20 @@ describe('Views group', () => {
     )
     expect(targets).not.toContain('/github')
     expect(targets).not.toContain('/automations')
+  })
+
+  it('drops the Reports view when health omits capabilities.reports', async () => {
+    renderPalette({ reports: false })
+    openWith({ metaKey: true })
+    await screen.findByRole('dialog')
+
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(8),
+    )
+    const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
+      view.getAttribute('data-nav-to'),
+    )
+    expect(targets).not.toContain('/reports')
   })
 
   it('navigates to the selected view and closes', async () => {

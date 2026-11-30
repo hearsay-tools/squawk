@@ -24,6 +24,7 @@ import {
   normalizePromptTemplates,
   resolveAutoApply,
 } from '@/lib/prompt-templates'
+import { useWebhooksAvailability } from '@/lib/capabilities'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import { taskWebhooks } from '@/lib/webhook'
 import { useNavigate } from '@/lib/project-router'
@@ -317,11 +318,14 @@ export function routeRunMode(input: {
  */
 export function useNotifyWebhook(urlProjectId: string | undefined) {
   const projects = useProjects()
+  const webhooks = useWebhooksAvailability()
   // The registry the project pill offers. Empty while it loads or when it errors — the pill
   // simply does not render, which is the honest state: there is no second project to offer.
   const projectList = projects.data?.projects ?? []
   const webhookProjectId = urlProjectId ?? projects.data?.bootProject
-  const webhookTargets = taskWebhooks(projectList.find((entry) => entry.id === webhookProjectId))
+  const webhookTargets = webhooks === 'absent'
+    ? []
+    : taskWebhooks(projectList.find((entry) => entry.id === webhookProjectId))
   const [notifyChoice, setNotifyChoice] = useState(false)
   return { projectList, webhookTargets, notifyOn: webhookTargets.length > 0 && notifyChoice, setNotifyChoice }
 }

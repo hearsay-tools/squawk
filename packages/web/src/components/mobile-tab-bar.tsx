@@ -56,7 +56,7 @@ export function MobileTabBar({
     return () => query.removeEventListener('change', onChange)
   }, [])
   const tabs = items.filter((item) => TAB_BAR_PATHS.includes(item.to))
-  const moreActive = activeTo !== null && MORE_SHEET_PATHS.includes(activeTo)
+  const moreActive = activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo)
   const { top } = signalPillSegments(signal)
   const tasksBadge = top.some((segment) => segment.count > 0)
 

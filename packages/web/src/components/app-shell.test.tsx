@@ -97,6 +97,16 @@ describe('AppShell', () => {
     expect(screen.getByRole('menuitem', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
   })
 
+  it('drops Reports from More and clears the /reports active state when reportsAvailable is false', async () => {
+    renderShell('/reports', { automationsAvailable: false, reportsAvailable: false })
+    const more = within(nav()).getByRole('button', { name: 'More views' })
+    expect(more.getAttribute('data-active')).toBeNull()
+    expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
+    fireEvent.keyDown(more, { key: 'Enter' })
+    await screen.findByRole('menuitem', { name: 'Workflows' })
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Git', 'Workflows'])
+  })
+
   it('keeps Reports overflow without optional views and keeps version in footer', () => {
     renderShell('/', { automationsAvailable: false, forgeAvailable: false, version: '1.2.3' })
     expect(within(nav()).queryByRole('button', { name: 'More views' })).not.toBeNull()

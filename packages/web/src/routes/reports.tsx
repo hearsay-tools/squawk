@@ -2,7 +2,7 @@ import { QueryClientContext } from '@tanstack/react-query'
 import { productCommand } from '@/lib/product-name'
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
-import { useArtifact } from '@/api/queries'
+import { useArtifact, useHealth } from '@/api/queries'
 import { useReports } from '@/api/reports'
 import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { REPORTS_QUERY_MAX } from '@open-mercato/cezar-api-client/contract/reports'
@@ -20,16 +20,59 @@ import {
 } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useReportsAvailability } from '@/lib/capabilities'
 import { Link } from '@/lib/project-router'
 import { reportTitle } from '@/lib/report-title'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
+import { NotFoundRoute } from '@/routes/not-found'
 import './reports.css'
 
 // Keep the source entry through both native Back and the reader's fallback navigation.
 const positions = new Map<string, { scroll: number; row: string; pages: number }>()
 
+const REPORTS_HEADER = {
+  title: 'Reports',
+  subtitle: 'Published HTML snapshots from tasks in this project.',
+} as const
+
 export function ReportsRoute() {
+  const availability = useReportsAvailability()
+  const health = useHealth()
+  // Wait for health before calling `/reports` or subscribing to `reports:project:<id>`, so an
+  // absent plugin renders Not Found without issuing a 404 request or topic demand.
+  if (availability === 'unknown') {
+    return (
+      <SplitPage
+        route="reports"
+        density="full"
+        fillHeight
+        bodyClassName="gap-4"
+        header={REPORTS_HEADER}
+      >
+        <div data-slot="reports-list" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {health.isError && !health.isFetching ? (
+            <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-5">
+              <p className="text-sm font-medium text-foreground">Could not load reports</p>
+              <p className="text-sm text-muted-foreground">
+                {health.error instanceof Error ? health.error.message : 'Could not reach the server'}
+              </p>
+              <Button variant="outline" onClick={() => void health.refetch()}>Retry</Button>
+            </div>
+          ) : (
+            <p role="status" className="py-4 text-sm text-muted-foreground">Loading reports…</p>
+          )}
+        </div>
+      </SplitPage>
+    )
+  }
+  if (availability === 'absent') {
+    return <NotFoundRoute />
+  }
+  return <ReportsShelf />
+}
+
+function ReportsShelf() {
   const location = useLocation()
   const navigationType = useNavigationType()
   const [params, write] = useSearchParamsWriter()
@@ -86,10 +129,7 @@ export function ReportsRoute() {
       density={density}
       fillHeight
       bodyClassName="gap-4"
-      header={{
-        title: 'Reports',
-        subtitle: 'Published HTML snapshots from tasks in this project.',
-      }}
+      header={REPORTS_HEADER}
     >
       <div ref={contentRef} data-slot="reports-content" className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <div className="relative w-full shrink-0">

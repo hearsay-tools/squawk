@@ -1418,6 +1418,51 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     expect(metaEl('on').textContent).toBe('1m')
   })
 
+  it('hides the send glyph when webhooks is false and keeps row meta intact', () => {
+    renderList({
+      webhooks: false,
+      runs: [
+        run({ id: 'on', status: RUN_STATUS.running, notify: true }),
+        run({ id: 'solo', status: RUN_STATUS.queued, notify: true }),
+      ],
+    })
+    expect(glyph('on')).toBeNull()
+    expect(glyph('solo')).toBeNull()
+    expect(metaEl('on').textContent).toBe('1m')
+    expect(metaEl('solo').textContent).toBe('Queued #1')
+  })
+
+  it('gates the send glyph in TaskQuickListContainer on capabilities.webhooks, keeping it visible while health loads', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    const mountContainer = (health?: unknown) => {
+      const client = createQueryClient()
+      if (health !== undefined) client.setQueryData(queryKeys.health, health)
+      client.setQueryData(queryKeys.runs.list('demo'), [run({ id: 'live', status: RUN_STATUS.running, notify: true })])
+      client.setQueryData(['demo', 'ui-state'], {})
+      return render(
+        <QueryClientProvider client={client}>
+          <ListViewProvider>
+            <MemoryRouter initialEntries={['/p/demo/']}>
+              <TaskQuickListContainer projectId="demo" />
+            </MemoryRouter>
+          </ListViewProvider>
+        </QueryClientProvider>,
+      )
+    }
+
+    const loading = mountContainer()
+    expect(glyph('live')).not.toBeNull()
+    loading.unmount()
+
+    const absent = mountContainer({ capabilities: {} })
+    expect(glyph('live')).toBeNull()
+    absent.unmount()
+
+    const available = mountContainer({ capabilities: { webhooks: true } })
+    expect(glyph('live')).not.toBeNull()
+    available.unmount()
+  })
+
   describe('width priority: the age drops first, whole', () => {
     let needsAge = 120
     let needsBare = 80

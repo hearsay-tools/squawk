@@ -19,6 +19,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
 import { PROJECT_RAIL_COLLAPSED_WIDTH } from '@/lib/project-rail-expanded'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -52,7 +53,17 @@ const HEALTH: HealthResponse = {
   checks: [],
   defaultRunner: 'claude',
   forge: null,
-  capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true, automations: false, preview: false },
+  capabilities: {
+    ...BUNDLED_FEATURE_CAPABILITIES,
+    localHandoff: true,
+    settingsAdmin: true,
+    remoteSettingsAdmin: false,
+    tokenMetrics: true,
+    tokenUsageMetrics: true,
+    costMetrics: true,
+    automations: false,
+    preview: false,
+  },
 }
 
 /** One registered project — the degenerate workspace every existing install upgrades into. */
@@ -208,6 +219,32 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(versionChip()).not.toBeNull())
     fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
     expect(await screen.findByRole('menuitem', { name: 'Automations' })).toBeTruthy()
+  })
+
+  it('hides Reports from More views and titles /reports as Not found when capabilities.reports is absent', async () => {
+    const { reports: _omitted, ...capabilitiesWithoutReports } = HEALTH.capabilities
+    serve({
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: capabilitiesWithoutReports },
+      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
+      '/api/v1/run-summaries': [],
+    })
+    renderShell('/p/cezar/reports')
+
+    await waitFor(() => expect(versionChip()).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Not found'))
+    expect(document.title).toBe('cezar · Squawk')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
+    expect(await screen.findByRole('menuitem', { name: 'Workflows' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Reports' })).toBeNull()
+  })
+
+  it('keeps Reports in More views and as the page title while health is loading', async () => {
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
+    renderShell('/p/cezar/reports')
+
+    expect(document.title).toBe('Reports · Squawk')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
+    expect(await screen.findByRole('menuitem', { name: 'Reports' })).toBeTruthy()
   })
 
   it('shows no chips at all while health has not answered', () => {

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ProjectWebhook } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
 import { RunHeader } from './run-header'
 
@@ -37,13 +38,23 @@ const json = (body: unknown, status = 200) =>
 
 type Registry = { webhook?: { url: string; tokenSet: boolean }; webhooks?: ProjectWebhook[] }
 
-function serve(registry?: Registry, notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify })) {
+function serve(
+  registry?: Registry,
+  notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify }),
+  health: 'available' | 'absent' | 'unknown' = 'available',
+) {
   const sent: Array<{ path: string; method: string; body: unknown }> = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input).replace('?archived=recent', '')
     const method = init.method ?? 'GET'
     const body = typeof init.body === 'string' ? JSON.parse(init.body) as unknown : undefined
     sent.push({ path, method, body })
+    if (path === '/api/v1/health') {
+      if (health === 'unknown') return new Promise<Response>(() => {})
+      return json({
+        capabilities: health === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true },
+      })
+    }
     if (path === '/api/v1/projects') {
       return json({
         projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok', ...registry }],
@@ -231,5 +242,25 @@ describe('Notifying chip', () => {
     expect(menu.queryByRole('menuitem', { name: /Send a note/ })).toBeNull()
     fireEvent.click(menu.getByRole('menuitem', { name: /Stop notifying/ }))
     await waitFor(() => expect(sent.some((r) => r.path.endsWith('/notify'))).toBe(true))
+  })
+
+  it('hides Hand off and Notifying when capabilities.webhooks is absent', async () => {
+    const sent = serve(WEBHOOK, undefined, 'absent')
+    const view = renderHeader(run())
+    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
+    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Hand off to webhook' })).toBeNull())
+    view.unmount()
+
+    renderHeader(run({ notify: true }))
+    await waitFor(() => expect(sent.filter((r) => r.path === '/api/v1/health').length).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(document.querySelector('[data-slot="notifying-chip"]')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Hand off to webhook' })).toBeNull()
+  })
+
+  it('keeps Hand off visible while health is still loading', async () => {
+    serve(WEBHOOK, undefined, 'unknown')
+    renderHeader(run())
+    expect(await screen.findByRole('button', { name: 'Hand off to webhook' })).toBeTruthy()
   })
 })

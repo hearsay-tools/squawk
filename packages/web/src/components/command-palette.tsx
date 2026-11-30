@@ -11,7 +11,7 @@ import { useProjectSwitch } from '@/components/use-project-switch'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems } from '@/components/nav-items'
-import { automationsAvailable } from '@/lib/capabilities'
+import { automationsAvailable, useReportsAvailability } from '@/lib/capabilities'
 import { RelativeTime } from '@/components/data-primitives'
 import { StatusDot } from '@/components/status-dot'
 import { NEXT_THEME } from '@/components/theme-toggle'
@@ -418,13 +418,14 @@ type PaletteView = {
 
 /** The Views rows: the one GLOBAL view first (multi-project only — with one project it would be
  *  that project's own Tasks page under another name), then the health-gated nav items. */
-function paletteViews({ multiProject, hasProjectScope, health }: { multiProject: boolean; hasProjectScope: boolean; health: ReturnType<typeof useHealth> }): PaletteView[] {
+function paletteViews({ multiProject, hasProjectScope, health, reports }: { multiProject: boolean; hasProjectScope: boolean; health: ReturnType<typeof useHealth>; reports: boolean }): PaletteView[] {
   return [
     ...(multiProject ? [{ label: 'All tasks', to: '/tasks', icon: LayersIcon, global: true }] : []),
     ...(hasProjectScope
       ? visibleNavItems({
           forge: health.data?.forge?.available === true,
           automations: automationsAvailable(health.data),
+          reports,
         }).map((item) => ({ label: item.label, to: item.to, icon: item.icon, global: false }))
       : []),
   ]
@@ -820,8 +821,9 @@ function PaletteContent({ close, canCreateTask }: { close: () => void; canCreate
     navigate(task.projectId === null ? `/tasks/${task.id}` : scopeTo(task.projectId, `/tasks/${task.id}`))
   }
   const nextTheme = NEXT_THEME[theme]
+  const reports = useReportsAvailability() !== 'absent'
 
-  const views = paletteViews({ multiProject, hasProjectScope, health })
+  const views = paletteViews({ multiProject, hasProjectScope, health, reports })
   const groups = paletteGroups({
     views,
     go,

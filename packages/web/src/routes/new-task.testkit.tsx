@@ -10,6 +10,7 @@ import { Toaster } from '@/components/ui/toaster'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 import { answerFixture, answerFromRoutes, jsonResponse, type FetchRoute } from '@/test/fetch-routes'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { readDraft, writeDraft } from './new-task-draft'
 import { NewTaskRoute } from './new-task'
 import { TaskPreviewLayout } from './task-thread/preview/task-preview-layout'
@@ -28,7 +29,17 @@ export const HEALTH: HealthResponse = {
     { name: 'git', available: true, version: '2.43.0' },
   ],
   forge: null,
-  capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true, automations: false, preview: false },
+  capabilities: {
+    ...BUNDLED_FEATURE_CAPABILITIES,
+    localHandoff: true,
+    settingsAdmin: true,
+    remoteSettingsAdmin: false,
+    tokenMetrics: true,
+    tokenUsageMetrics: true,
+    costMetrics: true,
+    automations: false,
+    preview: false,
+  },
 }
 
 export const HEALTH_MULTI: HealthResponse = {

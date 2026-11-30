@@ -563,6 +563,33 @@ describe('the Notify webhook toggle (#589)', () => {
       expect(toggle()!.closest('label')!.getAttribute('title')).toContain('bot.example/hooks/cez')
     }
   })
+
+  it('hides the toggle and omits notify when capabilities.webhooks is absent', async () => {
+    const { webhooks: _omitted, ...capabilitiesWithoutWebhooks } = HEALTH.capabilities
+    serve({
+      health: { ...HEALTH, capabilities: capabilitiesWithoutWebhooks },
+      projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }),
+    })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/projects')).toBe(true))
+    await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/health')).toBe(true))
+    expect(toggle()).toBeNull()
+    fireEvent.change(textarea(), { target: { value: 'do it' } })
+    await startTask()
+    expect(postedBody()).not.toHaveProperty('notify')
+  })
+
+  it('keeps the toggle visible while health is still loading', async () => {
+    const pendingHealth = deferredJson<typeof HEALTH>()
+    serve({
+      health: pendingHealth.fetch,
+      projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }),
+    })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+  })
 })
 
 describe('the plan flow', () => {
