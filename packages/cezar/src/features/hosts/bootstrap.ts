@@ -435,12 +435,28 @@ async function verifyAndRecordTunnel(input: {
     });
   }
 
-  const recorded = recordHostInstallId(home, entry.id, identity.installId);
-  if (recorded.status === 'mismatch') {
-    return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, identity.installId), baseMeta);
-  }
-  if (recorded.status === 'not_found') {
-    return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was removed during connect.`, { probe });
+  if (entry.installId === identity.installId) {
+    const current = getHostById(home, entry.id);
+    if (!current.host) {
+      return failVerifiedTunnel(tunnel, steps, 'unreachable', current.warning ?? `Host "${entry.id}" was removed during connect.`, { probe });
+    }
+    if (current.host.installId !== undefined && current.host.installId !== identity.installId) {
+      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, current.host.installId, identity.installId), baseMeta);
+    }
+  } else {
+    let recorded: ReturnType<typeof recordHostInstallId>;
+    try {
+      recorded = recordHostInstallId(home, entry.id, identity.installId);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return failVerifiedTunnel(tunnel, steps, 'unreachable', `Could not record host install id for "${entry.id}": ${detail}`, baseMeta);
+    }
+    if (recorded.status === 'mismatch') {
+      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, identity.installId), baseMeta);
+    }
+    if (recorded.status === 'not_found') {
+      return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was removed during connect.`, { probe });
+    }
   }
 
   steps.push({

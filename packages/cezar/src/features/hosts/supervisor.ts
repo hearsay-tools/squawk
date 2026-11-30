@@ -20,6 +20,7 @@
 import {
   HOST_NOT_CONNECTED_REASON,
   type HostEntry,
+  type HostServerStatusResult,
   type HostState,
 } from '@open-mercato/cezar-contract/hosts';
 import type { Home } from '../../home/home.ts';
@@ -203,7 +204,7 @@ export class HostSupervisor {
   start(): void {
     if (this.disposed || this.started) return;
     this.started = true;
-    void this.triggerEnsure();
+    void this.triggerEnsure().catch(() => undefined);
   }
 
   /**
@@ -323,9 +324,10 @@ export class HostSupervisor {
     if (this.inFlightEnsure) return this.inFlightEnsure;
     const promise = this.enqueue(() => this.runAutomaticEnsure());
     this.inFlightEnsure = promise;
-    void promise.finally(() => {
+    const clearInFlight = () => {
       if (this.inFlightEnsure === promise) this.inFlightEnsure = undefined;
-    });
+    };
+    void promise.then(clearInFlight, clearInFlight);
     return promise;
   }
 
@@ -348,6 +350,16 @@ export class HostSupervisor {
         return this.snapshot;
       }
       await this.applyBootstrapResult(result);
+      return this.snapshot;
+    } catch (error) {
+      if (this.disposed) return this.snapshot;
+      const reason = error instanceof Error ? error.message : String(error);
+      const delayMs = this.nextBackoffDelayMs(true);
+      if (this.snapshot.state === 'paused') {
+        this.lastPausedCheckAtMs = this.opts.nowMs();
+      }
+      this.transition({ state: 'unreachable', reason });
+      this.scheduleRetry(delayMs);
       return this.snapshot;
     } finally {
       this.endOperationAbort(abort);
@@ -422,7 +434,7 @@ export class HostSupervisor {
       const delayMs = this.nextBackoffDelayMs(true);
       this.transition({ state: 'unreachable', reason: exitInfo.reason });
       this.scheduleRetry(delayMs);
-    });
+    }).catch(() => undefined);
   }
 
   private nextBackoffDelayMs(increment: boolean): number {
@@ -442,14 +454,15 @@ export class HostSupervisor {
     if (this.disposed || this.tunnelGeneration !== generation) return;
     this.connectedPauseTimer = setTimeout(() => {
       if (this.disposed || this.tunnelGeneration !== generation) return;
-      void this.enqueue(() => this.runConnectedPauseCheck(generation));
+      void this.enqueue(() => this.runConnectedPauseCheck(generation)).catch(() => undefined);
     }, this.opts.connectedPauseCheckIntervalMs);
     this.connectedPauseTimer.unref();
   }
 
   /**
    * Open point 6a: poll `hsq host-server status --starter-id <mainInstallId> --json` while
-   * connected so a remote `hsq host stop` pauses even an unmanaged server within the stated bound.
+   * connected so a remote `hsq host stop` pauses even an unmanaged server within the stated bound,
+   * and a crashed/stopped remote server triggers reconnect even if SSH `-N -L` stays open.
    */
   private async runConnectedPauseCheck(generation: number): Promise<void> {
     if (this.disposed || this.tunnelGeneration !== generation || this.snapshot.state !== 'connected') return;
@@ -482,31 +495,60 @@ export class HostSupervisor {
         this.scheduleConnectedPauseCheck(generation);
         return;
       }
-      if (
-        loaded.host.installId !== undefined
-        && checked.status.installId !== loaded.host.installId
-        && (checked.status.installId !== null || loaded.host.port === undefined)
-      ) {
-        await this.closeActiveTunnel();
-        this.transition({
-          state: 'identity-changed',
-          reason: formatIdentityChangedReason(loaded.host, loaded.host.installId, checked.status.installId),
-        });
-        this.scheduleRetry(this.opts.operatorActionRetryMs);
-        return;
+      await this.handleConnectedStatus(loaded.host, checked.status, generation);
+    } catch {
+      if (!this.disposed && this.tunnelGeneration === generation) {
+        this.scheduleConnectedPauseCheck(generation);
       }
-      if (checked.status.paused) {
-        await this.closeActiveTunnel();
-        this.lastPausedCheckAtMs = this.opts.nowMs();
-        this.backoffAttempt = 0;
-        this.transition({ state: 'paused', reason: 'Host is paused by hsq host stop.' });
-        this.scheduleRetry(this.opts.pausedCheckIntervalMs);
-        return;
-      }
-      this.scheduleConnectedPauseCheck(generation);
     } finally {
       this.endOperationAbort(abort);
     }
+  }
+
+  private async handleConnectedStatus(
+    host: HostEntry,
+    status: HostServerStatusResult,
+    generation: number,
+  ): Promise<void> {
+    if (
+      host.installId !== undefined
+      && status.installId !== host.installId
+      && (status.installId !== null || host.port === undefined)
+    ) {
+      await this.enterClosedOperatorState(
+        'identity-changed',
+        formatIdentityChangedReason(host, host.installId, status.installId),
+      );
+      return;
+    }
+    if (status.paused) {
+      await this.enterClosedPausedState('Host is paused by hsq host stop.');
+      return;
+    }
+    if (status.state === 'several-servers') {
+      await this.enterClosedOperatorState(
+        'several-servers',
+        `Multiple unmanaged servers are running on ${host.sshAlias}; pin one with --port.`,
+      );
+      return;
+    }
+    const remotePort = this.snapshot.remotePort;
+    const serverStillAlive = status.state === 'ready' && (
+      host.port !== undefined
+      || remotePort === undefined
+      || status.claim?.port === remotePort
+      || status.leases.some((lease) => lease.port === remotePort)
+    );
+    if (!serverStillAlive) {
+      await this.closeActiveTunnel();
+      this.transition({
+        state: 'unreachable',
+        reason: `Remote server on ${host.sshAlias} is ${status.state}; reconnecting.`,
+      });
+      this.scheduleRetry(0);
+      return;
+    }
+    this.scheduleConnectedPauseCheck(generation);
   }
 
   private async enterClosedOperatorState(state: HostState, reason: string): Promise<void> {
@@ -593,7 +635,7 @@ export class HostSupervisor {
     if (this.disposed || !this.started) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
-      if (!this.disposed && this.started) void this.triggerEnsure();
+      if (!this.disposed && this.started) void this.triggerEnsure().catch(() => undefined);
     }, delayMs);
     this.retryTimer.unref();
   }

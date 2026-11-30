@@ -1,5 +1,5 @@
 import './http-routes.testkit.ts';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -117,10 +117,33 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     );
     expect(reconnected.localPort).not.toBe(firstPort);
 
+    // Remote server stops while SSH tunnel stays open -> connected status poll detects stopped and reconnects.
+    const secondPort = reconnected.localPort!;
+    machine.managedRunning = false;
+    const afterRemoteStop = await waitForHostState(
+      manager,
+      'box',
+      (snap) => snap.state === 'connected' && snap.localPort !== undefined && snap.localPort !== secondPort,
+    );
+    expect(afterRemoteStop.localPort).not.toBe(secondPort);
+    expect(machine.managedRunning).toBe(true);
+
     // Main server stop closes tunnel child without stopping the remote server (Decision 10).
     await manager.stop();
     expect(machine.managedRunning).toBe(true);
     expect(readHostServerState(machine.home, mainInstallId).paused).toBe(false);
+
+    // Corrupt hosts.json during first-time install-id recording settles cleanly as unreachable without throwing.
+    const corruptMachine = await harness.createMachine();
+    corruptMachine.beforeEnsureCommit = async () => {
+      writeFileSync(mainHome.hosts, '{corrupt', 'utf8');
+    };
+    harness.pointAlias('corrupt-box', corruptMachine);
+    addHost(mainHome, { sshAlias: 'corrupt-box' });
+    const corruptManager = makeManager();
+    const corruptSnap = await corruptManager.ensureConnected('corrupt-box');
+    expect(corruptSnap?.state).toBe('unreachable');
+    expect(corruptSnap?.reason).toContain('Could not record host install id');
   });
 
   it('exposes live states on GET /api/v1/hosts and keeps reason settingsAdmin-only', async () => {

@@ -549,18 +549,11 @@ export function resumeHostServerAction(
   };
 }
 
-/**
- * `hsq host-server active-tasks --port <n>`: count active (`queued` / `running` / `waiting`) tasks
- * on the local server listening on `127.0.0.1:<port>` via `GET /api/v1/workspace/runs-index`.
- * Fails closed on any network, HTTP, or payload-shape error so `hsq host update` never treats a
- * failed read as zero running tasks.
- */
-export async function countActiveHostServerTasks(
+async function fetchLocalJson(
+  fetchFn: typeof fetch,
+  url: string,
   port: number,
-  deps: Pick<HostServerOpsDeps, 'fetch'> = {},
-): Promise<HostServerActiveTasksResult> {
-  const fetchFn = deps.fetch ?? fetch;
-  const url = `http://127.0.0.1:${port}/api/v1/workspace/runs-index`;
+): Promise<unknown> {
   let response: Response;
   try {
     response = await fetchFn(url, { signal: AbortSignal.timeout(ACTIVE_TASKS_FETCH_TIMEOUT_MS) });
@@ -570,21 +563,66 @@ export async function countActiveHostServerTasks(
   if (!response.ok) {
     throw new Error(`Could not query running tasks on 127.0.0.1:${port}: HTTP ${response.status}`);
   }
-  let payload: unknown;
   try {
-    payload = await response.json();
+    return await response.json();
   } catch (error) {
     throw new Error(`Invalid JSON from ${url}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (typeof payload !== 'object' || payload === null || !Array.isArray((payload as { runs?: unknown }).runs)) {
-    throw new Error(`Unexpected response shape from ${url}: missing runs array.`);
+}
+
+function collectProjectIds(payload: unknown, url: string): string[] {
+  if (typeof payload !== 'object' || payload === null || !Array.isArray((payload as { projects?: unknown }).projects)) {
+    throw new Error(`Unexpected response shape from ${url}: missing projects array.`);
   }
-  let activeCount = 0;
-  for (const row of (payload as { runs: unknown[] }).runs) {
+  const { projects, bootProject } = payload as { projects: unknown[]; bootProject?: unknown };
+  const ids = new Set<string>();
+  const missing = new Set<string>();
+  for (const item of projects) {
+    if (typeof item !== 'object' || item === null || typeof (item as { id?: unknown }).id !== 'string' || (item as { id: string }).id.length === 0) {
+      throw new Error(`Unexpected project row from ${url}: missing id.`);
+    }
+    const row = item as { id: string; status?: unknown };
+    if (row.status === 'missing') missing.add(row.id);
+    else ids.add(row.id);
+  }
+  if (typeof bootProject === 'string' && bootProject.length > 0 && !missing.has(bootProject)) {
+    ids.add(bootProject);
+  }
+  return [...ids];
+}
+
+function countActiveRows(payload: unknown, url: string): number {
+  if (!Array.isArray(payload)) {
+    throw new Error(`Unexpected response shape from ${url}: expected run summary array.`);
+  }
+  let count = 0;
+  for (const row of payload) {
     if (typeof row !== 'object' || row === null || typeof (row as { status?: unknown }).status !== 'string') {
       throw new Error(`Unexpected run row from ${url}: missing status.`);
     }
-    if (ACTIVE_RUN_STATUSES.has((row as { status: string }).status)) activeCount++;
+    if (ACTIVE_RUN_STATUSES.has((row as { status: string }).status)) count++;
+  }
+  return count;
+}
+
+/**
+ * `hsq host-server active-tasks --port <n>`: count active (`queued` / `running` / `waiting`) root
+ * tasks and live workers across every non-missing project on `127.0.0.1:<port>` via
+ * `GET /api/v1/projects` and `GET /api/v1/p/:projectId/run-summaries`. Fails closed on any
+ * network, HTTP, or payload-shape error so `hsq host update` never treats a failed read as zero
+ * running tasks.
+ */
+export async function countActiveHostServerTasks(
+  port: number,
+  deps: Pick<HostServerOpsDeps, 'fetch'> = {},
+): Promise<HostServerActiveTasksResult> {
+  const fetchFn = deps.fetch ?? fetch;
+  const projectsUrl = `http://127.0.0.1:${port}/api/v1/projects`;
+  const projectIds = collectProjectIds(await fetchLocalJson(fetchFn, projectsUrl, port), projectsUrl);
+  let activeCount = 0;
+  for (const projectId of projectIds) {
+    const runsUrl = `http://127.0.0.1:${port}/api/v1/p/${encodeURIComponent(projectId)}/run-summaries`;
+    activeCount += countActiveRows(await fetchLocalJson(fetchFn, runsUrl, port), runsUrl);
   }
   return { ok: true, action: 'active-tasks', port, activeCount };
 }

@@ -11,6 +11,7 @@ import { bootstrapHost, satisfiesMinNodeVersion } from './bootstrap.ts';
 import { runHostCommand } from './cli.ts';
 import { createFakeSshHarness, readRawHostsJson, type FakeSshHarness } from './fake-ssh.testkit.ts';
 import { startRemoteHost, stopRemoteHost, updateRemoteHost } from './host-actions.ts';
+import { countActiveHostServerTasks } from './host-server.ts';
 import { addHost, getHostById, removeHost } from './registry.ts';
 import { buildSshCommandArgv, buildSshLocalEnv, buildSshTunnelArgv, resolveIsolatedSshConfigPath, runSshCommand } from './ssh.ts';
 
@@ -46,6 +47,10 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
       '-o', 'RequestTTY=no',
       '-o', 'SendEnv=-*',
       '-o', 'SetEnv=_=',
+      '-o', 'ControlMaster=no',
+      '-o', 'ControlPath=none',
+      '-o', 'ControlPersist=no',
+      '-o', 'ForkAfterAuthentication=no',
       '-o', 'ConnectTimeout=12',
       '-o', 'ServerAliveInterval=15',
       '-o', 'ServerAliveCountMax=3',
@@ -59,6 +64,10 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     expect(tunnelArgv).toContain('ForwardAgent=no');
     expect(tunnelArgv).toContain('SendEnv=-*');
     expect(tunnelArgv).toContain('SetEnv=_=');
+    expect(tunnelArgv).toContain('ControlMaster=no');
+    expect(tunnelArgv).toContain('ControlPath=none');
+    expect(tunnelArgv).toContain('ControlPersist=no');
+    expect(tunnelArgv).toContain('ForkAfterAuthentication=no');
     expect(tunnelArgv).toContain('ExitOnForwardFailure=yes');
     expect(tunnelArgv).toContain('127.0.0.1:45123:127.0.0.1:4321');
 
@@ -230,6 +239,14 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     await init.tunnel?.close();
     machineA.server!.version = '0.18.0';
     machineA.managedVersion = '0.18.0';
+
+    // Direct countActiveHostServerTasks counts live workers (even when root failed) and fails closed on HTTP 500.
+    machineA.server!.activeRuns = [{ status: RUN_STATUS.failed }, { status: RUN_STATUS.running }];
+    expect((await countActiveHostServerTasks(machineA.server!.port)).activeCount).toBe(1);
+    machineA.server!.failRunsIndex = true;
+    await expect(countActiveHostServerTasks(machineA.server!.port)).rejects.toThrow(/HTTP 500/);
+    machineA.server!.failRunsIndex = false;
+    machineA.server!.activeRuns = [{ status: RUN_STATUS.running }, { status: RUN_STATUS.done }];
 
     // Update refuses while tasks are running unless --now is passed.
     const updBlocked = captureCli();

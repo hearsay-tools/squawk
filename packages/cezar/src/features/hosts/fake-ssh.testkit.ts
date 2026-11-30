@@ -6,7 +6,7 @@
  * - Proxies `-N -L 127.0.0.1:<local>:127.0.0.1:<remote>` over real loopback TCP sockets.
  * - Executes remote commands against real temp remote `Home` directories (real `host-server.db`
  *   SQLite transactions, real `install.json`, real local HTTP servers answering
- *   `/api/v1/workspace/identity`, `/api/v1/health`, and `/api/v1/workspace/runs-index`).
+ *   `/api/v1/workspace/identity`, `/api/v1/health`, `/api/v1/projects`, and `/api/v1/p/:id/run-summaries`).
  */
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -109,14 +109,28 @@ export async function startFakeRemoteHttpServer(options: {
       }));
       return;
     }
-    if (url === '/api/v1/workspace/runs-index') {
+    if (url === '/api/v1/projects') {
       if (handle.failRunsIndex) {
         res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'runs index unavailable' }));
+        res.end(JSON.stringify({ error: 'projects unavailable' }));
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ runs: handle.activeRuns }));
+      res.end(JSON.stringify({
+        projects: [{ id: 'proj-1', status: 'ok' }, { id: 'proj-missing', status: 'missing' }],
+        bootProject: 'proj-1',
+        projectsDir: '/tmp',
+      }));
+      return;
+    }
+    if (url === '/api/v1/p/proj-1/run-summaries') {
+      if (handle.failRunsIndex) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'runs unavailable' }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(handle.activeRuns));
       return;
     }
     res.writeHead(404);
