@@ -418,6 +418,54 @@ async function failVerifiedTunnel(
   return { state, reason, steps, ...extra };
 }
 
+async function reconcileVerifiedInstallId(input: {
+  home: Home;
+  entry: HostEntry;
+  expectedInstallId: string;
+  tunnel: HostTunnel;
+  steps: BootstrapStepRecord[];
+  probe: RemoteHostProbe;
+  baseMeta: Omit<BootstrapHostResult, 'state' | 'reason' | 'steps'>;
+}): Promise<BootstrapHostResult | null> {
+  const { home, entry, expectedInstallId, tunnel, steps, probe, baseMeta } = input;
+  const expectedEntry = { sshAlias: entry.sshAlias, port: entry.port, addedAt: entry.addedAt };
+  if (entry.installId === expectedInstallId) {
+    const current = getHostById(home, entry.id);
+    if (!current.host) {
+      return failVerifiedTunnel(tunnel, steps, 'unreachable', current.warning ?? `Host "${entry.id}" was removed during connect.`, { probe });
+    }
+    if (
+      current.host.sshAlias !== expectedEntry.sshAlias
+      || current.host.port !== expectedEntry.port
+      || current.host.addedAt !== expectedEntry.addedAt
+    ) {
+      return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was modified during connect.`, { probe });
+    }
+    if (current.host.installId !== undefined && current.host.installId !== expectedInstallId) {
+      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, current.host.installId, expectedInstallId), baseMeta);
+    }
+    return null;
+  }
+
+  let recorded: ReturnType<typeof recordHostInstallId>;
+  try {
+    recorded = recordHostInstallId(home, entry.id, expectedInstallId, expectedEntry);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return failVerifiedTunnel(tunnel, steps, 'unreachable', `Could not record host install id for "${entry.id}": ${detail}`, baseMeta);
+  }
+  if (recorded.status === 'mismatch') {
+    return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, expectedInstallId), baseMeta);
+  }
+  if (recorded.status === 'stale') {
+    return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was modified during connect.`, { probe });
+  }
+  if (recorded.status === 'not_found') {
+    return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was removed during connect.`, { probe });
+  }
+  return null;
+}
+
 async function verifyAndRecordTunnel(input: {
   home: Home;
   entry: HostEntry;
@@ -471,29 +519,16 @@ async function verifyAndRecordTunnel(input: {
     });
   }
 
-  if (entry.installId === expectedInstallId) {
-    const current = getHostById(home, entry.id);
-    if (!current.host) {
-      return failVerifiedTunnel(tunnel, steps, 'unreachable', current.warning ?? `Host "${entry.id}" was removed during connect.`, { probe });
-    }
-    if (current.host.installId !== undefined && current.host.installId !== expectedInstallId) {
-      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, current.host.installId, expectedInstallId), baseMeta);
-    }
-  } else {
-    let recorded: ReturnType<typeof recordHostInstallId>;
-    try {
-      recorded = recordHostInstallId(home, entry.id, expectedInstallId);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      return failVerifiedTunnel(tunnel, steps, 'unreachable', `Could not record host install id for "${entry.id}": ${detail}`, baseMeta);
-    }
-    if (recorded.status === 'mismatch') {
-      return failVerifiedTunnel(tunnel, steps, 'identity-changed', formatIdentityChangedReason(entry, recorded.existingInstallId, expectedInstallId), baseMeta);
-    }
-    if (recorded.status === 'not_found') {
-      return failVerifiedTunnel(tunnel, steps, 'unreachable', `Host "${entry.id}" was removed during connect.`, { probe });
-    }
-  }
+  const reconciledFailure = await reconcileVerifiedInstallId({
+    home,
+    entry,
+    expectedInstallId,
+    tunnel,
+    steps,
+    probe,
+    baseMeta,
+  });
+  if (reconciledFailure) return reconciledFailure;
 
   steps.push({
     step: 'verify',

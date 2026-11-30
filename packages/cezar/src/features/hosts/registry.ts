@@ -252,18 +252,37 @@ export function removeHost(home: Home, id: string): HostEntry {
   });
 }
 
+export interface ExpectedHostEntryIdentity {
+  readonly sshAlias: string;
+  readonly port?: number | undefined;
+  readonly addedAt: string;
+}
+
 export type RecordHostInstallIdResult =
   | { status: 'recorded'; entry: HostEntry }
   | { status: 'matched'; entry: HostEntry }
   | { status: 'mismatch'; existingInstallId: string; entry: HostEntry }
+  | { status: 'stale'; entry: HostEntry }
   | { status: 'not_found' };
+
+function entryMatchesExpected(entry: HostEntry, expected: ExpectedHostEntryIdentity): boolean {
+  return entry.sshAlias === expected.sshAlias
+    && entry.port === expected.port
+    && entry.addedAt === expected.addedAt;
+}
 
 /**
  * Atomically record the remote home's `installId` at the first verified connect.
  * Never overwrites an existing different `installId`; reports `mismatch` instead so the caller
- * refuses the host with `identity-changed` (spec § Architecture 1).
+ * refuses the host with `identity-changed` (spec § Architecture 1). When `expected` is provided,
+ * rejects concurrent edits to `sshAlias`, `port`, or `addedAt` with `stale` without writing.
  */
-export function recordHostInstallId(home: Home, id: string, installId: string): RecordHostInstallIdResult {
+export function recordHostInstallId(
+  home: Home,
+  id: string,
+  installId: string,
+  expected?: ExpectedHostEntryIdentity,
+): RecordHostInstallIdResult {
   const validId = hostIdSchema.safeParse(id);
   if (!validId.success) {
     throw new HostsRegistryError('invalid_input', validId.error.issues[0]?.message ?? `invalid host id "${id}"`);
@@ -277,6 +296,9 @@ export function recordHostInstallId(home: Home, id: string, installId: string): 
     const index = hosts.findIndex((entry) => entry.id === validId.data);
     if (index === -1) return { result: { status: 'not_found' } };
     const existing = hosts[index]!;
+    if (expected && !entryMatchesExpected(existing, expected)) {
+      return { result: { status: 'stale', entry: existing } };
+    }
     if (existing.installId !== undefined) {
       if (existing.installId === trimmed) {
         return { result: { status: 'matched', entry: existing } };

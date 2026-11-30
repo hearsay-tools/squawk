@@ -12,7 +12,7 @@ import { runHostCommand } from './cli.ts';
 import { createFakeSshHarness, readRawHostsJson, startFakeRemoteHttpServer, type FakeSshHarness } from './fake-ssh.testkit.ts';
 import { startRemoteHost, stopRemoteHost, updateRemoteHost } from './host-actions.ts';
 import { countActiveHostServerTasks } from './host-server.ts';
-import { addHost, getHostById, removeHost } from './registry.ts';
+import { addHost, getHostById, removeHost, updateHost } from './registry.ts';
 import { buildSshCommandArgv, buildSshLocalEnv, buildSshTunnelArgv, resolveIsolatedSshConfigPath, runSshCommand } from './ssh.ts';
 
 function captureCli() {
@@ -156,6 +156,18 @@ describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hea
     } finally {
       await rogueLocal.close();
     }
+
+    // Concurrent alias edit mid-bootstrap rejects stale connection and never pins old installId onto edited entry.
+    machineA.beforeEnsureCommit = async () => {
+      updateHost(mainHome, 'box-a', { sshAlias: 'box-edited' });
+    };
+    const stale = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    machineA.beforeEnsureCommit = undefined;
+    expect(stale.state).toBe('unreachable');
+    expect(stale.reason).toContain('modified during connect');
+    expect(getHostById(mainHome, 'box-a').host?.sshAlias).toBe('box-edited');
+    expect(getHostById(mainHome, 'box-a').host?.installId).toBeUndefined();
+    updateHost(mainHome, 'box-a', { sshAlias: 'box-a' });
 
     const connected = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
     try {
