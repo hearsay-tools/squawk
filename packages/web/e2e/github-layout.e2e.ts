@@ -328,12 +328,14 @@ interface EngineRowFacts {
 const WIDE_ORDER = ['runner-pill', 'model-pill', 'effort-pill']
 const COMPACT_ORDER = ['runner-pill', 'effort-pill', 'model-pill']
 
+// Engine pills share the default Button height: 36px from 48rem up, 44px below (web-ui.md § Button sizes).
+const pillFloor = (f: EngineRowFacts) => f.innerWidth < 768 ? 44 : 36
 const isWideRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   f !== null && f.boxWidth >= 550 && f.domOrder.join() === WIDE_ORDER.join() && f.oneRow && f.leftToRight && f.modelWidest
-  && !f.panelOverflow && !f.pageOverflow && f.minHeight >= 44
+  && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
 const isCompactRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   f !== null && f.boxWidth < 550 && f.domOrder.join() === COMPACT_ORDER.join() && f.topPairShareRow && f.modelBelow && f.modelSpansRow
-  && !f.panelOverflow && !f.pageOverflow && f.minHeight >= 44
+  && !f.panelOverflow && !f.pageOverflow && f.minHeight >= pillFloor(f)
 
 async function openHandoffAt(viewport: { width: number; height: number }, theme: 'light' | 'dark') {
   const gh = await api<GithubPayload>('/api/v1/github')
