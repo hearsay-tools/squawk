@@ -37,6 +37,11 @@ export interface HttpHandlerRouteDefinition {
    * enforces auth and its own streaming body cap before buffering request bytes.
    */
   readonly managesBodyLimit?: boolean | undefined;
+  /**
+   * When true, the main server's response-compression middleware skips this route so streaming
+   * proxy responses are never buffered or re-compressed after the upstream applied `Accept-Encoding`.
+   */
+  readonly skipCompression?: boolean | undefined;
   handle(request: Request, context: HttpRouteContext): Response | Promise<Response>;
 }
 
@@ -78,6 +83,9 @@ function checkHandlerShape(route: HttpHandlerRouteDefinition): void {
   }
   if (route.managesBodyLimit !== undefined && typeof route.managesBodyLimit !== 'boolean') {
     throw new Error(`HTTP routes: '${route.id}' managesBodyLimit must be a boolean.`);
+  }
+  if (route.skipCompression !== undefined && typeof route.skipCompression !== 'boolean') {
+    throw new Error(`HTTP routes: '${route.id}' skipCompression must be a boolean.`);
   }
   if (typeof route.handle !== 'function') throw new Error(`HTTP routes: '${route.id}' needs a handle function.`);
 }

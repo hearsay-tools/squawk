@@ -26,6 +26,7 @@ export function createHostGatewayHttpRoute(
     method: 'ALL',
     path: HOST_GATEWAY_PATH,
     managesBodyLimit: true,
+    skipCompression: true,
     handle: (request: Request, context: HttpRouteContext) => {
       const supervisor = options.supervisor
         ?? (context.server ? getHostSupervisorManager(context.server) : undefined);

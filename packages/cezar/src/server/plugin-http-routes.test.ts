@@ -335,26 +335,31 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
     });
 
     const overLimitHeader = String(33 * 1024 * 1024);
-    const postOverLimit = (path: string) =>
+    const sendOverLimit = (path: string, method = 'POST') =>
       apiRequest(app, path, {
-        method: 'POST',
+        method,
         headers: { 'content-type': 'application/octet-stream', 'content-length': overLimitHeader },
         body: 'x',
       });
 
     // Exact managesBodyLimit path (`/api/v1/mcp`) skips global 32 MiB bodyLimit.
-    const exactRes = await postOverLimit('/api/v1/mcp');
+    const exactRes = await sendOverLimit('/api/v1/mcp');
     expect(exactRes.status).toBe(200);
     expect(await exactRes.json()).toEqual({ len: 33 * 1024 * 1024 });
 
-    // Pattern managesBodyLimit route skips global 32 MiB bodyLimit and receives server context.
-    for (const path of [
-      '/api/v1/hosts/box-1/api/v1/p/demo/upload',
-      '/api/v1/hosts/box-1/api/v1/',
-      '/api/v1/hosts/box-1/api/v1',
-    ]) {
-      const patternRes = await postOverLimit(path);
-      expect(patternRes.status, path).toBe(200);
+    // Pattern managesBodyLimit route skips global 32 MiB bodyLimit across methods and encoded paths, and receives server context.
+    for (const [method, path] of [
+      ['POST', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['PUT', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['PATCH', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['DELETE', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['POST', '/api/v1/%68osts/box-1/api/v1/upload'],
+      ['PUT', '/api/v1/hosts/box-1/%61pi/v%31/upload'],
+      ['POST', '/api/v1/hosts/box-1/api/v1/'],
+      ['POST', '/api/v1/hosts/box-1/api/v1'],
+    ] as const) {
+      const patternRes = await sendOverLimit(path, method);
+      expect(patternRes.status, `${method} ${path}`).toBe(200);
       expect(await patternRes.json()).toEqual({ len: 33 * 1024 * 1024 });
     }
     expect(sawServerContext).toBe(true);
@@ -369,7 +374,7 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
       '/api/v1/hosts/box-1/api/v1/../../../runs',
       '/api/v1/mcp/extra',
     ]) {
-      const blocked = await postOverLimit(path);
+      const blocked = await sendOverLimit(path);
       expect(blocked.status, path).toBe(413);
     }
   });

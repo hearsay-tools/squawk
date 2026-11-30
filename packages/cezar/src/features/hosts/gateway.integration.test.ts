@@ -224,7 +224,7 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       expect(hostsProjects.hosts).toHaveLength(1);
       expect(hostsProjects.hosts[0]?.id).toBe('remote-b');
       expect(hostsProjects.hosts[0]?.state).toBe('connected');
-      expect(hostsProjects.hosts[0]?.projects.map((p) => p.id)).toEqual([remoteProject.id]);
+      expect(hostsProjects.hosts[0]?.projects?.map((p) => p.id)).toEqual([remoteProject.id]);
       expect(Object.keys(rawHostsProjects.hosts[0]!).sort()).toEqual(['id', 'label', 'projects', 'state']);
 
       // 3. Create task on Server B through the gateway (mock:cezar-ask + mock:resume-cezar-done).

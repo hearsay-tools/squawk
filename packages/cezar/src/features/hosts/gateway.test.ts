@@ -14,10 +14,10 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   hostGatewayErrorResponseSchema,
   hostsProjectsResponseSchema,
@@ -34,16 +34,19 @@ import { createApp } from '../../server/server.ts';
 import { startServer } from '../../server/start-server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { registerProject } from '../../workspace/projects.ts';
-import { addHost } from './registry.ts';
+import { addHost, removeHost } from './registry.ts';
+import { createFakeSshHarness } from './fake-ssh.testkit.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import {
+  buildForwardedResponseHeaders,
   GATEWAY_MUTATION_HEADERS_TIMEOUT_MS,
   GATEWAY_READ_HEADERS_TIMEOUT_MS,
+  GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
   type HostGatewaySupervisor,
 } from './gateway.ts';
 import { createHostsHttpRoute } from './index.ts';
-import type { HostRoutesSupervisor } from './routes.ts';
-import type { HostRuntimeSnapshot } from './supervisor.ts';
+import { HOST_PROJECTS_MAX_RESPONSE_BYTES, type HostRoutesSupervisor } from './routes.ts';
+import { HostSupervisorManager, type HostRuntimeSnapshot } from './supervisor.ts';
 
 interface FakeSupervisorState {
   state: HostState;
@@ -114,6 +117,8 @@ async function closeServer(server: Server): Promise<void> {
 describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squawk#4540)', () => {
   const dirs: string[] = [];
   const rawServers: Server[] = [];
+  const tcpServers: TcpServer[] = [];
+  const managers: HostSupervisorManager[] = [];
   const squawkServers: Array<ReturnType<typeof startServer>> = [];
   const stores: RunStore[] = [];
   const prevHsqRemote = process.env.HSQ_REMOTE;
@@ -139,9 +144,10 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     home: Home,
     repoRoot: string,
     store: RunStore,
-    supervisor: FakeHostSupervisor,
+    supervisor: HostGatewaySupervisor & HostRoutesSupervisor,
     options: {
       connectTimeoutMs?: number;
+      uploadIdleTimeoutMs?: number;
       readHeadersTimeoutMs?: number;
       mutationHeadersTimeoutMs?: number;
       hostProjectsTimeoutMs?: number;
@@ -161,6 +167,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         createHostGatewayHttpRoute({
           supervisor,
           connectTimeoutMs: options.connectTimeoutMs,
+          uploadIdleTimeoutMs: options.uploadIdleTimeoutMs,
           readHeadersTimeoutMs: options.readHeadersTimeoutMs,
           mutationHeadersTimeoutMs: options.mutationHeadersTimeoutMs,
         }),
@@ -173,11 +180,18 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   });
 
   afterEach(async () => {
+    while (managers.length > 0) {
+      await managers.pop()!.stop();
+    }
     while (squawkServers.length > 0) {
       await squawkServers.pop()!.shutdownForRestart();
     }
     while (rawServers.length > 0) {
       await closeServer(rawServers.pop()!);
+    }
+    while (tcpServers.length > 0) {
+      const srv = tcpServers.pop()!;
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
     }
     while (stores.length > 0) {
       stores.pop()!.close();
@@ -283,10 +297,14 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     supervisor.setHost('host-a', { state: 'unreachable' });
     const app = makeApp(home, repoRoot, store, supervisor);
 
-    // Nested gateway path refused with 404 host-nested-gateway-unsupported before any connect.
+    // Nested gateway paths (including percent-encoded & mixed-case hex escapes) are refused with 404 before any connect.
     for (const nested of [
       '/api/v1/hosts/host-a/api/v1/hosts/host-b/api/v1/health',
       '/api/v1/hosts/host-a/api/v1/hosts/host-b/api/v1',
+      '/api/v1/hosts/host-a/api/v1/%68osts/host-b/api/v1/x',
+      '/api/v1/hosts/host-a/api/v1/hosts/host-b/%61pi/v%31/x',
+      '/api/v1/hosts/host-a/api/v1/h%6Fsts/host-b/%61p%69/v%31/x',
+      '/api/v1/%68osts/host-a/api/v1/%68%6Fsts/host-b/%61pi/v%31/x',
     ]) {
       const res = await apiRequest(app, nested);
       expect(res.status, nested).toBe(404);
@@ -296,12 +314,22 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(supervisor.ensureCalls).toEqual([]);
     expect(receivedPaths).toEqual([]);
 
-    // Non-gateway remote `/api/v1/hosts` routes stay forwardable.
+    // Non-gateway remote `/api/v1/hosts` routes stay forwardable, including percent-encoded gateway prefix
+    // (preserving the raw upstream path while matching the same decoded segments as Hono).
     supervisor.setHost('host-a', { state: 'connected', localPort: upstream.port });
     const listRes = await apiRequest(app, '/api/v1/hosts/host-a/api/v1/hosts');
     expect(listRes.status).toBe(200);
     expect(await listRes.json()).toEqual({ hosts: [] });
-    expect(receivedPaths).toEqual(['/api/v1/hosts']);
+
+    const encodedMainPrefix = await apiRequest(app, '/api/v1/%68osts/host-a/api/v1/hosts');
+    expect(encodedMainPrefix.status).toBe(200);
+    expect(await encodedMainPrefix.json()).toEqual({ hosts: [] });
+
+    const encodedRemotePrefix = await apiRequest(app, '/api/v1/hosts/host-a/%61pi/v%31/hosts');
+    expect(encodedRemotePrefix.status).toBe(200);
+    expect(await encodedRemotePrefix.json()).toEqual({ hosts: [] });
+
+    expect(receivedPaths).toEqual(['/api/v1/hosts', '/api/v1/hosts', '/%61pi/v%31/hosts']);
   });
 
   it('enforces the request header allowlist, response header denylist, main origin guard, and 3xx refusal', async () => {
@@ -329,6 +357,15 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
           'access-control-allow-methods': 'GET',
           'access-control-allow-private-network': 'true',
           'strict-transport-security': 'max-age=31536000',
+          'clear-site-data': '"cookies", "storage"',
+          'service-worker-allowed': '/',
+          'alt-svc': 'h3=":443"; ma=86400',
+          refresh: '0; url=https://evil.example/',
+          'www-authenticate': 'Basic realm="Remote"',
+          'proxy-connection': 'keep-alive',
+          location: 'https://evil.example/non-3xx',
+          'keep-alive': 'timeout=5',
+          trailer: 'x-checksum',
           connection: 'keep-alive, x-hop-custom',
           'x-hop-custom': 'must-drop',
           'x-custom-api': 'preserved',
@@ -346,7 +383,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     supervisor.setHost('box-1', { state: 'connected', localPort: upstream.port });
     const app = makeApp(home, repoRoot, store, supervisor);
 
-    // Main server's /api/* CSRF guard runs BEFORE the gateway and rejects foreign Origin writes.
+    // Main server's /api/* guard runs BEFORE the gateway and rejects foreign Origin, non-loopback Host, and cross-site Sec-Fetch-Site.
     const crossOrigin = await app.request('/api/v1/hosts/box-1/api/v1/echo', {
       method: 'POST',
       headers: {
@@ -357,6 +394,25 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       body: '{}',
     });
     expect(crossOrigin.status).toBe(403);
+
+    const badHost = await app.request('/api/v1/hosts/box-1/api/v1/echo', {
+      method: 'GET',
+      headers: {
+        host: 'evil.example:4321',
+      },
+    });
+    expect(badHost.status).toBe(403);
+
+    const crossSiteFetch = await app.request('/api/v1/hosts/box-1/api/v1/echo', {
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:4321',
+        'sec-fetch-site': 'cross-site',
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(crossSiteFetch.status).toBe(403);
     expect(seenRequests).toHaveLength(0);
 
     // Allowed same-origin write forwards only allowlisted headers and rewrites Host to loopback tunnel port.
@@ -398,19 +454,63 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(seen.headers['x-forwarded-for']).toBeUndefined();
     expect(seen.headers['x-unlisted']).toBeUndefined();
 
-    // Response denylist preserves security headers (CSP, nosniff) and drops Set-Cookie, CORS, HSTS, hop-by-hop.
+    // Response denylist preserves security headers (CSP, nosniff) and drops origin-affecting and hop-by-hop headers.
     const artRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/artifact');
     expect(artRes.status).toBe(200);
     expect(artRes.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
     expect(artRes.headers.get('x-content-type-options')).toBe('nosniff');
     expect(artRes.headers.get('x-custom-api')).toBe('preserved');
-    expect(artRes.headers.get('set-cookie')).toBeNull();
-    expect(artRes.headers.get('access-control-allow-origin')).toBeNull();
-    expect(artRes.headers.get('access-control-allow-methods')).toBeNull();
-    expect(artRes.headers.get('access-control-allow-private-network')).toBeNull();
-    expect(artRes.headers.get('strict-transport-security')).toBeNull();
-    expect(artRes.headers.get('x-hop-custom')).toBeNull();
+    for (const dropped of [
+      'set-cookie',
+      'access-control-allow-origin',
+      'access-control-allow-methods',
+      'access-control-allow-private-network',
+      'strict-transport-security',
+      'clear-site-data',
+      'service-worker-allowed',
+      'alt-svc',
+      'refresh',
+      'www-authenticate',
+      'proxy-connection',
+      'location',
+      'transfer-encoding',
+      'keep-alive',
+      'trailer',
+      'connection',
+      'x-hop-custom',
+    ]) {
+      expect(artRes.headers.get(dropped), `dropped ${dropped}`).toBeNull();
+    }
     expect(await artRes.text()).toBe('<h1>artifact</h1>');
+
+    const directFiltered = buildForwardedResponseHeaders({
+      'transfer-encoding': 'chunked',
+      'keep-alive': 'timeout=5',
+      trailer: 'x-checksum',
+      'proxy-connection': 'keep-alive',
+      location: '/elsewhere',
+      'www-authenticate': 'Bearer',
+      'clear-site-data': '"cache"',
+      'service-worker-allowed': '/',
+      'alt-svc': 'h3=":443"',
+      refresh: '1; url=/x',
+      'content-type': 'text/plain',
+    });
+    expect(directFiltered.get('content-type')).toBe('text/plain');
+    for (const dropped of [
+      'transfer-encoding',
+      'keep-alive',
+      'trailer',
+      'proxy-connection',
+      'location',
+      'www-authenticate',
+      'clear-site-data',
+      'service-worker-allowed',
+      'alt-svc',
+      'refresh',
+    ]) {
+      expect(directFiltered.get(dropped), `direct ${dropped}`).toBeNull();
+    }
 
     // Conditional GET returning 304 Not Modified passes through without a body; redirects stay 502.
     const notModRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/not-modified', {
@@ -433,6 +533,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(GATEWAY_MUTATION_HEADERS_TIMEOUT_MS).toBeGreaterThan(CLONE_TIMEOUT_MS);
     expect(GATEWAY_MUTATION_HEADERS_TIMEOUT_MS).toBeGreaterThan(COMMAND_TIMEOUT_MS);
     expect(GATEWAY_READ_HEADERS_TIMEOUT_MS).toBe(60_000);
+    expect(GATEWAY_UPLOAD_IDLE_TIMEOUT_MS).toBe(60_000);
 
     const { home, repoRoot, store } = makeHomeAndStore();
     const server1 = await startStubHttpServer((_req, res) => {
@@ -498,12 +599,18 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(timedOutConnect.headers.get('cache-control')).toBe('no-store');
     expect(hostGatewayErrorResponseSchema.parse(await timedOutConnect.json()).code).toBe('host-unreachable');
 
-    // 4. Hung GET ends at readHeadersTimeoutMs (502 host-unreachable), while slow POST waits past read deadline and succeeds.
+    // 4. Hung GET and HEAD end at readHeadersTimeoutMs (502 host-unreachable); slow POST waits past read
+    // deadline and succeeds, while a hung POST ends at mutationHeadersTimeoutMs (502 host-unreachable).
     supervisor.setHost('box-1', { state: 'connected', localPort: hungServer.port });
     const hungGetRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang');
     expect(hungGetRes.status).toBe(502);
     expect(hungGetRes.headers.get('cache-control')).toBe('no-store');
     expect(hostGatewayErrorResponseSchema.parse(await hungGetRes.json()).code).toBe('host-unreachable');
+
+    const hungHeadRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang', { method: 'HEAD' });
+    expect(hungHeadRes.status).toBe(502);
+    expect(hungHeadRes.headers.get('cache-control')).toBe('no-store');
+    expect(await hungHeadRes.text()).toBe('');
 
     const slowPostRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-post', {
       method: 'POST',
@@ -512,6 +619,15 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     });
     expect(slowPostRes.status).toBe(200);
     expect(await slowPostRes.json()).toEqual({ slowPost: true });
+
+    const hungPostRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ hang: true }),
+    });
+    expect(hungPostRes.status).toBe(502);
+    expect(hungPostRes.headers.get('cache-control')).toBe('no-store');
+    expect(hostGatewayErrorResponseSchema.parse(await hungPostRes.json()).code).toBe('host-unreachable');
 
     for (const sock of hungSockets) sock.destroy();
   });
@@ -721,20 +837,52 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       }
       res.end(JSON.stringify({ ok: true }));
     });
+    const emptyUpstream = await startStubHttpServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ projects: [], bootProject: null, projectsDir: '/srv' }));
+    });
+    const malformedUpstream = await startStubHttpServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{not valid json');
+    });
+    const oversizedUpstream = await startStubHttpServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ projects: [], padding: 'x'.repeat(HOST_PROJECTS_MAX_RESPONSE_BYTES + 1024) }));
+    });
+    const vanishingUpstream = await startStubHttpServer((_req, res) => {
+      removeHost(home, 'vanishing');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ projects: [remoteProject], bootProject: null, projectsDir: '/srv' }));
+    });
     const slowSockets = new Set<IncomingMessage['socket']>();
     const slowUpstream = await startStubHttpServer((req, _res) => {
       slowSockets.add(req.socket);
     });
-    rawServers.push(fastUpstream.server, slowUpstream.server);
+    rawServers.push(
+      fastUpstream.server,
+      emptyUpstream.server,
+      malformedUpstream.server,
+      oversizedUpstream.server,
+      vanishingUpstream.server,
+      slowUpstream.server,
+    );
 
     addHost(home, { id: 'fast', sshAlias: 'secret-fast.lan', label: 'Fast Host' });
+    addHost(home, { id: 'empty', sshAlias: 'secret-empty.lan', label: 'Empty Host' });
     addHost(home, { id: 'offline', sshAlias: 'secret-offline.lan', label: 'Offline Host' });
     addHost(home, { id: 'slow', sshAlias: 'secret-slow.lan', label: 'Slow Host' });
+    addHost(home, { id: 'malformed', sshAlias: 'secret-malformed.lan', label: 'Malformed Host' });
+    addHost(home, { id: 'oversized', sshAlias: 'secret-oversized.lan', label: 'Oversized Host' });
+    addHost(home, { id: 'vanishing', sshAlias: 'secret-vanishing.lan', label: 'Vanishing Host' });
 
     const supervisor = new FakeHostSupervisor();
     supervisor.setHost('fast', { state: 'connected', localPort: fastUpstream.port });
+    supervisor.setHost('empty', { state: 'connected', localPort: emptyUpstream.port });
     supervisor.setHost('offline', { state: 'paused', reason: 'secret-offline.lan paused' });
     supervisor.setHost('slow', { state: 'connected', localPort: slowUpstream.port });
+    supervisor.setHost('malformed', { state: 'connected', localPort: malformedUpstream.port });
+    supervisor.setHost('oversized', { state: 'connected', localPort: oversizedUpstream.port });
+    supervisor.setHost('vanishing', { state: 'connected', localPort: vanishingUpstream.port });
 
     // Hosted mode with NO remote-settings grant -> settingsAdmin is false (Decision 5).
     process.env.HSQ_REMOTE = '1';
@@ -751,8 +899,9 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(gwRes.status).toBe(200);
     expect(await gwRes.json()).toEqual({ ok: true });
 
-    // GET /api/v1/hosts/projects succeeds without settingsAdmin, skips ensureConnected on offline hosts,
-    // bounds slow hosts by deadline, and exposes ONLY { id, label, state, projects } per host.
+    // GET /api/v1/hosts/projects distinguishes 0 projects (`[]`) from failed reads (`null`),
+    // caps sub-request bodies at 1 MiB, omits hosts removed during the call, skips ensureConnected
+    // on offline hosts, and exposes ONLY { id, label, state, projects } per host.
     supervisor.ensureCalls.length = 0;
     const projRes = await apiRequest(app, '/api/v1/hosts/projects');
     expect(projRes.status).toBe(200);
@@ -761,13 +910,316 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(parsed.local.projects).toHaveLength(1);
     expect(parsed.hosts).toEqual([
       { id: 'fast', label: 'Fast Host', state: 'connected', projects: [remoteProject] },
+      { id: 'empty', label: 'Empty Host', state: 'connected', projects: [] },
       { id: 'offline', label: 'Offline Host', state: 'paused', projects: [] },
-      { id: 'slow', label: 'Slow Host', state: 'connected', projects: [] },
+      { id: 'slow', label: 'Slow Host', state: 'connected', projects: null },
+      { id: 'malformed', label: 'Malformed Host', state: 'connected', projects: null },
+      { id: 'oversized', label: 'Oversized Host', state: 'connected', projects: null },
     ]);
     for (const hostRow of rawJson.hosts) {
       expect(Object.keys(hostRow).sort()).toEqual(['id', 'label', 'projects', 'state']);
     }
     expect(supervisor.ensureCalls).toEqual([]);
     for (const sock of slowSockets) sock.destroy();
+  });
+
+  it('frames chunked DELETE and OPTIONS bodies and fails closed on Content-Length mismatches', async () => {
+    const { home, repoRoot, store } = makeHomeAndStore();
+    const seen: Array<{ method: string; url: string; transferEncoding: string | undefined; body: string }> = [];
+    const upstream = await startStubHttpServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        seen.push({
+          method: req.method ?? '',
+          url: req.url ?? '',
+          transferEncoding: req.headers['transfer-encoding'],
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      });
+    });
+    rawServers.push(upstream.server);
+
+    const supervisor = new FakeHostSupervisor();
+    addHost(home, { id: 'box-1', sshAlias: 'box-1', label: 'Box 1' });
+    supervisor.setHost('box-1', { state: 'connected', localPort: upstream.port });
+    const app = makeApp(home, repoRoot, store, supervisor);
+
+    const smugglePayload = 'POST /api/v1/smuggled HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n';
+    for (const method of ['DELETE', 'OPTIONS'] as const) {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(smugglePayload));
+          controller.close();
+        },
+      });
+      const res = await app.request('/api/v1/hosts/box-1/api/v1/item', {
+        method,
+        headers: {
+          host: '127.0.0.1:4321',
+          'content-type': 'text/plain',
+        },
+        body: stream,
+        duplex: 'half',
+      } as RequestInit);
+      expect(res.status, method).toBe(200);
+    }
+    expect(seen).toEqual([
+      { method: 'DELETE', url: '/api/v1/item', transferEncoding: 'chunked', body: smugglePayload },
+      { method: 'OPTIONS', url: '/api/v1/item', transferEncoding: 'chunked', body: smugglePayload },
+    ]);
+
+    seen.length = 0;
+    // Shorter stream than declared Content-Length fails closed (400) and upstream sees no completed request.
+    const shortRes = await app.request('/api/v1/hosts/box-1/api/v1/item', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain', 'content-length': '20' },
+      body: 'short',
+    });
+    expect(shortRes.status).toBe(400);
+    expect(shortRes.headers.get('cache-control')).toBe('no-store');
+
+    // Longer stream than declared Content-Length fails closed (400).
+    const longRes = await app.request('/api/v1/hosts/box-1/api/v1/item', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain', 'content-length': '3' },
+      body: 'too-long-payload',
+    });
+    expect(longRes.status).toBe(400);
+    expect(longRes.headers.get('cache-control')).toBe('no-store');
+
+    // Non-numeric Content-Length fails closed (400).
+    const invalidLen = await app.request('/api/v1/hosts/box-1/api/v1/item', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain', 'content-length': '5, 5' },
+      body: 'hello',
+    });
+    expect(invalidLen.status).toBe(400);
+    expect(seen).toEqual([]);
+  });
+
+  it('bounds stalled uploads with the upload idle deadline without cutting moving uploads, and bypasses main-server compression', async () => {
+    const { home, repoRoot, store } = makeHomeAndStore();
+
+    // 1. Raw TCP listener that accepts and never reads -> upload stalls on backpressure -> 502 at uploadIdleTimeoutMs.
+    const silentSockets = new Set<import('node:net').Socket>();
+    const silentTcp = createTcpServer((sock) => {
+      sock.pause();
+      silentSockets.add(sock);
+    });
+    await new Promise<void>((resolve) => silentTcp.listen(0, '127.0.0.1', resolve));
+    tcpServers.push(silentTcp);
+    const silentPort = (silentTcp.address() as AddressInfo).port;
+
+    // 2. Active server for moving upload + chunk-by-chunk slow text/plain streaming test.
+    let releaseSecondChunk: (() => void) | undefined;
+    const activeUpstream = await startStubHttpServer((req, res) => {
+      if (req.url === '/api/v1/moving-upload') {
+        let total = 0;
+        req.on('data', (chunk: Buffer) => { total += chunk.byteLength; });
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ bytes: total }));
+        });
+        return;
+      }
+      if (req.url === '/api/v1/slow-text') {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+        res.write('A'.repeat(1024));
+        const gate = new Promise<void>((resolve) => { releaseSecondChunk = resolve; });
+        void gate.then(() => {
+          if (!res.destroyed) res.end('B'.repeat(1024));
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    rawServers.push(activeUpstream.server);
+
+    const supervisor = new FakeHostSupervisor();
+    addHost(home, { id: 'silent', sshAlias: 'silent', label: 'Silent' });
+    addHost(home, { id: 'active', sshAlias: 'active', label: 'Active' });
+    supervisor.setHost('silent', { state: 'connected', localPort: silentPort });
+    supervisor.setHost('active', { state: 'connected', localPort: activeUpstream.port });
+
+    const app = makeApp(home, repoRoot, store, supervisor, {
+      uploadIdleTimeoutMs: 120,
+      mutationHeadersTimeoutMs: 5_000,
+      readHeadersTimeoutMs: 5_000,
+    });
+
+    // Stalled upload against a listener that never reads ends at uploadIdleTimeoutMs (well before 5 s header deadline).
+    let produced = 0;
+    const bigBlock = new Uint8Array(64 * 1024).fill(0x58);
+    const floodStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (produced >= 16 * 1024 * 1024) {
+          controller.close();
+          return;
+        }
+        produced += bigBlock.byteLength;
+        controller.enqueue(bigBlock);
+      },
+    });
+    const stalledRes = await app.request('/api/v1/hosts/silent/api/v1/upload', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' },
+      body: floodStream,
+      duplex: 'half',
+    } as RequestInit);
+    expect(stalledRes.status).toBe(502);
+    expect(stalledRes.headers.get('cache-control')).toBe('no-store');
+    expect(hostGatewayErrorResponseSchema.parse(await stalledRes.json()).code).toBe('host-unreachable');
+    for (const sock of silentSockets) sock.destroy();
+
+    // Moving upload that keeps writing every 35 ms for ~210 ms (> 120 ms idle deadline) is NOT cut.
+    let sentChunks = 0;
+    const movingStream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sentChunks >= 6) {
+          controller.close();
+          return;
+        }
+        // bound: spaces 6 upload chunks across ~210 ms to exceed uploadIdleTimeoutMs (120 ms) while making progress.
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        sentChunks++;
+        controller.enqueue(new TextEncoder().encode(`chunk-${sentChunks}\n`));
+      },
+    });
+    const movingRes = await app.request('/api/v1/hosts/active/api/v1/moving-upload', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain' },
+      body: movingStream,
+      duplex: 'half',
+    } as RequestInit);
+    expect(movingRes.status).toBe(200);
+    expect((await movingRes.json() as { bytes: number }).bytes).toBeGreaterThan(0);
+
+    // Slow text/plain response arrives chunk by chunk without compression buffering for both identity and gzip.
+    for (const acceptEncoding of ['identity', 'gzip'] as const) {
+      releaseSecondChunk = undefined;
+      const streamRes = await app.request('/api/v1/hosts/active/api/v1/slow-text', {
+        headers: { host: '127.0.0.1:4321', 'accept-encoding': acceptEncoding },
+      });
+      expect(streamRes.status, acceptEncoding).toBe(200);
+      expect(streamRes.headers.get('content-encoding'), acceptEncoding).toBeNull();
+      const reader = streamRes.body!.getReader();
+      // First chunk MUST arrive BEFORE releaseSecondChunk() is called (proves compression did not buffer).
+      const first = await reader.read();
+      expect(first.done, acceptEncoding).toBe(false);
+      expect(new TextDecoder().decode(first.value), acceptEncoding).toBe('A'.repeat(1024));
+      expect(releaseSecondChunk, acceptEncoding).toBeTypeOf('function');
+      releaseSecondChunk!();
+      const rest: string[] = [];
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        rest.push(new TextDecoder().decode(next.value));
+      }
+      expect(rest.join(''), acceptEncoding).toBe('B'.repeat(1024));
+    }
+  });
+
+  it('rate-limits on-demand connect in unreachable (10 s) without resetting backoff and reads hosts.json once per gateway request', async () => {
+    const { home, repoRoot, store } = makeHomeAndStore();
+    const harness = await createFakeSshHarness({ mainVersion: '0.19.0-test' });
+    let startedManager: HostSupervisorManager | undefined;
+    try {
+      const offlineMachine = await harness.createMachine();
+      offlineMachine.unreachable = { stderr: 'ssh: connect failed', code: 255 };
+      harness.pointAlias('offline-gw', offlineMachine);
+      addHost(home, { id: 'offline-gw', sshAlias: 'offline-gw', label: 'Offline GW' });
+
+      let now = 1_000;
+      let hostsReads = 0;
+      const trackedHome = new Proxy(home, {
+        get(target, prop) {
+          if (prop === 'hosts') hostsReads++;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      startedManager = new HostSupervisorManager(trackedHome, {
+        nowMs: () => now,
+        initialBackoffMs: 120,
+        minBackoffMs: 120,
+        maxBackoffMs: 120,
+        jitterRatio: 0,
+        unreachableOnDemandCooldownMs: 10_000,
+        bootstrapDeps: harness.bootstrapDeps(),
+      });
+      const reconcileSpy = vi.spyOn(startedManager, 'reconcile');
+      const syncEntrySpy = vi.spyOn(startedManager, 'syncHostEntry');
+
+      const app = makeApp(trackedHome, repoRoot, store, startedManager, { connectTimeoutMs: 5_000 });
+      startedManager.start();
+      await new Promise<void>((resolve, reject) => {
+        // bound: initial fake-SSH attempt resolves well within 2 s.
+        const limit = setTimeout(() => reject(new Error('initial attempt did not settle')), 2_000);
+        const off = startedManager!.onStateChange((ev) => {
+          if (ev.state === 'unreachable') {
+            clearTimeout(limit);
+            off();
+            resolve();
+          }
+        });
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const callsAfterBoot = harness.calls.length;
+      expect(callsAfterBoot).toBeGreaterThanOrEqual(1);
+
+      // One on-demand gateway request starts 1 attempt and reads hosts.json exactly once (even through bootstrapHost).
+      reconcileSpy.mockClear();
+      syncEntrySpy.mockClear();
+      hostsReads = 0;
+      const res1 = await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health');
+      expect(res1.status).toBe(502);
+      const callsAfterFirstOnDemand = harness.calls.length;
+      expect(callsAfterFirstOnDemand).toBeGreaterThan(callsAfterBoot);
+      expect(reconcileSpy).not.toHaveBeenCalled();
+      expect(syncEntrySpy).toHaveBeenCalledTimes(2);
+      expect(hostsReads).toBe(1);
+
+      // Rapid polling inside the 10 s window returns 502 immediately with 0 extra SSH calls, 1 hosts.json read each,
+      // and does NOT reset the backoff timer.
+      for (let i = 0; i < 3; i++) {
+        hostsReads = 0;
+        now += 2_000;
+        const polled = await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health');
+        expect(polled.status).toBe(502);
+        expect(hostsReads).toBe(1);
+      }
+      expect(harness.calls.length).toBe(callsAfterFirstOnDemand);
+      expect(reconcileSpy).not.toHaveBeenCalled();
+
+      // The 120 ms backoff timer was NOT cancelled by the rate-limited polls and fires on its own.
+      const callsBeforeBackoff = harness.calls.length;
+      await new Promise<void>((resolve, reject) => {
+        // bound: 120 ms backoff timer fires well within 2 s.
+        const limit = setTimeout(() => reject(new Error('backoff timer was cancelled')), 2_000);
+        const off = startedManager!.onStateChange((ev) => {
+          if (ev.state === 'unreachable' && harness.calls.length > callsBeforeBackoff) {
+            clearTimeout(limit);
+            off();
+            resolve();
+          }
+        });
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(harness.calls.length).toBeGreaterThan(callsBeforeBackoff);
+
+      // Once 10 s has passed since the last on-demand attempt, the next gateway request starts 1 new attempt.
+      const callsBeforeAfterWindow = harness.calls.length;
+      now += 11_000;
+      const afterWindow = await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health');
+      expect(afterWindow.status).toBe(502);
+      expect(harness.calls.length).toBeGreaterThan(callsBeforeAfterWindow);
+    } finally {
+      await startedManager?.stop();
+      await harness.cleanup();
+    }
   });
 });

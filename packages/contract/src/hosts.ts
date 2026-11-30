@@ -385,12 +385,19 @@ export type HostGatewayErrorResponse = z.infer<typeof hostGatewayErrorResponseSc
  * Per-host project listing in `GET /api/v1/hosts/projects` (spec § Architecture 4,
  * hearsay-tools/squawk#4540). Every session may read it, so it carries ONLY `id`, `label`,
  * `state`, and `projects` (never `reason`, `sshAlias`, or other admin-only host fields).
+ *
+ * `projects` is:
+ * - `[...]` when the host is connected and its project list was read (`[]` = no projects),
+ * - `[]` when the host is not connected,
+ * - `null` when the host was connected but reading its projects failed (timeout, non-2xx,
+ *   malformed JSON, or response > 1 MiB), so the rail can distinguish "no projects" from
+ *   "could not read".
  */
 export const hostProjectsEntrySchema = z.object({
   id: hostIdSchema,
   label: hostLabelSchema,
   state: hostStateSchema,
-  projects: z.array(projectListEntrySchema),
+  projects: z.array(projectListEntrySchema).nullable(),
 });
 export type HostProjectsEntry = z.infer<typeof hostProjectsEntrySchema>;
 

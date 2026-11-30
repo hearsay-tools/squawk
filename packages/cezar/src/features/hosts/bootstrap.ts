@@ -557,16 +557,23 @@ export async function bootstrapHost(
   home: Home,
   hostId: string,
   deps: HostBootstrapDeps = {},
-  options: { signal?: AbortSignal | undefined; preProbed?: RemoteHostProbe | undefined } = {},
+  options: {
+    signal?: AbortSignal | undefined;
+    preProbed?: RemoteHostProbe | undefined;
+    prefetchedEntry?: HostEntry | undefined;
+  } = {},
 ): Promise<BootstrapHostResult> {
   const steps: BootstrapStepRecord[] = [];
-  const loaded = getHostById(home, hostId);
-  if (!loaded.host) {
-    const reason = loaded.warning ?? `Host "${hostId}" was not found.`;
-    steps.push({ step: 'probe', status: 'failed', detail: reason });
-    return { state: 'unreachable', reason, steps };
+  let entry = options.prefetchedEntry;
+  if (!entry) {
+    const loaded = getHostById(home, hostId);
+    if (!loaded.host) {
+      const reason = loaded.warning ?? `Host "${hostId}" was not found.`;
+      steps.push({ step: 'probe', status: 'failed', detail: reason });
+      return { state: 'unreachable', reason, steps };
+    }
+    entry = loaded.host;
   }
-  const entry = loaded.host;
   const mainInstallId = readMainInstallId(home);
   const { mainVersion } = resolveMeta(deps);
 

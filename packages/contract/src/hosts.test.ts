@@ -153,11 +153,20 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
       projects: [project],
     });
     expect(hostEntry.projects).toHaveLength(1);
+    const unreadableEntry = hostProjectsEntrySchema.parse({
+      id: 'gpu-2',
+      label: 'GPU 2',
+      state: 'connected',
+      projects: null,
+    });
+    expect(unreadableEntry.projects).toBeNull();
     const response = hostsProjectsResponseSchema.parse({
       local: { projects: [project], bootProject: 'alpha' },
-      hosts: [hostEntry, { id: 'offline-1', label: 'Offline', state: 'paused', projects: [] }],
+      hosts: [hostEntry, unreadableEntry, { id: 'offline-1', label: 'Offline', state: 'paused', projects: [] }],
     });
     expect(response.local.bootProject).toBe('alpha');
-    expect(response.hosts).toHaveLength(2);
+    expect(response.hosts).toHaveLength(3);
+    expect(response.hosts[1]?.projects).toBeNull();
+    expect(response.hosts[2]?.projects).toEqual([]);
   });
 });

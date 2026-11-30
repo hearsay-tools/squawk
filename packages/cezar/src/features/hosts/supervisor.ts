@@ -47,6 +47,7 @@ export const SUPERVISOR_STABLE_RESET_MS = 30_000;
 export const SUPERVISOR_PAUSED_CHECK_INTERVAL_MS = 300_000;
 export const SUPERVISOR_OPERATOR_ACTION_RETRY_MS = 300_000;
 export const SUPERVISOR_ON_DEMAND_COOLDOWN_MS = 30_000;
+export const SUPERVISOR_UNREACHABLE_ON_DEMAND_COOLDOWN_MS = 10_000;
 export const SUPERVISOR_CONNECTED_PAUSE_CHECK_INTERVAL_MS = 30_000;
 
 const OPERATOR_ACTION_STATES: ReadonlySet<HostState> = new Set([
@@ -92,6 +93,7 @@ export interface HostSupervisorOptions {
   pausedCheckIntervalMs?: number | undefined;
   operatorActionRetryMs?: number | undefined;
   onDemandCooldownMs?: number | undefined;
+  unreachableOnDemandCooldownMs?: number | undefined;
   connectedPauseCheckIntervalMs?: number | undefined;
   nowMs?: (() => number) | undefined;
   random?: (() => number) | undefined;
@@ -142,6 +144,7 @@ interface ResolvedSupervisorOptions {
   readonly pausedCheckIntervalMs: number;
   readonly operatorActionRetryMs: number;
   readonly onDemandCooldownMs: number;
+  readonly unreachableOnDemandCooldownMs: number;
   readonly connectedPauseCheckIntervalMs: number;
   readonly nowMs: () => number;
   readonly random: () => number;
@@ -166,6 +169,7 @@ export class HostSupervisor {
   private disposed = false;
   private backoffAttempt = 0;
   private lastRateLimitedCheckAtMs: number | undefined;
+  private lastUnreachableOnDemandAtMs: number | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stableTimer: ReturnType<typeof setTimeout> | undefined;
   private connectedPauseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -174,12 +178,12 @@ export class HostSupervisor {
   private opChain: Promise<void> = Promise.resolve();
   private tunnelGeneration = 0;
 
-  constructor(home: Home, hostId: string, options: HostSupervisorOptions = {}) {
+  constructor(home: Home, hostId: string, options: HostSupervisorOptions = {}, initialEntry?: HostEntry) {
     this.home = home;
     this.hostId = hostId;
-    const initialEntry = getHostById(home, hostId).host;
-    this.trackedAlias = initialEntry?.sshAlias;
-    this.trackedPort = initialEntry?.port;
+    const entry = initialEntry ?? getHostById(home, hostId).host;
+    this.trackedAlias = entry?.sshAlias;
+    this.trackedPort = entry?.port;
     this.opts = {
       bootstrapDeps: options.bootstrapDeps,
       onStateChange: options.onStateChange,
@@ -192,6 +196,7 @@ export class HostSupervisor {
       pausedCheckIntervalMs: options.pausedCheckIntervalMs ?? SUPERVISOR_PAUSED_CHECK_INTERVAL_MS,
       operatorActionRetryMs: options.operatorActionRetryMs ?? SUPERVISOR_OPERATOR_ACTION_RETRY_MS,
       onDemandCooldownMs: options.onDemandCooldownMs ?? SUPERVISOR_ON_DEMAND_COOLDOWN_MS,
+      unreachableOnDemandCooldownMs: options.unreachableOnDemandCooldownMs ?? SUPERVISOR_UNREACHABLE_ON_DEMAND_COOLDOWN_MS,
       connectedPauseCheckIntervalMs: options.connectedPauseCheckIntervalMs ?? SUPERVISOR_CONNECTED_PAUSE_CHECK_INTERVAL_MS,
       nowMs: options.nowMs ?? Date.now,
       random: options.random ?? Math.random,
@@ -216,10 +221,10 @@ export class HostSupervisor {
     return this.tunnel.localPort;
   }
 
-  start(): void {
+  start(prefetchedEntry?: HostEntry): void {
     if (this.disposed || this.started) return;
     this.started = true;
-    void this.triggerEnsure().catch(() => undefined);
+    void this.triggerEnsure(prefetchedEntry).catch(() => undefined);
   }
 
   /**
@@ -227,9 +232,11 @@ export class HostSupervisor {
    * - Connected with live tunnel: returns immediately.
    * - Paused or any operator-action state: starts SSH at most once per `onDemandCooldownMs`
    *   (default 30 s) per host; calls inside the window get the current state immediately.
-   * - Otherwise: awaits any in-flight attempt or triggers one immediate attempt right now.
+   * - Unreachable or connecting: awaits any in-flight attempt, or starts an on-demand attempt
+   *   at most once per `unreachableOnDemandCooldownMs` (default 10 s) per host without resetting
+   *   the backoff timer for rate-limited calls.
    */
-  async ensureConnected(): Promise<HostRuntimeSnapshot> {
+  async ensureConnected(entry?: HostEntry): Promise<HostRuntimeSnapshot> {
     if (this.disposed) return this.snapshot;
     if (this.snapshot.state === 'connected' && this.tunnel !== undefined) {
       return this.snapshot;
@@ -240,8 +247,15 @@ export class HostSupervisor {
     if (this.isOnDemandRateLimited()) {
       return this.snapshot;
     }
+    if (this.snapshot.state === 'unreachable' || this.snapshot.state === 'connecting') {
+      this.lastUnreachableOnDemandAtMs = this.opts.nowMs();
+    }
     this.clearRetryTimer();
-    return this.triggerEnsure();
+    const result = await this.triggerEnsure(entry);
+    if (result.state === 'unreachable' || result.state === 'connecting') {
+      this.lastUnreachableOnDemandAtMs = this.opts.nowMs();
+    }
+    return result;
   }
 
   /** Stop timers, abort in-flight SSH commands, and close the local tunnel child (never stops remote server). */
@@ -273,19 +287,26 @@ export class HostSupervisor {
 
   private isOnDemandRateLimited(): boolean {
     const state = this.snapshot.state;
-    if (state !== 'paused' && !OPERATOR_ACTION_STATES.has(state)) return false;
-    if (this.lastRateLimitedCheckAtMs === undefined) return false;
-    return this.opts.nowMs() - this.lastRateLimitedCheckAtMs < this.opts.onDemandCooldownMs;
+    if (state === 'paused' || OPERATOR_ACTION_STATES.has(state)) {
+      if (this.lastRateLimitedCheckAtMs === undefined) return false;
+      return this.opts.nowMs() - this.lastRateLimitedCheckAtMs < this.opts.onDemandCooldownMs;
+    }
+    if (state === 'unreachable' || state === 'connecting') {
+      if (this.lastUnreachableOnDemandAtMs === undefined) return false;
+      return this.opts.nowMs() - this.lastUnreachableOnDemandAtMs < this.opts.unreachableOnDemandCooldownMs;
+    }
+    return false;
   }
 
   /**
-   * Re-read `<config>/hosts.json` on each tick (spec § Architecture 1):
+   * Verify `<config>/hosts.json` entry freshness (spec § Architecture 1), reusing a caller-loaded
+   * `entry` when supplied by the gateway so one request reads `hosts.json` once:
    * - Missing entry: close tunnel, stop timers, notify manager to remove this supervisor.
    * - Changed alias or port: close old tunnel immediately, notify manager to reconcile and reconnect.
    */
-  private async checkEntryFreshness(): Promise<HostEntry | undefined> {
-    const loaded = getHostById(this.home, this.hostId);
-    if (!loaded.host) {
+  private async checkEntryFreshness(prefetchedEntry?: HostEntry): Promise<HostEntry | undefined> {
+    const entry = prefetchedEntry ?? getHostById(this.home, this.hostId).host;
+    if (!entry) {
       await this.closeActiveTunnel();
       this.clearTimers();
       this.transition({ state: 'unreachable', reason: `Host "${this.hostId}" was removed.` });
@@ -294,19 +315,19 @@ export class HostSupervisor {
     }
     if (
       this.trackedAlias !== undefined
-      && (loaded.host.sshAlias !== this.trackedAlias || loaded.host.port !== this.trackedPort)
+      && (entry.sshAlias !== this.trackedAlias || entry.port !== this.trackedPort)
     ) {
       await this.closeActiveTunnel();
       this.clearTimers();
       this.opts.onStale?.();
       return undefined;
     }
-    return loaded.host;
+    return entry;
   }
 
-  private triggerEnsure(): Promise<HostRuntimeSnapshot> {
+  private triggerEnsure(prefetchedEntry?: HostEntry): Promise<HostRuntimeSnapshot> {
     if (this.inFlightEnsure) return this.inFlightEnsure;
-    const promise = this.enqueue(() => this.runAutomaticEnsure());
+    const promise = this.enqueue(() => this.runAutomaticEnsure(prefetchedEntry));
     this.inFlightEnsure = promise;
     const clearInFlight = () => {
       if (this.inFlightEnsure === promise) this.inFlightEnsure = undefined;
@@ -315,12 +336,12 @@ export class HostSupervisor {
     return promise;
   }
 
-  private async runAutomaticEnsure(): Promise<HostRuntimeSnapshot> {
+  private async runAutomaticEnsure(prefetchedEntry?: HostEntry): Promise<HostRuntimeSnapshot> {
     if (this.disposed) return this.snapshot;
     if (this.snapshot.state === 'connected' && this.tunnel !== undefined) {
       return this.snapshot;
     }
-    const freshEntry = await this.checkEntryFreshness();
+    const freshEntry = await this.checkEntryFreshness(prefetchedEntry);
     if (!freshEntry || this.disposed) return this.snapshot;
 
     this.clearTimers();
@@ -332,7 +353,10 @@ export class HostSupervisor {
 
     const abort = this.beginOperationAbort();
     try {
-      const result = await bootstrapHost(this.home, this.hostId, this.opts.bootstrapDeps, { signal: abort.signal });
+      const result = await bootstrapHost(this.home, this.hostId, this.opts.bootstrapDeps, {
+        signal: abort.signal,
+        prefetchedEntry: freshEntry,
+      });
       if (this.disposed) {
         await result.tunnel?.close();
         return this.snapshot;
@@ -358,6 +382,7 @@ export class HostSupervisor {
     if (result.probe) this.lastProbe = result.probe;
     if (result.state === 'connected' && result.tunnel) {
       this.lastRateLimitedCheckAtMs = undefined;
+      this.lastUnreachableOnDemandAtMs = undefined;
       await this.adoptConnectedTunnel(result);
       return;
     }
@@ -704,26 +729,47 @@ export class HostSupervisorManager {
     return this.supervisors.get(hostId)?.supervisor.getTunnelPort();
   }
 
-  /**
-   * Gateway entry point (S4): returns `undefined` for an unknown host, or triggers/awaits an
-   * on-demand connect attempt (respecting the 30 s cooldown in paused and operator-action states).
-   */
-  async ensureConnected(hostId: string): Promise<HostRuntimeSnapshot | undefined> {
-    this.reconcile();
-    const tracked = this.ensureTrackedSupervisor(hostId);
-    if (!tracked) return undefined;
-    return tracked.supervisor.ensureConnected();
+  /** Reconcile one already-loaded host entry without re-reading `<config>/hosts.json`. */
+  syncHostEntry(entry: HostEntry): void {
+    const existing = this.supervisors.get(entry.id);
+    const fingerprint = entryFingerprint(entry);
+    if (existing && existing.fingerprint === fingerprint) return;
+    if (existing) {
+      this.supervisors.delete(entry.id);
+      void existing.supervisor.dispose();
+    }
+    if (!this.running) return;
+    const supervisor = this.createSupervisor(entry);
+    this.supervisors.set(entry.id, { supervisor, fingerprint });
+    supervisor.start(entry);
   }
 
-  private ensureTrackedSupervisor(hostId: string): TrackedSupervisor | undefined {
+  /**
+   * Gateway entry point (S4): returns `undefined` for an unknown host, or triggers/awaits an
+   * on-demand connect attempt (respecting the 30 s cooldown in paused and operator-action states
+   * and the 10 s cooldown in unreachable/connecting). Pass a caller-loaded `entry` to avoid
+   * re-reading `<config>/hosts.json`.
+   */
+  async ensureConnected(hostId: string, entry?: HostEntry): Promise<HostRuntimeSnapshot | undefined> {
+    if (entry) {
+      this.syncHostEntry(entry);
+    } else {
+      this.reconcile();
+    }
+    const tracked = this.ensureTrackedSupervisor(hostId, entry);
+    if (!tracked) return undefined;
+    return tracked.supervisor.ensureConnected(entry);
+  }
+
+  private ensureTrackedSupervisor(hostId: string, prefetchedEntry?: HostEntry): TrackedSupervisor | undefined {
     const existing = this.supervisors.get(hostId);
     if (existing) return existing;
-    const loaded = getHostById(this.home, hostId);
-    if (!loaded.host) return undefined;
-    const supervisor = this.createSupervisor(loaded.host);
-    const tracked = { supervisor, fingerprint: entryFingerprint(loaded.host) };
+    const entry = prefetchedEntry ?? getHostById(this.home, hostId).host;
+    if (!entry) return undefined;
+    const supervisor = this.createSupervisor(entry);
+    const tracked = { supervisor, fingerprint: entryFingerprint(entry) };
     this.supervisors.set(hostId, tracked);
-    if (this.running) supervisor.start();
+    if (this.running) supervisor.start(entry);
     return tracked;
   }
 
@@ -742,7 +788,7 @@ export class HostSupervisorManager {
           }
         }
       },
-    });
+    }, entry);
   }
 }
 

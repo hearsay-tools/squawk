@@ -63,6 +63,8 @@ describe('HTTP route registry', () => {
       .toThrow(/unsupported kind/);
     expect(() => registry.registerHttpRoute(handlerRoute('bad-path', '/outside'))).toThrow(/path must start with '\/api\/v1\/'/);
     expect(() => registry.registerHttpRoute(handlerRoute('root-wild', '/api/v1/*'))).toThrow(/root wildcard path/);
+    expect(() => registry.registerHttpRoute({ ...handlerRoute('bad-compress', '/api/v1/x'), skipCompression: 'yes' as never }))
+      .toThrow(/skipCompression must be a boolean/);
     const gateway = handlerRoute('hosts-gateway', '/api/v1/hosts/:hostId/api/v1/*');
     registry.registerHttpRoute(gateway);
     registry.sealHttpRoutes();

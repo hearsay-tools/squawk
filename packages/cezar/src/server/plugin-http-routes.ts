@@ -1,4 +1,5 @@
-import type { Context, Hono } from 'hono';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { matchedRoutes } from 'hono/route';
 import {
   httpRoutesSealed,
   isHttpBundleRoute,
@@ -40,6 +41,8 @@ export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseI
   server?: ServerPluginContext | undefined;
   /** Called with the mounted Hono handler for each route whose `managesBodyLimit` is true. */
   onManagedBodyLimitMounted?: ((handler: unknown) => void) | undefined;
+  /** Called with the mounted Hono handler for each route whose `skipCompression` is true. */
+  onSkipCompressionMounted?: ((handler: unknown) => void) | undefined;
 }
 
 function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteContext {
@@ -150,6 +153,29 @@ export function mountPluginRouteBundles(input: MountPluginRouteBundlesInput): vo
 }
 
 /**
+ * Middleware gates for plugin HTTP handlers that opt out of global 32 MiB body buffering
+ * (`managesBodyLimit`) or main-server response compression (`skipCompression`), decided from
+ * Hono's own `matchedRoutes(c)` so exemptions never disagree with Hono's router.
+ */
+export function createPluginHandlerMiddlewareGates() {
+  const managedBodyLimitHandlers = new Set<unknown>();
+  const skipCompressionHandlers = new Set<unknown>();
+  const bypassWhenMatched = (
+    handlers: ReadonlySet<unknown>,
+    middleware: MiddlewareHandler,
+  ): MiddlewareHandler => (c, next) =>
+    matchedRoutes(c).some((route) => handlers.has(route.handler))
+      ? next()
+      : middleware(c, next);
+  return {
+    bypassCompression: (middleware: MiddlewareHandler) => bypassWhenMatched(skipCompressionHandlers, middleware),
+    bypassBodyLimit: (middleware: MiddlewareHandler) => bypassWhenMatched(managedBodyLimitHandlers, middleware),
+    onManagedBodyLimitMounted: (handler: unknown) => { managedBodyLimitHandlers.add(handler); },
+    onSkipCompressionMounted: (handler: unknown) => { skipCompressionHandlers.add(handler); },
+  };
+}
+
+/**
  * Mount single-path plugin HTTP handlers (hearsay-tools/squawk#4402) outside the `AppType` RPC
  * chain, after the global `/api/*` request-origin guard and before the SPA catch-all.
  */
@@ -162,6 +188,7 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): void
   for (const route of handlers) {
     const handler = (c: Context) => route.handle(c.req.raw, routeContext);
     if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
+    if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
     else input.routed.on(route.method, route.path, handler);
   }

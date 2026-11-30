@@ -34,6 +34,7 @@ import { readSshConfigAliases } from './ssh-config.ts';
 import type { HostRuntimeSnapshot } from './supervisor.ts';
 
 export const HOST_PROJECTS_FETCH_TIMEOUT_MS = 5_000;
+export const HOST_PROJECTS_MAX_RESPONSE_BYTES = 1024 * 1024;
 
 export interface HostRoutesSupervisor {
   isRunning?(): boolean;
@@ -116,6 +117,42 @@ async function readLocalProjects(
   }
 }
 
+async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string | undefined> {
+  const declaredLength = res.headers.get('content-length')?.trim();
+  if (declaredLength !== undefined && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
+    await res.body?.cancel().catch(() => undefined);
+    return undefined;
+  }
+  if (!res.body) return undefined;
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      totalBytes += next.value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      chunks.push(next.value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
+}
+
 async function fetchRemoteProjectsList(
   hostId: string,
   fetchApp: (request: Request) => Promise<Response>,
@@ -131,7 +168,9 @@ async function fetchRemoteProjectsList(
       await res.body?.cancel().catch(() => undefined);
       return undefined;
     }
-    const parsed = projectsResponseSchema.safeParse(await res.json());
+    const text = await readResponseTextBounded(res, HOST_PROJECTS_MAX_RESPONSE_BYTES);
+    if (text === undefined) return undefined;
+    const parsed = projectsResponseSchema.safeParse(JSON.parse(text));
     return parsed.success ? parsed.data.projects : undefined;
   } catch {
     return undefined;
@@ -158,7 +197,7 @@ async function readRemoteHostProjects(
     return { id: entry.id, label: entry.label, state: 'connected', projects };
   }
   const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? state;
-  return { id: entry.id, label: entry.label, state: latestState, projects: [] };
+  return { id: entry.id, label: entry.label, state: latestState, projects: null };
 }
 
 /** Build the workspace-scoped Hono sub-app mounted under `/api/v1`. */
@@ -192,7 +231,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
     .get('/hosts/projects', async (c) => {
       if (supervisorManager?.isRunning?.()) supervisorManager.reconcile?.();
       const loaded = readHostsRegistry(home);
-      const [local, hosts] = await Promise.all([
+      const [local, rawHosts] = await Promise.all([
         readLocalProjects(fetchApp, c.req.raw.signal),
         Promise.all(
           loaded.hosts.map((entry) =>
@@ -205,6 +244,14 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           ),
         ),
       ]);
+      // Recheck membership once after all per-host reads settle so any host removed during the
+      // call (whether its read succeeded, failed, or was offline) is omitted from the response.
+      const hosts = rawHosts.length === 0
+        ? []
+        : (() => {
+            const currentIds = new Set(readHostsRegistry(home).hosts.map((entry) => entry.id));
+            return rawHosts.filter((host) => currentIds.has(host.id));
+          })();
       return c.json(
         {
           local,
