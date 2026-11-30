@@ -172,8 +172,9 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
   })
 
-  it('renders mobile 44px Activity strip without a desktop pill slot', () => {
+  it('renders the phone status line: the status pill, the short facts by priority, a chevron (hearsay-tools/squawk#4581)', () => {
     const thread = reduceThread(subagentEvents)
+    const onOpenChange = vi.fn()
     render(wrap(
       <MobileActivityHeaderControl
         run={makeRun()}
@@ -183,12 +184,22 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         onOpenWorker={() => {}}
         mode="popover"
         open={false}
-        onOpenChange={() => {}}
+        onOpenChange={onOpenChange}
       />,
     ))
     const trigger = screen.getByRole('button', { name: /^Session activity: Running/ })
     expect(trigger.dataset.slot).toBe('run-activity-trigger-mobile')
-    expect(trigger.className).toContain('min-h-11')
-    expect(trigger.querySelector('[data-slot="pill"]')).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    // The status pill comes first, as the static pill it replaces; the facts follow in a summary.
+    const pill = trigger.querySelector('[data-slot="mobile-run-status"]')
+    expect(pill?.textContent).toBe('Running')
+    const facts = [...trigger.querySelectorAll('[data-summary-item]')].map((item) => item.getAttribute('data-summary-item'))
+    expect(facts).toEqual(['step', 'subagents', 'cost'])
+    // Counts are short on the line; the name spells them out.
+    expect(trigger.querySelector('[data-slot="activity-subagents-badge"]')?.textContent).toBe('0/1')
+    expect(trigger.getAttribute('aria-label')).toContain('0/1 subagents')
+    expect(trigger.lastElementChild?.tagName.toLowerCase()).toBe('svg')
+    fireEvent.click(trigger)
+    expect(onOpenChange).toHaveBeenCalledWith(true)
   })
 })

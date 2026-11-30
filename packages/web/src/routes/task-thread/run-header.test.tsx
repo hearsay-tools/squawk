@@ -186,7 +186,8 @@ describe('fixed mobile parent navigation', () => {
     expect(link.getAttribute('href')).toBe(`/p/sample/tasks/${parentId}`)
     expect(link.closest('[data-slot="run-header"]')).toBeNull()
     expect(bar.getByRole('heading', { level: 1 })).toBeTruthy()
-    expect(bar.getByRole('button', { name: 'Rename task' })).toBeTruthy()
+    // Rename lives in the run actions menu on a phone (hearsay-tools/squawk#4581).
+    expect(bar.queryByRole('button', { name: 'Rename task' })).toBeNull()
     expect(bar.getByRole('button', { name: 'Run actions' })).toBeTruthy()
     expect(await screen.findByText('Parent record unavailable or deleted')).toBeTruthy()
     expect(bar.getByRole('link', { name: `Parent task ${parentId}` })).toBe(link)

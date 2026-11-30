@@ -246,13 +246,16 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     expect(facts.overflow).toBe(false); expect(facts.theme).toBe(true)
     expect(facts.titleWidth).toBeGreaterThan(0); expect(facts.titleLineClamp).toBe('2')
     expect(facts.href).toBe(route(parentId))
-    expect(new Set(facts.controls.map(control => control.name))).toEqual(new Set(['Back', 'Rename task', `Parent task ${parentId}`, 'Run actions']))
+    // The status line under the title is the Session activity trigger; Rename is a menu item
+    // (hearsay-tools/squawk#4581).
+    expect(new Set(facts.controls.map(control => control.name.startsWith('Session activity: ') ? 'Session activity' : control.name)))
+      .toEqual(new Set(['Back', 'Session activity', `Parent task ${parentId}`, 'Run actions']))
     for (const [index, control] of facts.controls.entries()) {
       expect(control.height).toBeGreaterThanOrEqual(44)
       expect(control.x).toBeGreaterThanOrEqual(index ? facts.controls[index - 1]!.right : 0)
       expect(control.right).toBeLessThanOrEqual(width)
     }
-    browser.evaluate(`document.querySelector('[data-slot="mobile-run-bar"] [aria-label="Rename task"]').focus()`)
+    browser.evaluate(`document.querySelector('[data-slot="mobile-run-bar"] [data-slot="run-activity-trigger-mobile"]').focus()`)
     browser.press('Tab')
     const focus = waitForSettledSample(browser, `({ focused: document.activeElement === document.querySelector('${link}'), outline: getComputedStyle(document.querySelector('${link}')).outlineStyle })`) as { focused: boolean; outline: string }
     expect(focus.focused).toBe(true)

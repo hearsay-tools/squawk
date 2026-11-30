@@ -11,6 +11,8 @@ import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
+import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+
 import { RunHeader, type RunTab } from './run-header'
 
 /** The pushed task screen below md (#621): the shell's top bar carries back / title / state /
@@ -94,45 +96,49 @@ describe('pushed task screen top bar', () => {
     expect(bar.querySelector('[data-slot="mobile-project-picker"]')).toBeNull()
   })
 
-  it('keeps the one rename control, in the bar', () => {
+  const openMenu = () => {
+    fireEvent.pointerDown(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    return within(document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement)
+  }
+  /** "Rename" in the run actions menu (hearsay-tools/squawk#4581): the editor opens once the menu
+   *  has closed, in a popover under the title. */
+  const startRename = async () => {
+    fireEvent.click(openMenu().getByRole('menuitem', { name: 'Rename' }))
+    return await screen.findByRole('textbox', { name: 'Task title' })
+  }
+
+  it('renames from the run actions menu; the bar keeps no pencil', async () => {
     renderScreen()
     const bar = topBar()
-    const rename = within(bar).getByRole('button', { name: 'Rename task' })
-    expect(document.querySelectorAll('[aria-label="Rename task"]')).toHaveLength(1)
-    const title = bar.querySelector('h1') as HTMLElement
-    expect(title.textContent).toBe('Reviewer agent presets')
-    fireEvent.click(rename)
+    expect(document.querySelectorAll('[aria-label="Rename task"]')).toHaveLength(0)
+    const input = await startRename()
     // The input opens in a popover under the bar, so the bar keeps showing the title.
-    expect(screen.getByRole('textbox', { name: 'Task title' })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(input))
     expect(bar.querySelector('h1')?.textContent).toBe('Reviewer agent presets')
   })
 
   const patches = () => (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
 
-  it('Escape abandons a changed draft: no PATCH, title unchanged, focus back on the pencil', async () => {
+  it('Escape abandons a changed draft: no PATCH, title unchanged, focus back on the run actions button', async () => {
     renderScreen()
-    const rename = within(topBar()).getByRole('button', { name: 'Rename task' })
-    fireEvent.click(rename)
-    const input = screen.getByRole('textbox', { name: 'Task title' })
+    const input = await startRename()
     fireEvent.change(input, { target: { value: 'A different title' } })
     fireEvent.keyDown(input, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull())
     expect(patches()).toHaveLength(0)
     expect(topBar().querySelector('h1')?.textContent).toBe('Reviewer agent presets')
-    await waitFor(() => expect(document.activeElement).toBe(rename))
+    await waitFor(() => expect(document.activeElement).toBe(within(topBar()).getByRole('button', { name: 'Run actions' })))
   })
 
-  it('Enter commits a changed draft exactly once and returns focus to the pencil', async () => {
+  it('Enter commits a changed draft exactly once and returns focus to the run actions button', async () => {
     renderScreen()
-    const rename = within(topBar()).getByRole('button', { name: 'Rename task' })
-    fireEvent.click(rename)
-    const input = screen.getByRole('textbox', { name: 'Task title' })
+    const input = await startRename()
     fireEvent.change(input, { target: { value: 'A different title' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(patches()).toHaveLength(1))
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Task title' })).toBeNull())
     expect(JSON.parse((patches()[0]![1] as RequestInit).body as string)).toEqual({ title: 'A different title' })
-    await waitFor(() => expect(document.activeElement).toBe(rename))
+    await waitFor(() => expect(document.activeElement).toBe(within(topBar()).getByRole('button', { name: 'Run actions' })))
   })
 
   it('opens the same run actions menu from the … button', () => {
@@ -316,22 +322,115 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(within(topBar()).queryByRole('button', { name: /archive/i })).toBeNull()
   })
 
-  it('combines Activity and webhook actions into one row below tabs on the phone Session screen', () => {
+  it('puts the Activity trigger in the status line under the title, with no row below the tabs', () => {
     renderScreen(
       '/tasks/r1',
-      { ...record, notify: true },
+      record,
       'session',
       <button type="button" data-slot="run-activity-trigger-mobile">Activity</button>,
     )
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
-    const tabs = header.querySelector('[data-slot="run-tabs"]') as HTMLElement
-    const combinedRows = header.querySelectorAll('[data-slot="run-mobile-actions"]')
-    expect(combinedRows).toHaveLength(1)
-    const combined = combinedRows[0] as HTMLElement
-    expect(combined.getAttribute('data-mobile-session-bar')).toBe('true')
-    expect(tabs.compareDocumentPosition(combined) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(combined.querySelector('[data-slot="run-activity-trigger-mobile"]')).not.toBeNull()
-    expect(within(combined).getByRole('button', { name: /webhook actions/i })).toBeTruthy()
+    expect(header.querySelector('[data-slot="run-activity-trigger-mobile"]')).toBeNull()
+    expect(header.querySelector('[data-mobile-session-bar]')).toBeNull()
+    expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
+    const title = topBar().querySelector('[data-slot="mobile-run-title"]') as HTMLElement
+    const room = title.querySelector('[data-slot="mobile-status-room"]') as HTMLElement
+    expect(room.querySelector('[data-slot="run-activity-trigger-mobile"]')).not.toBeNull()
+    // The trigger carries the status: no second static pill.
+    expect(title.querySelector('[data-slot="mobile-run-status"]')).toBeNull()
+  })
+
+  it('keeps the static status pill on the other tabs', () => {
+    renderScreen('/tasks/r1', finished, 'changes')
+    const room = topBar().querySelector('[data-slot="mobile-status-room"]') as HTMLElement
+    expect(room.querySelector('[data-slot="mobile-run-status"]')?.textContent).toBe('Done')
+    expect(room.querySelector('[data-slot="run-activity-trigger-mobile"]')).toBeNull()
+  })
+})
+
+describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  type Hook = { id: string; name: string; url: string; tokenSet: boolean; tasks: boolean; agent: boolean }
+  const TEAM_BOT: Hook = { id: 'w1', name: 'Team bot', url: 'https://bot.example/hooks/cez', tokenSet: true, tasks: true, agent: false }
+
+  function serve(webhooks: Hook[], capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
+    const sent: Array<{ path: string; method: string; body: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const path = String(input).replace('?archived=recent', '')
+      const method = init.method ?? 'GET'
+      sent.push({ path, method, body: typeof init.body === 'string' ? JSON.parse(init.body) as unknown : undefined })
+      if (path === '/api/v1/health') return json({ capabilities })
+      if (path === '/api/v1/projects') {
+        return json({
+          projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok', webhooks }],
+          bootProject: 'demo',
+          projectsDir: '~/cezar/projects',
+        })
+      }
+      if (path.endsWith('/notify') && method === 'POST') return json({ ...record, notify: (init.body as string).includes('true') })
+      return json({})
+    }))
+    return sent
+  }
+  const openMenu = async () => {
+    fireEvent.pointerDown(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    return within(await screen.findByRole('menu'))
+  }
+
+  it('hands off from the run actions menu, under a label that names the webhook', async () => {
+    const sent = serve([TEAM_BOT])
+    renderScreen()
+    const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
+    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
+    expect(within(header).queryByRole('button', { name: 'Hand off to webhook' })).toBeNull()
+    const menu = await openMenu()
+    expect((await menu.findByText('Webhook · Team bot')).getAttribute('data-slot')).toBe('handoff-menu-label')
+    fireEvent.click(menu.getByRole('menuitem', { name: 'Hand off to webhook…' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('Hand off to webhook')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Hand off' }))
+    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/notify') && (r.body as { notify: boolean }).notify)).toBe(true))
+  })
+
+  it('offers "Send a note…" and "Stop notifying" while the run notifies, and marks the status line', async () => {
+    const sent = serve([TEAM_BOT])
+    renderScreen('/tasks/r1', { ...record, notify: true })
+    const mark = await within(topBar()).findByRole('img', { name: 'Notifying Team bot' })
+    expect(mark.textContent).toBe('')
+    expect(mark.closest('[data-slot="mobile-status-room"]')).not.toBeNull()
+    const menu = await openMenu()
+    fireEvent.click(await menu.findByRole('menuitem', { name: 'Send a note…' }))
+    expect(within(await screen.findByRole('dialog')).getByText('Send a note to the webhook')).toBeTruthy()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Stop notifying' }))
+    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/notify') && (r.body as { notify: boolean }).notify === false)).toBe(true))
+  })
+
+  it('still offers "Stop notifying" when the webhook the run notifies was removed', async () => {
+    serve([])
+    renderScreen('/tasks/r1', { ...record, notify: true })
+    expect(await within(topBar()).findByRole('img', { name: 'Notifying' })).toBeTruthy()
+    const menu = await openMenu()
+    expect(await menu.findByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
+    expect(menu.queryByRole('menuitem', { name: 'Send a note…' })).toBeNull()
+    expect(menu.getByText('Webhook')).toBeTruthy()
+  })
+
+  it('shows no webhook item and no mark without the webhooks plugin', async () => {
+    const sent = serve([TEAM_BOT], { reports: true })
+    renderScreen('/tasks/r1', { ...record, notify: true })
+    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
+    const menu = await openMenu()
+    expect(menu.queryByRole('menuitem', { name: /Stop notifying|Hand off|Send a note/ })).toBeNull()
+    expect(within(topBar()).queryByRole('img', { name: /Notifying/ })).toBeNull()
+  })
+
+  it('shows no mark while the run does not notify', async () => {
+    const sent = serve([TEAM_BOT])
+    renderScreen()
+    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
+    expect(topBar().querySelector('[data-slot="notifying-status"]')).toBeNull()
   })
 })
 
