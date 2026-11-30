@@ -122,7 +122,7 @@ describe('composer button sizes', () => {
     [true, 'default'],
   ] as const)('sizes Stop by its label (labelled: %s → %s)', (labelledStop, size) => {
     render(<ComposerStopButton mode={mode({ showStop: true, labelledStop })} onStop={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Stop' }).dataset.size).toBe(size)
+    expect(screen.getByRole('button', { name: 'Stop' }).dataset.buttonSize).toBe(size)
   })
 
   it.each([

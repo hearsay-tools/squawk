@@ -63,7 +63,7 @@
 [data-slot="global-tasks-filters"] button {
   border-radius: 8px;
 }
-[data-slot="global-tasks-filters"] button:not([data-slot='button']) {
+[data-slot="global-tasks-filters"] button:not([data-button-size]) {
   min-height: 40px;
 }
 

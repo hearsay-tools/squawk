@@ -9,14 +9,14 @@
 [data-slot="todo-engine"], [data-slot="todo-instructions"] { padding-inline-start: 0; }
 [data-slot="todo-actions"] { align-self: start; }
 [data-slot="todo-actions"] [data-action="todo-run"] { order: 2; }
-[data-slot="todo-card"] button:not([data-slot='button']) { min-height: 40px; }
+[data-slot="todo-card"] button:not([data-button-size]) { min-height: 40px; }
 [data-slot="plan-review"] [data-slot="plan-step"] { display: grid; grid-template-columns: 14px 20px minmax(0, 1fr); align-items: start; padding: 16px; gap: 8px; }
 [data-slot="plan-review"] [data-slot="plan-step"] > div { display: contents; }
 [data-slot="plan-review"] [data-slot="plan-step"] > div > div { flex-wrap: wrap; }
 [data-slot="plan-review"] [data-slot="plan-step"] p { grid-column: 1 / -1; }
 [data-slot="plan-step-actions"] { grid-column: 1 / -1; }
 [data-slot="plan-step-actions"] button { width: auto; padding-inline: 14px; border: 1px solid var(--border); background: var(--card); font-size: 12px; }
-[data-slot="plan-step-actions"] button:not([data-slot='button']) { min-height: 40px; padding-block: 8px; }
+[data-slot="plan-step-actions"] button:not([data-button-size]) { min-height: 40px; padding-block: 8px; }
 [data-slot="plan-review"] [data-slot="dialog-title"] { color: var(--accent-text); }
 .automation-editor input:not([type="checkbox"]) { min-height: 44px; background: var(--background); }
 .automation-editor textarea { background: var(--background); }
@@ -31,11 +31,11 @@
   .task-flow-page > header h1 { font-size: 22px; }
   [data-slot="todo-card"] { padding: 16px; }
   [data-slot="todo-actions"] { flex-direction: column; align-items: start; }
-  [data-slot="todo-card"] button:not([data-slot='button']) { min-height: 48px; }
+  [data-slot="todo-card"] button:not([data-button-size]) { min-height: 48px; }
   [data-slot="plan-review"] [data-slot="plan-task"] { white-space: normal; }
   [data-slot="plan-step-actions"] button { padding-inline: 12px; }
-  [data-slot="plan-step-actions"] button:not([data-slot='button']) { min-height: 48px; padding-block: 8px; }
-  .automation-editor button:not([data-slot='button']):not([role='switch']) { min-height: 48px; }
+  [data-slot="plan-step-actions"] button:not([data-button-size]) { min-height: 48px; padding-block: 8px; }
+  .automation-editor button:not([data-button-size]):not([role='switch']) { min-height: 48px; }
 }
 [data-slot="todo-summary"] { font-weight: 400; }
 [data-slot="todo-card"] { gap: 16px; }
@@ -83,16 +83,16 @@
   .task-flow-page > header { gap: 18px; }
   [data-slot="todo-card"] { gap: 16px; }
   [data-slot="todo-actions"] button { padding-inline: 16px; font-weight: 500; }
-  [data-slot="todo-actions"] button:not([data-slot='button']) { padding-block: 16px; }
+  [data-slot="todo-actions"] button:not([data-button-size]) { padding-block: 16px; }
 }
 
 [data-slot="plan-start"] > svg { display: none; }
 [data-slot="plan-actions"] > button, [data-slot="plan-step-actions"] > button { font-size: 12px; font-weight: 400; padding-inline: 16px; }
-[data-slot="plan-actions"] > button:not([data-slot='button']), [data-slot="plan-step-actions"] > button:not([data-slot='button']) { min-height: 40px; padding-block: 10px; }
+[data-slot="plan-actions"] > button:not([data-button-size]), [data-slot="plan-step-actions"] > button:not([data-button-size]) { min-height: 40px; padding-block: 10px; }
 [data-slot="plan-review"] [data-slot="plan-step-actions"] { gap: 12px; }
 @media (max-width: 767px) {
   [data-slot="plan-actions"] > button, [data-slot="plan-step-actions"] > button { padding-inline: 16px; }
-  [data-slot="plan-actions"] > button:not([data-slot='button']), [data-slot="plan-step-actions"] > button:not([data-slot='button']) { min-height: 48px; padding-block: 16px; }
+  [data-slot="plan-actions"] > button:not([data-button-size]), [data-slot="plan-step-actions"] > button:not([data-button-size]) { min-height: 48px; padding-block: 16px; }
 }
 
 [data-inbox-empty="true"] [data-slot="centered-state"] { min-height: 440px; flex: none; border: 0; border-radius: 0; background: transparent; }
@@ -101,7 +101,7 @@
 [data-slot="plan-save-dialog"], [data-slot="plan-overwrite-dialog"] { padding: 24px; gap: 18px; border-radius: 12px; }
 [data-slot="plan-save-dialog"] [data-slot="dialog-title"], [data-slot="plan-overwrite-dialog"] [data-slot="alert-dialog-title"] { font-size: 18px; font-weight: 400; }
 [data-slot="plan-save-dialog"] button, [data-slot="plan-overwrite-dialog"] button { font-size: 12px; font-weight: 400; }
-[data-slot="plan-save-dialog"] button:not([data-slot='button']), [data-slot="plan-overwrite-dialog"] button:not([data-slot='button']) { min-height: 40px; }
+[data-slot="plan-save-dialog"] button:not([data-button-size]), [data-slot="plan-overwrite-dialog"] button:not([data-button-size]) { min-height: 40px; }
 
 @media (max-width: 767px) {
   [data-slot="todo-card"][data-runnable="false"] [data-slot="todo-summary"] { font-size: 17px; }

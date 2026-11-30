@@ -20,13 +20,13 @@
 .new-task-agent-options > * { min-width: 0; }
 .new-task-agent-options [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 1; min-height: 60px; }
 .new-task-agent-options button { width: 100%; justify-content: flex-start; }
-.new-task-agent-options button:not([data-slot='button']) { min-height: 36px; }
+.new-task-agent-options button:not([data-button-size]) { min-height: 36px; }
 .new-task-run-settings { display: flex; flex-direction: column; gap: 0; }
 .new-task-run-settings > * { min-height: 48px; }
 .new-task-run-settings > label { width: 100%; border: 0; border-block-start: 1px solid var(--border); border-radius: 0; background: transparent; }
 .new-task-run-settings [data-slot='base-pill'] { border: 0; color: var(--accent-text); }
 .new-task-editor [data-slot='composer-footer-start'] { gap: 8px; padding-block: 8px 12px; padding-inline: 12px; }
-.new-task-editor [data-slot='composer-footer-start'] button:not([data-slot='button']) { min-height: 36px; }
+.new-task-editor [data-slot='composer-footer-start'] button:not([data-button-size]) { min-height: 36px; }
 @container new-task-layout (min-width: 60rem) {
   /* The sidebar may grow without adding space between the editor and its controls. */
   /* The last row takes the settings card's extra height, so the left column stays packed and the

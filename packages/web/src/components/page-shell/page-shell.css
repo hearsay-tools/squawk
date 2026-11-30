@@ -134,7 +134,7 @@
 /* Header buttons take the `default` Button size (docs/areas/web-ui.md § Button sizes). A header
  * control that is not a Button (the Workflows picker) opts in with `data-page-shell-action` and
  * matches it: 36px, 44px on touch. Sparse and empty states keep the touch floor for their links. */
-[data-slot='page-shell-header-actions'] [data-page-shell-action]:not([data-slot='button']) {
+[data-slot='page-shell-header-actions'] [data-page-shell-action]:not([data-button-size]) {
   height: 36px;
   min-height: 36px;
   padding-block: 0;
@@ -142,7 +142,7 @@
 }
 
 @media (width < 48rem), (any-pointer: coarse) {
-  [data-slot='page-shell-header-actions'] [data-page-shell-action]:not([data-slot='button']) {
+  [data-slot='page-shell-header-actions'] [data-page-shell-action]:not([data-button-size]) {
     height: auto;
     min-height: 44px;
   }

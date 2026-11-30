@@ -59,7 +59,7 @@ function Button({
     <Comp
       data-slot="button"
       data-variant={variant}
-      data-size={size}
+      data-button-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />
