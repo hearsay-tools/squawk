@@ -127,19 +127,19 @@ describe('second task file kind through the unchanged core store', () => {
     // 1. Per-file byte limit (128 bytes)
     const tooBig = join(root, 'too-big.bin');
     writeFileSync(tooBig, 'a'.repeat(129));
-    await expect(publishTaskFile(bundleKind, dir, runId, tooBig)).rejects.toThrow(/bundle.*128/);
+    await expect(publishTaskFile(bundleKind, dir, runId, tooBig)).rejects.toThrow(/exceeds byte limit for kind 'bundle' \(128 bytes\)/);
 
     // 2. Per-run byte limit (200 bytes across entries: 110 + 110 > 200)
     const medium = join(root, 'medium.bin');
     writeFileSync(medium, 'b'.repeat(110));
     await publishTaskFile(bundleKind, dir, runId, medium);
-    await expect(publishTaskFile(bundleKind, dir, runId, medium)).rejects.toThrow(/bundle.*200/);
+    await expect(publishTaskFile(bundleKind, dir, runId, medium)).rejects.toThrow(/byte limit exceeded for kind 'bundle' \(200 bytes\)/);
 
     // 3. Per-run file count limit (2 files)
     const tiny = join(root, 'tiny.bin');
     writeFileSync(tiny, 'c'.repeat(10));
     await publishTaskFile(bundleKind, dir, runId, tiny);
-    await expect(publishTaskFile(bundleKind, dir, runId, tiny)).rejects.toThrow(/bundle.*2/);
+    await expect(publishTaskFile(bundleKind, dir, runId, tiny)).rejects.toThrow(/count limit exceeded for kind 'bundle' \(2 files\)/);
   });
 
   it('removes both the artifact folder and the second kind folder via the one removal cleanup', async () => {
