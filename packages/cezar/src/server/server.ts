@@ -185,9 +185,13 @@ export interface ServerDeps extends ActivityServerDeps {
   /** Shared workspace identity and upgrade lookup; direct createApp callers get a local instance. */
   workspaceProjects?: WorkspaceProjects;
   archiveOnMergeChanged?: () => void;
+  /** Non-RPC plugin HTTP routes override for isolated tests; defaults to sealed `registeredHttpRoutes()`. */
   httpRoutes?: readonly HttpRouteDefinition[] | undefined;
+  /** Plugin live topic overrides for isolated tests; defaults to sealed `registeredLiveTopics()`. */
   liveTopics?: readonly LiveTopicDefinition[] | undefined;
+  /** Server lifecycle hook overrides for isolated tests; defaults to sealed `registeredServerHooks()`. */
   serverHooks?: readonly ServerHookDefinition[] | undefined;
+  /** Resolves to the bound cockpit origin once listening, or `''` on a direct `createApp` call. */
   cockpitOrigin?: Promise<string> | undefined;
 }
 // ---- project-scoped routing (multi-project spec, step 2.2) -----------------

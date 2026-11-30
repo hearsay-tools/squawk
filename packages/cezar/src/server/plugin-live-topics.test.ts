@@ -166,4 +166,91 @@ describe('mountPluginLiveTopics', () => {
     expect(await untrusted.nextFrame()).toEqual({ type: 'event', topic: 'public-status:project:demo', data: { id: 'demo' } });
     untrusted.ws.close();
   });
+
+  it('isolates throwing start, snapshot, invalid stop, and cleanup callbacks without unhandled rejections', async () => {
+    const warnings: string[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const srv = await startHubServer(
+        [
+          {
+            id: 'start-throws',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ ok: true }),
+              start() { throw new Error('start boom'); },
+            }),
+          },
+          {
+            id: 'start-bad-stop',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ ok: true }),
+              start: (() => Promise.reject(new Error('async start'))) as unknown as () => () => void,
+            }),
+          },
+          {
+            id: 'snapshot-throws',
+            scope: 'project',
+            publisher: () => ({
+              snapshot() { throw new Error('snapshot sync boom'); },
+              start: () => () => { throw new Error('cleanup sync boom'); },
+            }),
+          },
+          {
+            id: 'cleanup-throws',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ ok: true }),
+              start: () => () => { throw new Error('stop boom'); },
+            }),
+          },
+          {
+            id: 'cleanup-rejects',
+            scope: 'project',
+            publisher: () => ({
+              snapshot: async () => ({ ok: true }),
+              start: () => (() => Promise.reject(new Error('stop async boom'))) as unknown as () => void,
+            }),
+          },
+        ],
+        async (id) => fakeProject(id),
+        (line) => warnings.push(line),
+      );
+      closers.push(srv.close);
+
+      const client = await srv.connect(true);
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'start-throws:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'start-throws:project:a', data: { ok: true } });
+
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'start-bad-stop:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'start-bad-stop:project:a', data: { ok: true } });
+
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'snapshot-throws:project:a' }));
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'cleanup-throws:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'cleanup-throws:project:a', data: { ok: true } });
+
+      client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'cleanup-rejects:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'cleanup-rejects:project:a', data: { ok: true } });
+
+      // Unsubscribe and close to trigger every cleanup path.
+      client.ws.close();
+      await once(client.ws, 'close');
+
+      // bound: wait for ws disconnect and async stop rejection warning
+      await vi.waitFor(() => {
+        expect(warnings).toHaveLength(5);
+      }, { timeout: 2000 });
+      expect(warnings.some((line) => line.includes('"start-throws"') && line.includes('start boom'))).toBe(true);
+      expect(warnings.some((line) => line.includes('"start-bad-stop"') && line.includes('must return a stop function'))).toBe(true);
+      expect(warnings.some((line) => line.includes('"snapshot-throws"') && line.includes('snapshot sync boom'))).toBe(true);
+      expect(warnings.some((line) => line.includes('"cleanup-throws"') && line.includes('stop boom'))).toBe(true);
+      expect(warnings.some((line) => line.includes('"cleanup-rejects"') && line.includes('stop async boom'))).toBe(true);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
