@@ -33,6 +33,14 @@ const SCOPES = ['Program', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFu
 interface Pending { node: EsNode; tag: string; names: string[] }
 interface Scope { constants: Map<string, string[]>; pending: Pending[] }
 
+/** A container rule that sizes the buttons inside it (`[&>button]:h-11`, `max-md:[&_button]:min-h-11`)
+ *  without skipping Buttons (`:not([data-button-size])`). */
+const CONTAINER_TOKEN = {
+  test: (token: string) => HEIGHT_UTILITY.test(token)
+    && (token.match(/\[[^\s]*?\]:/g) ?? []).some((variant) =>
+      variant.startsWith('[&') && /(?:^|[_>+~(])button\b/.test(variant.slice(2)) && !variant.includes('data-button-size')),
+};
+
 const HEIGHT_STYLE_PROPS = new Set(['height', 'minHeight', 'maxHeight', 'blockSize', 'minBlockSize', 'maxBlockSize']);
 
 /** The identifiers a `className` expression reads directly, in `cn(...)` arguments, conditions and templates. */
@@ -48,9 +56,32 @@ function classIdentifiers(node: EsNode | undefined): string[] {
   if (node.type === 'ConditionalExpression') {
     return [...classIdentifiers(child(node, 'consequent')), ...classIdentifiers(child(node, 'alternate'))];
   }
-  if (node.type === 'LogicalExpression') return classIdentifiers(child(node, 'right'));
+  if (node.type === 'LogicalExpression') {
+    // `a && b`: `a` is a condition. `a || b` and `a ?? b`: either operand can be the class string.
+    const right = classIdentifiers(child(node, 'right'));
+    return node.operator === '&&' ? right : [...classIdentifiers(child(node, 'left')), ...right];
+  }
   if (node.type === 'CallExpression') return children(node, 'arguments').flatMap(classIdentifiers);
   if (node.type === 'TemplateLiteral') return children(node, 'expressions').flatMap(classIdentifiers);
+  return [];
+}
+
+/** The names a binding pattern declares: `a`, `{ a, b: c }`, `[a, ...rest]`, `a = 1`. */
+function boundNames(node: EsNode | undefined): string[] {
+  if (!node) return [];
+  if (node.type === 'Identifier') {
+    const name = nameOf(node);
+    return name ? [name] : [];
+  }
+  if (node.type === 'ObjectPattern') {
+    return children(node, 'properties').flatMap((prop) =>
+      boundNames(prop.type === 'RestElement' ? child(prop, 'argument') : child(prop, 'value')));
+  }
+  if (node.type === 'ArrayPattern') {
+    return (Array.isArray(node.elements) ? node.elements : []).flatMap((item) => boundNames(item as EsNode | undefined));
+  }
+  if (node.type === 'RestElement') return boundNames(child(node, 'argument'));
+  if (node.type === 'AssignmentPattern') return boundNames(child(node, 'left'));
   return [];
 }
 
@@ -79,7 +110,13 @@ export const buttonSizeOverride: AstRule = {
     const scopes: Scope[] = [];
     const message = (tag: string, override: string) =>
       `Do not set a button height ("${override}") on <${tag}>; pick a size (default, sm, icon, icon-sm, block) from docs/areas/web-ui.md § Button sizes → ${OWNER}`;
-    const enter = () => { scopes.push({ constants: new Map(), pending: [] }); };
+    // A parameter, or a binding whose value the rule cannot read, still shadows an outer constant:
+    // it enters the scope with no class strings, so the lookup stops there.
+    const enter = (node: EsNode) => {
+      const constants = new Map<string, string[]>();
+      for (const name of children(node, 'params').flatMap(boundNames)) constants.set(name, []);
+      scopes.push({ constants, pending: [] });
+    };
     // Leaving a scope settles each button whose constants it declares; the rest wait for the parent.
     const leave = () => {
       const scope = scopes.pop();
@@ -95,15 +132,20 @@ export const buttonSizeOverride: AstRule = {
     };
     const visitors: Visitors = {
       VariableDeclarator(node) {
-        const name = nameOf(child(node, 'id'));
-        const init = child(node, 'init');
         const scope = scopes.at(-1);
-        if (!scope || !name || (init?.type !== 'Literal' && init?.type !== 'TemplateLiteral')) return;
-        scope.constants.set(name, staticStrings(init));
+        if (!scope) return;
+        const init = child(node, 'init');
+        const literal = init?.type === 'Literal' || init?.type === 'TemplateLiteral';
+        for (const name of boundNames(child(node, 'id'))) scope.constants.set(name, literal ? staticStrings(init) : []);
       },
       JSXOpeningElement(node) {
         const tag = jsxTagName(node);
-        if (!tag || !BUTTONS.has(tag)) return;
+        if (!tag) return;
+        const container = firstMatchingToken(findAttr(node, 'className'), CONTAINER_TOKEN);
+        if (container) {
+          report(node, `Do not size the buttons inside <${tag}> ("${container}"); Buttons take their size from the size contract, so skip them with :not([data-button-size]) → ${OWNER}`);
+        }
+        if (!BUTTONS.has(tag)) return;
         const className = findAttr(node, 'className');
         const override = firstMatchingToken(className, HEIGHT_TOKEN)
           ?? firstStyleKey(findAttr(node, 'style'), HEIGHT_STYLE_PROPS);

@@ -52,8 +52,31 @@ describe('cez/button-size-override', () => {
     expect(scan(FILE, wrap('<Button className="[&[class~=compact]]:h-4">Go</Button>'))).toEqual([expect.stringContaining('[&[class~=compact]]:h-4')]);
   });
 
+  it('reads both value operands of || and ??', () => {
+    expect(scan(FILE, `const ACTION = 'h-8'; ${wrap('<Button className={ACTION || "px-2"}>Go</Button>')}`)).toEqual([expect.stringContaining('"h-8"')]);
+    expect(scan(FILE, `const ACTION = 'h-8'; ${wrap('<Button className={ACTION ?? "px-2"}>Go</Button>')}`)).toEqual([expect.stringContaining('"h-8"')]);
+  });
+
+  it('stops at an inner binding whose value is unknown', () => {
+    const computed = `const classes = 'h-4'; function Demo() { const classes = makeClasses(); return <Button className={classes}>Go</Button> }`;
+    const param = `const classes = 'h-4'; function Demo({ classes }) { return <Button className={classes}>Go</Button> }`;
+    const plainParam = `const classes = 'h-4'; const Demo = (classes) => <Button className={classes}>Go</Button>`;
+    expect(scan(FILE, computed)).toEqual([]);
+    expect(scan(FILE, param)).toEqual([]);
+    expect(scan(FILE, plainParam)).toEqual([]);
+  });
+
   it('allows a descendant-selector variant that sizes a child, not the button', () => {
     expect(scan(FILE, wrap('<Button size="sm" className="[&_svg]:size-3 [&>span]:h-4">Go</Button>'))).toEqual([]);
+  });
+
+  it('blocks a container rule that sizes the buttons inside it', () => {
+    expect(scan(FILE, wrap('<div className="flex max-sm:[&>button]:h-11 max-sm:[&>button]:w-full">x</div>'))).toEqual([expect.stringContaining('"max-sm:[&>button]:h-11"')]);
+    expect(scan(FILE, wrap('<DialogFooter className="[&_button]:min-h-11">x</DialogFooter>'))).toEqual([expect.stringContaining('"[&_button]:min-h-11"')]);
+  });
+
+  it('allows a container rule that skips Buttons', () => {
+    expect(scan(FILE, wrap('<div className="[&_button:not([data-button-size])]:min-h-11 [&_a]:min-h-11">x</div>'))).toEqual([]);
   });
 
   it('blocks a height in the style prop', () => {

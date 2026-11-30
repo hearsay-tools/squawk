@@ -225,7 +225,7 @@ function HandoffDialog({
               The note goes to the webhook only, not to the agent.
             </p>
           </div>
-          <DialogFooter className="gap-2 max-sm:flex-col-reverse max-sm:[&>button]:h-11 max-sm:[&>button]:w-full">
+          <DialogFooter className="gap-2 max-sm:flex-col-reverse max-sm:[&>button]:w-full">
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
