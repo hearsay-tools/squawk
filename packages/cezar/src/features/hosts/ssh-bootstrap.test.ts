@@ -1,0 +1,282 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { Home } from '../../home/home.ts';
+import { readInstallMarker } from '../../home/install-marker.ts';
+import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
+import { readHostServerState } from '../../host-server-store.ts';
+import { bootstrapHost, satisfiesMinNodeVersion, startRemoteHost, stopRemoteHost, updateRemoteHost } from './bootstrap.ts';
+import { runHostCommand } from './cli.ts';
+import { createFakeSshHarness, readRawHostsJson, type FakeSshHarness } from './fake-ssh.testkit.ts';
+import { addHost, getHostById, removeHost } from './registry.ts';
+import { buildSshCommandArgv, buildSshLocalEnv, buildSshTunnelArgv, runSshCommand } from './ssh.ts';
+
+function captureCli() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { out, err, io: { stdout: (l: string) => { out.push(l); }, stderr: (l: string) => { err.push(l); } } };
+}
+
+describe('SSH runner, 5-step bootstrap, and hsq host test|start|stop|update (hearsay-tools/squawk#4539)', () => {
+  let mainHome: Home;
+  let mainInstallId: string;
+  let harness: FakeSshHarness;
+
+  beforeEach(async () => {
+    mainHome = Home.sandbox(storeRoot());
+    mainInstallId = readInstallMarker(mainHome.root)!.installId;
+    harness = await createFakeSshHarness({ mainVersion: '0.19.0-test' });
+  });
+
+  afterEach(async () => {
+    await harness.cleanup();
+    cleanStoreRoots();
+  });
+
+  it('builds isolated SSH argv and scrubbed local env, enforces deadlines, and keeps first stderr line', async () => {
+    const cmdArgv = buildSshCommandArgv('gpu-box', 'echo hi', { connectTimeoutSeconds: 12 });
+    expect(cmdArgv).toEqual([
+      '-o', 'BatchMode=yes',
+      '-o', 'ForwardAgent=no',
+      '-o', 'ForwardX11=no',
+      '-o', 'RequestTTY=no',
+      '-o', 'SendEnv=-*',
+      '-o', 'SetEnv=_=',
+      '-o', 'ConnectTimeout=12',
+      '-o', 'ServerAliveInterval=15',
+      '-o', 'ServerAliveCountMax=3',
+      '-o', 'ClearAllForwardings=yes',
+      '--', 'gpu-box', 'echo hi',
+    ]);
+
+    const tunnelArgv = buildSshTunnelArgv('gpu-box', 45123, 4321);
+    expect(tunnelArgv).toContain('-N');
+    expect(tunnelArgv).toContain('BatchMode=yes');
+    expect(tunnelArgv).toContain('ForwardAgent=no');
+    expect(tunnelArgv).toContain('SendEnv=-*');
+    expect(tunnelArgv).toContain('SetEnv=_=');
+    expect(tunnelArgv).toContain('ExitOnForwardFailure=yes');
+    expect(tunnelArgv).toContain('127.0.0.1:45123:127.0.0.1:4321');
+
+    const scrubbed = buildSshLocalEnv({
+      PATH: '/usr/bin',
+      HOME: '/home/alice',
+      USER: 'alice',
+      SSH_AUTH_SOCK: '/tmp/agent.sock',
+      ANTHROPIC_API_KEY: 'sk-secret',
+      GH_TOKEN: 'gho_secret',
+      FOO: 'leak',
+      LANG: 'en_US.UTF-8',
+      HSQ_REMOTE: '1',
+    });
+    expect(scrubbed).toEqual({ PATH: '/usr/bin', HOME: '/home/alice', USER: 'alice', SSH_AUTH_SOCK: '/tmp/agent.sock' });
+
+    const remote = await harness.createMachine();
+    remote.unreachable = { stderr: 'Permission denied (publickey).\ndebug detail line 2', code: 255 };
+    harness.pointAlias('box', remote);
+    const failed = await runSshCommand('box', 'probe', {
+      timeoutMs: 5_000,
+      deps: { sshBin: harness.sshBin, env: { PATH: process.env.PATH, HOME: '/tmp', SECRET_VAR: 'nope', FOO: 'bar' } },
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.reason).toBe('Permission denied (publickey).');
+    expect(harness.calls[0]?.envKeys).not.toContain('SECRET_VAR');
+    expect(harness.calls[0]?.envKeys).not.toContain('FOO');
+
+    remote.unreachable = undefined;
+    remote.hangMs = 2_000;
+    const timedOut = await runSshCommand('box', 'probe', { timeoutMs: 120, deps: { sshBin: harness.sshBin } });
+    expect(timedOut.ok).toBe(false);
+    expect(timedOut.timedOut).toBe(true);
+    expect(timedOut.reason).toContain('timed out');
+  });
+
+  it('covers all host states, interrupted install recovery, pinned port rules, and identity-changed remove+add confirmation', async () => {
+    expect(satisfiesMinNodeVersion('24.21.0', '>=24.21.0')).toBe(true);
+    expect(satisfiesMinNodeVersion('24.21.0-rc.1', '>=24.21.0')).toBe(false);
+    expect(satisfiesMinNodeVersion('24.20.9', '>=24.21.0')).toBe(false);
+
+    const machineA = await harness.createMachine({ runtimeInstalled: false });
+    harness.pointAlias('box-a', machineA);
+    addHost(mainHome, { sshAlias: 'box-a' });
+
+    // 1. Missing and too-old Node.js -> needs-node naming required version.
+    machineA.missingNode = true;
+    const missing = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(missing.state).toBe('needs-node');
+    expect(missing.reason).toContain('>=24.21.0');
+    machineA.missingNode = false;
+    machineA.nodeVersion = '22.14.0';
+    const tooOld = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(tooOld.state).toBe('needs-node');
+    expect(tooOld.reason).toContain('22.14.0');
+    machineA.nodeVersion = '24.21.0';
+
+    // 2. Interrupted archive copy leaves temp folder and fails unreachable; retry installs cleanly.
+    machineA.interruptInstall = true;
+    const interrupted = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(interrupted.state).toBe('unreachable');
+    expect(interrupted.reason).toContain('Unexpected EOF');
+    expect(existsSync(join(machineA.home.data, `.runtime-tmp-${harness.mainVersion}-interrupted`))).toBe(true);
+    machineA.interruptInstall = false;
+
+    // 3. Successful bootstrap: installs runtime, records installId, never stores tunnel localPort.
+    const connected = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    try {
+      expect(connected.state).toBe('connected');
+      expect(connected.tunnel?.localPort).toBeGreaterThan(0);
+      expect(getHostById(mainHome, 'box-a').host?.installId).toBe(machineA.installId);
+      const raw = readRawHostsJson(mainHome).hosts[0]!;
+      expect(raw.installId).toBe(machineA.installId);
+      expect('localPort' in raw).toBe(false);
+    } finally {
+      await connected.tunnel?.close();
+    }
+
+    // 4. not-hosted (localHandoff: true) and version-mismatch close tunnel and refuse.
+    machineA.server!.localHandoff = true;
+    expect((await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps())).state).toBe('not-hosted');
+    machineA.server!.localHandoff = false;
+
+    machineA.server!.version = '0.18.0';
+    const mismatch = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(mismatch.state).toBe('version-mismatch');
+    expect(mismatch.reason).toContain('0.18.0');
+    expect(mismatch.reason).toContain(harness.mainVersion);
+    machineA.server!.version = harness.mainVersion;
+
+    // 5. cannot-persist and several-servers states.
+    const mPersist = await harness.createMachine({ startServer: false, cannotPersistCommand: 'loginctl enable-linger alice' });
+    harness.pointAlias('no-linger', mPersist);
+    addHost(mainHome, { sshAlias: 'no-linger' });
+    const cp = await bootstrapHost(mainHome, 'no-linger', harness.bootstrapDeps());
+    expect(cp.state).toBe('cannot-persist');
+    expect(cp.reason).toContain('loginctl enable-linger alice');
+
+    const mMulti = await harness.createMachine({ startServer: false, unmanagedPorts: [4321, 4325] });
+    harness.pointAlias('multi', mMulti);
+    addHost(mainHome, { sshAlias: 'multi' });
+    const multi = await bootstrapHost(mainHome, 'multi', harness.bootstrapDeps());
+    expect(multi.state).toBe('several-servers');
+    expect(multi.reason).toContain('4321');
+
+    // 6. Pinned port adopts only matching port and never starts a server on another port.
+    addHost(mainHome, { sshAlias: 'box-a', id: 'box-pinned-bad', port: 49_999 });
+    const pinnedBad = await bootstrapHost(mainHome, 'box-pinned-bad', harness.bootstrapDeps());
+    expect(pinnedBad.state).toBe('unreachable');
+    expect(pinnedBad.reason).toContain('no server on port 49999');
+
+    addHost(mainHome, { sshAlias: 'box-a', id: 'box-pinned-ok', port: machineA.server!.port });
+    const pinnedOk = await bootstrapHost(mainHome, 'box-pinned-ok', harness.bootstrapDeps());
+    try {
+      expect(pinnedOk.state).toBe('connected');
+      expect(pinnedOk.remotePort).toBe(machineA.server!.port);
+    } finally {
+      await pinnedOk.tunnel?.close();
+    }
+
+    // 7. identity-changed names `hsq host remove <id>` + `hsq host add <alias>`, and remove+add confirms the new machine.
+    const machineB = await harness.createMachine();
+    harness.pointAlias('box-a', machineB);
+    const idChanged = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(idChanged.state).toBe('identity-changed');
+    expect(idChanged.reason).toContain('hsq host remove box-a');
+    expect(idChanged.reason).toContain('hsq host add box-a');
+
+    removeHost(mainHome, 'box-a');
+    addHost(mainHome, { sshAlias: 'box-a' });
+    const confirmed = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    try {
+      expect(confirmed.state).toBe('connected');
+      expect(getHostById(mainHome, 'box-a').host?.installId).toBe(machineB.installId);
+    } finally {
+      await confirmed.tunnel?.close();
+    }
+  });
+
+  it('enforces install-id-first stop/start/update, active-tasks gate, unmanaged protection, and CLI subcommands', async () => {
+    const machineA = await harness.createMachine({
+      version: '0.18.0',
+      managedStarterInstallId: mainInstallId,
+      activeRuns: [{ status: RUN_STATUS.running }, { status: RUN_STATUS.done }],
+    });
+    const machineB = await harness.createMachine({ managedStarterInstallId: mainInstallId });
+    harness.pointAlias('box-a', machineA);
+    addHost(mainHome, { sshAlias: 'box-a' });
+
+    // Record machineA's installId first via a temporary same-version connect.
+    machineA.server!.version = harness.mainVersion;
+    const init = await bootstrapHost(mainHome, 'box-a', harness.bootstrapDeps());
+    await init.tunnel?.close();
+    machineA.server!.version = '0.18.0';
+    machineA.managedVersion = '0.18.0';
+
+    // Update refuses while tasks are running unless --now is passed.
+    const updBlocked = captureCli();
+    expect(await runHostCommand(['update', 'box-a', '--json'], {}, { ...updBlocked.io, home: () => mainHome, bootstrapDeps: harness.bootstrapDeps() })).toBe(1);
+    expect(JSON.parse(updBlocked.out.join('\n'))).toMatchObject({ ok: false, code: 'active_tasks', activeCount: 1 });
+    expect(machineA.managedRunning).toBe(true);
+
+    // Update fails closed when active-tasks query fails (never assumes 0 tasks).
+    machineA.server!.failRunsIndex = true;
+    const updFailClosed = await updateRemoteHost(mainHome, 'box-a', {}, harness.bootstrapDeps());
+    expect(updFailClosed.ok).toBe(false);
+    expect(updFailClosed.code).toBe('active_tasks_check_failed');
+    expect(machineA.managedRunning).toBe(true);
+    machineA.server!.failRunsIndex = false;
+
+    // Update with --now replaces the managed server and starts main's version.
+    const updNow = captureCli();
+    expect(await runHostCommand(['update', 'box-a', '--now', '--json'], {}, { ...updNow.io, home: () => mainHome, bootstrapDeps: harness.bootstrapDeps() })).toBe(0);
+    expect(JSON.parse(updNow.out.join('\n'))).toMatchObject({ ok: true, code: 'updated', state: 'connected', version: harness.mainVersion });
+    expect(machineA.server!.version).toBe(harness.mainVersion);
+
+    // hsq host test prints all 5 steps and exits 0.
+    const tested = captureCli();
+    expect(await runHostCommand(['test', 'box-a'], {}, { ...tested.io, home: () => mainHome, bootstrapDeps: harness.bootstrapDeps() })).toBe(0);
+    expect(tested.out.join('\n')).toContain('[ok] probe:');
+    expect(tested.out.join('\n')).toContain('[ok] verify:');
+    expect(tested.out.join('\n')).toContain('host box-a: connected');
+
+    // hsq host list displays live states when supplied by a running cockpit.
+    const listed = captureCli();
+    expect(await runHostCommand(['list', '--json'], {}, {
+      ...listed.io,
+      home: () => mainHome,
+      readLiveHostStates: async () => new Map([['box-a', { state: 'connected' }]]),
+    })).toBe(0);
+    expect(JSON.parse(listed.out.join('\n')).hosts[0]).toMatchObject({ id: 'box-a', state: 'connected' });
+
+    // Unmanaged server is never replaced by update (names both versions).
+    const mUnmanaged = await harness.createMachine({ version: '0.17.0' });
+    mUnmanaged.unmanagedPorts = [mUnmanaged.server!.port];
+    harness.pointAlias('unmanaged', mUnmanaged);
+    addHost(mainHome, { sshAlias: 'unmanaged' });
+    const updUnmanaged = await updateRemoteHost(mainHome, 'unmanaged', { now: true }, harness.bootstrapDeps());
+    expect(updUnmanaged.ok).toBe(false);
+    expect(updUnmanaged.code).toBe('unmanaged_server');
+    expect(updUnmanaged.reason).toContain('0.17.0');
+    expect(updUnmanaged.reason).toContain(harness.mainVersion);
+
+    // Point alias to machineB (already paused on machineB): stop, start (6b), and update refuse with identity-changed and touch nothing on machineB.
+    expect((await stopRemoteHost(mainHome, 'box-a', harness.bootstrapDeps())).ok).toBe(true); // pause box-a on machineA
+    harness.pointAlias('box-b', machineB);
+    addHost(mainHome, { sshAlias: 'box-b' });
+    expect((await stopRemoteHost(mainHome, 'box-b', harness.bootstrapDeps())).ok).toBe(true); // pause machineB for mainInstallId
+    machineB.managedRunning = true;
+    harness.pointAlias('box-a', machineB);
+
+    const stopMismatch = await stopRemoteHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(stopMismatch.code).toBe('identity-changed');
+    expect(machineB.managedRunning).toBe(true);
+
+    const startMismatch = await startRemoteHost(mainHome, 'box-a', harness.bootstrapDeps());
+    expect(startMismatch.code).toBe('identity-changed');
+    expect(readHostServerState(machineB.home, mainInstallId).paused).toBe(true); // 6b: pause record unchanged!
+
+    const updateMismatch = await updateRemoteHost(mainHome, 'box-a', { now: true }, harness.bootstrapDeps());
+    expect(updateMismatch.code).toBe('identity-changed');
+    expect(machineB.managedRunning).toBe(true);
+  });
+});
