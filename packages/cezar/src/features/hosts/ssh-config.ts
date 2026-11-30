@@ -19,6 +19,23 @@ function unquoteToken(token: string): string {
   return token;
 }
 
+function stripUnquotedComment(value: string): string {
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]!;
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#') {
+      return value.slice(0, i);
+    }
+  }
+  return value;
+}
+
 /** Extract concrete SSH host aliases from `ssh_config` text, deduplicated in file order. */
 export function parseSshConfigAliases(content: string): string[] {
   const aliases: string[] = [];
@@ -29,7 +46,9 @@ export function parseSshConfigAliases(content: string): string[] {
     if (!trimmed || trimmed.startsWith('#')) continue;
     const match = HOST_DIRECTIVE_PATTERN.exec(trimmed);
     if (!match) continue;
-    for (const rawToken of match[1]!.split(/\s+/)) {
+    const args = stripUnquotedComment(match[1]!).trim();
+    if (!args) continue;
+    for (const rawToken of args.split(/\s+/)) {
       const token = unquoteToken(rawToken);
       if (!token || seen.has(token)) continue;
       if (!hostSshAliasSchema.safeParse(token).success) continue;
