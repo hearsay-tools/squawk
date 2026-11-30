@@ -89,7 +89,12 @@ export function ArchiveConfirmDialog({
  * does. `outline` rather than a CTA on purpose: filing a finished task away is housekeeping, and
  * the gold in this row belongs to the verb that moves the task forward.
  */
-export function ArchiveButton({ run, className }: { run: ApiRun; className?: string | undefined }) {
+export function ArchiveButton({ run, className, shortLabel }: {
+  run: ApiRun
+  className?: string | undefined
+  /** A shorter visible label; the accessible name stays the full action label. */
+  shortLabel?: string | undefined
+}) {
   const [confirming, setConfirming] = useState(false)
   const archive = useArchiveRun(run.id)
   const label = archiveActionLabel(run)
@@ -106,7 +111,7 @@ export function ArchiveButton({ run, className }: { run: ApiRun; className?: str
         onClick={() => (run.archived ? archive.mutate(false) : setConfirming(true))}
       >
         {run.archived ? <ArchiveRestoreIcon aria-hidden="true" /> : <ArchiveIcon aria-hidden="true" />}
-        <span>{label}</span>
+        <span>{shortLabel ?? label}</span>
       </Button>
       <ArchiveConfirmDialog
         run={run}

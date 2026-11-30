@@ -104,6 +104,17 @@ function open(view: string, theme = 'dark') {
   browser.goto(`${url}?view=${view}`)
   browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
 }
+/** A phone shows the banner as a closed strip (hearsay-tools/squawk#4582): prove that default,
+ *  then open it with the keyboard so the buttons below are reachable. Wider viewports keep the card. */
+function openPhoneStrip() {
+  const strip = '[data-slot="completion-status"] [data-slot="completion-status-toggle"]'
+  if (browser.count(strip) === 0) return
+  expect(browser.evaluate(`document.querySelector('${strip}').getAttribute('aria-expanded')`)).toBe('false')
+  expect(browser.count('[data-slot="completion-status"] :is(a, button):not([data-slot="completion-status-toggle"])')).toBe(0)
+  focusWithKeyboard(browser, strip)
+  browser.press('Enter')
+  browser.waitForFunction(`document.querySelector('${strip}').getAttribute('aria-expanded') === 'true'`)
+}
 const settings = '[data-slot="execution-options"]'
 /** A phone opens New Task with Execution settings folded under Start; open it from the keyboard. */
 function expandExecutionSettings() {
@@ -207,9 +218,10 @@ it.each([{ width: 360, theme: 'light' }, { width: 360, theme: 'dark' }, { width:
   browser.setViewport(width, width === 360 ? 640 : 900)
   open('task', theme)
   browser.waitForFunction(`document.querySelector('[data-slot="completion-status"] [role="status"]') !== null`)
+  openPhoneStrip()
   expect(browser.text('[data-slot="completion-status"]')).toContain('Required checks have not passed for the current head.')
   expect(browser.evaluate(`document.querySelector('[data-slot="completion-status"] [role="status"]').getAttribute('aria-live')`)).toBe('polite')
-  const disable = '[data-slot="completion-status"] button'
+  const disable = '[data-slot="completion-status"] button:not([data-slot="completion-status-toggle"])'
   focusWithKeyboard(browser, disable)
   browser.press('Enter')
   browser.waitForFunction(`window.requests.some(request => request.method === 'PATCH' && request.body.autoMergePr === false)`)
@@ -265,6 +277,7 @@ it.each(['light', 'dark'])('updates completion status and keeps archive blockers
     completionAction: { id: '00000000-0000-4000-8000-000000000001', phase: 'pending', message: 'Waiting for archive checks.' },
     archiveBlocker: { message: 'A worker has an open PR.', runId: 'worker', pullRequestUrl: 'https://github.com/owner/repo/pull/43' } })`)
   browser.waitForFunction(`document.querySelector('[data-slot="completion-status"]').textContent.includes('Archive blocked')`)
+  openPhoneStrip()
   expect(browser.text('[data-slot="completion-status"]')).toContain('Completion pending')
   expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="completion-status"] a')].map(el => el.getAttribute('href'))`)).toEqual(['/tasks/worker', 'https://github.com/owner/repo/pull/43'])
   expect(browser.count('[data-slot="archive-action"]')).toBe(1)
@@ -274,6 +287,7 @@ it.each(['light', 'dark'])('updates completion status and keeps archive blockers
   }
   browser.evaluate(`window.setRun(current => ({ ...current, status: 'done' }))`)
   browser.waitForFunction(`document.querySelector('[data-slot="completion-status"]') !== null`)
+  openPhoneStrip()
   assertLayout()
   focusWithKeyboard(browser, '[data-slot="archive-action"]')
   expect(waitForSettledSample(browser, `document.activeElement === document.querySelector('[data-slot="archive-action"]')`)).toBe(true)
