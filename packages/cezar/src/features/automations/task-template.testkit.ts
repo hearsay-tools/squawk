@@ -9,7 +9,7 @@ export const candidate = { eventId: 'e', event: 'issue.opened' as const, timesta
 
 export const scheduled: ScheduleAutomationDefinition = {
   id: 'nightly', revision: 2, name: 'Nightly deps', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4, minute: 0 },
-  task: { prompt: 'Bump {{project}} deps on {{date}} at {{time}} ({{automation}})' },
+  task: { prompt: 'Bump {{project}} deps on {{date}} at {{time}} ({{automation}})', autonomous: true },
   createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z',
 };
 export const occurrence = { at: '2026-10-02T04:00:00.000Z', trigger: 'schedule' as const };

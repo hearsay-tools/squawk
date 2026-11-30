@@ -25,6 +25,8 @@ import { PeerLinks } from './peer-links'
 import type { OnHover } from './use-wait-highlight'
 
 const COMPACT_CHECK_LIMIT = 12
+// A floor for the `auto` elapsed track, wide enough for "5h 59m", so the fr tracks line up across rows.
+const ELAPSED_CELL = 'col-start-3 row-start-1 min-w-[3.25rem] justify-self-end text-right md:col-start-5'
 const BUCKET_SEVERITY = { fail: 4, pending: 3, pass: 2, skipping: 1, cancel: 0 } as const
 
 function compactCheckOverflow(
@@ -145,11 +147,11 @@ function WorkingRow({
           <span
             data-slot="activity-elapsed"
             title={fullTimeOf(elapsedAnchor)}
-            className="col-start-3 row-start-1 justify-self-end text-[12px] text-muted-foreground tabular-nums md:col-start-5"
+            className={cn(ELAPSED_CELL, 'text-[12px] text-muted-foreground tabular-nums')}
           >
             {span(since(elapsedAnchor, ctx.now))}
           </span>
-        ) : <span className="col-start-3 row-start-1 md:col-start-5" />}
+        ) : <span className={ELAPSED_CELL} />}
       </div>
       <LineText texts={lineTexts(record.runId, requests, index, waits)} />
       <PeerLinks
