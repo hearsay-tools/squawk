@@ -185,7 +185,6 @@ export function CloneProjectDialog({
                 data-slot="clone-root-settings"
                 variant="ghost"
                 size="icon-sm"
-                className="size-7"
                 aria-label="Edit checkout root"
                 title="Edit checkout root"
                 disabled
@@ -193,7 +192,7 @@ export function CloneProjectDialog({
                 <SettingsIcon className="size-3.5" aria-hidden="true" />
               </Button>
             ) : (
-              <Button asChild variant="ghost" size="icon-sm" className="size-7">
+              <Button asChild variant="ghost" size="icon-sm">
                 <RouterLink
                   to="/settings/global/projects"
                   data-slot="clone-root-settings"

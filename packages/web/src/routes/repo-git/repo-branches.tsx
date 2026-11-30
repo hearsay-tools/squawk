@@ -92,7 +92,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
                     variant="outline"
                     size="sm"
                     data-action="switch-branch"
-                    className="h-8 max-md:h-11 no-hover:h-11 md:ml-auto"
+                    className="md:ml-auto"
                     disabled={switching}
                     onClick={() => branchAction.mutate(name)}
                   >

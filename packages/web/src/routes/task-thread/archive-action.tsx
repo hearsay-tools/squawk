@@ -102,7 +102,7 @@ export function ArchiveButton({ run, className }: { run: ApiRun; className?: str
         aria-label={label}
         title={run.archived ? 'Put this task back in Active tasks' : 'Move this task out of Active tasks'}
         disabled={archive.isPending}
-        className={cn('h-11 gap-[7px] px-3', className)}
+        className={cn('gap-[7px] px-3', className)}
         onClick={() => (run.archived ? archive.mutate(false) : setConfirming(true))}
       >
         {run.archived ? <ArchiveRestoreIcon aria-hidden="true" /> : <ArchiveIcon aria-hidden="true" />}

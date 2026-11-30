@@ -479,7 +479,7 @@ function TasksEmptyState({
           }
           actions={
             onShowAll ? (
-              <Button variant="outline" className="min-h-11" data-action="clear-task-filters" onClick={onShowAll}>
+              <Button variant="outline" data-action="clear-task-filters" onClick={onShowAll}>
                 Show all tasks
               </Button>
             ) : undefined

@@ -17,7 +17,7 @@ export function SidebarSection() {
   if (state.isPending) return <p role="status" className="p-4 text-sm text-muted-foreground">Loading sidebar settings…</p>
   if (state.isError) return <div className="space-y-3 p-4">
     <p role="alert">Sidebar settings did not load: {state.error.message}</p>
-    <Button className="min-h-[44px]" onClick={() => void state.refetch()}>Retry</Button>
+    <Button onClick={() => void state.refetch()}>Retry</Button>
   </div>
   return <SidebarForm key={scope} scope={scope} initial={state.data.sidebarLimits ?? {}} />
 }

@@ -373,7 +373,7 @@ function LocalLayerPanel(props: {
         <Badge variant="outline" className="text-xs">Gitignored · local</Badge>
         {started && <FileStatus problems={props.problems} current={props.current} failed={props.previewFailed} dirty={props.dirty} />}
         {writable && started && (
-          <Button data-slot="session-context-add-rule" variant="outline" className="ml-auto min-h-11" onClick={props.onAdd}>
+          <Button data-slot="session-context-add-rule" variant="outline" className="ml-auto" onClick={props.onAdd}>
             <PlusIcon /> Add rule
           </Button>
         )}
@@ -384,7 +384,7 @@ function LocalLayerPanel(props: {
             No local rules yet. Local rules live in <code className="font-mono text-[12px] text-foreground">{file.path}</code> (auto-ignored by Git) and run after shared rules from <code className="font-mono text-[12px] text-foreground">{props.sharedPath}</code>. Reuse a shared rule’s <code className="font-mono text-[12px] text-foreground">id</code> to replace it locally, or set <code className="font-mono text-[12px] text-foreground">enabled: false</code> to mute it.
           </p>
           {writable && (
-            <Button data-slot="session-context-add-rule" className="min-h-11" onClick={props.onAdd}>
+            <Button data-slot="session-context-add-rule" onClick={props.onAdd}>
               <PlusIcon /> Add a local rule
             </Button>
           )}
@@ -438,7 +438,7 @@ function SharedLayerPanel({ shared, onOpenLocal }: { shared: SessionContextShare
           <p className="text-[13px] text-muted-foreground">
             This repository has no shared <code className="font-mono text-[12px] text-foreground">{shared.path}</code> yet. Commit one to share team rules across contributors, or add host-only rules in Local.
           </p>
-          <Button variant="outline" className="min-h-11" onClick={onOpenLocal}>Edit Local rules</Button>
+          <Button variant="outline" onClick={onOpenLocal}>Edit Local rules</Button>
         </div>
       ) : (
         <CodeEditor
@@ -599,8 +599,8 @@ function SaveFailureNotice({
       <p className="mt-1 text-[13px] text-muted-foreground">{failure.message} Your draft is still here.</p>
       {failure.kind === 'conflict' && (
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button variant="outline" className="min-h-11" onClick={onShowDisk}>{showDisk ? 'Hide the disk version' : 'Show the disk version'}</Button>
-          <Button variant="outline" className="min-h-11" onClick={onOverwrite}>Overwrite it</Button>
+          <Button variant="outline" onClick={onShowDisk}>{showDisk ? 'Hide the disk version' : 'Show the disk version'}</Button>
+          <Button variant="outline" onClick={onOverwrite}>Overwrite it</Button>
         </div>
       )}
     </div>
@@ -635,8 +635,8 @@ function EmptyRules({
         subtitle={`Every session already starts with its handoff block. Commit shared team rules in ${sharedPath}, or add host-local rules in ${localPath} (gitignored; overrides shared rules with the same id).`}
         actions={
           <>
-            {onAdd && <Button className="min-h-11" onClick={onAdd}>Add a local rule</Button>}
-            <Button variant="outline" className="min-h-11" asChild>
+            {onAdd && <Button onClick={onAdd}>Add a local rule</Button>}
+            <Button variant="outline" asChild>
               <a href={DOCS_URL} target="_blank" rel="noreferrer">How rules work</a>
             </Button>
           </>

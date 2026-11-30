@@ -123,7 +123,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
           <PageShellSparseFooter
             summary={`${shown.length} active ${shown.length === 1 ? 'automation' : 'automations'} configured. New automations start paused so you can test filters before enabling them.`}
             actions={
-              <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+              <Button variant="outline" size="sm" asChild>
                 <Link to="/automations/new">Add another</Link>
               </Button>
             }
@@ -296,7 +296,7 @@ function FailureNotice({ automation, timeZone }: { automation: AutomationListEnt
 }
 
 /** A card action: 32px where a pointer hovers, the 44px touch target where it cannot. */
-const CARD_ACTION = 'h-8 px-3 max-md:h-11 no-hover:h-11'
+const CARD_ACTION = 'px-3'
 
 /** The actions row of a live card: toggle, run/preview, edit, cancel, and the log at the far end. */
 function CardActions({ automation, busy, confirmingCancel, cancelRef, onToggle, onRun, onPreview, onOpenCancel }: {

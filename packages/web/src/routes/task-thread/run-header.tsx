@@ -151,9 +151,7 @@ function PreviewToggle({ servers }: { servers: ApiRun['previewServers'] & object
   return (
     <Button
       variant="outline"
-      size="sm"
       data-slot="preview-toggle"
-      className="max-md:h-11"
       aria-pressed={pane.open}
       onClick={() => pane.openPane(request)}
     >
@@ -699,7 +697,7 @@ function ActionsKebab({
     <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="size-11" aria-label="Run actions">
+        <Button variant="ghost" size="icon" aria-label="Run actions">
           <EllipsisIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

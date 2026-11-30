@@ -105,7 +105,7 @@ export function GlobalActivityRoute() {
           <PageShellSparseFooter
             summary={`${activeProjects.length} active ${activeProjects.length === 1 ? 'project' : 'projects'} with live work.`}
             actions={
-              <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+              <Button variant="outline" size="sm" asChild>
                 <RouterLink to="/tasks">View all tasks</RouterLink>
               </Button>
             }
@@ -119,7 +119,7 @@ export function GlobalActivityRoute() {
       {activity.isError && !snapshot ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-5 text-[13px] text-muted-foreground">
           Could not load activity: {activity.error.message}
-          <Button size="sm" variant="outline" onClick={() => void activity.refetch()} className="max-md:min-h-11">Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => void activity.refetch()}>Retry</Button>
         </div>
       ) : null}
       {snapshot && groups.panels.length === 0 && groups.idle.length === 0 ? (
@@ -128,7 +128,7 @@ export function GlobalActivityRoute() {
           title="No projects to show."
           description="Register a project in Workspace tools to monitor live agent work across repositories."
           actions={
-            <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+            <Button variant="outline" size="sm" asChild>
               <RouterLink to="/tools">Open workspace tools</RouterLink>
             </Button>
           }

@@ -373,7 +373,7 @@ function GithubPrChanges({ item }: { item: GithubItem }) {
         <strong>{data.files.length} changed files</strong>
         <ChangeCounts adds={data.additions} dels={data.deletions} />
         <Sha sha={data.headSha} variant="inline" prefix="head " className="text-muted-foreground" />
-        <Button type="button" variant="outline" size="sm" className="ml-auto min-h-11" onClick={() => void refresh()}>Refresh</Button>
+        <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={() => void refresh()}>Refresh</Button>
       </div>
       {data.truncated ? <p role="status" className="mt-3 rounded-md border border-pending-strong/40 bg-pending/10 p-3 text-xs">{data.reason ?? 'This response is incomplete.'} {fallback ? <a href={fallback} target="_blank" rel="noopener noreferrer" className="underline">Open all files on GitHub</a> : null}</p> : null}
       <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
@@ -388,8 +388,8 @@ function GithubPrChanges({ item }: { item: GithubItem }) {
         </aside>
         <div className="min-w-0">
           <div className="mb-2 flex justify-end gap-1">
-            <Button aria-label="Previous file" variant="outline" size="icon" className="min-h-11 min-w-11" disabled={current <= 0} onClick={() => setSelected(files[current - 1]?.path ?? null)}><ChevronLeftIcon /></Button>
-            <Button aria-label="Next file" variant="outline" size="icon" className="min-h-11 min-w-11" disabled={current < 0 || current >= files.length - 1} onClick={() => setSelected(files[current + 1]?.path ?? null)}><ChevronRightIcon size={16} /></Button>
+            <Button aria-label="Previous file" variant="outline" size="icon" disabled={current <= 0} onClick={() => setSelected(files[current - 1]?.path ?? null)}><ChevronLeftIcon /></Button>
+            <Button aria-label="Next file" variant="outline" size="icon" disabled={current < 0 || current >= files.length - 1} onClick={() => setSelected(files[current + 1]?.path ?? null)}><ChevronRightIcon size={16} /></Button>
           </div>
           {files.length === 0 ? <p className="text-sm text-muted-foreground">No changed files match this filter.</p> : <>
             <Diff files={diffFiles.filter((file) => file.path === activePath)} wrap className="min-w-0" />

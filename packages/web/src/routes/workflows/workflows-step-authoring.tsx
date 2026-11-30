@@ -206,7 +206,6 @@ export function StepEditToggle({
     <Button
       variant="outline"
       size="sm"
-      className="min-h-11"
       data-slot="wb-step-edit"
       aria-label={editing ? `Done editing step ${index + 1}` : `Edit ${kind} of step ${index + 1}`}
       aria-expanded={editing}

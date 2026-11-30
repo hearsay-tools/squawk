@@ -617,7 +617,7 @@ function SidebarContent({
       <div data-slot="sidebar-actions" className="flex flex-col gap-2 px-3">
         <CommandPaletteHint />
         {/* On /new it wears a selected nav item's fill and ink (#617 01c); its hover is the rows'. */}
-        <Button asChild variant="ghost" className={cn("relative h-[32px] max-md:min-h-11 rounded-[7px] bg-muted w-full min-w-0 justify-start gap-2 px-2.5 text-[12.5px] font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground", activeTo === "/new" && SIDEBAR_SELECTED_CLASS)}>
+        <Button asChild variant="ghost" size="sm" className={cn("relative rounded-[7px] bg-muted w-full min-w-0 justify-start gap-2 px-2.5 text-[12.5px] font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground", activeTo === "/new" && SIDEBAR_SELECTED_CLASS)}>
           {/* A Router Link since R4 Step 1.1: the React /new composer is real, so deliberate
               New task affordances stay inside the SPA. Full document loads of /new land on
               the shell like any route (static-ui.ts). */}
@@ -754,7 +754,7 @@ function MobileTopBar({ title, pushed, repo, elsewhere, onTrigger }: {
             onClick={(event) => onTrigger(event.currentTarget)}
             // 64×44: the icon at the left, the other projects' two pills stacked on the right like
             // a small rail mark. 44px tall is the minimum touch target.
-            className="relative h-[44px] w-[64px] shrink-0 justify-start rounded-md p-0 pl-[10px] text-foreground"
+            className="relative w-[64px] shrink-0 justify-start rounded-md p-0 pl-[10px] text-foreground"
           >
             <MenuIcon className="size-[20px]" aria-hidden="true" />
             <MenuButtonPills elsewhere={elsewhere} />
@@ -789,7 +789,8 @@ function MobileTopBar({ title, pushed, repo, elsewhere, onTrigger }: {
           aria-label="Search"
           data-slot="mobile-search"
           onClick={() => openCommandPalette()}
-          className="ml-auto size-[44px] shrink-0 p-0 text-foreground"
+          size="icon"
+          className="ml-auto shrink-0 p-0 text-foreground"
         >
           <SearchIcon className="size-[19px]" aria-hidden="true" />
         </Button>
@@ -826,7 +827,8 @@ function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }
           aria-label="Back"
           data-slot="mobile-back"
           onClick={goBack}
-          className="size-[44px] shrink-0 p-0 text-foreground"
+          size="icon"
+          className="shrink-0 p-0 text-foreground"
         >
           <ChevronLeftIcon className="size-[22px]" aria-hidden="true" />
         </Button>

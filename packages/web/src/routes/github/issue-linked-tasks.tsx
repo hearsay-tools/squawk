@@ -56,7 +56,7 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
           {query.isError ? (
             <div className="mt-2 text-xs text-muted-foreground">
               <p role="status">Couldn’t load linked tasks. Check your connection and try again.</p>
-              <Button variant="outline" className="mt-2 min-h-11" onClick={() => void query.refetch()} disabled={query.isFetching}>
+              <Button variant="outline" className="mt-2" onClick={() => void query.refetch()} disabled={query.isFetching}>
                 Retry linked tasks
               </Button>
             </div>
@@ -90,12 +90,12 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
           {archived.isError ? (
             <div className="mt-2 text-xs text-muted-foreground">
               <p role="status">Couldn’t load older archived linked tasks.</p>
-              <Button variant="outline" className="mt-2 min-h-11" onClick={() => void archived.refetch()} disabled={archived.isFetching}>
+              <Button variant="outline" className="mt-2" onClick={() => void archived.refetch()} disabled={archived.isFetching}>
                 Retry older linked tasks
               </Button>
             </div>
           ) : archived.hasNextPage ? (
-            <Button variant="outline" className="mt-2 min-h-11" onClick={() => void archived.fetchNextPage()} disabled={archived.isFetchingNextPage}>
+            <Button variant="outline" className="mt-2" onClick={() => void archived.fetchNextPage()} disabled={archived.isFetchingNextPage}>
               {archived.isFetchingNextPage ? 'Loading older linked tasks…' : 'Show older linked tasks'}
             </Button>
           ) : null}

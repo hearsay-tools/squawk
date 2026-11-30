@@ -126,7 +126,6 @@ function QuickReplyFallback({
           type="button"
           size="sm"
           variant="primary"
-          className="min-h-11"
           disabled={delivery.isPending || delivery.blockedBy !== undefined || text.trim().length === 0}
           onClick={() => void submit()}
         >
@@ -137,7 +136,6 @@ function QuickReplyFallback({
             type="button"
             size="sm"
             variant="outline"
-            className="min-h-11"
             disabled={finish.isPending}
             onClick={() => finish.mutate()}
           >
@@ -247,7 +245,6 @@ function FailedDrawerBody({
             type="button"
             size="sm"
             variant="primary"
-            className="min-h-11"
             disabled={delivery.isPending || delivery.blockedBy !== undefined}
             onClick={() => void retry()}
           >
@@ -259,7 +256,6 @@ function FailedDrawerBody({
           type="button"
           size="sm"
           variant="outline"
-          className="min-h-11"
           disabled={archive.isPending}
           onClick={() => archive.mutate()}
         >
@@ -326,7 +322,7 @@ function DrawerContentBody({
     return (
       <div role="alert" className="flex flex-col gap-2 text-xs text-semantic-red">
         <p>Could not load task details: {runQuery.error?.message ?? 'task unavailable'}.</p>
-        <Button type="button" size="sm" variant="outline" className="min-h-11 self-start" onClick={() => void runQuery.refetch()}>
+        <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => void runQuery.refetch()}>
           Retry
         </Button>
       </div>
@@ -402,7 +398,7 @@ export function ActivityTriageDrawer({
                 </SheetDescription>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button asChild size="sm" variant="ghost" className="min-h-11 px-2.5 text-xs">
+                <Button asChild size="sm" variant="ghost" className="px-2.5 text-xs">
                   <RouterLink to={fullTaskHref(record)}>
                     Open task
                     <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
@@ -413,7 +409,6 @@ export function ActivityTriageDrawer({
                   size="icon"
                   variant="ghost"
                   aria-label="Close triage drawer"
-                  className="size-11"
                   onClick={onClose}
                 >
                   <XIcon aria-hidden="true" className="size-4" />
@@ -424,7 +419,7 @@ export function ActivityTriageDrawer({
               {resolved ? (
                 <div data-slot="activity-triage-resolved" role="status" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px] text-muted-foreground">
                   <p className="text-foreground">This task no longer needs your decision.</p>
-                  <Button type="button" size="sm" variant="outline" className="min-h-11 self-start" onClick={onClose}>
+                  <Button type="button" size="sm" variant="outline" className="self-start" onClick={onClose}>
                     Close
                   </Button>
                 </div>

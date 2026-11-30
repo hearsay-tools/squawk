@@ -299,7 +299,6 @@ function ReviewActions({ run, projectId, onResolved }: { run: ApiRun; projectId?
               data-slot="review-notes-cancel"
               variant="ghost"
               size="sm"
-              className="min-h-11"
               title="Fold the notes box and drop the notes"
               onClick={() => {
                 setNotesError(null)

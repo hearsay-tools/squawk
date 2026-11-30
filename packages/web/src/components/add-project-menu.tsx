@@ -51,7 +51,7 @@ export function AddProjectMenu({
   /** Which side the menu opens on; the rail opens it to the right, over the sidebar. */
   side?: 'right' | undefined
   /** Where this mount lives, as `data-origin` on the trigger, so a second mount (the rail) stays
-   *  addressable. Not a `data-slot`: that would replace the Button's, which holds the 44px floor. */
+   *  addressable. Not a `data-slot`: that would replace the Button's. */
   origin?: string
   /** A visible label: the mobile drawer's row shows it beside the icon. Absent, the trigger is
    *  the icon alone and the name is screen-reader only. */
@@ -63,26 +63,42 @@ export function AddProjectMenu({
   const [browsing, setBrowsing] = React.useState(false)
   const [cloning, setCloning] = React.useState(false)
   const [creating, setCreating] = React.useState(false)
+  const icon = iconFrameClassName ? (
+    <span aria-hidden="true" className={iconFrameClassName}>
+      <Icon className={iconClassName} aria-hidden="true" />
+    </span>
+  ) : (
+    <Icon className={iconClassName} aria-hidden="true" />
+  )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        {/* size-11 in the drawer (touch target), the CTA's height on desktop. */}
-        <Button
-          variant="ghost"
-          aria-label="Add project"
-          title="Add project"
-          data-origin={origin}
-          className={cn('size-9 p-0 text-muted-foreground', triggerClassName)}
-        >
-          {iconFrameClassName ? (
-            <span aria-hidden="true" className={iconFrameClassName}>
-              <Icon className={iconClassName} aria-hidden="true" />
-            </span>
-          ) : (
-            <Icon className={iconClassName} aria-hidden="true" />
-          )}
-          {label ? <span>{label}</span> : <span className="sr-only">Add project</span>}
-        </Button>
+        {/* The icon alone is a button (size `icon`). With a label it is a list row in the rail or
+            the drawer: the row class owns its height, like the sibling rows. */}
+        {label ? (
+          <button
+            type="button"
+            aria-label="Add project"
+            title="Add project"
+            data-origin={origin}
+            className={cn('inline-flex shrink-0 items-center whitespace-nowrap outline-hidden', triggerClassName)}
+          >
+            {icon}
+            <span>{label}</span>
+          </button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Add project"
+            title="Add project"
+            data-origin={origin}
+            className={cn('p-0 text-muted-foreground', triggerClassName)}
+          >
+            {icon}
+            <span className="sr-only">Add project</span>
+          </Button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" {...defined({ side })} className="w-56">
         <DropdownMenuLabel className="text-xs text-soft-foreground">Add project</DropdownMenuLabel>

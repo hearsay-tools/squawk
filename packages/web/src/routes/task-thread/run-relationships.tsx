@@ -155,7 +155,7 @@ export function WorkerActivitySection({ run, open, onToggle }: { run: ApiRun; op
           : query.isPending ? <p role="status" className="px-1 py-1">Loading relationships…</p> : null}
         {query.isError ? <div className="flex flex-wrap items-center gap-2 px-1 py-1">
           <p role="status">Could not load relationships. Known task links are retained.</p>
-          <Button variant="outline" className="min-h-11" onClick={() => void query.refetch()}>Retry relationships</Button>
+          <Button variant="outline" onClick={() => void query.refetch()}>Retry relationships</Button>
         </div> : null}
       </div>
     </ActivityRow>
@@ -295,17 +295,15 @@ function CleanUpWorker({ parentRunId, worker }: { parentRunId: string; worker: W
       <Button
         variant="danger-ghost"
         size="sm"
-        className="min-h-11"
         aria-label={`Confirm clean up of worker ${short}`}
         onClick={() => { setConfirming(false); destroy.mutate({ workerId: worker.workerId }) }}
       >
         Clean up
       </Button>
-      <Button variant="outline" size="sm" className="min-h-11" onClick={() => setConfirming(false)}>Cancel</Button>
+      <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
     </> : <Button
       variant="outline"
       size="sm"
-      className="min-h-11"
       aria-label={retrying ? `Retry clean up of worker ${short}` : `Clean up worker ${short}`}
       disabled={destroy.isPending}
       onClick={() => setConfirming(true)}
@@ -318,7 +316,6 @@ function CleanUpWorker({ parentRunId, worker }: { parentRunId: string; worker: W
     {work && !confirming && !destroy.isPending ? <Button
       variant="danger-ghost"
       size="sm"
-      className="min-h-11"
       aria-label={`Discard work and clean up worker ${short}`}
       onClick={() => destroy.mutate({ workerId: worker.workerId, discardWork: true })}
     >

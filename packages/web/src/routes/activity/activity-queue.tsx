@@ -134,7 +134,7 @@ function DecisionAction({
 }) {
   if (record.kind === 'permission') {
     return (
-      <Button asChild size="sm" variant="primary" className="min-h-9 max-md:min-h-11 max-md:flex-1">
+      <Button asChild size="sm" variant="primary" className="max-md:flex-1">
         {global ? <RouterLink to={href}>{record.actionLabel}</RouterLink> : <Link to={href}>{record.actionLabel}</Link>}
       </Button>
     )
@@ -147,7 +147,7 @@ function DecisionAction({
       variant={variant}
       data-slot="activity-triage-trigger"
       aria-expanded={selected}
-      className="min-h-9 max-md:min-h-11 max-md:flex-1"
+      className="max-md:flex-1"
       onClick={(event) => onTriage(record, event.currentTarget)}
     >
       {record.actionLabel}

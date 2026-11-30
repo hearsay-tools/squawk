@@ -88,13 +88,12 @@ function NewBranchDialog({ from, returnFocus, onClose }: { from: string; returnF
             ) : null}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" className="min-h-11" disabled={create.isPending} onClick={onClose}>
+            <Button type="button" variant="outline" disabled={create.isPending} onClick={onClose}>
               Cancel
             </Button>
             <Button
               type="submit"
               variant="primary"
-              className="min-h-11"
               data-action="create-branch"
               disabled={!trimmed || problem !== null || switching}
             >

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { scanSource } from './ast-tree.ts';
+import { buttonSizeOverride } from './button-size-override.ts';
+
+function scan(file: string, source: string): string[] {
+  if (!buttonSizeOverride.applies(file)) return [];
+  const messages: string[] = [];
+  scanSource(file, source, (sourceCode) =>
+    buttonSizeOverride.create((_node, message) => {
+      messages.push(message);
+    }, { file, sourceCode }),
+  );
+  return messages;
+}
+
+const FILE = 'packages/web/src/components/demo.tsx';
+const wrap = (jsx: string) => `export function Demo() { return ${jsx} }`;
+
+describe('cez/button-size-override', () => {
+  it.each([
+    ['a plain height', '<Button className="h-7">Go</Button>', 'h-7'],
+    ['an arbitrary size', '<Button size="icon-sm" className="size-[30px]">Go</Button>', 'size-[30px]'],
+    ['a breakpoint floor', '<Button size="sm" className="max-md:min-h-11">Go</Button>', 'max-md:min-h-11'],
+    ['a pointer variant', '<Button size="sm" className="w-full pointer-coarse:h-11">Go</Button>', 'pointer-coarse:h-11'],
+    ['a stacked variant', '<Button className="md:max-h-8">Go</Button>', 'md:max-h-8'],
+    ['a class inside cn()', '<Button className={cn("gap-2", open && "h-9")}>Go</Button>', 'h-9'],
+    ['a header button height', '<PageShellActionButton className="h-8">Go</PageShellActionButton>', 'h-8'],
+  ])('blocks %s', (_label, jsx, token) => {
+    expect(scan(FILE, wrap(jsx))).toEqual([expect.stringContaining(`"${token}"`)]);
+  });
+
+  it('blocks a height in the style prop', () => {
+    expect(scan(FILE, wrap('<Button style={{ minHeight: 24 }}>Go</Button>'))).toEqual([expect.stringContaining('minHeight')]);
+  });
+
+  it('allows width, spacing and text classes beside a named size', () => {
+    expect(scan(FILE, wrap('<Button size="sm" className="w-full min-w-0 gap-1.5 px-2 text-xs md:ml-auto">Go</Button>'))).toEqual([]);
+    expect(scan(FILE, wrap('<div className="h-7"><span className="size-4" /></div>'))).toEqual([]);
+  });
+
+  it('covers every cockpit source file except tests', () => {
+    expect(buttonSizeOverride.applies('packages/web/src/routes/demo.tsx')).toBe(true);
+    expect(buttonSizeOverride.applies('packages/web/src/components/demo.test.tsx')).toBe(false);
+    expect(buttonSizeOverride.applies('packages/cezar/src/demo.tsx')).toBe(false);
+  });
+});

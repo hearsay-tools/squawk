@@ -127,10 +127,10 @@ export function RepoNotLandedSection() {
               : "Every finished task's commits are on the base branch, or it made none."}
             actions={
               <>
-                <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+                <Button variant="outline" size="sm" asChild>
                   <Link to={GIT_SECTION_PATH.cleanup}>Check cleanup</Link>
                 </Button>
-                <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+                <Button variant="outline" size="sm" asChild>
                   <Link to="/">View tasks</Link>
                 </Button>
               </>
@@ -168,7 +168,7 @@ export function RepoNotLandedSection() {
               <PageShellSparseFooter
                 summary={`${totalNotLanded} ${totalNotLanded === 1 ? 'branch' : 'branches'} waiting to land. Open a draft PR or inspect worktrees in Cleanup.`}
                 actions={
-                  <Button variant="outline" size="sm" asChild className="max-md:min-h-11">
+                  <Button variant="outline" size="sm" asChild>
                     <Link to={GIT_SECTION_PATH.cleanup}>Open cleanup</Link>
                   </Button>
                 }

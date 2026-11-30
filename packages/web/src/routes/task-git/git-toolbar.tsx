@@ -102,7 +102,7 @@ export function GitToolbar({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="More git actions"
-                className="max-md:min-w-11 max-md:border max-md:border-border max-md:bg-card"
+                className="max-md:border max-md:border-border max-md:bg-card"
               >
                 <EllipsisVerticalIcon aria-hidden="true" />
               </Button>

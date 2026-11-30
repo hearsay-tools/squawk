@@ -164,7 +164,7 @@ function SwitcherButton({ current, agentShown, ...rest }: { current: PreviewServ
     <Button
       variant="outline"
       size="sm"
-      className="max-w-[9rem] min-w-0 gap-1.5 @min-[760px]:max-w-[11rem] max-md:h-11"
+      className="max-w-[9rem] min-w-0 gap-1.5 @min-[760px]:max-w-[11rem]"
       aria-label={current ? `Server: ${current.label} :${current.port}` : agentShown ? `Server: ${name}` : 'Server'}
       {...rest}
     >
@@ -232,7 +232,7 @@ export function PreviewToolbar(props: PreviewToolbarProps) {
   )
 
   const session = props.onSession ? (
-    <Button variant="outline" size="sm" className="shrink-0 gap-1 max-md:h-11" onClick={props.onSession}>
+    <Button variant="outline" size="sm" className="shrink-0 gap-1" onClick={props.onSession}>
       <ChevronLeftIcon aria-hidden="true" />
       Session
     </Button>

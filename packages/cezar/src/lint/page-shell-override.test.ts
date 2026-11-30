@@ -51,20 +51,6 @@ describe('cez/page-shell-override', () => {
     ).toEqual([expect.stringContaining('maxWidth')]);
   });
 
-  it('blocks height and sizing overrides on PageShellActionButton', () => {
-    expect(
-      scan('packages/web/src/routes/demo.tsx', 'export function Demo() { return <PageShellActionButton style={{ height: 24, minHeight: 24 }}>Go</PageShellActionButton> }'),
-    ).toEqual([expect.stringContaining('height')]);
-
-    expect(
-      scan('packages/web/src/routes/demo.tsx', 'export function Demo() { return <PageShellActionButton className="h-8">Go</PageShellActionButton> }'),
-    ).toEqual([expect.stringContaining('h-8')]);
-
-    expect(
-      scan('packages/web/src/routes/demo.tsx', 'export function Demo() { return <PageShellActionButton size="sm">Go</PageShellActionButton> }'),
-    ).toEqual([expect.stringContaining('Do not pass size')]);
-  });
-
   it('allows named PageShell templates without width/gutter overrides and exempt sticky headers', () => {
     expect(
       scan(

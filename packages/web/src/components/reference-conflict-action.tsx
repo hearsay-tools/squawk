@@ -81,7 +81,7 @@ export function ResolveConflictsButton({
         data-slot="reference-conflict-action"
         disabled={blocked || pending}
         onClick={() => void press()}
-        className="h-7 w-full text-xs"
+        className="w-full text-xs"
       >
         {pending ? 'Sending…' : 'Resolve conflicts'}
       </Button>
@@ -113,7 +113,7 @@ export function ResolveConflictsForRun({
   const run = useProjectRun(projectId, runId)
   if (!run.data) {
     return (
-      <Button type="button" size="sm" disabled className="h-7 w-full text-xs">
+      <Button type="button" size="sm" disabled className="w-full text-xs">
         {run.isError ? 'Unavailable' : 'Loading…'}
       </Button>
     )
@@ -137,7 +137,7 @@ function ResolveConflictsForMountedRun({ runId, prNumber }: { runId: string; prN
   const run = useRun(runId)
   if (!run.data) {
     return (
-      <Button type="button" size="sm" disabled className="h-7 w-full text-xs">
+      <Button type="button" size="sm" disabled className="w-full text-xs">
         {run.isError ? 'Unavailable' : 'Loading…'}
       </Button>
     )

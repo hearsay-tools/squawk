@@ -65,7 +65,7 @@ export function DiffViewMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" data-slot="diff-view-menu" className="h-11 gap-1.5 rounded-lg px-3 text-xs font-medium md:hidden">
+        <Button variant="outline" size="sm" data-slot="diff-view-menu" className="gap-1.5 rounded-lg px-3 text-xs font-medium md:hidden">
           <SlidersHorizontalIcon size={16} aria-hidden="true" className="size-4" />
           View
           <ChevronDownIcon size={16} aria-hidden="true" className="size-3.5 text-muted-foreground" />
@@ -165,7 +165,7 @@ export function MarkdownPreviewToggle({
       aria-label="Preview Markdown"
       title={label}
       className={cn(
-        'h-11 min-w-11 gap-1.5 rounded-lg px-0 text-xs font-medium sm:px-3',
+        'gap-1.5 rounded-lg px-0 text-xs font-medium sm:px-3',
         preview ? 'border-accent-text/40 bg-muted text-accent-text' : 'text-muted-foreground hover:text-foreground',
       )}
       onClick={() => onPreviewChange(!preview)}

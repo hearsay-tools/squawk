@@ -81,9 +81,8 @@ export function HandoffAction({ run }: { run: ApiRun }) {
           <DropdownMenuTrigger asChild>
             <Button
               variant="outline"
-              size="sm"
               data-slot="notifying-chip"
-              className="h-11 gap-1.5 md:h-[30px]"
+              className="gap-1.5"
               aria-label={reachable ? `Notifying ${webhookNames(targets)} — webhook actions` : 'Notifying — webhook actions'}
               title={reachable ? destinations(targets) : undefined}
             >
@@ -115,9 +114,8 @@ export function HandoffAction({ run }: { run: ApiRun }) {
       ) : (
         <Button
           variant="outline"
-          size="sm"
           data-action="handoff"
-          className="size-11 px-0 md:h-[30px] md:w-auto md:px-2.5"
+          className="max-md:px-0"
           aria-label="Hand off to webhook"
           onClick={() => setDialog('handoff')}
         >
@@ -228,13 +226,12 @@ function HandoffDialog({
             </p>
           </div>
           <DialogFooter className="gap-2 max-sm:flex-col-reverse max-sm:[&>button]:h-11 max-sm:[&>button]:w-full">
-            <Button type="button" variant="ghost" className="sm:h-9" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button
               type="submit"
               variant="contrast"
-              className="sm:h-9"
               data-action="handoff-submit"
               disabled={pending || (isNote && note.trim() === '')}
             >

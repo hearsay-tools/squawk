@@ -204,7 +204,7 @@ function RoutedAsk({
             variant="ghost"
             size="sm"
             data-slot="ask-show-context"
-            className="ms-auto min-h-11 min-w-11 px-2 text-xs font-medium text-link-foreground underline underline-offset-4 md:min-h-8 md:min-w-0"
+            className="ms-auto px-2 text-xs font-medium text-link-foreground underline underline-offset-4"
             onClick={() => setContextOpen(true)}
           >
             Show context
@@ -477,7 +477,7 @@ function PendingAskSecondaryActions({
           data-slot="ask-finish"
           disabled={finishing || stopping}
           title="Close the session and mark this task done"
-          className="min-h-11 min-w-11 px-3 md:min-h-8 md:min-w-0"
+          className="px-3"
           onClick={() => runAction(onFinish)}
         >
           {finishing ? 'Finishing…' : 'Finish'}
@@ -489,7 +489,7 @@ function PendingAskSecondaryActions({
           variant="outline"
           size="sm"
           disabled={stopping || finishing}
-          className="min-h-11 min-w-11 px-3 md:min-h-8 md:min-w-0"
+          className="px-3"
           onClick={() => runAction(onStop)}
         >
           {stopping ? 'Stopping…' : 'Stop'}
@@ -643,7 +643,7 @@ function PendingAskFooter({
         <Button
           type="button"
           size="sm"
-          className="min-h-11 min-w-11 px-3.5 md:min-h-8 md:min-w-0"
+          className="px-3.5"
           disabled={state.delivery.isPending || state.blocked || state.freeTextDraft.trim() === ''}
           onClick={state.sendFreeText}
         >
@@ -796,8 +796,9 @@ function AskQuestionBlock({
                 aria-controls={isOther ? answerId : undefined}
                 disabled={disabled}
                 onClick={onOtherToggle}
+                size="block"
                 className={cn(
-                  'h-auto min-h-11 w-full justify-start px-2.5 py-1.5 text-left',
+                  'px-2.5',
                   options.length % 2 === 0 && 'sm:col-span-2',
                   isOther && 'border-accent-strong bg-accent-strong/15 ring-1 ring-accent-strong/30 pointer-hover:border-accent-strong pointer-hover:bg-accent-strong/15',
                 )}

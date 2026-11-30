@@ -314,8 +314,8 @@ export function composerChevronClass(mobileOpen: boolean): string {
   return cn('transition-transform motion-reduce:transition-none', !mobileOpen && 'rotate-180')
 }
 
-/** The outlined 44px icon square that Attach and Dictation share on every composer. */
-export const COMPOSER_TOOL_SQUARE = 'size-11 shrink-0 rounded-[9px] border border-border p-0 text-muted-foreground'
+/** The outlined icon square (Button size `icon`) that Attach and Dictation share on every composer. */
+export const COMPOSER_TOOL_SQUARE = 'shrink-0 rounded-[9px] border border-border p-0 text-muted-foreground'
 
 export function composerDictationButtonClass(mobileCompact: boolean): string {
   // One icon-only square on every composer: New task, a waiting thread and a review thread.

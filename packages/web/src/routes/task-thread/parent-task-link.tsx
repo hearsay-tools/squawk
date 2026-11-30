@@ -39,7 +39,7 @@ export function ParentTaskLink({ id }: { id: string }) {
       </Link>
       {parent.isError ? <>
         <span>Parent record unavailable or deleted</span>
-        <Button variant="outline" className="min-h-11" onClick={() => void parent.refetch()}>Retry parent task</Button>
+        <Button variant="outline" onClick={() => void parent.refetch()}>Retry parent task</Button>
       </> : null}
     </div>
   )

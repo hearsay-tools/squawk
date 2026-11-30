@@ -32,6 +32,9 @@
  * Reach for this on any control that is hidden until hover. Pair it with `focus-visible:`, which
  * is the keyboard's answer to the same problem. */
 @custom-variant no-hover (@media (hover: none));
+/* Touch sizing (docs/areas/web-ui.md § Button sizes): a narrow viewport or ANY coarse pointer gets
+ * 44×44 hit areas. The page shell's header rule uses the same query. */
+@custom-variant touch (@media (width < 48rem), (any-pointer: coarse));
 @custom-variant pointer-hover {
   @media (hover: hover) and (pointer: fine) { &:hover { @slot; } }
 }

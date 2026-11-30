@@ -54,7 +54,6 @@ export function ProjectWebhooksField({ project }: { project: ProjectListEntry })
               type="button"
               size="sm"
               variant="outline"
-              className="max-sm:h-11"
               data-action="webhook-add"
               disabled={full}
               onClick={() => setAdding(true)}

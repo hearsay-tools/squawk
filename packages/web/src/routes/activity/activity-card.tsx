@@ -282,7 +282,7 @@ export function ActivityCard({ task, requests, waits = NO_WAITS, index, ctx, den
       <NowBoxView box={box} now={ctx.now} dense={dense} motion={now} />
       {box.action ? (
         <div className="mt-2 flex gap-1.5">
-          <Button asChild size="sm" variant={box.action === 'answer' ? 'primary' : 'outline'} className="relative z-[1] h-8 max-md:min-h-11">
+          <Button asChild size="sm" variant={box.action === 'answer' ? 'primary' : 'outline'} className="relative z-[1]">
             <Link to={taskPath(task.runId)}>{box.action === 'answer' ? 'Answer' : 'Open task'}</Link>
           </Button>
         </div>

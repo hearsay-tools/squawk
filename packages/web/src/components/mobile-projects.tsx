@@ -74,7 +74,7 @@ export function DrawerIdentity({ version, latestVersion = null }: { version: str
       </span> : null}
       <SheetClose asChild>
         {/* 44px, not the mock's 40: the spec's mobile touch-target floor wins. */}
-        <Button variant="ghost" size="icon" aria-label="Close menu" className="mt-[14px] ml-auto size-[44px] text-foreground">
+        <Button variant="ghost" size="icon" aria-label="Close menu" className="mt-[14px] ml-auto text-foreground">
           <XIcon className="size-[19px]" aria-hidden="true" />
         </Button>
       </SheetClose>

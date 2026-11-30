@@ -81,8 +81,8 @@ function PermissionChoices({ permission, state, offline = false, error, onSelect
       {permission.details ? <pre className="min-w-0 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{permission.details}</pre> : null}
       <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2">
         {permission.options.map(option => (
-          <Button key={option.id} type="button" variant="outline" disabled={disabled} aria-pressed={permission.optionId === option.id}
-            className="h-auto min-h-11 min-w-0 max-w-full justify-start py-2 text-start whitespace-normal [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          <Button key={option.id} type="button" variant="outline" size="block" disabled={disabled} aria-pressed={permission.optionId === option.id}
+            className="min-w-0 py-2 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             onClick={() => onSelect?.(option.id)}>{option.label}</Button>
         ))}
       </div>

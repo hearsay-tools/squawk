@@ -21,13 +21,19 @@ const buttonVariants = cva(
         ghost: "text-muted-foreground pointer-hover:bg-muted pointer-hover:text-foreground",
         "danger-ghost": "text-danger pointer-hover:bg-danger/10",
       },
+      /* The one size contract (docs/areas/web-ui.md § Button sizes, hearsay-tools/squawk#4550).
+       * Desktop: `default`/`icon` 36px for headers, dialogs, forms and cards; `sm`/`icon-sm` 32px
+       * for dense rows, toolbars and inline card actions. `touch:` (narrow viewport or any coarse
+       * pointer) lifts every size to a 44×44 hit area. `block` holds a label that wraps. Call sites
+       * pick a size; `cez/button-size-override` blocks their own height classes.
+       * Icon sizes still set the label size: a labelled icon button (the composer's Continue)
+       * must match its text siblings instead of inheriting the larger body size. */
       size: {
-        default: "h-11 px-3.5 text-[13px]",
-        sm: "h-[30px] rounded-sm px-2.5 text-[13px]",
-        // Icon sizes still set the label size: a labelled icon button (the composer's Continue)
-        // must match its text siblings instead of inheriting the larger body size.
-        icon: "size-9 text-[13px]",
-        "icon-sm": "size-[30px] rounded-sm text-[13px]",
+        default: "h-9 px-3 text-[13px] touch:h-11 touch:min-w-11",
+        sm: "h-8 rounded-sm px-2.5 text-[13px] touch:h-11 touch:min-w-11",
+        icon: "size-9 text-[13px] touch:size-11",
+        "icon-sm": "size-8 rounded-sm text-[13px] touch:size-11",
+        block: "h-auto min-h-9 w-full justify-start px-3 py-1.5 text-start text-[13px] whitespace-normal touch:min-h-11",
       },
     },
     defaultVariants: {

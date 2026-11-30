@@ -207,7 +207,7 @@ export function PlanReview({
                     data-slot="plan-step-up"
                     aria-label={`Move step ${index + 1} up`}
                     disabled={index === 0}
-                    className="size-7 text-muted-foreground"
+                    className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index - 1))}
                   >
                     Move up
@@ -219,7 +219,7 @@ export function PlanReview({
                     data-slot="plan-step-down"
                     aria-label={`Move step ${index + 1} down`}
                     disabled={index === plan.steps.length - 1}
-                    className="size-7 text-muted-foreground"
+                    className="text-muted-foreground"
                     onClick={() => onStepsChange(moveStep(plan.steps, index, index + 1))}
                   >
                     Move down
@@ -230,7 +230,7 @@ export function PlanReview({
                     size="icon-sm"
                     data-slot="plan-step-remove"
                     aria-label={`Remove step ${index + 1}`}
-                    className="size-7 text-muted-foreground hover:text-semantic-red"
+                    className="text-muted-foreground hover:text-semantic-red"
                     onClick={() => onStepsChange(removeStep(plan.steps, index))}
                   >
                     Remove

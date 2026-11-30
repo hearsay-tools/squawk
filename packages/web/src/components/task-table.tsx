@@ -381,7 +381,6 @@ function PopoverRowActions({ model, onSetRead, onArchive, busy }: {
           aria-label={model.unread ? `Mark ${model.title} read` : `Mark ${model.title} unread`}
           disabled={busy}
           onClick={() => onSetRead(model, model.unread)}
-          className="max-md:min-h-11"
         >
           {model.unread ? <EyeIcon className="size-3.5" aria-hidden="true" /> : <EyeOffIcon className="size-3.5" aria-hidden="true" />}
           {model.unread ? 'Mark read' : 'Mark unread'}
@@ -396,7 +395,6 @@ function PopoverRowActions({ model, onSetRead, onArchive, busy }: {
           aria-label={model.run.archived ? `Restore ${model.title} to the active list` : `Archive ${model.title}`}
           disabled={busy}
           onClick={() => onArchive(model, !model.run.archived)}
-          className="max-md:min-h-11"
         >
           {model.run.archived ? <ArchiveRestoreIcon className="size-3.5" aria-hidden="true" /> : <ArchiveIcon className="size-3.5" aria-hidden="true" />}
           {model.run.archived ? 'Unarchive' : 'Archive'}

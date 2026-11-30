@@ -185,7 +185,7 @@ function TelemetryPopoverBody({ model, showTokens, showCost, liveUsageSource, op
 
 export function TelemetryOpenButton({ children }: { children: React.ReactNode }) {
   return (
-    <Button asChild variant="outline" size="sm" className="max-md:min-h-11">
+    <Button asChild variant="outline" size="sm">
       {children}
     </Button>
   )

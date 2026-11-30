@@ -113,7 +113,7 @@ export function ReportsRoute() {
           <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-5">
             <p className="text-sm font-medium text-foreground">Could not load reports</p>
             <p className="text-sm text-muted-foreground">{result.error.message}</p>
-            <Button variant="outline" className="min-h-11" onClick={() => void result.refetch()}>Retry</Button>
+            <Button variant="outline" onClick={() => void result.refetch()}>Retry</Button>
           </div>
         </div>
       ) : reports.length === 0 ? (
@@ -131,11 +131,11 @@ export function ReportsRoute() {
               </>
             )}
             actions={q ? (
-              <Button data-slot="reports-clear-search" variant="outline" className="min-h-11" onClick={() => search('')}>
+              <Button data-slot="reports-clear-search" variant="outline" onClick={() => search('')}>
                 Clear search
               </Button>
             ) : (
-              <Button variant="outline" className="min-h-11" asChild>
+              <Button variant="outline" asChild>
                 <Link to="/new">Start a task</Link>
               </Button>
             )}
@@ -202,7 +202,7 @@ export function ReportsRoute() {
               </ul>
               {result.hasNextPage ? (
                 <div className="mt-4">
-                  <Button variant="outline" className="min-h-11" disabled={result.isFetchingNextPage} onClick={() => void result.fetchNextPage()}>
+                  <Button variant="outline" disabled={result.isFetchingNextPage} onClick={() => void result.fetchNextPage()}>
                     Load more reports
                   </Button>
                 </div>
@@ -253,7 +253,7 @@ function ReportPreviewPane({
             {report.taskTitle} · <RelativeTime iso={report.createdAt} prefix="Published · " />
           </p>
         </div>
-        <Button variant="outline" size="sm" asChild className="h-auto min-h-8 shrink-0 py-1.5">
+        <Button variant="outline" size="sm" asChild className="shrink-0 py-1.5">
           <Link
             data-slot="reports-preview-open"
             to={`/tasks/${report.runId}/report?artifact=${report.id}`}

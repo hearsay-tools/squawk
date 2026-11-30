@@ -147,7 +147,7 @@ function ReportBar({ runId, file, name, source, onSource, onBack, backLabel, hid
   const artifact = file?.artifact
   return (
     <header data-slot="report-bar" className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-2 md:px-4">
-      <Button ref={back} variant="ghost" className="min-h-11 min-w-11 gap-1.5 px-2" onClick={onBack} aria-label={backLabel}>
+      <Button ref={back} variant="ghost" className="gap-1.5 px-2" onClick={onBack} aria-label={backLabel}>
         <ArrowLeftIcon size={18} aria-hidden="true" /><span className="max-sm:sr-only">{backLabel}</span>
       </Button>
       <div className="min-w-0 flex-1">
@@ -156,7 +156,7 @@ function ReportBar({ runId, file, name, source, onSource, onBack, backLabel, hid
           {artifact ? <>Published snapshot · <RelativeTime iso={artifact.createdAt} /></> : 'Live file'} · {formatFileSize(file.size)}
         </p> : null}
       </div>
-      {file && !file.tooLarge && !file.binary ? <Button variant="ghost" className="min-h-11 px-3 text-accent-text" onClick={onSource}>{source ? 'Preview' : 'Source'}</Button> : null}
+      {file && !file.tooLarge && !file.binary ? <Button variant="ghost" className="px-3 text-accent-text" onClick={onSource}>{source ? 'Preview' : 'Source'}</Button> : null}
       {artifact && !hideDownload ? <a className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-accent-text underline focus-visible:ring-2" href={artifactUrl(runId, artifact.id, 'download')}>Download</a> : null}
     </header>
   )
@@ -190,7 +190,7 @@ function ReportError({ result }: { result: ReportQueryState }) {
   const missing = result.error instanceof ApiError && result.error.status === 404
   return <State icon={missing ? <FileXIcon /> : <TriangleAlertIcon size={16} />} tone={missing ? 'neutral' : 'danger'}
     title={missing ? 'Report missing or deleted' : 'Could not load this report'} subtitle={result.error?.message ?? 'Try again.'}
-    action={<Button variant="outline" className="min-h-11" onClick={() => void result.refetch()}>Retry</Button>} />
+    action={<Button variant="outline" onClick={() => void result.refetch()}>Retry</Button>} />
 }
 
 function State({ icon, title, subtitle, tone = 'neutral', action }: { icon: ReactNode; title: string; subtitle: string; tone?: 'neutral' | 'danger'; action?: ReactNode }) {

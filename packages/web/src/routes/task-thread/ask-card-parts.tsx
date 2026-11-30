@@ -83,7 +83,7 @@ export function PendingAskHeader({
             variant="ghost"
             size="sm"
             data-slot="ask-show-context"
-            className="min-h-11 min-w-11 px-2 text-xs font-medium text-link-foreground underline underline-offset-4 md:min-h-8 md:min-w-0"
+            className="px-2 text-xs font-medium text-link-foreground underline underline-offset-4"
             onClick={onOpenContext}
           >
             <FileTextIcon aria-hidden="true" className="size-3.5" />
@@ -347,7 +347,7 @@ export function SteppedFooterControls({
           type="button"
           variant="outline"
           size="sm"
-          className="min-h-11 min-w-11 px-3 md:min-h-8 md:min-w-0"
+          className="px-3"
           onClick={onBack}
         >
           <ChevronLeftIcon aria-hidden="true" className="size-4" />
@@ -403,7 +403,7 @@ export function SteppedFooterControls({
             type="button"
             variant="outline"
             size="sm"
-            className="min-h-11 min-w-11 px-3 md:min-h-8 md:min-w-0"
+            className="px-3"
             onClick={onNext}
           >
             Next
@@ -415,7 +415,7 @@ export function SteppedFooterControls({
             type="button"
             variant="outline"
             size="sm"
-            className="min-h-11 min-w-11 px-3 md:min-h-8 md:min-w-0"
+            className="px-3"
             onClick={onOpenComment}
           >
             {hasComment ? 'Edit comment' : '+ Comment'}
@@ -425,7 +425,7 @@ export function SteppedFooterControls({
           <Button
             type="button"
             size="sm"
-            className="min-h-11 min-w-11 px-3.5 md:min-h-8 md:min-w-0"
+            className="px-3.5"
             disabled={disabled || !allAnswered}
             onClick={onSend}
           >
@@ -470,7 +470,7 @@ export function SingleAskFooterControls({
           type="button"
           variant="ghost"
           size="sm"
-          className="min-h-11 min-w-11 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8 md:min-w-0"
+          className="px-2 text-xs text-muted-foreground hover:text-foreground"
           onClick={onToggleComment}
         >
           <MessageSquareTextIcon aria-hidden="true" className="size-3.5" />
@@ -495,7 +495,7 @@ export function SingleAskFooterControls({
           <Button
             type="button"
             size="sm"
-            className="min-h-11 min-w-11 px-3.5 md:min-h-8 md:min-w-0"
+            className="px-3.5"
             disabled={disabled}
             onClick={onSend}
           >
@@ -555,7 +555,7 @@ export function ShowOriginLink({
       data-slot="ask-show-origin"
       onClick={onShowOrigin}
       className={cn(
-        'min-h-11 min-w-11 px-2 text-xs font-medium text-link-foreground underline underline-offset-4 md:min-h-8 md:min-w-0',
+        'px-2 text-xs font-medium text-link-foreground underline underline-offset-4',
         className,
       )}
     >
@@ -611,9 +611,9 @@ export function AskContextSheet({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label="Close"
-              className="absolute inset-bs-2 end-2 size-11 md:size-9"
+              className="absolute inset-bs-2 end-2"
             >
               <XIcon aria-hidden="true" className="size-4" />
             </Button>
@@ -636,7 +636,6 @@ export function AskContextSheet({
               variant="outline"
               size="sm"
               data-slot="ask-show-origin"
-              className="min-h-11 md:min-h-8"
               onClick={() => {
                 closingToOriginRef.current = true
                 onOpenChange(false)

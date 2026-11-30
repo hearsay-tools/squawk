@@ -673,7 +673,6 @@ function StepMoveButtons({
       <Button
         variant="outline"
         size="sm"
-        className="min-h-11"
         aria-label={`Move step ${index + 1} up`}
         disabled={!onMoveUp}
         onClick={onMoveUp}
@@ -684,7 +683,6 @@ function StepMoveButtons({
       <Button
         variant="outline"
         size="sm"
-        className="min-h-11"
         aria-label={`Move step ${index + 1} down`}
         disabled={!onMoveDown}
         onClick={onMoveDown}

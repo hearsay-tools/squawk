@@ -39,11 +39,11 @@ function CliActions({ state }: { state: InstallationState }) {
   if (data?.supported === false) return <p>This host is not supported by the CLI installer.</p>
   const installed = !!data?.installedVersion
   return <div className="flex flex-wrap gap-2">
-    <Button className="min-h-11 active:opacity-80" disabled={busy || !data} onClick={() => action.mutate(installed ? 'update' : 'install')}>
+    <Button className="active:opacity-80" disabled={busy || !data} onClick={() => action.mutate(installed ? 'update' : 'install')}>
       {installed ? 'Update CLI' : 'Install CLI'}
     </Button>
-    {installed ? <Button className="min-h-11 active:opacity-80" variant="outline" disabled={busy} onClick={() => action.mutate('remove')}>Remove CLI</Button> : null}
-    <Button className="min-h-11 active:opacity-80" variant="outline" disabled={busy} onClick={() => {
+    {installed ? <Button className="active:opacity-80" variant="outline" disabled={busy} onClick={() => action.mutate('remove')}>Remove CLI</Button> : null}
+    <Button className="active:opacity-80" variant="outline" disabled={busy} onClick={() => {
       if (status.isError) void status.refetch()
       else action.mutate('check')
     }}>Check for updates</Button>

@@ -88,11 +88,11 @@ export function GroupFoldControls({
     return (
       <div data-slot="group-fold-controls" className="hidden items-center md:flex">
         {allCollapsed ? (
-          <Button type="button" variant="ghost" size="sm" className="h-9 px-2 text-xs text-muted-foreground" data-action="expand-groups" onClick={onExpand}>
+          <Button type="button" variant="ghost" size="sm" className="px-2 text-xs text-muted-foreground" data-action="expand-groups" onClick={onExpand}>
             Expand all
           </Button>
         ) : (
-          <Button type="button" variant="ghost" size="sm" className="h-9 px-2 text-xs text-muted-foreground" data-action="collapse-groups" onClick={onCollapse}>
+          <Button type="button" variant="ghost" size="sm" className="px-2 text-xs text-muted-foreground" data-action="collapse-groups" onClick={onCollapse}>
             Collapse all
           </Button>
         )}
@@ -101,8 +101,8 @@ export function GroupFoldControls({
   }
   return (
     <div data-slot="group-fold-controls" className="hidden flex-wrap items-center gap-1 md:ml-auto md:flex md:gap-2">
-      <Button type="button" variant="ghost" size="default" className="min-h-11" data-action="expand-groups" onClick={onExpand}>Expand groups</Button>
-      <Button type="button" variant="ghost" size="default" className="min-h-11" data-action="collapse-groups" onClick={onCollapse}>Collapse groups</Button>
+      <Button type="button" variant="ghost" size="default" data-action="expand-groups" onClick={onExpand}>Expand groups</Button>
+      <Button type="button" variant="ghost" size="default" data-action="collapse-groups" onClick={onCollapse}>Collapse groups</Button>
     </div>
   )
 }
