@@ -27,10 +27,12 @@ import {
   updateHost,
 } from './registry.ts';
 import { readSshConfigAliases } from './ssh-config.ts';
+import type { HostRuntimeSnapshot, HostSupervisorManager } from './supervisor.ts';
 
 export interface HostsRouteDeps {
   home: Home;
   capabilities: () => Readonly<Record<string, boolean | undefined>>;
+  supervisorManager?: HostSupervisorManager | undefined;
   /** Optional `~/.ssh/config` path override for tests. */
   sshConfigPath?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -42,16 +44,22 @@ function remoteHostsAdminRefusal(): { error: string } {
   };
 }
 
-function toHostSummary(entry: HostEntry, isAdmin: boolean): HostSummary {
+function toHostSummary(
+  entry: HostEntry,
+  isAdmin: boolean,
+  runtime?: HostRuntimeSnapshot,
+): HostSummary {
+  const state = runtime?.state ?? 'unreachable';
+  const reason = runtime ? runtime.reason : HOST_NOT_CONNECTED_REASON;
   const base: HostSummary = {
     id: entry.id,
     label: entry.label,
-    state: 'unreachable',
+    state,
   };
   if (!isAdmin) return base;
   return {
     ...base,
-    reason: HOST_NOT_CONNECTED_REASON,
+    ...(reason !== undefined ? { reason } : {}),
     kind: entry.kind,
     sshAlias: entry.sshAlias,
     ...(entry.installId !== undefined ? { installId: entry.installId } : {}),
@@ -74,7 +82,7 @@ function respondRegistryError(c: Context, error: unknown) {
 
 /** Build the workspace-scoped Hono sub-app mounted under `/api/v1`. */
 export function createHostsRoutes(deps: HostsRouteDeps) {
-  const { home, capabilities, sshConfigPath, env } = deps;
+  const { home, capabilities, supervisorManager, sshConfigPath, env } = deps;
   const hasSettingsAdmin = () => Boolean(capabilities().settingsAdmin);
 
   const requireSettingsAdmin = async (c: Context, next: Next) => {
@@ -84,9 +92,12 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
 
   return new Hono()
     .get('/hosts', (c) => {
+      if (supervisorManager?.isRunning()) supervisorManager.reconcile();
       const isAdmin = hasSettingsAdmin();
       const loaded = readHostsRegistry(home);
-      const hosts = loaded.hosts.map((entry) => toHostSummary(entry, isAdmin));
+      const hosts = loaded.hosts.map((entry) =>
+        toHostSummary(entry, isAdmin, supervisorManager?.getState(entry.id)),
+      );
       return c.json(
         {
           hosts,
@@ -105,7 +116,8 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           label: body.label,
           port: body.port,
         });
-        return c.json({ host: toHostSummary(created, true) }, 201);
+        supervisorManager?.reconcile();
+        return c.json({ host: toHostSummary(created, true, supervisorManager?.getState(created.id)) }, 201);
       } catch (error) {
         return respondRegistryError(c, error);
       }
@@ -124,7 +136,8 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
             sshAlias: body.sshAlias,
             port: body.port,
           });
-          return c.json({ host: toHostSummary(updated, true) }, 200);
+          supervisorManager?.reconcile();
+          return c.json({ host: toHostSummary(updated, true, supervisorManager?.getState(updated.id)) }, 200);
         } catch (error) {
           return respondRegistryError(c, error);
         }
@@ -134,6 +147,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       const { id } = c.req.valid('param');
       try {
         const removed = removeHost(home, id);
+        supervisorManager?.reconcile();
         return c.json({ removed: true as const, id: removed.id }, 200);
       } catch (error) {
         return respondRegistryError(c, error);
