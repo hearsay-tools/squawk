@@ -57,9 +57,10 @@ below are under `packages/cezar/` unless noted.
   are refused when the plugin commits.
 - `src/server/plugin-live-topics.ts` (`mountPluginLiveTopics`) mounts each registered topic as a
   `<id>:project:` topic family on the `SocketHub` in `createApp`, resolving subscribers' projects
-  through `resolveLiveProject` and guarding publisher, snapshot, start, and cleanup errors with
-  one stderr warning per topic id and the hub's unknown-topic error. Plugins never receive the
-  socket hub.
+  through `resolveLiveProject`. Errors log one stderr warning per topic id: publisher creation
+  failures answer the hub's unknown-topic error, snapshot failures drop the snapshot, and `start`
+  or cleanup failures are contained without crashing the hub. Plugins never receive the socket
+  hub.
 - `@hearsay-tools/squawk/plugin` exports `LiveTopicDefinition`, `LiveTopicPublisher`, and
   `LiveTopicScope`. `PluginContributions` adds `liveTopics: string[]`, rendered as `live topics:`
   by `hsq plugins`.
