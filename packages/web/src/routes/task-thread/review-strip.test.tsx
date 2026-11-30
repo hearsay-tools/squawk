@@ -87,12 +87,13 @@ describe('ReviewStrip', () => {
     expect(checks?.className).toContain('text-semantic-red')
   })
 
-  it('keeps only the buttons below md, each at least 44px tall', () => {
+  it('keeps only the buttons below md, each a sized Button', () => {
     stubFetch()
     renderStrip(<ReviewStrip run={reviewRun({ diffStat: { files: 1, adds: 1, dels: 0 } })} />)
     expect(document.querySelector('[data-slot="review-evidence"]')?.className).toContain('max-md:hidden')
-    const row = screen.getByRole('button', { name: 'Accept' }).parentElement!
-    expect(row.className).toContain('[&_button]:min-h-11')
+    // A Button size reaches 44px on touch by itself (docs/areas/web-ui.md § Button sizes); the
+    // row's floor only covers plain buttons.
+    expect(screen.getByRole('button', { name: 'Accept' }).dataset.buttonSize).toBe('sm')
   })
 
   it('hides Accept while finishing is blocked', () => {
