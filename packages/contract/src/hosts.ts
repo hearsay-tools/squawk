@@ -113,8 +113,9 @@ export type HostsRegistryFile = z.infer<typeof hostsRegistryFileSchema>;
 
 /**
  * Host item returned by `GET /api/v1/hosts` and host mutation responses.
- * Non-`settingsAdmin` sessions receive `id`, `label`, `state` (and `reason`) only;
- * `kind`, `sshAlias`, `installId`, `port` and `addedAt` appear only for `settingsAdmin`.
+ * Non-`settingsAdmin` sessions receive `id`, `label` and `state` ONLY; `reason`, `kind`,
+ * `sshAlias`, `installId`, `port` and `addedAt` appear only for `settingsAdmin` (because `reason`
+ * can carry the first line of `ssh` stderr in S3+, which can name the machine behind the alias).
  */
 export const hostSummarySchema = z.object({
   id: hostIdSchema,
