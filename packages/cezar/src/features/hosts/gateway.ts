@@ -36,8 +36,13 @@ import {
   type HostState,
 } from '@open-mercato/cezar-contract/hosts';
 import type { Home } from '../../home/home.ts';
+import {
+  resolveConnectedHostTunnel,
+  verifySavedHostConnected,
+  type HostAdmissionSupervisor,
+} from './admission.ts';
 import { getHostById } from './registry.ts';
-import type { HostRuntimeSnapshot } from './supervisor.ts';
+import { hostEntryFingerprint, type HostRuntimeSnapshot } from './supervisor.ts';
 
 export const GATEWAY_CONNECT_TIMEOUT_MS = 10_000;
 /**
@@ -101,8 +106,7 @@ export const GATEWAY_RESPONSE_HEADER_DENYLIST: ReadonlySet<string> = new Set([
 
 const METHODS_WITH_OPTIONAL_BODY = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export interface HostGatewaySupervisor {
-  getState(hostId: string): HostRuntimeSnapshot | undefined;
+export interface HostGatewaySupervisor extends HostAdmissionSupervisor {
   getTunnelPort(hostId: string): number | undefined;
   ensureConnected(hostId: string, entry?: HostEntry): Promise<HostRuntimeSnapshot | undefined>;
   syncHostEntry?(entry: HostEntry): void;
@@ -799,6 +803,21 @@ function forwardOverLoopback(
   });
 }
 
+function verifyGatewayPostConnect(
+  home: Home,
+  supervisor: HostGatewaySupervisor,
+  entry: HostEntry,
+): { ok: true; localPort: number } | { ok: false; response: Response } {
+  const verified = verifySavedHostConnected(home, entry.id, hostEntryFingerprint(entry), supervisor);
+  if (verified.ok) return { ok: true, localPort: verified.localPort };
+  if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
+    supervisor.reconcile?.();
+    return { ok: false, response: gatewayErrorResponse(404, { error: 'Unknown host.' }) };
+  }
+  const errState: NonConnectedHostState = verified.state === 'connected' ? 'unreachable' : verified.state;
+  return { ok: false, response: mapHostStateToGatewayError(errState) };
+}
+
 async function resolveTunnelPortForRequest(
   home: Home,
   supervisor: HostGatewaySupervisor,
@@ -811,9 +830,9 @@ async function resolveTunnelPortForRequest(
   } else {
     supervisor.reconcile?.();
   }
-  const livePort = supervisor.getTunnelPort(entry.id);
-  if (livePort !== undefined) {
-    return { ok: true, localPort: livePort };
+  const initial = resolveConnectedHostTunnel(entry, supervisor);
+  if (initial.ok) {
+    return { ok: true, localPort: initial.localPort };
   }
 
   const outcome = await waitForEnsureConnected(supervisor, entry, timeoutMs, signal);
@@ -826,15 +845,7 @@ async function resolveTunnelPortForRequest(
   if (outcome.kind === 'timeout') {
     const state = outcome.snapshot?.state ?? 'unreachable';
     if (state === 'connected') {
-      const freshPort = supervisor.getTunnelPort(entry.id);
-      if (freshPort !== undefined) {
-        if (!getHostById(home, entry.id).host) {
-          supervisor.reconcile?.();
-          return { ok: false, response: gatewayErrorResponse(404, { error: 'Unknown host.' }) };
-        }
-        return { ok: true, localPort: freshPort };
-      }
-      return { ok: false, response: mapHostStateToGatewayError('unreachable') };
+      return verifyGatewayPostConnect(home, supervisor, entry);
     }
     return { ok: false, response: mapHostStateToGatewayError(state) };
   }
@@ -844,15 +855,35 @@ async function resolveTunnelPortForRequest(
   if (outcome.snapshot.state !== 'connected') {
     return { ok: false, response: mapHostStateToGatewayError(outcome.snapshot.state) };
   }
-  if (!getHostById(home, entry.id).host) {
-    supervisor.reconcile?.();
-    return { ok: false, response: gatewayErrorResponse(404, { error: 'Unknown host.' }) };
-  }
-  const freshPort = supervisor.getTunnelPort(entry.id);
-  if (freshPort === undefined) {
-    return { ok: false, response: mapHostStateToGatewayError('unreachable') };
-  }
-  return { ok: true, localPort: freshPort };
+  return verifyGatewayPostConnect(home, supervisor, entry);
+}
+
+export interface ConnectedHostRequestOptions {
+  signal?: AbortSignal | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
+  readHeadersTimeoutMs?: number | undefined;
+}
+
+/**
+ * Send a read-only GET request directly to a connected host's loopback tunnel port using the
+ * gateway's exact header allowlist, response header denylist, redirect refusal, and streaming
+ * abort teardown. Never calls `ensureConnected`.
+ */
+export function forwardToConnectedHost(
+  localPort: number,
+  upstreamPath: string,
+  options: ConnectedHostRequestOptions = {},
+): Promise<Response> {
+  const headers = new Headers(options.headers);
+  const request = new Request(`http://127.0.0.1${upstreamPath}`, {
+    method: 'GET',
+    headers,
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  });
+  return forwardOverLoopback(request, localPort, upstreamPath, {
+    uploadIdleTimeoutMs: GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
+    responseHeadersTimeoutMs: options.readHeadersTimeoutMs ?? GATEWAY_READ_HEADERS_TIMEOUT_MS,
+  });
 }
 
 /** Handle one incoming gateway request to `ALL /api/v1/hosts/:hostId/api/v1/*`. */

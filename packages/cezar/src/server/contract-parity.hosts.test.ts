@@ -9,6 +9,8 @@ import type {
   hostResponseSchema,
   hostsListResponseSchema,
   hostsProjectsResponseSchema,
+  hostsRunsIndexResponseSchema,
+  hostsRunsSearchResponseSchema,
   removeHostResponseSchema,
 } from '@open-mercato/cezar-contract';
 import type { AppType } from './app-type.ts';
@@ -40,12 +42,16 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   type _NoHostsInCore = [
     Assert<'/api/v1/hosts' extends CorePaths ? false : true>,
     Assert<'/api/v1/hosts/projects' extends CorePaths ? false : true>,
+    Assert<'/api/v1/hosts/runs-index' extends CorePaths ? false : true>,
+    Assert<'/api/v1/hosts/runs-search' extends CorePaths ? false : true>,
     Assert<'/api/v1/hosts/:id' extends CorePaths ? false : true>,
   ];
 
   // ---- Composed client responses ------------------------------------------------------------
   type HostsList200 = InferResponseType<typeof client.api.v1.hosts.$get, 200>;
   type HostsProjects200 = InferResponseType<typeof client.api.v1.hosts.projects.$get, 200>;
+  type HostsRunsIndex200 = InferResponseType<(typeof client.api.v1.hosts)['runs-index']['$get'], 200>;
+  type HostsRunsSearch200 = InferResponseType<(typeof client.api.v1.hosts)['runs-search']['$get'], 200>;
   type CreateHost201 = InferResponseType<typeof client.api.v1.hosts.$post, 201>;
   type UpdateHost200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['$patch'], 200>;
   type RemoveHost200 = InferResponseType<(typeof client.api.v1.hosts)[':id']['$delete'], 200>;
@@ -53,6 +59,8 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   // ---- Real handler inferred responses ------------------------------------------------------
   type HandlerHostsList200 = InferResponseType<typeof handler.hosts.$get, 200>;
   type HandlerHostsProjects200 = InferResponseType<typeof handler.hosts.projects.$get, 200>;
+  type HandlerHostsRunsIndex200 = InferResponseType<(typeof handler.hosts)['runs-index']['$get'], 200>;
+  type HandlerHostsRunsSearch200 = InferResponseType<(typeof handler.hosts)['runs-search']['$get'], 200>;
   type HandlerCreateHost201 = InferResponseType<typeof handler.hosts.$post, 201>;
   type HandlerUpdateHost200 = InferResponseType<(typeof handler.hosts)[':id']['$patch'], 200>;
   type HandlerRemoveHost200 = InferResponseType<(typeof handler.hosts)[':id']['$delete'], 200>;
@@ -61,6 +69,8 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   type _ContractChecks = [
     Assert<WireExact<z.infer<typeof hostsListResponseSchema>, HostsList200>>,
     Assert<WireExact<z.infer<typeof hostsProjectsResponseSchema>, HostsProjects200>>,
+    Assert<WireExact<z.infer<typeof hostsRunsIndexResponseSchema>, HostsRunsIndex200>>,
+    Assert<WireExact<z.infer<typeof hostsRunsSearchResponseSchema>, HostsRunsSearch200>>,
     Assert<WireExact<z.infer<typeof hostResponseSchema>, CreateHost201>>,
     Assert<WireExact<z.infer<typeof hostResponseSchema>, UpdateHost200>>,
     Assert<Exact<z.infer<typeof removeHostResponseSchema>, RemoveHost200>>,
@@ -70,12 +80,16 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   type _HandlerOutputChecks = [
     Assert<WireExact<HostsList200, HandlerHostsList200>>,
     Assert<WireExact<HostsProjects200, HandlerHostsProjects200>>,
+    Assert<WireExact<HostsRunsIndex200, HandlerHostsRunsIndex200>>,
+    Assert<WireExact<HostsRunsSearch200, HandlerHostsRunsSearch200>>,
     Assert<WireExact<CreateHost201, HandlerCreateHost201>>,
     Assert<WireExact<UpdateHost200, HandlerUpdateHost200>>,
     Assert<Exact<RemoveHost200, HandlerRemoveHost200>>,
   ];
 
   type _HandlerInputChecks = [
+    Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)['runs-index']['$get']>, InferRequestType<(typeof handler.hosts)['runs-index']['$get']>>>,
+    Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)['runs-search']['$get']>, InferRequestType<(typeof handler.hosts)['runs-search']['$get']>>>,
     Assert<Exact<InferRequestType<typeof client.api.v1.hosts.$post>, InferRequestType<typeof handler.hosts.$post>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)[':id']['$patch']>, InferRequestType<(typeof handler.hosts)[':id']['$patch']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)[':id']['$delete']>, InferRequestType<(typeof handler.hosts)[':id']['$delete']>>>,

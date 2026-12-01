@@ -129,6 +129,10 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       id: 'gpu-box',
     });
 
+    expect((await postHost(app, { sshAlias: 'box', id: 'projects' })).status).toBe(400);
+    expect((await postHost(app, { sshAlias: 'runs-index' })).status).toBe(400);
+    expect((await postHost(app, { sshAlias: 'box', id: 'runs-search' })).status).toBe(400);
+
     const longAlias = `host-${'a'.repeat(250)}`;
     const longRes = await postHost(app, { sshAlias: longAlias });
     expect(longRes.status).toBe(201);

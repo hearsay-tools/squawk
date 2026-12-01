@@ -119,6 +119,8 @@ describe('bundled hosts feature registration and absent-feature boot (hearsay-to
       });
       expect((await apiRequest(app, '/api/v1/hosts')).status).toBe(404);
       expect((await apiRequest(app, '/api/v1/hosts/projects')).status).toBe(404);
+      expect((await apiRequest(app, '/api/v1/hosts/runs-index')).status).toBe(404);
+      expect((await apiRequest(app, '/api/v1/hosts/runs-search?q=ab')).status).toBe(404);
       expect((await apiRequest(app, '/api/v1/hosts/box1/api/v1/health')).status).toBe(404);
       const identity = await apiRequest(app, '/api/v1/workspace/identity');
       expect(identity.status).toBe(200);

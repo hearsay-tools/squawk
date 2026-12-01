@@ -233,4 +233,26 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
     expect(relationshipsDigest({ ...worker, destroyRetry: { attempts: 1, nextAt: '2026-11-06T10:00:00.000Z' } })).not.toBe(digest);
     expect(workspaceReadyEventSchema.safeParse({ generation: 'g', seq: 0 }).success).toBe(true);
   });
+
+  it('emitSummary reaches only ?runs=summary connections and never advances local seq', () => {
+    const h = harness();
+    expect(h.feed.hasSummarySubscribers()).toBe(false);
+    const full = h.open('full');
+    expect(h.feed.hasSummarySubscribers()).toBe(false);
+    const summary = h.open('summary');
+    expect(h.feed.hasSummarySubscribers()).toBe(true);
+    h.boot.put(record('a'));
+    h.feed.emitSummary('host-run-summary', JSON.stringify({ hostId: 'h1', seq: 1 }));
+    h.feed.emitSummary('host-usage', JSON.stringify({ hostId: 'h1', project: 'p', usage: {} }));
+    h.boot.put(record('b'));
+    expect(full.frames.map((f) => f.event)).toEqual(['run', 'run']);
+    expect(summary.frames.map((f) => f.event)).toEqual(['run-summary', 'host-run-summary', 'host-usage', 'run-summary']);
+    const localSeqs = summary.frames
+      .filter((f) => f.event === 'run-summary')
+      .map((f) => (JSON.parse(f.data) as { seq: number }).seq);
+    expect(localSeqs).toEqual([1, 2]);
+    expect(h.feed.seq()).toBe(2);
+    summary.detach();
+    expect(h.feed.hasSummarySubscribers()).toBe(false);
+  });
 });

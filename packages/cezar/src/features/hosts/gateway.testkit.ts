@@ -25,9 +25,9 @@ import { registerProject } from '../../workspace/projects.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import type { HostGatewaySupervisor } from './gateway.ts';
 import { createHostsHttpRoute } from './index.ts';
-import { addHost } from './registry.ts';
+import { addHost, getHostById } from './registry.ts';
 import type { HostRoutesSupervisor } from './routes.ts';
-import type { HostRuntimeSnapshot, HostSupervisorManager } from './supervisor.ts';
+import { hostEntryFingerprint, type HostRuntimeSnapshot, type HostSupervisorManager } from './supervisor.ts';
 
 /** 1x1 transparent PNG bytes for testing inline raw image serving headers. */
 export const TINY_PNG = Buffer.from(
@@ -54,10 +54,24 @@ export interface FakeSupervisorState {
 
 export class FakeHostSupervisor implements HostGatewaySupervisor, HostRoutesSupervisor {
   readonly states = new Map<string, FakeSupervisorState>();
+  readonly fingerprints = new Map<string, string>();
   readonly ensureCalls: string[] = [];
+  private readonly home: Home | undefined;
+
+  constructor(home?: Home) {
+    this.home = home;
+  }
 
   setHost(hostId: string, config: FakeSupervisorState): void {
     this.states.set(hostId, config);
+    if (!this.fingerprints.has(hostId) && this.home) {
+      const entry = getHostById(this.home, hostId).host;
+      if (entry) this.fingerprints.set(hostId, hostEntryFingerprint(entry));
+    }
+  }
+
+  trackFingerprint(hostId: string, fingerprint: string): void {
+    this.fingerprints.set(hostId, fingerprint);
   }
 
   isRunning(): boolean {
@@ -84,6 +98,10 @@ export class FakeHostSupervisor implements HostGatewaySupervisor, HostRoutesSupe
     const entry = this.states.get(hostId);
     if (!entry || entry.state !== 'connected') return undefined;
     return entry.localPort;
+  }
+
+  getTrackedFingerprint(hostId: string): string | undefined {
+    return this.fingerprints.get(hostId);
   }
 
   async ensureConnected(hostId: string): Promise<HostRuntimeSnapshot | undefined> {
@@ -235,7 +253,7 @@ export class GatewayTestRig {
     options: GatewayAppOptions & { sshAlias?: string; label?: string } = {},
   ) {
     const { home, repoRoot, store } = this.makeHomeAndStore();
-    const supervisor = new FakeHostSupervisor();
+    const supervisor = new FakeHostSupervisor(home);
     addHost(home, { id: hostId, sshAlias: options.sshAlias ?? hostId, label: options.label ?? hostId });
     supervisor.setHost(hostId, supervisorState);
     const app = this.makeApp(home, repoRoot, store, supervisor, options);
@@ -310,7 +328,7 @@ export class GatewayTestRig {
     } as unknown as RunManager;
 
     addHost(mainHome, { id: 'remote-b', sshAlias: 'remote-b.internal', label: 'Remote B' });
-    const supervisor = new FakeHostSupervisor();
+    const supervisor = new FakeHostSupervisor(mainHome);
     supervisor.setHost('remote-b', { state: 'connected', localPort: remotePort });
 
     const mainServer = startServer(

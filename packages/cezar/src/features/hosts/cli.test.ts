@@ -85,6 +85,12 @@ describe('hsq host CLI (add | list | remove, hearsay-tools/squawk#4537)', () => 
     for (const argv of [
       ['add', 'box', '--id', 'local'],
       ['add', 'local'],
+      ['add', 'box', '--id', 'projects'],
+      ['add', 'projects'],
+      ['add', 'box', '--id', 'runs-index'],
+      ['add', 'runs-index'],
+      ['add', 'box', '--id', 'runs-search'],
+      ['add', 'runs-search'],
       ['add', 'box', '--id', 'Bad_Id'],
       ['add', 'box', '--port', '0'],
       ['add', 'box', '--port', '70000'],

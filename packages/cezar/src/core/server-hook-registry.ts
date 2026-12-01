@@ -69,6 +69,19 @@ export interface ServerWorkspaceEventsPort {
   on(listener: (event: string, data: unknown) => void): () => void;
 }
 
+/**
+ * Structural port for publishing summary-mode SSE frames to `GET /api/v1/workspace/events?runs=summary`
+ * subscribers only, without touching the local run feed's sequence counter.
+ */
+export interface ServerWorkspaceSummaryFeedPort {
+  /** Process-wide generation id matching `ready.generation` on `/api/v1/workspace/events`. */
+  readonly generation: string;
+  /** Write one pre-serialized SSE frame to every `?runs=summary` subscriber only. */
+  emitSummary(event: string, data: string): void;
+  /** True when at least one `?runs=summary` client is currently connected. */
+  hasSummarySubscribers(): boolean;
+}
+
 /** Structural port over a resolved forge driver's availability probe. */
 export interface ServerForgePort {
   readonly kind: string;
@@ -94,6 +107,7 @@ export interface ServerPluginContext {
   readonly modelCatalog: RunnerModelCatalog;
   readonly providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusResponse>;
   readonly workspaceEvents: ServerWorkspaceEventsPort;
+  readonly workspaceSummaryFeed: ServerWorkspaceSummaryFeedPort;
   readonly projects: {
     /** Boot project handle, or `undefined` on a server started with no boot project. */
     readonly boot?: ServerProjectHandle | undefined;

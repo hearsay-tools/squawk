@@ -63,6 +63,10 @@ export interface WorkspaceRunFeed {
   /** The last `seq` assigned. `/workspace/runs-index` answers it as `eventSeq`. The feed numbers
    *  only the events it hears while a connection is open; with none, it holds no subscription. */
   seq(): number;
+  /** True when at least one `?runs=summary` connection is open. */
+  hasSummarySubscribers(): boolean;
+  /** Write one pre-serialized SSE frame to `?runs=summary` connections only; never touches `seq`. */
+  emitSummary(event: string, data: string): void;
   /**
    * Attach one connection, synchronously, so the caller can write `ready` with `seq()` before any
    * later frame. `bootProject` is the boot project's registry id as this connection resolved it,
@@ -218,6 +222,17 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
 
   return {
     seq: () => seq,
+    hasSummarySubscribers: () => {
+      for (const connection of connections) {
+        if (connection.mode === 'summary') return true;
+      }
+      return false;
+    },
+    emitSummary(event, data) {
+      for (const connection of connections) {
+        if (connection.mode === 'summary') connection.write(event, data);
+      }
+    },
     connect(bootProject, mode, write) {
       // Boot first, as the stream always attached it, then every context already built.
       attachBoot(bootProject);

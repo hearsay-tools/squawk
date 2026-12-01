@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { projectListEntrySchema } from './projects.ts';
+import {
+  processUsageSchema,
+  referenceStatusesByProjectSchema,
+  runIndexEntrySchema,
+  runSummarySchema,
+} from './runs.ts';
 
 /**
  * Multi-host cockpit contract (`packages/contract/src/hosts.ts`, spec
@@ -15,6 +21,14 @@ export const HOST_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** Reserved id for the local server; never allowed as a saved remote host id. */
 export const LOCAL_HOST_ID = 'local';
 
+/**
+ * Host ids reserved for static sub-routes under `/api/v1/hosts/*`.
+ * Enforced on `hsq host add` and `POST /api/v1/hosts` only (`createHostInputSchema`);
+ * `hostIdSchema` and `hostEntrySchema` stay unchanged so saved `hosts.json` files stay readable.
+ */
+export const RESERVED_HOST_ROUTE_IDS = ['projects', 'runs-index', 'runs-search'] as const;
+const RESERVED_HOST_ROUTE_ID_SET: ReadonlySet<string> = new Set(RESERVED_HOST_ROUTE_IDS);
+
 /** Control characters (C0 + DEL), refused in SSH aliases and labels. */
 const CONTROL_CHARS_PATTERN = /[\u0000-\u001f\u007f]/;
 
@@ -28,6 +42,16 @@ export const hostIdSchema = z
     message: `host id "${LOCAL_HOST_ID}" is reserved`,
   });
 export type HostId = z.infer<typeof hostIdSchema>;
+
+/** Host id schema for creating a new host (`hsq host add` and `POST /api/v1/hosts`). */
+export const createHostIdSchema = hostIdSchema.superRefine((value, ctx) => {
+  if (RESERVED_HOST_ROUTE_ID_SET.has(value)) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `host id "${value}" is reserved`,
+    });
+  }
+});
 
 export const hostLabelSchema = z
   .string()
@@ -162,7 +186,7 @@ export type HostRouteParams = z.infer<typeof hostRouteParamsSchema>;
 export const createHostInputSchema = z
   .object({
     sshAlias: hostSshAliasSchema,
-    id: hostIdSchema.optional(),
+    id: createHostIdSchema.optional(),
     label: hostLabelSchema.optional(),
     port: hostPortSchema.optional(),
   })
@@ -170,7 +194,7 @@ export const createHostInputSchema = z
   .superRefine((data, ctx) => {
     if (data.id !== undefined) return;
     const derived = slugHostId(data.sshAlias);
-    const parsed = hostIdSchema.safeParse(derived);
+    const parsed = createHostIdSchema.safeParse(derived);
     if (!parsed.success) {
       ctx.addIssue({
         code: 'custom',
@@ -411,3 +435,148 @@ export const hostsProjectsResponseSchema = z.object({
   warning: z.string().optional(),
 });
 export type HostsProjectsResponse = z.infer<typeof hostsProjectsResponseSchema>;
+
+/**
+ * Remote task index row carried by `GET /api/v1/hosts/runs-index` and
+ * `GET /api/v1/hosts/runs-search` (spec § Architecture 5, hearsay-tools/squawk#4541).
+ * Extends `RunIndexEntry` with `hostId` so rows from multiple hosts with identical
+ * `(projectId, id)` stay distinct and work directly with `deriveAttention`.
+ */
+export const hostRunIndexEntrySchema = runIndexEntrySchema.extend({
+  hostId: hostIdSchema,
+});
+export type HostRunIndexEntry = z.infer<typeof hostRunIndexEntrySchema>;
+
+/**
+ * Per-host task index state in `GET /api/v1/hosts/runs-index`.
+ * Safe for every session (no `reason`, `sshAlias`, `port`, or other admin-only fields).
+ */
+export const hostRunsIndexStateSchema = z.object({
+  id: hostIdSchema,
+  label: hostLabelSchema,
+  state: hostStateSchema,
+  /** True while the host is not connected and live-synced; cached rows may be behind the host. */
+  stale: z.boolean(),
+  /** True once the main server has read the host's task index at least once since starting. */
+  loaded: z.boolean(),
+  /** Project ids on this host that hit `perProjectLimit` for archived root runs. */
+  truncated: z.array(z.string()),
+  /** Cached PR/issue reference statuses per project id from the host's latest snapshot. */
+  referenceStatuses: referenceStatusesByProjectSchema,
+  /** Per-project archived window reported by the host's latest snapshot, when loaded. */
+  perProjectLimit: z.number().int().nonnegative().optional(),
+});
+export type HostRunsIndexState = z.infer<typeof hostRunsIndexStateSchema>;
+
+/** Optional query parameters for `GET /api/v1/hosts/runs-index`. */
+export const hostsRunsIndexQuerySchema = z.object({
+  /** When set, returns rows and state for that single saved host only. */
+  hostId: hostIdSchema.optional(),
+});
+export type HostsRunsIndexQuery = z.infer<typeof hostsRunsIndexQuerySchema>;
+
+/**
+ * `GET /api/v1/hosts/runs-index`: in-memory task rows and per-host freshness across saved remote
+ * hosts (or one host when `?hostId=` is supplied). Contains remote hosts only (local rows come
+ * from `GET /api/v1/workspace/runs-index`).
+ *
+ * `generation` matches `ready.generation` on `GET /api/v1/workspace/events?runs=summary`.
+ * `eventSeq` is the last host delta sequence number (`host-run-summary` / `host-run-deleted`)
+ * applied before this snapshot was read. After a restart of the main server, `generation` changes
+ * and `eventSeq` restarts from `0`; clients must read the host index again on a changed generation.
+ */
+export const hostsRunsIndexResponseSchema = z.object({
+  runs: z.array(hostRunIndexEntrySchema),
+  hosts: z.array(hostRunsIndexStateSchema),
+  generation: z.string().min(1),
+  eventSeq: z.number().int().nonnegative(),
+  warning: z.string().optional(),
+});
+export type HostsRunsIndexResponse = z.infer<typeof hostsRunsIndexResponseSchema>;
+
+/** Reason class for a saved host that did not answer `GET /api/v1/hosts/runs-search`. */
+export const HOST_SEARCH_UNANSWERED_REASONS = ['not-connected', 'deadline', 'error'] as const;
+export const hostSearchUnansweredReasonSchema = z.enum(HOST_SEARCH_UNANSWERED_REASONS);
+export type HostSearchUnansweredReason = z.infer<typeof hostSearchUnansweredReasonSchema>;
+
+/** One saved host that did not contribute results to `GET /api/v1/hosts/runs-search`. */
+export const hostSearchUnansweredSchema = z.object({
+  hostId: hostIdSchema,
+  label: hostLabelSchema,
+  state: hostStateSchema,
+  reason: hostSearchUnansweredReasonSchema,
+});
+export type HostSearchUnanswered = z.infer<typeof hostSearchUnansweredSchema>;
+
+/** Project on a remote host that had more matches than `limit` during search. */
+export const hostTruncatedProjectSchema = z.object({
+  hostId: hostIdSchema,
+  projectId: z.string(),
+});
+export type HostTruncatedProject = z.infer<typeof hostTruncatedProjectSchema>;
+
+/**
+ * `GET /api/v1/hosts/runs-search`: merged search hits across connected remote hosts plus every
+ * saved host that did not answer and its reason class. Contains remote hosts only.
+ */
+export const hostsRunsSearchResponseSchema = z.object({
+  runs: z.array(hostRunIndexEntrySchema),
+  truncated: z.array(hostTruncatedProjectSchema),
+  unanswered: z.array(hostSearchUnansweredSchema),
+  warning: z.string().optional(),
+});
+export type HostsRunsSearchResponse = z.infer<typeof hostsRunsSearchResponseSchema>;
+
+/**
+ * Workspace SSE event emitted on the main server's `/api/v1/workspace/events` stream when a saved
+ * host's state, `stale`/`loaded` status, registry entry, or full host row set changes (snapshot
+ * replacement or remote project removal; never single-row or usage deltas, which stream through
+ * `host-run-summary`, `host-run-deleted`, and `host-usage` on `?runs=summary`).
+ * Safe for every session: carries only host ids and invalidation booleans.
+ */
+export const HOSTS_CHANGED_EVENT = 'hosts-changed' as const;
+
+export const hostsChangedEventSchema = z.object({
+  hostIds: z.array(hostIdSchema).min(1),
+  stateChanged: z.boolean(),
+  indexChanged: z.boolean(),
+});
+export type HostsChangedEvent = z.infer<typeof hostsChangedEventSchema>;
+
+/**
+ * Summary-mode workspace SSE delta events emitted ONLY to `/api/v1/workspace/events?runs=summary`
+ * subscribers when a connected host's cached task index applies a single row update, row deletion,
+ * or usage tick (hearsay-tools/squawk#4541).
+ *
+ * `host-run-summary` and `host-run-deleted` carry a dedicated monotonic `seq` owned by the main
+ * server's host index manager (independent of the local run feed's `seq` so local clients never
+ * see false gaps). Within one main-server `generation`, `seq` is contiguous across all saved hosts
+ * (`1, 2, 3, ...`) and matches `eventSeq` in `GET /api/v1/hosts/runs-index`. After a main-server
+ * restart, `generation` changes and `seq` starts again from `1`; clients must read the host index
+ * again on a changed generation. `host-usage` carries no `seq`, matching the local `usage` event.
+ */
+export const HOST_RUN_SUMMARY_EVENT = 'host-run-summary' as const;
+export const hostRunSummaryEventSchema = z.object({
+  hostId: hostIdSchema,
+  project: z.string().min(1),
+  seq: z.number().int().positive(),
+  run: runSummarySchema,
+});
+export type HostRunSummaryEvent = z.infer<typeof hostRunSummaryEventSchema>;
+
+export const HOST_RUN_DELETED_EVENT = 'host-run-deleted' as const;
+export const hostRunDeletedEventSchema = z.object({
+  hostId: hostIdSchema,
+  project: z.string().min(1),
+  seq: z.number().int().positive(),
+  id: z.string().min(1),
+});
+export type HostRunDeletedEvent = z.infer<typeof hostRunDeletedEventSchema>;
+
+export const HOST_USAGE_EVENT = 'host-usage' as const;
+export const hostUsageEventSchema = z.object({
+  hostId: hostIdSchema,
+  project: z.string().min(1),
+  usage: z.record(z.string(), processUsageSchema),
+});
+export type HostUsageEvent = z.infer<typeof hostUsageEventSchema>;

@@ -1,0 +1,182 @@
+// real-clock: runs two real Squawk HTTP servers in one process tree with HSQ_DRY_RUN=1 mock agents
+import '../../built-in-run-slots.testkit.ts';
+import '../../built-in-wait-kinds.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+sealTestRunners(claudeRunner);
+
+import { mkdirSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  HOSTS_CHANGED_EVENT,
+  HOST_RUN_SUMMARY_EVENT,
+  hostRunSummaryEventSchema,
+  hostsChangedEventSchema,
+  hostsRunsIndexResponseSchema,
+  hostsRunsSearchResponseSchema,
+} from '@open-mercato/cezar-contract/hosts';
+import { acquireCiResources } from '../../ci-wait/resources.ts';
+import { createRunner } from '../../core/runner-registry.ts';
+import { Home } from '../../home/home.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { RunStore } from '../../runs/store.ts';
+import { WorkspaceEventBus } from '../../server/server.ts';
+import { startServer } from '../../server/start-server.ts';
+import { RunManager } from '../../workflows/run.ts';
+import { registerProject } from '../../workspace/projects.ts';
+import { createHostGatewayHttpRoute } from './gateway-routes.ts';
+import { GatewayTestRig } from './gateway.testkit.ts';
+import { createHostsHttpRoute } from './index.ts';
+import { addHost } from './registry.ts';
+import { getHostRunsIndexManager } from './runs-index.ts';
+import { FakeReactiveSupervisor, openTestWorkspaceSse } from './runs-index.testkit.ts';
+
+describe('two-server host task index and search integration (hearsay-tools/squawk#4541)', () => {
+  const rig = new GatewayTestRig();
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rig.cleanup();
+  });
+
+  it(
+    'follows a task started on server B through server A runs-index, delta SSE, runs-search, and hosts-changed',
+    { timeout: 45_000 },
+    async () => {
+      vi.stubEnv('HSQ_DRY_RUN', '1');
+      vi.stubEnv('CEZ_DRY_RUN', '1');
+      vi.stubEnv('CEZ_AUTONAME', '0');
+      vi.stubEnv('HSQ_REMOTE', '1');
+
+      const mainHome = Home.sandbox(rig.makeTempDir('hsq-s5a-main-'));
+      const remoteHome = Home.sandbox(rig.makeTempDir('hsq-s5a-remote-'));
+      const localRepo = rig.makeGitRepo('local-repo');
+      const remoteRepo = rig.makeGitRepo('remote-repo');
+
+      const remoteProject = await registerProject(remoteRepo, 'local', remoteHome);
+      const remoteServer = startServer(
+        {
+          home: remoteHome,
+          version: '0.19.0-test',
+          createRunner,
+          createManager: (store, root, options) => new RunManager(store, root, { ...options, acquireCiResources }),
+          detectEnvironment: async () => [],
+        },
+        0,
+      );
+      rig.squawkServers.push(remoteServer);
+      if (!remoteServer.listening) await new Promise<void>((r) => remoteServer.once('listening', r));
+      const remotePort = (remoteServer.address() as AddressInfo).port;
+
+      const localProject = await registerProject(localRepo, 'local', mainHome);
+      mkdirSync(projectPaths(localRepo).write, { recursive: true });
+      const localStore = RunStore.open(projectPaths(localRepo).write);
+      rig.stores.push(localStore);
+
+      addHost(mainHome, { id: 'remote-b', sshAlias: 'remote-b.internal', label: 'Remote B' });
+      const supervisor = new FakeReactiveSupervisor(mainHome);
+      const workspaceBus = new WorkspaceEventBus();
+
+      const mainServer = startServer(
+        {
+          home: mainHome,
+          repoRoot: localRepo,
+          bootProjectId: localProject.id,
+          store: localStore,
+          manager: { isActive: () => false } as unknown as RunManager,
+          version: '0.19.0-test',
+          workspaceEvents: workspaceBus,
+          httpRoutes: [
+            createHostsHttpRoute({ supervisorManager: supervisor }),
+            createHostGatewayHttpRoute({ supervisor }),
+          ],
+          serverHooks: [{
+            id: 'hosts-s5a-integration',
+            onAppCreated: (ctx) => { getHostRunsIndexManager(ctx, { supervisor, coalesceMs: 50 }); },
+            onServerStart: (ctx) => { getHostRunsIndexManager(ctx).start(); },
+            onServerStop: (ctx) => { getHostRunsIndexManager(ctx).stop(); },
+          }],
+          detectEnvironment: async () => [],
+        },
+        0,
+      );
+      rig.squawkServers.push(mainServer);
+      if (!mainServer.listening) await new Promise<void>((r) => mainServer.once('listening', r));
+      const mainOrigin = `http://127.0.0.1:${(mainServer.address() as AddressInfo).port}`;
+
+      const summarySse = await openTestWorkspaceSse(mainOrigin, true);
+      let legacySse: Awaited<ReturnType<typeof openTestWorkspaceSse>> | undefined;
+      try {
+        legacySse = await openTestWorkspaceSse(mainOrigin, false);
+        // Connect remote-b and wait on its `hosts-changed` fresh-load event (zero polling).
+        const loadedEvent = summarySse.waitFor(
+          (f) => f.event === HOSTS_CHANGED_EVENT && !hostsChangedEventSchema.parse(JSON.parse(f.data)).stateChanged,
+        );
+        supervisor.setState('remote-b', 'connected', { localPort: remotePort });
+        await loadedEvent;
+
+        const initSnap = hostsRunsIndexResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),
+        );
+        expect(initSnap.hosts[0]).toMatchObject({ id: 'remote-b', loaded: true, stale: false });
+
+        // Observe local seq BEFORE remote host deltas so any accidental seq advance is caught.
+        const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });
+        const localFrame1 = await summarySse.waitFor(
+          (f) => f.event === 'run-summary' && JSON.parse(f.data).run?.id === localRun1.id,
+        );
+        const seqBeforeHostDelta = (JSON.parse(localFrame1.data) as { seq: number }).seq;
+
+        // Start a real dry-run task on Server B through the gateway and wait on `host-run-summary`.
+        const createRes = await fetch(`${mainOrigin}/api/v1/hosts/remote-b/api/v1/p/${remoteProject.id}/runs`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: mainOrigin },
+          body: JSON.stringify({ workflow: 'quick-task', task: 'unique-needle-s5a mock:cezar-done', runner: 'claude' }),
+        });
+        expect(createRes.status).toBe(201);
+        const { id: runId } = (await createRes.json()) as { id: string };
+
+        const settledFrame = await summarySse.waitFor((f) => {
+          if (f.event !== HOST_RUN_SUMMARY_EVENT) return false;
+          const ev = hostRunSummaryEventSchema.parse(JSON.parse(f.data));
+          return ev.hostId === 'remote-b' && ev.run.id === runId && (ev.run.status === 'review' || ev.run.status === 'done');
+        });
+        const settledEvent = hostRunSummaryEventSchema.parse(JSON.parse(settledFrame.data));
+        expect(settledEvent.project).toBe(remoteProject.id);
+
+        // Local run written AFTER host deltas still gets seqBeforeHostDelta + 1 (no gap from host deltas).
+        const localRun2 = localStore.createRun({ title: 'L2', workflow: 'quick-task', task: 't', steps: [] });
+        const localFrame2 = await summarySse.waitFor(
+          (f) => f.event === 'run-summary' && JSON.parse(f.data).run?.id === localRun2.id,
+        );
+        const seqAfterHostDelta = (JSON.parse(localFrame2.data) as { seq: number }).seq;
+        expect(seqAfterHostDelta).toBe(seqBeforeHostDelta + 1);
+        expect(legacySse.frames.some((f) => f.event === HOST_RUN_SUMMARY_EVENT)).toBe(false);
+
+        const idxSnap = hostsRunsIndexResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),
+        );
+        expect(idxSnap.eventSeq).toBeGreaterThanOrEqual(settledEvent.seq);
+        expect(idxSnap.runs.some((r) => r.hostId === 'remote-b' && r.id === runId)).toBe(true);
+
+        const searchBody = hostsRunsSearchResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-search?q=unique-needle-s5a`)).json(),
+        );
+        expect(searchBody.runs.map((r) => [r.hostId, r.projectId, r.id])).toEqual([['remote-b', remoteProject.id, runId]]);
+        expect(searchBody.unanswered).toEqual([]);
+
+        // Disconnect marks remote-b stale while retaining its task row.
+        supervisor.setState('remote-b', 'unreachable', { reason: 'tunnel dropped' });
+        const staleSnap = hostsRunsIndexResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index`)).json(),
+        );
+        expect(staleSnap.hosts[0]).toMatchObject({ id: 'remote-b', state: 'unreachable', stale: true, loaded: true });
+        expect(staleSnap.runs.some((r) => r.hostId === 'remote-b' && r.id === runId)).toBe(true);
+      } finally {
+        legacySse?.close();
+        summarySse.close();
+      }
+    },
+  );
+});

@@ -128,7 +128,8 @@ export function computeJitteredBackoffMs(attempt: number, options: BackoffOption
   return Math.round(Math.min(maxMs, Math.max(minMs, base * factor)));
 }
 
-function entryFingerprint(entry: HostEntry): string {
+/** Stable identity fingerprint for a saved host entry (changes when alias, port, or add timestamp changes). */
+export function hostEntryFingerprint(entry: HostEntry): string {
   return `${entry.sshAlias}\0${entry.port ?? ''}\0${entry.addedAt}`;
 }
 
@@ -695,12 +696,14 @@ export class HostSupervisorManager {
 
   /** Synchronize supervisors with `<config>/hosts.json` (starts added, restarts edited, disposes removed). */
   reconcile(): void {
-    const { hosts } = readHostsRegistry(this.home);
+    const loaded = readHostsRegistry(this.home);
+    if (loaded.httpWarning !== undefined) return;
+    const { hosts } = loaded;
     const desired = new Map(hosts.map((entry) => [entry.id, entry]));
 
     for (const [id, tracked] of this.supervisors) {
       const entry = desired.get(id);
-      if (!entry || entryFingerprint(entry) !== tracked.fingerprint) {
+      if (!entry || hostEntryFingerprint(entry) !== tracked.fingerprint) {
         this.supervisors.delete(id);
         void tracked.supervisor.dispose();
       }
@@ -715,13 +718,18 @@ export class HostSupervisorManager {
         continue;
       }
       const supervisor = this.createSupervisor(entry);
-      this.supervisors.set(entry.id, { supervisor, fingerprint: entryFingerprint(entry) });
+      this.supervisors.set(entry.id, { supervisor, fingerprint: hostEntryFingerprint(entry) });
       supervisor.start();
     }
   }
 
   getState(hostId: string): HostRuntimeSnapshot | undefined {
     return this.supervisors.get(hostId)?.supervisor.getSnapshot();
+  }
+
+  /** Fingerprint of the `HostEntry` this supervisor currently tracks, or `undefined` when untracked. */
+  getTrackedFingerprint(hostId: string): string | undefined {
+    return this.supervisors.get(hostId)?.fingerprint;
   }
 
   /** Current loopback tunnel port for a connected host, read fresh on every call. */
@@ -732,7 +740,7 @@ export class HostSupervisorManager {
   /** Reconcile one already-loaded host entry without re-reading `<config>/hosts.json`. */
   syncHostEntry(entry: HostEntry): void {
     const existing = this.supervisors.get(entry.id);
-    const fingerprint = entryFingerprint(entry);
+    const fingerprint = hostEntryFingerprint(entry);
     if (existing && existing.fingerprint === fingerprint) return;
     if (existing) {
       this.supervisors.delete(entry.id);
@@ -767,7 +775,7 @@ export class HostSupervisorManager {
     const entry = prefetchedEntry ?? getHostById(this.home, hostId).host;
     if (!entry) return undefined;
     const supervisor = this.createSupervisor(entry);
-    const tracked = { supervisor, fingerprint: entryFingerprint(entry) };
+    const tracked = { supervisor, fingerprint: hostEntryFingerprint(entry) };
     this.supervisors.set(hostId, tracked);
     if (this.running) supervisor.start(entry);
     return tracked;

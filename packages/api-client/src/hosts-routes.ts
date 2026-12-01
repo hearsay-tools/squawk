@@ -14,11 +14,16 @@ import type {
   HostResponse,
   HostsListResponse,
   HostsProjectsResponse,
+  HostsRunsIndexQuery,
+  HostsRunsIndexResponse,
+  HostsRunsSearchResponse,
   RemoveHostResponse,
   UpdateHostInput,
 } from '@open-mercato/cezar-contract/hosts';
+import type { RunsSearchQuery } from '@open-mercato/cezar-contract/runs';
 
 type IdParam = { param: { id: string } };
+type RunsSearchRouteQuery = Omit<RunsSearchQuery, 'q'> & { q: string | string[] };
 
 export type HostsRoutesSchema = {
   '/api/v1/hosts': {
@@ -29,6 +34,16 @@ export type HostsRoutesSchema = {
   };
   '/api/v1/hosts/projects': {
     $get: JsonEndpoint<Record<never, never>, HostsProjectsResponse, 200>;
+  };
+  '/api/v1/hosts/runs-index': {
+    $get:
+      | JsonEndpoint<{ query: HostsRunsIndexQuery }, HostsRunsIndexResponse, 200>
+      | ErrorEndpoint<{ query: HostsRunsIndexQuery }, 400>;
+  };
+  '/api/v1/hosts/runs-search': {
+    $get:
+      | JsonEndpoint<{ query: RunsSearchRouteQuery }, HostsRunsSearchResponse, 200>
+      | ErrorEndpoint<{ query: RunsSearchRouteQuery }, 400>;
   };
   '/api/v1/hosts/:id': {
     $patch:
