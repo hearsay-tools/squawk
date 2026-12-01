@@ -831,6 +831,27 @@ describe('host seams (R4: the /new hero)', () => {
     expect((screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement).value).toBe('precious words')
   })
 
+  it.each<{ state: string; props: Partial<ComposerProps> }>([
+    { state: 'a running thread (Stop, no pickers)', props: { onStop: () => Promise.resolve(), stopOnEmpty: true } },
+    { state: 'a reply (no Stop, no pickers)', props: {} },
+    { state: 'a finished thread (pickers)', props: { sessionControls: <button type="button">pickers</button>, allowEmptySubmit: true, emptySubmitLabel: 'Continue' } },
+  ])('puts the mic beside Attach in $state', ({ props }) => {
+    stubComposerSpeech()
+    renderComposer(props)
+    const tools = document.querySelector('[data-slot="composer-footer-start"]')
+    const mic = screen.getByRole('button', { name: 'Start dictation' })
+    expect(tools?.contains(mic)).toBe(true)
+    expect(tools?.contains(screen.getByRole('button', { name: 'Attach files' }))).toBe(true)
+    expect(document.querySelector('[data-slot="composer-submit-row"]')?.contains(mic)).toBe(false)
+  })
+
+  it('puts the mic directly after Attach, before the host pills', () => {
+    stubComposerSpeech()
+    renderComposer({ footerStart: <button type="button">a pill</button> })
+    const names = [...document.querySelectorAll('[data-slot="composer-footer-start"] button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)
+    expect(names).toEqual(['Attach files', 'Start dictation', 'a pill'])
+  })
+
   it('renders footerStart and footerEnd in the footer bar, and honors sendAriaLabel', () => {
     renderComposer({
       footerStart: <button type="button">a pill</button>,
