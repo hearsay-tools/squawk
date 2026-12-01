@@ -491,16 +491,20 @@ export class HostRunsIndexManager {
     return this.running && this.readers.get(hostId)?.token === token;
   }
 
-  private stopReader(hostId: string): void {
-    const reader = this.readers.get(hostId);
-    if (!reader) return;
-    this.readers.delete(hostId);
+  private clearReaderResources(reader: ActiveHostReader): void {
     reader.readyTimer = clearTimer(reader.readyTimer);
     reader.idleTimer = clearTimer(reader.idleTimer);
     reader.stableTimer = clearTimer(reader.stableTimer);
     reader.backstopTimer = clearTimer(reader.backstopTimer);
     reader.refreshAbort?.abort();
     reader.refreshAbort = undefined;
+  }
+
+  private stopReader(hostId: string): void {
+    const reader = this.readers.get(hostId);
+    if (!reader) return;
+    this.readers.delete(hostId);
+    this.clearReaderResources(reader);
     reader.abort.abort();
   }
 
@@ -528,19 +532,24 @@ export class HostRunsIndexManager {
     void this.runReaderLoop(tracked, reader).catch(() => undefined);
   }
 
-  private checkAdmissionForRequest(tracked: TrackedHostIndex, expectedPort?: number): number | undefined {
+  private verifyAdmissionOrDrop(
+    tracked: TrackedHostIndex,
+  ): { status: 'ok'; localPort: number } | { status: 'dropped' | 'registry-warning' | 'not-connected' } {
     const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
-    if (!verified.ok) {
-      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
-        this.dropHost(tracked.id);
-        this.emitImmediately(tracked.id, true, true);
-      }
-      return undefined;
+    if (verified.ok) return { status: 'ok', localPort: verified.localPort };
+    if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
+      this.dropHost(tracked.id);
+      this.emitImmediately(tracked.id, true, true);
+      return { status: 'dropped' };
     }
-    if (expectedPort !== undefined && verified.localPort !== expectedPort) {
-      return undefined;
-    }
-    return verified.localPort;
+    return { status: verified.reason };
+  }
+
+  private checkAdmissionForRequest(tracked: TrackedHostIndex, expectedPort?: number): number | undefined {
+    const checked = this.verifyAdmissionOrDrop(tracked);
+    if (checked.status !== 'ok') return undefined;
+    if (expectedPort !== undefined && checked.localPort !== expectedPort) return undefined;
+    return checked.localPort;
   }
 
   private async runReaderLoop(tracked: TrackedHostIndex, reader: ActiveHostReader): Promise<void> {
@@ -603,12 +612,7 @@ export class HostRunsIndexManager {
     } catch {
       // Stream failure or abort; recovery handled in `finally`.
     } finally {
-      reader.readyTimer = clearTimer(reader.readyTimer);
-      reader.idleTimer = clearTimer(reader.idleTimer);
-      reader.stableTimer = clearTimer(reader.stableTimer);
-      reader.backstopTimer = clearTimer(reader.backstopTimer);
-      reader.refreshAbort?.abort();
-      reader.refreshAbort = undefined;
+      this.clearReaderResources(reader);
       if (bodyReader) {
         await bodyReader.cancel().catch(() => undefined);
         try { bodyReader.releaseLock(); } catch { /* already released */ }
@@ -622,26 +626,14 @@ export class HostRunsIndexManager {
 
   private onReaderEndedWhileConnected(tracked: TrackedHostIndex): void {
     if (!this.running || this.hosts.get(tracked.id) !== tracked) return;
-    const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
-    if (!verified.ok) {
-      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
-        this.dropHost(tracked.id);
-        this.emitImmediately(tracked.id, true, true);
-        return;
-      }
-      const wasFresh = !tracked.stale;
-      tracked.stale = true;
-      if (wasFresh) this.emitImmediately(tracked.id, false, true);
-      if (verified.reason === 'registry-warning') {
-        this.scheduleRetry(tracked);
-      }
-      return;
-    }
-
+    const checked = this.verifyAdmissionOrDrop(tracked);
+    if (checked.status === 'dropped') return;
     const wasFresh = !tracked.stale;
     tracked.stale = true;
     if (wasFresh) this.emitImmediately(tracked.id, false, true);
-    this.scheduleRetry(tracked);
+    if (checked.status === 'ok' || checked.status === 'registry-warning') {
+      this.scheduleRetry(tracked);
+    }
   }
 
   private scheduleRetry(tracked: TrackedHostIndex): void {
@@ -654,17 +646,10 @@ export class HostRunsIndexManager {
     tracked.retryTimer = setTimeout(() => {
       tracked.retryTimer = undefined;
       if (!this.running || this.hosts.get(tracked.id) !== tracked) return;
-      const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
-      if (verified.ok) {
-        this.startReader(tracked, verified.localPort);
-        return;
-      }
-      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
-        this.dropHost(tracked.id);
-        this.emitImmediately(tracked.id, true, true);
-        return;
-      }
-      if (verified.reason === 'registry-warning') {
+      const checked = this.verifyAdmissionOrDrop(tracked);
+      if (checked.status === 'ok') {
+        this.startReader(tracked, checked.localPort);
+      } else if (checked.status === 'registry-warning') {
         this.scheduleRetry(tracked);
       }
     }, delayMs);

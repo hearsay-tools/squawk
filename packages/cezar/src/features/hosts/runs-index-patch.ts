@@ -6,15 +6,14 @@
  * even when a host holds tens of thousands of rows, while applying the same root-only membership,
  * truncated-window, and generation/seq fencing rules as `packages/web/src/api/runs-index-cache.ts`.
  */
-import { z } from 'zod';
 import type { HostRunIndexEntry } from '@open-mercato/cezar-contract/hosts';
 import {
-  referenceStatusesByProjectSchema,
   runIndexEntrySchema,
   type ProcessUsage,
   type RunSummary,
 } from '@open-mercato/cezar-contract/runs';
 import {
+  runsIndexResponseSchema,
   workspaceReadyEventSchema,
   workspaceRunDeletedEventSchema,
   workspaceRunSummaryEventSchema,
@@ -680,13 +679,7 @@ export class SseEventParser {
   }
 }
 
-const snapshotHeaderSchema = z.object({
-  referenceStatuses: referenceStatusesByProjectSchema,
-  perProjectLimit: z.number(),
-  truncated: z.array(z.string()),
-  generation: z.string().min(1),
-  eventSeq: z.number().int().nonnegative(),
-});
+const snapshotHeaderSchema = runsIndexResponseSchema.omit({ runs: true });
 
 export function parseJsonSafe(raw: string): unknown {
   try {

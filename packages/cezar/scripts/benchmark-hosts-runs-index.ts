@@ -430,8 +430,20 @@ function createEventLoopProbe(): { start(): void; stopMs(): Promise<number> } {
   };
 }
 
-async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: number): Promise<BenchRowResult> {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'hsq-bench-hosts-'));
+interface BenchHarness {
+  readonly workspaceEvents: WorkspaceEventBus;
+  readonly stubs: readonly RemoteStubHost[];
+  readonly server: ReturnType<typeof startServer>;
+  readonly mainOrigin: string;
+  close(): Promise<void>;
+}
+
+async function createBenchHarness(
+  prefix: string,
+  hostsCount: number,
+  rowsPerHost: number,
+): Promise<BenchHarness> {
+  const tempRoot = mkdtempSync(join(tmpdir(), prefix));
   const homeDir = join(tempRoot, 'home');
   const repoRoot = join(tempRoot, 'repo');
   const binDir = join(tempRoot, 'bin');
@@ -444,7 +456,6 @@ async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: nu
   const store = RunStore.open(projectPaths(repoRoot).write);
   const workspaceEvents = new WorkspaceEventBus();
   const stubs: RemoteStubHost[] = [];
-
   for (let h = 0; h < hostsCount; h += 1) {
     stubs.push(await startRemoteStubHost(h, rowsPerHost));
   }
@@ -468,30 +479,56 @@ async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: nu
   }
   const mainOrigin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
+  return {
+    workspaceEvents,
+    stubs,
+    server,
+    mainOrigin,
+    async close() {
+      process.env.PATH = prevPath;
+      if (server.listening) await server.shutdownForRestart();
+      for (const stub of stubs) await stub.close();
+      store.close();
+      rmSync(tempRoot, { recursive: true, force: true });
+    },
+  };
+}
+
+function waitForHostIndexLoaded(workspaceEvents: WorkspaceEventBus, hostId: string): Promise<number> {
+  return new Promise<number>((resolve) => {
+    const off = workspaceEvents.on((event, data) => {
+      if (event !== HOSTS_CHANGED_EVENT) return;
+      const payload = data as { hostIds?: string[]; stateChanged?: boolean; indexChanged?: boolean } | null;
+      if (!payload?.hostIds?.includes(hostId) || payload.stateChanged || !payload.indexChanged) return;
+      off();
+      resolve(performance.now());
+    });
+  });
+}
+
+async function addBenchHost(mainOrigin: string, hostId: string, label: string): Promise<void> {
+  const addRes = await fetch(`${mainOrigin}/api/v1/hosts`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: hostId, sshAlias: hostId, label }),
+  });
+  if (addRes.status !== 201) throw new Error(`POST /api/v1/hosts failed: ${addRes.status}`);
+}
+
+async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: number): Promise<BenchRowResult> {
+  const harness = await createBenchHarness('hsq-bench-hosts-', hostsCount, rowsPerHost);
+  const { workspaceEvents, stubs, server, mainOrigin } = harness;
+
   try {
     const firstReadTimes: number[] = [];
     const installBlocks: number[] = [];
 
     for (const stub of stubs) {
       const probe = createEventLoopProbe();
-      const loadedPromise = new Promise<number>((resolve) => {
-        const off = workspaceEvents.on((event, data) => {
-          if (event !== HOSTS_CHANGED_EVENT) return;
-          const payload = data as { hostIds?: string[]; stateChanged?: boolean; indexChanged?: boolean } | null;
-          if (!payload?.hostIds?.includes(stub.hostId)) return;
-          if (payload.stateChanged || !payload.indexChanged) return;
-          off();
-          resolve(performance.now());
-        });
-      });
+      const loadedPromise = waitForHostIndexLoaded(workspaceEvents, stub.hostId);
 
       // Add one host at a time via the real HTTP route so each host's first read is measured cleanly.
-      const addRes = await fetch(`${mainOrigin}/api/v1/hosts`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: stub.hostId, sshAlias: stub.hostId, label: `Host ${stub.hostId}` }),
-      });
-      if (addRes.status !== 201) throw new Error(`POST /api/v1/hosts failed: ${addRes.status}`);
+      await addBenchHost(mainOrigin, stub.hostId, `Host ${stub.hostId}`);
       probe.start();
       let loadTimer: ReturnType<typeof setTimeout> | undefined;
       const finishedAt = await Promise.race([
@@ -604,64 +641,18 @@ async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: nu
       memoryPerHostMb,
     };
   } finally {
-    process.env.PATH = prevPath;
-    if (server.listening) await server.shutdownForRestart();
-    for (const stub of stubs) await stub.close();
-    store.close();
-    rmSync(tempRoot, { recursive: true, force: true });
+    await harness.close();
   }
 }
 
 async function runTenKEventsMemoryBench(rowsPerHost: number, eventsCount: number): Promise<TenKEventsBenchResult> {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'hsq-bench-10k-'));
-  const homeDir = join(tempRoot, 'home');
-  const repoRoot = join(tempRoot, 'repo');
-  const binDir = join(tempRoot, 'bin');
-  mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-  mkdirSync(binDir, { recursive: true });
-
-  const prevPath = process.env.PATH ?? '';
-  process.env.HSQ_HOME = process.env.CEZ_HOME = homeDir;
-  const home = Home.sandbox(homeDir);
-  const store = RunStore.open(projectPaths(repoRoot).write);
-  const workspaceEvents = new WorkspaceEventBus();
-  const stub = await startRemoteStubHost(0, rowsPerHost);
-  writeFakeSshBin(binDir, join(tempRoot, 'hosts-map.json'), [stub]);
-  process.env.PATH = `${binDir}:${prevPath}`;
-
-  const server = startServer(
-    {
-      home,
-      repoRoot,
-      store,
-      manager: { isActive: () => false } as unknown as RunManager,
-      version: BENCH_VERSION,
-      workspaceEvents,
-      detectEnvironment: async () => [],
-    },
-    0,
-  );
-  if (!server.listening) {
-    await new Promise<void>((resolve) => server.once('listening', resolve));
-  }
-  const mainOrigin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const harness = await createBenchHarness('hsq-bench-10k-', 1, rowsPerHost);
+  const { workspaceEvents, server, mainOrigin } = harness;
+  const stub = harness.stubs[0]!;
 
   try {
-    const loadedPromise = new Promise<void>((resolve) => {
-      const off = workspaceEvents.on((event, data) => {
-        if (event !== HOSTS_CHANGED_EVENT) return;
-        const payload = data as { hostIds?: string[]; stateChanged?: boolean; indexChanged?: boolean } | null;
-        if (!payload?.hostIds?.includes(stub.hostId) || payload.stateChanged || !payload.indexChanged) return;
-        off();
-        resolve();
-      });
-    });
-    const addRes = await fetch(`${mainOrigin}/api/v1/hosts`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id: stub.hostId, sshAlias: stub.hostId, label: 'Host 0' }),
-    });
-    if (addRes.status !== 201) throw new Error(`POST /api/v1/hosts failed: ${addRes.status}`);
+    const loadedPromise = waitForHostIndexLoaded(workspaceEvents, stub.hostId);
+    await addBenchHost(mainOrigin, stub.hostId, 'Host 0');
     await loadedPromise;
     stub.releasePayload();
 
@@ -702,65 +693,18 @@ async function runTenKEventsMemoryBench(rowsPerHost: number, eventsCount: number
     await server.shutdownForRestart();
     return { rowsPerHost, eventsApplied: eventsCount, memoryBeforeEventsMb, memoryAfterEventsMb, memoryDeltaMb };
   } finally {
-    process.env.PATH = prevPath;
-    if (server.listening) await server.shutdownForRestart();
-    await stub.close();
-    store.close();
-    rmSync(tempRoot, { recursive: true, force: true });
+    await harness.close();
   }
 }
 
 async function runRelayAndPerHostBench(rowsPerHost: number, runningTasks = 5, bursts = 100): Promise<RelayAndPerHostBenchResult> {
-  const tempRoot = mkdtempSync(join(tmpdir(), 'hsq-bench-relay-'));
-  const homeDir = join(tempRoot, 'home');
-  const repoRoot = join(tempRoot, 'repo');
-  const binDir = join(tempRoot, 'bin');
-  mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-  mkdirSync(binDir, { recursive: true });
-
-  const prevPath = process.env.PATH ?? '';
-  process.env.HSQ_HOME = process.env.CEZ_HOME = homeDir;
-  const home = Home.sandbox(homeDir);
-  const store = RunStore.open(projectPaths(repoRoot).write);
-  const workspaceEvents = new WorkspaceEventBus();
-  const stubs = [await startRemoteStubHost(0, rowsPerHost), await startRemoteStubHost(1, rowsPerHost)];
-  writeFakeSshBin(binDir, join(tempRoot, 'hosts-map.json'), stubs);
-  process.env.PATH = `${binDir}:${prevPath}`;
-
-  const server = startServer(
-    {
-      home,
-      repoRoot,
-      store,
-      manager: { isActive: () => false } as unknown as RunManager,
-      version: BENCH_VERSION,
-      workspaceEvents,
-      detectEnvironment: async () => [],
-    },
-    0,
-  );
-  if (!server.listening) {
-    await new Promise<void>((resolve) => server.once('listening', resolve));
-  }
-  const mainOrigin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const harness = await createBenchHarness('hsq-bench-relay-', 2, rowsPerHost);
+  const { workspaceEvents, stubs, mainOrigin } = harness;
 
   try {
     for (const stub of stubs) {
-      const loadedPromise = new Promise<void>((resolve) => {
-        const off = workspaceEvents.on((event, data) => {
-          if (event !== HOSTS_CHANGED_EVENT) return;
-          const payload = data as { hostIds?: string[]; stateChanged?: boolean; indexChanged?: boolean } | null;
-          if (!payload?.hostIds?.includes(stub.hostId) || payload.stateChanged || !payload.indexChanged) return;
-          off();
-          resolve();
-        });
-      });
-      const addRes = await fetch(`${mainOrigin}/api/v1/hosts`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: stub.hostId, sshAlias: stub.hostId, label: `Host ${stub.hostId}` }),
-      });
-      if (addRes.status !== 201) throw new Error(`POST /api/v1/hosts failed: ${addRes.status}`);
+      const loadedPromise = waitForHostIndexLoaded(workspaceEvents, stub.hostId);
+      await addBenchHost(mainOrigin, stub.hostId, `Host ${stub.hostId}`);
       await loadedPromise;
       stub.releasePayload();
     }
@@ -824,11 +768,7 @@ async function runRelayAndPerHostBench(rowsPerHost: number, runningTasks = 5, bu
       sseClient.close();
     }
   } finally {
-    process.env.PATH = prevPath;
-    if (server.listening) await server.shutdownForRestart();
-    for (const stub of stubs) await stub.close();
-    store.close();
-    rmSync(tempRoot, { recursive: true, force: true });
+    await harness.close();
   }
 }
 
