@@ -247,6 +247,7 @@ export function PickerPill({
   icon,
   fieldLabel = false,
   footer,
+  onOpenChange,
 }: {
   slot: string
   ariaLabel: string
@@ -271,6 +272,8 @@ export function PickerPill({
   searchPlaceholder?: string
   /** Menu items after the choices that are not choices (links out). Never part of the radio group. */
   footer?: ReactNode
+  /** Observe menu open/close transitions (e.g. keep a conditional pill mounted while open). */
+  onOpenChange?: (open: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -337,6 +340,7 @@ export function PickerPill({
       onOpenChange={(next) => {
         setOpen(next)
         if (!next) setSearch('')
+        onOpenChange?.(next)
       }}
     >
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>

@@ -72,6 +72,14 @@ export const projectListEntrySchema = z.object({
    * way a project-scoped view can. With this, every reference it shows is a link.
    */
   repoUrl: z.string().optional(),
+  /**
+   * Canonical lowercased repository identity (`<host>/<path>`, e.g. `github.com/owner/repo` or
+   * `gitlab.com/group/subgroup/repo`) derived server-side from the parsed git remote (no
+   * registered forge required). Credentials and SSH/git ports are stripped (non-default
+   * HTTP/HTTPS ports are kept) and the full path is preserved. Absent when the project has no
+   * parsable remote (local path, `file://`, remote-less, `not-git`, or `missing`).
+   */
+  repoIdentity: z.string().optional(),
   /** Per-project cap on concurrently running tasks (spec 2026-07-22). Omitted = inherit the
    *  workspace `resources.maxParallel`; a number pins this project. */
   maxParallel: z.number().optional(),

@@ -32,4 +32,9 @@ describe('projectListEntrySchema forge', () => {
     expect(projectListEntrySchema.parse({ ...entry, forge: 'gitea' }).forge).toBe('gitea');
     expect(projectListEntrySchema.safeParse({ ...entry, forge: '' }).success).toBe(false);
   });
+
+  it('preserves optional repoIdentity and accepts entries without it', () => {
+    expect(projectListEntrySchema.parse({ ...entry, repoIdentity: 'github.com/acme/demo' }).repoIdentity).toBe('github.com/acme/demo');
+    expect(projectListEntrySchema.parse(entry).repoIdentity).toBeUndefined();
+  });
 });

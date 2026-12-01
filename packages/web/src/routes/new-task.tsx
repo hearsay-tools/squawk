@@ -62,6 +62,7 @@ import {
   ExecutionSettings,
   NewTaskQuickPrompts,
 } from './new-task-sections'
+import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
 import './new-task.css'
 
@@ -124,14 +125,38 @@ export function NewTaskRoute() {
   const config = useConfig()
   const workspaceConfig = useWorkspaceConfig()
 
-  const { draft, update, clearStarted, submissionPending, mounted } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner)
+  const {
+    draft,
+    update,
+    clearStarted,
+    submissionPending,
+    submittingDraft,
+    onPendingChange,
+    mounted,
+    pendingArrival,
+    arrivalError,
+    clearArrivalError,
+    confirmArrival,
+    cancelArrival,
+  } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
+  const [attachmentCount, setAttachmentCount] = useState(0)
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
   const webhook = useNotifyWebhook(urlProjectId)
+  const runOn = useRunOnHost({
+    draftProjectId,
+    urlProjectId,
+    localProjects: webhook.projectList,
+    bootProject: webhook.bootProject,
+    draftText: draft.text,
+    draftSource: source,
+    attachmentCount,
+    submissionPending,
+  })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, submissionPending, update })
   useProviderReadyFocus(engine.providersReady)
 
@@ -157,18 +182,25 @@ export function NewTaskRoute() {
   const { providers, providersReady } = engine
   const mode = draft.planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
   const unavailableReason = providerUnavailableReason(providers)
-
-  const isSparseDraft = plan === null && draft.text.trim() === ''
-  const showStartHint = providersReady && !starting && draft.text.trim() === ''
+  const view = newTaskViewState({
+    plan,
+    draftText: draft.text,
+    providersReady,
+    starting,
+    planning,
+    submittingDraft,
+    arrivalError,
+    moveError: runOn.moveError,
+  })
 
   return (
     <FormPage
       route="new"
-      density={isSparseDraft ? 'sparse' : 'full'}
+      density={view.isSparseDraft ? 'sparse' : 'full'}
       rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined }}
       className="relative isolate overflow-x-clip pb-16"
       header={newTaskHeader(plan !== null)}
-      sparseFooter={newTaskSparseFooter(isSparseDraft, templates, composerRef)}
+      sparseFooter={newTaskSparseFooter(view.isSparseDraft, templates, composerRef)}
     >
       <div
         data-slot="new-task-layout"
@@ -187,7 +219,7 @@ export function NewTaskRoute() {
             // Two lines at most: what Start does (or what it still needs), then where the run lands.
             <div data-slot="new-task-idle-feedback" className="flex flex-col gap-1">
               <div data-slot="new-task-mode-note" className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                {showStartHint ? (
+                {view.showStartHint ? (
                   <span data-slot="new-task-start-hint">Describe a task above to start.</span>
                 ) : (
                   <span>{mode.note}</span>
@@ -201,10 +233,12 @@ export function NewTaskRoute() {
           }
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
+          externalError={view.externalError}
+          onAttachmentsChange={setAttachmentCount}
           clearOnSuccess={mode.clearOnSuccess}
-          onPendingChange={(pending) => { submissionPending.current = pending }}
+          onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
           value={draft.text}
-          onValueChange={(text) => update({ text })}
+          onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); update({ text }) }}
           draftPersisted={persisted}
           autoFocus
           placeholder="Describe a task for the agent — / for skills…"
@@ -229,6 +263,15 @@ export function NewTaskRoute() {
             <AgentOptions
               groupRef={agentOptionsRef}
               compact={compactAgentOptions}
+              runOn={
+                <RunOnPill
+                  key="run-on"
+                  targets={runOn.targets}
+                  currentProject={runOn.currentProject}
+                  disabled={view.submitting}
+                  onSelectHost={runOn.selectHost}
+                />
+              }
               engine={engine}
               accounts={accounts}
               draftEffort={draft.effort}
@@ -277,8 +320,46 @@ export function NewTaskRoute() {
           }}
         />
       ) : null}
+      <RunOnLeaveBehindDialog
+        pending={runOn.pendingLeaveBehind}
+        draftText={draft.text}
+        attachmentCount={attachmentCount}
+        draftSource={source}
+        onCancel={runOn.cancelLeaveBehind}
+        onConfirm={runOn.confirmLeaveBehind}
+      />
+      <RunOnArrivalDialog
+        pending={pendingArrival}
+        draftProjectId={draftProjectId}
+        projects={webhook.projectList}
+        onCancel={cancelArrival}
+        onConfirm={confirmArrival}
+      />
     </FormPage>
   )
+}
+
+function newTaskViewState(input: {
+  plan: unknown
+  draftText: string
+  providersReady: boolean
+  starting: boolean
+  planning: boolean
+  submittingDraft: boolean
+  arrivalError: string | null
+  moveError: string | null
+}) {
+  const empty = input.draftText.trim() === ''
+  return {
+    isSparseDraft: input.plan === null && empty,
+    showStartHint: input.providersReady && !input.starting && empty,
+    submitting: input.starting || input.planning || input.submittingDraft,
+    externalError: input.arrivalError ?? input.moveError,
+  }
+}
+
+function clearOnPending(pending: boolean, clearMoveError: () => void) {
+  if (pending) clearMoveError()
 }
 
 function newTaskHeader(reviewingPlan: boolean) {

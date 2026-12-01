@@ -302,13 +302,7 @@ export function registeredForges(): ForgeDefinition[] { return forges.values(); 
 
 const DEFAULT_PORTS: Record<string, string> = { http: '80', https: '443' };
 
-/**
- * Parse a git remote URL into host/owner/repo. Handles the scheme forms (`https://`, `ssh://`,
- * `git://`, with optional credentials and port) and the scp-like form (`git@host:owner/repo.git`).
- * An HTTP(S) host keeps a non-default port, because it names the web server; an SSH or git port
- * does not. Null for local paths and anything else that does not look like a forge remote.
- */
-export function parseRemote(remote: string): ForgeRemote | null {
+function parseRemoteHostAndPath(remote: string): { host: string; segments: string[] } | null {
   const r = remote.trim().replace(/\/+$/, '');
   let host: string | undefined;
   let path: string | undefined;
@@ -319,18 +313,46 @@ export function parseRemote(remote: string): ForgeRemote | null {
     host = port && DEFAULT_PORTS[web] !== undefined && DEFAULT_PORTS[web] !== port ? `${name}:${port}` : name;
     path = rest;
   } else {
-    // scp-like: [user@]host:owner/repo(.git) — a leading '/' (local path)
+    // Reject unrecognized URL schemes (e.g. `file:///...`) and Windows drive paths (`C:\...`, `C:/...`, `c:repo`).
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(r) || /^[a-z]:/i.test(r)) return null;
+    // scp-like: [user@]host:path(.git) — a leading '/' (local path)
     // can't match the host group, so plain directories fall through to null.
     const scp = /^(?:[^@/:]+@)?([^:/]+):(.+)$/.exec(r);
     if (!scp) return null;
     [, host, path] = scp;
   }
   if (!host || !path) return null;
-  const parts = path.replace(/\.git$/i, '').split('/').filter(Boolean);
-  const owner = parts[parts.length - 2];
-  const repo = parts[parts.length - 1];
-  if (!owner || !repo) return null;
-  return { host: host.toLowerCase(), owner, repo };
+  const segments = path.replace(/\.git$/i, '').split('/').filter(Boolean);
+  if (segments.length === 0) return null;
+  return { host: host.toLowerCase(), segments };
+}
+
+/**
+ * Parse a git remote URL into host/owner/repo. Handles the scheme forms (`https://`, `ssh://`,
+ * `git://`, with optional credentials and port) and the scp-like form (`git@host:owner/repo.git`).
+ * An HTTP(S) host keeps a non-default port, because it names the web server; an SSH or git port
+ * does not. Null for local paths and anything else that does not look like a forge remote.
+ */
+export function parseRemote(remote: string): ForgeRemote | null {
+  const parsed = parseRemoteHostAndPath(remote);
+  if (!parsed || parsed.segments.length < 2) return null;
+  const { host, segments } = parsed;
+  const owner = segments[segments.length - 2]!;
+  const repo = segments[segments.length - 1]!;
+  return { host, owner, repo };
+}
+
+/**
+ * Canonical lowercased repository identity (`<host>/<full-path>`) derived from a git remote,
+ * independent of registered forges. Credentials and SSH/git ports are stripped (non-default
+ * HTTP/HTTPS ports are kept), and every path segment is preserved so nested groups and Azure
+ * DevOps organisations do not collide. Null when the remote is absent, a local path, `file://`,
+ * or otherwise unparsable.
+ */
+export function remoteRepositoryIdentity(remote: string | undefined): string | null {
+  const parsed = remote ? parseRemoteHostAndPath(remote) : null;
+  if (!parsed) return null;
+  return `${parsed.host}/${parsed.segments.map((segment) => segment.toLowerCase()).join('/')}`;
 }
 
 /** Forges whose `matchRemote` threw once: each warns one time per process. */

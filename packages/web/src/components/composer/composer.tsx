@@ -119,6 +119,10 @@ export interface ComposerProps {
   compactFeedback?: boolean
   /** Idle guidance occupies the already-reserved submission status space. */
   idleFeedback?: ReactNode
+  /** Host-owned error shown inside the composer's alert slot when no submission error is active. */
+  externalError?: string | null | undefined
+  /** Notifies the host whenever the count of staged in-memory attachments changes. */
+  onAttachmentsChange?: ((count: number) => void) | undefined
   pendingLabel?: string
   failureHint?: string | undefined
   clearOnSuccess?: boolean
@@ -340,7 +344,7 @@ function useComposerText(value: string | undefined, onValueChange: ((text: strin
 export function Composer(props: ComposerProps) {
   const {
     onSubmit, retainDraftUntilSuccess, onStop, onFinish, finishing, secondaryAction, stopOnEmpty,
-    stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, pendingLabel, failureHint,
+    stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, externalError, onAttachmentsChange, pendingLabel, failureHint,
     clearOnSuccess, onPendingChange, value, onValueChange, autoFocus, phoneRest,
     footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
@@ -353,6 +357,11 @@ export function Composer(props: ComposerProps) {
   // (StrictMode double-invokes those in dev — see addFiles / #double-paste).
   const imagesRef = useRef(images)
   imagesRef.current = images
+  const onAttachmentsChangeRef = useRef(onAttachmentsChange)
+  onAttachmentsChangeRef.current = onAttachmentsChange
+  useEffect(() => {
+    onAttachmentsChangeRef.current?.(images.length)
+  }, [images.length])
   const [stoppingLocally, setStoppingLocally] = useState(false)
   const stopPending = stopping || stoppingLocally
   const stopPendingRef = useRef(stopPending)
@@ -720,7 +729,8 @@ export function Composer(props: ComposerProps) {
     showStop: composerShowStop(onStop, stopPending),
   }
   const recording = dictation.recording
-  const hasCompactFeedback = composerHasCompactFeedback(stopPending, busy, submissionError, idleFeedback)
+  const effectiveError = submissionError ?? (externalError || null)
+  const hasCompactFeedback = composerHasCompactFeedback(stopPending, busy, effectiveError, idleFeedback)
   const atRest = composerAtRest(phoneRest && !engaged, text !== '' || images.length > 0, recording !== null, hasCompactFeedback)
   useUnsentDraft(composerHoldsUnsentInput(text, images.length, recording !== null, draftPersisted === true))
   const dictationButton = dictation.supported ? <ComposerDictationButton mode={mode} onStart={() => { if (!editsBlocked()) dictation.start() }} /> : null
@@ -733,6 +743,7 @@ export function Composer(props: ComposerProps) {
       hasCompactFeedback={hasCompactFeedback}
       textareaId={textareaId}
       submissionError={submissionError}
+      externalError={externalError}
       stopPending={stopPending}
       busy={busy}
       pendingLabel={pendingLabel}

@@ -31,7 +31,7 @@ export function writeFakeSshBinary(binDir: string, configPath: string): void {
 const fs = require('node:fs'), net = require('node:net');
 const cfg = JSON.parse(fs.readFileSync(${JSON.stringify(configPath)}, 'utf8'));
 const args = process.argv.slice(2);
-const isDown = () => fs.existsSync(cfg.downFile);
+const isDown = () => fs.existsSync(cfg.downFile) || (Array.isArray(cfg.offlineAliases) && cfg.offlineAliases.some((a) => args.includes(a)));
 const fail = (msg) => { process.stderr.write(msg + '\\n'); process.exit(255); };
 if (isDown()) fail('ssh: connect to host remote-b port 22: Connection refused');
 

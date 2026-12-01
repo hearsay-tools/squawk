@@ -138,6 +138,12 @@ export function hostProjectHref(hostId: string | null, projectId: string): strin
   return hostId === null ? projectPath : `/h/${encodeURIComponent(hostId)}${projectPath}`
 }
 
+/** Full-page URL to a project's new-task composer on a host (`/h/<hostId>/p/<projectId>/new`). */
+export function hostNewTaskHref(hostId: string | null, projectId: string): string {
+  const newPath = `/p/${encodeURIComponent(projectId)}/new`
+  return hostId === null ? newPath : `/h/${encodeURIComponent(hostId)}${newPath}`
+}
+
 /** Full-page URL to a specific task on a host (`/h/<hostId>/p/<projectId>/tasks/<runId>`). */
 export function hostTaskHref(hostId: string, projectId: string, runId: string): string {
   return `/h/${encodeURIComponent(hostId)}/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(runId)}`

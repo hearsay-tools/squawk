@@ -14,11 +14,15 @@ import { getActiveHostId } from './host-context'
  */
 export const HOST_STORAGE_PREFIX = 'cez-host:'
 
-/** Scope a per-server browser storage key to the active host. */
-export function hostStorageKey(baseKey: string): string {
-  const hostId = getActiveHostId()
+/** Scope a per-server browser storage key to an explicit host (`null` = local server). */
+export function hostScopedStorageKey(hostId: string | null, baseKey: string): string {
   if (hostId === null) return baseKey
   return `${HOST_STORAGE_PREFIX}${encodeURIComponent(hostId)}:${baseKey}`
+}
+
+/** Scope a per-server browser storage key to the active host. */
+export function hostStorageKey(baseKey: string): string {
+  return hostScopedStorageKey(getActiveHostId(), baseKey)
 }
 
 /** True when `storageKey` matches `baseKey` (or `baseKey:` prefix) on local or any remote host. */
