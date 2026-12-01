@@ -489,7 +489,8 @@ are stable.
       CLI login.
     - **Run.** `hsq task --url <cockpit> start --runner <id> --model <explicit full model id>
       --task-file <prompt file>` with a prompt that prints `pwd`, commits one file and ends with
-      `cezar_done`.
+      `cezar_done`. Pass `--url <cockpit>` to every later `hsq task` command too: after the
+      scrub, discovery probes only ports 4321–4370.
     - **Check.** (a) The printed `pwd` is the `worktreePath` of `hsq task status <id> --full`, not
       `.ai/squawk/runs` or the checkout. (b) The task settles through a `cezar_done` call in
       `hsq task log`, so the Squawk tools are reachable. (c) Start a second task whose prompt
