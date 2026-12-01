@@ -35,7 +35,8 @@ export function HostBoundary({
   useEffect(() => {
     if (knownInData && hostId) verifiedHostRef.current = hostId
     else if (verifiedHostRef.current !== hostId) verifiedHostRef.current = null
-  }, [hostId, knownInData])
+    else if (hostsQuery.data && !hostsQuery.data.warning) verifiedHostRef.current = null
+  }, [hostId, knownInData, hostsQuery.data])
 
   if (hostId === null) return <>{children}</>
 

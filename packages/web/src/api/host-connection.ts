@@ -37,8 +37,8 @@ const CONNECTED_SNAPSHOT: HostConnectionSnapshot = {
 let currentHostId: string | null = null
 let currentGateway409Code: HostGatewayErrorCode | null = null
 let currentGatewayErrorAt = 0
-let lastHostsUpdateCount = 0
-let gatewayErrorAtHostsCount = 0
+let startedHostsFetchGen = 0
+let gatewayErrorAtHostsGen = 0
 let consecutiveUnreachable = 0
 let currentReportedState: HostState | null = null
 let cachedSnapshot: HostConnectionSnapshot = CONNECTED_SNAPSHOT
@@ -103,8 +103,7 @@ function recompute(): void {
     currentHostId = null
     currentGateway409Code = null
     currentGatewayErrorAt = 0
-    lastHostsUpdateCount = 0
-    gatewayErrorAtHostsCount = 0
+    gatewayErrorAtHostsGen = 0
     consecutiveUnreachable = 0
     currentReportedState = null
     cachedSnapshot = CONNECTED_SNAPSHOT
@@ -114,8 +113,7 @@ function recompute(): void {
     currentHostId = activeHostId
     currentGateway409Code = null
     currentGatewayErrorAt = 0
-    lastHostsUpdateCount = 0
-    gatewayErrorAtHostsCount = 0
+    gatewayErrorAtHostsGen = 0
     consecutiveUnreachable = 0
     currentReportedState = null
   }
@@ -186,25 +184,34 @@ export function isHostGatewayOfflineError(error: unknown): boolean {
   return typeof code === 'string' && hostStateFromGatewayError(code as HostGatewayErrorCode) !== null
 }
 
+/** Allocate a monotonic generation when a main-server `GET /api/v1/hosts` request starts. */
+export function beginMainHostsFetch(): number {
+  return ++startedHostsFetchGen
+}
+
 /** Record an offline-class gateway error observed for `hostId`. */
 export function reportHostGatewayError(hostId: string, code: HostGatewayErrorCode): void {
   if (hostId !== getActiveHostId()) return
   const mapped = hostStateFromGatewayError(code)
   if (mapped === null) return
   currentHostId = hostId
+  let shouldCheckState = true
   if (code === 'host-unreachable') {
     consecutiveUnreachable += 1
-    if (consecutiveUnreachable >= 2) {
+    if (consecutiveUnreachable === 2) {
       currentGatewayErrorAt = Date.now()
-      gatewayErrorAtHostsCount = lastHostsUpdateCount
+      gatewayErrorAtHostsGen = startedHostsFetchGen
+    } else if (consecutiveUnreachable > 2) {
+      // Already offline from unreachable gateway errors; offline polling checks recovery.
+      shouldCheckState = false
     }
   } else {
     currentGateway409Code = code
     currentGatewayErrorAt = Date.now()
-    gatewayErrorAtHostsCount = lastHostsUpdateCount
+    gatewayErrorAtHostsGen = startedHostsFetchGen
   }
   emit()
-  notifyStateCheckNeeded(hostId)
+  if (shouldCheckState) notifyStateCheckNeeded(hostId)
 }
 
 /** Record a successful `2xx` gateway response for `hostId`, clearing any offline mark. */
@@ -220,29 +227,36 @@ export function reportHostConnected(hostId: string): void {
 
 /**
  * Synchronize the main server's host state from `GET /api/v1/hosts`.
- * A `connected` snapshot clears a gateway error only when it came from a newer fetch
- * (`dataUpdateCount > gatewayErrorAtHostsCount` or `dataUpdatedAt > currentGatewayErrorAt`),
- * so a stale cached snapshot never hides a fresh drop while same-millisecond refetches recover.
+ * When `fetchGen` (allocated at request start via `beginMainHostsFetch`) is supplied, a
+ * `connected` response clears a gateway error only if the request started after the error
+ * (`fetchGen > gatewayErrorAtHostsGen`), so a delayed in-flight response never clears a newer
+ * `host-paused` or `host-unreachable` error while same-millisecond refetches recover.
+ *
+ * A `connected` response whose previous reported state was already `connected` does not clear
+ * `consecutiveUnreachable`: when a remote server crashes while its SSH tunnel stays up, the
+ * supervisor can still report `connected` until its next health probe, so only a supervisor
+ * transition out of a non-connected state or a real `2xx` gateway response clears 502 counts.
  */
 export function syncMainHostState(
   hostId: string,
   state: HostState,
   dataUpdatedAt = Date.now(),
-  dataUpdateCount?: number,
+  fetchGen?: number,
 ): void {
   if (hostId !== getActiveHostId()) return
+  const previousReportedState = currentReportedState
   currentHostId = hostId
-  if (dataUpdateCount !== undefined && dataUpdateCount > lastHostsUpdateCount) {
-    lastHostsUpdateCount = dataUpdateCount
-  }
   currentReportedState = state
   const newerFetch =
-    (dataUpdateCount !== undefined && dataUpdateCount > gatewayErrorAtHostsCount) ||
-    dataUpdatedAt > currentGatewayErrorAt
+    fetchGen !== undefined
+      ? fetchGen > gatewayErrorAtHostsGen
+      : dataUpdatedAt > currentGatewayErrorAt
   if (state === 'connected' && newerFetch) {
     currentGateway409Code = null
-    currentGatewayErrorAt = 0
-    consecutiveUnreachable = 0
+    if (previousReportedState !== 'connected') {
+      currentGatewayErrorAt = 0
+      consecutiveUnreachable = 0
+    }
   }
   emit()
 }
@@ -293,8 +307,8 @@ export function resetHostConnectionForTests(): void {
   currentHostId = null
   currentGateway409Code = null
   currentGatewayErrorAt = 0
-  lastHostsUpdateCount = 0
-  gatewayErrorAtHostsCount = 0
+  startedHostsFetchGen = 0
+  gatewayErrorAtHostsGen = 0
   consecutiveUnreachable = 0
   currentReportedState = null
   cachedSnapshot = CONNECTED_SNAPSHOT

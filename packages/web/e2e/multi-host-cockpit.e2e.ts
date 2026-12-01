@@ -136,6 +136,7 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       // 3. Start a task on the remote host (mock:cezar-ask + mock:resume-cezar-done), answer the question, open Changes diff.
       browser.click('[data-slot="sidebar"] a[href$="/new"]')
       browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/new'`)
+      browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Choose a skill or workflow"]'); return b !== null && !b.hasAttribute('disabled') && !b.textContent?.includes('…'); })()`)
       browser.click('[data-slot="composer"] textarea')
       browser.fill('[data-slot="composer"] textarea', 'mock:cezar-ask mock:resume-cezar-done')
       browser.click('[aria-label="Start task"]')

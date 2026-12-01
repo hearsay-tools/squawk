@@ -233,8 +233,12 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     await expect(getHealth()).rejects.toThrow()
     await expect(getHealth()).rejects.toThrow()
     await waitFor(() => expect(document.querySelector('[data-slot="host-offline-banner"]')).not.toBeNull())
+    // A stale `connected` state from /hosts does not clear consecutive 502s; a real 200 through the gateway does.
     act(() => { syncMainHostState('remote-b', 'connected', Date.now() + 100) })
-    expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
+    expect(document.querySelector('[data-slot="host-offline-banner"]')).not.toBeNull()
+    healthStatus = 200
+    await getHealth()
+    await waitFor(() => expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull())
   })
 
   it('triggers VersionReloadNotice from main server health under a host prefix', async () => {

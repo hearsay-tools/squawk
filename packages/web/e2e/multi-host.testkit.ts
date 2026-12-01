@@ -7,12 +7,17 @@ import { pollFor, pollJson } from './poll'
 
 /** Initialize a minimal git repo with a `main` branch and one committed file. */
 export function initFixtureGitRepo(dir: string, title: string): void {
-  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args])
+  const env: NodeJS.ProcessEnv = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith('GIT_'))),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  }
+  const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { env })
   git('init', '-q', '-b', 'main')
   git('config', 'user.email', 'e2e@cezar.test')
   git('config', 'user.name', 'cezar e2e')
   writeFileSync(join(dir, 'README.md'), `# ${title}\n`, 'utf8')
-  git('add', '.')
+  git('add', 'README.md')
   git('commit', '-qm', 'init')
 }
 

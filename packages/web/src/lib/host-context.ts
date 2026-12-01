@@ -34,6 +34,7 @@ export interface HostContextInitResult {
 }
 
 let mainApiBaseUrl = ''
+let rawRouterBasename: string | undefined
 
 function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/, '')
@@ -76,6 +77,7 @@ export function initHostContext(opts: {
   mainApiBaseUrl = stripTrailingSlashes(opts.mainApiBase ?? '')
   const parsed = parseHostFromPathname(opts.pathname)
   if (!parsed) {
+    rawRouterBasename = undefined
     setApiBaseUrl(mainApiBaseUrl)
     return {
       hostId: null,
@@ -84,6 +86,7 @@ export function initHostContext(opts: {
       mainApiBase: mainApiBaseUrl,
     }
   }
+  rawRouterBasename = parsed.basename
   const apiBase = `${mainApiBaseUrl}${HOST_GATEWAY_SEGMENT}${encodeURIComponent(parsed.hostId)}`
   setApiBaseUrl(apiBase)
   return {
@@ -117,7 +120,11 @@ export function isHostPrefixed(): boolean {
 /** The React Router `basename` for the active host, or `undefined` on the local server. */
 export function getRouterBasename(): string | undefined {
   const hostId = getActiveHostId()
-  return hostId === null ? undefined : `/h/${encodeURIComponent(hostId)}`
+  if (hostId === null) return undefined
+  if (rawRouterBasename && parseHostFromPathname(`${rawRouterBasename}/`)?.hostId === hostId) {
+    return rawRouterBasename
+  }
+  return `/h/${encodeURIComponent(hostId)}`
 }
 
 /** Full-page URL to a host's cockpit home (`/` for local, `/h/<hostId>/` for a remote host). */
@@ -134,5 +141,6 @@ export function hostProjectHref(hostId: string | null, projectId: string): strin
 /** Reset module state for test isolation. */
 export function resetHostContextForTests(): void {
   mainApiBaseUrl = ''
+  rawRouterBasename = undefined
   setApiBaseUrl('')
 }

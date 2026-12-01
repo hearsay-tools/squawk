@@ -5,13 +5,20 @@ import type { HostState, HostsProjectsResponse, HostSummary } from '@open-mercat
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
+import { getHealth } from './client'
 import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
-import { onHostStateCheckNeeded, syncMainHostState, useHostConnection } from './host-connection'
+import {
+  beginMainHostsFetch,
+  getHostConnectionSnapshot,
+  onHostStateCheckNeeded,
+  syncMainHostState,
+  useHostConnection,
+} from './host-connection'
 import { usePageActive } from './live-visibility'
 
 const OFFLINE_POLL_MS = 3_000
 const HOSTS_REFRESH_MS = 30_000
-let mainHostsFetchSeq = 0
+const fetchGenByHostsData = new WeakMap<object, number>()
 
 /** Query keys for requests that always address the main server, even under `/h/<hostId>`. */
 export const mainQueryKeys = {
@@ -54,10 +61,19 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
   const query = useQuery({
     queryKey: mainQueryKeys.hosts,
     queryFn: async ({ signal }) => {
+      const fetchGen = beginMainHostsFetch()
       const data = await getMainHosts({ signal })
+      fetchGenByHostsData.set(data, fetchGen)
       const hostId = getActiveHostId()
       const entry = hostId ? data.hosts.find((host) => host.id === hostId) : undefined
-      if (hostId && entry) syncMainHostState(hostId, entry.state, Date.now(), ++mainHostsFetchSeq)
+      if (hostId && entry) {
+        syncMainHostState(hostId, entry.state, Date.now(), fetchGen)
+        // If the remote server died while its SSH tunnel stayed alive, the supervisor can still
+        // report `connected`; probe gateway health so recovery clears offline without reload.
+        if (pollWhileOffline && entry.state === 'connected' && getHostConnectionSnapshot().offline) {
+          void getHealth({ signal }).catch(() => undefined)
+        }
+      }
       return data
     },
     enabled,
@@ -71,7 +87,7 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
   useEffect(() => {
     if (!activeHostId || !query.data) return
     const entry = query.data.hosts.find((host) => host.id === activeHostId)
-    if (entry) syncMainHostState(activeHostId, entry.state, query.dataUpdatedAt)
+    if (entry) syncMainHostState(activeHostId, entry.state, query.dataUpdatedAt, fetchGenByHostsData.get(query.data))
   }, [activeHostId, query.data, query.dataUpdatedAt])
 
   return query

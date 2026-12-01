@@ -1,5 +1,5 @@
 import type {
-  HostProjectsEntry, HostsListResponse, HostsProjectsResponse, HostState, HostSummary,
+  HealthResponse, HostProjectsEntry, HostsListResponse, HostsProjectsResponse, HostState, HostSummary,
   ProjectListEntry, ProjectsResponse, WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
 
@@ -28,21 +28,21 @@ export const makeHostsProjectsResponse = (opts: {
 } = {}): HostsProjectsResponse => {
   const localProjects = opts.localProjects ?? []
   return {
-    local: { projects: localProjects, bootProject: opts.localBootProject ?? localProjects[0]?.id ?? null },
+    local: { projects: localProjects, bootProject: opts.localBootProject === undefined ? (localProjects[0]?.id ?? null) : opts.localBootProject },
     hosts: opts.hosts ?? [],
     ...(opts.warning !== undefined ? { warning: opts.warning } : {}),
   }
 }
 
-export const makeHealthResponse = (bootProject: string | null, preview = false) => ({
+export const makeHealthResponse = (bootProject: string | null, preview = false): HealthResponse => ({
   version: '0.19.0',
   projects: bootProject ? [{ id: bootProject, name: bootProject }] : [],
   bootProject,
   plugins: { loaded: [], failed: [] },
   repoRoot: bootProject ? `/work/${bootProject}` : null,
-  repo: bootProject ? { root: `/work/${bootProject}`, branch: 'main', remote: null } : null,
+  repo: bootProject ? { root: `/work/${bootProject}`, branch: 'main' } : null,
   checks: [], defaultRunner: 'claude', forge: null,
-  capabilities: { localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false, automations: false, reports: true, webhooks: true, preview },
+  capabilities: { localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false, automations: false, reports: true, webhooks: true, preview, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true },
 })
 
 export const jsonResponse = (body: unknown, status = 200): Response =>
