@@ -109,6 +109,26 @@ function sample(matcher: (value: DockSample) => boolean = () => true): DockSampl
   return waitForSettledSample<DockSample>(browser, dockSample, (value) => value !== null && matcher(value as DockSample))
 }
 
+/** Where the composer's tools sit: the mic follows Attach in the start half; Stop is in the end half. */
+const toolSidesSample = `(() => {
+  const composer = document.querySelector('[data-slot="composer"]')
+  const rect = (label) => composer.querySelector('[aria-label="' + label + '"]')?.getBoundingClientRect()
+  const box = composer.getBoundingClientRect()
+  const [attach, mic, stop] = [rect('Attach files'), rect('Start dictation'), rect('Stop')]
+  if (!attach || !mic || !stop || attach.width === 0) return null
+  const middle = box.left + box.width / 2
+  return {
+    micAfterAttach: mic.left >= attach.right && mic.left - attach.right <= 16,
+    micInStartHalf: mic.right <= middle,
+    stopInEndHalf: stop.left >= middle,
+    sameRow: Math.abs(mic.top - attach.top) <= 1 && Math.abs(mic.top - stop.top) <= 1,
+  }
+})()`
+
+function toolSides() {
+  return waitForSettledSample(browser, toolSidesSample)
+}
+
 function expectTouchSized(controls: DockSample['controls']) {
   for (const control of controls) {
     expect(control.width, control.name).toBeGreaterThanOrEqual(44)
@@ -226,6 +246,19 @@ describe('the phone task composer', () => {
     expect(rest.fits['Message the agent']).toBe(true)
     expectTouchSized(rest.controls)
     browser.screenshot(join(artifacts, 'running-rest-390.png'), { viewport: true })
+
+    // In use, the mic sits beside Attach at the start edge, as on a finished task: Stop and Send
+    // keep the end edge to themselves.
+    browser.click('[data-slot="composer"] textarea')
+    sample((value) => !value.rest && value.attach)
+    expect(toolSides()).toEqual({ micAfterAttach: true, micInStartHalf: true, stopInEndHalf: true, sameRow: true })
+    browser.screenshot(join(artifacts, 'running-active-390.png'), { viewport: true })
+    browser.setViewport(1280, 900)
+    browser.waitForFunction(`!document.querySelector('[data-slot="composer"]').hasAttribute('data-rest')`)
+    expect(waitForSettledSample(browser, toolSidesSample)).toEqual({ micAfterAttach: true, micInStartHalf: true, stopInEndHalf: true, sameRow: true })
+    browser.setViewport(390, 844)
+    pressOutside()
+    sample((value) => value.rest)
 
     browser.setViewport(320, 640)
     const narrow = sample((value) => value.rest && value.controls.length > 0)

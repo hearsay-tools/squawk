@@ -13,7 +13,6 @@ import {
   composerAriaBusy,
   composerDescribedBy,
   COMPOSER_TOOL_SQUARE,
-  composerDictationInTools,
   composerEditorClass,
   composerEmptyMenuCopy,
   composerFeedbackClass,
@@ -169,7 +168,6 @@ export function ComposerSubmitRow({
   emptySubmitLabel,
   emptySubmitVariant,
   optionsId,
-  dictationButton,
   footerEnd,
   stopControl,
   secondaryAction,
@@ -180,7 +178,6 @@ export function ComposerSubmitRow({
   emptySubmitLabel: string | undefined
   emptySubmitVariant?: 'primary' | 'outline' | undefined
   optionsId: string
-  dictationButton: ReactNode
   footerEnd: ReactNode
   stopControl: ReactNode
   secondaryAction: ReactNode
@@ -189,7 +186,6 @@ export function ComposerSubmitRow({
 }) {
   return (
     <div data-slot="composer-submit-row" className={composerSubmitRowClass(mode.executionOptions)}>
-      {composerDictationInTools(mode.executionOptions, mode.sessionControls) ? null : dictationButton}
       {footerEnd ? (
         <div id={optionsId} data-slot="composer-footer-end" className={composerFooterEndClass(mode)}>
           <div className="contents" inert={composerInert(mode.readOnly)}>{footerEnd}</div>
@@ -602,8 +598,9 @@ function ComposerToolbar(input: {
           section; thread composers retain their compact, wrapping footer. */}
       <div data-slot="composer-footer-start" className={composerFooterStartClass(input.executionOptions)}>
         <ComposerAttachButton disabled={input.disabled || input.mode.readOnly} onFiles={input.addFiles} inputRef={input.attachInputRef} />
+        {/* The mic sits beside Attach on every composer, in every run state; a host's pills follow. */}
+        {input.dictationButton ? <div data-slot="composer-dictation" className="contents">{input.dictationButton}</div> : null}
         <div className="contents" inert={composerInert(input.mode.readOnly)}>{input.footerStart}</div>
-        {composerDictationInTools(input.executionOptions, input.sessionControls) ? <div data-slot="composer-dictation">{input.dictationButton}</div> : null}
       </div>
       {input.executionOptions ? null : input.submissionControls}
     </div>

@@ -64,7 +64,8 @@
 @media (max-width: 767px) {
   .new-task-composer { gap: 10px; }
   .new-task-editor > div:has([data-slot='composer-footer-start']) { padding: 0; }
-  .new-task-editor [data-slot='composer-footer-start'] { padding-block: 8px; }
+  /* Attach, the mic, Template and Skill fit one row at 390px. */
+  .new-task-editor [data-slot='composer-footer-start'] { padding-block: 8px; gap: 6px; }
   .new-task-agent-options button { border-color: var(--border); }
 }
 
@@ -85,9 +86,7 @@
 }
 [data-route='new'] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 36px; }
 [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: 36px; min-height: 36px; padding-block: 0; padding-inline: 12px; }
-[data-route='new'] .new-task-agent-options [data-slot='model-pill'] > svg { width: 18px; height: 18px; }
-[data-route='new'] .new-task-agent-options [data-slot='runner-pill'],
-[data-route='new'] .new-task-agent-options [data-slot='effort-pill'] { background: var(--background); }
+[data-route='new'] .new-task-agent-options [data-slot='model-pill'] > svg:first-child { width: 18px; height: 18px; }
 [data-route='new'] [data-slot='mode-seg'] button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 [data-route='new'] [data-slot='source-pill'] { border-color: var(--border); }
 [data-route='new'] [data-slot='execution-options'] summary { gap: 10px; }
@@ -125,8 +124,6 @@
   [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 2; }
   [data-route='new'] .new-task-agent-options [data-slot='effort-pill'] { grid-column: 2; grid-row: 1; }
   [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) [data-slot='effort-pill'] { grid-column: 1 / -1; }
-  /* #267: keep the model pill bordered like Runner and Effort; the Model label stays visible. */
-  [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { background: var(--background); }
 }
 
 [data-route='new'] [data-slot='composer-feedback'] > div { padding-inline: 0; }

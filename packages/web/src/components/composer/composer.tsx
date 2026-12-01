@@ -84,7 +84,8 @@ import {
  * the Dictation mic (paseo pattern), and the Alt+A / Alt+C quick replies.
  *
  * Visual contract: docs/mockups/thread.html `.composer` — card, borderless textarea, footer
- * bar with paperclip · spacer · labeled Dictation · gold send.
+ * bar with paperclip · mic · spacer · gold send. The mic sits beside Attach on every composer and
+ * in every run state, so the end edge holds only Stop, Finish and Send.
  */
 export interface ComposerProps {
   /** Deliver the message. A rejection restores optimistic replies; retained task drafts show
@@ -734,7 +735,6 @@ export function Composer(props: ComposerProps) {
       emptySubmitLabel={emptySubmitLabel}
       emptySubmitVariant={emptySubmitVariant}
       optionsId={optionsId}
-      dictationButton={dictationButton}
       footerEnd={footerEnd}
       stopControl={stopControl}
       secondaryAction={secondaryAction}
