@@ -38,7 +38,7 @@ Production modules under `packages/cezar/src/features/hosts/`:
 | `runs-index-patch.ts` | Pure in-memory `HostIndexStore`, stream overlay fence, cooperative 500-row snapshot parser, incremental UTF-8 SSE parser, and sorted merge. |
 | `runs-index-events.ts` | Publishes `host-run-summary`, `host-run-deleted` (dedicated monotonic `hostEventSeq`), and `host-usage` via `workspaceSummaryFeed`, plus coalesced `hosts-changed` via `workspaceEvents`. |
 | `runs-search.ts` | Concurrent search fan-out (`GET /api/v1/hosts/runs-search`) with a `5 s` per-host deadline (`HOST_RUNS_SEARCH_TIMEOUT_MS`) and `unanswered` classification (`not-connected`, `deadline`, `error`). |
-| `cli.ts` | Host-operator CLI (`hsq host add|list|remove|test|start|stop|update`). |
+| `cli.ts` | Host-operator CLI (`hsq host add\|list\|remove\|test\|start\|stop\|update`). |
 
 Shared modules outside `features/hosts/`:
 
