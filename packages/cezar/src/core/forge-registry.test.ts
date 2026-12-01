@@ -156,6 +156,8 @@ describe('remoteRepositoryIdentity', () => {
     { key: 'mixed case lowercased', remote: 'HTTPS://GitHub.COM/Acme/Demo.GIT', expected: 'github.com/acme/demo' },
     { key: 'non-default https port kept', remote: 'https://git.example.com:3000/Acme/Demo.git', expected: 'git.example.com:3000/acme/demo' },
     { key: 'default https port dropped', remote: 'https://git.example.com:443/Acme/Demo.git', expected: 'git.example.com/acme/demo' },
+    { key: 'ssh host alias keeps alias host (limit 1)', remote: 'git@work-alias:owner/repo.git', expected: 'work-alias/owner/repo' },
+    { key: 'ssh path url keeps its last two path segments (limit 2)', remote: 'ssh://git@host/srv/git/app.git', expected: 'host/git/app' },
     { key: 'local path rejected', remote: '/srv/git/acme/demo.git', expected: null },
     { key: 'file url rejected', remote: 'file:///srv/git/acme/demo.git', expected: null },
     { key: 'undefined rejected', remote: undefined, expected: null },
