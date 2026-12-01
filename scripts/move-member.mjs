@@ -6,7 +6,8 @@
 //
 // TypeScript 7 has no JavaScript compiler API, so the script parses with `@babel/parser` and has
 // no types. It rewrites `<receiver>.<member>` to `<receiver>.<segment>.<member>` only where the
-// receiver's source text equals a `--receiver` value. Every other site is listed with its file,
+// receiver's source text, without whitespace and with any parentheses, equals a `--receiver`
+// value. Every other site is listed with its file,
 // line, kind and the reason it was left: another receiver (the typecheck judges it), a
 // `.bind(...)` whose argument is not the receiver, an object or class key (a fake or stub), a
 // string or template literal (a child-process script, a `Pick<…, 'member'>`), and a file that
@@ -89,12 +90,13 @@ const isMember = node => node?.type === 'MemberExpression' || node?.type === 'Op
 const isCall = node => node?.type === 'CallExpression' || node?.type === 'OptionalCallExpression';
 const isKeyed = node => /^(?:Object(?:Property|Method)|Class(?:Property|Method|PrivateProperty|AccessorProperty)|TSPropertySignature|TSMethodSignature)$/.test(node?.type ?? '');
 
+const isBindName = member => (member.computed ? member.property?.type === 'StringLiteral' && member.property.value : member.property?.name) === 'bind';
+
 function memberKind(node, parent, parents) {
-  if (isCall(parent) && parent.callee === node) return node.optional || parent.optional ? 'optional' : 'call';
-  if (node.optional) return 'optional';
   const grandparent = parents.get(parent);
-  if (isMember(parent) && parent.object === node && parent.property?.name === 'bind' && isCall(grandparent) && grandparent.callee === parent) return 'bind';
-  return 'reference';
+  if (isMember(parent) && parent.object === node && isBindName(parent) && isCall(grandparent) && grandparent.callee === parent) return 'bind';
+  if (isCall(parent) && parent.callee === node) return node.optional || parent.optional ? 'optional' : 'call';
+  return node.optional ? 'optional' : 'reference';
 }
 
 function memberSite(node, parent, parents, context) {
@@ -125,6 +127,12 @@ function siteOf(node, parent, parents, context) {
   return undefined;
 }
 
+/** A member name as a whole word: `$` is an identifier character, so names are escaped. */
+function memberPattern(members) {
+  const names = members.map(name => name.replace(/[$]/g, '\\$')).join('|');
+  return new RegExp(`(?<![\\w$])(?:${names})(?![\\w$])`);
+}
+
 function lineAndColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -133,11 +141,10 @@ function lineAndColumn(source, offset) {
 
 /** Each site of the members in one file, and the file's text after the rewrites. */
 export function scanSource(file, source, { members, segment, receivers }) {
-  const names = members.join('|');
-  const context = { source, segment, receivers, members: new Set(members), pattern: new RegExp(`(?<![\\w$])(?:${names})(?![\\w$])`) };
+  const context = { source, segment, receivers, members: new Set(members), pattern: memberPattern(members) };
   let ast;
   try {
-    ast = parse(source, { sourceType: 'unambiguous', plugins: plugins(file) });
+    ast = parse(source, { sourceType: 'unambiguous', plugins: plugins(file), createParenthesizedExpressions: true });
   } catch {
     return { sites: [{ file, kind: 'file', line: 1, column: 1, untyped: UNTYPED.test(file), reason: 'parse' }], output: source };
   }
@@ -156,7 +163,7 @@ export function scanSource(file, source, { members, segment, receivers }) {
 
 /** Every site in the checkout at root; with write, the rewritten files are saved. */
 export function moveMember(root, options) {
-  const pattern = new RegExp(`(?<![\\w$])(?:${options.members.join('|')})(?![\\w$])`);
+  const pattern = memberPattern(options.members);
   const sites = [];
   const changed = [];
   for (const file of sourceFiles(root)) {

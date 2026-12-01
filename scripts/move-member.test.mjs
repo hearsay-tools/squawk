@@ -51,6 +51,28 @@ test('a bind to the receiver binds the segment; a bind to another object is a mi
   assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', false, 'bind']]);
 });
 
+test('a bind through an optional member or a string key is still a bind', () => {
+  const { sites, output } = scan("store?.writeRefusal.bind(store);\nstore?.writeRefusal.bind(other);\nstore.writeRefusal['bind'](store);\nstore.writeRefusal[bind](store);\n");
+  assert.equal(output, "store?.claims?.writeRefusal.bind(store.claims);\nstore?.writeRefusal.bind(other);\nstore.claims.writeRefusal['bind'](store.claims);\nstore.claims.writeRefusal[bind](store);\n");
+  assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', true, undefined], ['reference', true, undefined]]);
+});
+
+test('a parenthesized receiver is never rewritten inside its parentheses', () => {
+  const options = { ...OPTIONS, receivers: ['left||right', 'storeasStore', 'store'] };
+  const source = '(left || right).writeRefusal();\n(store as Store).writeRefusal();\n(store).writeRefusal();\n';
+  const { sites, output } = scanSource('src/a.ts', source, options);
+  assert.equal(output, source);
+  assert.deepEqual(sites.map(site => [site.receiver, site.reason]), [['(left||right)', 'receiver'], ['(storeasStore)', 'receiver'], ['(store)', 'receiver']]);
+});
+
+test('member names with $ match as whole names', (t) => {
+  const root = fixtureRepo(t, { 'src/a.ts': 'store.$get();\nstore.read$();\nstore.xget();\n' });
+  const { sites, changed } = moveMember(root, { members: ['$get', 'read$'], segment: 'claims', receivers: ['store'], write: true });
+  assert.deepEqual(changed, ['src/a.ts']);
+  assert.equal(sites.length, 2);
+  assert.equal(readFileSync(join(root, 'src/a.ts'), 'utf8'), 'store.claims.$get();\nstore.claims.read$();\nstore.xget();\n');
+});
+
 test('an unbound reference is rewritten and reported as a reference', () => {
   const { sites, output } = scan('const read = store.writeRefusal;\n');
   assert.equal(output, 'const read = store.claims.writeRefusal;\n');
