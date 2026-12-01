@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { isHostConnectionDegraded, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
@@ -470,13 +471,16 @@ function PendingAskSecondaryActions({
   finishing: boolean
   onStop: (() => void | Promise<unknown>) | undefined
   stopping: boolean
-  onActionError: (message: string | undefined) => void
+  onActionError: (message: string | undefined, clearOnHostRecovery?: boolean) => void
 }) {
   if (!onFinish && !onStop) return null
   const runAction = (action: () => void | Promise<unknown>) => {
     onActionError(undefined)
     void Promise.resolve(action()).catch((err: unknown) => {
-      onActionError(err instanceof Error ? err.message : String(err))
+      onActionError(
+        err instanceof Error ? err.message : String(err),
+        isHostGatewayOfflineError(err) || isHostConnectionDegraded(),
+      )
     })
   }
   return (
@@ -542,7 +546,11 @@ function PendingAskContent({
   fold,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const state = usePendingAskState(ask, delivery, controlledMode, onModeChange, onAnswered)
-  const [actionError, setActionError] = useState<string | undefined>(undefined)
+  const [actionErrorState, setActionErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | undefined>(undefined)
+  const actionError = actionErrorState?.message
+  useOnHostRecover(() => {
+    setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
+  })
   const contextButtonRef = useRef<HTMLButtonElement>(null)
   const showModeSwitch = surface === 'decision-zone' || renderFreeTextReply !== undefined
   const hasSheetContext = surface === 'decision-zone' && Boolean(ask.context)
@@ -555,7 +563,9 @@ function PendingAskContent({
       finishing={finishing}
       onStop={onStop}
       stopping={stopping}
-      onActionError={setActionError}
+      onActionError={(message, clearOnHostRecovery = false) => {
+        setActionErrorState(message === undefined ? undefined : { message, clearOnHostRecovery })
+      }}
     />
   )
 

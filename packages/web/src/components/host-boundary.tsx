@@ -51,7 +51,7 @@ export function HostBoundary({
 
   if (!validSyntax) {
     return (
-      <div className="min-h-dvh bg-background text-foreground">
+      <div className="grid min-h-dvh bg-background text-foreground">
         <UnknownHostRoute hostId={hostId} hosts={hostsQuery.data?.hosts ?? []} warning={hostsQuery.data?.warning} />
       </div>
     )
@@ -59,8 +59,8 @@ export function HostBoundary({
 
   if (!hostsQuery.data) {
     return (
-      <div className="min-h-dvh bg-background text-foreground">
-        <ReadingPage route="host-lookup-error" density="empty">
+      <div className="grid min-h-dvh bg-background text-foreground">
+        <ReadingPage route="host-lookup-error" density="empty" flushPadding>
           <CenteredState
             icon={<TriangleAlertIcon size={16} />}
             tone="danger"
@@ -89,7 +89,7 @@ export function HostBoundary({
   const keepVerifiedOnRegistryWarning = Boolean(hostsQuery.data.warning) && verifiedHostRef.current === hostId
   if (!knownInData && !keepVerifiedOnRegistryWarning) {
     return (
-      <div className="min-h-dvh bg-background text-foreground">
+      <div className="grid min-h-dvh bg-background text-foreground">
         <UnknownHostRoute hostId={hostId} hosts={hostsQuery.data.hosts} warning={hostsQuery.data.warning} />
       </div>
     )

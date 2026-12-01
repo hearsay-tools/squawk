@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { HostGatewayErrorCode, HostState } from '@open-mercato/cezar-api-client'
 import { hostGatewayErrorResponseSchema } from '@open-mercato/cezar-api-client/contract/hosts'
@@ -45,6 +45,7 @@ let cachedSnapshot: HostConnectionSnapshot = CONNECTED_SNAPSHOT
 
 const listeners = new Set<() => void>()
 const stateCheckListeners = new Set<(hostId: string) => void>()
+const recoveryListeners = new Set<() => void>()
 const observedResponses = new WeakSet<Response>()
 
 function readBrowserOnline(): boolean {
@@ -142,10 +143,17 @@ function emit(): void {
   }
   syncOnlineManager()
   for (const listener of [...listeners]) listener()
+  if (prev.hostId !== null && prev.hostId === cachedSnapshot.hostId && prev.offline && !cachedSnapshot.offline) {
+    notifyHostRecovered()
+  }
 }
 
 function notifyStateCheckNeeded(hostId: string): void {
   for (const listener of [...stateCheckListeners]) listener(hostId)
+}
+
+function notifyHostRecovered(): void {
+  for (const listener of [...recoveryListeners]) listener()
 }
 
 /** Subscribe to active host connection state transitions. */
@@ -162,6 +170,23 @@ export function onHostStateCheckNeeded(listener: (hostId: string) => void): () =
   return () => {
     stateCheckListeners.delete(listener)
   }
+}
+
+/** Subscribe to active-host recovery transitions (offline/degraded -> connected). */
+export function onHostRecovered(listener: () => void): () => void {
+  recoveryListeners.add(listener)
+  return () => {
+    recoveryListeners.delete(listener)
+  }
+}
+
+/**
+ * True when the active remote host currently has any offline or transient unreachable signal
+ * (including a first `502 host-unreachable` before the two-failure offline threshold trips).
+ */
+export function isHostConnectionDegraded(): boolean {
+  const snapshot = getHostConnectionSnapshot()
+  return snapshot.hostId !== null && (snapshot.offline || consecutiveUnreachable > 0)
 }
 
 /** Read the current connection snapshot for the active host. */
@@ -217,12 +242,17 @@ export function reportHostGatewayError(hostId: string, code: HostGatewayErrorCod
 /** Record a successful `2xx` gateway response for `hostId`, clearing any offline mark. */
 export function reportHostConnected(hostId: string): void {
   if (hostId !== getActiveHostId()) return
+  const wasOffline = cachedSnapshot.hostId === hostId && cachedSnapshot.offline
+  const hadTransientUnreachable = !wasOffline && consecutiveUnreachable > 0
   currentHostId = hostId
   currentGateway409Code = null
   currentGatewayErrorAt = 0
   consecutiveUnreachable = 0
   currentReportedState = 'connected'
   emit()
+  // `emit()` notifies recovery when `offline` transitions true -> false; a single transient
+  // `502 host-unreachable` never flipped `offline`, so notify recovery here when it clears.
+  if (hadTransientUnreachable) notifyHostRecovered()
 }
 
 /**
@@ -288,8 +318,10 @@ export function observeGatewayResponse(url: string, response: Response, parsedEr
   }
   // A non-gateway error (e.g. remote 404 or 400) proves the tunnel reached the remote server.
   if (response.status >= 400 && response.status < 500) {
+    const hadTransientUnreachable = !cachedSnapshot.offline && consecutiveUnreachable > 0
     consecutiveUnreachable = 0
     emit()
+    if (hadTransientUnreachable) notifyHostRecovered()
   }
 }
 
@@ -300,6 +332,13 @@ export function useHostConnection(): HostConnectionSnapshot {
 /** True when viewing a remote host whose gateway/supervisor currently reports non-connected. */
 export function useHostOffline(): boolean {
   return useHostConnection().offline
+}
+
+/** Run `onRecover` whenever the active remote host recovers from an offline or unreachable state. */
+export function useOnHostRecover(onRecover: () => void): void {
+  const callbackRef = useRef(onRecover)
+  callbackRef.current = onRecover
+  useEffect(() => onHostRecovered(() => callbackRef.current()), [])
 }
 
 /** Reset module state for test isolation. */

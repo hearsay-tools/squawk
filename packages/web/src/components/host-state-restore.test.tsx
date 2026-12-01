@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { HostGatewayErrorCode, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
-import { getHealth } from '@/api/client'
+import { ApiError, getHealth } from '@/api/client'
 import {
   observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
 } from '@/api/host-connection'
@@ -14,6 +14,8 @@ import { createLiveCoordinator } from '@/api/live-coordinator'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppearanceProvider, useAppearance } from '@/components/appearance-provider'
+import { toRailHostsData } from '@/components/app-shell-container'
+import { Composer } from '@/components/composer/composer'
 import { HostBoundary } from '@/components/host-boundary'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ListViewProvider } from '@/components/list-view'
@@ -328,5 +330,68 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     expect(liveValues).not.toHaveBeenCalled()
     const fetchesAtOffline = liveFetches; coord.invalidateReads(); expect(liveFetches).toBe(fetchesAtOffline)
     release(); coord.dispose()
+  })
+})
+
+describe('S4b UI defect fixes (hearsay-tools/squawk#4541)', () => {
+  it('renders UnknownHostRoute and host-lookup-error with flushPadding inside a full-height grid wrapper', async () => {
+    initHostContext({ pathname: '/h/missing/p/demo/' })
+    let fail = false
+    vi.stubGlobal('fetch', vi.fn(async () => fail ? jsonResponse({ error: 'down' }, 503) : jsonResponse(makeHostsListResponse([]))))
+    render(<QueryClientProvider client={createQueryClient()}><ThemeProvider><HostBoundary hostId="missing"><div /></HostBoundary></ThemeProvider></QueryClientProvider>)
+    await waitFor(() => expect(document.querySelector('[data-route="unknown-host"]')).not.toBeNull())
+    const unknown = document.querySelector('[data-route="unknown-host"]') as HTMLElement
+    expect(unknown.getAttribute('data-flush-padding')).toBe('true')
+    expect(unknown.parentElement?.className).toContain('grid')
+    cleanup()
+    fail = true
+    render(<QueryClientProvider client={createQueryClient()}><ThemeProvider><HostBoundary hostId="missing"><div /></HostBoundary></ThemeProvider></QueryClientProvider>)
+    await waitFor(() => expect(document.querySelector('[data-route="host-lookup-error"]')).not.toBeNull())
+    const lookupErr = document.querySelector('[data-route="host-lookup-error"]') as HTMLElement
+    expect(lookupErr.getAttribute('data-flush-padding')).toBe('true')
+    expect(lookupErr.parentElement?.className).toContain('grid')
+  })
+
+  it.each([
+    { key: 'banner offline overrides stale connected rail state', projectsState: 'connected' as HostState, offline: true, activeState: 'unreachable' as const, reportedConnected: false, expected: 'unreachable' },
+    { key: 'banner paused overrides stale connected rail state', projectsState: 'connected' as HostState, offline: true, activeState: 'paused' as const, reportedConnected: false, expected: 'paused' },
+    { key: 'connected recovery overrides stale unreachable rail state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: true, expected: 'connected' },
+    { key: 'unreported initial state preserves projects state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: false, expected: 'unreachable' },
+  ])('toRailHostsData $key', ({ projectsState, offline, activeState, reportedConnected, expected }) => {
+    const response = makeHostsProjectsResponse({
+      hosts: [makeHostProjectsEntry('remote-b', projectsState, [], 'Build Box'), makeHostProjectsEntry('other', 'paused', [], 'Other')],
+    })
+    const result = toRailHostsData(response, { hostId: 'remote-b', hostLabel: 'Build Box', offline, state: activeState, gatewayCode: null }, reportedConnected)
+    expect(result?.hosts.find((h) => h.id === 'remote-b')?.state).toBe(expected)
+    expect(result?.hosts.find((h) => h.id === 'other')?.state).toBe('paused')
+  })
+
+  it('clears composer host-offline submission errors on host recovery while keeping ordinary errors', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/demo/tasks/r1' })
+    let hostDown = true
+    vi.stubGlobal('fetch', vi.fn(async () => hostDown ? jsonResponse({ code: 'host-unreachable', error: 'Host is unreachable.' }, 502) : jsonResponse({})))
+    const client = createQueryClient()
+    let nextError: Error = new ApiError(502, 'Host is unreachable.', { code: 'host-unreachable' })
+    render(
+      <QueryClientProvider client={client}>
+        <Composer retainDraftUntilSuccess onSubmit={async () => { throw nextError }} />
+      </QueryClientProvider>,
+    )
+    const textarea = screen.getByRole('textbox')
+    fireEvent.change(textarea, { target: { value: 'hello' } })
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable'); reportHostGatewayError('remote-b', 'host-unreachable') })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Host is unreachable.')).toBeTruthy()
+    hostDown = false
+    act(() => { reportHostConnected('remote-b') })
+    await waitFor(() => expect(screen.queryByText('Host is unreachable.')).toBeNull())
+    expect((textarea as HTMLTextAreaElement).value).toBe('hello')
+
+    // Ordinary non-host errors are preserved across an unrelated offline/recovery cycle.
+    nextError = new ApiError(400, 'Prompt too long.')
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Prompt too long.')).toBeTruthy()
+    act(() => { reportHostGatewayError('remote-b', 'host-paused'); reportHostConnected('remote-b') })
+    expect(screen.getByText('Prompt too long.')).toBeTruthy()
   })
 })

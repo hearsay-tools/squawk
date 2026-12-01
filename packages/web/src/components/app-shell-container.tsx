@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
-import { useHostOffline } from '@/api/host-connection'
-import { useMainHealth, useMainHostsProjects } from '@/api/hosts'
+import { useHostConnection } from '@/api/host-connection'
+import { useActiveHostStatus, useMainHealth, useMainHostsProjects, type ActiveHostStatus } from '@/api/hosts'
 import { isHostPrefixed } from '@/lib/host-context'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
@@ -154,11 +154,27 @@ function shellBreadcrumb(
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
 
-function toRailHostsData(response: HostsProjectsResponse | undefined): RailHostsData | undefined {
+export function toRailHostsData(
+  response: HostsProjectsResponse | undefined,
+  activeHostStatus?: ActiveHostStatus | null,
+  reportedConnected = false,
+): RailHostsData | undefined {
   if (!response || (response.hosts.length === 0 && !response.warning)) return undefined
+  const hosts = activeHostStatus
+    ? response.hosts.map((host) => {
+        if (host.id !== activeHostStatus.hostId) return host
+        const nextState =
+          activeHostStatus.offline && activeHostStatus.state !== null
+            ? activeHostStatus.state
+            : !activeHostStatus.offline && reportedConnected
+              ? 'connected'
+              : host.state
+        return nextState === host.state ? host : { ...host, state: nextState }
+      })
+    : response.hosts
   return {
     localProjects: response.local.projects,
-    hosts: response.hosts,
+    hosts,
     warning: response.warning,
   }
 }
@@ -255,8 +271,16 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // The registry and every project's counts, read once: the rail (md+) and the phone's menu button
   // and drawer paint from this one result.
   const workspace = useWorkspaceSignals()
+  const hostConnection = useHostConnection()
+  const activeHostStatus = useActiveHostStatus()
   // One main-server read for the rail's saved remote hosts (zero extra UI when `hosts` is empty).
-  const hostsData = toRailHostsData(useMainHostsProjects().data)
+  // Align the open remote host's rail/drawer state with `useActiveHostStatus()` so the rail pill
+  // and the offline banner never disagree (one fact, one treatment).
+  const hostsData = toRailHostsData(
+    useMainHostsProjects().data,
+    activeHostStatus,
+    hostConnection.reportedState === 'connected',
+  )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname, { reports })
@@ -307,7 +331,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     health.data,
   )
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
-  const hostOffline = useHostOffline()
+  const hostOffline = hostConnection.offline
 
   return (
     // The sidebar's Active/Automations filter. The Tasks table owns a separate copy and is not a

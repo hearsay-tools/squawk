@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 
 import { ApiError, formatApiError } from '@/api/client'
+import { isHostConnectionDegraded, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
 import { useContinueRun, useSendMessage } from '@/api/queries'
 import { HOST_GATEWAY_ERROR_CODES } from '@open-mercato/cezar-api-client/contract/hosts'
 import type { ApiRun, MessageInput, RunRecord } from '@open-mercato/cezar-api-client'
@@ -123,7 +124,11 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
   const resume = useContinueRun(run.id, projectId, hostId)
   const activeProvider = useActiveProviderAvailability(run)
   const existingProvider = useExistingProviderAvailability(run)
-  const [error, setError] = useState<string | undefined>(undefined)
+  const [errorState, setErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | undefined>(undefined)
+  const error = errorState?.message
+  useOnHostRecover(() => {
+    setErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
+  })
   const [delivering, setDelivering] = useState(false)
   const deliveringRef = useRef(false)
 
@@ -164,7 +169,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     if (deliveringRef.current) return 'An answer is already being sent.'
     deliveringRef.current = true
     setDelivering(true)
-    setError(undefined)
+    setErrorState(undefined)
     try {
       if (mode === 'resume') {
         await resumeAfterIdleTeardown(() => resumeWith(text, images))
@@ -195,7 +200,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
       return undefined
     } catch (err) {
       const message = formatApiError(err)
-      setError(message)
+      setErrorState({ message, clearOnHostRecovery: isHostGatewayOfflineError(err) || isHostConnectionDegraded() })
       return message
     } finally {
       deliveringRef.current = false
