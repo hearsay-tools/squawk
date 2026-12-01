@@ -27,6 +27,7 @@ export interface AllTasksFixture {
   hostProjects?: HostProjectsEntry[]
   hostStates?: HostRunsIndexState[]
   hostRuns?: HostRunIndexEntry[]
+  hostSliceResponder?: (hostId: string) => { hosts: HostRunsIndexState[]; runs: HostRunIndexEntry[]; eventSeq?: number } | undefined
   holdHostsProjects?: Promise<void>
   holdPaths?: Record<string, Promise<void>>
   failPaths?: Record<string, { status: number; body: unknown }>
@@ -34,6 +35,19 @@ export interface AllTasksFixture {
   automations?: boolean
   hostPrefix?: string | null
   initialEntry?: string
+}
+
+function hostSliceResponse(fixture: AllTasksFixture, hostId: string): Response {
+  const custom = fixture.hostSliceResponder?.(hostId)
+  if (custom) {
+    return jsonResponse(makeHostsRunsIndexResponse({ generation: 'g1', eventSeq: custom.eventSeq ?? 11, hosts: custom.hosts, runs: custom.runs }))
+  }
+  return jsonResponse(makeHostsRunsIndexResponse({
+    generation: 'g1',
+    eventSeq: 11,
+    hosts: (fixture.hostStates ?? []).filter((h) => h.id === hostId),
+    runs: (fixture.hostRuns ?? []).filter((r) => r.hostId === hostId),
+  }))
 }
 
 export function mountAllTasks(fixture: AllTasksFixture) {
@@ -70,6 +84,9 @@ export function mountAllTasks(fixture: AllTasksFixture) {
     if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
     const exact = exactGet[url]
     if (exact) return jsonResponse(exact())
+    if (url.startsWith('/api/v1/hosts/runs-index?hostId=')) {
+      return hostSliceResponse(fixture, decodeURIComponent(url.slice('/api/v1/hosts/runs-index?hostId='.length)))
+    }
     const suffix = suffixGet.find(([end]) => url.endsWith(end))
     if (suffix) return jsonResponse(suffix[1]())
     if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })

@@ -440,6 +440,8 @@ export function createHostsRunsIndexSync(
   const perHostEventSeq = new Map<string, number>()
   const sliceRetries = new Map<string, number>()
   const sliceRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  let fullRetryAttempt = 0
+  let fullRetryTimer: ReturnType<typeof setTimeout> | undefined
   let queue: QueuedHostPatch[] = []
   let unknownAsked = false
   let unknownHandler: (() => boolean) | undefined
@@ -474,10 +476,19 @@ export function createHostsRunsIndexSync(
     }
   }
 
+  const clearFullRetry = (): void => {
+    if (fullRetryTimer !== undefined) {
+      clearTimeout(fullRetryTimer)
+      fullRetryTimer = undefined
+    }
+    fullRetryAttempt = 0
+  }
+
   const clearAllRetries = (): void => {
     for (const timer of sliceRetryTimers.values()) clearTimeout(timer)
     sliceRetryTimers.clear()
     sliceRetries.clear()
+    clearFullRetry()
   }
 
   const reconciler = createReconcileCoordinator(() => {
@@ -495,6 +506,17 @@ export function createHostsRunsIndexSync(
       return
     }
     void reconciler.reconcile({ hold: true })
+  }
+
+  const armFullRetry = (): void => {
+    if ((indexQuery()?.getObserversCount() ?? 0) === 0) return
+    const delayMs = sliceRetryDelaysMs[fullRetryAttempt] ?? sliceSlowRetryMs
+    fullRetryAttempt += 1
+    if (fullRetryTimer !== undefined) clearTimeout(fullRetryTimer)
+    fullRetryTimer = setTimeout(() => {
+      fullRetryTimer = undefined
+      void reconciler.reconcile()
+    }, delayMs)
   }
 
   const armSliceRetry = (hostId: string): void => {
@@ -602,28 +624,34 @@ export function createHostsRunsIndexSync(
     const blocked = readyForSlices()
     if (blocked) return blocked
     // Fetch one host slice at a time to avoid bursting the main server and SSH tunnels.
+    const requeueRemaining = (fromIndex: number): void => {
+      for (let j = fromIndex; j < batch.length; j += 1) {
+        const [remId, remVer] = batch[j]!
+        if (!pendingHosts.has(remId)) pendingHosts.set(remId, remVer)
+      }
+    }
     const current: Promise<void> = (async () => {
       for (let i = 0; i < batch.length; i += 1) {
-        const [hostId, queuedVer] = batch[i]!
+        const [hostId] = batch[i]!
         if (stopEpoch !== epoch) break
         if (fullQueued) {
-          for (let j = i; j < batch.length; j += 1) {
-            const [remId, remVer] = batch[j]!
-            if (!pendingHosts.has(remId)) pendingHosts.set(remId, remVer)
-          }
+          requeueRemaining(i)
           break
         }
         try {
           const slice = await fetchHostSlice(hostId)
           if (stopEpoch !== epoch) break
-          if (applySliceResult(hostId, slice)) break
+          if (applySliceResult(hostId, slice)) {
+            requeueRemaining(i + 1)
+            break
+          }
         } catch {
           if (stopEpoch === epoch) {
             if (fullQueued) {
-              if (!pendingHosts.has(hostId)) pendingHosts.set(hostId, queuedVer)
-            } else {
-              scheduleSliceRetry(hostId)
+              requeueRemaining(i)
+              break
             }
+            scheduleSliceRetry(hostId)
           }
         }
       }
@@ -716,9 +744,10 @@ export function createHostsRunsIndexSync(
       }
       return reuseHostsSnapshotIdentity(current, result.index)
     })()
-    if (result.refreshProjects) queueMicrotask(refreshHostsProjectsOnce)
-    if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
-    else if (result.reconcileHosts.length > 0) queueMicrotask(() => { void reconcileHosts(result.reconcileHosts, { hold: true }) })
+    const epoch = stopEpoch
+    if (result.refreshProjects) queueMicrotask(() => { if (stopEpoch === epoch) refreshHostsProjectsOnce() })
+    if (result.reconcile) queueMicrotask(() => { if (stopEpoch === epoch) void reconciler.reconcile({ hold: true }) })
+    else if (result.reconcileHosts.length > 0) queueMicrotask(() => { if (stopEpoch === epoch) void reconcileHosts(result.reconcileHosts, { hold: true }) })
     return next
   }
 
@@ -732,11 +761,23 @@ export function createHostsRunsIndexSync(
     const run = (async (): Promise<HostsRunsIndexResponse> => {
       if (priorFull) await priorFull
       if (priorSlice) await priorSlice.catch(() => undefined)
-      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+      if (stopEpoch !== epoch || signal?.aborted) {
+        throw signal?.reason ?? new DOMException('Aborted', 'AbortError')
+      }
       // Only retire hosts queued up to `coveredVersion` AFTER the full HTTP read succeeds, so a
       // rejected full read never discards interrupted or pending per-host slices.
       const coveredVersion = hostQueueVersion
-      const snapshot = await fetchFullIndex(signal)
+      let snapshot: HostsRunsIndexResponse
+      try {
+        snapshot = await fetchFullIndex(signal)
+      } catch (error) {
+        if (stopEpoch === epoch && !signal?.aborted) armFullRetry()
+        throw error
+      }
+      if (stopEpoch !== epoch || signal?.aborted) {
+        throw signal?.reason ?? new DOMException('Aborted', 'AbortError')
+      }
+      clearFullRetry()
       for (const [id, ver] of [...pendingHosts.entries()]) {
         if (ver <= coveredVersion) pendingHosts.delete(id)
       }

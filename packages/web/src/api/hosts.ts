@@ -172,8 +172,8 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
  * hearsay-tools/squawk#4541). Read once when at least one host is saved at the root, then patched
  * live from `host-run-summary`, `host-run-deleted`, and `host-usage`; re-read only on a `seq`
  * gap, a changed `generation`, reconnect, or `hosts-changed` with `indexChanged` (via `?hostId=`).
- * If the initial cold bootstrap fails with no cached data yet, keeps a 30 s + focus retry until
- * the first snapshot lands.
+ * Failed full reads retry on the same bounded backoff as host slices inside `runs-index-sync`
+ * (with or without cached rows) and also retry on window focus while the last read errored.
  */
 export function useHostsRunsIndex(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -199,12 +199,9 @@ export function useHostsRunsIndex(enabled: boolean) {
     // structural sharing deep-walks and clones the whole array on every delta event.
     structuralSharing: false,
     staleTime: Infinity,
-    refetchInterval: (query) =>
-      active && pageActive && query.state.status === 'error' && query.state.data === undefined
-        ? liveRefetchInterval(HOSTS_REFRESH_MS)
-        : false,
-    refetchOnWindowFocus: (query) =>
-      active && query.state.status === 'error' && query.state.data === undefined ? 'always' : false,
+    // `runs-index-sync` owns the bounded backoff retries for failed full reads.
+    retry: false,
+    refetchOnWindowFocus: (query) => (active && query.state.status === 'error' ? 'always' : false),
   })
 }
 

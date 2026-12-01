@@ -99,50 +99,34 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/stale-h/'))).toBe(false)
   })
 
-  it('patches only request-time runIds and origin when a bulk sweep settles after concurrent deltas or origin switch (P2)', async () => {
+  it('queues one slice read per touched host after a bulk sweep without overwriting restored or late-arriving rows (Class A)', async () => {
     const proj = makeProject('p1', 'App')
     const done = { status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z' } as const
     let releaseSlowHost!: () => void
     const slowUrl = '/api/v1/hosts/lab-b/api/v1/p/p1/runs/archive-finished'
+    const hostStates = [makeHostRunsIndexState('lab-a', { label: 'Lab A' }), makeHostRunsIndexState('lab-b', { label: 'Lab B' })]
     const { client, requests } = mountAllTasks({
-      initialEntry: '/tasks?origin=direct',
-      automations: true,
       localProjects: [proj],
-      hostProjects: [
-        makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A'),
-        makeHostProjectsEntry('lab-b', 'connected', [proj], 'Lab B'),
-      ],
-      hostStates: [makeHostRunsIndexState('lab-a', { label: 'Lab A' }), makeHostRunsIndexState('lab-b', { label: 'Lab B' })],
-      hostRuns: [
-        makeHostRunEntry('lab-a', 'p1', 'a-old', { ...done, title: 'Lab A direct done' }),
-        makeHostRunEntry('lab-a', 'p1', 'a-auto', { ...done, automationId: 'nightly', title: 'Lab A auto done' }),
-        makeHostRunEntry('lab-b', 'p1', 'b-old', { ...done, title: 'Lab B direct done' }),
-      ],
+      hostProjects: [makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A'), makeHostProjectsEntry('lab-b', 'connected', [proj], 'Lab B')],
+      hostStates,
+      hostRuns: [makeHostRunEntry('lab-a', 'p1', 'a-restored', { ...done, title: 'Restored during sweep' }), makeHostRunEntry('lab-b', 'p1', 'b-done', { ...done, title: 'Archived on B' })],
+      hostSliceResponder: (hostId) => hostId === 'lab-a'
+        ? { hosts: [hostStates[0]!], runs: [makeHostRunEntry('lab-a', 'p1', 'a-restored', { ...done, archived: false }), makeHostRunEntry('lab-a', 'p1', 'a-new', { ...done, archived: false })], eventSeq: 12 }
+        : { hosts: [hostStates[1]!], runs: [makeHostRunEntry('lab-b', 'p1', 'b-done', { ...done, archived: true })], eventSeq: 12 },
       holdPaths: { [slowUrl]: new Promise<void>((resolve) => { releaseSlowHost = resolve }) },
     })
-    await waitFor(() => expect(screen.getByText('Lab A direct done')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Restored during sweep')).toBeTruthy())
     fireEvent.click(screen.getAllByRole('button', { name: /Archive finished/i })[0]!)
     await waitFor(() => expect(requests.some((r) => r.url === slowUrl)).toBe(true))
-
-    // While lab-b's request is still in flight, a new terminal task arrives on fast lab-a AND the user switches origin to Automations.
-    act(() => {
-      client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, (cur) => cur && ({
-        ...cur,
-        runs: [...cur.runs, makeHostRunEntry('lab-a', 'p1', 'a-new', { ...done, title: 'Lab A late arrival' })],
-      }))
-    })
-    const originFilter = document.querySelector('[data-slot="origin-filter"]') as HTMLElement
-    fireEvent.click(within(originFilter).getByRole('button', { name: /Automations/i }))
     await act(async () => { releaseSlowHost() })
 
-    await waitFor(() => {
-      const runs = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.runs ?? []
-      expect(runs.find((r) => r.id === 'a-old')?.archived).toBe(true)
-      expect(runs.find((r) => r.id === 'b-old')?.archived).toBe(true)
-    })
+    await waitFor(() => expect(requests.filter((r) => r.url.startsWith('/api/v1/hosts/runs-index?hostId=')).map((r) => r.url)).toEqual([
+      '/api/v1/hosts/runs-index?hostId=lab-a', '/api/v1/hosts/runs-index?hostId=lab-b',
+    ]))
     const finalRuns = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.runs ?? []
+    expect(finalRuns.find((r) => r.id === 'a-restored')?.archived).toBe(false)
     expect(finalRuns.find((r) => r.id === 'a-new')?.archived).toBe(false)
-    expect(finalRuns.find((r) => r.id === 'a-auto')?.archived).toBe(false)
+    expect(finalRuns.find((r) => r.id === 'b-done')?.archived).toBe(true)
   })
 
   it('surfaces failed host discovery with a Retry action in the status strip and recovers on retry (P5)', async () => {

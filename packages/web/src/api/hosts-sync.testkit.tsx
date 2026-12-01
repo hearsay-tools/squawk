@@ -74,6 +74,15 @@ export function twoHostIndex(first: HostRowTuple, second: HostRowTuple, eventSeq
   })
 }
 
+export function setupFakeRafEnv() {
+  let frames: Array<() => void> = []
+  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: () => void) => { frames.push(cb); return frames.length }))
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  const client = createQueryClient()
+  const flushFrames = () => { const due = frames; frames = []; for (const fn of due) fn() }
+  return { client, flushFrames }
+}
+
 export function mountLiveTestSession(opts: { hostPrefix?: string | null; worker?: typeof FakeWorker | undefined } = {}) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-30T13:00:00Z'))

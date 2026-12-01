@@ -8,7 +8,6 @@ import type { ApiRun, HostsRunsIndexResponse, RunSummary } from '@open-mercato/c
 import { ApiError, errorFor, formatApiError, registerHostLabels } from './client-core'
 import { createWorkspaceSeqFence, parseHostWorkspaceEvent } from './events'
 import { mainQueryKeys } from './hosts'
-import { createQueryClient } from './query-client'
 import { queryKeys } from './query-keys'
 import { useMarkRunSeen, useMarkRunUnseen } from './queries-runs'
 import { projectAddress, runAddress } from './run-address'
@@ -26,23 +25,15 @@ import { resumeAfterIdleTeardown, useAskAnswer } from '@/routes/task-thread/ask-
 import {
   createDeferred, createQueryWrapper, hostSlice, jsonResponse, makeHostRunEntry, makeHostRunSummary,
   makeHostRunsIndexState, makeHostsRunsIndexResponse, makeProject, observeHostsIndex,
-  stubAskGatewayFetch, stubFetchUrls, twoHostIndex,
+  setupFakeRafEnv, stubAskGatewayFetch, stubFetchUrls, twoHostIndex,
 } from './hosts-sync.testkit'
 
 let client: QueryClient
-let frames: Array<() => void>
-const flushFrames = () => { const due = frames; frames = []; for (const fn of due) fn() }
+let flushFrames: () => void
 const cachedHosts = () => client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
 const wrapper = createQueryWrapper(() => client)
 
-beforeEach(() => {
-  vi.useFakeTimers()
-  vi.setSystemTime(new Date('2026-11-30T13:00:00Z'))
-  frames = []
-  vi.stubGlobal('requestAnimationFrame', vi.fn((cb: () => void) => { frames.push(cb); return frames.length }))
-  vi.stubGlobal('cancelAnimationFrame', vi.fn())
-  client = createQueryClient()
-})
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-30T13:00:00Z')); ({ client, flushFrames } = setupFakeRafEnv()) })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('parseHostWorkspaceEvent and seq fence', () => {
@@ -167,7 +158,7 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
     await trailingDone.promise
     expect(fetchSlice).toHaveBeenCalledTimes(2)
 
-    // 4. Interrupted two-host batch survives two rejected full reads (initial + retry): completed slice applies and untouched host recovers.
+    // 4. Mid-batch slice-forced full read (generation mismatch) survives rejected full read (Single 3) and stop() halts pending full reads (Single 4).
     const hostCRecovered = createDeferred()
     blockSlice = true
     fetchSlice.mockImplementation(async (hostId: string) => {
@@ -180,15 +171,32 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
     })
     fetchFull.mockRejectedValue(new Error('full 503'))
     const batch = sync.reconcileHosts(['a', 'c'])
-    const failedFull = sync.reconcile()
-    releaseSlice(hostSlice('a', 'a1', { title: 'A-105' }, { generation: 'g1', eventSeq: 105 }))
+    releaseSlice(hostSlice('a', 'a1', { title: 'A-g2' }, { generation: 'g2', eventSeq: 1 }))
     await batch
-    await vi.advanceTimersByTimeAsync(2_000)
-    await failedFull.catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(1_100)
     await hostCRecovered.promise
     await Promise.resolve()
-    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-105')
     expect(cachedHosts()?.runs.find((r) => r.hostId === 'c')?.title).toBe('C-105')
+
+    // stop() halts pending full reads both behind a slice and while fetchFullIndex is in flight (Single 4).
+    const sync2 = createHostsRunsIndexSync(client, fetchSlice, undefined, undefined, fetchFull)
+    fetchFull.mockClear()
+    blockSlice = true
+    const beforeStop = sync2.reconcileHosts(['a'])
+    const stoppedQueued = sync2.fetchFull()
+    sync2.stop()
+    releaseSlice(hostSlice('a', 'a1', { title: 'A-after-stop' }, { generation: 'g1', eventSeq: 106 }))
+    await beforeStop
+    await expect(stoppedQueued).rejects.toThrow()
+    expect(fetchFull).not.toHaveBeenCalled()
+
+    const heldFull = createDeferred<HostsRunsIndexResponse>()
+    const sync3 = createHostsRunsIndexSync(client, fetchSlice, [100], 500, vi.fn(() => heldFull.promise))
+    const inFlightFull = sync3.fetchFull()
+    sync3.stop()
+    heldFull.resolve(hostSlice('a', 'a1', { title: 'A-stale-after-stop' }, { host: { stale: true }, generation: 'g1', eventSeq: 107 }))
+    await expect(inFlightFull).rejects.toThrow()
+    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).not.toBe('A-stale-after-stop')
     unsubscribe()
     sync.stop()
   })
@@ -264,13 +272,15 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
 })
 
 describe('per-host cache isolation, read routing, error prefixing, and WeakMap/bucketing invariants', () => {
-  it('host patchIndex skips cancelQueries, rolls back one row, and reconciles that host so concurrent field edits win (P3)', async () => {
-    const urls = stubFetchUrls((url) => jsonResponse(
-      url === '/api/v1/hosts/runs-index?hostId=h1'
-        ? hostSlice('h1', 'r1', { archived: true, title: 'concurrent-h1' }, { generation: 'g1', eventSeq: 11 })
-        : {},
-    ))
-    client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, twoHostIndex(['h1', 'r1', { archived: false }], ['h2', 'r2', { title: 'before' }], 10))
+  it('failed host mutations roll back one row and centrally queue one held slice read (Class B: patchIndex + patchRead)', async () => {
+    const urls = stubFetchUrls((url) => {
+      if (url === '/api/v1/hosts/runs-index?hostId=h1') {
+        return jsonResponse(hostSlice('h1', 'r1', { archived: true, seenAt: '2026-11-30T13:05:00Z', title: 'concurrent-h1' }, { generation: 'g1', eventSeq: 11 }))
+      }
+      if (url.endsWith('/read')) return jsonResponse({ error: 'temporary' }, 503)
+      return jsonResponse({})
+    })
+    client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, twoHostIndex(['h1', 'r1', { archived: false, status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z' }], ['h2', 'r2', { title: 'before' }], 10))
     const { unsubscribe } = observeHostsIndex(client, hostsRunsIndexSync(client), () => cachedHosts()!)
     const cancelSpy = vi.spyOn(client, 'cancelQueries')
     const patch = await createRunCacheWriter(client).patchIndex(runAddress('r1', { projectId: 'p', hostId: 'h1' }), () => (r) => ({ ...r, archived: true }))
@@ -284,9 +294,13 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
     patch.rollback()
     expect(cachedHosts()?.runs.find((r) => r.hostId === 'h1')).toMatchObject({ archived: false, title: 'concurrent-h1' })
     expect(cachedHosts()?.runs.find((r) => r.hostId === 'h2')?.title).toBe('concurrent-h2')
+
+    // A failed remote read-receipt mutation passes through MutationCache.onError -> held host slice reconcile.
+    const { result: seen } = renderHook(() => useMarkRunSeen(projectAddress({ projectId: 'p', hostId: 'h1' })), { wrapper })
+    await act(async () => { await seen.current.mutateAsync('r1').catch(() => undefined) })
     await vi.advanceTimersByTimeAsync(RUNS_INDEX_RECONCILE_HOLD_MS + 50)
-    expect(urls).toEqual(['/api/v1/hosts/runs-index?hostId=h1'])
-    expect(cachedHosts()?.runs.find((r) => r.hostId === 'h1')).toMatchObject({ archived: true, title: 'concurrent-h1' })
+    expect(urls).toContain('/api/v1/hosts/runs-index?hostId=h1')
+    expect(cachedHosts()?.runs.find((r) => r.hostId === 'h1')).toMatchObject({ archived: true, seenAt: '2026-11-30T13:05:00Z', title: 'concurrent-h1' })
     unsubscribe()
     hostsRunsIndexSync(client).stop()
   })
@@ -375,13 +389,15 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
     expect(ownRepoReferences(beforeTasks[0]!.run, project.repoUrl)).toHaveLength(1)
     expect(taskReferences(beforeTasks[0]!.run, project.repoUrl)[0]?.number).toBe(7)
 
+    const resumeAt = new Date(2026, 11, 1, 10, 0, 0).toISOString()
+    const beforeMidnight = new Date(2026, 10, 30, 23, 30, 0).getTime()
+    const afterMidnight = new Date(2026, 11, 1, 0, 30, 0).getTime()
     const heldTask = toGlobalTasks([], [], {
       hosts: base.hosts, projectsByHost,
-      runs: [makeHostRunEntry('h1', 'p1', 'r-hold', { status: RUN_STATUS.waiting, autoResumeAt: '2026-12-01T10:00:00.000Z' })],
+      runs: [makeHostRunEntry('h1', 'p1', 'r-hold', { status: RUN_STATUS.waiting, autoResumeAt: resumeAt })],
     })[0]!
-    const prevDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, automationName: () => undefined }).scheduled?.label
-    vi.setSystemTime(new Date('2026-12-01T08:00:00Z'))
-    const sameDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, automationName: () => undefined }).scheduled?.label
+    const prevDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, automationName: () => undefined, now: beforeMidnight }).scheduled?.label
+    const sameDayLabel = globalTaskToTaskModel({ task: heldTask, queuePosition: null, runners: undefined, automationName: () => undefined, now: afterMidnight }).scheduled?.label
     expect(prevDayLabel).toBeTruthy()
     expect(sameDayLabel).toBeTruthy()
     expect(sameDayLabel).not.toBe(prevDayLabel)

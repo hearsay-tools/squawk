@@ -64,12 +64,15 @@ export function attachHostWorkspaceListeners(
         hostsSync.run(parsed)
         const runId = parsed.type === 'host-run-summary' ? parsed.summary.id : parsed.id
         const detailKey = hostRunDetailKey(parsed.hostId, parsed.project, runId)
-        if (queryClient.getQueryState(detailKey) && !hasInFlightRemoteRunMutation(queryClient, parsed.hostId, parsed.project, runId)) {
-          if (parsed.type === 'host-run-deleted') {
+        if (parsed.type === 'host-run-deleted') {
+          if (queryClient.getQueryState(detailKey)) {
             queryClient.removeQueries({ queryKey: detailKey, exact: true })
-          } else {
-            void queryClient.invalidateQueries({ queryKey: detailKey, exact: true })
           }
+        } else if (
+          queryClient.getQueryState(detailKey)
+          && !hasInFlightRemoteRunMutation(queryClient, parsed.hostId, parsed.project, runId)
+        ) {
+          void queryClient.invalidateQueries({ queryKey: detailKey, exact: true })
         }
       } else if (parsed.type === 'host-usage') {
         hostsSync.usage(parsed.hostId, parsed.project, parsed.usage)

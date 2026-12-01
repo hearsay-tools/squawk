@@ -11,7 +11,7 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectAddress, RunAddress } from './run-address'
 import { liveBootProject } from './live-coordinator'
 import { hostRunDetailKey } from './query-keys'
-import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync } from './runs-index-sync'
+import { HOSTS_RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
 
 const indexKey = ['workspace', 'runs-index'] as const
 const listKey = (address: ProjectAddress) => [address.cacheScope, 'runs', 'list'] as const
@@ -214,18 +214,14 @@ export function createRunCacheWriter(client: QueryClient) {
       return {
         previous,
         rollback() {
-          if (previousRow && changedKeys.length > 0) {
-            client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
-              ...current,
-              runs: current.runs.map(run =>
-                run.hostId === address.hostId && run.projectId === address.projectId && run.id === address.runId
-                  ? undoChangedFields(run, previousRow, changedKeys)
-                  : run),
-            })
-          }
-          // Reconcile the affected host once so any authoritative change to the same field made
-          // while the failed mutation was in flight wins over the rolled-back local snapshot.
-          void hostsRunsIndexSync(client).reconcileHosts([address.hostId!], { hold: true })
+          if (!previousRow || changedKeys.length === 0) return
+          client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
+            ...current,
+            runs: current.runs.map(run =>
+              run.hostId === address.hostId && run.projectId === address.projectId && run.id === address.runId
+                ? undoChangedFields(run, previousRow, changedKeys)
+                : run),
+          })
         },
         settle() {
           // Host index rows settle through the optimistic write and the remote host's

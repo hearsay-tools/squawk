@@ -137,32 +137,42 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     session.unsubscribe()
   })
 
-  it('retries failed cold /hosts/runs-index bootstrap on topics transport and stops polling once loaded', async () => {
+  it('retries failed cold and warm reconnect /hosts/runs-index reads with bounded backoff and stops once recovered', async () => {
     const session = mountLiveTestSession()
     client = session.client
     let indexCalls = 0
     stubFetchUrls((url) => {
       if (url === '/api/v1/hosts/runs-index') {
         indexCalls += 1
-        if (indexCalls <= 2) return jsonResponse({ error: 'temporary' }, 500)
-        return jsonResponse(hostSlice('h1', 'r1', {}, { project: 'p1', generation: 'g1', eventSeq: 1 }))
+        if (indexCalls <= 2 || indexCalls === 4) return jsonResponse({ error: 'temporary' }, 500)
+        return jsonResponse(hostSlice('h1', indexCalls >= 5 ? 'r2' : 'r1', {}, { project: 'p1', generation: 'g1', eventSeq: indexCalls }))
       }
       return jsonResponse({})
     })
     const { result } = renderHook(() => useHostsRunsIndex(true), { wrapper })
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(result.current.status).toBe('error')
     expect(result.current.data).toBeUndefined()
-    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100) })
     expect(result.current.status).toBe('success')
     expect(result.current.data?.runs.map((r) => r.id)).toEqual(['r1'])
-    const callsAfterRecovery = indexCalls
-    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
-    expect(indexCalls).toBe(callsAfterRecovery)
+    const callsAfterCold = indexCalls
+    await act(async () => { await vi.advanceTimersByTimeAsync(65_000) })
+    expect(indexCalls).toBe(callsAfterCold)
+
+    // Warm reconnect failure with cached rows also retries via bounded backoff until recovered.
+    await act(async () => { await Promise.all(reconcileMainHosts(client, false)) })
+    expect(result.current.data?.runs.map((r) => r.id)).toEqual(['r1'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_100) })
+    expect(result.current.data?.runs.map((r) => r.id)).toEqual(['r2'])
+    const callsAfterWarm = indexCalls
+    await act(async () => { await vi.advanceTimersByTimeAsync(65_000) })
+    expect(indexCalls).toBe(callsAfterWarm)
     session.unsubscribe()
+    hostsRunsIndexSync(client).stop()
   })
 
-  it('invalidates or removes exact cached remote detail on host run deltas unless a mutation for that run is pending', async () => {
+  it('invalidates cached remote detail unless mutating, and always evicts detail on host-run-deleted', async () => {
     const sync = hostsRunsIndexSync(client)
     sync.ready('g1')
     const source = new EventTarget() as unknown as LiveWorkspaceSource
@@ -182,7 +192,9 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false)
 
     emitHostEvent(source, 'host-run-deleted', { hostId: 'h1', project: 'p1', seq: 3, id: 'r1' })
+    emitHostEvent(source, 'host-run-deleted', { hostId: 'h1', project: 'p1', seq: 4, id: 'r2' })
     expect(client.getQueryState(key1)).toBeUndefined()
+    expect(client.getQueryState(key2)).toBeUndefined()
     expect(client.getQueryState(otherKey)).toBeDefined()
     pendingHold.resolve()
     await mutationPromise

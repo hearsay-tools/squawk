@@ -1,17 +1,17 @@
 /** Multi-host bulk-action and remote-host data hooks for GlobalTasksRoute (hearsay-tools/squawk#4541). */
 import * as React from 'react'
-import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type {
   HostProjectsEntry,
   HostRunsIndexState,
-  HostsRunsIndexResponse,
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 
 import { archiveFinished, formatApiError, markAllRunsSeen } from '@/api/client'
-import { mainQueryKeys, useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
+import { useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
 import { queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
+import { hostsRunsIndexSync } from '@/api/runs-index-sync'
 import {
   projectFilterValue,
   tagValuesOf,
@@ -32,8 +32,6 @@ export interface BulkGroupTarget {
   hostId?: string | undefined
   hostLabel: string
   projectId: string
-  /** Exact run ids eligible in this `(hostId, projectId)` group when the user triggered the sweep. */
-  runIds: string[]
 }
 
 interface BulkGroupFailure {
@@ -81,40 +79,6 @@ function formatBulkFailureMessage(actionLabel: string, outcome: BulkSweepOutcome
   return `${actionLabel} failed on ${details}.${partialNote}`
 }
 
-/** Patch only the request-time targeted remote host rows after a successful bulk sweep. */
-function patchSucceededRemoteBulk(
-  queryClient: QueryClient,
-  succeeded: readonly BulkGroupTarget[],
-  kind: 'mark-read' | 'archive-finished',
-  origin: TaskOrigin,
-): void {
-  const targetedRuns = new Set<string>()
-  for (const target of succeeded) {
-    if (target.hostId === undefined) continue
-    for (const runId of target.runIds) {
-      targetedRuns.add(`${target.hostId}\u0000${target.projectId}\u0000${runId}`)
-    }
-  }
-  if (targetedRuns.size === 0) return
-  const now = new Date().toISOString()
-  queryClient.setQueryData<HostsRunsIndexResponse>(mainQueryKeys.hostsRunsIndex, (current) => {
-    if (!current) return current
-    let changed = false
-    const runs = current.runs.map((run) => {
-      if (!targetedRuns.has(`${run.hostId}\u0000${run.projectId}\u0000${run.id}`) || !matchesOrigin(run, origin)) return run
-      if (kind === 'mark-read') {
-        if (!isUnread(run)) return run
-        changed = true
-        return { ...run, seenAt: now }
-      }
-      if (run.archived || !ARCHIVABLE_STATUSES.has(run.status)) return run
-      changed = true
-      return { ...run, archived: true }
-    })
-    return changed ? { ...current, runs } : current
-  })
-}
-
 /**
  * Filter loaded tasks to the bulk-action scope: active origin plus any selected Host, Project, or
  * Tag filter. Search text and status/workflow facets do not narrow bulk actions.
@@ -144,15 +108,11 @@ function uniqueBulkTargets(tasks: readonly GlobalTask[]): BulkGroupTarget[] {
   const map = new Map<string, BulkGroupTarget>()
   for (const task of tasks) {
     const key = `${task.hostId ?? ''}\u0000${task.run.projectId}`
-    const existing = map.get(key)
-    if (existing) {
-      existing.runIds.push(task.run.id)
-    } else {
+    if (!map.has(key)) {
       map.set(key, {
         ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
         hostLabel: task.hostLabel ?? 'This server',
         projectId: task.run.projectId,
-        runIds: [task.run.id],
       })
     }
   }
@@ -198,18 +158,19 @@ export function useGlobalBulkActions({
   const finished = React.useMemo(() => finishedRunCount(bulkRuns), [bulkRuns])
 
   const finishSweep = React.useCallback(
-    (
-      actionLabel: string,
-      kind: 'mark-read' | 'archive-finished',
-      targets: readonly BulkGroupTarget[],
-      outcome: BulkSweepOutcome,
-      requestOrigin: TaskOrigin,
-    ) => {
+    (actionLabel: string, targets: readonly BulkGroupTarget[], outcome: BulkSweepOutcome) => {
       if (targets.some((target) => target.hostId === undefined)) {
         void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex })
         void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       }
-      patchSucceededRemoteBulk(queryClient, outcome.succeeded, kind, requestOrigin)
+      // Write nothing for remote host rows: ask the single host-index reader for one slice per
+      // touched remote host so each host's own events and authoritative slice govern the cache.
+      const remoteHostIds = [
+        ...new Set(targets.map((target) => target.hostId).filter((id): id is string => id !== undefined)),
+      ]
+      if (remoteHostIds.length > 0) {
+        void hostsRunsIndexSync(queryClient).reconcileHosts(remoteHostIds)
+      }
       if (outcome.failures.length > 0) {
         setBulkError(formatBulkFailureMessage(actionLabel, outcome))
       } else {
@@ -224,8 +185,7 @@ export function useGlobalBulkActions({
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
         markAllRunsSeen(originAutomationFlag(requestOrigin), projectAddress({ projectId, hostId })),
       ),
-    onSuccess: (outcome, { targets, origin: requestOrigin }) =>
-      finishSweep('Mark all read', 'mark-read', targets, outcome, requestOrigin),
+    onSuccess: (outcome, { targets }) => finishSweep('Mark all read', targets, outcome),
     onError: (error: Error) => {
       setBulkError(formatApiError(error))
     },
@@ -235,8 +195,7 @@ export function useGlobalBulkActions({
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
         archiveFinished(projectAddress({ projectId, hostId }), undefined, originAutomationFlag(requestOrigin)),
       ),
-    onSuccess: (outcome, { targets, origin: requestOrigin }) =>
-      finishSweep('Archive finished', 'archive-finished', targets, outcome, requestOrigin),
+    onSuccess: (outcome, { targets }) => finishSweep('Archive finished', targets, outcome),
     onError: (error: Error) => {
       setBulkError(formatApiError(error))
     },

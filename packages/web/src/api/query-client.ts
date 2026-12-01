@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryClient } from '@tanstack/react-query'
 
 import { isHostPrefixed } from '@/lib/host-context'
 import { ApiError } from './client'
@@ -8,6 +8,7 @@ import {
   isHostGatewayOfflineError,
   subscribeHostConnection,
 } from './host-connection'
+import { hostsRunsIndexSync } from './runs-index-sync'
 
 /**
  * Query defaults for stream-patched local state. Reconcile from authoritative HTTP snapshots;
@@ -16,6 +17,15 @@ import {
 export function createQueryClient(): QueryClient {
   installHostOnlineManager()
   const client = new QueryClient({
+    mutationCache: new MutationCache({
+      onError(error) {
+        // Every failed remote-host mutation passes through here: queue one held slice read of that
+        // host so any authoritative change made elsewhere while the action was in flight wins.
+        if (!isHostPrefixed() && error instanceof ApiError && error.hostId) {
+          void hostsRunsIndexSync(client).reconcileHosts([error.hostId], { hold: true })
+        }
+      },
+    }),
     defaultOptions: {
       queries: {
         // No polling. The stream says when something changed.
