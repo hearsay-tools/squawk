@@ -63,7 +63,7 @@ import { useThreadScroll, type ThreadScrollControls } from './thread-scroller'
 import { AskOriginMarker, pinnedAnswerControl, pinnedAskFocus } from './pending-ask-navigation'
 import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
-import { ThreadDecisionZone } from './decision-zone'
+import { ThreadDecisionZone, usePendingAskFold } from './decision-zone'
 import { useSplitPaneKind, useSplitPaneOpen } from './preview/preview-split'
 import { usePreviewPane } from './preview/preview-state'
 import { useMediaQuery } from './preview/use-media-query'
@@ -237,6 +237,8 @@ export function ThreadView({
     [currentThread, sectionsAskId],
   )
   const pendingQuestions = pinnedAsk?.questions.length ?? 0
+  const askFold = usePendingAskFold(pinnedAsk)
+  const openAsk = askFold.open
   const sections = useMemo(
     () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false }),
     [run, thread, currentThread, sectionsAskId],
@@ -269,10 +271,11 @@ export function ThreadView({
   navigationRef.current = { reveal: revealOrigin.reveal }
 
   const focusPinnedQuestion = useCallback(() => {
+    openAsk()
     const root = viewportRef.current ?? document.body
     const target = pinnedAnswerControl(root)
     target?.focus({ preventScroll: true })
-  }, [viewportRef])
+  }, [viewportRef, openAsk])
 
   const renderAsk = useCallback((ask: ThreadAsk) => {
     if (ask.placement === 'origin') {
@@ -367,6 +370,7 @@ export function ThreadView({
             providerBlocked={providerBlocked}
             providerReason={providerReason}
             removedRunnerNotice={removedRunnerNotice}
+            fold={askFold}
           />
         </div>
 

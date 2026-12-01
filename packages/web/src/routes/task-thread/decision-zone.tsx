@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Composer } from '@/components/composer/composer'
@@ -9,7 +10,7 @@ import { runStatusPresentation } from '@/lib/status-semantics'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
-import { AskCard } from './ask-card'
+import { AskCard, type AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
 import { AutoResumeHint } from './auto-resume-hint'
 import type { useContinueAction } from './follow-up-engine'
@@ -45,6 +46,40 @@ export interface ThreadDecisionZoneProps {
   providerBlocked: boolean
   providerReason: string | undefined
   removedRunnerNotice: string | undefined
+  fold: PendingAskFold
+}
+
+export type PendingAskFold = ReturnType<typeof usePendingAskFold>
+
+/**
+ * The phone fold of the pinned question (hearsay-tools/squawk#4584). The state belongs to one
+ * question id, so a new question arrives open. Desktop never folds. `open` opens the card at
+ * once, so a focus that follows finds its answer controls: every path that moves to the
+ * pending question ("Go to the question", Jump to latest) calls it first.
+ */
+export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
+  const askId = ask?.id
+  const [foldedAskId, setFoldedAskId] = useState<string | undefined>(undefined)
+  const phone = !useIsDesktop()
+  const folded = phone && askId !== undefined && foldedAskId === askId
+  const open = useCallback(() => flushSync(() => setFoldedAskId(undefined)), [])
+  const setFolded = useCallback((next: boolean) => {
+    flushSync(() => setFoldedAskId(next ? askId : undefined))
+  }, [askId])
+  return { phone, folded, open, setFolded }
+}
+
+/** The card's fold props, with focus moved to the control that took the tapped one's place. */
+function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null>): AskCardFold | undefined {
+  if (!fold.phone) return undefined
+  return {
+    folded: fold.folded,
+    onFoldChange: (next) => {
+      fold.setFolded(next)
+      dockRef.current?.querySelector<HTMLElement>(next ? '[data-slot="ask-folded-row"]' : '[data-slot="ask-fold"]')
+        ?.focus({ preventScroll: true })
+    },
+  }
 }
 
 function resolveDecisionZoneView({
@@ -53,18 +88,21 @@ function resolveDecisionZoneView({
   askModeState,
   replyPending,
   composerPending,
+  folded,
 }: {
   pinnedAskId: string | undefined
   run: Pick<ApiRun, 'status' | 'waits'>
   askModeState: { askId: string | undefined; mode: 'options' | 'reply' }
   replyPending: boolean
   composerPending: boolean
+  folded: boolean
 }) {
   const hasPendingAsk = pinnedAskId !== undefined
   const isReviewGate = showsReviewGate(run, hasPendingAsk)
   const askMode: 'options' | 'reply' = askModeState.askId === pinnedAskId ? askModeState.mode : 'options'
-  const unifiedReplyActive = hasPendingAsk && askMode === 'reply'
-  const composerHidden = isReviewGate || (hasPendingAsk && askMode === 'options')
+  const unifiedReplyActive = hasPendingAsk && askMode === 'reply' && !folded
+  // A folded card hides the reply field too; it stays mounted, so its draft is kept.
+  const composerHidden = isReviewGate || (hasPendingAsk && (askMode === 'options' || folded))
   const optionDeliveryPending = hasPendingAsk && replyPending && !composerPending
   const decisionMode = hasPendingAsk ? 'ask' : isReviewGate ? 'review' : 'composer'
   return {
@@ -92,8 +130,9 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     run, thread, pinnedAsk, pendingQuestions, scroll, onJump, onShowOrigin,
     sessionOpen, attention, queued, continuable, continueAction,
     stopAction, finishAction, needsAnswer, sendMessage, reply,
-    providerBlocked, providerReason, removedRunnerNotice,
+    providerBlocked, providerReason, removedRunnerNotice, fold,
   } = props
+  const dockRef = useRef<HTMLDivElement>(null)
 
   const workersLive = useWorkersLive(run)
   const canStop = runActionFlags(run, workersLive).cancel
@@ -119,10 +158,12 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     askModeState,
     replyPending: reply.isPending,
     composerPending,
+    folded: fold.folded,
   })
 
   return (
     <div
+      ref={dockRef}
       data-slot="thread-dock"
       data-pending-ask={needsAnswer || undefined}
       data-decision-mode={decisionMode}
@@ -133,8 +174,14 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
       )}
     >
       {scroll.pillVisible ? (
-        <div data-slot="thread-jump" className="pointer-events-none z-30 flex justify-center">
-          <JumpToLatestPill pendingQuestions={pendingQuestions} onJump={onJump} />
+        <div data-slot="thread-jump" className="pointer-events-none z-30 flex justify-center max-md:justify-end">
+          <JumpToLatestPill
+            pendingQuestions={pendingQuestions}
+            onJump={() => {
+              if (pendingQuestions > 0) fold.open()
+              onJump()
+            }}
+          />
         </div>
       ) : null}
 
@@ -175,6 +222,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             stopping={stopAction.stopping}
             onFinish={offersComposerFinish(run) ? () => finishAction.mutateAsync() : undefined}
             finishing={finishAction.isPending}
+            fold={askCardFold(fold, dockRef)}
           />
         ) : null}
 

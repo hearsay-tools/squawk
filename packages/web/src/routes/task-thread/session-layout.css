@@ -187,6 +187,11 @@
   [data-route='task-thread'] [data-slot='thread-footer-content'] {
     --thread-footer-limit: min(50dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 180px));
   }
+  /* A pending question (hearsay-tools/squawk#4584) may take 70 % of the screen; the transcript keeps
+   * 96px. The dock adds its 12px padding and 1px border to this limit. */
+  [data-route='task-thread'] [data-slot='thread-footer-content']:has([data-slot='ask-card']) {
+    --thread-footer-limit: min(70dvh, calc(var(--thread-viewport-height, 100dvh) - var(--thread-header-height, 0px) - 96px - 13px));
+  }
   /* When the mobile soft keyboard (--kb) or a short landscape viewport shrinks main below 420px,
    * release the transcript reserve and secondary ask/status labels so answer textareas and submit
    * buttons remain visible without clipping. */
@@ -239,6 +244,13 @@
   /* Below 360px the row keeps the whole placeholder on one line: Stop shows its square only (its
    * accessible name stays), and a labelled main button drops its icon. */
   @container thread-dock (max-width: 359px) {
+    /* The pinned question's header and footer stay one row (hearsay-tools/squawk#4584): the
+     * Context and comment icons go, and the header controls sit closer. */
+    [data-slot='ask-header'][data-compact] { gap: 4px; padding-inline: 4px; }
+    [data-slot='ask-header'][data-compact] ~ [data-slot='ask-footer'] { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] [data-slot='ask-mode-switch'] > button { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] [data-slot='ask-show-context'] { padding-inline: 6px; }
+    :is([data-slot='ask-header'][data-compact] [data-slot='ask-show-context'], [data-slot='ask-add-comment']) > svg { display: none; }
     [data-slot='composer'][data-rest] [data-slot='composer-stop-label'] { display: none; }
     [data-slot='composer'][data-rest] [data-slot='composer-actions'] > button:not([aria-label='Stop'], [aria-label='Stopping…']) > svg { display: none; }
     [data-slot='composer'][data-rest] [data-slot='composer-actions'] > button:not([data-button-size='icon']) { padding-inline: 12px; }
