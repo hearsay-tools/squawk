@@ -44,15 +44,24 @@ const UNFINISHED = 'Vitest test files that did not finish';
 // The script a Vitest fork worker runs (vitest/dist/workers/forks.js and its siblings).
 const WORKER_SCRIPT = /[\\/]vitest[\\/]dist[\\/]workers[\\/][\w-]+\.js$/;
 
+// The exit listener Vitest's pool runner holds while a worker runs; Vitest removes it before it
+// stops the worker. It is the listener that reports "Worker exited unexpectedly".
+const UNEXPECTED_EXIT_LISTENER = 'emitUnexpectedExit';
+
 /**
  * Vitest reports a worker that dies as "Worker exited unexpectedly" and drops its exit code and
  * signal. Node announces every child process on the `child_process` channel, so the reporter
- * reads them itself. Vitest stops its own workers with kill(), which marks them `killed`.
+ * reads them itself. A worker exit is a death when it ends with a nonzero code or a signal, or
+ * when it ends with code 0 while Vitest still runs the worker. Vitest stops its own workers with
+ * kill(), which marks them `killed`. A worker that answers Vitest's stop request can also exit
+ * with code 0 before kill() reaches it; Vitest no longer runs it then, so that exit is no death.
  */
 export function watchWorkerExits(onExit) {
   subscribe('child_process', ({ process: child }) => {
     child.once('exit', (code, signal) => {
-      if (!child.killed && child.spawnargs?.some(arg => WORKER_SCRIPT.test(arg))) onExit({ pid: child.pid, code, signal });
+      if (child.killed || !child.spawnargs?.some(arg => WORKER_SCRIPT.test(arg))) return;
+      const running = child.listeners('exit').some(listener => listener.name === UNEXPECTED_EXIT_LISTENER);
+      if (code !== 0 || signal || running) onExit({ pid: child.pid, code, signal });
     });
   });
 }
