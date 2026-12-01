@@ -336,6 +336,58 @@ describe('project run sources', () => {
     expect(readFileSync(path, 'utf8')).toBe(bytes);
   });
 
+  it('copies deleted-worker <workerId>-results/ snapshots when adopting a fallback family and keeps them readable across reopen', () => {
+    const workerId = randomUUID(), parentId = randomUUID(), snapshotId = randomUUID(), resourceId = randomUUID();
+    const base = record('parent', { id: parentId });
+    const observedAt = base.createdAt;
+    const parent = record('parent', { id: parentId, delegation: { role: 'root', permissions: [],
+      receipts: [{ workerId, requestId: randomUUID(), requestHash: 'b'.repeat(64),
+        deletion: { phase: 'complete', revision: 0, resourceId, generation: randomUUID() } }],
+      results: [{ workerId, revision: 0, observedAt, snapshotId, lastExecutionOutcome: 'completed' }] } });
+    // Worker row was already deleted in the fallback store; only the root row and <workerId>-results/ remain.
+    const source = seed('squawk', [parent]);
+    const snapshotDir = join(source, 'runs', `${workerId}-results`);
+    mkdirSync(snapshotDir, { mode: 0o700 });
+    const snapshotPath = join(snapshotDir, `${snapshotId}.json`);
+    const primaryPath = join(root('cezar'), 'runs', `${workerId}-results`, `${snapshotId}.json`);
+    const baselineSha = 'a'.repeat(40);
+    const bytes = JSON.stringify({
+      result: {
+        workerId, parentRunId: parentId, revision: 0, observedAt,
+        status: RUN_STATUS.done, outcome: 'destroyed', lastExecutionOutcome: 'completed',
+        partial: false, settled: true, baselineSha, cleanup: 'complete',
+        workspace: { ownerRunId: workerId, resourceId, kind: 'owned-isolated',
+          path: join(root('squawk'), 'worktrees', workerId), branch: 'cez/worker', baselineSha, state: 'deleted' },
+        summary: { state: 'unavailable', reason: 'missing' },
+        head: { state: 'deleted', reason: 'missing', sha: baselineSha },
+        diff: { state: 'available', snapshotId, path: snapshotPath, truncated: false },
+        artifacts: { state: 'available', items: [], truncated: false },
+      },
+      diffSnapshot: 'deleted worker patch',
+    });
+    writeFileSync(snapshotPath, bytes, { mode: 0o600 });
+
+    const store = open();
+    expect(store.workerResults.readDeletedWorkerResult(parentId, workerId)?.cleanup).toBe('complete');
+    expect(store.workerResults.readWorkerResultDiff(parentId, workerId)).toBe('deleted worker patch');
+    expect(store.claims.adoptFallbackFamily(parentId)).toBe(true);
+    expect(store.claims.sourceDataDir(parentId)).toBe(root('cezar'));
+    expect(store.workerResults.readDeletedWorkerResult(parentId, workerId)?.diff).toMatchObject({ path: primaryPath });
+    expect(store.workerResults.readWorkerResultDiff(parentId, workerId)).toBe('deleted worker patch');
+    expect(readFileSync(snapshotPath, 'utf8')).toBe(bytes);
+
+    // Reopen the store to confirm the adopted primary record and copied snapshot survive restart.
+    store.close();
+    const reopened = open();
+    expect(reopened.claims.isFallbackRun(parentId)).toBe(false);
+    expect(reopened.workerResults.readDeletedWorkerResult(parentId, workerId)).toMatchObject({
+      workerId, cleanup: 'complete', settled: true,
+      diff: { state: 'available', path: primaryPath },
+    });
+    expect(reopened.workerResults.readWorkerResultDiff(parentId, workerId)).toBe('deleted worker patch');
+    expect(readFileSync(snapshotPath, 'utf8')).toBe(bytes);
+  });
+
   it.each([false, true])('recovers crash-left sidecars only when their bytes match (different=%s)', different => {
     const run = record('fallback');
     const source = seed('squawk', [run]);
