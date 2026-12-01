@@ -549,6 +549,28 @@ async function verifyAndRecordTunnel(input: {
   };
 }
 
+function loadFreshHostEntryForBootstrap(
+  home: Home,
+  hostId: string,
+  prefetchedEntry?: HostEntry,
+): { ok: true; entry: HostEntry } | { ok: false; reason: string } {
+  const loaded = getHostById(home, hostId);
+  if (!loaded.host) {
+    return { ok: false, reason: loaded.warning ?? `Host "${hostId}" was not found.` };
+  }
+  if (
+    prefetchedEntry
+    && (
+      loaded.host.sshAlias !== prefetchedEntry.sshAlias
+      || loaded.host.port !== prefetchedEntry.port
+      || loaded.host.installId !== prefetchedEntry.installId
+    )
+  ) {
+    return { ok: false, reason: `Host "${hostId}" changed before connect started.` };
+  }
+  return { ok: true, entry: loaded.host };
+}
+
 /**
  * Execute the full 5-step bootstrap (Probe -> Install -> Adopt/Start -> Tunnel -> Verify) for
  * host `hostId`. On `connected`, returns an open `tunnel` whose lifecycle the caller owns.
@@ -557,16 +579,19 @@ export async function bootstrapHost(
   home: Home,
   hostId: string,
   deps: HostBootstrapDeps = {},
-  options: { signal?: AbortSignal | undefined; preProbed?: RemoteHostProbe | undefined } = {},
+  options: {
+    signal?: AbortSignal | undefined;
+    preProbed?: RemoteHostProbe | undefined;
+    prefetchedEntry?: HostEntry | undefined;
+  } = {},
 ): Promise<BootstrapHostResult> {
   const steps: BootstrapStepRecord[] = [];
-  const loaded = getHostById(home, hostId);
-  if (!loaded.host) {
-    const reason = loaded.warning ?? `Host "${hostId}" was not found.`;
-    steps.push({ step: 'probe', status: 'failed', detail: reason });
-    return { state: 'unreachable', reason, steps };
+  const fresh = loadFreshHostEntryForBootstrap(home, hostId, options.prefetchedEntry);
+  if (!fresh.ok) {
+    steps.push({ step: 'probe', status: 'failed', detail: fresh.reason });
+    return { state: 'unreachable', reason: fresh.reason, steps };
   }
-  const entry = loaded.host;
+  const entry = fresh.entry;
   const mainInstallId = readMainInstallId(home);
   const { mainVersion } = resolveMeta(deps);
 

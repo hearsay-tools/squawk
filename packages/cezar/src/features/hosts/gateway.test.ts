@@ -1,0 +1,676 @@
+// real-clock: exercises real loopback HTTP servers, streaming uploads, SSE teardown, and request deadlines
+import '../../built-in-run-slots.testkit.ts';
+import '../../built-in-wait-kinds.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+sealTestRunners(claudeRunner);
+
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  hostGatewayErrorResponseSchema,
+  hostsProjectsResponseSchema,
+  type HostGatewayErrorCode,
+  type HostState,
+} from '@open-mercato/cezar-contract/hosts';
+import { CLONE_TIMEOUT_MS } from '../../server/checkout.ts';
+import { COMMAND_TIMEOUT_MS } from '../../server/create-project.ts';
+import { apiRequest } from '../../server/loopback-request.testkit.ts';
+import { registerProject } from '../../workspace/projects.ts';
+import { createFakeSshHarness } from './fake-ssh.testkit.ts';
+import {
+  buildForwardedResponseHeaders,
+  GATEWAY_MUTATION_HEADERS_TIMEOUT_MS,
+  GATEWAY_READ_HEADERS_TIMEOUT_MS,
+  GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
+} from './gateway.ts';
+import {
+  FakeHostSupervisor,
+  GatewayTestRig,
+  SAMPLE_REMOTE_PROJECT,
+  streamChunkedUpload,
+  waitForSupervisorSignal,
+} from './gateway.testkit.ts';
+import { addHost, removeHost } from './registry.ts';
+import { HOST_PROJECTS_MAX_RESPONSE_BYTES } from './routes.ts';
+import { HostSupervisorManager } from './supervisor.ts';
+
+const NON_CONNECTED_STATE_CASES: Array<{
+  state: Exclude<HostState, 'connected'>;
+  status: 409 | 502;
+  code: HostGatewayErrorCode;
+}> = [
+  { state: 'connecting', status: 502, code: 'host-unreachable' },
+  { state: 'unreachable', status: 502, code: 'host-unreachable' },
+  { state: 'needs-node', status: 502, code: 'host-unreachable' },
+  { state: 'cannot-persist', status: 502, code: 'host-unreachable' },
+  { state: 'version-mismatch', status: 409, code: 'host-version-mismatch' },
+  { state: 'not-hosted', status: 409, code: 'host-not-hosted' },
+  { state: 'identity-changed', status: 409, code: 'host-identity-changed' },
+  { state: 'several-servers', status: 409, code: 'host-several-servers' },
+  { state: 'paused', status: 409, code: 'host-paused' },
+];
+
+const DROPPED_RESPONSE_HEADERS = [
+  'set-cookie', 'access-control-allow-origin', 'access-control-allow-methods',
+  'access-control-allow-private-network', 'strict-transport-security', 'clear-site-data',
+  'service-worker-allowed', 'alt-svc', 'refresh', 'www-authenticate', 'proxy-connection',
+  'location', 'transfer-encoding', 'keep-alive', 'trailer', 'connection', 'x-hop-custom',
+] as const;
+
+describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squawk#4540)', () => {
+  const rig = new GatewayTestRig();
+
+  beforeEach(() => { rig.resetRemoteEnv(); });
+  afterEach(async () => { await rig.cleanup(); });
+
+  it('preserves zero-host behavior: 404 on gateway routes and empty host list on /api/v1/hosts/projects', async () => {
+    const { home, repoRoot, store } = rig.makeHomeAndStore();
+    await registerProject(repoRoot, 'local', home);
+    const app = rig.makeApp(home, repoRoot, store, new FakeHostSupervisor());
+
+    const gwRes = await apiRequest(app, '/api/v1/hosts/any-box/api/v1/health');
+    expect(gwRes.status).toBe(404);
+    expect(gwRes.headers.get('cache-control')).toBe('no-store');
+
+    const body = hostsProjectsResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/projects')).json());
+    expect(body.hosts).toEqual([]);
+    expect(body.local.projects).toHaveLength(1);
+    expect(body.local.bootProject).toBeTruthy();
+  });
+
+  it.each(NON_CONNECTED_STATE_CASES)(
+    'maps host state $state to $status $code with cache-control: no-store and no stderr/alias leak',
+    async ({ state, status, code }) => {
+      const { app } = await rig.makeHostApp(
+        'box-1',
+        { state, reason: 'ssh: secret-alias.internal failed' },
+        { sshAlias: 'secret-alias.internal', label: 'Box 1' },
+      );
+      const res = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/health');
+      expect(res.status).toBe(status);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const json = hostGatewayErrorResponseSchema.parse(await res.json());
+      expect(json.code).toBe(code);
+      expect(json.error).not.toContain('secret-alias.internal');
+    },
+  );
+
+  it.each([
+    { label: 'unknown id', path: '/api/v1/hosts/unknown/api/v1/health', headers: {}, status: 404, code: undefined },
+    { label: 'reserved local', path: '/api/v1/hosts/local/api/v1/health', headers: {}, status: 404, code: undefined },
+    { label: 'invalid id', path: '/api/v1/hosts/BAD_ID/api/v1/health', headers: {}, status: 404, code: undefined },
+    { label: 'Upgrade header', path: '/api/v1/hosts/box-1/api/v1/ws', headers: { upgrade: 'websocket' }, status: 400, code: 'host-upgrade-unsupported' },
+    { label: 'Connection: Upgrade', path: '/api/v1/hosts/box-1/api/v1/ws', headers: { connection: 'keep-alive, Upgrade' }, status: 400, code: 'host-upgrade-unsupported' },
+  ])('refuses $label with $status before any connect attempt', async ({ path, headers, status, code }) => {
+    const { app, supervisor } = await rig.makeHostApp('box-1', { state: 'unreachable' });
+    const res = await apiRequest(app, path, { headers });
+    expect(res.status).toBe(status);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    if (code) expect(hostGatewayErrorResponseSchema.parse(await res.json()).code).toBe(code);
+    expect(supervisor.ensureCalls).toEqual([]);
+  });
+
+  it.each([
+    { label: 'plain nested', path: '/api/v1/hosts/host-a/api/v1/hosts/host-b/api/v1/health' },
+    { label: 'nested root', path: '/api/v1/hosts/host-a/api/v1/hosts/host-b/api/v1' },
+    { label: 'encoded %68osts', path: '/api/v1/hosts/host-a/api/v1/%68osts/host-b/api/v1/x' },
+    { label: 'encoded %61pi and v%31', path: '/api/v1/hosts/host-a/api/v1/hosts/host-b/%61pi/v%31/x' },
+    { label: 'mixed-case hex h%6Fsts/%61p%69', path: '/api/v1/hosts/host-a/api/v1/h%6Fsts/host-b/%61p%69/v%31/x' },
+    { label: 'encoded main + nested', path: '/api/v1/%68osts/host-a/api/v1/%68%6Fsts/host-b/%61pi/v%31/x' },
+  ])('refuses nested gateway path ($label) before connect', async ({ path }) => {
+    const { app, supervisor } = await rig.makeHostApp('host-a', { state: 'unreachable' });
+    const res = await apiRequest(app, path);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(hostGatewayErrorResponseSchema.parse(await res.json()).code).toBe('host-nested-gateway-unsupported');
+    expect(supervisor.ensureCalls).toEqual([]);
+  });
+
+  it.each([
+    { label: 'plain hosts route', reqPath: '/api/v1/hosts/host-a/api/v1/hosts', expectedUpstream: '/api/v1/hosts' },
+    { label: 'encoded main %68osts', reqPath: '/api/v1/%68osts/host-a/api/v1/hosts', expectedUpstream: '/api/v1/hosts' },
+    { label: 'encoded remote %61pi/v%31', reqPath: '/api/v1/hosts/host-a/%61pi/v%31/hosts', expectedUpstream: '/%61pi/v%31/hosts' },
+  ])('forwards non-gateway hosts route ($label) preserving raw upstream path', async ({ reqPath, expectedUpstream }) => {
+    const receivedPaths: string[] = [];
+    const { app } = await rig.makeConnectedApp((req, res) => {
+      receivedPaths.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"hosts":[]}');
+    }, { hostId: 'host-a' });
+
+    const res = await apiRequest(app, reqPath);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ hosts: [] });
+    expect(receivedPaths).toEqual([expectedUpstream]);
+  });
+
+  it('enforces the /api/* guard, request allowlist, response denylist, 304 pass-through, and 3xx refusal', async () => {
+    const seen: Array<{ method: string; url: string; headers: IncomingHttpHeaders }> = [];
+    const { app, upstream } = await rig.makeConnectedApp((req, res) => {
+      seen.push({ method: req.method ?? '', url: req.url ?? '', headers: { ...req.headers } });
+      if (req.url === '/api/v1/redirect') { res.writeHead(302, { location: 'http://127.0.0.1:9999/api/v1/health' }); res.end(); return; }
+      if (req.url === '/api/v1/not-modified') { res.writeHead(304, { etag: '"v1"', 'cache-control': 'private, max-age=60' }); res.end(); return; }
+      if (req.url === '/api/v1/artifact') {
+        res.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox",
+          'x-content-type-options': 'nosniff', 'set-cookie': 'remote_sess=secret; HttpOnly',
+          'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET',
+          'access-control-allow-private-network': 'true', 'strict-transport-security': 'max-age=31536000',
+          'clear-site-data': '"cookies", "storage"', 'service-worker-allowed': '/',
+          'alt-svc': 'h3=":443"; ma=86400', refresh: '0; url=https://evil.example/',
+          'www-authenticate': 'Basic realm="Remote"', 'proxy-connection': 'keep-alive',
+          location: 'https://evil.example/non-3xx', 'keep-alive': 'timeout=5', trailer: 'x-checksum',
+          connection: 'keep-alive, x-hop-custom', 'x-hop-custom': 'must-drop', 'x-custom-api': 'preserved',
+        });
+        res.end('<h1>artifact</h1>');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+
+    for (const bad of [
+      { method: 'POST', headers: { host: '127.0.0.1:4321', origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' },
+      { method: 'GET', headers: { host: 'evil.example:4321' } },
+      { method: 'POST', headers: { host: '127.0.0.1:4321', 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' }, body: '{}' },
+    ]) {
+      expect((await app.request('/api/v1/hosts/box-1/api/v1/echo', bad)).status).toBe(403);
+    }
+    expect(seen).toHaveLength(0);
+
+    const forwarded = await app.request('/api/v1/hosts/box-1/api/v1/echo?a=1&b=two', {
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:4321', origin: 'http://127.0.0.1:4321', 'sec-fetch-site': 'same-origin',
+        cookie: 'session=main-secret', authorization: 'Bearer main-token', 'x-forwarded-for': '203.0.113.1',
+        'x-unlisted': 'nope', 'content-type': 'application/json', accept: 'application/json',
+        'if-none-match': '"etag-1"', range: 'bytes=0-10', 'last-event-id': '42', 'cache-control': 'no-cache',
+      },
+      body: '{"hello":"world"}',
+    });
+    expect(forwarded.status).toBe(200);
+    expect(seen[0]).toMatchObject({
+      method: 'POST', url: '/api/v1/echo?a=1&b=two',
+      headers: {
+        host: `127.0.0.1:${upstream.port}`, 'content-type': 'application/json', accept: 'application/json',
+        'if-none-match': '"etag-1"', range: 'bytes=0-10', 'last-event-id': '42', 'cache-control': 'no-cache',
+      },
+    });
+    for (const stripped of ['origin', 'cookie', 'authorization', 'sec-fetch-site', 'x-forwarded-for', 'x-unlisted']) {
+      expect(seen[0]!.headers[stripped], stripped).toBeUndefined();
+    }
+
+    const artRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/artifact');
+    expect(artRes.status).toBe(200);
+    expect(artRes.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    expect(artRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(artRes.headers.get('x-custom-api')).toBe('preserved');
+    for (const dropped of DROPPED_RESPONSE_HEADERS) expect(artRes.headers.get(dropped), dropped).toBeNull();
+    expect(await artRes.text()).toBe('<h1>artifact</h1>');
+
+    const directFiltered = buildForwardedResponseHeaders({
+      'transfer-encoding': 'chunked', 'keep-alive': 'timeout=5', trailer: 'x-checksum',
+      'proxy-connection': 'keep-alive', location: '/x', 'www-authenticate': 'Bearer', 'content-type': 'text/plain',
+    });
+    expect(directFiltered.get('content-type')).toBe('text/plain');
+    for (const h of ['transfer-encoding', 'keep-alive', 'trailer', 'proxy-connection', 'location', 'www-authenticate']) {
+      expect(directFiltered.get(h), h).toBeNull();
+    }
+
+    const notModRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/not-modified', { headers: { 'if-none-match': '"v1"' } });
+    expect(notModRes.status).toBe(304);
+    expect(notModRes.headers.get('etag')).toBe('"v1"');
+    expect(notModRes.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(await notModRes.text()).toBe('');
+
+    const redirRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/redirect');
+    expect(redirRes.status).toBe(502);
+    expect(redirRes.headers.get('cache-control')).toBe('no-store');
+    expect(redirRes.headers.get('location')).toBeNull();
+    expect(hostGatewayErrorResponseSchema.parse(await redirRes.json()).code).toBe('host-unexpected-redirect');
+  });
+
+  it('triggers on-demand connect, enforces method-based response-headers deadlines, and never caches tunnel port', async () => {
+    expect(GATEWAY_MUTATION_HEADERS_TIMEOUT_MS).toBeGreaterThan(CLONE_TIMEOUT_MS);
+    expect(GATEWAY_MUTATION_HEADERS_TIMEOUT_MS).toBeGreaterThan(COMMAND_TIMEOUT_MS);
+    expect(GATEWAY_READ_HEADERS_TIMEOUT_MS).toBe(60_000);
+    expect(GATEWAY_UPLOAD_IDLE_TIMEOUT_MS).toBe(60_000);
+
+    const server1 = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"server":1}'); });
+    const server2 = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"server":2}'); });
+    const hungSockets = new Set<IncomingMessage['socket']>();
+    const hungServer = await rig.startStubHttpServer((req, res) => {
+      if (req.url === '/api/v1/slow-headers') {
+        // bound: answers after readHeadersTimeoutMs (100 ms) but before mutationHeadersTimeoutMs (350 ms).
+        const timer = setTimeout(() => {
+          if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"slowHeaders":true}'); }
+        }, 180);
+        timer.unref();
+        return;
+      }
+      hungSockets.add(req.socket);
+    });
+
+    const { app, supervisor } = await rig.makeHostApp(
+      'box-1',
+      { state: 'unreachable' },
+      { connectTimeoutMs: 80, readHeadersTimeoutMs: 100, mutationHeadersTimeoutMs: 350 },
+    );
+    supervisor.setHost('box-1', {
+      state: 'unreachable',
+      onEnsure: async () => {
+        supervisor.setHost('box-1', { state: 'connected', localPort: server1.port });
+        return supervisor.getState('box-1');
+      },
+    });
+
+    expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping')).json()).toEqual({ server: 1 });
+    expect(supervisor.ensureCalls).toEqual(['box-1']);
+    supervisor.setHost('box-1', { state: 'connected', localPort: server2.port });
+    expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping')).json()).toEqual({ server: 2 });
+
+    supervisor.setHost('box-1', { state: 'connecting', onEnsure: () => new Promise(() => undefined) });
+    const timedOutConnect = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping');
+    expect(timedOutConnect.status).toBe(502);
+    expect(hostGatewayErrorResponseSchema.parse(await timedOutConnect.json()).code).toBe('host-unreachable');
+
+    supervisor.setHost('box-1', { state: 'connected', localPort: hungServer.port });
+    const slowGet = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers');
+    expect(slowGet.status).toBe(502);
+    expect(hostGatewayErrorResponseSchema.parse(await slowGet.json()).code).toBe('host-unreachable');
+
+    const slowHead = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers', { method: 'HEAD' });
+    expect(slowHead.status).toBe(502);
+    expect(slowHead.headers.get('cache-control')).toBe('no-store');
+    expect(await slowHead.text()).toBe('');
+
+    const slowPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(slowPost.status).toBe(200);
+    expect(await slowPost.json()).toEqual({ slowHeaders: true });
+
+    const hungPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(hungPost.status).toBe(502);
+    expect(hostGatewayErrorResponseSchema.parse(await hungPost.json()).code).toBe('host-unreachable');
+    for (const sock of hungSockets) sock.destroy();
+  });
+
+  it('answers 502 host-unreachable on pre-header drop and ends the stream cleanly on mid-stream drop', async () => {
+    const { app } = await rig.makeConnectedApp((req, res) => {
+      if (req.url === '/api/v1/drop-before-headers') { req.socket.destroy(); return; }
+      if (req.url === '/api/v1/drop-mid-stream') {
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        res.write('first-chunk');
+        setTimeout(() => res.socket?.destroy(), 20);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+
+    const beforeHeaders = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/drop-before-headers');
+    expect(beforeHeaders.status).toBe(502);
+    expect(beforeHeaders.headers.get('cache-control')).toBe('no-store');
+    expect(hostGatewayErrorResponseSchema.parse(await beforeHeaders.json()).code).toBe('host-unreachable');
+
+    const midStream = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/drop-mid-stream');
+    expect(midStream.status).toBe(200);
+    const reader = midStream.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('first-chunk');
+    await expect(reader.read()).rejects.toThrow();
+    expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ok')).json()).toEqual({ ok: true });
+  });
+
+  it('streams large uploads without buffering on the main server and cleans up SSE on client disconnect', async () => {
+    let releaseSecondChunk!: () => void;
+    const firstChunkReceived = new Promise<void>((r) => { releaseSecondChunk = r; });
+    let remoteReceivedBytes = 0;
+    let remoteSseClosed!: () => void;
+    const sseClosedOnRemote = new Promise<void>((r) => { remoteSseClosed = r; });
+    let sseOpenCount = 0;
+
+    const { home, repoRoot, store, supervisor } = await rig.makeConnectedApp((req, res) => {
+      if (req.url === '/api/v1/upload') {
+        let firstSeen = false;
+        req.on('data', (chunk: Buffer) => {
+          remoteReceivedBytes += chunk.byteLength;
+          if (!firstSeen && remoteReceivedBytes >= 64 * 1024) { firstSeen = true; releaseSecondChunk(); }
+        });
+        req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ receivedBytes: remoteReceivedBytes })); });
+        return;
+      }
+      if (req.url === '/api/v1/events') {
+        sseOpenCount++;
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
+        res.write('event: ready\ndata: {"ok":true}\n\n');
+        const hb = setInterval(() => { if (!res.destroyed) res.write(': ping\n\n'); }, 50);
+        hb.unref();
+        res.on('close', () => { clearInterval(hb); sseOpenCount--; remoteSseClosed(); });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const { port: mainPort } = await rig.startGatewayHttpServer(home, repoRoot, store, supervisor);
+
+    const totalBytes = 33 * 1024 * 1024;
+    const uploadResult = await streamChunkedUpload(mainPort, '/api/v1/hosts/box-1/api/v1/upload', totalBytes, firstChunkReceived);
+    expect(uploadResult.status).toBe(200);
+    expect(JSON.parse(uploadResult.body)).toEqual({ receivedBytes: totalBytes });
+
+    const sseAbort = new AbortController();
+    const sseRes = await fetch(`http://127.0.0.1:${mainPort}/api/v1/hosts/box-1/api/v1/events`, { signal: sseAbort.signal });
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    expect(sseRes.headers.get('cache-control')).toBe('no-cache, no-transform');
+    expect(sseRes.headers.get('x-accel-buffering')).toBe('no');
+    const reader = sseRes.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: ready');
+    expect(sseOpenCount).toBe(1);
+
+    sseAbort.abort();
+    await reader.cancel().catch(() => undefined);
+    // bound: upstream TCP close notification after client abort should arrive well within 5 s.
+    await Promise.race([
+      sseClosedOnRemote,
+      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('upstream SSE leaked')), 5_000)),
+    ]);
+    expect(sseOpenCount).toBe(0);
+  });
+
+  it('allows non-settingsAdmin hosted sessions and distinguishes 0 projects, failed reads, >1 MiB, and removed hosts on GET /api/v1/hosts/projects', async () => {
+    const { home, repoRoot, store } = rig.makeHomeAndStore();
+    await registerProject(repoRoot, 'local', home);
+    const jsonOk = (body: string) => rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); });
+    const fastUp = await rig.startStubHttpServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(req.url === '/api/v1/projects' ? JSON.stringify({ projects: [SAMPLE_REMOTE_PROJECT], bootProject: null, projectsDir: '/srv' }) : '{"ok":true}');
+    });
+    const emptyUp = await jsonOk('{"projects":[],"bootProject":null,"projectsDir":"/srv"}');
+    const badJsonUp = await jsonOk('{not json');
+    const hugeUp = await jsonOk(JSON.stringify({ projects: [], bootProject: null, projectsDir: '/srv', pad: 'x'.repeat(HOST_PROJECTS_MAX_RESPONSE_BYTES + 1024) }));
+    const vanishUp = await rig.startStubHttpServer((_req, res) => {
+      removeHost(home, 'vanishing');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ projects: [SAMPLE_REMOTE_PROJECT], bootProject: null, projectsDir: '/srv' }));
+    });
+    const slowSockets = new Set<IncomingMessage['socket']>();
+    const slowUp = await rig.startStubHttpServer((req) => { slowSockets.add(req.socket); });
+
+    const supervisor = new FakeHostSupervisor();
+    for (const [id, label, state, port] of [
+      ['fast', 'Fast Host', 'connected', fastUp.port], ['empty', 'Empty Host', 'connected', emptyUp.port],
+      ['offline', 'Offline Host', 'paused', undefined], ['slow', 'Slow Host', 'connected', slowUp.port],
+      ['malformed', 'Malformed Host', 'connected', badJsonUp.port], ['oversized', 'Oversized Host', 'connected', hugeUp.port],
+      ['vanishing', 'Vanishing Host', 'connected', vanishUp.port],
+    ] as const) {
+      addHost(home, { id, sshAlias: `secret-${id}.lan`, label });
+      supervisor.setHost(id, { state, ...(port !== undefined ? { localPort: port } : { reason: `secret-${id}.lan paused` }) });
+    }
+
+    process.env.HSQ_REMOTE = '1';
+    const app = rig.makeApp(home, repoRoot, store, supervisor, { hostProjectsTimeoutMs: 120 });
+    expect((await apiRequest(app, '/api/v1/hosts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"sshAlias":"another-box"}' })).status).toBe(409);
+    expect(await (await apiRequest(app, '/api/v1/hosts/fast/api/v1/ping')).json()).toEqual({ ok: true });
+
+    supervisor.ensureCalls.length = 0;
+    const rawJson = await (await apiRequest(app, '/api/v1/hosts/projects')).json() as { hosts: Array<Record<string, unknown>> };
+    const parsed = hostsProjectsResponseSchema.parse(rawJson);
+    expect(parsed.local.projects).toHaveLength(1);
+    expect(parsed.hosts).toEqual([
+      { id: 'fast', label: 'Fast Host', state: 'connected', projects: [SAMPLE_REMOTE_PROJECT] },
+      { id: 'empty', label: 'Empty Host', state: 'connected', projects: [] },
+      { id: 'offline', label: 'Offline Host', state: 'paused', projects: [] },
+      { id: 'slow', label: 'Slow Host', state: 'connected', projects: null },
+      { id: 'malformed', label: 'Malformed Host', state: 'connected', projects: null },
+      { id: 'oversized', label: 'Oversized Host', state: 'connected', projects: null },
+    ]);
+    for (const row of rawJson.hosts) expect(Object.keys(row).sort()).toEqual(['id', 'label', 'projects', 'state']);
+    expect(supervisor.ensureCalls).toEqual([]);
+    for (const sock of slowSockets) sock.destroy();
+  });
+
+  it.each(['DELETE', 'OPTIONS'] as const)(
+    'frames chunked %s body so smuggling-shaped payloads arrive as one request',
+    async (method) => {
+      const seen: Array<{ method: string; transferEncoding: string | undefined; body: string }> = [];
+      const { app } = await rig.makeConnectedApp((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          seen.push({ method: req.method ?? '', transferEncoding: req.headers['transfer-encoding'], body: Buffer.concat(chunks).toString('utf8') });
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end('{"ok":true}');
+        });
+      });
+
+      const payload = 'POST /api/v1/smuggled HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n';
+      const stream = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(payload)); c.close(); } });
+      const res = await app.request('/api/v1/hosts/box-1/api/v1/item', {
+        method, headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain' }, body: stream, duplex: 'half',
+      } as RequestInit);
+      expect(res.status).toBe(200);
+      expect(seen).toEqual([{ method, transferEncoding: 'chunked', body: payload }]);
+    },
+  );
+
+  it.each([
+    { label: 'shorter than Content-Length', contentLength: '20', body: 'short' },
+    { label: 'longer than Content-Length', contentLength: '3', body: 'too-long-payload' },
+    { label: 'invalid Content-Length', contentLength: '5, 5', body: 'hello' },
+  ])('fails closed with 400 when request body is $label', async ({ contentLength, body }) => {
+    let completed = 0;
+    const { app } = await rig.makeConnectedApp((req, res) => {
+      req.resume();
+      req.on('end', () => { completed++; res.writeHead(200); res.end('ok'); });
+    });
+
+    const res = await app.request('/api/v1/hosts/box-1/api/v1/item', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain', 'content-length': contentLength }, body,
+    });
+    expect(res.status).toBe(400);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(completed).toBe(0);
+  });
+
+  it('bounds stalled uploads at uploadIdleTimeoutMs, keeps moving uploads alive, and cancels unfinished uploads on early upstream response', async () => {
+    const silent = await rig.startSilentTcpServer();
+    const { app, home, supervisor } = await rig.makeConnectedApp((req, res) => {
+      if (req.url === '/api/v1/early-stream') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.write('open');
+        return;
+      }
+      if (req.url === '/api/v1/reject-early') {
+        res.writeHead(413, { 'content-type': 'application/json' });
+        res.end('{"error":"too large"}');
+        return;
+      }
+      let bytes = 0;
+      req.on('data', (c: Buffer) => { bytes += c.byteLength; });
+      req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ bytes })); });
+    }, { hostId: 'active', uploadIdleTimeoutMs: 120, mutationHeadersTimeoutMs: 5_000 });
+    addHost(home, { id: 'silent', sshAlias: 'silent', label: 'Silent' });
+    supervisor.setHost('silent', { state: 'connected', localPort: silent.port });
+
+    let produced = 0;
+    const block = new Uint8Array(64 * 1024).fill(0x58);
+    const flood = new ReadableStream<Uint8Array>({
+      pull(c) { if (produced >= 16 * 1024 * 1024) { c.close(); return; } produced += block.byteLength; c.enqueue(block); },
+    });
+    const stalled = await app.request('/api/v1/hosts/silent/api/v1/upload', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: flood, duplex: 'half',
+    } as RequestInit);
+    try {
+      expect(stalled.status).toBe(502);
+      expect(hostGatewayErrorResponseSchema.parse(await stalled.json()).code).toBe('host-unreachable');
+    } finally {
+      silent.destroySockets();
+    }
+
+    let chunks = 0;
+    const moving = new ReadableStream<Uint8Array>({
+      async pull(c) {
+        if (chunks >= 6) { c.close(); return; }
+        // bound: spaces 6 chunks across ~210 ms to exceed uploadIdleTimeoutMs (120 ms) while making progress.
+        await new Promise((r) => setTimeout(r, 35));
+        c.enqueue(new TextEncoder().encode(`chunk-${++chunks}\n`));
+      },
+    });
+    const ok = await app.request('/api/v1/hosts/active/api/v1/upload', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain' }, body: moving, duplex: 'half',
+    } as RequestInit);
+    expect(ok.status).toBe(200);
+    expect((await ok.json() as { bytes: number }).bytes).toBeGreaterThan(0);
+
+    // Early upstream 413 terminates the response and cancels the stalled upload stream without leaking a locked reader.
+    let markUploadCancelled!: () => void;
+    const uploadCancelled = new Promise<void>((r) => { markUploadCancelled = r; });
+    const stalledUntilRejected = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode('head')); },
+      cancel() { markUploadCancelled(); },
+    });
+    const earlyReject = await app.request('/api/v1/hosts/active/api/v1/reject-early', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledUntilRejected, duplex: 'half',
+    } as RequestInit);
+    expect(earlyReject.status).toBe(413);
+    expect(await earlyReject.json()).toEqual({ error: 'too large' });
+    // bound: upstream 413 termination aborts uploadAbort and cancels reader well within 2 s.
+    await Promise.race([
+      uploadCancelled,
+      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('unfinished upload reader was not cancelled')), 2_000)),
+    ]);
+    expect(stalledUntilRejected.locked).toBe(false);
+
+    // Early open 200 stream keeps uploadIdleTimeoutMs armed until the upload finishes and tears down if upload stalls.
+    let markOpenCancelled!: () => void;
+    const openCancelled = new Promise<void>((r) => { markOpenCancelled = r; });
+    const stalledWithOpenRes = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode('head')); },
+      cancel() { markOpenCancelled(); },
+    });
+    const earlyOpen = await app.request('/api/v1/hosts/active/api/v1/early-stream', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledWithOpenRes, duplex: 'half',
+    } as RequestInit);
+    expect(earlyOpen.status).toBe(200);
+    // bound: uploadIdleTimeoutMs (120 ms) fires well within 2 s, cancels the upload, and errors the truncated stream.
+    await Promise.race([
+      Promise.all([openCancelled, expect(earlyOpen.text()).rejects.toThrow(/timed out/i)]),
+      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('stalled upload after early headers did not time out')), 2_000)),
+    ]);
+    expect(stalledWithOpenRes.locked).toBe(false);
+  });
+
+  it.each(['identity', 'gzip'] as const)(
+    'bypasses main-server compression so slow text/plain streams chunk by chunk with accept-encoding: %s',
+    async (acceptEncoding) => {
+      let releaseSecond!: () => void;
+      const { app } = await rig.makeConnectedApp((_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+        res.write('A'.repeat(1024));
+        void new Promise<void>((r) => { releaseSecond = r; }).then(() => { if (!res.destroyed) res.end('B'.repeat(1024)); });
+      }, { hostId: 'active' });
+
+      const res = await app.request('/api/v1/hosts/active/api/v1/slow-text', {
+        headers: { host: '127.0.0.1:4321', 'accept-encoding': acceptEncoding },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-encoding')).toBeNull();
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      expect(new TextDecoder().decode(first.value)).toBe('A'.repeat(1024));
+      releaseSecond!();
+      const rest: string[] = [];
+      for (;;) { const next = await reader.read(); if (next.done) break; rest.push(new TextDecoder().decode(next.value)); }
+      expect(rest.join('')).toBe('B'.repeat(1024));
+    },
+  );
+
+  it('rate-limits on-demand connect in unreachable (10 s) without resetting backoff, reads hosts.json once on hot path, and skips SSH when removed before connect', async () => {
+    const { home, repoRoot, store } = rig.makeHomeAndStore();
+    const harness = await createFakeSshHarness({ mainVersion: '0.19.0-test' });
+    let manager: HostSupervisorManager | undefined;
+    try {
+      const offline = await harness.createMachine();
+      offline.unreachable = { stderr: 'ssh: connect failed', code: 255 };
+      harness.pointAlias('offline-gw', offline);
+      addHost(home, { id: 'offline-gw', sshAlias: 'offline-gw', label: 'Offline GW' });
+
+      let now = 1_000;
+      let hostsReads = 0;
+      const trackedHome = new Proxy(home, {
+        get(target, prop) {
+          if (prop === 'hosts') hostsReads++;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      const hotUp = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); });
+      const hotSup = new FakeHostSupervisor();
+      addHost(home, { id: 'online-gw', sshAlias: 'online-gw', label: 'Online GW' });
+      hotSup.setHost('online-gw', { state: 'connected', localPort: hotUp.port });
+      hostsReads = 0;
+      expect((await apiRequest(rig.makeApp(trackedHome, repoRoot, store, hotSup), '/api/v1/hosts/online-gw/api/v1/health')).status).toBe(200);
+      expect(hostsReads).toBe(1);
+      removeHost(home, 'online-gw');
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      manager = new HostSupervisorManager(trackedHome, {
+        nowMs: () => now, initialBackoffMs: 120, minBackoffMs: 120, maxBackoffMs: 120, jitterRatio: 0,
+        unreachableOnDemandCooldownMs: 10_000, bootstrapDeps: harness.bootstrapDeps(),
+      });
+      const reconcileSpy = vi.spyOn(manager, 'reconcile');
+      const syncEntrySpy = vi.spyOn(manager, 'syncHostEntry');
+      const app = rig.makeApp(trackedHome, repoRoot, store, manager, { connectTimeoutMs: 5_000 });
+
+      manager.start();
+      await waitForSupervisorSignal(manager, (s) => s === 'unreachable', 'initial attempt did not settle');
+      await new Promise<void>((r) => setImmediate(r));
+      const callsAfterBoot = harness.calls.length;
+      expect(callsAfterBoot).toBeGreaterThanOrEqual(1);
+
+      reconcileSpy.mockClear();
+      syncEntrySpy.mockClear();
+      hostsReads = 0;
+      expect((await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health')).status).toBe(502);
+      const callsAfterOnDemand = harness.calls.length;
+      expect(callsAfterOnDemand).toBeGreaterThan(callsAfterBoot);
+      expect(reconcileSpy).not.toHaveBeenCalled();
+      expect(syncEntrySpy).toHaveBeenCalledTimes(2);
+      expect(hostsReads).toBeLessThanOrEqual(2);
+
+      for (let i = 0; i < 3; i++) {
+        hostsReads = 0;
+        now += 2_000;
+        expect((await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health')).status).toBe(502);
+        expect(hostsReads).toBe(1);
+      }
+      expect(harness.calls.length).toBe(callsAfterOnDemand);
+      expect(reconcileSpy).not.toHaveBeenCalled();
+
+      const callsBeforeBackoff = harness.calls.length;
+      const backoffSettled = waitForSupervisorSignal(manager, (s) => s === 'unreachable' && harness.calls.length > callsBeforeBackoff, 'backoff timer was cancelled');
+      vi.advanceTimersByTime(120);
+      await backoffSettled;
+      await new Promise<void>((r) => setImmediate(r));
+      expect(harness.calls.length).toBeGreaterThan(callsBeforeBackoff);
+
+      const callsBeforeAfterWindow = harness.calls.length;
+      now += 11_000;
+      expect((await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health')).status).toBe(502);
+      expect(harness.calls.length).toBeGreaterThan(callsBeforeAfterWindow);
+
+      const saved = addHost(home, { id: 'raced-gw', sshAlias: 'raced-gw', label: 'Raced GW' });
+      harness.pointAlias('raced-gw', offline);
+      const callsBeforeRaced = harness.calls.length;
+      removeHost(home, 'raced-gw');
+      await manager.ensureConnected('raced-gw', saved);
+      expect(harness.calls.length).toBe(callsBeforeRaced);
+    } finally {
+      vi.useRealTimers();
+      await manager?.stop();
+      await harness.cleanup();
+    }
+  });
+});

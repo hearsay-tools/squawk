@@ -296,4 +296,94 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
     expect((await apiRequest(app, '/api/v1/p/default/automations')).status).toBe(404);
     expect((await apiRequest(app, '/api/v1/automation-checks/check-1')).status).toBe(404);
   });
+
+  it('exempts exact and pattern managesBodyLimit routes via Hono matchedRoutes while keeping the global body limit on non-exempt routes', async () => {
+    let sawServerContext = false;
+    const routes: HttpRouteDefinition[] = [
+      {
+        id: 'exact-stream',
+        method: 'POST',
+        path: '/api/v1/mcp',
+        managesBodyLimit: true,
+        handle: async (req) => Response.json({ len: Number(req.headers.get('content-length') ?? '0') }),
+      },
+      {
+        id: 'pattern-stream',
+        method: 'ALL',
+        path: '/api/v1/hosts/:hostId/api/v1/*',
+        managesBodyLimit: true,
+        handle: async (req, ctx) => {
+          sawServerContext = ctx.server !== undefined;
+          return Response.json({ len: Number(req.headers.get('content-length') ?? '0') });
+        },
+      },
+      {
+        id: 'overlap-core-stream',
+        method: 'POST',
+        path: '/api/v1/p/*',
+        managesBodyLimit: true,
+        handle: async () => Response.json({ overlapped: true }),
+      },
+      {
+        id: 'normal-handler',
+        method: 'POST',
+        path: '/api/v1/normal-handler',
+        handle: async () => Response.json({ ok: true }),
+      },
+    ];
+
+    const app = createApp({
+      home: testHome(),
+      repoRoot,
+      store,
+      manager: {} as RunManager,
+      version: '0.0.0-test',
+      httpRoutes: routes,
+    });
+
+    const overLimitHeader = String(33 * 1024 * 1024);
+    const sendOverLimit = (path: string, method = 'POST') =>
+      apiRequest(app, path, {
+        method,
+        headers: { 'content-type': 'application/octet-stream', 'content-length': overLimitHeader },
+        body: 'x',
+      });
+
+    // Exact managesBodyLimit path (`/api/v1/mcp`) skips global 32 MiB bodyLimit.
+    const exactRes = await sendOverLimit('/api/v1/mcp');
+    expect(exactRes.status).toBe(200);
+    expect(await exactRes.json()).toEqual({ len: 33 * 1024 * 1024 });
+
+    // Pattern managesBodyLimit route skips global 32 MiB bodyLimit across methods and encoded paths, and receives server context.
+    for (const [method, path] of [
+      ['POST', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['PUT', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['PATCH', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['DELETE', '/api/v1/hosts/box-1/api/v1/p/demo/upload'],
+      ['POST', '/api/v1/%68osts/box-1/api/v1/upload'],
+      ['PUT', '/api/v1/hosts/box-1/%61pi/v%31/upload'],
+      ['POST', '/api/v1/hosts/box-1/api/v1/'],
+      ['POST', '/api/v1/hosts/box-1/api/v1'],
+    ] as const) {
+      const patternRes = await sendOverLimit(path, method);
+      expect(patternRes.status, `${method} ${path}`).toBe(200);
+      expect(await patternRes.json()).toEqual({ len: 33 * 1024 * 1024 });
+    }
+    expect(sawServerContext).toBe(true);
+
+    // Non-matching paths and non-gateway routes still hit the global 32 MiB body limit (413).
+    for (const path of [
+      '/api/v1/normal-handler',
+      '/api/v1/runs',
+      '/api/v1/p/default/runs',
+      '/api/v1/hosts/box-1/api/v2/runs',
+      '/api/v1/hosts//api/v1/runs',
+      '/api/v1/hosts/box-1/api',
+      '/api/v1/hosts/box-1/api/v1/../../../runs',
+      '/api/v1/mcp/extra',
+    ]) {
+      const blocked = await sendOverLimit(path);
+      expect(blocked.status, path).toBe(413);
+    }
+  });
 });

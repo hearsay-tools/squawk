@@ -10,7 +10,8 @@ import type {
   ServerHookDefinition,
   SquawkPluginApi,
 } from '../../plugin/index.ts';
-import { createHostsRoutes } from './routes.ts';
+import { hostGatewayHttpRoute } from './gateway-routes.ts';
+import { createHostsRoutes, type HostRoutesSupervisor } from './routes.ts';
 import { getHostSupervisorManager } from './supervisor.ts';
 
 /** `hsq host`: operator CLI for `<config>/hosts.json` and remote host lifecycle. */
@@ -43,22 +44,33 @@ export const hostServerCliCommand: CliCommandDefinition = {
     (await import('./host-server-cli.ts')).runHostServerCommand(argv, env, { home: () => home(env) }),
 };
 
-/** Workspace-scoped `/api/v1/hosts` and `/api/v1/hosts/:id` HTTP route bundle. */
-export const hostsHttpRoute: HttpBundleRouteDefinition = {
-  kind: 'bundle',
-  id: 'hosts',
-  scope: 'workspace',
-  createRoutes: (context) => {
-    if (!context.server) {
-      throw new Error('HTTP routes: hosts bundle requires server plugin context.');
-    }
-    return createHostsRoutes({
-      home: context.home,
-      capabilities: context.server.capabilities,
-      supervisorManager: getHostSupervisorManager(context.server),
-    });
-  },
-};
+export interface HostsHttpRouteOptions {
+  supervisorManager?: HostRoutesSupervisor | undefined;
+  hostProjectsTimeoutMs?: number | undefined;
+}
+
+/** Workspace-scoped `/api/v1/hosts`, `/api/v1/hosts/projects`, and `/api/v1/hosts/:id` HTTP route bundle. */
+export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpBundleRouteDefinition {
+  return {
+    kind: 'bundle',
+    id: 'hosts',
+    scope: 'workspace',
+    createRoutes: (context) => {
+      if (!context.server) {
+        throw new Error('HTTP routes: hosts bundle requires server plugin context.');
+      }
+      return createHostsRoutes({
+        home: context.home,
+        capabilities: context.server.capabilities,
+        supervisorManager: options.supervisorManager ?? getHostSupervisorManager(context.server),
+        fetchApp: context.fetchApp,
+        hostProjectsTimeoutMs: options.hostProjectsTimeoutMs,
+      });
+    },
+  };
+}
+
+export const hostsHttpRoute: HttpBundleRouteDefinition = createHostsHttpRoute();
 
 /** Server lifecycle hook owning per-host SSH supervisors and local tunnel children. */
 export const hostsServerHook: ServerHookDefinition = {
@@ -72,5 +84,6 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCliCommand(hostCliCommand);
   api.registerCliCommand(hostServerCliCommand);
   api.registerHttpRoute(hostsHttpRoute);
+  api.registerHttpRoute(hostGatewayHttpRoute);
   api.registerServerHook(hostsServerHook);
 }

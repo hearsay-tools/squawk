@@ -22,10 +22,7 @@ export interface HttpRouteContext {
   readonly isHostedMode: () => boolean;
   /** Invoke the cockpit HTTP app in-process (synthetic loopback Host, no Origin). */
   fetchApp(request: Request): Promise<Response>;
-}
-
-export interface HttpRouteBundleContext extends HttpRouteContext {
-  /** Shared cockpit server context for route bundles (hearsay-tools/squawk#4442). */
+  /** Shared cockpit server context (hearsay-tools/squawk#4442, hearsay-tools/squawk#4540). */
   readonly server?: ServerPluginContext | undefined;
 }
 
@@ -40,6 +37,11 @@ export interface HttpHandlerRouteDefinition {
    * enforces auth and its own streaming body cap before buffering request bytes.
    */
   readonly managesBodyLimit?: boolean | undefined;
+  /**
+   * When true, the main server's response-compression middleware skips this route so streaming
+   * proxy responses are never buffered or re-compressed after the upstream applied `Accept-Encoding`.
+   */
+  readonly skipCompression?: boolean | undefined;
   handle(request: Request, context: HttpRouteContext): Response | Promise<Response>;
 }
 
@@ -51,7 +53,7 @@ export interface HttpBundleRouteDefinition {
    * Build the Hono sub-app mounted under `/api/v1/p/:projectId` and `/api/v1` (when `scope` is
    * `'project'`) or under `/api/v1` only (when `scope` is `'workspace'`).
    */
-  createRoutes(context: HttpRouteBundleContext): Hono<any, any, any>;
+  createRoutes(context: HttpRouteContext): Hono<any, any, any>;
 }
 
 export type HttpRouteDefinition = HttpHandlerRouteDefinition | HttpBundleRouteDefinition;
@@ -76,8 +78,14 @@ function checkHandlerShape(route: HttpHandlerRouteDefinition): void {
   if (typeof route.path !== 'string' || !route.path.startsWith(API_V1_PREFIX) || route.path.length <= API_V1_PREFIX.length) {
     throw new Error(`HTTP routes: '${route.id}' path must start with '${API_V1_PREFIX}', got ${JSON.stringify(route.path)}.`);
   }
+  if (route.path === `${API_V1_PREFIX}*`) {
+    throw new Error(`HTTP routes: '${route.id}' cannot register a root wildcard path ('${route.path}').`);
+  }
   if (route.managesBodyLimit !== undefined && typeof route.managesBodyLimit !== 'boolean') {
     throw new Error(`HTTP routes: '${route.id}' managesBodyLimit must be a boolean.`);
+  }
+  if (route.skipCompression !== undefined && typeof route.skipCompression !== 'boolean') {
+    throw new Error(`HTTP routes: '${route.id}' skipCompression must be a boolean.`);
   }
   if (typeof route.handle !== 'function') throw new Error(`HTTP routes: '${route.id}' needs a handle function.`);
 }

@@ -1,11 +1,15 @@
 // real-clock: static ISO timestamps in schema fixtures are not compared to current time
 import { describe, expect, it } from 'vitest';
 import {
+  HOST_GATEWAY_ERROR_CODES,
   HOST_NOT_CONNECTED_REASON,
   HOST_STATES,
   createHostInputSchema,
   hostEntrySchema,
+  hostGatewayErrorCodeSchema,
+  hostGatewayErrorResponseSchema,
   hostIdSchema,
+  hostProjectsEntrySchema,
   hostServerActiveTasksResultSchema,
   hostServerEnsureResultSchema,
   hostServerInstallRuntimeResultSchema,
@@ -13,6 +17,7 @@ import {
   hostServerStatusResultSchema,
   hostServerStopResultSchema,
   hostStarterInstallIdSchema,
+  hostsProjectsResponseSchema,
   hostsRegistryFileSchema,
   slugHostId,
   updateHostInputSchema,
@@ -112,5 +117,56 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(hostServerResumeResultSchema.parse({ ok: true, action: 'resume', starterInstallId: 'main-1', paused: false, wasPaused: true }).wasPaused).toBe(true);
     expect(hostServerInstallRuntimeResultSchema.parse({ ok: true, action: 'install-runtime', version: '0.19.0', runtimeDir: '/data/runtime/0.19.0', alreadyInstalled: false, prunedVersions: ['0.18.0'] }).prunedVersions).toEqual(['0.18.0']);
     expect(hostServerActiveTasksResultSchema.parse({ ok: true, action: 'active-tasks', port: 4321, activeCount: 2 }).activeCount).toBe(2);
+  });
+
+  it('validates host gateway error codes and hosts projects response contracts (hearsay-tools/squawk#4540)', () => {
+    expect(HOST_GATEWAY_ERROR_CODES).toEqual([
+      'host-unreachable',
+      'host-version-mismatch',
+      'host-not-hosted',
+      'host-identity-changed',
+      'host-several-servers',
+      'host-paused',
+      'host-upgrade-unsupported',
+      'host-unexpected-redirect',
+      'host-nested-gateway-unsupported',
+    ]);
+    for (const code of HOST_GATEWAY_ERROR_CODES) {
+      expect(hostGatewayErrorCodeSchema.parse(code)).toBe(code);
+      expect(hostGatewayErrorResponseSchema.parse({ code, error: 'Refused' }).code).toBe(code);
+    }
+    expect(hostGatewayErrorResponseSchema.safeParse({ code: 'unknown', error: 'bad' }).success).toBe(false);
+
+    const project = {
+      id: 'alpha',
+      name: 'Alpha',
+      root: '/repos/alpha',
+      addedAt: '2026-11-30T12:00:00.000Z',
+      lastOpenedAt: '2026-11-30T12:00:00.000Z',
+      source: 'local' as const,
+      status: 'ok' as const,
+    };
+    const hostEntry = hostProjectsEntrySchema.parse({
+      id: 'gpu-1',
+      label: 'GPU 1',
+      state: 'connected',
+      projects: [project],
+    });
+    expect(hostEntry.projects).toHaveLength(1);
+    const unreadableEntry = hostProjectsEntrySchema.parse({
+      id: 'gpu-2',
+      label: 'GPU 2',
+      state: 'connected',
+      projects: null,
+    });
+    expect(unreadableEntry.projects).toBeNull();
+    const response = hostsProjectsResponseSchema.parse({
+      local: { projects: [project], bootProject: 'alpha' },
+      hosts: [hostEntry, unreadableEntry, { id: 'offline-1', label: 'Offline', state: 'paused', projects: [] }],
+    });
+    expect(response.local.bootProject).toBe('alpha');
+    expect(response.hosts).toHaveLength(3);
+    expect(response.hosts[1]?.projects).toBeNull();
+    expect(response.hosts[2]?.projects).toEqual([]);
   });
 });

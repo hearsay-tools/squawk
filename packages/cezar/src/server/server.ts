@@ -21,7 +21,11 @@ import type { RunnerFactory } from '../core/agent-runner.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
-import { mountPluginHttpRoutes, mountPluginRouteBundles, pluginManagedBodyLimitPaths } from './plugin-http-routes.ts';
+import {
+  createPluginHandlerMiddlewareGates,
+  mountPluginHttpRoutes,
+  mountPluginRouteBundles,
+} from './plugin-http-routes.ts';
 import { mountPluginLiveTopics } from './plugin-live-topics.ts';
 import { attachServerAppLifecycle, createServerPluginHost } from './plugin-server-hooks.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
@@ -322,18 +326,17 @@ export function createApp(deps: ServerDeps) {
 
 
   const app = new Hono();
-  app.use('*', compression);
+  const pluginGates = createPluginHandlerMiddlewareGates();
+  app.use('*', pluginGates.bypassCompression(compression));
   // One cache per app: immutable bundle bytes and their negotiated encodings share a cap.
   // Live shell and worker files bypass it so a rebuild appears on the next request.
-  // Compression runs outside route families and leaves live event streams untouched.
+  // Compression runs outside route families and leaves live event streams and streaming
+  // proxy routes (`skipCompression`) untouched.
   const staticResponse = createStaticAssets();
 
   // Reject oversized request bodies before they reach any handler (#429). Plugin routes with
-  // `managesBodyLimit` (such as `/api/v1/mcp`) skip global 32 MiB buffering and enforce auth plus
-  // their own streaming body cap directly inside the handler.
-  const managedBodyPaths = pluginManagedBodyLimitPaths(deps.httpRoutes);
-  const globalBodyLimit = bodyLimit({ maxSize: GLOBAL_BODY_LIMIT });
-  app.use('*', (c, next) => (managedBodyPaths.has(c.req.path) ? next() : globalBodyLimit(c, next)));
+  // `managesBodyLimit` skip global 32 MiB buffering via Hono's `matchedRoutes(c)`.
+  app.use('*', pluginGates.bypassBodyLimit(bodyLimit({ maxSize: GLOBAL_BODY_LIMIT })));
 
   // Local APIs require a loopback Host, including health. Browser writes require
   // matching full authority or the verified local dev-proxy case. Health alone is
@@ -957,6 +960,9 @@ export function createApp(deps: ServerDeps) {
     squawkPort: deps.squawkPort,
     isHostedMode,
     httpRoutes: deps.httpRoutes,
+    server: serverPluginHost.context,
+    onManagedBodyLimitMounted: pluginGates.onManagedBodyLimitMounted,
+    onSkipCompressionMounted: pluginGates.onSkipCompressionMounted,
   });
 
   // ---- SPA catch-all -------------------------------------------------------

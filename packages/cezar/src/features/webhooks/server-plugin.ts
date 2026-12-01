@@ -1,6 +1,6 @@
 import type {
   HttpBundleRouteDefinition,
-  HttpRouteBundleContext,
+  HttpRouteContext,
   ServerHookDefinition,
   ServerPluginContext,
   ServerProjectStoreHandle,
@@ -68,7 +68,7 @@ function bindOrigin(state: StoreWebhookState, cockpitOrigin: Promise<string>): v
   void cockpitOrigin.then((origin) => { state.setOrigin(origin); });
 }
 
-function requireServerContext(context: HttpRouteBundleContext): ServerPluginContext {
+function requireServerContext(context: HttpRouteContext): ServerPluginContext {
   if (!context.server) throw new Error('HTTP routes: webhooks bundle requires server plugin context.');
   return context.server;
 }

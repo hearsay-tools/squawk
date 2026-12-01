@@ -33,7 +33,7 @@ describe('bundled hosts feature registration and absent-feature boot (hearsay-to
     expect(hostsPlugin).toBeDefined();
     expect(hostsPlugin?.source).toBe('bundled');
     expect(hostsPlugin?.contributions.cliCommands).toEqual(['host', 'host-server']);
-    expect(hostsPlugin?.contributions.httpRoutes).toEqual(['hosts']);
+    expect(hostsPlugin?.contributions.httpRoutes).toEqual(['hosts', 'hosts-gateway']);
     expect(hostsPlugin?.contributions.serverHooks).toEqual(['hosts']);
 
     const formatted = formatPluginReport(report);
@@ -118,6 +118,8 @@ describe('bundled hosts feature registration and absent-feature boot (hearsay-to
         version: '0.19.0-test',
       });
       expect((await apiRequest(app, '/api/v1/hosts')).status).toBe(404);
+      expect((await apiRequest(app, '/api/v1/hosts/projects')).status).toBe(404);
+      expect((await apiRequest(app, '/api/v1/hosts/box1/api/v1/health')).status).toBe(404);
       const identity = await apiRequest(app, '/api/v1/workspace/identity');
       expect(identity.status).toBe(200);
       expect(await identity.json()).toMatchObject({ version: '0.19.0-test' });

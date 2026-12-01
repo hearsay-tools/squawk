@@ -1,0 +1,150 @@
+// real-clock: runs two real Squawk HTTP servers in one process tree with HSQ_DRY_RUN=1 mock agents
+import '../../built-in-run-slots.testkit.ts';
+import '../../built-in-wait-kinds.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+sealTestRunners(claudeRunner);
+
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
+import { hostsProjectsResponseSchema } from '@open-mercato/cezar-contract/hosts';
+import { projectPaths } from '../../project-paths.ts';
+import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
+import { GatewayTestRig, TINY_PNG, waitForRunCondition } from './gateway.testkit.ts';
+
+describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () => {
+  const rig = new GatewayTestRig();
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rig.cleanup();
+  });
+
+  it(
+    'runs the full task flow (create -> ask -> answer -> diff + sandboxed files) on server B through server A gateway without touching server A task routes',
+    { timeout: 45_000 },
+    async () => {
+      vi.stubEnv('HSQ_DRY_RUN', '1');
+      vi.stubEnv('CEZ_DRY_RUN', '1');
+      vi.stubEnv('CEZ_AUTONAME', '0');
+      vi.stubEnv('HSQ_REMOTE', '1');
+
+      const {
+        mainOrigin,
+        gwBase,
+        localProject,
+        remoteProject,
+        remoteRepo,
+        localStartRun,
+        localStore,
+        mainRequestPaths,
+      } = await rig.startTwoServerGatewayFixture();
+
+      // 1. Remote health through gateway: hosted mode, no boot project, CORS dropped.
+      const healthRes = await fetch(`${gwBase}/health`);
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.headers.get('access-control-allow-origin')).toBeNull();
+      const health = healthResponseSchema.parse(await healthRes.json());
+      expect(health.bootProject).toBeNull();
+      expect(health.capabilities.localHandoff).toBe(false);
+      expect(health.capabilities.settingsAdmin).toBe(false);
+
+      // 2. GET /api/v1/hosts/projects returns local + remote projects with S1 field limits.
+      const hostsProjectsRes = await fetch(`${mainOrigin}/api/v1/hosts/projects`);
+      expect(hostsProjectsRes.status).toBe(200);
+      const rawHostsProjects = await hostsProjectsRes.json() as { hosts: Array<Record<string, unknown>> };
+      const hostsProjects = hostsProjectsResponseSchema.parse(rawHostsProjects);
+      expect(hostsProjects.local.projects.map((p) => p.id)).toContain(localProject.id);
+      expect(hostsProjects.hosts).toHaveLength(1);
+      expect(hostsProjects.hosts[0]).toMatchObject({ id: 'remote-b', state: 'connected' });
+      expect(hostsProjects.hosts[0]?.projects?.map((p) => p.id)).toEqual([remoteProject.id]);
+      expect(Object.keys(rawHostsProjects.hosts[0]!).sort()).toEqual(['id', 'label', 'projects', 'state']);
+
+      // 3. Create task on Server B through the gateway (mock:cezar-ask + mock:resume-cezar-done).
+      const createRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: mainOrigin,
+          cookie: 'session=must-not-cross',
+          authorization: 'Bearer must-not-cross',
+        },
+        body: JSON.stringify({
+          workflow: 'quick-task',
+          task: 'mock:cezar-ask mock:resume-cezar-done',
+          runner: 'claude',
+        }),
+      });
+      const createText = await createRes.text();
+      expect(createRes.status, createText).toBe(201);
+      const { id: runId } = JSON.parse(createText) as { id: string };
+      expect(runId).toBeTruthy();
+
+      // 4. Open SSE stream on the run through the gateway and confirm anti-buffering headers pass through.
+      const sseAbort = new AbortController();
+      const sseRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/events`, {
+        signal: sseAbort.signal,
+      });
+      expect(sseRes.status).toBe(200);
+      expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+      expect(sseRes.headers.get('cache-control')).toBe('no-cache, no-transform');
+      expect(sseRes.headers.get('x-accel-buffering')).toBe('no');
+      const sseReader = sseRes.body!.getReader();
+      expect((await sseReader.read()).done).toBe(false);
+      sseAbort.abort();
+      await sseReader.cancel().catch(() => undefined);
+
+      // 5. Wait for question, answer through gateway, wait for completion, and read diff.
+      const waitingRun = await waitForRunCondition(
+        `${gwBase}/p/${remoteProject.id}/runs/${runId}`,
+        (run) =>
+          run.status === 'waiting'
+          && Boolean(run.waits?.some((w) => w.kind === 'human' && w.phase === 'open' && (w.questions?.length ?? 0) > 0)),
+      );
+      expect(waitingRun.waits?.find((w) => w.kind === 'human' && w.phase === 'open')?.questions?.[0]?.question)
+        .toContain('Which test library?');
+
+      const answerRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: mainOrigin },
+        body: JSON.stringify({ text: 'Library: Vitest' }),
+      });
+      expect(answerRes.status).toBe(200);
+      expect(await answerRes.json()).toEqual({ delivered: true });
+
+      const finishedRun = await waitForRunCondition(
+        `${gwBase}/p/${remoteProject.id}/runs/${runId}`,
+        (run) => run.status === 'review' || run.status === 'done',
+      );
+      expect(finishedRun.worktreePath).toBeTruthy();
+
+      const diffRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/diff`);
+      expect(diffRes.status).toBe(200);
+      expect(await diffRes.text()).toContain('notes.md');
+
+      // 6. Sandboxed worktree image and HTML artifact keep exact CSP and nosniff headers.
+      writeFileSync(join(finishedRun.worktreePath!, 'shot.png'), TINY_PNG);
+      const rawFileRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/files?path=shot.png&raw=1`);
+      expect(rawFileRes.status).toBe(200);
+      expect(rawFileRes.headers.get('content-type')).toBe('image/png');
+      expect(rawFileRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(rawFileRes.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+
+      const htmlSource = join(rig.makeTempDir('hsq-gw-artifact-'), 'report.html');
+      writeFileSync(htmlSource, '<!doctype html><script>alert(1)</script>', 'utf8');
+      const published = await publishArtifact(artifactDirectory(projectPaths(remoteRepo).write, runId), runId, htmlSource);
+      const artifactRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/artifacts/${published.id}/download`);
+      expect(artifactRes.status).toBe(200);
+      expect(artifactRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(artifactRes.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+      expect(await artifactRes.text()).toContain('<script>alert(1)</script>');
+
+      // 7. Zero requests reached Server A's own task routes.
+      expect(localStartRun).not.toHaveBeenCalled();
+      expect(localStore.queries.listRuns()).toEqual([]);
+      expect(mainRequestPaths.filter((p) => p.startsWith('/api/v1/runs') || p.startsWith('/api/v1/p/'))).toEqual([]);
+    },
+  );
+});

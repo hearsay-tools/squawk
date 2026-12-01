@@ -1,10 +1,11 @@
-import type { Context, Hono } from 'hono';
+import type { Context, Hono, MiddlewareHandler } from 'hono';
+import { matchedRoutes } from 'hono/route';
 import {
   httpRoutesSealed,
   isHttpBundleRoute,
   registeredHttpRoutes,
   type HttpBundleRouteDefinition,
-  type HttpRouteBundleContext,
+  type HttpRouteContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
 import type { ServerPluginContext } from '../core/server-hook-registry.ts';
@@ -36,22 +37,15 @@ export interface MountPluginRouteBundlesInput extends MountPluginHttpRoutesBaseI
 
 export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseInput {
   routed: Hono;
+  /** Shared cockpit server context forwarded to handler routes. */
+  server?: ServerPluginContext | undefined;
+  /** Called with the mounted Hono handler for each route whose `managesBodyLimit` is true. */
+  onManagedBodyLimitMounted?: ((handler: unknown) => void) | undefined;
+  /** Called with the mounted Hono handler for each route whose `skipCompression` is true. */
+  onSkipCompressionMounted?: ((handler: unknown) => void) | undefined;
 }
 
-/**
- * Paths whose plugin route enforces its own auth and streaming body limit, so the global 32 MiB
- * `bodyLimit` middleware skips them instead of pre-buffering unauthenticated chunked uploads.
- */
-export function pluginManagedBodyLimitPaths(httpRoutes?: readonly HttpRouteDefinition[]): ReadonlySet<string> {
-  const routes = httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
-  const paths = new Set<string>();
-  for (const route of routes) {
-    if (!isHttpBundleRoute(route) && route.managesBodyLimit) paths.add(route.path);
-  }
-  return paths;
-}
-
-function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteBundleContext {
+function buildRouteContext(target: Hono, input: MountPluginHttpRoutesBaseInput, server?: ServerPluginContext): HttpRouteContext {
   const fetchApp = async (request: Request): Promise<Response> => {
     const headers = new Headers(request.headers);
     headers.delete('origin');
@@ -159,6 +153,34 @@ export function mountPluginRouteBundles(input: MountPluginRouteBundlesInput): vo
 }
 
 /**
+ * Middleware gates for plugin HTTP handlers that opt out of global 32 MiB body buffering
+ * (`managesBodyLimit`) or main-server response compression (`skipCompression`), decided from
+ * Hono's own `matchedRoutes(c)` so exemptions never disagree with Hono's router.
+ */
+export function createPluginHandlerMiddlewareGates() {
+  const managedBodyLimitHandlers = new Set<unknown>();
+  const skipCompressionHandlers = new Set<unknown>();
+  const bypassWhenMatched = (
+    handlers: ReadonlySet<unknown>,
+    middleware: MiddlewareHandler,
+  ): MiddlewareHandler => (c, next) => {
+    // Only exempt when the first terminal route handler (arity < 2, i.e. not a `(c, next)`
+    // middleware) is one of the registered plugin handlers, so a wildcard plugin pattern
+    // overlapping an earlier core route never strips the global cap from that core route.
+    const firstHandler = matchedRoutes(c).find((route) => route.handler.length < 2);
+    return firstHandler !== undefined && handlers.has(firstHandler.handler)
+      ? next()
+      : middleware(c, next);
+  };
+  return {
+    bypassCompression: (middleware: MiddlewareHandler) => bypassWhenMatched(skipCompressionHandlers, middleware),
+    bypassBodyLimit: (middleware: MiddlewareHandler) => bypassWhenMatched(managedBodyLimitHandlers, middleware),
+    onManagedBodyLimitMounted: (handler: unknown) => { managedBodyLimitHandlers.add(handler); },
+    onSkipCompressionMounted: (handler: unknown) => { skipCompressionHandlers.add(handler); },
+  };
+}
+
+/**
  * Mount single-path plugin HTTP handlers (hearsay-tools/squawk#4402) outside the `AppType` RPC
  * chain, after the global `/api/*` request-origin guard and before the SPA catch-all.
  */
@@ -167,9 +189,11 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): void
   const handlers = pluginHttpRoutes.filter((route) => !isHttpBundleRoute(route));
   if (handlers.length === 0) return;
 
-  const routeContext = buildRouteContext(input.routed, input);
+  const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
     const handler = (c: Context) => route.handle(c.req.raw, routeContext);
+    if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
+    if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
     else input.routed.on(route.method, route.path, handler);
   }
