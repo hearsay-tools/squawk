@@ -508,8 +508,8 @@ describe('delegation service durable authority', () => {
     vi.stubEnv('TEST_OWNED_GIT_RELEASE', release);
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     const originalCommit = f.store.workerResults.commitWorkerResult.bind(f.store.workerResults);
-    const results = vi.spyOn(f.store.workerResults, 'commitWorkerResult').mockImplementation((parentId, value, diff) => {
-      const committed = originalCommit(parentId, value, diff);
+    const results = vi.spyOn(f.store.workerResults, 'commitWorkerResult').mockImplementation((parentId, value, diff, opts) => {
+      const committed = originalCommit(parentId, value, diff, opts);
       writeFileSync(armed, '');
       return committed;
     });

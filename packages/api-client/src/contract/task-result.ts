@@ -1,1 +1,1 @@
-export * from '@open-mercato/cezar-contract/task-result';
+export * from '@open-mercato/cezar-contract/task-result'
