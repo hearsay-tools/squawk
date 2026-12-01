@@ -69,6 +69,10 @@ Some guards key on a directory, not a file, so `--moved` does not find them:
 
 A move into or out of those directories changes what these rules allow.
 
+## Codemods
+
+TypeScript 7 (the Go port, `typescript` ^7) has no JavaScript compiler API: `import('typescript')` exports only its version. Parse code for a mechanical refactor with `@babel/parser` (a root devDependency; the `typescript` plugin, plus `jsx` for `.tsx`), as `scripts/move-member.mjs` and `.github/scripts/check-clones.cjs` do; add no second parser or TypeScript version for it. To move a member behind a new field, use `scripts/move-member.mjs` ([runs store](runs-store.md)). A rewrite driven by `tsc --noEmit` output misses what `tsc` cannot see: untyped `.mjs`, `.cjs` and `.js` files, scripts in template strings, and duck-typed optional calls.
+
 ## Measuring import reach
 
 To count the test files that load a module at runtime, run `node scripts/import-reach.mjs <module>`.
