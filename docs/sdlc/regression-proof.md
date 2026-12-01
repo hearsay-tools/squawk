@@ -209,6 +209,24 @@ score. Give it a tier, or leave it out. The weekly run closes an open issue for 
 entry with a comment that states this rule. The whole-file command prints `Tier: none` for such a
 file and no target lines. A contract file still prints its consumer-test PASS or FAIL line.
 
+### Real kills, deletions and equivalent entries
+
+A pull request that kills mutants to meet a target follows these rules. Workers have written fake
+kills and false equivalence claims that sounded right (hearsay-tools/squawk#3624):
+
+- Kill a mutant only with input the product can produce. A stub, fixture or response matches what
+  the real server, browser or file system produces, and the PR names its source. If only an
+  impossible input kills a mutant, leave it surviving or delete its code. Never invent the input.
+- Before you delete code as dead or add an entry under `.github/mutants/equivalent/`, try these
+  inputs and record each outcome in the PR body: a crash between two writes, a symlink at a checked
+  path, a shared XDG root, a second concurrent writer, a retry, a hand-edited or truncated state
+  file, a dispose or cancel during a wait, and a path or process that disappears between check and
+  use. An input that reaches the code makes it live: write a test with that input.
+- A boundary or contract check (input validation, a schema parse, a path, permission or ownership
+  check, a value written to disk or sent over the API) is never equivalent.
+- A deletion changes behavior. In a campaign, the coordinator approves each deletion in writing
+  ([the mutation brief](../../.ai/skills/campaign/references/cleanup-worker-brief.md#kind-mutation)).
+
 ## Test-only fix
 
 For a **test-only fix**, run the old test over the current code, repeated as often as

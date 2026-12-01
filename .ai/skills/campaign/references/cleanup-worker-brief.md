@@ -213,4 +213,23 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
    Rescore a result made before a change to targets.json or to a record under
    .github/mutants/equivalent/ before you read any guard from it.
    If the initial test run times out, add --dry-run-timeout-minutes <n>.
+7. Kill a mutant only with input the product can produce. Every stub, fixture
+   and response matches what the real server, browser or file system produces:
+   keep every field the real response always returns, and add no size, padding
+   or layout the real browser does not render. Build a fixture from a real
+   response or the contract schema, and name that source in the PR. If only an
+   impossible input kills a mutant, leave it surviving or delete its code under
+   item 8. Never invent the input.
+8. Before you delete code as dead or add an entry under
+   .github/mutants/equivalent/, try each of these inputs and record the outcome
+   in the PR body: a crash between two writes; a symlink at a checked path; two
+   homes or tasks that share one XDG root; a second concurrent writer; a retry
+   of the same step; a hand-edited or truncated state file; a dispose or cancel
+   during a wait; a path or process that disappears between check and use. If
+   any of them reaches the code or makes the mutant observable, the code is
+   live: write a test with that input. A boundary or contract check (input
+   validation, a schema parse, a path, permission or ownership check, a value
+   written to disk or sent over the API) is never equivalent. A deletion
+   changes behavior: ask the coordinator and wait for written approval of
+   that deletion.
 ```
