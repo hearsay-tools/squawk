@@ -667,6 +667,7 @@ function forwardOverLoopback(
     );
 
     const detachAbort = () => {
+      uploadAbort.abort();
       timers.clearAll();
       request.signal.removeEventListener('abort', onClientAbort);
     };
@@ -693,16 +694,16 @@ function forwardOverLoopback(
 
     // Keep an error listener for the full lifetime of `upstreamReq` so post-response errors never throw uncaught.
     upstreamReq.on('error', () => {
+      uploadAbort.abort();
       if (!responded) {
-        uploadAbort.abort();
         detachAbort();
         settle(gatewayErrorResponse(502, { code: 'host-unreachable', error: 'Host is unreachable.' }));
       }
     });
 
     upstreamReq.once('close', () => {
+      uploadAbort.abort();
       if (!responded && !settled) {
-        uploadAbort.abort();
         detachAbort();
         settle(gatewayErrorResponse(502, { code: 'host-unreachable', error: 'Host is unreachable.' }));
       }

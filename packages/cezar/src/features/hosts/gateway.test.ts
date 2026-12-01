@@ -473,9 +473,14 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(completed).toBe(0);
   });
 
-  it('bounds stalled uploads at uploadIdleTimeoutMs without cutting moving uploads', async () => {
+  it('bounds stalled uploads at uploadIdleTimeoutMs, keeps moving uploads alive, and cancels unfinished uploads on early upstream response', async () => {
     const silent = await rig.startSilentTcpServer();
     const { app, home, supervisor } = await rig.makeConnectedApp((req, res) => {
+      if (req.url === '/api/v1/reject-early') {
+        res.writeHead(413, { 'content-type': 'application/json' });
+        res.end('{"error":"too large"}');
+        return;
+      }
       let bytes = 0;
       req.on('data', (c: Buffer) => { bytes += c.byteLength; });
       req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ bytes })); });
@@ -509,6 +514,25 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     } as RequestInit);
     expect(ok.status).toBe(200);
     expect((await ok.json() as { bytes: number }).bytes).toBeGreaterThan(0);
+
+    // Early upstream 413 terminates the response and cancels the stalled upload stream without leaking a locked reader.
+    let markUploadCancelled!: () => void;
+    const uploadCancelled = new Promise<void>((r) => { markUploadCancelled = r; });
+    const stalledUntilRejected = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode('head')); },
+      cancel() { markUploadCancelled(); },
+    });
+    const earlyReject = await app.request('/api/v1/hosts/active/api/v1/reject-early', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledUntilRejected, duplex: 'half',
+    } as RequestInit);
+    expect(earlyReject.status).toBe(413);
+    expect(await earlyReject.json()).toEqual({ error: 'too large' });
+    // bound: upstream 413 termination aborts uploadAbort and cancels reader well within 2 s.
+    await Promise.race([
+      uploadCancelled,
+      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('unfinished upload reader was not cancelled')), 2_000)),
+    ]);
+    expect(stalledUntilRejected.locked).toBe(false);
   });
 
   it.each(['identity', 'gzip'] as const)(
