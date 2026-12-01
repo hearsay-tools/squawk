@@ -664,10 +664,15 @@ export function createHostsRunsIndexSync(
       const current = cached()
       const generationChanged = (previous !== undefined && previous !== generation)
         || (current !== undefined && current.generation !== generation)
+      // If the initial HTTP snapshot started or completed before the first stream attachment, events
+      // fired in that window were neither in the snapshot nor delivered on the stream; reconcile once.
+      const coldSnapshotBeforeStream = previous === undefined
+        && (current !== undefined || indexQuery()?.state.fetchStatus === 'fetching')
       const skipDuplicate = reconciledSinceDetach && reconciler.isInFlight()
       reconciledSinceDetach = false
       if (generationChanged) seqFence.reset()
-      if ((generationChanged || awaitingReady) && !skipDuplicate) {
+      else if (coldSnapshotBeforeStream && current) seqFence.seed(current.eventSeq)
+      if ((generationChanged || awaitingReady || coldSnapshotBeforeStream) && !skipDuplicate) {
         awaitingReady = false
         void reconciler.reconcile({ hold: true })
       } else if (skipDuplicate) {
@@ -719,8 +724,11 @@ export function createHostsRunsIndexSync(
     reconcileHosts,
     reconcileFinite() {
       const current = cached()
-      if (!current || current.hosts.length === 0) return reconciler.reconcile()
-      return reconcileHosts(current.hosts.map((host) => host.id))
+      if (!current) return reconciler.reconcile()
+      const knownHosts = queryClient.getQueryData<HostsProjectsResponse>(HOSTS_PROJECTS_QUERY_KEY)?.hosts ?? []
+      const hostIds = [...new Set([...current.hosts.map((host) => host.id), ...knownHosts.map((host) => host.id)])]
+      if (hostIds.length === 0) return reconciler.reconcile()
+      return reconcileHosts(hostIds)
     },
     flush,
     stop() {

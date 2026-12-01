@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { HOSTS_REFRESH_MS, useHostsRunsIndex, useMainHosts, useMainHostsProjects } from './hosts'
+import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects } from './hosts'
 import { configureLiveSession, resetLiveSession, subscribeLive } from './live-coordinator'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
@@ -42,11 +42,11 @@ describe('hosts-changed routing, prefix isolation, and zero-host request log', (
       }
       return jsonResponse({})
     }))
+    const sync = hostsRunsIndexSync(client)
+    sync.ready('g1')
     renderHook(() => { useMainHosts(); useMainHostsProjects(); useHostsRunsIndex(true) }, { wrapper })
     await waitFor(() => expect(requests).toContain('/api/v1/hosts/runs-index'))
     const source = new EventTarget() as unknown as LiveWorkspaceSource
-    const sync = hostsRunsIndexSync(client)
-    sync.ready('g1')
     attachHostWorkspaceListeners(source, client, sync)
     requests.length = 0
 
@@ -141,9 +141,12 @@ describe('hosts-changed replaces 30 s poll at root on topics transport while kee
     renderHook(() => useHostsRunsIndex(true), { wrapper })
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(urls).toContain('/api/v1/hosts/runs-index')
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({
+      hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('p1')]), makeHostProjectsEntry('h2', 'connected', [makeProject('p2')])],
+    }))
     urls.length = 0
     await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 100) })
-    expect(urls).toContain('/api/v1/hosts/runs-index?hostId=h1')
+    expect(urls).toEqual(['/api/v1/hosts/runs-index?hostId=h1', '/api/v1/hosts/runs-index?hostId=h2'])
     unsubscribe()
   })
 })

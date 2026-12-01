@@ -356,6 +356,7 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
 
   return {
     hasHosts,
+    hostsResolved: hostPrefixed || mainHostsProjects.isSuccess,
     savedHosts,
     hostsIndex,
     remoteInput,

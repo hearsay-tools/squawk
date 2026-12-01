@@ -21,21 +21,15 @@ let browser: AgentBrowser
 
 async function createFinishedRun(origin: string, projectId: string, task: string): Promise<string> {
   const res = await fetch(`${origin}/api/v1/p/${projectId}/runs`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ task, workflow: 'quick-task' }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, workflow: 'quick-task' }),
   })
   const text = await res.text()
   expect(res.status, text).toBe(201)
   const { id } = JSON.parse(text) as { id: string }
-  await pollFor(
-    async (signal) => {
-      const run = await pollJson<{ status: string }>(`${origin}/api/v1/p/${projectId}/runs/${id}`, signal)
-      return ['done', 'review', 'failed', 'cancelled'].includes(run.status) ? true : undefined
-    },
-    () => `run ${id} on ${origin} did not finish`,
-    { timeoutMs: 30_000 },
-  )
+  await pollFor(async (signal) => {
+    const run = await pollJson<{ status: string }>(`${origin}/api/v1/p/${projectId}/runs/${id}`, signal)
+    return ['done', 'review', 'failed', 'cancelled'].includes(run.status) ? true : undefined
+  }, () => `run ${id} on ${origin} did not finish`, { timeoutMs: 30_000 })
   return id
 }
 
@@ -50,7 +44,6 @@ beforeAll(async () => {
   mkdirSync(remoteData, { recursive: true })
   initFixtureGitRepo(mainRepo, 'Local Shared App')
 
-  // Server B: remote hosted server with IDENTICAL project directory name -> identical projectId.
   const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', CEZ_AUTONAME: '0' })
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'shared-app')
   mkdirSync(remoteRepo, { recursive: true })
@@ -58,43 +51,30 @@ beforeAll(async () => {
   remoteServer = spawnFixtureServer([squawkCli, 'serve', '--no-project', '--port', '0', '--no-open'], { env: remoteEnv, stdio: 'ignore' })
   remoteOrigin = await waitForFixtureServer(remoteServer)
   const remotePort = Number(new URL(remoteOrigin).port)
-
   const regRemote = await fetch(`${remoteOrigin}/api/v1/projects`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ root: remoteRepo }),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ root: remoteRepo }),
   })
   expect(regRemote.status).toBe(200)
   const remoteProjectId = ((await regRemote.json()) as { project: { id: string } }).project.id
-
   const remoteIdentity = await getJson<{ installId: string; version: string }>(`${remoteOrigin}/api/v1/workspace/identity`)
   writeFileSync(fakeSshConfigPath, JSON.stringify({
-    remotePort,
-    remotePid: remoteServer.pid ?? process.pid,
-    remoteInstallId: remoteIdentity.installId,
-    remoteVersion: remoteIdentity.version,
-    remoteHome: join(remoteData, '.cez-home'),
-    downFile,
+    remotePort, remotePid: remoteServer.pid ?? process.pid, remoteInstallId: remoteIdentity.installId,
+    remoteVersion: remoteIdentity.version, remoteHome: join(remoteData, '.cez-home'), downFile,
   }))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
-  // Server A: main server with identical project directory name `shared-app`.
   const mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
   mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], { env: mainEnv, stdio: 'ignore' })
   mainOrigin = await waitForFixtureServer(mainServer)
-  const mainProjects = await getJson<{ bootProject: string }>(`${mainOrigin}/api/v1/projects`)
-  expect(mainProjects.bootProject).toBe(remoteProjectId)
+  expect((await getJson<{ bootProject: string }>(`${mainOrigin}/api/v1/projects`)).bootProject).toBe(remoteProjectId)
   sharedProjectId = remoteProjectId
-
   const addHost = await fetch(`${mainOrigin}/api/v1/hosts`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: 'remote-b', label: 'Remote Lab', sshAlias: 'remote-b-ssh', port: remotePort }),
   })
   expect(addHost.status).toBe(201)
   await waitForHostState(mainOrigin, 'remote-b', 'connected')
-
   browser = AgentBrowser.open(`e2e-multi-host-all-tasks-${process.pid}`)
   browser.setViewport(1440, 900)
 }, 120_000)

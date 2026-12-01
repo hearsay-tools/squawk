@@ -21,7 +21,7 @@ import { GlobalTasksRoute } from './global-tasks'
 
 interface Fixture {
   localProjects?: ProjectListEntry[]; localRuns?: RunIndexEntry[]; hostProjects?: HostProjectsEntry[]
-  hostStates?: HostRunsIndexState[]; hostRuns?: HostRunIndexEntry[]
+  hostStates?: HostRunsIndexState[]; hostRuns?: HostRunIndexEntry[]; holdHostsProjects?: Promise<void>
   failPaths?: Record<string, { status: number; body: unknown }>; hostPrefix?: string | null; initialEntry?: string
 }
 
@@ -29,24 +29,30 @@ function mountAllTasks(fixture: Fixture) {
   const requests: Array<{ method: string; url: string }> = []
   const localProjects = fixture.localProjects ?? [makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })]
   if (fixture.hostPrefix) initHostContext({ pathname: `/h/${fixture.hostPrefix}/tasks` })
+  const exactGet: Record<string, () => unknown> = {
+    '/api/v1/hosts/projects': () => makeHostsProjectsResponse({ localProjects, hosts: fixture.hostProjects ?? [] }),
+    '/api/v1/hosts/runs-index': () => makeHostsRunsIndexResponse({ hosts: fixture.hostStates ?? [], runs: fixture.hostRuns ?? [] }),
+  }
+  const suffixGet: Array<[string, () => unknown]> = [
+    ['/api/v1/projects', () => makeProjectsResponse(localProjects)],
+    ['/api/v1/health', () => makeHealthResponse(localProjects[0]?.id ?? null)],
+    ['/api/v1/runners', () => ({ runners: [] })],
+    ['/api/v1/workspace/ui-state', () => ({ taskTable: { expandedColumns: {} } })],
+    ['/api/v1/workspace/runs-index', () => ({ runs: fixture.localRuns ?? [], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g1', eventSeq: 1 })],
+  ]
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
     requests.push({ method, url })
     const fail = fixture.failPaths?.[url]
     if (fail) return jsonResponse(fail.body, fail.status)
-    if (url.endsWith('/api/v1/projects')) return jsonResponse(makeProjectsResponse(localProjects))
-    if (url.endsWith('/api/v1/health')) return jsonResponse(makeHealthResponse(localProjects[0]?.id ?? null))
-    if (url.endsWith('/api/v1/runners')) return jsonResponse({ runners: [] })
-    if (url.endsWith('/api/v1/workspace/ui-state')) return jsonResponse({ taskTable: { expandedColumns: {} } })
-    if (url === '/api/v1/hosts/projects') return jsonResponse(makeHostsProjectsResponse({ localProjects, hosts: fixture.hostProjects ?? [] }))
-    if (url === '/api/v1/hosts/runs-index') return jsonResponse(makeHostsRunsIndexResponse({ hosts: fixture.hostStates ?? [], runs: fixture.hostRuns ?? [] }))
-    if (url.endsWith('/api/v1/workspace/runs-index')) {
-      return jsonResponse({ runs: fixture.localRuns ?? [], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g1', eventSeq: 1 })
-    }
+    if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
+    const exact = exactGet[url]
+    if (exact) return jsonResponse(exact())
+    const suffix = suffixGet.find(([end]) => url.endsWith(end))
+    if (suffix) return jsonResponse(suffix[1]())
     if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })
-    if (method === 'POST') return jsonResponse({ ...makeHostRunSummary('r1', { archived: true, pinned: true }), ok: true, count: 1 })
-    return jsonResponse({})
+    return jsonResponse(method === 'POST' ? { ...makeHostRunSummary('r1', { archived: true, pinned: true }), ok: true, count: 1 } : {})
   }))
   const client = createQueryClient()
   const onRender = vi.fn()
@@ -105,12 +111,15 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/lab-off/'))).toBe(false)
   })
 
-  it('renders stale rows without ref-status fetch, honest offline/connecting/loading states (B8), and ignores removed ?host= (B5)', async () => {
+  it('keeps ?host= narrowed while discovery is pending, then renders stale/offline/connecting/loading states and drops removed ?host=', async () => {
     const proj = makeProject('p1', 'App', { repoUrl: 'https://github.com/acme/app' })
+    let releaseDiscovery!: () => void
+    const holdHostsProjects = new Promise<void>((resolve) => { releaseDiscovery = resolve })
     const { requests } = mountAllTasks({
       initialEntry: '/tasks?host=removed-host',
+      holdHostsProjects,
       localProjects: [proj],
-      localRuns: [],
+      localRuns: [{ projectId: 'p1', ...makeHostRunSummary('local-done', { status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z', title: 'Local task' }) }],
       hostProjects: [
         makeHostProjectsEntry('stale-h', 'unreachable', [proj], 'Stale Box'),
         makeHostProjectsEntry('down-h', 'unreachable', null, 'Down Box'),
@@ -125,7 +134,12 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
       ],
       hostRuns: [makeHostRunEntry('stale-h', 'p1', 'r1', { title: 'Cached stale task', pullRequestUrl: 'https://github.com/acme/app/pull/5' })],
     })
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith('/api/v1/workspace/runs-index'))).toBe(true))
+    expect(document.querySelectorAll('[data-slot="global-task-row"]')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /Archive finished/i })).toBeNull()
+    releaseDiscovery()
     await waitFor(() => expect(screen.getByText('Cached stale task')).toBeTruthy())
+    expect(screen.getByText('Local task')).toBeTruthy()
     const staleRow = document.querySelector('[data-slot="global-task-row"][data-host-id="stale-h"]') as HTMLElement
     expect(staleRow.getAttribute('data-host-stale')).toBe('true')
     expect(within(staleRow).getByText('Stale')).toBeTruthy()

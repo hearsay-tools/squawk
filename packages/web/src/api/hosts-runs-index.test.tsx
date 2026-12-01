@@ -138,10 +138,14 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
       return makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState(hostId, { stale: false })], runs: [makeHostRunEntry(hostId, 'p', 'r1', { title: 'recovered' })], generation: 'g2', eventSeq: 2 })
     })
     const sync = createHostsRunsIndexSync(client, fetchSlice, [100, 200], 500)
-    sync.ready('g1')
     let serverAnswer = makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('h1')], runs: [makeHostRunEntry('h1', 'p', 'r1')], generation: 'g1', eventSeq: 1 })
     client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, serverAnswer)
     const { queryFn, unsubscribe } = observeIndex(sync, () => serverAnswer)
+    // First stream attachment after a cold HTTP snapshot reconciles once even on same generation.
+    sync.ready('g1')
+    await vi.advanceTimersByTimeAsync(450)
+    expect(queryFn).toHaveBeenCalledTimes(1)
+    queryFn.mockClear()
 
     serverAnswer = makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('h1')], runs: [makeHostRunEntry('h1', 'p', 'r1')], generation: 'g2', eventSeq: 1 })
     sync.detach()
