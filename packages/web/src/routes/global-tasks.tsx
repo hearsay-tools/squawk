@@ -58,6 +58,7 @@ import { toast } from '@/components/ui/toaster'
 import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
 import {
   NO_FILTERS,
+  LOCAL_HOST_FILTER,
   filterGlobalTasks,
   urlStateFromSearchParams,
   urlStateToSearchParams,
@@ -310,10 +311,19 @@ export function GlobalTasksRoute() {
   const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
   const automations = useAutomationsAvailable()
-  const { filters, groupBy, view } = React.useMemo(
+  const { filters: rawFilters, groupBy, view } = React.useMemo(
     () => urlStateFromSearchParams(searchParams, automations),
     [searchParams, automations],
   )
+  // Ignore `?host=` when no remote host is known (zero hosts or `/h/<id>`) and drop removed host ids.
+  const filters = React.useMemo<GlobalTaskFilters>(() => {
+    const requestedHosts = rawFilters.hosts
+    if (!requestedHosts || requestedHosts.length === 0) return rawFilters
+    if (hostPrefixed || !remote.hasHosts) return { ...rawFilters, hosts: [] }
+    const validIds = new Set<string>([LOCAL_HOST_FILTER, ...remote.savedHosts.map((host) => host.id)])
+    const validHosts = requestedHosts.filter((id) => validIds.has(id))
+    return validHosts.length === requestedHosts.length ? rawFilters : { ...rawFilters, hosts: validHosts }
+  }, [rawFilters, hostPrefixed, remote.hasHosts, remote.savedHosts])
   const now = useNow(30_000)
 
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
@@ -559,6 +569,7 @@ export function GlobalTasksRoute() {
 
           <HostIndexStatusStrip
             entries={remote.hostStatusEntries}
+            excludedBulkHosts={bulk.excludedBulkHosts}
             error={remote.hostsIndex.error?.message}
             onRetry={remote.hostsIndex.isError ? () => { void remote.hostsIndex.refetch() } : undefined}
           />
@@ -824,7 +835,8 @@ function useStatusGroups({
   const automationTargets = React.useMemo(() => {
     const seen = new Map<string, { projectId: string; hostId?: string | undefined }>()
     for (const task of tasks) {
-      if (task.run.automationId === undefined) continue
+      // Stale remote hosts keep their cached state without firing gateway automation reads.
+      if (task.run.automationId === undefined || task.hostStale) continue
       const key = `${task.hostId ?? ''}\u0000${task.run.projectId}`
       if (!seen.has(key)) {
         seen.set(key, {

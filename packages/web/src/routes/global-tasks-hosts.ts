@@ -1,3 +1,4 @@
+/** Multi-host bulk-action and remote-host data hooks for GlobalTasksRoute (hearsay-tools/squawk#4541). */
 import * as React from 'react'
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type {
@@ -73,8 +74,13 @@ function formatBulkFailureMessage(actionLabel: string, outcome: BulkSweepOutcome
   const byHost = new Map<string, string>()
   for (const failure of outcome.failures) {
     if (byHost.has(failure.hostLabel)) continue
-    const prefix = failure.hostId ? `${failure.hostId}: ` : ''
-    const cleanMessage = prefix && failure.message.startsWith(prefix) ? failure.message.slice(prefix.length) : failure.message
+    let cleanMessage = failure.message
+    for (const prefix of [failure.hostLabel, failure.hostId]) {
+      if (prefix && cleanMessage.startsWith(`${prefix}: `)) {
+        cleanMessage = cleanMessage.slice(prefix.length + 2)
+        break
+      }
+    }
     byHost.set(failure.hostLabel, cleanMessage)
   }
   const details = [...byHost.entries()].map(([label, message]) => `${label} (${message})`).join(', ')
@@ -154,6 +160,9 @@ function uniqueBulkTargets(tasks: readonly GlobalTask[]): BulkGroupTarget[] {
   return [...map.values()]
 }
 
+const isLiveBulkTask = (task: GlobalTask): boolean =>
+  task.hostId === undefined || (task.hostState === 'connected' && !task.hostStale)
+
 export function useGlobalBulkActions({
   tasks,
   origin,
@@ -165,10 +174,26 @@ export function useGlobalBulkActions({
 }) {
   const queryClient = useQueryClient()
   const [bulkError, setBulkError] = React.useState<string | null>(null)
-  const bulkScopeTasks = React.useMemo(
+  const scopedTasks = React.useMemo(
     () => selectBulkScopeTasks(tasks, origin, filters),
     [tasks, origin, filters],
   )
+  // Leave out hosts that are not connected and live so bulk counts clear cleanly and never spam
+  // failing requests at offline/stale hosts.
+  const bulkScopeTasks = React.useMemo(
+    () => scopedTasks.filter(isLiveBulkTask),
+    [scopedTasks],
+  )
+  const excludedBulkHosts = React.useMemo(() => {
+    const names = new Set<string>()
+    for (const task of scopedTasks) {
+      if (isLiveBulkTask(task)) continue
+      if (isUnread(task.run) || (!task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status))) {
+        names.add(task.hostLabel ?? task.hostId ?? 'Remote host')
+      }
+    }
+    return [...names]
+  }, [scopedTasks])
   const bulkRuns = React.useMemo(() => bulkScopeTasks.map((task) => task.run), [bulkScopeTasks])
   const unread = React.useMemo(() => unreadDoneCount(bulkRuns), [bulkRuns])
   const finished = React.useMemo(() => finishedRunCount(bulkRuns), [bulkRuns])
@@ -235,6 +260,7 @@ export function useGlobalBulkActions({
     markReadPending: markAllRead.isPending,
     onMarkAllRead,
     onArchiveFinished,
+    excludedBulkHosts,
     bulkError,
     dismissBulkError: React.useCallback(() => setBulkError(null), []),
   }

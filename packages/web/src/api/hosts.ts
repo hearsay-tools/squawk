@@ -6,6 +6,7 @@ import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
+import { registerHostLabels } from './client-core'
 import { getMainHealth, getMainHosts, getMainHostsProjects, getMainHostsRunsIndex, getMainWorkspaceUiState } from './client-hosts'
 import {
   beginMainHostsFetch,
@@ -19,7 +20,7 @@ import { usePageActive } from './live-visibility'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync } from './runs-index-sync'
 
 const OFFLINE_POLL_MS = 3_000
-const HOSTS_REFRESH_MS = 30_000
+export const HOSTS_REFRESH_MS = 30_000
 const fetchGenByHostsData = new WeakMap<object, number>()
 
 /**
@@ -83,6 +84,7 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
     queryFn: async ({ signal }) => {
       const fetchGen = beginMainHostsFetch()
       const data = await getMainHosts({ signal })
+      registerHostLabels(data.hosts)
       fetchGenByHostsData.set(data, fetchGen)
       const hostId = getActiveHostId()
       const entry = hostId ? data.hosts.find((host) => host.id === hostId) : undefined
@@ -148,7 +150,11 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const pushDriven = hasMainWorkspaceFeed(transport)
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
-    queryFn: ({ signal }) => getMainHostsProjects({ signal }),
+    queryFn: async ({ signal }) => {
+      const data = await getMainHostsProjects({ signal })
+      registerHostLabels(data.hosts)
+      return data
+    },
     enabled,
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
@@ -173,10 +179,23 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
 export function useHostsRunsIndex(enabled: boolean) {
   const queryClient = useQueryClient()
   const sync = hostsRunsIndexSync(queryClient)
+  const pageActive = usePageActive()
+  const transport = useLiveTransport()
+  const active = enabled && !isHostPrefixed()
+  const finiteInterval = active && pageActive && transport === 'finite' ? liveRefetchInterval(HOSTS_REFRESH_MS) : false
+
+  useEffect(() => {
+    if (!finiteInterval) return
+    const timer = setInterval(() => {
+      void sync.reconcileFinite()
+    }, finiteInterval)
+    return () => clearInterval(timer)
+  }, [finiteInterval, sync])
+
   return useQuery({
     queryKey: mainQueryKeys.hostsRunsIndex,
     queryFn: ({ signal }) => getMainHostsRunsIndex({ signal }).then(sync.merge),
-    enabled: enabled && !isHostPrefixed(),
+    enabled: active,
     // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
     // structural sharing deep-walks and clones the whole array on every delta event.
     structuralSharing: false,

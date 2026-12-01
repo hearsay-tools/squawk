@@ -18,6 +18,18 @@ export interface HostIndexStatusEntry {
   kind: 'offline' | 'loading' | 'stale'
 }
 
+function hostStatusDescription(entry: HostIndexStatusEntry): string {
+  if (entry.kind === 'loading') return 'Loading tasks from this host…'
+  if (entry.kind === 'stale') {
+    return entry.state === 'connected'
+      ? 'Not live — showing last known tasks while syncing.'
+      : 'Not live — showing last known tasks.'
+  }
+  if (entry.state === 'connecting') return 'Connecting — no tasks loaded yet.'
+  if (entry.state === 'paused') return 'Paused — no tasks loaded yet.'
+  return 'Offline — no tasks loaded yet.'
+}
+
 /**
  * Compact status strip for saved remote hosts that are offline with no cached rows, still loading
  * their initial task index, or showing stale cached rows (hearsay-tools/squawk#4541).
@@ -25,14 +37,17 @@ export interface HostIndexStatusEntry {
  */
 export function HostIndexStatusStrip({
   entries,
+  excludedBulkHosts = [],
   error,
   onRetry,
 }: {
   entries: readonly HostIndexStatusEntry[]
+  /** Remote hosts left out of bulk actions because they are not connected and live. */
+  excludedBulkHosts?: readonly string[]
   error?: string | undefined
   onRetry?: (() => void) | undefined
 }) {
-  if (entries.length === 0 && !error) return null
+  if (entries.length === 0 && excludedBulkHosts.length === 0 && !error) return null
   return (
     <div
       data-slot="global-hosts-status"
@@ -72,15 +87,14 @@ export function HostIndexStatusStrip({
           ) : (
             <HostStatePill state={entry.state} />
           )}
-          <span>
-            {entry.kind === 'loading'
-              ? 'Loading tasks from this host…'
-              : entry.kind === 'stale'
-                ? 'Showing last known tasks.'
-                : 'Offline — no tasks loaded yet.'}
-          </span>
+          <span>{hostStatusDescription(entry)}</span>
         </div>
       ))}
+      {excludedBulkHosts.length > 0 ? (
+        <p data-slot="global-bulk-excluded-hosts" className="text-muted-foreground">
+          Bulk actions skip hosts that are not live: {excludedBulkHosts.join(', ')}.
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -98,20 +112,22 @@ export function BulkActionErrorAlert({
     <div
       role="alert"
       data-slot="global-bulk-error"
-      className="flex items-start justify-between gap-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 text-xs text-semantic-red"
+      className="flex items-center justify-between gap-2 rounded-lg border border-danger/35 bg-danger/10 py-1.5 pr-1.5 pl-3.5 text-xs text-semantic-red"
     >
       <span className="inline-flex min-w-0 items-start gap-2">
         <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 break-words">{message}</span>
       </span>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         aria-label="Dismiss error"
         onClick={onDismiss}
-        className="shrink-0 rounded p-0.5 text-semantic-red/80 hover:bg-danger/15 hover:text-semantic-red focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="shrink-0 text-semantic-red/80 hover:bg-danger/15 hover:text-semantic-red"
       >
         <XIcon className="size-3.5" aria-hidden="true" />
-      </button>
+      </Button>
     </div>
   )
 }

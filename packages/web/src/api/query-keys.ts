@@ -91,24 +91,16 @@ export const queryKeys = {
     prNumbers: readonly number[],
     issueNumbers: readonly number[],
     hostId?: string | undefined,
-  ) =>
-    hostId === undefined
-      ? ([
-          projectId,
-          'github',
-          'ref-status',
-          [...prNumbers].sort((a, b) => a - b).join(','),
-          [...issueNumbers].sort((a, b) => a - b).join(','),
-        ] as const)
-      : ([
-          'host',
-          hostId,
-          projectId,
-          'github',
-          'ref-status',
-          [...prNumbers].sort((a, b) => a - b).join(','),
-          [...issueNumbers].sort((a, b) => a - b).join(','),
-        ] as const),
+  ) => {
+    const tail = [
+      projectId,
+      'github',
+      'ref-status',
+      [...prNumbers].sort((a, b) => a - b).join(','),
+      [...issueNumbers].sort((a, b) => a - b).join(','),
+    ] as const
+    return hostId === undefined ? tail : (['host', hostId, ...tail] as const)
+  },
   githubComments: (kind: 'issue' | 'pr', number: number) =>
     [queryScope(), 'github', 'comments', kind, number] as const,
   /** One issue/PR by number (`GET /api/github/items/…`, #692). Scoped, so the same number in two

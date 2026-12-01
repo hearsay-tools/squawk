@@ -35,11 +35,13 @@ export interface IndexPatch {
   reconcile: boolean
 }
 
-/** A patched remote-hosts index, plus whether full or per-host reconciliation is needed. */
+/** A patched remote-hosts index, plus whether full/per-host reconciliation or projects refresh is needed. */
 export interface HostsIndexPatch {
   index: HostsRunsIndexResponse
   reconcile: boolean
   reconcileHosts: string[]
+  /** True when a row arrived for a host project not yet in `/api/v1/hosts/projects`. */
+  refreshProjects?: boolean | undefined
 }
 
 /** The overlay key of a local row: `id` is unique only within one project. */
@@ -244,6 +246,7 @@ export function applyHostsIndexBatch(
   const batch = new IndexBatch(index.runs, hostRowScope)
   let runs = index.runs
   const reconcileHosts = new Set<string>()
+  let refreshProjects = false
   for (const patch of patches) {
     if (patch.type === 'usage') {
       runs = applyScopedUsage(runs, hostScopeKey(patch.hostId, patch.project), patch.usage, batch)
@@ -256,6 +259,7 @@ export function applyHostsIndexBatch(
       continue
     }
     const known = isKnownHostProject?.(hostId, project)
+    if (patch.change.type === 'run' && known === false) refreshProjects = true
     const result = applyScopedChange(
       runs,
       patch.change,
@@ -265,7 +269,9 @@ export function applyHostsIndexBatch(
         inScope: (row) => row.hostId === hostId && row.projectId === project,
         truncated: hostState.truncated.includes(project),
         perProjectLimit: hostState.perProjectLimit,
-        isKnownScope: () => known ?? runs.some((row) => row.hostId === hostId && row.projectId === project),
+        // Keep new rows of a newly added host project instead of dropping them and looping `?hostId=`;
+        // `refreshProjects` triggers a single exact `/hosts/projects` refresh for metadata.
+        isKnownScope: () => true,
         buildRow: (run) => ({ hostId, projectId: project, ...run }),
       },
       batch,
@@ -274,7 +280,7 @@ export function applyHostsIndexBatch(
     if (result.reconcile) reconcileHosts.add(hostId)
   }
   const next = runs === index.runs ? index : { ...index, runs }
-  return { index: next, reconcile: false, reconcileHosts: [...reconcileHosts] }
+  return { index: next, reconcile: false, reconcileHosts: [...reconcileHosts], refreshProjects }
 }
 
 /**
@@ -687,7 +693,83 @@ export function mergeHostsIndexSnapshot(
   for (const [key, entry] of fenced.own) if (entry.seq <= eventSeq) overlay.changes.delete(key)
   if (fenced.covered && !fenced.missed) overlay.floor = eventSeq
   else if (overlay.lastStream === generation && overlay.floor === undefined) overlay.floor = eventSeq
-  return { index: applied.index, reconcile: fenced.missed, reconcileHosts: applied.reconcileHosts }
+  return {
+    index: applied.index,
+    reconcile: fenced.missed,
+    reconcileHosts: applied.reconcileHosts,
+    refreshProjects: applied.refreshProjects,
+  }
+}
+
+/**
+ * Reuse unchanged row object references from `previous` when merging a fresh HTTP snapshot so
+ * `structuralSharing: false` keeps WeakMap caches warm and avoids re-rendering unchanged rows.
+ */
+function reuseUnchangedRuns<R extends RunIndexEntry>(
+  previous: readonly R[],
+  incoming: R[],
+  scopeOf: (row: R) => string,
+): R[] {
+  if (previous.length === 0) return incoming
+  const positions = cachedPositions.get(previous) ?? buildIndexTables(previous, scopeOf).positions
+  let sameArray = previous.length === incoming.length
+  let reusedAny = false
+  const out: R[] = []
+  for (let i = 0; i < incoming.length; i += 1) {
+    const row = incoming[i]!
+    const prevAt = positions.get(scopeOf(row))?.get(row.id)
+    const prevRow = prevAt !== undefined ? previous[prevAt] : undefined
+    const shared = prevRow !== undefined ? (replaceEqualDeep(prevRow, row) as R) : row
+    if (shared === prevRow) reusedAny = true
+    if (sameArray && shared !== previous[i]) sameArray = false
+    out.push(shared)
+  }
+  if (sameArray) return previous as R[]
+  return reusedAny ? out : incoming
+}
+
+/** Preserve unchanged row, status-map, and truncated-list references across local index HTTP polls. */
+export function reuseSnapshotIdentity(
+  previous: RunsIndexResponse | undefined,
+  incoming: RunsIndexResponse,
+): RunsIndexResponse {
+  if (!previous || previous.generation !== incoming.generation) return incoming
+  const runs = reuseUnchangedRuns(previous.runs, incoming.runs, localRowScope)
+  const referenceStatuses = replaceEqualDeep(previous.referenceStatuses, incoming.referenceStatuses)
+  const truncated = replaceEqualDeep(previous.truncated, incoming.truncated)
+  if (
+    runs === previous.runs
+    && referenceStatuses === previous.referenceStatuses
+    && truncated === previous.truncated
+    && incoming.perProjectLimit === previous.perProjectLimit
+    && incoming.eventSeq === previous.eventSeq
+  ) {
+    return previous
+  }
+  if (runs === incoming.runs && referenceStatuses === incoming.referenceStatuses && truncated === incoming.truncated) {
+    return incoming
+  }
+  return { ...incoming, runs, referenceStatuses, truncated }
+}
+
+/** Preserve unchanged row and host-state references across remote-hosts index HTTP polls and slices. */
+export function reuseHostsSnapshotIdentity(
+  previous: HostsRunsIndexResponse | undefined,
+  incoming: HostsRunsIndexResponse,
+): HostsRunsIndexResponse {
+  if (!previous || previous.generation !== incoming.generation) return incoming
+  const runs = reuseUnchangedRuns(previous.runs, incoming.runs, hostRowScope)
+  const hosts = replaceEqualDeep(previous.hosts, incoming.hosts)
+  if (
+    runs === previous.runs
+    && hosts === previous.hosts
+    && incoming.eventSeq === previous.eventSeq
+    && incoming.warning === previous.warning
+  ) {
+    return previous
+  }
+  if (runs === incoming.runs && hosts === incoming.hosts) return incoming
+  return { ...incoming, runs, hosts }
 }
 
 /** Merge two `createdAt`-descending lists in O(n + m), preserving existing row object references. */
@@ -701,7 +783,7 @@ function mergeSortedByCreatedAt(
   let i = 0
   let j = 0
   while (i < kept.length && j < incoming.length) {
-    if ((kept[i]!.createdAt ?? '').localeCompare(incoming[j]!.createdAt) >= 0) out.push(kept[i++]!)
+    if ((kept[i]!.createdAt ?? '') >= incoming[j]!.createdAt) out.push(kept[i++]!)
     else out.push(incoming[j++]!)
   }
   while (i < kept.length) out.push(kept[i++]!)

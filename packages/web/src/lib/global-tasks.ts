@@ -342,7 +342,7 @@ const matchesTags = (task: GlobalTask, selected: readonly string[]): boolean => 
 function searchExtras(task: GlobalTask, automationName: AutomationNameOf): RunSearchExtras {
   return {
     displayTitle: runTitle(task.run),
-    projectName: task.projectName,
+    projectName: task.hostLabel ? `${task.projectName} ${task.hostLabel}` : task.projectName,
     tags: task.tags,
     // The origin line under the title names the automation, so a search can too (#1616).
     automation: task.run.automationId === undefined ? undefined : automationName(task) ?? task.run.automationId,

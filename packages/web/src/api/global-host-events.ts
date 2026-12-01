@@ -1,3 +1,4 @@
+/** Main-server multi-host SSE listener and reconciliation helpers (hearsay-tools/squawk#4541). */
 import type { QueryClient } from '@tanstack/react-query'
 import type { HostsProjectsResponse } from '@open-mercato/cezar-api-client'
 

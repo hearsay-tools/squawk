@@ -112,6 +112,18 @@ function destroyWork(value: unknown): WorkerDestroyWork | undefined {
   return typeof uncommittedFiles === 'number' && typeof commits === 'number' ? { uncommittedFiles, commits } : undefined
 }
 
+const hostLabelRegistry = new Map<string, string>()
+
+/** Record known host labels so gateway errors name the human label when available. */
+export function registerHostLabels(hosts: readonly { id: string; label: string }[]): void {
+  for (const host of hosts) hostLabelRegistry.set(host.id, host.label)
+}
+
+/** Resolve a host's display label, falling back to its id when not yet loaded. */
+export function hostLabelFor(hostId: string): string {
+  return hostLabelRegistry.get(hostId) ?? hostId
+}
+
 /** Build the ApiError for a non-2xx, preferring the server's own message and naming the host when routed through a host gateway. */
 export function errorFor(status: number, statusText: string, body: string, hostId?: string | undefined): ApiError {
   const parsed = parseJson(body)
@@ -121,7 +133,8 @@ export function errorFor(status: number, statusText: string, body: string, hostI
     // No `{ error }` — a proxy error page, an empty body, a crash. Say what we know rather
     // than leak a page of HTML into a toast.
     `${status} ${statusText || 'request failed'}`.trim()
-  const message = hostId && !rawMessage.includes(hostId) ? `${hostId}: ${rawMessage}` : rawMessage
+  const hostDisplay = hostId ? hostLabelFor(hostId) : undefined
+  const message = hostDisplay && !rawMessage.startsWith(`${hostDisplay}: `) ? `${hostDisplay}: ${rawMessage}` : rawMessage
   return new ApiError(status, message, {
     code: str(json.code),
     manual: str(json.manual),

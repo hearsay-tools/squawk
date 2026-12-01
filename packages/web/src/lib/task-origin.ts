@@ -182,11 +182,10 @@ function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readon
     const bucket = buckets[i]!
     if (bucket.length === 0) continue
     const weight = i % 10
-    if (weight === 3 && bucket.length > 1) {
+    if ((weight === 3 || weight === 4) && bucket.length > 1) {
+      // Scheduled holds sort by autoResumeAt and queued runs sort FIFO; stable sort keeps
+      // equal-timestamp ties in the exact same order as `compareRuns`.
       bucket.sort((a, b) => compareRuns(a.run, b.run, 'active'))
-    } else if (weight === 4 && bucket.length > 1) {
-      // Queued is FIFO (oldest first); reverse the createdAt-descending slice.
-      bucket.reverse()
     }
     for (const item of bucket) out.push(item)
   }

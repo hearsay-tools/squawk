@@ -601,6 +601,33 @@ function samePropsWithModel<T extends { model: TaskRowModel }>(previous: T, next
   )
 }
 
+function useTaskRowNavigation(scoped: boolean) {
+  const scopedNavigate = useScopedNavigate()
+  const routerNavigate = useRouterNavigate()
+  return (href: string, fullPage?: boolean) => {
+    if (fullPage) {
+      window.location.assign(href)
+      return
+    }
+    if (scoped) scopedNavigate(href)
+    else routerNavigate(href)
+  }
+}
+
+function taskRowDataAttributes(model: TaskRowModel, slot: string) {
+  return {
+    'data-slot': slot,
+    'data-task-row': 'true',
+    'data-status': model.run.status,
+    'data-urgent': model.urgent ? 'true' : undefined,
+    'data-run-id': model.runId,
+    'data-project': model.projectId,
+    'data-host-id': model.hostId,
+    'data-host-stale': model.hostStale ? 'true' : undefined,
+    'data-host-live': model.hostId !== undefined ? String(!model.hostStale) : undefined,
+  }
+}
+
 export const TaskTableRow = React.memo(function TaskTableRow({
   rowIndex,
   columns,
@@ -614,31 +641,14 @@ export const TaskTableRow = React.memo(function TaskTableRow({
   rowSlot: string
 }) {
   const { model, scoped } = ctx
-  const scopedNavigate = useScopedNavigate()
-  const routerNavigate = useRouterNavigate()
-  const navigateTo = (href: string, fullPage?: boolean) => {
-    if (fullPage) {
-      window.location.assign(href)
-      return
-    }
-    if (scoped) scopedNavigate(href)
-    else routerNavigate(href)
-  }
+  const navigateTo = useTaskRowNavigation(scoped)
   const hasUsageColumn = columns.some((column) => column.id === 'usage')
 
   return (
     <div
       role="row"
       aria-rowindex={rowIndex}
-      data-slot={rowSlot}
-      data-task-row="true"
-      data-status={model.run.status}
-      data-urgent={model.urgent ? 'true' : undefined}
-      data-run-id={model.runId}
-      data-project={model.projectId}
-      data-host-id={model.hostId}
-      data-host-stale={model.hostStale ? 'true' : undefined}
-      data-host-live={model.hostId !== undefined ? String(!model.hostStale) : undefined}
+      {...taskRowDataAttributes(model, rowSlot)}
       style={{ gridTemplateColumns: gridTemplate }}
       onClick={(event) => {
         if (isInteractiveTarget(event.target)) return
@@ -685,28 +695,11 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   busy: boolean
   cardSlot: string
 }) {
-  const scopedNavigate = useScopedNavigate()
-  const routerNavigate = useRouterNavigate()
-  const navigateTo = (href: string, fullPage?: boolean) => {
-    if (fullPage) {
-      window.location.assign(href)
-      return
-    }
-    if (scoped) scopedNavigate(href)
-    else routerNavigate(href)
-  }
+  const navigateTo = useTaskRowNavigation(scoped)
 
   return (
     <article
-      data-slot={cardSlot}
-      data-task-row="true"
-      data-status={model.run.status}
-      data-urgent={model.urgent ? 'true' : undefined}
-      data-run-id={model.runId}
-      data-project={model.projectId}
-      data-host-id={model.hostId}
-      data-host-stale={model.hostStale ? 'true' : undefined}
-      data-host-live={model.hostId !== undefined ? String(!model.hostStale) : undefined}
+      {...taskRowDataAttributes(model, cardSlot)}
       onClick={(event) => {
         if (isInteractiveTarget(event.target)) return
         navigateTo(model.href, model.fullPageNav)

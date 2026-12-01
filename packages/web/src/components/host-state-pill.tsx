@@ -60,12 +60,12 @@ export function HostBadge({
 }
 
 /**
- * Shared visual treatment for stale cached rows of a disconnected remote host
- * (hearsay-tools/squawk#4541). Reuses the neutral hollow-ring `<Pill>` grammar used for `Not live`.
+ * Shared visual treatment for non-live cached rows of a remote host (hearsay-tools/squawk#4541).
+ * Reuses the neutral hollow-ring `<Pill>` grammar used for `Not live` — distinct from host state.
  */
 export function HostStalePill({
   label = 'Stale',
-  title = 'Host is offline — showing last known tasks',
+  title = 'Not live — showing last known tasks',
   className,
 }: {
   label?: string
