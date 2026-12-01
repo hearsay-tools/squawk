@@ -48,15 +48,21 @@ export function HostBoundary({
     )
   }
 
-  if (hostsQuery.data) {
-    const known = hostsQuery.data.hosts.some((host) => host.id === hostId)
-    if (!known) {
-      return (
-        <div className="min-h-dvh bg-background text-foreground">
-          <UnknownHostRoute hostId={hostId} hosts={hostsQuery.data.hosts} />
-        </div>
-      )
-    }
+  if (hostsQuery.isError || !hostsQuery.data) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground">
+        <UnknownHostRoute hostId={hostId} hosts={[]} />
+      </div>
+    )
+  }
+
+  const known = hostsQuery.data.hosts.some((host) => host.id === hostId)
+  if (!known) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground">
+        <UnknownHostRoute hostId={hostId} hosts={hostsQuery.data.hosts} />
+      </div>
+    )
   }
 
   return <>{children}</>

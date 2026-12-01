@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { getHealth } from '@/api/client'
 import { mainQueryKeys, useActiveHostStatus } from '@/api/hosts'
@@ -22,6 +22,11 @@ export function HostOfflineBanner() {
   const queryClient = useQueryClient()
   const [checking, setChecking] = useState(false)
   const [checkedFeedback, setCheckedFeedback] = useState<{ label: string; count: number } | null>(null)
+  const isOffline = Boolean(status?.offline)
+
+  useEffect(() => {
+    if (!isOffline) setCheckedFeedback(null)
+  }, [isOffline])
 
   if (!status || !status.offline || status.state === null) return null
 
