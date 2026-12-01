@@ -183,8 +183,9 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     const C = await child(W.w);
     const blockers = () => {
       const ids = supervisedReceipts(run(f.parent.id), W.id).map(receipt => receipt.workerId);
-      return parentReadiness(run(W.id), f.parent.id, ids.map(workerId => ({ workerId, run: f.store.getRun(workerId),
-        terminated: f.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete', result: f.store.workerResults.readWorkerResult(f.parent.id, workerId) })));
+      return parentReadiness(run(W.id), run(f.parent.id), ids.map(workerId => ({ workerId, run: f.store.getRun(workerId),
+        terminated: f.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete',
+        legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, workerId) })));
     };
     expect(blockers()).toEqual([{ workerId: C.id, reason: 'outstanding' }]);
     await C.finish();

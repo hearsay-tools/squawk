@@ -406,7 +406,7 @@ export class WorkerCleanup {
         workspace: { ...workspace, state: removed ? 'deleted' : evidence.result.workspace.state },
         head: removed ? { state: 'deleted', reason: 'missing', ...('sha' in evidence.result.head ? { sha: evidence.result.head.sha } : {}) } : evidence.result.head,
         diff: evidence.result.diff.state === 'available' ? { ...evidence.result.diff, snapshotId: randomUUID() } : evidence.result.diff,
-      }, evidence.diffSnapshot);
+      }, evidence.diffSnapshot, { acknowledge: result.state === 'complete', retainOnParent: result.state === 'complete' });
       project.manager.reconcileWorkerWaits(evidence.result.parentRunId);
       return result;
     };

@@ -180,6 +180,21 @@ describe('workers', () => {
     expect([none, current, older].map((worker) => [workers.get(worker.id)!.revision, workers.get(worker.id)!.collected])).toEqual([[0, false], [2, true], [2, false]]);
   });
 
+  it('tracks collected state from root.workerAcknowledgements and keeps unacknowledged stored results uncollected', () => {
+    const root = makeRoot();
+    const acknowledged = makeWorker(root, { status: RUN_STATUS.review });
+    const storedOnly = makeWorker(root, { status: RUN_STATUS.review });
+    const staleAck = makeWorker(root, { status: RUN_STATUS.review });
+    (staleAck.delegation as { executionRevision?: number }).executionRevision = 1;
+    storedOnly.result = { revision: 0, snapshotId: randomUUID(), observedAt: iso(-1_000), lastExecutionOutcome: 'review-ready' };
+    root.workerAcknowledgements = [
+      { workerId: acknowledged.id, revision: 0, status: RUN_STATUS.review, observedAt: iso(-1_000) },
+      { workerId: staleAck.id, revision: 0, status: RUN_STATUS.review, observedAt: iso(-2_000) },
+    ];
+    const workers = new Map(card([root, acknowledged, storedOnly, staleAck], root.id).workers.map((worker) => [worker.runId, worker]));
+    expect([acknowledged, storedOnly, staleAck].map((worker) => workers.get(worker.id)!.collected)).toEqual([true, false, false]);
+  });
+
   it('gives a worker its own rung and wait', () => {
     const root = makeRoot({ status: RUN_STATUS.waiting, waits: [makeWorkerWait()] });
     const worker = makeWorker(root, { status: RUN_STATUS.waiting });

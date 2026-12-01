@@ -138,7 +138,7 @@ describe('parent-owned collected worker results', () => {
   it.each(['write', 'fsync'] as const)('removes temporary snapshots and closes descriptors after %s failure while retaining the previous result', async operation => {
     const run = await worker(); f.store.eventLog.appendEvent(run.id, { type: 'text', text: 'Retained evidence' });
     const first = await f.service.collect(f.caller, { workerId: run.id });
-    const dir = join(f.root, '.ai/cezar/runs', `${f.parent.id}-worker-results`);
+    const dir = join(f.root, '.ai/cezar/runs', `${run.id}-results`);
     const before = readdirSync(dir);
     let descriptor: number | undefined;
     if (operation === 'write') vi.mocked(writeFileSync).mockImplementationOnce(file => {
@@ -252,12 +252,14 @@ describe('unchanged worker results (hearsay-tools/cezarion#879)', () => {
     const before = files();
     vi.mocked(fsyncSync).mockClear();
     const commits = vi.spyOn(f.store, 'commitDelegation');
+    const persists = vi.spyOn(runPersistence(f.store), 'persist');
     const kept = f.store.workerResults.commitWorkerResult(f.parent.id, later(result), diff);
     expect(kept).toEqual(f.store.workerResults.readWorkerResult(f.parent.id, workerId));
     expect(kept.observedAt).toBe(result.observedAt);
     expect(files()).toEqual(before);
     expect(fsyncSync).not.toHaveBeenCalled();
     expect(commits).not.toHaveBeenCalled();
+    expect(persists).not.toHaveBeenCalled();
   });
 
   it('changed diff bytes or a changed field still write a new snapshot', async () => {

@@ -113,6 +113,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(reopened.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
     expect(reopened.retention.deleteRun(f.parent.id)).toBe(true);
     expect(existsSync(join(files, `${f.parent.id}-worker-results`))).toBe(false);
+    expect(existsSync(join(files, `${workerId}-results`))).toBe(false);
     reopened.persistence.flush();
   });
   it('keeps updated delegation.results when deleting a worker whose settled parent is cold', async () => {
@@ -227,6 +228,7 @@ describe('verified destruction retains results through explicit history deletion
     });
     expect(f.store.retention.deleteRun(f.parent.id)).toBe(false);
     expect(existsSync(join(files, `${f.parent.id}-worker-results`))).toBe(false);
+    expect(existsSync(join(files, `${workerId}-results`))).toBe(false);
     fault.mockRestore();
     f.store.close(); // a restart: the old store must not still own the parent's family
     const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
