@@ -214,6 +214,24 @@ test('a Vitest worker that exits on its own is reported with its exit code and s
   for (const item of children) item.emit('exit', null, 'SIGKILL');
   assert.deepEqual(exits, [{ pid: 1, code: null, signal: 'SIGKILL' }]);
 
+  // Vitest's pool runner holds this listener while the worker runs and removes it before it stops
+  // the worker.
+  const emitUnexpectedExit = () => {};
+  const running = item => item.on('exit', emitUnexpectedExit);
+  const ended = [
+    // Merge-group run 46038451185: worker 36091 answered Vitest's stop request and exited with
+    // code 0 before kill() reached it.
+    child(36091, '/n/vitest/dist/workers/forks.js'),
+    running(child(5, '/n/vitest/dist/workers/forks.js')),
+    child(6, '/n/vitest/dist/workers/forks.js'),
+  ];
+  for (const item of ended) channel('child_process').publish({ process: item });
+  ended[0].emit('exit', 0, null);
+  ended[1].emit('exit', 0, null);
+  ended[2].emit('exit', 1, null);
+  assert.deepEqual(exits.slice(1), [{ pid: 5, code: 0, signal: null }, { pid: 6, code: 1, signal: null }],
+    'a clean exit after Vitest stops the worker is no death; a clean exit while it runs, or a nonzero code, is');
+
   const instance = await reporter();
   instance.exits.push(exits[0], { pid: 4, code: 134, signal: null });
   const result = finish(instance);
@@ -269,6 +287,33 @@ export default defineConfig({ test: { include: ['*.test.ts'], reporters: ['defau
     assert.equal((output.match(/exited unexpectedly: exit code/g) ?? []).length, 1, 'workers Vitest stopped itself are not reported');
     // The merge-group rerun reset reads this list to name the file in the flake report.
     assert.equal(readFileSync(join(probe, 'node_modules/.vite/vitest/file-duration-cap.txt'), 'utf8'), `${join(probe, 'dies.test.ts')}\n`);
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+});
+
+test('a real Vitest run names a worker that exits with code 0 while its file runs', () => {
+  const root = resolve(__dirname, '../..');
+  mkdirSync(join(root, '.ai/qa'), { recursive: true });
+  const probe = mkdtempSync(join(root, '.ai/qa/vitest-exit-zero-'));
+  try {
+    writeFileSync(join(probe, 'passes.test.ts'), `import { test, expect } from 'vitest'
+test('passes', () => expect(1).toBe(1))
+`);
+    // Vitest replaces process.exit inside a test file; reallyExit ends the worker with code 0 anyway.
+    writeFileSync(join(probe, 'exits.test.ts'), `import { test } from 'vitest'
+process.reallyExit(0)
+test('never runs', () => {})
+`);
+    writeFileSync(join(probe, 'vitest.config.mjs'), `import { defineConfig } from 'vitest/config'
+import Reporter from ${JSON.stringify(reporterUrl)}
+export default defineConfig({ test: { include: ['*.test.ts'], reporters: ['default', new Reporter()] } })
+`);
+    const result = spawnSync(join(root, 'node_modules/.bin/vitest'), ['run', '--config', join(probe, 'vitest.config.mjs')], { cwd: probe, encoding: 'utf8' });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, 1, output);
+    assert.match(output, /Vitest test files that did not finish:\nexits\.test\.ts: did not finish; the run ended before the file reported a result\nVitest worker \d+ exited unexpectedly: exit code 0, signal none\n/);
+    assert.equal((output.match(/exited unexpectedly: exit code/g) ?? []).length, 1, 'workers Vitest stopped itself are not reported');
   } finally {
     rmSync(probe, { recursive: true, force: true });
   }
