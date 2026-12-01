@@ -496,8 +496,10 @@ are stable.
       `hsq task log`, so the Squawk tools are reachable. (c) Start a second task whose prompt
       runs `sh -c 'sleep 299.7; true'` as one foreground shell call, not in the background and
       not through `hsq job`: a job outlives its task by design, and some CLIs refuse a bare
-      `sleep`. Once `pgrep -a -x sleep` lists `sleep 299.7`, `hsq task stop` the task; that
-      process must then be gone. `pgrep -f` also matches the shell that runs the check. (d)
+      `sleep`. List the cockpit server's descendant processes before the task starts, and again
+      once `pgrep -a -x sleep` lists `sleep 299.7` (`pgrep -f` also matches the shell that runs
+      the check). The new ones are the task's: the runner CLI, its tool processes, the shell
+      and the `sleep`. `hsq task stop` the task; every one of them must then be gone. (d)
       `git -C <worktree> status --porcelain` is empty, and the branch holds only the prompt's
       commit: no runner or skill file and no autosave commit.
     - **Record** the commands, the runner CLI version (`<bin> --version`), the model id and each
