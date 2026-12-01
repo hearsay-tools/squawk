@@ -7,12 +7,14 @@
 // TypeScript 7 has no JavaScript compiler API, so the script parses with `@babel/parser` and has
 // no types. It rewrites `<receiver>.<member>` to `<receiver>.<segment>.<member>` only where the
 // receiver's source text, without whitespace and with any parentheses, equals a `--receiver`
-// value; an optional call keeps its guard on the segment (`store.claims?.m?.()`). Every other site is listed with its file,
-// line, kind and the reason it was left: another receiver (the typecheck judges it), a
-// `.bind(...)` whose argument is not the receiver, an object or class key (a fake or stub), a
-// string or template literal (a child-process script, a `Pick<…, 'member'>`), and a file that
-// does not parse. A site in a `.js`, `.mjs` or `.cjs` file is marked untyped: `tsc` never checks
-// it. Without `--write` nothing changes. A site that already reads `<receiver>.<segment>.<member>`
+// value. An optional site keeps its guard on the segment (`store.claims?.m?.()`), and the first
+// argument of `.bind`, `.call` or `.apply` moves with the member when it is the receiver. Every
+// other site is listed with its file, line, kind and the reason it was left: another receiver
+// (the typecheck judges it), a `.bind`, `.call` or `.apply` whose first argument is not the
+// receiver, an object or class key (a fake or stub), a string or template literal (a
+// child-process script, a `Pick<…, 'member'>`), and a file that does not parse. A site in a
+// `.js`, `.mjs` or `.cjs` file is marked untyped: `tsc` never checks it. Without `--write`
+// nothing changes. A site that already reads `<receiver>.<segment>.<member>`
 // is skipped, so a second run rewrites nothing.
 //
 // It reads every tracked and untracked, not ignored, file of the checkout, as scripts/readers.mjs does.
@@ -31,7 +33,7 @@ const USAGE = 'Usage: node scripts/move-member.mjs <member…> --to <segment> [-
 
 const REASONS = {
   receiver: 'another receiver: the typecheck decides it',
-  bind: 'bind receiver mismatch: the bound object is not the receiver',
+  this: 'this mismatch: the first argument of .bind, .call or .apply is not the receiver',
   key: 'object or class key: a fake, stub or destructuring may need the member under the segment',
   string: 'string literal: a key name, a Pick<…> or a script in a string',
   template: 'template literal: a script or code built in a string',
@@ -90,7 +92,10 @@ const isMember = node => node?.type === 'MemberExpression' || node?.type === 'Op
 const isCall = node => node?.type === 'CallExpression' || node?.type === 'OptionalCallExpression';
 const isKeyed = node => /^(?:Object(?:Property|Method)|Class(?:Property|Method|PrivateProperty|AccessorProperty)|TSPropertySignature|TSMethodSignature)$/.test(node?.type ?? '');
 
-const isBindName = member => (member.computed ? member.property?.type === 'StringLiteral' && member.property.value : member.property?.name) === 'bind';
+const THIS_METHODS = new Set(['bind', 'call', 'apply']);
+
+/** The name of a member's property: an identifier, or a string literal in brackets. */
+const propertyName = member => (member.computed ? member.property?.type === 'StringLiteral' && member.property.value : member.property?.name);
 
 /** The node's parent past any parentheses, and the outermost parenthesized node below it. */
 function outer(node, parents) {
@@ -100,19 +105,40 @@ function outer(node, parents) {
   return { inner, parent };
 }
 
-/** The call of `<node>.bind(...)`, through parentheses around the member or the bind. */
-function bindCall(node, parents) {
+/** `<node>.bind(...)`, `.call(...)` or `.apply(...)`: the call that sets `this`, through parentheses. */
+function thisCall(node, parents) {
   const member = outer(node, parents);
-  if (!isMember(member.parent) || member.parent.object !== member.inner || !isBindName(member.parent)) return undefined;
+  if (!isMember(member.parent) || member.parent.object !== member.inner || !THIS_METHODS.has(propertyName(member.parent))) return undefined;
   const call = outer(member.parent, parents);
-  return isCall(call.parent) && call.parent.callee === call.inner ? call.parent : undefined;
+  return isCall(call.parent) && call.parent.callee === call.inner ? { member: member.parent, call: call.parent } : undefined;
 }
 
 function memberKind(node, parents) {
-  if (bindCall(node, parents)) return 'bind';
+  const explicit = thisCall(node, parents);
+  if (explicit) return `.${propertyName(explicit.member)}`;
   const { inner, parent } = outer(node, parents);
   if (isCall(parent) && parent.callee === inner) return node.optional || parent.optional ? 'optional' : 'call';
   return node.optional ? 'optional' : 'reference';
+}
+
+/** The edit that puts the segment after the receiver. A guarded site keeps its absence guard on
+ *  the segment: `store.m?.()` reads `store.claims?.m?.()`, so a store without it still answers
+ *  undefined. */
+function segmentEdit(node, segment, guarded) {
+  const insert = node.optional ? `?.${segment}` : `.${segment}`;
+  return guarded ? { at: node.object.end, end: node.property.start, text: `${insert}?.` } : { at: node.object.end, text: insert };
+}
+
+/** A `.bind`, `.call` or `.apply` site: its `this` argument moves with the member, or the site is
+ *  reported when that argument is not the receiver. */
+function thisSite(node, parents, site, segment) {
+  const { member, call } = thisCall(node, parents);
+  const [argument] = call.arguments;
+  const self = argument && argument.type !== 'SpreadElement' ? site.source.slice(argument.start, argument.end).replace(/\s+/g, '') : undefined;
+  const { source: _source, ...rest } = site;
+  if (self !== site.receiver) return { ...rest, reason: 'this' };
+  const guarded = Boolean(node.optional || member.optional || call.optional);
+  return { ...rest, edits: [segmentEdit(node, segment, guarded), { at: argument.end, text: `.${segment}` }] };
 }
 
 function memberSite(node, parents, context) {
@@ -122,15 +148,8 @@ function memberSite(node, parents, context) {
   const kind = memberKind(node, parents);
   const site = { kind, start: node.start, receiver };
   if (!receivers.includes(receiver)) return { ...site, reason: 'receiver' };
-  const insert = node.optional ? `?.${segment}` : `.${segment}`;
-  // An optional call or access keeps its absence guard on the new segment: `store.m?.()` reads
-  // `store.claims?.m?.()`, so a store without the segment still answers undefined.
-  if (kind === 'optional') return { ...site, edits: [{ at: node.object.end, end: node.property.start, text: `${insert}?.` }] };
-  if (kind !== 'bind') return { ...site, edits: [{ at: node.object.end, text: insert }] };
-  const [argument, ...rest] = bindCall(node, parents).arguments;
-  const bound = argument && !rest.length ? source.slice(argument.start, argument.end).replace(/\s+/g, '') : undefined;
-  if (bound !== receiver) return { ...site, reason: 'bind' };
-  return { ...site, edits: [{ at: node.object.end, text: insert }, { at: argument.end, text: `.${segment}` }] };
+  if (kind.startsWith('.')) return thisSite(node, parents, { ...site, source }, segment);
+  return { ...site, edits: [segmentEdit(node, segment, kind === 'optional')] };
 }
 
 function textSite(node, kind, context) {

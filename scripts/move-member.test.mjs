@@ -51,21 +51,21 @@ test('optional calls keep their optional chain and guard the new segment', () =>
 test('a bind to the receiver binds the segment; a bind to another object is a mismatch', () => {
   const { sites, output } = scan('const a = store.writeRefusal.bind(store);\nconst b = store.writeRefusal.bind(other);\nconst c = store.writeRefusal.bind();\n');
   assert.equal(output, 'const a = store.claims.writeRefusal.bind(store.claims);\nconst b = store.writeRefusal.bind(other);\nconst c = store.writeRefusal.bind();\n');
-  assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', false, 'bind']]);
+  assert.deepEqual(summary(sites), [['.bind', true, undefined], ['.bind', false, 'this'], ['.bind', false, 'this']]);
 });
 
 test('a bind through an optional member or a string key is still a bind', () => {
   const { sites, output } = scan("store?.writeRefusal.bind(store);\nstore?.writeRefusal.bind(other);\nstore.writeRefusal['bind'](store);\nstore.writeRefusal[bind](store);\n");
   assert.equal(output, "store?.claims?.writeRefusal.bind(store.claims);\nstore?.writeRefusal.bind(other);\nstore.claims.writeRefusal['bind'](store.claims);\nstore.claims.writeRefusal[bind](store);\n");
-  assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', true, undefined], ['reference', true, undefined]]);
+  assert.deepEqual(summary(sites), [['.bind', true, undefined], ['.bind', false, 'this'], ['.bind', true, undefined], ['reference', true, undefined]]);
 });
 
 test('a bind through parentheses around the member or the bind is still a bind', () => {
   const source = '(store.writeRefusal).bind(store);\n(store.writeRefusal).bind(other);\n(store.writeRefusal.bind)(store);\n(store.writeRefusal)(id);\n';
   const { sites, output } = scan(source);
   assert.equal(output, '(store.claims.writeRefusal).bind(store.claims);\n(store.writeRefusal).bind(other);\n(store.claims.writeRefusal.bind)(store.claims);\n(store.claims.writeRefusal)(id);\n');
-  assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', true, undefined], ['call', true, undefined]]);
-  assert.deepEqual(summary(scan(output).sites), [['bind', false, 'bind']]);
+  assert.deepEqual(summary(sites), [['.bind', true, undefined], ['.bind', false, 'this'], ['.bind', true, undefined], ['call', true, undefined]]);
+  assert.deepEqual(summary(scan(output).sites), [['.bind', false, 'this']]);
 });
 
 test('a parenthesized receiver is never rewritten inside its parentheses', () => {
@@ -89,6 +89,20 @@ test('member names with $ match as whole names', (t) => {
   assert.deepEqual(changed, ['src/a.ts']);
   assert.equal(sites.length, 2);
   assert.equal(readFileSync(join(root, 'src/a.ts'), 'utf8'), 'store.claims.$get();\nstore.claims.read$();\nstore.xget();\n');
+});
+
+test('call and apply move their this argument like bind, and report another this', () => {
+  const source = 'store.writeRefusal.call(store, id);\nstore.writeRefusal.apply(store, [id]);\nstore.writeRefusal.call(other, id);\nstore.writeRefusal.apply(...args);\nstore.writeRefusal.bind(store, id);\n';
+  const { sites, output } = scan(source);
+  assert.equal(output, 'store.claims.writeRefusal.call(store.claims, id);\nstore.claims.writeRefusal.apply(store.claims, [id]);\nstore.writeRefusal.call(other, id);\nstore.writeRefusal.apply(...args);\nstore.claims.writeRefusal.bind(store.claims, id);\n');
+  assert.deepEqual(summary(sites), [['.call', true, undefined], ['.apply', true, undefined], ['.call', false, 'this'], ['.apply', false, 'this'], ['.bind', true, undefined]]);
+});
+
+test('an optional bind, call or apply keeps its absence guard on the segment', () => {
+  const source = 'store.writeRefusal?.bind(store);\nstore.writeRefusal?.call(store, id);\nstore.writeRefusal.bind?.(store);\n';
+  const { output } = scan(source);
+  assert.equal(output, 'store.claims?.writeRefusal?.bind(store.claims);\nstore.claims?.writeRefusal?.call(store.claims, id);\nstore.claims?.writeRefusal.bind?.(store.claims);\n');
+  assert.equal(new Function('store', 'return store.claims?.writeRefusal?.bind(store.claims);')({}), undefined);
 });
 
 test('an unbound reference is rewritten and reported as a reference', () => {
