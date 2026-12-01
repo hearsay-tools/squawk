@@ -64,7 +64,8 @@
 @media (max-width: 767px) {
   .new-task-composer { gap: 10px; }
   .new-task-editor > div:has([data-slot='composer-footer-start']) { padding: 0; }
-  .new-task-editor [data-slot='composer-footer-start'] { padding-block: 8px; }
+  /* Attach, the mic, Template and Skill fit one row at 390px. */
+  .new-task-editor [data-slot='composer-footer-start'] { padding-block: 8px; gap: 6px; }
   .new-task-agent-options button { border-color: var(--border); }
 }
 

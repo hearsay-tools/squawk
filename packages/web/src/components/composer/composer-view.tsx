@@ -208,10 +208,6 @@ export function composerShowSend(primaryStop: boolean, primaryFinish: boolean): 
   return !primaryStop && !primaryFinish
 }
 
-export function composerDictationInTools(executionOptions: ReactNode, sessionControls: ReactNode): boolean {
-  return Boolean(executionOptions) || Boolean(sessionControls)
-}
-
 export function composerEmptyMenuCopy(trigger: string | undefined, skillsPending: boolean): string {
   if (trigger === '@') return 'No files seen in this session yet — full file search arrives with the Files tab.'
   return skillsPending ? 'Loading skills…' : 'No matching skills.'
@@ -295,7 +291,7 @@ export function composerStopClass(labelledStop: boolean): string {
 }
 
 export function composerFooterStartClass(executionOptions: ReactNode): string {
-  return cn('flex min-w-0 flex-wrap items-center gap-1', executionOptions && 'w-full')
+  return cn('flex min-w-0 flex-wrap items-center gap-2', executionOptions && 'w-full')
 }
 
 /** The outlined icon square (Button size `icon`) that Attach and Dictation share on every composer. */
