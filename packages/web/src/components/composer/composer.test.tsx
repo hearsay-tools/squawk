@@ -831,8 +831,8 @@ describe('host seams (R4: the /new hero)', () => {
     expect((screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement).value).toBe('precious words')
   })
 
-  it.each([
-    { state: 'a running thread (Stop, no pickers)', props: { onStop: () => undefined, stopOnEmpty: true } },
+  it.each<{ state: string; props: Partial<ComposerProps> }>([
+    { state: 'a running thread (Stop, no pickers)', props: { onStop: () => Promise.resolve(), stopOnEmpty: true } },
     { state: 'a reply (no Stop, no pickers)', props: {} },
     { state: 'a finished thread (pickers)', props: { sessionControls: <button type="button">pickers</button>, allowEmptySubmit: true, emptySubmitLabel: 'Continue' } },
   ])('puts the mic beside Attach in $state', ({ props }) => {
