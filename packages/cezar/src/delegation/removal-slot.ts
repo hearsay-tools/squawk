@@ -1,21 +1,14 @@
-import type { ReclaimContext, ReclaimPreparation } from '../runs/removal-slots.ts';
-import type { RunRecord } from '../runs/store.ts';
-import { collectWorkerEvidence } from './results.ts';
+import type { WorkerWorkspaceEvidenceAdapter } from '../runs/worker-workspace-evidence-registry.ts';
+import { workspaceDirectoryRemoved, workspaceKindOf } from './workspace-kinds.ts';
 
-/** Snapshot parent-owned worker evidence before the checkout goes. A collect/commit failure
- *  returns false so the directory is left for the next pass. */
-async function preserveWorkerResult(repoRoot: string, store: ReclaimContext['store'], run: RunRecord): Promise<boolean> {
-  if (run.delegation?.role !== 'worker') return true;
-  const evidence = await collectWorkerEvidence(repoRoot, store, run);
-  store.workerResults.commitWorkerResult(run.delegation.parentRunId, evidence.result, evidence.diffSnapshot);
-  return evidence.diffSnapshot !== undefined || evidence.result.diff.state === 'available';
-}
-
-/** The reclaim preparation of workers: an owned worker's evidence is saved before its worktree goes.
- *  A worker whose evidence could not be saved keeps its worktree until the next pass. */
-export const workerEvidencePreparation: ReclaimPreparation = {
-  name: 'worker evidence',
-  async prepare(run, { repoRoot, store }) {
-    if (!(await preserveWorkerResult(repoRoot, store, run))) throw new Error('Worker evidence was not saved');
-  },
+/**
+ * Worker-specific workspace evidence adapter registered at boot (`built-in-run-slots.ts`) so core
+ * task result building and reclaim preparation read worker workspaces without importing `delegation/`.
+ */
+export const workerWorkspaceEvidence: WorkerWorkspaceEvidenceAdapter = {
+  workspaceDirectoryRemoved,
+  noDiff: (run) => workspaceKindOf(run).noDiff,
+  readHead: (repoRoot, run) => workspaceKindOf(run).readHead(repoRoot, run),
+  readDiff: (repoRoot, run) => workspaceKindOf(run).readDiff(repoRoot, run),
+  changeReport: (dataDir, run, target) => workspaceKindOf(run).changeReport(dataDir, run, target),
 };

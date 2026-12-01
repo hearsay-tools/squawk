@@ -51,6 +51,7 @@ function fakeStore(repo: string, runs: RunRecord[]): RetentionStore & { runs: Ru
   const unused = () => { throw new Error('worker evidence is not read here'); };
   return {
     runs,
+    taskResults: { readTaskResult: unused, readTaskResultDiff: unused, taskResultSnapshotPath: unused, commitTaskResult: unused },
     workerResults: { readWorkerResult: unused, readWorkerResultDiff: unused, workerResultSnapshotPath: unused, commitWorkerResult: unused },
     eventLog: { readEventsAsync: unused },
     workerExecutions: { readWorkerExecution: () => undefined },

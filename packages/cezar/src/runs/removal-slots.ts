@@ -1,5 +1,5 @@
 import { createListRegistry } from '../core/registry.ts';
-import type { RunAccess, RunEventLog, WorkerExecutions, WorkerResults } from './ports.ts';
+import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions, WorkerResults } from './ports.ts';
 import type { RunRecord } from './store.ts';
 
 /**
@@ -38,6 +38,7 @@ export interface DeletionGate {
 
 /** The store topics a reclaim preparation reads and commits to. */
 export interface ReclaimStore {
+  readonly taskResults: Pick<TaskResults, 'readTaskResult' | 'readTaskResultDiff' | 'taskResultSnapshotPath' | 'commitTaskResult'>;
   readonly workerResults: Pick<WorkerResults, 'readWorkerResult' | 'readWorkerResultDiff' | 'workerResultSnapshotPath' | 'commitWorkerResult'>;
   readonly eventLog: Pick<RunEventLog, 'readEventsAsync'>;
   readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'>;
@@ -49,6 +50,8 @@ export interface ReclaimContext {
   readonly repoRoot: string;
   /** The store topics the reclaim hands to each preparation. */
   readonly store: ReclaimStore;
+  /** True when the operator explicitly requested discarding uncommitted/unverifiable work (owner D5). */
+  readonly discardWork?: boolean | undefined;
 }
 
 /** Work that must finish before a reclaimed worktree goes. A rejection stops the reclaim. */
