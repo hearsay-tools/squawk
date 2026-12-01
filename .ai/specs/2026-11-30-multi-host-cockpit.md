@@ -448,10 +448,11 @@ every tunnel (the host state reason shows `ssh`'s first stderr line).
 
 ### Live acceptance with a real agent CLI (S6b, 2026-12-01)
 
-Setup: main server built from `main` at `54436f8cb` (`packages/cezar/dist/hsq.js`, `0.19.0`, no
-`HSQ_DRY_RUN`), run in an isolated home (`env -i HOME=... PATH=...`) with a local scratch Git
-repository (`local-repo`) and an isolated SSH config reaching a lab guest behind a real SSH hop
-via a disposable keypair. Host `~/.ssh/config` and `~/.ssh/known_hosts` were untouched.
+Setup: main server built from `main` at `54436f8cb` (before S5c and S6a merged;
+`packages/cezar/dist/hsq.js`, `0.19.0`, no `HSQ_DRY_RUN`), run in an isolated home
+(`env -i HOME=... PATH=...`) with a local scratch Git repository (`local-repo`) and an isolated SSH
+config reaching a lab guest behind a real SSH hop via a disposable keypair. Host `~/.ssh/config`
+and `~/.ssh/known_hosts` were untouched.
 
 Guest machine: fresh Ubuntu 24.04.5 LTS `x86_64` QEMU VM (`OpenSSH_9.6p1 Ubuntu-3ubuntu13.20`,
 Node.js `v24.22.3`, `Linger=yes`, user systemd available, scratch Git repository `demo-repo`).
@@ -471,6 +472,11 @@ with it.
 | Drop tunnel mid-turn (Done when → Proof 2) | Made isolated `lab-guest` unreachable and terminated the main server's `ssh -N` tunnel child while the task was `running` mid-`sleep 35` | Main `GET /api/v1/hosts` switched to `unreachable`; gateway answered `502 host-unreachable`. Cockpit showed `Lab guest` `Offline` in the rail, the offline banner (`Lab guest is unreachable. Showing last known data — not live.`), and `Not live` beside `Running` (light and dark screenshots inspected). Direct checks on the guest confirmed the task stayed `running`, completed `sleep 35`, edited `README.md`, and entered `waiting` with its `cezar_ask` question while the tunnel remained down. |
 | Recover tunnel without reload | Restored the isolated SSH config without reloading the browser tab | Within `51 s` (within the `60 s` supervisor backoff cap), the host returned to `connected` and the cockpit cleared the offline banner and displayed the `Needs your answer` `cezar_ask` card live without a reload. |
 | Answer question and open diff | Clicked `Add second line` on the `cezar_ask` card in the cockpit; waited for turn 2 to settle; opened `Changes 1` (`/h/lab-guest/p/demo-repo/tasks/49669f83-08f8-43d8-b454-abc22985f062/changes`) | `pi` appended `Second line confirmed.` to `README.md` and called `cezar_done` (`status: done`, autosave commit `5033ab8` on `cez/49669f83`). Cockpit session and diff views rendered both added lines in light and dark, matching the gateway `GET .../diff` output. |
+
+### Live mock-agent lab runs (S5c and S6a, 2026-12-01)
+
+- **S5c (hearsay-tools/squawk#4624):** built from `824dac1b8` (plus reconnect addendum at `51f6de144`) with `HSQ_REMOTE=1` and `HSQ_DRY_RUN=1` against a lab guest behind a real SSH hop; verified root search across hosts, unanswered host notices, remote needs-you counts, and composer error clearing on reconnect. Guests were destroyed immediately after each run.
+- **S6a (hearsay-tools/squawk#4626):** built from `46d584b22` with `HSQ_DRY_RUN=1` against a lab guest behind a real SSH hop; verified the **Run on** menu, draft handoff to the host composer, remote task start with an empty root composer, and leave-behind/arrival dialogs. The guest was destroyed immediately after the run.
 
 ### Code facts at `cad0e7566`
 

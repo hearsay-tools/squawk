@@ -37,6 +37,11 @@ not change. Paths below are under `packages/cezar/` unless noted.
   imports (`cez/bundled-feature-import`). With no saved host, shipped behavior does not change.
 - A remote server starts with `hsq serve --no-project` in hosted mode (`HSQ_REMOTE=1`), with no
   boot project (`hearsay-tools/squawk#4538`).
+- In the root new-task composer, **Run on** (`packages/web/src/routes/new-task-run-on.tsx`,
+  `hearsay-tools/squawk#4542`) matches remote checkouts strictly by server-computed `repoIdentity`
+  (`remoteRepositoryIdentity` in `src/core/forge-registry.ts`) and moves only draft text across the
+  full-page host switch via a verified one-shot `sessionStorage` handoff, leaving the root draft
+  intact until the host durably stores its draft in `localStorage`.
 
 ### 2. Gateway rules, trust boundaries, and one admission rule
 

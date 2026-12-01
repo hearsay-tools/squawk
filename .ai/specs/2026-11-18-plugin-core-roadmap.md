@@ -465,13 +465,13 @@ A runner says which agent CLI runs. A host says where it runs. Today the second 
 always the machine that runs Squawk. Hosted mode (`HSQ_REMOTE=1`) serves the cockpit to a
 remote browser, and every task still runs on the cockpit's machine.
 
-The shape is decided (owner decision, 2026-11-30): every machine runs a full Squawk server with
-its own run engine, run store, projects and agent logins, and one cockpit reaches the other
-servers through its own server. The [multi-host cockpit spec](2026-11-30-multi-host-cockpit.md),
+The shape is decided (owner decision, 2026-11-30) and shipped (epic hearsay-tools/squawk#4536,
+all six slices merged on `main`): every machine runs a full Squawk server with its own run engine,
+run store, projects and agent logins, and one cockpit reaches the other servers through its own
+server. The [multi-host cockpit spec](2026-11-30-multi-host-cockpit.md),
 [ADR 0077](../../docs/adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md), and
 [docs/areas/hosts.md](../../docs/areas/hosts.md) record the design, gateway rules, same-version
-rule, start claim, and measured limits. It changes no run state. Epic hearsay-tools/squawk#4536
-tracks its six slices.
+rule, start claim, and measured limits. It changed no run state.
 
 The other shape, one run store with the agent on another machine behind an execution host
 seam, is not planned. A draft of it drew 15 Critical review findings, and most of them exist
