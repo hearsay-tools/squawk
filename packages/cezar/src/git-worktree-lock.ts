@@ -123,6 +123,10 @@ async function runWindows(claim: HeldClaim, command: Command): Promise<Outcome> 
   return { result: result.timedOut ? { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() } : result };
 }
 
+type ClaimFiles = ReturnType<typeof claimFiles>;
+type Exit = { code: number | null } | { error: Error };
+type Started = { child: ChildProcess; exited: Promise<Exit>; gate: Writable | null };
+
 /**
  * Run one Git command in its own process group. Its output goes to files beside the claim, so git
  * finishes even when this caller dies. The claim names the group before the gate opens: no git
@@ -130,29 +134,7 @@ async function runWindows(claim: HeldClaim, command: Command): Promise<Outcome> 
  */
 async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> {
   const files = claimFiles(claim.path);
-  if (command.input !== undefined) await writeFile(files.in, command.input, { mode: 0o600 });
-  const handles = await Promise.all([
-    command.input === undefined ? undefined : open(files.in, 'r'),
-    open(files.out, 'w', 0o600),
-    open(files.err, 'w', 0o600),
-  ]);
-  let child: ChildProcess;
-  try {
-    child = spawnGatedGit(command.args, { cwd: command.cwd, stdin: handles[0]?.fd ?? 'ignore', stdout: handles[1].fd, stderr: handles[2].fd });
-  } catch (error) {
-    await Promise.all(handles.map(handle => handle?.close()));
-    throw error;
-  }
-  // Listen before the first await: a spawn failure (a missing `cwd`) emits error, never exit, on the next tick.
-  const exited = new Promise<{ code: number | null } | { error: Error }>(resolve => {
-    child.once('exit', code => resolve({ code }));
-    child.once('error', error => { if (child.pid === undefined) resolve({ error }); });
-  });
-  const gate = child.stdio[3] as Writable | null;
-  // A gate closed by a sh that already exited (a failed spawn) reports EPIPE; the exit says what happened.
-  gate?.on('error', () => undefined);
-  // The child holds its own copies from here on.
-  await Promise.all(handles.map(handle => handle?.close()));
+  const { child, exited, gate } = await startGated(files, command);
   const group = child.pid;
   if (group === undefined) {
     const end = await exited;
@@ -167,21 +149,58 @@ async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> 
     throw error;
   }
   gate?.end('\n');
-  const deadline = command.timeout ? Date.now() + command.timeout : undefined;
+  const run = await superviseGroup(group, exited, files, command.timeout);
+  if (run.settled === 'running') {
+    // Survivors keep the group the claim already names: nothing below may release it.
+    const result = await commandResult(files, command, false, run.overran);
+    return { result: { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() }, survivors: group };
+  }
+  await claim.write({ gitRunning: false });
+  return { result: await commandResult(files, command, run.ok, run.overran) };
+}
+
+/** Open the command's files and start git held at its gate; the gate is still closed. */
+async function startGated(files: ClaimFiles, command: Command): Promise<Started> {
+  if (command.input !== undefined) await writeFile(files.in, command.input, { mode: 0o600 });
+  const handles = await Promise.all([
+    command.input === undefined ? undefined : open(files.in, 'r'),
+    open(files.out, 'w', 0o600),
+    open(files.err, 'w', 0o600),
+  ]);
+  const closeAll = () => Promise.all(handles.map(handle => handle?.close()));
+  let child: ChildProcess;
+  try {
+    child = spawnGatedGit(command.args, { cwd: command.cwd, stdin: handles[0]?.fd ?? 'ignore', stdout: handles[1].fd, stderr: handles[2].fd });
+  } catch (error) {
+    await closeAll();
+    throw error;
+  }
+  // Listen before the first await: a spawn failure (a missing `cwd`) emits error, never exit, on the next tick.
+  const exited = new Promise<Exit>(resolve => {
+    child.once('exit', code => resolve({ code }));
+    child.once('error', error => { if (child.pid === undefined) resolve({ error }); });
+  });
+  const gate = child.stdio[3] as Writable | null;
+  // A gate closed by a sh that already exited (a failed spawn) reports EPIPE; the exit says what happened.
+  gate?.on('error', () => undefined);
+  // The child holds its own copies from here on.
+  await closeAll();
+  return { child, exited, gate };
+}
+
+/**
+ * Watch a started command until its whole group is gone: stop it at its timeout, or when its
+ * output passes the limit while it runs, as execFile's maxBuffer did.
+ */
+async function superviseGroup(group: number, exited: Promise<Exit>, files: ClaimFiles, timeout: number | undefined) {
+  const deadline = timeout ? Date.now() + timeout : undefined;
   let timedOut = false;
-  const timer = command.timeout ? setTimeout(() => {
-    timedOut = true;
-    // The group: git and every child it started, such as the checkout of `worktree add`.
-    try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
-  }, command.timeout) : undefined;
-  // The output limit holds while git runs, as execFile's maxBuffer did: a runaway writer is stopped, not left to fill the disk.
   let overflow = false;
+  // The group: git and every child it started, such as the checkout of `worktree add`.
+  const stop = () => { try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ } };
+  const timer = timeout ? setTimeout(() => { timedOut = true; stop(); }, timeout) : undefined;
   const watch = setInterval(() => {
-    void outputOverLimit(files).then(over => {
-      if (!over || overflow) return;
-      overflow = true;
-      try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
-    });
+    void outputOverLimit(files).then(over => { if (over && !overflow) { overflow = true; stop(); } });
   }, OUTPUT_CHECK_MS);
   const end = await exited;
   clearTimeout(timer);
@@ -189,22 +208,18 @@ async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> 
   // background, can leave a child that still writes. A stopped command's group gets no more time.
   const settled = await settleGroup(group, deadline, () => overflow || timedOut);
   clearInterval(watch);
-  // A command whose group had to be signalled at its deadline overran its bound.
-  const overran = timedOut || (!overflow && settled !== 'exited');
-  const ok = 'code' in end && end.code === 0 && settled === 'exited' && !timedOut && !overflow;
-  if (settled === 'running') {
-    // Survivors keep the group the claim already names: nothing below may release it.
-    const result = await commandResult(files, command, false, overran);
-    return { result: { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() }, survivors: group };
-  }
-  await claim.write({ gitRunning: false });
-  return { result: await commandResult(files, command, ok, overran) };
+  return {
+    settled,
+    // A command whose group had to be signalled at its deadline overran its bound.
+    overran: timedOut || (!overflow && settled !== 'exited'),
+    ok: 'code' in end && end.code === 0 && settled === 'exited' && !timedOut && !overflow,
+  };
 }
 
 /** How often a running command's output files are measured against the limit. */
 const OUTPUT_CHECK_MS = 100;
 
-async function outputOverLimit(files: { out: string; err: string }): Promise<boolean> {
+async function outputOverLimit(files: ClaimFiles): Promise<boolean> {
   const sizes = await Promise.all([files.out, files.err].map(file => stat(file).then(info => info.size, () => 0)));
   return sizes.some(size => size > MAX_OUTPUT_BYTES);
 }
