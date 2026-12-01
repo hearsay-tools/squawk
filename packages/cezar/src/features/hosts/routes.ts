@@ -1,12 +1,12 @@
 /**
  * Workspace-scoped HTTP routes for the bundled hosts feature (`GET|POST /api/v1/hosts`,
- * `GET /api/v1/hosts/projects`, `PATCH|DELETE /api/v1/hosts/:id`, spec § Architecture 1, 4 &
- * Decision 5).
+ * `GET /api/v1/hosts/projects`, `GET /api/v1/hosts/runs-index`, `GET /api/v1/hosts/runs-search`,
+ * `PATCH|DELETE /api/v1/hosts/:id`, spec § Architecture 1, 4, 5 & Decision 5).
  *
- * Every session may read `GET /api/v1/hosts` (`id`, `label` and `state` only) and
- * `GET /api/v1/hosts/projects` (local projects plus each saved host's `id`, `label`, `state`
- * and `projects` only). Mutations, admin-only host fields (`reason`, `kind`, `sshAlias`,
- * `installId`, `port`, `addedAt`), and `~/.ssh/config` alias suggestions require `settingsAdmin`
+ * Every session may read `GET /api/v1/hosts` (`id`, `label` and `state` only),
+ * `GET /api/v1/hosts/projects`, `GET /api/v1/hosts/runs-index`, and `GET /api/v1/hosts/runs-search`
+ * (never carrying admin-only fields such as `reason` stderr, `sshAlias`, or `port`). Mutations,
+ * admin-only host fields, and `~/.ssh/config` alias suggestions require `settingsAdmin`
  * (ADR 0055); mutations answer `409` otherwise.
  */
 import { Hono, type Context, type Next } from 'hono';
@@ -18,11 +18,14 @@ import {
   type HostEntry,
   type HostProjectsEntry,
   type HostSummary,
+  type HostsRunsIndexResponse,
 } from '@open-mercato/cezar-contract/hosts';
 import { projectsResponseSchema, type ProjectListEntry } from '@open-mercato/cezar-contract/projects';
+import { runsSearchQuerySchema } from '@open-mercato/cezar-contract/runs';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
-import { jsonZodValidator, paramZodValidator } from '../../server/validators.ts';
+import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../../server/validators.ts';
+import { readResponseTextBounded } from './gateway.ts';
 import {
   HostsRegistryError,
   addHost,
@@ -30,6 +33,10 @@ import {
   removeHost,
   updateHost,
 } from './registry.ts';
+import {
+  searchConnectedHosts,
+  type HostSearchFetcher,
+} from './runs-search.ts';
 import { readSshConfigAliases } from './ssh-config.ts';
 import type { HostRuntimeSnapshot } from './supervisor.ts';
 
@@ -43,14 +50,24 @@ export interface HostRoutesSupervisor {
   getTunnelPort?(hostId: string): number | undefined;
 }
 
+export interface HostRoutesRunsIndex {
+  getSnapshot(): HostsRunsIndexResponse;
+  reconcile?(): void;
+}
+
 export interface HostsRouteDeps {
   home: Home;
   capabilities: () => Readonly<Record<string, boolean | undefined>>;
   supervisorManager?: HostRoutesSupervisor | undefined;
+  runsIndexManager?: HostRoutesRunsIndex | undefined;
   /** Invoke the main cockpit HTTP app in-process (for local & gateway project reads). */
   fetchApp?: ((request: Request) => Promise<Response>) | undefined;
   /** Per-host deadline signal for `GET /api/v1/hosts/projects` gateway reads; defaults to `HOST_PROJECTS_FETCH_TIMEOUT_MS`. */
   hostProjectsDeadline?: ((hostId: string) => AbortSignal) | undefined;
+  /** Optional per-host search timeout override (ms) for `GET /api/v1/hosts/runs-search`. */
+  hostSearchTimeoutMs?: number | undefined;
+  /** Optional connected-host fetcher override for `GET /api/v1/hosts/runs-search` tests. */
+  hostSearchFetch?: HostSearchFetcher | undefined;
   /** Optional `~/.ssh/config` path override for tests. */
   sshConfigPath?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -117,42 +134,6 @@ async function readLocalProjects(
   }
 }
 
-async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string | undefined> {
-  const declaredLength = res.headers.get('content-length')?.trim();
-  if (declaredLength !== undefined && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
-    await res.body?.cancel().catch(() => undefined);
-    return undefined;
-  }
-  if (!res.body) return undefined;
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      totalBytes += next.value.byteLength;
-      if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        return undefined;
-      }
-      chunks.push(next.value);
-    }
-  } catch {
-    await reader.cancel().catch(() => undefined);
-    return undefined;
-  } finally {
-    reader.releaseLock();
-  }
-  const combined = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
-}
-
 async function fetchRemoteProjectsList(
   hostId: string,
   fetchApp: (request: Request) => Promise<Response>,
@@ -200,9 +181,40 @@ async function readRemoteHostProjects(
   return { id: entry.id, label: entry.label, state: latestState, projects: null };
 }
 
+function fallbackHostsRunsIndexSnapshot(
+  home: Home,
+  supervisorManager: HostRoutesSupervisor | undefined,
+): HostsRunsIndexResponse {
+  const loaded = readHostsRegistry(home);
+  return {
+    runs: [],
+    hosts: loaded.hosts.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      state: supervisorManager?.getState(entry.id)?.state ?? 'unreachable',
+      stale: true,
+      loaded: false,
+      truncated: [],
+      referenceStatuses: {},
+    })),
+    ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
+  };
+}
+
 /** Build the workspace-scoped Hono sub-app mounted under `/api/v1`. */
 export function createHostsRoutes(deps: HostsRouteDeps) {
-  const { home, capabilities, supervisorManager, fetchApp, hostProjectsDeadline, sshConfigPath, env } = deps;
+  const {
+    home,
+    capabilities,
+    supervisorManager,
+    runsIndexManager,
+    fetchApp,
+    hostProjectsDeadline,
+    hostSearchTimeoutMs,
+    hostSearchFetch,
+    sshConfigPath,
+    env,
+  } = deps;
   const hasSettingsAdmin = () => Boolean(capabilities().settingsAdmin);
   const projectsDeadline = hostProjectsDeadline ?? (() => AbortSignal.timeout(HOST_PROJECTS_FETCH_TIMEOUT_MS));
 
@@ -269,6 +281,23 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
         200,
       );
     })
+    .get('/hosts/runs-index', (c) => {
+      const snapshot = runsIndexManager
+        ? runsIndexManager.getSnapshot()
+        : fallbackHostsRunsIndexSnapshot(home, supervisorManager);
+      return c.json(snapshot, 200);
+    })
+    .get('/hosts/runs-search', queryZodValidator(runsSearchQuerySchema), async (c) => {
+      const query = c.req.valid('query');
+      const result = await searchConnectedHosts(query, {
+        home,
+        supervisorManager,
+        requestSignal: c.req.raw.signal,
+        timeoutMs: hostSearchTimeoutMs,
+        fetchHost: hostSearchFetch,
+      });
+      return c.json(result, 200);
+    })
     .post('/hosts', requireSettingsAdmin, jsonZodValidator(createHostInputSchema), (c) => {
       const body = c.req.valid('json');
       try {
@@ -279,6 +308,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           port: body.port,
         });
         supervisorManager?.reconcile?.();
+        runsIndexManager?.reconcile?.();
         return c.json({ host: toHostSummary(created, true, supervisorManager?.getState(created.id)) }, 201);
       } catch (error) {
         return respondRegistryError(c, error);
@@ -299,6 +329,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
             port: body.port,
           });
           supervisorManager?.reconcile?.();
+          runsIndexManager?.reconcile?.();
           return c.json({ host: toHostSummary(updated, true, supervisorManager?.getState(updated.id)) }, 200);
         } catch (error) {
           return respondRegistryError(c, error);
@@ -310,6 +341,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       try {
         const removed = removeHost(home, id);
         supervisorManager?.reconcile?.();
+        runsIndexManager?.reconcile?.();
         return c.json({ removed: true as const, id: removed.id }, 200);
       } catch (error) {
         return respondRegistryError(c, error);

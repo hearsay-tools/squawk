@@ -70,6 +70,30 @@ describe('hosts registry (<config>/hosts.json, hearsay-tools/squawk#4537)', () =
   });
 
   it.each([
+    { key: 'explicit projects', input: { sshAlias: 'box', id: 'projects' } },
+    { key: 'derived projects', input: { sshAlias: 'projects' } },
+    { key: 'explicit runs-index', input: { sshAlias: 'box', id: 'runs-index' } },
+    { key: 'derived runs-index', input: { sshAlias: 'runs-index' } },
+    { key: 'explicit runs-search', input: { sshAlias: 'box', id: 'runs-search' } },
+    { key: 'derived runs-search', input: { sshAlias: 'runs-search' } },
+  ])('refuses reserved route host id on add ($key) while keeping saved hosts.json readable', ({ input }) => {
+    const home = Home.sandbox(storeRoot());
+    expect(() => addHost(home, input)).toThrow(expect.objectContaining({ code: 'invalid_input' }));
+    const reservedId = input.id ?? input.sshAlias;
+    writeFileSync(
+      home.hosts,
+      JSON.stringify({
+        hosts: [{ id: reservedId, label: 'Legacy', kind: 'ssh', sshAlias: 'legacy.box', addedAt: '2026-11-30T00:00:00.000Z' }],
+      }),
+      'utf8',
+    );
+    const loaded = readHostsRegistry(home);
+    expect(loaded.warning).toBeUndefined();
+    expect(loaded.hosts.map((h) => h.id)).toEqual([reservedId]);
+    expect(removeHost(home, reservedId).id).toBe(reservedId);
+  });
+
+  it.each([
     { name: 'invalid JSON', bytes: '{not-valid-json' },
     { name: 'non-object JSON', bytes: '[]' },
     { name: 'missing hosts array', bytes: '{}' },

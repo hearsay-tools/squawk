@@ -855,6 +855,74 @@ async function resolveTunnelPortForRequest(
   return { ok: true, localPort: freshPort };
 }
 
+export interface ConnectedHostRequestOptions {
+  signal?: AbortSignal | undefined;
+  headers?: Readonly<Record<string, string>> | undefined;
+  readHeadersTimeoutMs?: number | undefined;
+}
+
+/**
+ * Send a read-only GET request directly to a connected host's loopback tunnel port using the
+ * gateway's exact header allowlist, response header denylist, redirect refusal, and streaming
+ * abort teardown. Never calls `ensureConnected`.
+ */
+export function forwardToConnectedHost(
+  localPort: number,
+  upstreamPath: string,
+  options: ConnectedHostRequestOptions = {},
+): Promise<Response> {
+  const headers = new Headers(options.headers);
+  const request = new Request(`http://127.0.0.1${upstreamPath}`, {
+    method: 'GET',
+    headers,
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  });
+  return forwardOverLoopback(request, localPort, upstreamPath, {
+    uploadIdleTimeoutMs: GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
+    responseHeadersTimeoutMs: options.readHeadersTimeoutMs ?? GATEWAY_READ_HEADERS_TIMEOUT_MS,
+  });
+}
+
+/**
+ * Read a response body as UTF-8 text up to `maxBytes`. Cancels the stream and returns `undefined`
+ * if `Content-Length` or streamed bytes exceed `maxBytes`, or if the stream errors/aborts.
+ */
+export async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string | undefined> {
+  const declaredLength = res.headers.get('content-length')?.trim();
+  if (declaredLength !== undefined && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
+    await res.body?.cancel().catch(() => undefined);
+    return undefined;
+  }
+  if (!res.body) return undefined;
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      totalBytes += next.value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      chunks.push(next.value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return undefined;
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
+}
+
 /** Handle one incoming gateway request to `ALL /api/v1/hosts/:hostId/api/v1/*`. */
 export async function handleHostGatewayRequest(
   request: Request,

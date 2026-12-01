@@ -11,7 +11,13 @@ import type {
   SquawkPluginApi,
 } from '../../plugin/index.ts';
 import { hostGatewayHttpRoute } from './gateway-routes.ts';
-import { createHostsRoutes, type HostRoutesSupervisor } from './routes.ts';
+import {
+  createHostsRoutes,
+  type HostRoutesRunsIndex,
+  type HostRoutesSupervisor,
+} from './routes.ts';
+import { getHostRunsIndexManager } from './runs-index.ts';
+import type { HostSearchFetcher } from './runs-search.ts';
 import { getHostSupervisorManager } from './supervisor.ts';
 
 /** `hsq host`: operator CLI for `<config>/hosts.json` and remote host lifecycle. */
@@ -46,10 +52,13 @@ export const hostServerCliCommand: CliCommandDefinition = {
 
 export interface HostsHttpRouteOptions {
   supervisorManager?: HostRoutesSupervisor | undefined;
+  runsIndexManager?: HostRoutesRunsIndex | undefined;
   hostProjectsDeadline?: ((hostId: string) => AbortSignal) | undefined;
+  hostSearchTimeoutMs?: number | undefined;
+  hostSearchFetch?: HostSearchFetcher | undefined;
 }
 
-/** Workspace-scoped `/api/v1/hosts`, `/api/v1/hosts/projects`, and `/api/v1/hosts/:id` HTTP route bundle. */
+/** Workspace-scoped `/api/v1/hosts`, `/api/v1/hosts/projects`, `/api/v1/hosts/runs-index`, `/api/v1/hosts/runs-search`, and `/api/v1/hosts/:id` HTTP route bundle. */
 export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpBundleRouteDefinition {
   return {
     kind: 'bundle',
@@ -63,8 +72,11 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
         home: context.home,
         capabilities: context.server.capabilities,
         supervisorManager: options.supervisorManager ?? getHostSupervisorManager(context.server),
+        runsIndexManager: options.runsIndexManager ?? getHostRunsIndexManager(context.server),
         fetchApp: context.fetchApp,
         hostProjectsDeadline: options.hostProjectsDeadline,
+        hostSearchTimeoutMs: options.hostSearchTimeoutMs,
+        hostSearchFetch: options.hostSearchFetch,
       });
     },
   };
@@ -72,12 +84,21 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
 
 export const hostsHttpRoute: HttpBundleRouteDefinition = createHostsHttpRoute();
 
-/** Server lifecycle hook owning per-host SSH supervisors and local tunnel children. */
+/** Server lifecycle hook owning per-host SSH supervisors, local tunnels, and in-memory task indexes. */
 export const hostsServerHook: ServerHookDefinition = {
   id: 'hosts',
-  onAppCreated: (context) => { getHostSupervisorManager(context); },
-  onServerStart: (context) => { getHostSupervisorManager(context).start(); },
-  onServerStop: (context) => { void getHostSupervisorManager(context).stop(); },
+  onAppCreated: (context) => {
+    getHostSupervisorManager(context);
+    getHostRunsIndexManager(context);
+  },
+  onServerStart: (context) => {
+    getHostSupervisorManager(context).start();
+    getHostRunsIndexManager(context).start();
+  },
+  onServerStop: (context) => {
+    getHostRunsIndexManager(context).stop();
+    void getHostSupervisorManager(context).stop();
+  },
 };
 
 export default function setup(api: SquawkPluginApi): void {

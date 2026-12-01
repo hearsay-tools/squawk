@@ -1,0 +1,546 @@
+/**
+ * Pure in-memory host task index store, stream overlay fence, and incremental SSE parser
+ * (`packages/cezar/src/features/hosts/runs-index-patch.ts`, hearsay-tools/squawk#4541).
+ *
+ * Keeps O(1) row updates on `run-summary` / `run-deleted` frames and O(live runs) `usage` ticks
+ * even when a host holds tens of thousands of rows, while applying the same root-only membership,
+ * truncated-window, and generation/seq fencing rules as `packages/web/src/api/runs-index-cache.ts`.
+ */
+import type { HostRunIndexEntry } from '@open-mercato/cezar-contract/hosts';
+import type { ProcessUsage, RunSummary } from '@open-mercato/cezar-contract/runs';
+import type { RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
+
+/** One run frame from a host's `/api/v1/workspace/events?runs=summary` stream. */
+export type HostIndexChange =
+  | { type: 'run'; project: string; seq: number; run: RunSummary }
+  | { type: 'deleted'; project: string; seq: number; id: string };
+
+export interface HostIndexApplyResult {
+  changed: boolean;
+  reconcile: boolean;
+}
+
+/** Key a row uniquely within one host (`id` is unique only within a project). */
+export function hostRowKey(projectId: string, runId: string): string {
+  return `${projectId}\0${runId}`;
+}
+
+/** Shallow-fast deep equality for JSON-shaped run summaries and process usage samples. */
+export function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (!deepEqualJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
+    if (!deepEqualJson(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+
+/**
+ * Mutable in-memory task index for one remote host.
+ * Stores rows already stamped with `hostId` so `GET /api/v1/hosts/runs-index` never copies
+ * every row on read, and caches the newest-first sorted view lazily.
+ */
+export class HostIndexStore {
+  readonly hostId: string;
+  private readonly rowsByKey = new Map<string, HostRunIndexEntry>();
+  private readonly keysByProject = new Map<string, Set<string>>();
+  private readonly archivedCountByProject = new Map<string, number>();
+  private readonly liveUsageKeysByProject = new Map<string, Set<string>>();
+  private readonly truncatedSet = new Set<string>();
+  private referenceStatusesMap: RunsIndexResponse['referenceStatuses'] = {};
+  private perProjectLimitValue: number | undefined;
+  private generationValue: string | undefined;
+  private eventSeqValue = 0;
+  private sortedRunsCache: HostRunIndexEntry[] = [];
+  private sortedDirty = false;
+
+  constructor(hostId: string) {
+    this.hostId = hostId;
+  }
+
+  get size(): number {
+    return this.rowsByKey.size;
+  }
+
+  get generation(): string | undefined {
+    return this.generationValue;
+  }
+
+  get eventSeq(): number {
+    return this.eventSeqValue;
+  }
+
+  get perProjectLimit(): number | undefined {
+    return this.perProjectLimitValue;
+  }
+
+  get truncated(): string[] {
+    return [...this.truncatedSet];
+  }
+
+  get referenceStatuses(): RunsIndexResponse['referenceStatuses'] {
+    return this.referenceStatusesMap;
+  }
+
+  /** Newest-first rows stamped with `hostId`; lazily sorted and cached until mutated. */
+  getSortedRuns(): readonly HostRunIndexEntry[] {
+    if (this.sortedDirty) {
+      this.sortedRunsCache = [...this.rowsByKey.values()].sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt),
+      );
+      this.sortedDirty = false;
+    }
+    return this.sortedRunsCache;
+  }
+
+  /** Replace all rows and metadata from a fresh `GET /api/v1/workspace/runs-index` snapshot. */
+  replaceFromSnapshot(snapshot: RunsIndexResponse): void {
+    this.rowsByKey.clear();
+    this.keysByProject.clear();
+    this.archivedCountByProject.clear();
+    this.liveUsageKeysByProject.clear();
+    this.truncatedSet.clear();
+
+    for (const projectId of snapshot.truncated) {
+      this.truncatedSet.add(projectId);
+    }
+    this.referenceStatusesMap = { ...snapshot.referenceStatuses };
+    this.perProjectLimitValue = snapshot.perProjectLimit;
+    this.generationValue = snapshot.generation;
+    this.eventSeqValue = snapshot.eventSeq;
+
+    const sorted: HostRunIndexEntry[] = [];
+    for (const run of snapshot.runs) {
+      if (run.delegation?.role === 'worker') continue;
+      const stamped: HostRunIndexEntry = { ...run, hostId: this.hostId };
+      this.insertRowInternal(stamped);
+      sorted.push(stamped);
+    }
+    // Snapshots arrive newest-first from `/api/v1/workspace/runs-index`; sort defensively in case
+    // a host returned out-of-order entries.
+    sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    this.sortedRunsCache = sorted;
+    this.sortedDirty = false;
+  }
+
+  clear(): void {
+    this.rowsByKey.clear();
+    this.keysByProject.clear();
+    this.archivedCountByProject.clear();
+    this.liveUsageKeysByProject.clear();
+    this.truncatedSet.clear();
+    this.referenceStatusesMap = {};
+    this.perProjectLimitValue = undefined;
+    this.generationValue = undefined;
+    this.eventSeqValue = 0;
+    this.sortedRunsCache = [];
+    this.sortedDirty = false;
+  }
+
+  /** Fold one `run-summary` or `run-deleted` frame into the host's index. */
+  applyChange(change: HostIndexChange): HostIndexApplyResult {
+    const project = change.project;
+    const key = hostRowKey(project, change.type === 'run' ? change.run.id : change.id);
+    const previous = this.rowsByKey.get(key);
+    const truncated = this.truncatedSet.has(project);
+
+    if (change.type === 'deleted') {
+      if (!previous) return { changed: false, reconcile: false };
+      this.removeRowInternal(key, previous);
+      this.sortedDirty = true;
+      return { changed: true, reconcile: truncated && previous.archived };
+    }
+
+    if (change.run.delegation?.role === 'worker') {
+      if (!previous) return { changed: false, reconcile: false };
+      this.removeRowInternal(key, previous);
+      this.sortedDirty = true;
+      return { changed: true, reconcile: false };
+    }
+
+    const next: HostRunIndexEntry = { ...change.run, hostId: this.hostId, projectId: project };
+    if (previous) {
+      return this.applyExistingRowChange(key, previous, next, truncated);
+    }
+    return this.applyNewRowChange(next, truncated);
+  }
+
+  private applyExistingRowChange(
+    key: string,
+    previous: HostRunIndexEntry,
+    next: HostRunIndexEntry,
+    truncated: boolean,
+  ): HostIndexApplyResult {
+    if (deepEqualJson(previous, next)) return { changed: false, reconcile: false };
+    this.replaceRowInternal(key, previous, next);
+    this.sortedDirty = true;
+    const limit = this.perProjectLimitValue;
+    const archivedCount = this.archivedCountByProject.get(next.projectId) ?? 0;
+    const boundary = previous.archived !== next.archived
+      && (truncated || (limit !== undefined && archivedCount > limit));
+    return { changed: true, reconcile: boundary };
+  }
+
+  private applyNewRowChange(next: HostRunIndexEntry, truncated: boolean): HostIndexApplyResult {
+    const project = next.projectId;
+    const projectKnown = this.keysByProject.has(project)
+      || truncated
+      || Object.prototype.hasOwnProperty.call(this.referenceStatusesMap, project);
+    if (truncated) {
+      return this.applyToTruncatedWindow(next);
+    }
+    this.insertRowInternal(next);
+    this.sortedDirty = true;
+    const limit = this.perProjectLimitValue;
+    const archivedCount = this.archivedCountByProject.get(project) ?? 0;
+    const exceeded = next.archived && limit !== undefined && archivedCount > limit;
+    return { changed: true, reconcile: exceeded || !projectKnown };
+  }
+
+  /** Apply one project's live usage tick in O(live runs for that project). */
+  applyUsage(project: string, usage: Readonly<Record<string, ProcessUsage>>): boolean {
+    const prevLive = this.liveUsageKeysByProject.get(project);
+    const nextLive = new Set<string>();
+    let changed = false;
+
+    for (const [runId, sample] of Object.entries(usage)) {
+      const key = hostRowKey(project, runId);
+      const row = this.rowsByKey.get(key);
+      if (!row) continue;
+      nextLive.add(key);
+      if (deepEqualJson(row.usage, sample)) continue;
+      this.rowsByKey.set(key, { ...row, usage: sample });
+      changed = true;
+    }
+
+    if (prevLive) {
+      for (const key of prevLive) {
+        if (nextLive.has(key)) continue;
+        const row = this.rowsByKey.get(key);
+        if (!row || row.usage === undefined) continue;
+        const { usage: _dropped, ...rest } = row;
+        this.rowsByKey.set(key, rest);
+        changed = true;
+      }
+    }
+
+    if (nextLive.size > 0) this.liveUsageKeysByProject.set(project, nextLive);
+    else this.liveUsageKeysByProject.delete(project);
+
+    if (changed) this.sortedDirty = true;
+    return changed;
+  }
+
+  /** Remove all rows, truncated flags, and reference statuses for a removed project. */
+  dropProject(project: string): boolean {
+    const keys = this.keysByProject.get(project);
+    const hadRows = keys !== undefined && keys.size > 0;
+    if (keys) {
+      for (const key of keys) this.rowsByKey.delete(key);
+      this.keysByProject.delete(project);
+    }
+    this.archivedCountByProject.delete(project);
+    this.liveUsageKeysByProject.delete(project);
+    const hadTruncated = this.truncatedSet.delete(project);
+    const hadStatuses = Object.prototype.hasOwnProperty.call(this.referenceStatusesMap, project);
+    if (hadStatuses) {
+      const next = { ...this.referenceStatusesMap };
+      delete next[project];
+      this.referenceStatusesMap = next;
+    }
+    if (hadRows) this.sortedDirty = true;
+    return hadRows || hadTruncated || hadStatuses;
+  }
+
+  private applyToTruncatedWindow(row: HostRunIndexEntry): HostIndexApplyResult {
+    const edge = this.windowEdge(row.projectId);
+    const insideWindow = edge !== undefined && row.createdAt > edge;
+    if (row.archived && !insideWindow) {
+      return { changed: false, reconcile: false };
+    }
+    this.insertRowInternal(row);
+    this.sortedDirty = true;
+    return {
+      changed: true,
+      reconcile: row.archived || edge === undefined || row.createdAt < edge,
+    };
+  }
+
+  private windowEdge(project: string): string | undefined {
+    const keys = this.keysByProject.get(project);
+    if (!keys) return undefined;
+    let edge: string | undefined;
+    for (const key of keys) {
+      const row = this.rowsByKey.get(key);
+      if (row && row.archived && (edge === undefined || row.createdAt < edge)) {
+        edge = row.createdAt;
+      }
+    }
+    return edge;
+  }
+
+  private insertRowInternal(row: HostRunIndexEntry): void {
+    const key = hostRowKey(row.projectId, row.id);
+    this.rowsByKey.set(key, row);
+    let projectKeys = this.keysByProject.get(row.projectId);
+    if (!projectKeys) {
+      projectKeys = new Set();
+      this.keysByProject.set(row.projectId, projectKeys);
+    }
+    projectKeys.add(key);
+    if (row.archived) {
+      this.archivedCountByProject.set(row.projectId, (this.archivedCountByProject.get(row.projectId) ?? 0) + 1);
+    }
+    if (row.usage !== undefined) {
+      let liveKeys = this.liveUsageKeysByProject.get(row.projectId);
+      if (!liveKeys) {
+        liveKeys = new Set();
+        this.liveUsageKeysByProject.set(row.projectId, liveKeys);
+      }
+      liveKeys.add(key);
+    }
+  }
+
+  private replaceRowInternal(key: string, previous: HostRunIndexEntry, next: HostRunIndexEntry): void {
+    this.rowsByKey.set(key, next);
+    if (previous.archived !== next.archived) {
+      const prevCount = this.archivedCountByProject.get(next.projectId) ?? 0;
+      const nextCount = next.archived ? prevCount + 1 : Math.max(0, prevCount - 1);
+      if (nextCount > 0) this.archivedCountByProject.set(next.projectId, nextCount);
+      else this.archivedCountByProject.delete(next.projectId);
+    }
+    if (next.usage !== undefined) {
+      let liveKeys = this.liveUsageKeysByProject.get(next.projectId);
+      if (!liveKeys) {
+        liveKeys = new Set();
+        this.liveUsageKeysByProject.set(next.projectId, liveKeys);
+      }
+      liveKeys.add(key);
+    } else if (previous.usage !== undefined) {
+      const liveKeys = this.liveUsageKeysByProject.get(next.projectId);
+      if (liveKeys) {
+        liveKeys.delete(key);
+        if (liveKeys.size === 0) this.liveUsageKeysByProject.delete(next.projectId);
+      }
+    }
+  }
+
+  private removeRowInternal(key: string, previous: HostRunIndexEntry): void {
+    this.rowsByKey.delete(key);
+    const projectKeys = this.keysByProject.get(previous.projectId);
+    if (projectKeys) {
+      projectKeys.delete(key);
+      if (projectKeys.size === 0) this.keysByProject.delete(previous.projectId);
+    }
+    if (previous.archived) {
+      const nextCount = Math.max(0, (this.archivedCountByProject.get(previous.projectId) ?? 0) - 1);
+      if (nextCount > 0) this.archivedCountByProject.set(previous.projectId, nextCount);
+      else this.archivedCountByProject.delete(previous.projectId);
+    }
+    if (previous.usage !== undefined) {
+      const liveKeys = this.liveUsageKeysByProject.get(previous.projectId);
+      if (liveKeys) {
+        liveKeys.delete(key);
+        if (liveKeys.size === 0) this.liveUsageKeysByProject.delete(previous.projectId);
+      }
+    }
+  }
+}
+
+/**
+ * Per-stream overlay fencing concurrent SSE frames against an in-flight `/workspace/runs-index`
+ * snapshot, mirroring `IndexOverlay` in `packages/web/src/api/runs-index-cache.ts`.
+ */
+export class HostStreamOverlay {
+  generation: string | undefined;
+  floor: number | undefined;
+  lastSeq: number | undefined;
+  private readonly changes = new Map<string, HostIndexChange>();
+
+  onReady(generation: string, seq: number): { generationChanged: boolean; missedFrames: boolean } {
+    const generationChanged = this.generation !== undefined && this.generation !== generation;
+    const missedFrames = !generationChanged && this.lastSeq !== undefined && seq > this.lastSeq;
+    if (this.generation !== generation) {
+      this.changes.clear();
+      this.generation = generation;
+      this.floor = seq;
+    } else {
+      this.floor = Math.max(this.floor ?? seq, seq);
+    }
+    this.lastSeq = seq;
+    return { generationChanged, missedFrames };
+  }
+
+  record(change: HostIndexChange): { accepted: boolean; gap: boolean } {
+    if (this.generation === undefined) return { accepted: false, gap: false };
+    if (this.lastSeq !== undefined && change.seq <= this.lastSeq) {
+      return { accepted: false, gap: false };
+    }
+    const gap = this.lastSeq !== undefined && change.seq > this.lastSeq + 1;
+    if (this.floor === undefined || gap) {
+      this.floor = change.seq - 1;
+    }
+    this.lastSeq = change.seq;
+    const id = change.type === 'run' ? change.run.id : change.id;
+    const key = hostRowKey(change.project, id);
+    const held = this.changes.get(key);
+    if (!held || held.seq < change.seq) {
+      this.changes.set(key, change);
+    }
+    return { accepted: true, gap };
+  }
+
+  dropProject(project: string): void {
+    for (const [key, entry] of this.changes) {
+      if (entry.project === project) this.changes.delete(key);
+    }
+  }
+
+  /**
+   * Replay overlay frames newer than `snapshot.eventSeq` onto `store` and prune covered frames.
+   * Returns whether a follow-up snapshot refresh is needed (because the snapshot predates `floor`
+   * or a replayed frame hit a truncated boundary).
+   */
+  reconcileSnapshot(store: HostIndexStore, snapshot: RunsIndexResponse): {
+    generationMismatch: boolean;
+    needsRefresh: boolean;
+  } {
+    if (this.generation !== undefined && snapshot.generation !== this.generation) {
+      return { generationMismatch: true, needsRefresh: true };
+    }
+    const missed = this.floor !== undefined && snapshot.eventSeq < this.floor;
+    store.replaceFromSnapshot(snapshot);
+    const newer: HostIndexChange[] = [];
+    for (const [key, entry] of this.changes) {
+      if (entry.seq <= snapshot.eventSeq) {
+        this.changes.delete(key);
+      } else {
+        newer.push(entry);
+      }
+    }
+    newer.sort((a, b) => a.seq - b.seq);
+    let reconcile = missed;
+    for (const change of newer) {
+      const applied = store.applyChange(change);
+      if (applied.reconcile) reconcile = true;
+    }
+    if (!missed) {
+      this.floor = snapshot.eventSeq;
+    }
+    return { generationMismatch: false, needsRefresh: reconcile };
+  }
+}
+
+export interface ParsedSseEvent {
+  event: string;
+  data: string;
+}
+
+export const DEFAULT_SSE_MAX_EVENT_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Incremental WHATWG Server-Sent Events parser with bounded buffering.
+ * Handles `\r\n`, `\n`, and `\r` across chunk boundaries and streaming UTF-8 decoding.
+ */
+export class SseEventParser {
+  private readonly decoder = new TextDecoder('utf-8');
+  private readonly maxEventBytes: number;
+  private lineBuffer = '';
+  private pendingCR = false;
+  private eventType = '';
+  private dataLines: string[] = [];
+  private bufferedBytes = 0;
+
+  constructor(maxEventBytes = DEFAULT_SSE_MAX_EVENT_BYTES) {
+    this.maxEventBytes = maxEventBytes;
+  }
+
+  push(chunk: Uint8Array): ParsedSseEvent[] {
+    const text = this.decoder.decode(chunk, { stream: true });
+    return this.pushText(text);
+  }
+
+  pushText(text: string): ParsedSseEvent[] {
+    const events: ParsedSseEvent[] = [];
+    let start = 0;
+    let i = 0;
+
+    if (this.pendingCR) {
+      this.pendingCR = false;
+      if (text.length > 0 && text.charCodeAt(0) === 0x0a) {
+        start = 1;
+        i = 1;
+      }
+    }
+
+    for (; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      if (code === 0x0a || code === 0x0d) {
+        const segment = text.slice(start, i);
+        this.appendToLine(segment);
+        const line = this.lineBuffer;
+        this.lineBuffer = '';
+        const emitted = this.processLine(line);
+        if (emitted) events.push(emitted);
+        if (code === 0x0d) {
+          if (i + 1 < text.length && text.charCodeAt(i + 1) === 0x0a) {
+            i += 1;
+          } else if (i + 1 === text.length) {
+            this.pendingCR = true;
+          }
+        }
+        start = i + 1;
+      }
+    }
+
+    if (start < text.length) {
+      this.appendToLine(text.slice(start));
+    }
+    return events;
+  }
+
+  private appendToLine(segment: string): void {
+    if (segment.length === 0) return;
+    this.bufferedBytes += segment.length;
+    if (this.bufferedBytes > this.maxEventBytes) {
+      throw new Error(`SSE event exceeded ${this.maxEventBytes} byte limit.`);
+    }
+    this.lineBuffer += segment;
+  }
+
+  private processLine(line: string): ParsedSseEvent | undefined {
+    if (line.length === 0) {
+      const emitted = this.dataLines.length > 0
+        ? { event: this.eventType || 'message', data: this.dataLines.join('\n') }
+        : undefined;
+      this.eventType = '';
+      this.dataLines = [];
+      this.bufferedBytes = 0;
+      return emitted;
+    }
+    if (line.startsWith(':')) return undefined;
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? '' : line.slice(colon + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    if (field === 'event') {
+      this.eventType = value;
+    } else if (field === 'data') {
+      this.dataLines.push(value);
+    }
+    return undefined;
+  }
+}
