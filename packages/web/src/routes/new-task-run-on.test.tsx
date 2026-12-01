@@ -421,4 +421,43 @@ describe('Run on arrival at the host composer', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
     clearHostDraftHandoff('remote-b', 'remote-proj')
   })
+
+  it('discards a pending handoff without clearing the root draft when opened with a ref deep link', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
+    seedDraftStorage(null, null, { text: 'Original root draft' })
+    writeVerifiedHostDraftHandoff('remote-b', 'remote-proj', { text: 'Original root draft', rootProjectId: null, rootUrlProjectId: 'local-app' })
+    serveRunOn({ hostPrefix: 'remote-b', localProjects: [makeProject('remote-proj', 'squawk-remote')] })
+
+    renderComposerAt('/p/remote-proj/new?ref=Deep+link+prompt', { draftScopeProjectId: 'remote-proj' })
+    await waitFor(() => expect(textarea().value).toBe('Deep link prompt'))
+    await waitFor(() => expect(peekHostDraftHandoff('remote-b', 'remote-proj')).toBeNull())
+    expect(readDraftStorage(null, null)?.text).toBe('Original root draft')
+    expect(readDraftStorage('remote-b', 'remote-proj')?.text).toBe('Deep link prompt')
+  })
+
+  it('refuses a move with a storage error when root localStorage cannot persist the draft', async () => {
+    const navigated: string[] = []
+    setHostNavigatorForTests((href) => navigated.push(href))
+    const local = makeProject('local-app', 'squawk')
+    const remote = makeProject('remote-proj', 'squawk-remote')
+    serveRunOn({ localProjects: [local], hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [remote])] })
+
+    renderComposerAt('/p/local-app/new')
+    const origSetItem = Storage.prototype.setItem
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (this === localStorage) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      origSetItem.call(this, key, value)
+    })
+    fireEvent.change(textarea(), { target: { value: 'Unsaved root text' } })
+    const pill = await screen.findByRole('button', { name: /Run on/ })
+    fireEvent.pointerDown(pill)
+    fireEvent.click(pill)
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Remote Lab/ }))
+    setSpy.mockRestore()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not move your draft to Remote Lab')
+    expect(navigated).toEqual([])
+    expect(handoffKeysInSession()).toEqual([])
+    expect(textarea().value).toBe('Unsaved root text')
+  })
 })

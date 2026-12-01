@@ -109,31 +109,40 @@ function finalizeHandoff(arrival: PendingHostArrival): void {
   clearRootDraftIfUnchanged(arrival.handoff.rootProjectId, arrival.handoff.text)
 }
 
+function discardStaleArrival(arrival: PendingHostArrival | null): void {
+  if (arrival !== null) clearHostDraftHandoff(arrival.hostId, arrival.projectId)
+}
+
 function resolveInitialArrival(
   draftProjectId: string | null,
   urlProjectId: string | undefined,
+  hasDeepLinkRef: boolean,
 ): {
   base: NewTaskDraft
   autoTake: PendingHostArrival | null
   claimedArrival: PendingHostArrival | null
   pendingArrival: PendingHostArrival | null
+  discardArrival: PendingHostArrival | null
 } {
   const activeHostId = getActiveHostId()
   const handoff = activeHostId !== null && urlProjectId !== undefined
     ? peekHostDraftHandoff(activeHostId, urlProjectId)
     : null
   if (!handoff || activeHostId === null || urlProjectId === undefined) {
-    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: null, pendingArrival: null }
+    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: null, pendingArrival: null, discardArrival: null }
   }
   const arrival: PendingHostArrival = { hostId: activeHostId, projectId: urlProjectId, handoff }
+  if (hasDeepLinkRef) {
+    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: null, pendingArrival: null, discardArrival: arrival }
+  }
   if (isHostDraftHandoffClaimed(arrival.hostId, arrival.projectId)) {
-    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: arrival, pendingArrival: null }
+    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: arrival, pendingArrival: null, discardArrival: null }
   }
   const stored = readFreshDraft(draftProjectId)
   if (stored.text.trim() === '') {
-    return { base: applyArrivalMode(stored, handoff, 'replace'), autoTake: arrival, claimedArrival: null, pendingArrival: null }
+    return { base: applyArrivalMode(stored, handoff, 'replace'), autoTake: arrival, claimedArrival: null, pendingArrival: null, discardArrival: null }
   }
-  return { base: stored, autoTake: null, claimedArrival: null, pendingArrival: arrival }
+  return { base: stored, autoTake: null, claimedArrival: null, pendingArrival: arrival, discardArrival: null }
 }
 
 function initialDraft(
@@ -145,8 +154,13 @@ function initialDraft(
   autoTake: PendingHostArrival | null
   claimedArrival: PendingHostArrival | null
   pendingArrival: PendingHostArrival | null
+  discardArrival: PendingHostArrival | null
 } {
-  const { base, autoTake, claimedArrival, pendingArrival } = resolveInitialArrival(draftProjectId, urlProjectId)
+  const { base, autoTake, claimedArrival, pendingArrival, discardArrival } = resolveInitialArrival(
+    draftProjectId,
+    urlProjectId,
+    deepLink.ref !== '',
+  )
   return {
     draft: {
       ...base,
@@ -159,6 +173,7 @@ function initialDraft(
     autoTake,
     claimedArrival,
     pendingArrival,
+    discardArrival,
   }
 }
 
@@ -172,7 +187,7 @@ export function useNewTaskDraft(
   linkedRunner?: Runner,
   urlProjectId?: string,
 ) {
-  const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival }] = useState(() =>
+  const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
     initialDraft(draftProjectId, urlProjectId, deepLink),
   )
   const [draft, setDraft] = useState<NewTaskDraft>(initial)
@@ -186,6 +201,7 @@ export function useNewTaskDraft(
 
   useEffect(() => {
     clearForeignHostDraftHandoffs(getActiveHostId(), urlProjectId)
+    discardStaleArrival(discardArrival)
     if (autoTake !== null) {
       if (autoTakeDone.current) return
       writeDraft(currentDraft.current, draftProjectId)
@@ -211,7 +227,7 @@ export function useNewTaskDraft(
         setArrivalError(null)
       }
     }
-  }, [autoTake, draftProjectId, initialArrival, urlProjectId])
+  }, [autoTake, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
   const submissionPending = useRef(false)
   const mounted = useRef(true)

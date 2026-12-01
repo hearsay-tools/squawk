@@ -313,9 +313,9 @@ function parseRemoteHostAndPath(remote: string): { host: string; segments: strin
     host = port && DEFAULT_PORTS[web] !== undefined && DEFAULT_PORTS[web] !== port ? `${name}:${port}` : name;
     path = rest;
   } else {
-    // Reject unrecognized URL schemes (e.g. `file:///...`) and Windows drive paths (`C:\...`, `C:/...`).
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(r) || /^[a-z]:[\\/]/i.test(r)) return null;
-    // scp-like: [user@]host:owner/repo(.git) — a leading '/' (local path)
+    // Reject unrecognized URL schemes (e.g. `file:///...`) and Windows drive paths (`C:\...`, `C:/...`, `c:repo`).
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(r) || /^[a-z]:/i.test(r)) return null;
+    // scp-like: [user@]host:path(.git) — a leading '/' (local path)
     // can't match the host group, so plain directories fall through to null.
     const scp = /^(?:[^@/:]+@)?([^:/]+):(.+)$/.exec(r);
     if (!scp) return null;
@@ -323,7 +323,7 @@ function parseRemoteHostAndPath(remote: string): { host: string; segments: strin
   }
   if (!host || !path) return null;
   const segments = path.replace(/\.git$/i, '').split('/').filter(Boolean);
-  if (segments.length < 2) return null;
+  if (segments.length === 0) return null;
   return { host: host.toLowerCase(), segments };
 }
 
@@ -335,7 +335,7 @@ function parseRemoteHostAndPath(remote: string): { host: string; segments: strin
  */
 export function parseRemote(remote: string): ForgeRemote | null {
   const parsed = parseRemoteHostAndPath(remote);
-  if (!parsed) return null;
+  if (!parsed || parsed.segments.length < 2) return null;
   const { host, segments } = parsed;
   const owner = segments[segments.length - 2]!;
   const repo = segments[segments.length - 1]!;

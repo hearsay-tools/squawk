@@ -163,8 +163,12 @@ describe('remoteRepositoryIdentity', () => {
     { key: 'Azure DevOps org B differs from org A', remote: 'https://dev.azure.com/org-b/proj/_git/app', expected: 'dev.azure.com/org-b/proj/_git/app' },
     { key: 'ssh host alias keeps alias host (limit 1)', remote: 'git@work-alias:owner/repo.git', expected: 'work-alias/owner/repo' },
     { key: 'ssh path url preserves server path (limit 2)', remote: 'ssh://git@host/srv/git/app.git', expected: 'host/srv/git/app' },
+    { key: 'single-segment https remote preserved', remote: 'https://git.example.com/app.git', expected: 'git.example.com/app' },
+    { key: 'single-segment scp remote preserved', remote: 'git@git.example.com:app.git', expected: 'git.example.com/app' },
     { key: 'local path rejected', remote: '/srv/git/acme/demo.git', expected: null },
     { key: 'windows forward-slash drive path rejected', remote: 'C:/repos/acme/demo.git', expected: null },
+    { key: 'windows drive-relative path rejected', remote: 'c:repo', expected: null },
+    { key: 'empty path rejected', remote: 'https://git.example.com/.git', expected: null },
     { key: 'file url rejected', remote: 'file:///srv/git/acme/demo.git', expected: null },
     { key: 'undefined rejected', remote: undefined, expected: null },
   ])('$key', async ({ remote, expected }) => {

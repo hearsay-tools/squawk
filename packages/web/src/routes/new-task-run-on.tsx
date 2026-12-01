@@ -23,6 +23,8 @@ import { orderHosts } from '@/lib/host-state'
 
 import type { PendingHostArrival } from './new-task-controller'
 import {
+  persistDraft,
+  readDraft,
   readFreshDraft,
   writeVerifiedHostDraftHandoff,
   type HostDraftHandoffMode,
@@ -220,7 +222,8 @@ export function useRunOnHost(input: {
       setMoveError(null)
       const text = draftTextRef.current
       if (text.trim() !== '') {
-        const persisted = writeVerifiedHostDraftHandoff(target.hostId, target.project.id, {
+        const rootStored = persistDraft({ ...readDraft(draftProjectId), text }, draftProjectId)
+        const persisted = rootStored && writeVerifiedHostDraftHandoff(target.hostId, target.project.id, {
           text,
           rootProjectId: draftProjectId,
           rootUrlProjectId: urlProjectId ?? null,
