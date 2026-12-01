@@ -7,7 +7,7 @@
 // TypeScript 7 has no JavaScript compiler API, so the script parses with `@babel/parser` and has
 // no types. It rewrites `<receiver>.<member>` to `<receiver>.<segment>.<member>` only where the
 // receiver's source text, without whitespace and with any parentheses, equals a `--receiver`
-// value. Every other site is listed with its file,
+// value; an optional call keeps its guard on the segment (`store.claims?.m?.()`). Every other site is listed with its file,
 // line, kind and the reason it was left: another receiver (the typecheck judges it), a
 // `.bind(...)` whose argument is not the receiver, an object or class key (a fake or stub), a
 // string or template literal (a child-process script, a `Pick<…, 'member'>`), and a file that
@@ -18,7 +18,7 @@
 // It reads every tracked and untracked, not ignored, file of the checkout, as scripts/readers.mjs does.
 import { parse } from '@babel/parser';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -92,23 +92,42 @@ const isKeyed = node => /^(?:Object(?:Property|Method)|Class(?:Property|Method|P
 
 const isBindName = member => (member.computed ? member.property?.type === 'StringLiteral' && member.property.value : member.property?.name) === 'bind';
 
-function memberKind(node, parent, parents) {
-  const grandparent = parents.get(parent);
-  if (isMember(parent) && parent.object === node && isBindName(parent) && isCall(grandparent) && grandparent.callee === parent) return 'bind';
-  if (isCall(parent) && parent.callee === node) return node.optional || parent.optional ? 'optional' : 'call';
+/** The node's parent past any parentheses, and the outermost parenthesized node below it. */
+function outer(node, parents) {
+  let inner = node;
+  let parent = parents.get(node);
+  while (parent?.type === 'ParenthesizedExpression') [inner, parent] = [parent, parents.get(parent)];
+  return { inner, parent };
+}
+
+/** The call of `<node>.bind(...)`, through parentheses around the member or the bind. */
+function bindCall(node, parents) {
+  const member = outer(node, parents);
+  if (!isMember(member.parent) || member.parent.object !== member.inner || !isBindName(member.parent)) return undefined;
+  const call = outer(member.parent, parents);
+  return isCall(call.parent) && call.parent.callee === call.inner ? call.parent : undefined;
+}
+
+function memberKind(node, parents) {
+  if (bindCall(node, parents)) return 'bind';
+  const { inner, parent } = outer(node, parents);
+  if (isCall(parent) && parent.callee === inner) return node.optional || parent.optional ? 'optional' : 'call';
   return node.optional ? 'optional' : 'reference';
 }
 
-function memberSite(node, parent, parents, context) {
+function memberSite(node, parents, context) {
   const { source, segment, receivers } = context;
   if (isMember(node.object) && !node.object.computed && node.object.property?.name === segment) return undefined;
   const receiver = source.slice(node.object.start, node.object.end).replace(/\s+/g, '');
-  const kind = memberKind(node, parent, parents);
+  const kind = memberKind(node, parents);
   const site = { kind, start: node.start, receiver };
   if (!receivers.includes(receiver)) return { ...site, reason: 'receiver' };
   const insert = node.optional ? `?.${segment}` : `.${segment}`;
+  // An optional call or access keeps its absence guard on the new segment: `store.m?.()` reads
+  // `store.claims?.m?.()`, so a store without the segment still answers undefined.
+  if (kind === 'optional') return { ...site, edits: [{ at: node.object.end, end: node.property.start, text: `${insert}?.` }] };
   if (kind !== 'bind') return { ...site, edits: [{ at: node.object.end, text: insert }] };
-  const [argument, ...rest] = parents.get(parent).arguments;
+  const [argument, ...rest] = bindCall(node, parents).arguments;
   const bound = argument && !rest.length ? source.slice(argument.start, argument.end).replace(/\s+/g, '') : undefined;
   if (bound !== receiver) return { ...site, reason: 'bind' };
   return { ...site, edits: [{ at: node.object.end, text: insert }, { at: argument.end, text: `.${segment}` }] };
@@ -119,8 +138,8 @@ function textSite(node, kind, context) {
   return context.pattern.test(text) ? { kind, start: node.start, reason: kind } : undefined;
 }
 
-function siteOf(node, parent, parents, context) {
-  if (isMember(node) && !node.computed && context.members.has(node.property?.name)) return memberSite(node, parent, parents, context);
+function siteOf(node, parents, context) {
+  if (isMember(node) && !node.computed && context.members.has(node.property?.name)) return memberSite(node, parents, context);
   if (isKeyed(node) && !node.computed && context.members.has(node.key?.name)) return { kind: 'key', start: node.key.start, reason: 'key' };
   if (node.type === 'StringLiteral') return textSite(node, 'string', context);
   if (node.type === 'TemplateElement') return textSite(node, 'template', context);
@@ -152,12 +171,12 @@ export function scanSource(file, source, { members, segment, receivers }) {
   const sites = [];
   walk(ast.program, (node, parent) => {
     parents.set(node, parent);
-    const site = siteOf(node, parent, parents, context);
+    const site = siteOf(node, parents, context);
     if (site) sites.push({ ...site, file, untyped: UNTYPED.test(file), ...lineAndColumn(source, site.start) });
   });
   const edits = sites.flatMap(site => site.edits ?? []).sort((left, right) => right.at - left.at);
   let output = source;
-  for (const edit of edits) output = output.slice(0, edit.at) + edit.text + output.slice(edit.at);
+  for (const edit of edits) output = output.slice(0, edit.at) + edit.text + output.slice(edit.end ?? edit.at);
   return { sites: sites.map(({ start: _start, edits: siteEdits, ...site }) => ({ ...site, rewrite: Boolean(siteEdits) })), output };
 }
 
@@ -168,6 +187,8 @@ export function moveMember(root, options) {
   const changed = [];
   for (const file of sourceFiles(root)) {
     const path = join(root, file);
+    // A tracked file deleted from the worktree has no text left to move.
+    if (!existsSync(path)) continue;
     const source = readFileSync(path, 'utf8');
     if (!pattern.test(source)) continue;
     const result = scanSource(file, source, options);

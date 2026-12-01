@@ -39,10 +39,13 @@ test('a call on another receiver is reported and left for the typecheck', () => 
   assert.equal(sites[0].receiver, 'other');
 });
 
-test('optional calls keep their optional chain', () => {
-  const { sites, output } = scan('store.writeRefusal?.(id);\nstore?.writeRefusal(id);\n');
-  assert.equal(output, 'store.claims.writeRefusal?.(id);\nstore?.claims?.writeRefusal(id);\n');
-  assert.deepEqual(summary(sites), [['optional', true, undefined], ['optional', true, undefined]]);
+test('optional calls keep their optional chain and guard the new segment', () => {
+  const source = 'store.writeRefusal?.(id);\nstore?.writeRefusal(id);\nstore?.writeRefusal;\nstore.writeRefusal?.bind;\n';
+  const { sites, output } = scan(source);
+  assert.equal(output, 'store.claims?.writeRefusal?.(id);\nstore?.claims?.writeRefusal(id);\nstore?.claims?.writeRefusal;\nstore.claims.writeRefusal?.bind;\n');
+  assert.deepEqual(summary(sites), [['optional', true, undefined], ['optional', true, undefined], ['optional', true, undefined], ['reference', true, undefined]]);
+  const store = {};
+  assert.equal(new Function('store', 'id', 'return store.claims?.writeRefusal?.(id);')(store, 'run-1'), undefined);
 });
 
 test('a bind to the receiver binds the segment; a bind to another object is a mismatch', () => {
@@ -57,12 +60,27 @@ test('a bind through an optional member or a string key is still a bind', () => 
   assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', true, undefined], ['reference', true, undefined]]);
 });
 
+test('a bind through parentheses around the member or the bind is still a bind', () => {
+  const source = '(store.writeRefusal).bind(store);\n(store.writeRefusal).bind(other);\n(store.writeRefusal.bind)(store);\n(store.writeRefusal)(id);\n';
+  const { sites, output } = scan(source);
+  assert.equal(output, '(store.claims.writeRefusal).bind(store.claims);\n(store.writeRefusal).bind(other);\n(store.claims.writeRefusal.bind)(store.claims);\n(store.claims.writeRefusal)(id);\n');
+  assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', true, undefined], ['call', true, undefined]]);
+  assert.deepEqual(scan(output).sites, []);
+});
+
 test('a parenthesized receiver is never rewritten inside its parentheses', () => {
   const options = { ...OPTIONS, receivers: ['left||right', 'storeasStore', 'store'] };
   const source = '(left || right).writeRefusal();\n(store as Store).writeRefusal();\n(store).writeRefusal();\n';
   const { sites, output } = scanSource('src/a.ts', source, options);
   assert.equal(output, source);
   assert.deepEqual(sites.map(site => [site.receiver, site.reason]), [['(left||right)', 'receiver'], ['(storeasStore)', 'receiver'], ['(store)', 'receiver']]);
+});
+
+test('a tracked file deleted from the worktree is skipped', (t) => {
+  const root = fixtureRepo(t, { 'src/a.ts': 'store.writeRefusal(id);\n', 'src/gone.ts': 'store.writeRefusal(id);\n' });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  rmSync(join(root, 'src/gone.ts'));
+  assert.deepEqual(moveMember(root, { ...OPTIONS, write: false }).changed, ['src/a.ts']);
 });
 
 test('member names with $ match as whole names', (t) => {
