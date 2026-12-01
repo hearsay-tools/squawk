@@ -8,7 +8,7 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md),
 and [the orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
-Baseline: `681e5e5b7d986b5d26ad1a20ec1b89f648a49756` (`681e5e5b7`, 2026-12-01).
+Baseline: `681e5e5b7d986b5d26ad1a20ec1b89f648a49756` (`681e5e5b7`, 2026-12-01); verified against `origin/main` `54436f8cbab525a5c4992adb2482c72cb67e9d44` (`54436f8cb`, 2026-12-01).
 Paths are under `packages/cezar/src/` unless noted.
 
 ## Goal
@@ -74,7 +74,10 @@ After E2:
 
 ## Evidence
 
-All file paths and line numbers below were checked at commit `681e5e5b7` (2026-12-01).
+All file paths and line numbers below were checked at `681e5e5b7` and verified against `origin/main`
+`54436f8cb` (2026-12-01). Between `681e5e5b7` and `54436f8cb`, hearsay-tools/squawk#4622 edited
+`packages/web/src/api/client-runs.ts`, `queries-runs.ts`, and `query-keys.ts`, shifting the cockpit
+API line numbers noted below; all service and contract files cited are identical at both commits.
 
 ### Current worker-only result system
 
@@ -109,27 +112,54 @@ All file paths and line numbers below were checked at commit `681e5e5b7` (2026-1
   the worker's history files (line 115), and keeps the retained snapshot under
   `<parentId>-worker-results/` so `readDeletedWorkerResult` serves `delegation/service.ts:828`,
   `workflows/run/completion-gate.ts:41`, `workflows/run/family-reconciler.ts:249`, and
-  `runs/run-retention.ts:87`. Only deleting the root removes `<parentId>-worker-results/` (line
-  140).
+  `runs/run-retention.ts:87`. Before worker history deletion is allowed, `workerDeletionResult`
+  (`delegation/worker-executions.ts:222-235`, line 226) also reads
+  `store.workerResults.readWorkerResult(parent.id, id)` and checks `result.settled`,
+  `result.cleanup === 'complete'`, `result.status`, `result.revision`, and `result.workspace`
+  (excluding `state`, including `ownerRunId` and `resourceId`) against `child.delegation.workspace`.
+  Only deleting the root removes `<parentId>-worker-results/` (line 140).
 - **Project migration (`project-migration/plan.ts:184-196`, `project-migration/journal.ts:37`):**
   `evidenceKind` recognizes `<parentId>-worker-results/*.json` as `worker-result` and rewrites
   `result.workspace.path`, `result.diff.path`, and `result.artifacts.items[].path`.
 - **Worker-only revision and execution proof:** Only workers have `executionRevision` and
   `executionStartSeq`, bumped only in `store.commitWorkerContinuation` (`runs/store.ts:725-732`).
-  Non-worker Continue calls `store.move` (`workflows/run/continuation-acceptance.ts:270-279`) and
-  does not bump a revision. `workerObservation` (`runs/delegation-state.ts:7-11`) returns
+  Non-worker Continue has two commit paths in `workflows/run/continuation-acceptance.ts` —
+  `commitUntouchedContinuation` (lines 171-193, calling `this.host.move` at line 190) and
+  `checkpointContinuation` (lines 270-279, calling `this.context.store.move` at line 278) — and
+  neither bumps a revision. `workerObservation` (`runs/delegation-state.ts:7-11`) returns
   `settled: false` for every non-worker run.
 
 ### Current gaps for non-worker tasks
 
-- **Reclaim preparation skips non-workers:** `reclaimWorktree` (`runs/retention.ts:266`) calls
-  `prepareReclaim` (`runs/removal-slots.ts:139-142`) before `releaseThenRemoveWorktree` (line 268).
+- **Reclaim preparation skips non-workers:** `reclaimWorktree` (`runs/retention.ts:252-254, 266-268`)
+  calls `prepareReclaim` (`runs/removal-slots.ts:139-142`) before invoking `remove`
+  (`releaseThenRemoveWorktree` with `onlyClean: !opts.discardWork`).
   The single registered preparation, `workerEvidencePreparation` (`delegation/removal-slot.ts:7-21`,
   registered in `built-in-run-slots.ts:13`), returns immediately when
-  `run.delegation?.role !== 'worker'` (line 8).
+  `run.delegation?.role !== 'worker'` (line 8). This covers automatic reclaim
+  (`workflows/run/run-settlement.ts:121`, `serve-boot.ts:45`, `server/project-context.ts:567`) and
+  manual reclaim (`POST /worktrees/reclaim` and `POST /worktrees/:runId/reclaim` in
+  `server/repo-routes.ts:108-148`).
 - **Manual worktree removal skips `prepareReclaim`:** `POST /runs/:id/remove-worktree`
-  (`server/runs-routes.ts:858-872`) calls `releaseThenRemoveWorktree` directly (line 868) and
-  clears `worktreePath` and `branch` (line 869) without saving any result snapshot.
+  (`server/runs-routes.ts:858-872`) calls `releaseThenRemoveWorktree` directly (line 868, without
+  `onlyClean`, removing both worktree and `run.branch`) and clears `worktreePath` and `branch`
+  (line 869) without saving any result snapshot.
+- **Other worktree-touching or non-removing paths:**
+  - `DELETE /runs/:id` (`server/runs-routes.ts:874-887`) removes a non-worker worktree and branch
+    (line 884) before deleting the run record and history files via `store.retention.deleteRun(id)`
+    (no result survives task deletion; workers skip line 884 because `canDeleteRun` requires
+    `destroy.phase === 'complete'` first).
+  - Worker destroy (`POST /:workerId/destroy` in `delegation/routes.ts:78` and human
+    `POST /runs/:id/worker-destroy` in `server/runs-routes.ts:245-252`) both run through
+    `delegation/worker-cleanup.ts:356-412`.
+  - Archive (`POST /runs/:id/archive`, `POST /runs/archive-finished`, `store.archive.*`,
+    `pruneOldRuns`) never removes a worktree (`runs/run-archive.ts:97`); archiving a settled root
+    only makes its workers eligible for later `reclaimWorktrees` (`workerFamilyEnded`,
+    `runs/retention.ts:31-35`).
+  - Orphan cleanup (`delegation/family-end.ts:72-81` `reclaimOrphanDirectory` and
+    `git-worktree.ts:775` `pruneOrphans`) removes only directories with no run in `runs.db`.
+  - Neither `hsq task` (`task-cli/operations.ts`, `task-cli/cli.ts`) nor MCP
+    (`features/mcp/tools.ts`) has a worktree-removal or task-delete operation.
 - **No operator result surface:** `server/runs-routes.ts` has no `/runs/:id/result` route.
   `task-cli/operations.ts`, `task-cli/cli.ts`, and `features/mcp/tools.ts` have no `result` /
   `task_result` operation.
@@ -137,7 +167,9 @@ All file paths and line numbers below were checked at commit `681e5e5b7` (2026-1
   (`server/runs-routes.ts:640-647`) returns plain text
   `(no worktree — this task ran directly in the repo working tree)` when `worktreeOf(run)` is null
   (`server/run-checkout.ts:25-28`). `GET /runs/:id/changes` (`server/runs-routes.ts:649-661`)
-  returns HTTP `409` with `NO_WORKTREE` (`server/run-checkout.ts:33,115-118`).
+  returns HTTP `409` with `NO_WORKTREE` (`server/run-checkout.ts:33,115-118`) when the working
+  directory is missing (`--no-worktree` tasks return `repoRoot` and `200`; `shared` workers read
+  their host directory and return `409` only when the host directory is gone).
 - **Cockpit diff views have no stored fallback:**
   - `packages/web/src/routes/task-git/task-changes.tsx` (`ChangesView` lines 50-165, `ChangesPane`
     lines 175-243) reads `useRunChanges` (`GET /runs/:id/changes`). On `409`, `isChangesRefused`
@@ -146,10 +178,13 @@ All file paths and line numbers below were checked at commit `681e5e5b7` (2026-1
     mounts `ChangesPane` in the split workbench.
   - `packages/web/src/components/run-diff.tsx` (`RunDiff`, lines 28-82) reads `useRunDiff`
     (`GET /runs/:id/diff`) and parses unified text with `parseUnifiedDiff`
-    (`packages/web/src/lib/unified-diff.ts:99-139`). It is mounted by `task-thread.tsx:624` and
-    `review-panel.tsx:62`.
-  - `packages/web/src/api/client-runs.ts:194-228`, `packages/web/src/api/queries-runs.ts:180-202`,
-    and `packages/web/src/api/query-keys.ts:23-24` hold the run diff and changes client/query hooks.
+    (`packages/web/src/lib/unified-diff.ts:99-139`). It is mounted by
+    `packages/web/src/routes/task-thread/task-thread.tsx:624` and
+    `packages/web/src/routes/task-thread/review-panel.tsx:62`.
+  - `packages/web/src/api/client-runs.ts:195-229` (`194-228` at `681e5e5b7`),
+    `packages/web/src/api/queries-runs.ts:189-211` (`180-202` at `681e5e5b7`), and
+    `packages/web/src/api/query-keys.ts:27-28` (`23-24` at `681e5e5b7`) hold the run diff and
+    changes client/query hooks.
 
 ### Corrections to facts in the master spec and ADR 0068
 
@@ -165,8 +200,13 @@ Checking the code at `681e5e5b7` surfaced five updates relative to
 2. **Supervisor acknowledgement does not exist on the receipt today:** The master spec says "The
    supervisor's 'I read revision N' is a fact of the relation, kept where the receipt is" (Decision
    5). In today's code, `workerCreationReceiptSchema` (`packages/contract/src/delegation.ts:130-139`)
-   has no such field. `parentReadiness` (`delegation/readiness.ts:19-20`) and `activity/read-model.ts:154`
-   infer collection solely from a matching settled result in `parent.delegation.results`. Once
+   has no such field. `parentReadiness` (`delegation/readiness.ts:19-20`) checks `result?.settled`
+   and `result.status === run.status` on the full `WorkerCollectedResult` snapshot that
+   `workflows/run/completion-gate.ts:40-41` loads via `store.workerResults.readWorkerResult` /
+   `readDeletedWorkerResult` (which resolves through `parent.delegation.results[]`), while
+   `activity/read-model.ts:150-154` reads `root.delegation.results[]` directly and checks only
+   `workerId` and `revision` (`workerResultReferenceSchema`,
+   `packages/contract/src/delegation.ts:257-261`, carries no `settled` or `status` field). Once
    non-supervisor callers or reclaim build a task's result, E2 must add an explicit supervisor
    acknowledgement so an operator read or worktree reclaim never clears the supervisor's done gate.
 3. **`POST /runs/:id/remove-worktree` does not call `prepareReclaim`:** Generalizing
@@ -260,6 +300,8 @@ later move onto `task-files/`).
 - `project-migration/plan.ts:194` adds `-results` beside `-worker-results` so project migration
   rewrites paths in both layouts.
 
+> Verification: `deleteDelegatedRun` (`runs/run-retention.ts:134-136`) deletes the worker's `RunRecord` row (`[id, null]`), so `worker.result` no longer exists once the worker is deleted. Keeping `<workerId>-results/` on disk is not an alternative to a parent-side pointer: `readDeletedWorkerResult` (`runs/worker-results.ts:79-89`, called by open `worker` waits in `workflows/run/family-reconciler.ts:249`, `workflows/run/completion-gate.ts:41`, `delegation/service.ts:828`, and root `canDeleteRun` in `runs/run-retention.ts:87`) still needs a committed `(snapshotId, observedAt, revision)` pointer on the parent record. Also, `receipt.deletion` (`packages/contract/src/delegation.ts:138`) is `.strict()`, so adding `snapshotId` and `observedAt` there requires the schema 17 guard even if `acknowledgedResult` is placed outside `delegation`. Finally, `workerDeletionResult` (`delegation/worker-executions.ts:222-235`) and `readDeletedWorkerResult` (`runs/worker-results.ts:88`) check `workspace.resourceId` and full `WorkerWorkspace` equality against `child.delegation.workspace`, so internal stored worker snapshots must retain `ownerRunId`, `resourceId`, and `path`.
+
 ### 2. When the result is built
 
 Every task's result is built at two moments:
@@ -297,13 +339,16 @@ Every task's result is built at two moments:
 **Execution revision and settlement for non-worker tasks (pre-E3):**
 
 - `RunRecord` gains optional additive `executionRevision` and `executionStartSeq` fields (defaulting
-  to `0` and `-1` when absent). Non-worker Continue (`workflows/run/continuation-acceptance.ts:270-279`)
-  increments `executionRevision` and records `executionStartSeq = transcriptFacts.lastSeq`, matching
+  to `0` and `-1` when absent). Non-worker Continue (`workflows/run/continuation-acceptance.ts:171-193`
+  `commitUntouchedContinuation` and `lines 270-279` `checkpointContinuation`) increments
+  `executionRevision` and records `executionStartSeq = transcriptFacts.lastSeq`, matching
   `commitWorkerContinuation` (`runs/store.ts:730-731`).
 - Until E3 introduces private execution proof for every task, a non-worker task computes
   `settled = ['review', 'done', 'failed', 'cancelled'].includes(run.status) && !isActive` (with
   `isActive = false` in offline reclaim paths) and `partial = !settled || status === 'failed' || status === 'cancelled'`.
   Workers keep `workerObservation(run, execution)` unchanged.
+
+> Verification: `ReclaimContext` (`runs/removal-slots.ts:48-52`) does not carry `discardWork` today and `reclaimWorktree` (`runs/retention.ts:266`) unconditionally returns `null` when `prepareReclaim` rejects. `POST /runs/:id/remove-worktree` (`server/runs-routes.ts:858-872`) currently accepts no request body or `discardWork` flag and calls `releaseThenRemoveWorktree` without `onlyClean` (removing both worktree and `run.branch`).
 
 ### 3. Supervisor acknowledgement stays with the receipt
 
@@ -323,14 +368,20 @@ Implementation and upgrade rules:
   in `.catch({ role: 'invalid' })` (`runs/delegation-state.ts:14`). Adding an optional
   `acknowledgedResult` field inside the receipt requires bumping `RUN_DATABASE_SCHEMA_VERSION` from
   `16` to `17` with a comment-only guard migration (same pattern as schema 11 `MERGE_WAIT_MIGRATION`,
-  `runs/run-database-version.ts:21-26`), so a downgraded older binary refuses the database cleanly
+  `runs/run-database-version.ts:18-23`), so a downgraded older binary refuses the database cleanly
   rather than quarantining root records. (An alternative that avoids the schema bump is listed in
   [Product decision 1](#product-decisions).)
 - `parentReadiness` (`delegation/readiness.ts:10-23`) and `activity/read-model.ts:150-155` check
   `receipt.acknowledgedResult` first (`revision === workerRevision(run) && status === run.status`
-  and settled). For saved pre-E2 roots that have no `acknowledgedResult` on the receipt, they fall
-  back to checking whether a legacy settled entry in `parent.delegation.results[]` matches
-  `(workerId, revision, status)` so already-collected pre-E2 workers stay collected after upgrade.
+  and settled). For saved pre-E2 roots that have no `acknowledgedResult` on the receipt,
+  `parentReadiness` falls back to reading the legacy `WorkerCollectedResult` snapshot resolved
+  through `parent.delegation.results[]` (`workerResultReferenceSchema`,
+  `packages/contract/src/delegation.ts:257-261`, carries no `settled` or `status` field itself) and
+  checking `settled`, `revision`, and `status`, while `activity/read-model.ts:154` falls back to
+  matching `(workerId, revision)` on `parent.delegation.results[]`, so already-collected pre-E2
+  workers stay collected after upgrade.
+
+> Verification: Receipts live in the `runs.data` JSON column (`run.delegation.receipts[]`), not in a separate SQLite column or file. Because `workerCreationReceiptSchema` and `delegationStateSchema` are `.strict()` inside `.catch({ role: 'invalid' })` (`runs/delegation-state.ts:14`), adding any optional key inside `receipts[]` (`acknowledgedResult` or new fields on `receipt.deletion`) requires bumping `RUN_DATABASE_SCHEMA_VERSION` 16 → 17 so `RunDatabase.open` and `openReadOnly` (`runs/run-database.ts:419-452, 956-971`) refuse schema 17 on schema-16 binaries instead of quarantining root rows; a top-level `RunRecord` field needs no bump because `runRecordSchema` strips unknown keys and `runs/raw-record.ts:48-62, 87-108` preserves them. Also, `delegation/service.ts:835` and `delegation/policy.ts:55-58, 120` allow the family root (`operateFamily: ['inspect']`, `runs/task-rights.ts:37`) to call `worker collect` on a worker supervised by another worker (`supervisorRunId !== parentRunId`), whereas `parentReadiness` (`delegation/readiness.ts:18`) checks `supervisorIdOf(run) === parent.id`; writing `acknowledgedResult` on `collect` must check `caller.runId === supervisorIdOf(worker)` (or record the acknowledging caller) so a root inspection does not clear a sub-supervisor's done gate. Note also that human `POST /runs/:id/worker-destroy` (`server/runs-routes.ts:245-252`) runs `delegation/worker-cleanup.ts`, which today writes `parent.delegation.results` and satisfies `parentReadiness` once `cleanup === 'complete'`.
 
 ### 4. `GET /runs/:id/result`, `hsq task result`, and MCP `task_result`
 
@@ -359,7 +410,7 @@ response payload for the HTTP route, `hsq task result`, and MCP `task_result`.
   settled: boolean,
   partial: boolean,
   error?: string,                 // <= 2,000 chars
-  runner?: RunnerId,
+  runner?: Runner,
   model?: string,
   baselineSha?: string,           // 40/64-char hex commit SHA when known
   workspace: {
@@ -428,18 +479,25 @@ When a task's worktree is gone (reclaimed or manually removed):
 - When `isChangesRefused(changes)` is true in `ChangesPane` (and `ChangesView`), the component
   fetches `useRunResult(run.id, { includeDiff: true })` (`GET /runs/:id/result?includeDiff=1&maxChars=200000`).
 - If `result.data?.diff.state === 'available'` and `patch` is present:
-  - Parse `patch` with the existing `parseUnifiedDiff` (`packages/web/src/lib/unified-diff.ts:99`)
-    into `ChangedFile[]` (`path`, `oldPath`, `status`, `adds`, `dels`, `binary`, `patch`) and build
-    the file tree with `buildFileTree`.
+  - Split `patch` into per-file `DiffFileChange[]` (`path`, `oldPath`, `status`, `adds`, `dels`,
+    `binary`, `patch`, matching `packages/web/src/components/diff/types.ts:15-32`) — note that
+    `parseUnifiedDiff` (`packages/web/src/lib/unified-diff.ts:12-26, 99-130`) returns `DiffFile[]`
+    (`additions`, `deletions`, `lines`) without `diff --git` / `---` / `+++` headers, so S4 needs a
+    per-file patch splitter/adapter alongside `parseUnifiedDiff` — and build the file tree with
+    `buildFileTree`.
   - Render a neutral snapshot banner (`data-slot="stored-diff-note"`) above the diff naming the
     snapshot timestamp, historical HEAD SHA (when present), and a truncation notice when
     `diff.truncated || diff.patchTruncated` is true.
-  - Render `<ChangesLayout>` without live-worktree callbacks (`loadFileText`, `imageSrc`,
-    `onOpenInApp`, `onNote` are omitted so no dead `/files` requests fire).
+  - Update `<ChangesLayout>` (`packages/web/src/routes/task-git/task-changes.tsx:281-368`, which
+    currently hardcodes `loadFileText` and `imageSrc` inline on `<Diff>` at lines 358-359 and
+    requires `onOpenInApp`) so stored-snapshot rendering omits `loadFileText`, `imageSrc`,
+    `onOpenInApp`, and `onNote` on `<Diff>` and fires no dead `/files` requests.
   - If `patch` is empty (`""`), render a neutral empty state ("No changes recorded in stored
     snapshot").
 - If no stored diff exists (e.g., a pre-E2 task whose worktree was reclaimed before E2, or a
-  `--no-worktree` / `shared` task), `ChangesPane` keeps today's "No changes to show" message.
+  `shared` worker whose host directory is gone; `--no-worktree` tasks return `repoRoot` with `200`
+  from `GET /runs/:id/changes` per `server/run-checkout.ts:29-32`), `ChangesPane` keeps today's
+  "No changes to show" message.
 - `RunDiff` (`packages/web/src/components/run-diff.tsx`) applies the same fallback when `GET /runs/:id/diff`
   fails or returns a non-diff missing-worktree message for a task whose worktree was removed.
 
@@ -458,6 +516,8 @@ When a task's worktree is gone (reclaimed or manually removed):
 Therefore, S4 is still the **last slice of E2** (it depends on S3), and it **does not wait for
 hearsay-tools/squawk#4541 or hearsay-tools/squawk#4542** unless implementation needs to edit one of
 those busy files. If any edit touches a busy file, S4 waits for that multi-host PR to merge first.
+
+> Verification: `origin/main` `54436f8cb` (hearsay-tools/squawk#4622) already merged edits to `packages/web/src/api/client-runs.ts`, `queries-runs.ts`, and `query-keys.ts` (shifting the diff/changes hook line numbers); rebase S4 onto `54436f8cb` or later, and add `packages/api-client/src/contract/task-result.ts` if `client-runs.ts` validates the response with `unwrapValidated`.
 
 ### 6. Core layer boundary and Squeal rule 5
 
@@ -530,6 +590,8 @@ The owner must decide each point below before E2 starts.
    - *Proposal:* **(a)** Keep it on `workerCreationReceiptSchema` with schema 17. It matches master
      Decision 5 ("kept where the receipt is"), avoids a parallel array that can drift from
      `receipts[]`, and follows schema 11's established guard pattern.
+
+   > Verification: Option (b) avoids the schema 17 bump only if deleted-worker result pointers also avoid adding fields to `.strict()` `receipt.deletion` (`packages/contract/src/delegation.ts:138`) — for example, by keeping deleted-worker pointers in `parent.delegation.results[]` or a top-level `RunRecord` field.
 2. **Inline diff default on `hsq task result` and MCP `task_result`:**
    - *Options:* (a) Omit `diff.patch` by default; include it only with `--diff` / `includeDiff: true`
      (bounded to `maxChars`, default `32_000`, max `200_000`); or (b) include `diff.patch` by
@@ -577,11 +639,11 @@ Every path that reads, writes, or deletes a task result, in exact lock/claim acq
 | Path | Locks or claims taken, in order | Owner check and result for a missing or unreadable record |
 | --- | --- | --- |
 | `GET /runs/:id/result` (`hsq task result`, MCP `task_result`, cockpit fallback) | None. Takes no `run_claims` family claim, no `MaintenanceClaims` hold, and no `withWorktreeMutation` lock. Live diff reads run in an isolated temp index (`withPrivateIndex` / `mkdtemp`). | Checks `store.getRun(id)` and `store.isUnreadable(id)`. Missing run → `404`. Unreadable `runs.db` row → `409` (`UNREADABLE_RUN_ERROR`), never treated as empty. Foreign, orphaned, or fallback (`.ai/cezar/`) runs stay readable. Corrupt, oversized (> 3 MiB), symlinked, or pointer-mismatched snapshot JSON → ignored on read (treated as missing snapshot). |
-| `reclaimWorktree` (`runs/retention.ts:238-280`) | 1. `MaintenanceClaims.claimWorktreeReclaim(runId)` → `runPins.pin(runId, 'maintenance')` + `reclaiming.add(runId)`. 2. `runPins.pin(runId, 'cleanup')`. 3. `cleanupSafety` (`deletionRefusal('worktree')` + worker resource safety). 4. `prepareReclaim` → build result (read-only temp index) → commit snapshot (`O_EXCL \| O_NOFOLLOW` temp file + `fsyncSync` + `renameSync`) → fenced `runs.db` upsert claiming `familyKey(run)`. 5. `releaseThenRemoveWorktree` → `withWorktreeMutation` lock (`<git-common-dir>/cezar-worktree-mutations`). 6. Fenced `store.updateRun(worktreeReclaimedAt)` + post-removal result state update. | `familyKey(run)` (`parentRunId` for a worker, `run.id` otherwise) keys `run_claims`; `run.id` keys `runPins` and `reclaiming`. Fallback run → skipped (`readOnlyWorktree`). Foreign/orphaned/quarantined run → `claimWorktreeReclaim` / `pin` returns null/fails, worktree kept. Missing run or unreadable record → skipped, nothing deleted. Failed result capture → `prepareReclaim` rejects and reclaim stops before removal (unless `discardWork: true`). |
-| `POST /runs/:id/remove-worktree` (`server/runs-routes.ts:858-872`) | 1. `adoptFallbackControl` (copies fallback family if eligible). 2. `protectFallbackRun('worktree')`. 3. `runCheckout('remove', { claim: 'publish' })` → `MaintenanceClaims.claimForPublish(id)` (`runPins.pin(id, 'maintenance')` + `reclaiming.add(id)`). 4. Build + commit task result (fenced `runs.db` upsert on `familyKey(run)`). 5. `releaseThenRemoveWorktree` → `withWorktreeMutation` lock. 6. Fenced `store.updateRun({ worktreePath: undefined, branch: undefined })` + post-removal result update (`workspace.state: 'deleted'`, `head.state: 'deleted'`). | Missing run → `404`. Unreadable row → `409`. Active, held, worker, shared-workspace, foreign, or quarantined run → `409` before any claim or removal. Failed result capture → `409`, worktree untouched. |
+| `reclaimWorktree` (`runs/retention.ts:238-280`; manual single-run entry `POST /worktrees/:runId/reclaim` in `server/repo-routes.ts:124-148`) | 1. `MaintenanceClaims.claimWorktreeReclaim(runId)` → `runPins.pin(runId, 'maintenance')` + `reclaiming.add(runId)` (acquired inside `runCheckout` before `reclaimWorktree` on `POST /worktrees/:runId/reclaim`). 2. `runPins.pin(runId, 'cleanup')`. 3. `cleanupSafety` (`deletionRefusal('worktree')` + worker resource safety). 4. `prepareReclaim` → build result (read-only temp index) → commit snapshot (`O_EXCL \| O_NOFOLLOW` temp file + `fsyncSync` + `renameSync`) → fenced `runs.db` upsert claiming `familyKey(run)`. 5. `releaseThenRemoveWorktree` → `withWorktreeMutation` lock (`<git-common-dir>/cezar-worktree-mutations`). 6. Fenced `store.updateRun(worktreeReclaimedAt)` + post-removal result state update. | `familyKey(run)` (`parentRunId` for a worker, `run.id` otherwise) keys `run_claims`; `run.id` keys `runPins` and `reclaiming`. Fallback run → skipped (`readOnlyWorktree`). Foreign/orphaned/quarantined run → `claimWorktreeReclaim` / `pin` returns null/fails, worktree kept. Missing run or unreadable record → skipped, nothing deleted. Failed result capture → `prepareReclaim` rejects and reclaim stops before removal (unless `discardWork: true`). |
+| `POST /runs/:id/remove-worktree` (`server/runs-routes.ts:218-219, 858-872`) | 1. `adoptFallbackControl` (copies fallback family if eligible). 2. `requireRunControl` (adopts orphaned run if needed; checks `store.claims.writeRefusal(id)`). 3. `protectFallbackRun('worktree')`. 4. `runCheckout('remove', { claim: 'publish', checksActive: true, deletion: 'worktree' })` → `MaintenanceClaims.claimForPublish(id)` (`runPins.pin(id, 'maintenance')` + `reclaiming.add(id)`). 5. Build + commit task result (fenced `runs.db` upsert on `familyKey(run)`). 6. `releaseThenRemoveWorktree` → `withWorktreeMutation` lock (no `onlyClean`; deletes worktree and `run.branch`). 7. Fenced `store.updateRun({ worktreePath: undefined, branch: undefined })` + post-removal result update (`workspace.state: 'deleted'`, `head.state: 'deleted'`). | Missing run → `404`. Unreadable row → `404` today in `runCheckout` (`server/run-checkout.ts:185-186` does not check `store.isUnreadable(id)`); E2 returns `409` if an explicit `isUnreadable` check is added. Active, held, worker, shared-workspace, foreign, or quarantined run → `409` before any claim or removal. Failed result capture → `409`, worktree untouched. |
 | `worker destroy` (`delegation/worker-cleanup.ts:356-412`) | 1. Per-worker destroy serialization. 2. Build + commit task result (`ignoreCleanup: true`, fenced `runs.db` upsert on `familyKey(worker) = parentRunId`). 3. `claimWorkerCleanup(workerId)` (`reclaiming.add(workerId)`). 4. `kind.remove` → `withWorktreeMutation` lock (for `owned-isolated`). 5. Fenced commit of destroy phase + post-removal task result + receipt acknowledgement (when complete). | Rechecks `assertAttached()`, worker delegation, and `workerExecutions` generation/phase before each write and before removal. Missing, changed, or unreadable worker execution proof → throws `changedDuringCleanup`, leaves cleanup `incomplete` for retry. |
 | `worker collect` (`delegation/service.ts:820-856`) | 1. Snapshot `worker` in memory (no lock during async I/O). 2. Recheck caller authority, `workerRevision`, `status`, and `delegation` after async I/O. 3. Write snapshot file (`O_EXCL \| O_NOFOLLOW` + `fsyncSync` + `renameSync`) → single fenced `runs.db` transaction updating task `result` pointer and parent receipt `acknowledgedResult` (keyed by `familyKey = parentRunId`). | Missing or unauthorized caller/target → `403 denied_scope`. Changed worker during collection → `409 incompatible_state`, nothing committed. Deleted worker → `authorizeRetainedResult` + `readDeletedWorkerResult`, missing/corrupt retained snapshot → `403` / `409`. |
-| `deleteRun` (`runs/run-retention.ts:94-183`) | 1. `canDeleteRun` (`deletionRefusal('history')`). 2. `claimFamilies([familyKey(run)])`. 3. Plain task: fenced delete row → `removeOwedHistory` deletes `runs/<id>-results/`. Worker: fenced `receipt.deletion = 'pending'` → rewrite retained result artifacts (`unavailable` → `deleted`) → delete worker history (keeping retained result) → fenced delete worker row + `receipt.deletion = 'complete'`. Root: fenced `historyDeletion = 'pending'` → delete root history, `<rootId>-results/`, legacy `<rootId>-worker-results/`, and retained results of deleted child receipts → fenced delete root row. | Fallback run → throws refusal (`409`). Foreign/orphaned/quarantined family → `claimFamilies` fails, returns `false`. Redirected `runs/` parent (`realpathSync(dir) !== resolve(dir)`) → throws, nothing deleted. |
+| `deleteRun` (`runs/run-retention.ts:94-192`) | 1. `fallbackDeleteError(id)` (throws if fallback). 2. `canDeleteRun` (`deletionRefusal('history')` + worker/root checks). 3. `claimFamilies([familyKey(run)])` (skips quarantined). 4. Plain task: fenced delete row → `removeOwedHistory` deletes `runs/<id>-results/`. Worker: fenced `receipt.deletion = 'pending'` → rewrite retained result artifacts (`unavailable` → `deleted`) → `removeRunHistoryBytes` (keeping retained result) → fenced delete worker row + `receipt.deletion = 'complete'`. Root: fenced `historyDeletion = 'pending'` → `removeRunHistoryBytes`, `<rootId>-results/`, legacy `<rootId>-worker-results/`, and retained results of deleted child receipts → fenced delete root row. | Fallback run → throws refusal (`DELETE /runs/:id` returns `409` earlier via `protectFallbackRun('record')`). Foreign/orphaned/quarantined family → `claimFamilies` fails, returns `false`. Redirected `runs/` parent (`realpathSync(dir) !== resolve(dir)`): checked in `removeRunHistoryBytes` (`lines 149-155`) for worker/root only — caught inside `deleteDelegatedRun` (`line 146`), which returns `false` after committing the `pending` deletion checkpoint (retryable); plain-task `removeOwedHistory` (`lines 187-192`) calls `removeHistoryFiles` directly without that guard today. |
 
 **Summary of shared-resource gates keyed by run id:**
 
@@ -606,7 +668,7 @@ working-tree files untouched.
 | Crash between two writes (after `.tmp` write before rename; after snapshot rename before `runs.db` commit; after `runs.db` commit before pruning old snapshot; after result commit before `removeWorktree` finishes) | Nothing written to worktree. Orphan `.tmp` or unreferenced `<snapshotId>.json` stays inert because reads follow only the committed `runs.db` pointer; the next commit prunes stale snapshots. If crash happened after result commit and before `removeWorktree`, both the worktree and the committed snapshot survive. | On restart, `runs.db` still points to the last committed snapshot (previous or new, never half-written). A worktree whose removal did not finish has no `worktreeReclaimedAt` and is retried on the next retention pass or usable on Continue. |
 | Source removes the item (worktree removed externally, artifact/attachment deleted, or branch deleted) | Nothing written to worktree. On-request read returns stored diff snapshot if one exists for the current revision, else `diff: { state: 'unavailable', reason: 'unverified' }` (or `'deleted'` when marked reclaimed/removed/destroyed). Missing artifacts report `state: 'deleted', reason: 'missing'`. | Continue on a reclaimed non-worker worktree still rematerializes from the surviving branch (`rematerializeReclaimedWorktree`, `runs/retention.ts:128-143`); if the branch is also gone, Continue reports the existing worktree error and the stored diff stays readable. |
 | FIFO, socket, symlink, or other non-regular file in place of an entry (in the worktree, or inside `runs/<runId>-results/` / `runs/<parentId>-worker-results/`) | Nothing written to worktree. Snapshot writes check `realpathSync(dir) === resolve(dir)` and `lstatSync(dir).isDirectory()`, and open temp files with `O_NOFOLLOW \| O_EXCL`. Snapshot reads open with `O_RDONLY \| O_NOFOLLOW \| O_NONBLOCK` and require `fstatSync(fd).isFile()` and `size <= 3_145_728`; any FIFO, socket, or symlink is rejected and never blocks the event loop. Non-regular files in the worktree are handled by Git's own diff rules (symlinks diff as mode `120000` link text; FIFOs/sockets are ignored or fail Git diff, degrading `diff` to `unavailable`). | Worktree is untouched. Rejected result files never corrupt `runs.db` and never wedge the cockpit. |
-| Agent write, delete, `chmod`, or file-type change on a worktree path while a result read or reclaim runs | Nothing written to worktree. Live diff copies the worktree's index into a private temp file and runs `git add -N .` + `git diff` against that temp index only. During `reclaimWorktree` / `remove-worktree`, the task is already held off Continue by `claimWorktreeReclaim` / `claimForPublish`; if an external process dirties the worktree between snapshot capture and `removeWorktree`, `onlyClean` inside `removeWorktree` refuses deletion and keeps the directory intact. | Agent's index and working tree are unaffected by live result reads. Reclaim never deletes uncommitted edits unless `discardWork: true`. |
+| Agent write, delete, `chmod`, or file-type change on a worktree path while a result read or reclaim runs | Nothing written to worktree. Live diff copies the worktree's index into a private temp file and runs `git add -N .` + `git diff` against that temp index only. During `reclaimWorktree` / `remove-worktree`, the task is already held off Continue by `claimWorktreeReclaim` / `claimForPublish`; on `reclaimWorktree` (`runs/retention.ts:254`), if an external process dirties the worktree between snapshot capture and `removeWorktree`, `onlyClean: !opts.discardWork` refuses deletion and keeps the directory intact. `POST /runs/:id/remove-worktree` (`server/runs-routes.ts:868`) passes no `onlyClean` option and removes the directory and branch even if dirty. | Agent's index and working tree are unaffected by live result reads. Reclaim never deletes uncommitted edits unless `discardWork: true`; explicit operator `remove-worktree` removes the worktree and branch. |
 | Two different trees sharing one identity (a worktree path replaced by another checkout, or `.ai/cezar/` vs `.ai/squawk/`) | Nothing written to worktree. For owned worker workspaces, `verifyOwnedWorkspace` checks the Git common-dir receipt and `cezar-owned-resource` marker (`delegation/workspace.ts:75-84`); mismatch fails closed (`unverified`). For non-worker tasks (until E4 adds ownership receipts), `runCheckout` / `worktreeDiff` reads the recorded `worktreePath` and `reclaimWorktree` verifies Git worktree registration (`inspectWorktreeReclaimBlocker`). Fallback `.ai/cezar/` paths are read-only and bound strictly to the fallback data directory. | Owned worker refuses mismatch on Continue and reclaim. Non-worker invalid/unregistered directory is refused by reclaim (`reclaimCheckoutError`, `server/run-checkout.ts:215-217`) unless `discardWork: true`. |
 
 ### Saved-data read cases
@@ -615,7 +677,7 @@ working-tree files untouched.
 | --- | --- | --- |
 | Pre-E2 worker result in `runs/<parentId>-worker-results/<workerId>.<snapshotId>.json`, no `run.result` on worker | `GET /runs/:workerId/result`, `worker collect`, `parentReadiness` | Reads legacy snapshot via `parent.delegation.results[]`. Returns `source: 'stored'` when worktree is gone. `parentReadiness` treats matching settled legacy entry as supervisor-acknowledged. |
 | Pre-E2 deleted worker (worker row gone, `receipt.deletion.phase === 'complete'`, snapshot in `<parentId>-worker-results/`) | `readDeletedWorkerResult`, `worker collect`, `family-reconciler` | Reads legacy snapshot unchanged; survives until root history deletion. |
-| Pre-E2 worker result naming a retired runner (`cursor`) or unregistered runner | `runs/task-results.ts` | `upgradeRemovedRunnerResult` drops retired `backend` before schema parse; snapshot still opens. |
+| Pre-E2 worker result naming a retired runner (`cursor`) or unregistered runner | `runs/task-results.ts` | `upgradeRemovedRunnerResult` (`runs/legacy-run-rows.ts:142-148`) drops retired `backend` (`cursor`) before schema parse; an unregistered runner id is left untouched and parses directly because `workerBackendSchema` (`runnerSchema`, `packages/contract/src/runner.ts:10`) accepts any non-empty string. Snapshot still opens. |
 | Fallback run in `.ai/cezar/` with saved result in `.ai/cezar/runs/<parentId>-worker-results/` or `<runId>-results/` | `GET /runs/:id/result` | `sourceDataDir` resolves fallback directory; `bindWorkerResultPath` accepts exact fallback path and rebinds on read; zero writes performed. |
 | Pre-E2 plain task whose worktree was reclaimed before E2 (no stored snapshot) | `GET /runs/:id/result`, cockpit Changes tab | `GET /runs/:id/result` returns `source: 'live'` (no snapshot), `workspace.state: 'deleted'`, `head: { state: 'deleted', reason: 'missing' }`, `diff: { state: 'deleted', reason: 'missing' }`. Cockpit shows "No changes to show". |
 | Pre-E2 plain task with active worktree (no `executionRevision`, no `result` pointer) | `GET /runs/:id/result`, `reclaimWorktree`, `remove-worktree` | Reads `revision: 0`; builds live result on request; captures and commits durable snapshot under `runs/<id>-results/` before worktree removal. |
@@ -631,7 +693,7 @@ defaults. The cockpit slice is last.
 | File | Slices |
 | --- | --- |
 | `packages/contract/src/task-result.ts` | S1 (creates), S3 (route query/response schemas if separated) |
-| `packages/cezar/src/runs/task-results.ts`, `packages/cezar/src/runs/ports.ts` | S1 (creates), S2 (reclaim preparation), S3 (route reads) |
+| `packages/cezar/src/runs/task-results.ts`, `packages/cezar/src/runs/ports.ts`, `packages/cezar/src/runs/store.ts` | S1 (creates/wires topic), S2 (reclaim preparation + non-worker continuation revision), S3 (route reads) |
 | `packages/cezar/src/delegation/results.ts` | S1 (uses generalized store + receipt acknowledgement), S2 (delegates to core builder) |
 | `packages/cezar/src/server/runs-routes.ts` | S2 (`POST /runs/:id/remove-worktree`), S3 (`GET /runs/:id/result`) |
 
@@ -675,6 +737,9 @@ Because these files overlap across S1 → S2 → S3, land S1, S2, S3, and S4 in 
     `packages/cezar/src/runs/run-database-version.ts`, `packages/cezar/src/runs/run-database-migrations.ts`.
   - `packages/cezar/src/delegation/service.ts` (`collect`), `packages/cezar/src/delegation/worker-cleanup.ts`
     (`cleanWorkspace`), `packages/cezar/src/delegation/readiness.ts`,
+    `packages/cezar/src/delegation/results.ts`, `packages/cezar/src/delegation/worker-executions.ts`
+    (`workerDeletionResult`), `packages/cezar/src/workflows/run/completion-gate.ts`,
+    `packages/cezar/src/workflows/run/family-reconciler.ts`,
     `packages/cezar/src/activity/read-model.ts`, `packages/cezar/src/project-migration/plan.ts`,
     `packages/cezar/src/project-migration/journal.ts`.
 - **Tests:**
@@ -702,9 +767,11 @@ npm run lint
   - Add core `packages/cezar/src/runs/task-result-builder.ts` that builds a `TaskResult` (and
     optional `diffSnapshot`) for any task:
     - Non-worker owned worktree (`worktreePath` present): reads HEAD via `git rev-parse --verify HEAD^{commit}`,
-      diff via `worktreeDiff` (bounded to `DIFF_CAP = 400_000`, using `withPrivateIndex` and
-      `resolveTaskDiffBase`), summary from `eventLog.readEventsAsync`, published artifacts from
-      `task-files/artifact-kind.ts`, and attachments from `workflows/attachment-path.ts`.
+      diff via a structured helper over `withPrivateIndex` (bounded to `DIFF_CAP = 400_000`, using
+      `resolveTaskDiffBase` or `diffFromMergeBase` and returning `{ diff, truncated }` rather than
+      `worktreeDiff`'s plain string with sentinel text in `git-worktree.ts:625-641`), summary from
+      `eventLog.readEventsAsync`, published artifacts from `task-files/artifact-kind.ts`, and
+      attachments from `workflows/attachment-path.ts`.
     - Non-worker `--no-worktree` (`worktree === false`): `workspace.kind: 'project'`,
       `diff: { state: 'unavailable', reason: 'unsupported' }`, summary + artifacts + HEAD of repo.
     - Worker (`delegation.role === 'worker'`): delegates worker-specific workspace checks
@@ -721,16 +788,17 @@ npm run lint
   - Update `POST /runs/:id/remove-worktree` (`server/runs-routes.ts:858-872`) to build and commit
     the task's result before `releaseThenRemoveWorktree` and mark `workspace.state` / `head.state`
     as `'deleted'` after removal while keeping `diffSnapshot`.
-  - Increment `executionRevision` and `executionStartSeq` on non-worker Continue
-    (`workflows/run/continuation-acceptance.ts:270-279` and `runs/store.ts`).
+  - Increment `executionRevision` and `executionStartSeq` on both non-worker Continue paths
+    (`workflows/run/continuation-acceptance.ts:171-193` `commitUntouchedContinuation` and
+    `lines 270-279` `checkpointContinuation`, plus `runs/store.ts`).
 - **Files and regions:**
   - `packages/cezar/src/runs/task-result-builder.ts` (new), `packages/cezar/src/runs/task-result-preparation.ts`
     (new), `packages/cezar/src/runs/removal-slots.ts` (`ReclaimStore` / `ReclaimContext`),
     `packages/cezar/src/runs/retention.ts` (`reclaimWorktree`), `packages/cezar/src/runs/store.ts`.
   - `packages/cezar/src/built-in-run-slots.ts`, `packages/cezar/src/delegation/removal-slot.ts`
     (removed or reduced to worker workspace evidence adapter), `packages/cezar/src/delegation/results.ts`.
-  - `packages/cezar/src/workflows/run/continuation-acceptance.ts` (`checkpointContinuation`),
-    `packages/cezar/src/server/runs-routes.ts` (`POST /runs/:id/remove-worktree`).
+  - `packages/cezar/src/workflows/run/continuation-acceptance.ts` (`commitUntouchedContinuation`,
+    `checkpointContinuation`), `packages/cezar/src/server/runs-routes.ts` (`POST /runs/:id/remove-worktree`).
 - **Tests:**
   - `packages/cezar/src/runs/task-result-builder.test.ts` (new: standalone worktree task,
     `--no-worktree` task, queued task, failed task, continued task revision bump, worker tasks).
@@ -793,11 +861,13 @@ npm run lint
     (`packages/web/src/api/query-keys.ts`), and `useRunResult` (`packages/web/src/api/queries-runs.ts`).
   - Update `ChangesView` and `ChangesPane` (`packages/web/src/routes/task-git/task-changes.tsx`):
     when `GET /runs/:id/changes` returns `409` (worktree gone), query `useRunResult(run.id, { includeDiff: true })`.
-    When a stored diff snapshot is available, parse it with `parseUnifiedDiff`
-    (`packages/web/src/lib/unified-diff.ts`), show a clear snapshot banner (`data-slot="stored-diff-note"`
-    with observed time, historical HEAD SHA, and truncation badge when cut), render the file tree
-    and `<Diff>` without live-worktree actions (`loadFileText`, `imageSrc`, `onOpenInApp`, `onNote`),
-    and keep `gitActionPolicy` `hasWorktree: false` so Commit/Push/PR/Terminal stay disabled.
+    When a stored diff snapshot is available, split it into per-file `DiffFileChange[]` (with full
+    per-file unified `patch` headers for `<Diff>`, alongside `parseUnifiedDiff` in
+    `packages/web/src/lib/unified-diff.ts`), show a clear snapshot banner
+    (`data-slot="stored-diff-note"` with observed time, historical HEAD SHA, and truncation badge
+    when cut), update `ChangesLayout` so stored mode omits live-worktree callbacks (`loadFileText`,
+    `imageSrc`, `onOpenInApp`, `onNote`) on `<Diff>`, and keep `gitActionPolicy` `hasWorktree: false`
+    so Commit/Push/PR/Terminal stay disabled.
   - Update `RunDiff` (`packages/web/src/components/run-diff.tsx`) with the same stored-diff fallback
     when the live diff route reports the worktree is missing.
   - Measure after Squeal rule-5 selection counts on `main`, record the before/after table in this
