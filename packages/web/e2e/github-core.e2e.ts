@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { clickInView, waitForSettledSample } from './visual-ready'
-import { artifactsDir, createGitHubFixture, DESKTOP } from './github-fixture'
+import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 
 /**
@@ -111,7 +111,8 @@ describe('the GitHub tab against the live dry-run server', () => {
 
     // The #385 dropdowns: the workflow cmdk menu opens and filters (read-only — nothing run).
     const workflows = await api<{ workflows: Array<{ name: string }> }>('/api/v1/workflows')
-    browser.click('[data-slot="gh-workflow-trigger"]')
+    waitForThread(browser)
+    openWorkflowMenu(browser)
     browser.waitForFunction(
       `document.querySelectorAll('[data-slot="gh-workflow-option"]').length === ${workflows.workflows.length}`,
     )
@@ -150,11 +151,10 @@ describe('the GitHub tab against the live dry-run server', () => {
         `document.querySelector('[data-slot="gh-commit-group"] button').getAttribute('aria-expanded')`,
       ),
     ).toBe('false')
-    // At 1440x900 the group can sit on the viewport's bottom edge with its centre just below it
-    // (local repro on PR #716: button top 893px, height 16.5px, click lands off-page and the group
-    // stays closed). agent-browser does not scroll a partly visible target, so centre it first.
-    browser.evaluate(`document.querySelector('[data-slot="gh-commit-group"] button').scrollIntoView({ block: 'center', behavior: 'instant' })`)
-    browser.click('[data-slot="gh-commit-group"] button')
+    // Wait for the final thread layout, then centre the button in a settled sample before the
+    // click (hearsay-tools/squawk#4561).
+    waitForThread(browser)
+    clickInView(browser, '[data-slot="gh-commit-group"] button')
 
     // Expanded: commit rows, each keeping its own message and CI glyph.
     browser.waitForFunction(

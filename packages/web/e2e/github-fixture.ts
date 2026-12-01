@@ -6,6 +6,7 @@ import {
   githubSurfaceReadyJs,
 } from './github-nav-contract'
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { clickInView } from './visual-ready'
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const DESKTOP = { width: 1440, height: 900 }
@@ -17,6 +18,29 @@ export interface GithubPayload {
 }
 
 export { artifactsDir, DESKTOP }
+
+/** The item's activity thread has rendered and every content image in it has loaded. The thread
+ *  mounts after its own request between the description and the hand-off box, and a loading image
+ *  grows its row when it arrives, so both move every control below them. Avatars are skipped: they
+ *  have a fixed size and load lazily, so one below the fold never completes. Click those controls only
+ *  after this (hearsay-tools/squawk#4561). A broken image never passes: its natural width stays
+ *  0, so a fixture that fetches from the network fails here instead of moving a later click. */
+export function waitForThread(browser: AgentBrowser): void {
+  browser.waitForValue<boolean | null>(`(() => {
+    const thread = document.querySelector('[data-slot="gh-thread"]');
+    return thread !== null && [...thread.querySelectorAll('img:not([data-slot="gh-avatar"])')].every((image) => image.complete && image.naturalWidth > 0);
+  })()`, (loaded) => loaded === true, { failure: 'the activity thread never rendered with all its images loaded' })
+}
+
+/** Open the hand-off box's workflow menu and confirm the click reached its trigger. */
+export function openWorkflowMenu(browser: AgentBrowser): void {
+  clickInView(browser, '[data-slot="gh-workflow-trigger"]')
+  browser.waitForValue(
+    `document.querySelector('[data-slot="gh-workflow-trigger"]')?.getAttribute('aria-expanded')`,
+    (expanded) => expanded === 'true',
+    { failure: 'the workflow trigger never opened its menu: the click reached another element' },
+  )
+}
 
 /** A fresh closure per spec file; no shared browser or server-state cache. */
 export async function createGitHubFixture(sessionId: string) {

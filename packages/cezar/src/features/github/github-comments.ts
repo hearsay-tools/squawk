@@ -447,6 +447,21 @@ export async function fetchGithubComments(
   return loadGithubComments(repoRoot, kind, number, key);
 }
 
+/** A dry-run avatar the browser draws without a network request: an inline SVG data URI. The
+ *  mock thread used avatars and a Markdown image from avatars.githubusercontent.com, so it
+ *  depended on the internet, and the image moved the layout whenever its download finished
+ *  (hearsay-tools/squawk#4561). The comments carry no Markdown image: the comment sanitizer
+ *  allows only http(s) image sources, and this mock has no local origin to serve one from. */
+function mockAvatar(fill: string): string {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='${fill}'/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const MOCK_AVATARS = {
+  ada: mockAvatar('#8250df'),
+  grace: mockAvatar('#1f883d'),
+};
+
 function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeCommentsData {
   const base = Date.now() - 3_600_000;
   const at = (offset: number) => new Date(base + offset).toISOString();
@@ -454,7 +469,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
     {
       id: 1,
       author: 'ada',
-      avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+      avatarUrl: MOCK_AVATARS.ada,
       createdAt: at(0),
       body: 'Thanks for the report — I can reproduce. Which browser were you on?\n\n```\nchrome 126, macOS\n```',
       kind: 'comment',
@@ -464,7 +479,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
       id: 2,
       author: 'lin',
       createdAt: at(600_000),
-      body: 'Here is the failing screen:\n\n![failure](https://avatars.githubusercontent.com/u/2?v=4)',
+      body: 'Same on Firefox 128: the session cookie is set, but the store reads it too late.',
       kind: 'comment',
       url: 'https://github.com/mock/repo/issues/1#issuecomment-2',
     },
@@ -473,7 +488,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
     comments.push({
       id: 3,
       author: 'grace',
-      avatarUrl: 'https://avatars.githubusercontent.com/u/3?v=4',
+      avatarUrl: MOCK_AVATARS.grace,
       createdAt: at(1_200_000),
       body: 'Looks good overall — please add a regression test before this lands.',
       kind: 'review',
@@ -488,7 +503,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
       id: 'evt-100',
       kind: 'labeled',
       actor: 'ada',
-      avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+      avatarUrl: MOCK_AVATARS.ada,
       createdAt: at(300_000),
       label: { name: 'bug', color: 'd73a4a' },
     },
@@ -532,7 +547,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
       id: 'evt-101',
       kind: 'cross-referenced',
       actor: 'grace',
-      avatarUrl: 'https://avatars.githubusercontent.com/u/3?v=4',
+      avatarUrl: MOCK_AVATARS.grace,
       createdAt: at(1_500_000),
       refNumber: 42,
       refTitle: 'Session handling rewrite',
@@ -545,7 +560,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
       id: 'evt-102',
       kind: 'merged',
       actor: 'grace',
-      avatarUrl: 'https://avatars.githubusercontent.com/u/3?v=4',
+      avatarUrl: MOCK_AVATARS.grace,
       createdAt: at(1_800_000),
     });
   }
