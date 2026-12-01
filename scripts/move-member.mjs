@@ -97,15 +97,19 @@ const THIS_METHODS = new Set(['bind', 'call', 'apply']);
 /** The name of a member's property: an identifier, or a string literal in brackets. */
 const propertyName = member => (member.computed ? member.property?.type === 'StringLiteral' && member.property.value : member.property?.name);
 
-/** The node's parent past any parentheses, and the outermost parenthesized node below it. */
+/** Wrappers that leave the value and its `this` as they are: parentheses and TypeScript's `x!`,
+ *  `x as T`, `x satisfies T` and `<T>x`. */
+const TRANSPARENT = new Set(['ParenthesizedExpression', 'TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression', 'TSTypeAssertion']);
+
+/** The node's parent past any transparent wrapper, and the outermost wrapper below it. */
 function outer(node, parents) {
   let inner = node;
   let parent = parents.get(node);
-  while (parent?.type === 'ParenthesizedExpression') [inner, parent] = [parent, parents.get(parent)];
+  while (TRANSPARENT.has(parent?.type)) [inner, parent] = [parent, parents.get(parent)];
   return { inner, parent };
 }
 
-/** `<node>.bind(...)`, `.call(...)` or `.apply(...)`: the call that sets `this`, through parentheses. */
+/** `<node>.bind(...)`, `.call(...)` or `.apply(...)`: the call that sets `this`, through wrappers. */
 function thisCall(node, parents) {
   const member = outer(node, parents);
   if (!isMember(member.parent) || member.parent.object !== member.inner || !THIS_METHODS.has(propertyName(member.parent))) return undefined;
