@@ -6,11 +6,12 @@ import { GlobalEventsProvider } from './api/global-events'
 import { HomeRecoveryController } from './components/home-recovery-controller'
 import { createQueryClient } from './api/query-client'
 import { attachQueryIdle } from './lib/cez-idle'
-import { getRouterBasename } from './lib/host-context'
+import { getActiveHostId, getRouterBasename } from './lib/host-context'
 import { ProjectRouteMatcherContext } from './lib/project-route-matcher'
 import { AppErrorBoundary } from './components/app-error-boundary'
 import { AppShellContainer } from './components/app-shell-container'
 import { AppearanceProvider } from './components/appearance-provider'
+import { HostBoundary } from './components/host-boundary'
 import { LastLocationController } from './components/last-location-controller'
 import { ReferenceStatusRegistry } from './components/reference-status'
 import { RunNotifications } from './components/run-notifications'
@@ -36,6 +37,7 @@ export function App() {
   // component body still yields exactly one client.
   const [queryClient] = useState(createQueryClient)
   useEffect(() => attachQueryIdle(queryClient), [queryClient])
+  const activeHostId = getActiveHostId()
   const routerBasename = getRouterBasename()
 
   return (
@@ -43,38 +45,42 @@ export function App() {
     // instead of an unmounted root and a blank page (#416).
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <GlobalEventsProvider>
-          <HomeRecoveryController />
-          {/* Beside the stream on purpose: it watches the run-list cache the stream patches
-              (and reconciliation refetches), turning attention transitions into browser
-              notifications when the tab is hidden (R6 1.7). Renders nothing. */}
-          <RunNotifications />
-          <ThemeProvider>
-            {/* Beside ThemeProvider on purpose: appearance (accent/density) is the ui-state.json
-                half of the same boot contract — mirror pre-paints, server truth reconciles. */}
-            <AppearanceProvider>
-              <BrowserRouter {...(routerBasename ? { basename: routerBasename } : {})}>
-                <LastLocationController />
-                {/* At the root for the same reason the event stream is: the sidebar, the task table
-                    and an open run header all paint PR/issue chips, often the SAME ones, and each
-                    asking for itself was several round trips and a staggered wave of colour. They
-                    register what they are painting here instead, and it goes out as one request per
-                    project. */}
-                {/* The project switch (rail, ⌘K) matches remembered pages against the router's own
-                    table; it gets the matcher here so it does not import the route tree. */}
-                <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
-                  <ReferenceStatusRegistry>
-                    <AppShellContainer>
-                      <AppRoutes />
-                    </AppShellContainer>
-                  </ReferenceStatusRegistry>
-                </ProjectRouteMatcherContext.Provider>
-                {/* One toast outlet for the whole app — `toast()` is a module-level call. */}
-                <Toaster />
-              </BrowserRouter>
-            </AppearanceProvider>
-          </ThemeProvider>
-        </GlobalEventsProvider>
+        <ThemeProvider>
+          {/* Beside ThemeProvider on purpose: appearance (accent/density) is the ui-state.json
+              half of the same boot contract — mirror pre-paints, main-server truth reconciles.
+              Sits above HostBoundary so even the host-not-found screen keeps the main server's
+              theme and appearance without touching any remote host. */}
+          <AppearanceProvider>
+            <HostBoundary hostId={activeHostId}>
+              <GlobalEventsProvider>
+                <HomeRecoveryController />
+                {/* Beside the stream on purpose: it watches the run-list cache the stream patches
+                    (and reconciliation refetches), turning attention transitions into browser
+                    notifications when the tab is hidden (R6 1.7). Renders nothing. */}
+                <RunNotifications />
+                <BrowserRouter {...(routerBasename ? { basename: routerBasename } : {})}>
+                  <LastLocationController />
+                  {/* At the root for the same reason the event stream is: the sidebar, the task table
+                      and an open run header all paint PR/issue chips, often the SAME ones, and each
+                      asking for itself was several round trips and a staggered wave of colour. They
+                      register what they are painting here instead, and it goes out as one request per
+                      project. */}
+                  {/* The project switch (rail, ⌘K) matches remembered pages against the router's own
+                      table; it gets the matcher here so it does not import the route tree. */}
+                  <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+                    <ReferenceStatusRegistry>
+                      <AppShellContainer>
+                        <AppRoutes />
+                      </AppShellContainer>
+                    </ReferenceStatusRegistry>
+                  </ProjectRouteMatcherContext.Provider>
+                  {/* One toast outlet for the whole app — `toast()` is a module-level call. */}
+                  <Toaster />
+                </BrowserRouter>
+              </GlobalEventsProvider>
+            </HostBoundary>
+          </AppearanceProvider>
+        </ThemeProvider>
       </QueryClientProvider>
     </AppErrorBoundary>
   )

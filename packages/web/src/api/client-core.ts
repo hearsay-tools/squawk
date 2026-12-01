@@ -1,6 +1,8 @@
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { invalidateLiveReads } from './live-coordinator'
-import type { AutomationsAppType, ReportsAppType, WebhooksAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
+import { observeGatewayResponse } from './host-connection'
+import { getMainApiBaseUrl } from '@/lib/host-context'
+import type { AutomationsAppType, HostsAppType, ReportsAppType, WebhooksAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
 import {
   API_PREFIX,
   apiPath,
@@ -148,6 +150,21 @@ export const cez = createSquawkClient<AppType | AutomationsAppType | ReportsAppT
 })
 
 /**
+ * Typed client targeting the MAIN server directly, bypassing any active `/api/v1/hosts/<hostId>`
+ * prefix. Used by the hosts routes (`GET /api/v1/hosts`, `GET /api/v1/hosts/projects`) and by
+ * Appearance (`GET/PUT /api/v1/workspace/ui-state`), which always belong to the main server.
+ */
+export const mainCez = createSquawkClient<AppType | HostsAppType>({
+  fetch: (input: string | URL | Request, init?: RequestInit) =>
+    fetchOrThrow(withMainApiBase(String(input)), init),
+})
+
+function withMainApiBase(url: string): string {
+  const path = url.endsWith('?') ? url.slice(0, -1) : url
+  return path.startsWith('/') ? `${getMainApiBaseUrl()}${path}` : path
+}
+
+/**
  * Prefix a root-relative URL the typed client built with the configured service origin.
  *
  * Also the one place the two request paths are reconciled on the wire. `hc` appends a `?` for
@@ -198,7 +215,10 @@ export async function unwrap<R extends ClientResponse<unknown, number, ResponseF
   label: string,
 ): Promise<OkJson<R>> {
   const body = await res.text()
-  if (!res.ok) throw errorFor(res.status, res.statusText, body)
+  if (!res.ok) {
+    observeGatewayResponse(res.url ?? '', res, parseJson(body))
+    throw errorFor(res.status, res.statusText, body)
+  }
   const parsed = parseJson(body)
   if (parsed === undefined) {
     throw new ApiError(res.status, `the Squawk server answered ${label} with a non-JSON body`)
@@ -253,7 +273,17 @@ export async function unwrapValidated<R extends ClientResponse<unknown, number, 
 async function fetchOrThrow(url: string, init?: RequestInit): Promise<Response> {
   try {
     const response = await fetch(url, { ...init, credentials: 'include' })
-    if (response.ok && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
+    if (response.ok) {
+      observeGatewayResponse(url, response)
+      if (init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
+    } else if (response.status === 502 || response.status === 409) {
+      // Clone before returning so callers can still read the body while the host-connection store
+      // inspects gateway error codes even for non-unwrap callers (e.g. requestText).
+      const clone = response.clone()
+      void clone.text().then((body) => {
+        observeGatewayResponse(url, response, parseJson(body))
+      }).catch(() => {})
+    }
     return response
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause

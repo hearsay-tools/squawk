@@ -2,8 +2,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { putWorkspaceUiState } from '@/api/client'
+import { putMainWorkspaceUiState } from '@/api/client-hosts'
+import { mainQueryKeys, useMainWorkspaceUiState } from '@/api/hosts'
 import { useWorkspaceUiState, workspaceQueryKeys } from '@/api/queries'
 import { toast } from '@/components/ui/toaster'
+import { isHostPrefixed } from '@/lib/host-context'
 import {
   applyAppearance,
   normalizeAppearance,
@@ -49,7 +52,14 @@ const AppearanceContext = React.createContext<AppearanceContextValue | null>(nul
  */
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient()
-  const uiState = useWorkspaceUiState()
+  // Appearance has one owner — the main server (spec § Architecture 4, hearsay-tools/squawk#4540).
+  // At the local root we share `workspaceQueryKeys.uiState` (zero extra requests); under a remote
+  // host prefix we read and write through the main server's API, never the remote host's.
+  const hostPrefixed = isHostPrefixed()
+  const localUiState = useWorkspaceUiState(!hostPrefixed)
+  const mainUiState = useMainWorkspaceUiState(hostPrefixed)
+  const uiState = hostPrefixed ? mainUiState : localUiState
+  const uiStateKey = hostPrefixed ? mainQueryKeys.uiState : workspaceQueryKeys.uiState
   const [appearance, setAppearanceState] = React.useState<Appearance>(readStoredAppearance)
 
   // The server's word wins over the mirror — including "no appearance key" meaning defaults,
@@ -71,19 +81,20 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     (next: Appearance) => {
       setAppearanceState(next)
       writeStoredAppearance(next)
-      return putWorkspaceUiState({ appearance: next })
+      const write = hostPrefixed ? putMainWorkspaceUiState : putWorkspaceUiState
+      return write({ appearance: next })
         .then((merged) => {
-          queryClient.setQueryData(workspaceQueryKeys.uiState, merged)
+          queryClient.setQueryData(uiStateKey, merged)
           return true
         })
         .catch((error: unknown) => {
           toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
           // Fall back to the server's truth rather than keep painting an unsaved choice.
-          void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.uiState })
+          void queryClient.invalidateQueries({ queryKey: uiStateKey })
           return false
         })
     },
-    [queryClient],
+    [hostPrefixed, queryClient, uiStateKey],
   )
 
   const setAccent = React.useCallback(

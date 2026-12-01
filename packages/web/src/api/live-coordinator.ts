@@ -1,5 +1,6 @@
 import type { LiveRunDemand } from '@open-mercato/cezar-api-client'
 import { healthPayloadSchema } from './health-payload'
+import { observeGatewayResponse } from './host-connection'
 import { createLiveFallback, type FallbackEntry } from './live-fallback'
 import { LEASE_MS, LIVE_PROTOCOL, LIVE_WORKER_NAME, RENEW_MS, liveDemandSchema, ownerOutputSchema, type LiveDemand, type LiveFrame } from './live-protocol'
 import { pageIsActive, subscribePageActivity } from './live-visibility'
@@ -88,7 +89,19 @@ export function createLiveCoordinator() {
     const deadline = setTimeout(() => current.abort(), 10_000)
     void reconcileLive(current.signal).catch(() => {}).finally(() => clearTimeout(deadline))
   }
-  const fallback = createLiveFallback(available, signal => reconcileLive(signal, true), (path, init) => fetch(`${session?.apiBase ?? ''}${String(path)}`, init))
+  const observedFetch = async (url: string, init?: RequestInit): Promise<Response> => {
+    const response = await fetch(url, init)
+    if (response.ok) {
+      observeGatewayResponse(url, response)
+    } else if (response.status === 502 || response.status === 409) {
+      const clone = response.clone()
+      void clone.text().then((text) => {
+        try { observeGatewayResponse(url, response, JSON.parse(text)) } catch { /* non-JSON */ }
+      }).catch(() => {})
+    }
+    return response
+  }
+  const fallback = createLiveFallback(available, signal => reconcileLive(signal, true), (path, init) => observedFetch(`${session?.apiBase ?? ''}${String(path)}`, init))
   const canonical = (demand: LiveDemand): LiveDemand => demand.kind === 'run' && demand.projectId === 'default' && session?.bootProject
     ? { ...demand, projectId: session.bootProject } : demand
   const post = (payload: Record<string, unknown>) => {
@@ -219,7 +232,7 @@ export function createLiveCoordinator() {
     // Cached health is not proof of the current proxy session or boot project.
     // Keep all shared delivery closed until authenticated scope and history recover.
     void (async () => {
-      const response = await fetch(`${session!.apiBase}/api/v1/health`, { credentials: 'include', signal: current.signal, cache: 'no-store' })
+      const response = await observedFetch(`${session!.apiBase}/api/v1/health`, { credentials: 'include', signal: current.signal, cache: 'no-store' })
       if (!response.ok) throw new Error(`bootstrap HTTP ${response.status}`)
       const health = healthPayloadSchema.pick({ bootProject: true }).parse(await response.json())
       current.signal.throwIfAborted()

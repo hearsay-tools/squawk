@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
+import { useHostOffline } from '@/api/host-connection'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { ListViewProvider } from '@/components/list-view'
 import { automationsAvailable, reportsAvailability } from '@/lib/capabilities'
+import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
 import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -251,6 +253,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     health.data,
   )
   const version = shellHealth?.version ?? null
+  const hostOffline = useHostOffline()
 
   return (
     // The sidebar's Active/Automations filter. The Tasks table owns a separate copy and is not a
@@ -269,8 +272,9 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         automationsAvailable={automations}
         // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
         reportsAvailable={reports}
+        hostLive={hostOffline ? 'false' : undefined}
         {...projectSlots}
-        banner={<><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
+        banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
         sidebarList={viewSidebar}
         mobileProjects={workspace}
         needsYou={needsYou}

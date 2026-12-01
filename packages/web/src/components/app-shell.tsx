@@ -97,6 +97,8 @@ export type AppShellProps = {
    *  because the rail reads the registry and the runs index, and this shell must keep rendering
    *  where no QueryClient is provided. Absent renders nothing; hidden below `md` by its own frame. */
   projectRail?: ReactNode
+  /** `'false'` while viewing an offline remote host (marks held data as not live). */
+  hostLive?: 'false' | undefined
   /** The phone drawer's Tools row (#621): amber dot and forge note, derived from health by the
    *  container. Null/absent renders no row, as `toolsMenu` renders no trigger without health. */
   toolsStatus?: DrawerTools | null | undefined
@@ -160,6 +162,7 @@ export function AppShell({
   hasProjects = true,
   needsYou,
   projectRail,
+  hostLive,
   toolsStatus,
 }: AppShellProps) {
   const { pathname, search } = useLocation()
@@ -235,6 +238,7 @@ export function AppShell({
     <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
       <div
         data-slot="app-shell"
+        data-host-live={hostLive}
         className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
       >
         <DesktopSidebar
