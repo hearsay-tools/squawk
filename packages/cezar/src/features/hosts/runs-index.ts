@@ -5,72 +5,92 @@
  * - Zero config: when `<config>/hosts.json` is empty or absent, creates zero readers, zero
  *   timers, zero network calls, and zero workspace events.
  * - Reaches each connected host strictly through the gateway's `forwardToConnectedHost` helper
- *   (fixed header allowlist, no Cookie/Authorization/Origin, redirect refusal, streaming abort).
+ *   (fixed header allowlist, no Cookie/Authorization/Origin, redirect refusal, streaming abort),
+ *   gating every connect, retry, and refresh on the shared `verifySavedHostConnected` check.
  * - Opens `GET /api/v1/workspace/events?runs=summary`, waits for `ready`, then fetches
- *   `GET /api/v1/workspace/runs-index` and reconciles any frames that arrived in between.
- * - On a `seq` gap, a changed `generation`, or a truncated-window boundary move, re-fetches the
- *   host's full index.
- * - When a host leaves `connected` (or its stream drops), keeps its last rows in memory and marks
- *   it `stale: true`. After a main-server restart, offline hosts have `loaded: false`, `stale: true`,
- *   and zero rows.
- * - Removing a host drops its rows and immediately aborts its reader and timers.
- * - Coalesces bursts of row/usage changes into one `hosts-changed` workspace event per non-restarting
- *   `HOST_INDEX_EVENT_COALESCE_MS` (250 ms) window; flushes state/stale/membership changes immediately.
- * - `stop()` synchronously aborts every reader and clears every timer so `server.close()` leaves
- *   zero sockets, timers, or pending requests.
+ *   `GET /api/v1/workspace/runs-index`, validates rows in bounded slices to keep event-loop
+ *   blocks short, and reconciles any frames that arrived in between.
+ * - Streams applied single-row updates (`host-run-summary`, `host-run-deleted` with a dedicated
+ *   monotonic `seq`) and live usage ticks (`host-usage`, unnumbered) to `?runs=summary` clients
+ *   only via `ServerWorkspaceSummaryFeedPort`, leaving local `workspaceRunFeed` `seq` untouched.
+ * - Emits `hosts-changed` on `workspaceEvents` only for host state, `stale`/`loaded`, registry
+ *   membership, or full host row replacement (snapshot install / remote project removal).
+ * - Runs a bounded periodic backstop reconciliation (`HOST_INDEX_BACKSTOP_MS`, 60 s) while
+ *   connected so foreign-process writes and warmed reference statuses converge; a no-op backstop
+ *   emits no event.
+ * - Keeps last rows and marks `stale: true` on disconnect; offline hosts have zero rows after
+ *   main-server restart; removing a host drops rows and aborts its reader immediately; `stop()`
+ *   synchronously clears every reader, socket, and timer.
  */
-import {
-  HOSTS_CHANGED_EVENT,
-  type HostEntry,
-  type HostRunIndexEntry,
-  type HostRunsIndexState,
-  type HostState,
-  type HostsChangedEvent,
-  type HostsRunsIndexResponse,
+import type {
+  HostEntry,
+  HostRunIndexEntry,
+  HostRunsIndexState,
+  HostState,
+  HostsRunsIndexResponse,
 } from '@open-mercato/cezar-contract/hosts';
 import type { ProcessUsage } from '@open-mercato/cezar-contract/runs';
 import {
-  runsIndexResponseSchema,
   workspaceReadyEventSchema,
   workspaceRunDeletedEventSchema,
   workspaceRunSummaryEventSchema,
   workspaceUsageEventSchema,
-  type RunsIndexResponse,
 } from '@open-mercato/cezar-contract/workspace-events';
-import type { ServerPluginContext, ServerWorkspaceEventsPort } from '../../core/server-hook-registry.ts';
+import type {
+  ServerPluginContext,
+  ServerWorkspaceEventsPort,
+  ServerWorkspaceSummaryFeedPort,
+} from '../../core/server-hook-registry.ts';
 import type { Home } from '../../home/home.ts';
 import {
-  forwardToConnectedHost,
   readResponseTextBounded,
+  resolveConnectedHostTunnel,
+  verifySavedHostConnected,
+  type HostAdmissionSupervisor,
+} from './admission.ts';
+import {
+  forwardToConnectedHost,
   type ConnectedHostRequestOptions,
 } from './gateway.ts';
 import { getHostById, readHostsRegistry } from './registry.ts';
+import { HostIndexEventPublisher } from './runs-index-events.ts';
 import {
   HostIndexStore,
   HostStreamOverlay,
   SseEventParser,
+  createTimedAbort,
+  mergeSortedHostStores,
+  parseHostSnapshotInSlices,
+  parseJsonSafe,
+  parseProjectIdField,
   type HostIndexChange,
   type ParsedSseEvent,
+  type PreparedHostSnapshot,
 } from './runs-index-patch.ts';
 import {
   getHostSupervisorManager,
-  type HostRuntimeSnapshot,
+  hostEntryFingerprint,
   type HostStateChangeEvent,
   type HostStateChangeListener,
 } from './supervisor.ts';
 
-/** Non-restarting coalescing window for bursts of remote task row / usage changes. */
+/** Non-restarting coalescing window for bursts of full-host index replacement events. */
 export const HOST_INDEX_EVENT_COALESCE_MS = 250;
 export const HOST_INDEX_RETRY_INITIAL_MS = 1_000;
 export const HOST_INDEX_RETRY_MAX_MS = 30_000;
+/** How long a connected reader must stay fresh before its retry backoff resets to initial. */
+export const HOST_INDEX_STABLE_RESET_MS = 30_000;
+/** Bounded periodic reconciliation while connected (matches local `RUNS_INDEX_BACKSTOP_MS`). */
+export const HOST_INDEX_BACKSTOP_MS = 60_000;
+/** Number of snapshot rows validated per event-loop turn before yielding via `setImmediate`. */
+export const HOST_INDEX_SNAPSHOT_SLICE_SIZE = 500;
 export const HOST_INDEX_SNAPSHOT_TIMEOUT_MS = 30_000;
 export const HOST_INDEX_STREAM_READY_TIMEOUT_MS = 15_000;
 export const HOST_INDEX_STREAM_IDLE_TIMEOUT_MS = 45_000;
 export const HOST_INDEX_MAX_SNAPSHOT_BYTES = 128 * 1024 * 1024;
 
-export interface HostIndexSupervisor {
+export interface HostIndexSupervisor extends HostAdmissionSupervisor {
   onStateChange(listener: HostStateChangeListener): () => void;
-  getState(hostId: string): HostRuntimeSnapshot | undefined;
   getTunnelPort(hostId: string): number | undefined;
 }
 
@@ -84,17 +104,25 @@ export interface HostRunsIndexOptions {
   coalesceMs?: number | undefined;
   retryInitialMs?: number | undefined;
   retryMaxMs?: number | undefined;
+  stableResetMs?: number | undefined;
+  backstopMs?: number | undefined;
+  snapshotSliceSize?: number | undefined;
   snapshotTimeoutMs?: number | undefined;
   streamReadyTimeoutMs?: number | undefined;
   streamIdleTimeoutMs?: number | undefined;
   maxSnapshotBytes?: number | undefined;
   fetchHost?: HostIndexFetcher | undefined;
+  summaryFeed?: ServerWorkspaceSummaryFeedPort | undefined;
+  supervisor?: HostIndexSupervisor | undefined;
 }
 
 interface ResolvedIndexOptions {
   readonly coalesceMs: number;
   readonly retryInitialMs: number;
   readonly retryMaxMs: number;
+  readonly stableResetMs: number;
+  readonly backstopMs: number;
+  readonly snapshotSliceSize: number;
   readonly snapshotTimeoutMs: number;
   readonly streamReadyTimeoutMs: number;
   readonly streamIdleTimeoutMs: number;
@@ -109,8 +137,9 @@ interface ActiveHostReader {
   readonly overlay: HostStreamOverlay;
   readyTimer: ReturnType<typeof setTimeout> | undefined;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
+  stableTimer: ReturnType<typeof setTimeout> | undefined;
+  backstopTimer: ReturnType<typeof setTimeout> | undefined;
   refreshAbort: AbortController | undefined;
-  refreshTimer: ReturnType<typeof setTimeout> | undefined;
   refreshInFlight: boolean;
   refreshTrailing: boolean;
   consecutiveMissedFloor: number;
@@ -130,62 +159,19 @@ interface TrackedHostIndex {
   retryTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
-function hostFingerprint(entry: HostEntry): string {
-  return `${entry.sshAlias}\0${entry.port ?? ''}\0${entry.addedAt}`;
-}
-
-function createTimedAbort(parent: AbortSignal, timeoutMs: number): {
-  controller: AbortController;
-  cleanup: () => void;
-} {
-  const controller = new AbortController();
-  const onParentAbort = () => {
-    controller.abort(parent.reason);
-  };
-  if (parent.aborted) {
-    controller.abort(parent.reason);
-    return { controller, cleanup: () => undefined };
-  }
-  parent.addEventListener('abort', onParentAbort, { once: true });
-  const timer = setTimeout(() => {
-    controller.abort(new DOMException('Host index request timed out.', 'TimeoutError'));
-  }, timeoutMs);
-  timer.unref();
-  return {
-    controller,
-    cleanup: () => {
-      clearTimeout(timer);
-      parent.removeEventListener('abort', onParentAbort);
-    },
-  };
-}
-
 function clearTimer(timer: ReturnType<typeof setTimeout> | undefined): undefined {
   if (timer !== undefined) clearTimeout(timer);
   return undefined;
 }
 
-function parseJsonSafe(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-}
-
-function parseProjectIdField(rawData: string): string | undefined {
-  const parsed = parseJsonSafe(rawData) as { id?: unknown } | null | undefined;
-  return typeof parsed?.id === 'string' && parsed.id.length > 0 ? parsed.id : undefined;
-}
-
 /**
- * Tracks each saved remote host's task index in memory and emits coalesced `hosts-changed`
- * events on the main server's workspace event bus.
+ * Tracks each saved remote host's task index in memory, streams delta events to `?runs=summary`
+ * subscribers, and emits `hosts-changed` events for host state or full-replacement transitions.
  */
 export class HostRunsIndexManager {
   private readonly home: Home;
   private readonly supervisor: HostIndexSupervisor;
-  private readonly workspaceEvents: ServerWorkspaceEventsPort;
+  private readonly events: HostIndexEventPublisher;
   private readonly opts: ResolvedIndexOptions;
 
   private readonly hosts = new Map<string, TrackedHostIndex>();
@@ -199,11 +185,6 @@ export class HostRunsIndexManager {
   private cachedMergedHostKey = '';
   private cachedMergedRuns: HostRunIndexEntry[] = [];
 
-  private pendingEventHostIds = new Set<string>();
-  private pendingStateChanged = false;
-  private pendingIndexChanged = false;
-  private coalesceTimer: ReturnType<typeof setTimeout> | undefined;
-
   constructor(
     home: Home,
     supervisor: HostIndexSupervisor,
@@ -212,17 +193,20 @@ export class HostRunsIndexManager {
   ) {
     this.home = home;
     this.supervisor = supervisor;
-    this.workspaceEvents = workspaceEvents;
     this.opts = {
       coalesceMs: options.coalesceMs ?? HOST_INDEX_EVENT_COALESCE_MS,
       retryInitialMs: options.retryInitialMs ?? HOST_INDEX_RETRY_INITIAL_MS,
       retryMaxMs: options.retryMaxMs ?? HOST_INDEX_RETRY_MAX_MS,
+      stableResetMs: options.stableResetMs ?? HOST_INDEX_STABLE_RESET_MS,
+      backstopMs: options.backstopMs ?? HOST_INDEX_BACKSTOP_MS,
+      snapshotSliceSize: Math.max(1, options.snapshotSliceSize ?? HOST_INDEX_SNAPSHOT_SLICE_SIZE),
       snapshotTimeoutMs: options.snapshotTimeoutMs ?? HOST_INDEX_SNAPSHOT_TIMEOUT_MS,
       streamReadyTimeoutMs: options.streamReadyTimeoutMs ?? HOST_INDEX_STREAM_READY_TIMEOUT_MS,
       streamIdleTimeoutMs: options.streamIdleTimeoutMs ?? HOST_INDEX_STREAM_IDLE_TIMEOUT_MS,
       maxSnapshotBytes: options.maxSnapshotBytes ?? HOST_INDEX_MAX_SNAPSHOT_BYTES,
       fetchHost: options.fetchHost ?? forwardToConnectedHost,
     };
+    this.events = new HostIndexEventPublisher(workspaceEvents, this.opts.coalesceMs, options.summaryFeed);
   }
 
   isRunning(): boolean {
@@ -231,6 +215,16 @@ export class HostRunsIndexManager {
 
   activeReaderCount(): number {
     return this.readers.size;
+  }
+
+  /** Number of buffered overlay frames held for `hostId` (0 when loaded with no refresh in flight). */
+  pendingOverlayCount(hostId: string): number {
+    return this.readers.get(hostId)?.overlay.pendingChangeCount ?? 0;
+  }
+
+  /** Current monotonic sequence number of host row delta events (`host-run-summary`/`host-run-deleted`). */
+  currentEventSeq(): number {
+    return this.events.currentEventSeq();
   }
 
   /** Start following host state changes and reading any already-connected saved hosts. */
@@ -251,10 +245,7 @@ export class HostRunsIndexManager {
     this.running = false;
     this.offStateChange?.();
     this.offStateChange = undefined;
-    this.coalesceTimer = clearTimer(this.coalesceTimer);
-    this.pendingEventHostIds.clear();
-    this.pendingStateChanged = false;
-    this.pendingIndexChanged = false;
+    this.events.stop();
     for (const hostId of [...this.readers.keys()]) {
       this.stopReader(hostId);
     }
@@ -265,73 +256,96 @@ export class HostRunsIndexManager {
     this.bumpVersion();
   }
 
-  /** Synchronize tracked host entries with `<config>/hosts.json` (starts added, drops removed/replaced). */
+  /**
+   * Synchronize tracked host entries with `<config>/hosts.json` (starts added, drops removed or
+   * replaced, updates labels, and starts readers for connected hosts). Never prunes when the
+   * registry read carries a warning so a transient corrupt/unreadable file keeps live caches.
+   */
   reconcile(options: { emitEvents?: boolean } = {}): void {
     const emit = options.emitEvents ?? true;
-    const { hosts: saved } = readHostsRegistry(this.home);
-    const desired = new Map(saved.map((entry) => [entry.id, entry]));
+    const loaded = readHostsRegistry(this.home);
+    if (loaded.httpWarning !== undefined) return;
+    const desired = new Map(loaded.hosts.map((entry) => [entry.id, entry]));
 
     for (const [id, tracked] of [...this.hosts.entries()]) {
-      const entry = desired.get(id);
-      if (!entry) {
-        this.dropHost(id);
-        if (emit) this.emitImmediately(id, true, true);
-        continue;
-      }
-      const fp = hostFingerprint(entry);
-      if (fp !== tracked.fingerprint) {
-        this.dropHost(id);
-        const replacement = this.createTracked(entry);
-        this.hosts.set(id, replacement);
-        this.bumpVersion();
-        if (emit) this.emitImmediately(id, true, true);
-      } else if (tracked.label !== entry.label) {
-        tracked.label = entry.label;
-        if (emit) this.emitImmediately(id, true, true);
-      }
+      this.reconcileExistingHost(id, tracked, desired.get(id), emit);
     }
 
-    for (const entry of saved) {
-      let tracked = this.hosts.get(entry.id);
-      if (!tracked) {
-        tracked = this.createTracked(entry);
-        this.hosts.set(entry.id, tracked);
-        if (emit) this.emitImmediately(entry.id, true, true);
-      }
-      if (!this.running) continue;
-      const runtime = this.supervisor.getState(entry.id);
-      const liveState = runtime?.state ?? tracked.state;
-      tracked.state = liveState;
-      const tunnelPort = this.supervisor.getTunnelPort(entry.id);
-      if (liveState === 'connected' && tunnelPort !== undefined) {
-        const existing = this.readers.get(entry.id);
-        if (!existing || existing.localPort !== tunnelPort) {
-          this.stopReader(entry.id);
-          tracked.stale = true;
-          this.startReader(tracked, tunnelPort);
-        }
-      } else {
-        this.stopReader(entry.id);
-        tracked.retryTimer = clearTimer(tracked.retryTimer);
-        tracked.stale = true;
-      }
+    for (const entry of loaded.hosts) {
+      this.reconcileDesiredHost(entry, emit);
     }
   }
 
+  private reconcileExistingHost(
+    id: string,
+    tracked: TrackedHostIndex,
+    entry: HostEntry | undefined,
+    emit: boolean,
+  ): void {
+    if (!entry) {
+      this.dropHost(id);
+      if (emit) this.emitImmediately(id, true, true);
+      return;
+    }
+    const fp = hostEntryFingerprint(entry);
+    if (fp !== tracked.fingerprint) {
+      this.dropHost(id);
+      this.hosts.set(id, this.createTracked(entry));
+      this.bumpVersion();
+      if (emit) this.emitImmediately(id, true, true);
+    } else if (tracked.label !== entry.label) {
+      tracked.label = entry.label;
+      if (emit) this.emitImmediately(id, true, true);
+    }
+  }
+
+  private reconcileDesiredHost(entry: HostEntry, emit: boolean): void {
+    let tracked = this.hosts.get(entry.id);
+    if (!tracked) {
+      tracked = this.createTracked(entry);
+      this.hosts.set(entry.id, tracked);
+      if (emit) this.emitImmediately(entry.id, true, true);
+    }
+    if (!this.running) return;
+    const admitted = resolveConnectedHostTunnel(entry, this.supervisor);
+    if (admitted.ok) {
+      tracked.state = 'connected';
+      const existing = this.readers.get(entry.id);
+      if (!existing || existing.localPort !== admitted.localPort) {
+        this.stopReader(entry.id);
+        tracked.stale = true;
+        this.startReader(tracked, admitted.localPort);
+      }
+      return;
+    }
+    tracked.state = admitted.state;
+    this.stopReader(entry.id);
+    tracked.retryTimer = clearTimer(tracked.retryTimer);
+    tracked.stale = true;
+  }
+
   /**
-   * Build the `GET /api/v1/hosts/runs-index` response purely from memory without waiting for any
-   * host. Reads `<config>/hosts.json` fresh so removed or replaced hosts are never returned.
+   * Build `GET /api/v1/hosts/runs-index[?hostId=<id>]` purely from memory without mutating state
+   * or waiting for any host. Reads `generation` and `eventSeq` in the same synchronous step as
+   * `runs` and `hosts` so no delta event can fall between the rows and the fence number.
    */
-  getSnapshot(): HostsRunsIndexResponse {
+  getSnapshot(options: { hostId?: string | undefined } = {}): HostsRunsIndexResponse {
     const loaded = readHostsRegistry(this.home);
-    this.pruneRemovedFromDisk(loaded.hosts);
+    const generation = this.events.generation;
+    const eventSeq = this.events.currentEventSeq();
+    const entries = options.hostId !== undefined
+      ? loaded.hosts.filter((entry) => entry.id === options.hostId)
+      : loaded.hosts;
 
     const hostStates: HostRunsIndexState[] = [];
     const activeEntries: TrackedHostIndex[] = [];
     const hostKeyParts: string[] = [];
 
-    for (const entry of loaded.hosts) {
-      const tracked = this.hosts.get(entry.id);
+    for (const entry of entries) {
+      const candidate = this.hosts.get(entry.id);
+      const tracked = candidate && candidate.fingerprint === hostEntryFingerprint(entry)
+        ? candidate
+        : undefined;
       hostStates.push(this.toHostIndexState(entry, tracked));
       if (tracked && tracked.store.size > 0) {
         activeEntries.push(tracked);
@@ -339,25 +353,22 @@ export class HostRunsIndexManager {
       }
     }
 
+    const runs = options.hostId !== undefined
+      ? (activeEntries[0] ? [...activeEntries[0].store.getSortedRuns()] : [])
+      : this.getMergedRuns(activeEntries, hostKeyParts.join('\0'));
+
     return {
-      runs: this.getMergedRuns(activeEntries, hostKeyParts.join('\0')),
+      runs,
       hosts: hostStates,
+      generation,
+      eventSeq,
       ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
     };
   }
 
-  private pruneRemovedFromDisk(saved: readonly HostEntry[]): void {
-    const desired = new Map(saved.map((entry) => [entry.id, entry]));
-    for (const [id, tracked] of [...this.hosts.entries()]) {
-      const entry = desired.get(id);
-      if (!entry || hostFingerprint(entry) !== tracked.fingerprint) {
-        this.dropHost(id);
-      }
-    }
-  }
-
   private toHostIndexState(entry: HostEntry, tracked: TrackedHostIndex | undefined): HostRunsIndexState {
-    const state = this.supervisor.getState(entry.id)?.state ?? tracked?.state ?? 'unreachable';
+    const admitted = resolveConnectedHostTunnel(entry, this.supervisor);
+    const state: HostState = admitted.ok ? 'connected' : admitted.state;
     const isLoaded = tracked?.loaded ?? false;
     const stale = state !== 'connected' ? true : (tracked?.stale ?? true);
     const perProjectLimit = tracked?.store.perProjectLimit;
@@ -377,7 +388,7 @@ export class HostRunsIndexManager {
     if (this.cachedMergedVersion === this.dataVersion && this.cachedMergedHostKey === hostKey) {
       return this.cachedMergedRuns;
     }
-    const runs = mergeSortedHostRuns(activeEntries);
+    const runs = mergeSortedHostStores(activeEntries.map((entry) => entry.store));
     this.cachedMergedRuns = runs;
     this.cachedMergedVersion = this.dataVersion;
     this.cachedMergedHostKey = hostKey;
@@ -385,11 +396,12 @@ export class HostRunsIndexManager {
   }
 
   private createTracked(entry: HostEntry): TrackedHostIndex {
-    const state = this.supervisor.getState(entry.id)?.state ?? 'unreachable';
+    const admitted = resolveConnectedHostTunnel(entry, this.supervisor);
+    const state: HostState = admitted.ok ? 'connected' : admitted.state;
     return {
       id: entry.id,
       label: entry.label,
-      fingerprint: hostFingerprint(entry),
+      fingerprint: hostEntryFingerprint(entry),
       state,
       loaded: false,
       stale: true,
@@ -412,7 +424,9 @@ export class HostRunsIndexManager {
 
   private handleStateChange(event: HostStateChangeEvent): void {
     if (!this.running) return;
-    const entry = getHostById(this.home, event.hostId).host;
+    const loaded = getHostById(this.home, event.hostId);
+    if (loaded.httpWarning !== undefined) return;
+    const entry = loaded.host;
     if (!entry) {
       const hadHost = this.hosts.has(event.hostId);
       this.dropHost(event.hostId);
@@ -420,30 +434,25 @@ export class HostRunsIndexManager {
       return;
     }
 
-    let tracked = this.hosts.get(event.hostId);
-    const fp = hostFingerprint(entry);
-    if (!tracked || tracked.fingerprint !== fp) {
-      this.dropHost(event.hostId);
-      tracked = this.createTracked(entry);
-      this.hosts.set(event.hostId, tracked);
-    } else {
-      tracked.label = entry.label;
-    }
-
+    const tracked = this.ensureTrackedForStateEvent(entry);
     const prevState = event.previousState ?? tracked.state;
     const prevStale = tracked.stale;
     tracked.state = event.state;
 
     if (event.state === 'connected' && event.localPort !== undefined) {
-      const existing = this.readers.get(event.hostId);
-      if (!existing || existing.localPort !== event.localPort) {
-        this.stopReader(event.hostId);
-        tracked.retryTimer = clearTimer(tracked.retryTimer);
-        tracked.stale = true;
-        this.startReader(tracked, event.localPort);
+      const admitted = resolveConnectedHostTunnel(entry, this.supervisor);
+      if (admitted.ok) {
+        const existing = this.readers.get(event.hostId);
+        if (!existing || existing.localPort !== admitted.localPort) {
+          this.stopReader(event.hostId);
+          tracked.retryTimer = clearTimer(tracked.retryTimer);
+          tracked.stale = true;
+          this.startReader(tracked, admitted.localPort);
+        }
+        this.emitImmediately(event.hostId, true, prevState !== event.state || prevStale !== tracked.stale);
+        return;
       }
-      this.emitImmediately(event.hostId, true, prevState !== event.state || prevStale !== tracked.stale);
-      return;
+      tracked.state = admitted.state;
     }
 
     // Host is not connected: abort reader, clear retry timer, keep last rows and mark stale.
@@ -451,8 +460,21 @@ export class HostRunsIndexManager {
     tracked.retryTimer = clearTimer(tracked.retryTimer);
     tracked.retryAttempt = 0;
     tracked.stale = true;
-    const indexChanged = !prevStale || prevState !== event.state;
+    const indexChanged = !prevStale || prevState !== tracked.state;
     this.emitImmediately(event.hostId, true, indexChanged);
+  }
+
+  private ensureTrackedForStateEvent(entry: HostEntry): TrackedHostIndex {
+    const existing = this.hosts.get(entry.id);
+    const fp = hostEntryFingerprint(entry);
+    if (!existing || existing.fingerprint !== fp) {
+      this.dropHost(entry.id);
+      const fresh = this.createTracked(entry);
+      this.hosts.set(entry.id, fresh);
+      return fresh;
+    }
+    existing.label = entry.label;
+    return existing;
   }
 
   private isCurrentReader(hostId: string, token: number): boolean {
@@ -465,7 +487,8 @@ export class HostRunsIndexManager {
     this.readers.delete(hostId);
     reader.readyTimer = clearTimer(reader.readyTimer);
     reader.idleTimer = clearTimer(reader.idleTimer);
-    reader.refreshTimer = clearTimer(reader.refreshTimer);
+    reader.stableTimer = clearTimer(reader.stableTimer);
+    reader.backstopTimer = clearTimer(reader.backstopTimer);
     reader.refreshAbort?.abort();
     reader.refreshAbort = undefined;
     reader.abort.abort();
@@ -482,8 +505,9 @@ export class HostRunsIndexManager {
       overlay: new HostStreamOverlay(),
       readyTimer: undefined,
       idleTimer: undefined,
+      stableTimer: undefined,
+      backstopTimer: undefined,
       refreshAbort: undefined,
-      refreshTimer: undefined,
       refreshInFlight: false,
       refreshTrailing: false,
       consecutiveMissedFloor: 0,
@@ -492,6 +516,21 @@ export class HostRunsIndexManager {
     };
     this.readers.set(tracked.id, reader);
     void this.runReaderLoop(tracked, reader).catch(() => undefined);
+  }
+
+  private checkAdmissionForRequest(tracked: TrackedHostIndex, expectedPort?: number): number | undefined {
+    const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
+    if (!verified.ok) {
+      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
+        this.dropHost(tracked.id);
+        this.emitImmediately(tracked.id, true, true);
+      }
+      return undefined;
+    }
+    if (expectedPort !== undefined && verified.localPort !== expectedPort) {
+      return undefined;
+    }
+    return verified.localPort;
   }
 
   private async runReaderLoop(tracked: TrackedHostIndex, reader: ActiveHostReader): Promise<void> {
@@ -507,6 +546,9 @@ export class HostRunsIndexManager {
     };
 
     try {
+      const admittedPort = this.checkAdmissionForRequest(tracked, reader.localPort);
+      if (admittedPort === undefined) return;
+
       if (this.opts.streamReadyTimeoutMs > 0) {
         reader.readyTimer = setTimeout(() => {
           if (!this.isCurrentReader(tracked.id, reader.token)) return;
@@ -516,7 +558,7 @@ export class HostRunsIndexManager {
       }
 
       const res = await this.opts.fetchHost(
-        reader.localPort,
+        admittedPort,
         '/api/v1/workspace/events?runs=summary',
         {
           signal: reader.abort.signal,
@@ -553,7 +595,8 @@ export class HostRunsIndexManager {
     } finally {
       reader.readyTimer = clearTimer(reader.readyTimer);
       reader.idleTimer = clearTimer(reader.idleTimer);
-      reader.refreshTimer = clearTimer(reader.refreshTimer);
+      reader.stableTimer = clearTimer(reader.stableTimer);
+      reader.backstopTimer = clearTimer(reader.backstopTimer);
       reader.refreshAbort?.abort();
       reader.refreshAbort = undefined;
       if (bodyReader) {
@@ -562,21 +605,26 @@ export class HostRunsIndexManager {
       }
       if (this.isCurrentReader(tracked.id, reader.token)) {
         this.readers.delete(tracked.id);
-        this.onReaderEndedWhileConnected(tracked, reader.localPort);
+        this.onReaderEndedWhileConnected(tracked);
       }
     }
   }
 
-  private onReaderEndedWhileConnected(tracked: TrackedHostIndex, localPort: number): void {
+  private onReaderEndedWhileConnected(tracked: TrackedHostIndex): void {
     if (!this.running || this.hosts.get(tracked.id) !== tracked) return;
-    const currentState = this.supervisor.getState(tracked.id)?.state ?? tracked.state;
-    const currentPort = this.supervisor.getTunnelPort(tracked.id);
-    if (currentState !== 'connected' || currentPort === undefined) {
+    const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
+    if (!verified.ok) {
+      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
+        this.dropHost(tracked.id);
+        this.emitImmediately(tracked.id, true, true);
+        return;
+      }
       const wasFresh = !tracked.stale;
       tracked.stale = true;
       if (wasFresh) this.emitImmediately(tracked.id, false, true);
       return;
     }
+
     const wasFresh = !tracked.stale;
     tracked.stale = true;
     if (wasFresh) this.emitImmediately(tracked.id, false, true);
@@ -590,15 +638,42 @@ export class HostRunsIndexManager {
     tracked.retryTimer = setTimeout(() => {
       tracked.retryTimer = undefined;
       if (!this.running || this.hosts.get(tracked.id) !== tracked) return;
-      const latestState = this.supervisor.getState(tracked.id)?.state ?? tracked.state;
-      const latestPort = this.supervisor.getTunnelPort(tracked.id);
-      if (latestState === 'connected' && latestPort !== undefined) {
-        this.startReader(tracked, latestPort);
-      } else if (latestState === 'connected' && currentPort === localPort) {
-        this.startReader(tracked, localPort);
+      const retryPort = this.checkAdmissionForRequest(tracked);
+      if (retryPort !== undefined) {
+        this.startReader(tracked, retryPort);
       }
     }, delayMs);
     tracked.retryTimer.unref();
+  }
+
+  private armStableResetTimer(tracked: TrackedHostIndex, reader: ActiveHostReader): void {
+    if (reader.stableTimer !== undefined || !this.isCurrentReader(tracked.id, reader.token)) return;
+    if (this.opts.stableResetMs <= 0) {
+      tracked.retryAttempt = 0;
+      return;
+    }
+    reader.stableTimer = setTimeout(() => {
+      reader.stableTimer = undefined;
+      if (this.isCurrentReader(tracked.id, reader.token) && !tracked.stale) {
+        tracked.retryAttempt = 0;
+      }
+    }, this.opts.stableResetMs);
+    reader.stableTimer.unref();
+  }
+
+  private scheduleBackstopTimer(tracked: TrackedHostIndex, reader: ActiveHostReader): void {
+    reader.backstopTimer = clearTimer(reader.backstopTimer);
+    if (this.opts.backstopMs <= 0 || !this.isCurrentReader(tracked.id, reader.token) || reader.abort.signal.aborted) {
+      return;
+    }
+    reader.backstopTimer = setTimeout(() => {
+      reader.backstopTimer = undefined;
+      if (!this.isCurrentReader(tracked.id, reader.token) || reader.abort.signal.aborted) return;
+      if (!reader.refreshInFlight) {
+        this.triggerSnapshotRefresh(tracked, reader);
+      }
+    }, this.opts.backstopMs);
+    reader.backstopTimer.unref();
   }
 
   private handleSseEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, sse: ParsedSseEvent): void {
@@ -629,8 +704,7 @@ export class HostRunsIndexManager {
 
   private handleReadyEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
     reader.readyTimer = clearTimer(reader.readyTimer);
-    const decoded = parseJsonSafe(rawData);
-    const parsed = workspaceReadyEventSchema.safeParse(decoded);
+    const parsed = workspaceReadyEventSchema.safeParse(parseJsonSafe(rawData));
     if (!parsed.success) {
       reader.abort.abort();
       return;
@@ -643,6 +717,8 @@ export class HostRunsIndexManager {
       this.triggerSnapshotRefresh(tracked, reader);
     } else if (tracked.stale) {
       tracked.stale = false;
+      this.armStableResetTimer(tracked, reader);
+      this.scheduleBackstopTimer(tracked, reader);
       this.emitImmediately(tracked.id, false, true);
     }
   }
@@ -672,13 +748,13 @@ export class HostRunsIndexManager {
   private handleUsageEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
     const parsed = workspaceUsageEventSchema.safeParse(parseJsonSafe(rawData));
     if (!parsed.success) return;
-    if (tracked.loaded && tracked.store.generation === reader.overlay.generation) {
-      if (tracked.store.applyUsage(parsed.data.project, parsed.data.usage)) {
-        this.bumpVersion();
-        this.scheduleCoalescedIndexEvent(tracked.id);
-      }
-    } else {
+    const loadedSameGen = tracked.loaded && tracked.store.generation === reader.overlay.generation;
+    if (!loadedSameGen || reader.refreshInFlight) {
       reader.pendingUsage.set(parsed.data.project, parsed.data.usage);
+    }
+    if (loadedSameGen && tracked.store.applyUsage(parsed.data.project, parsed.data.usage)) {
+      this.bumpVersion();
+      this.events.publishUsageDelta(tracked.id, parsed.data.project, parsed.data.usage);
     }
   }
 
@@ -690,7 +766,7 @@ export class HostRunsIndexManager {
     if (reader.refreshInFlight) reader.removedProjectsDuringFetch.add(projectId);
     if (tracked.loaded && tracked.store.dropProject(projectId)) {
       this.bumpVersion();
-      this.scheduleCoalescedIndexEvent(tracked.id);
+      this.events.scheduleCoalescedIndexEvent(tracked.id);
     }
   }
 
@@ -699,19 +775,33 @@ export class HostRunsIndexManager {
     reader: ActiveHostReader,
     change: HostIndexChange,
   ): void {
-    const { accepted, gap } = reader.overlay.record(change);
+    const loadedSameGen = tracked.loaded && tracked.store.generation === reader.overlay.generation;
+    const retain = !loadedSameGen || reader.refreshInFlight;
+    const { accepted, gap } = reader.overlay.record(change, { retain });
     if (!accepted) return;
-    if (tracked.loaded && tracked.store.generation === reader.overlay.generation) {
-      const applied = tracked.store.applyChange(change);
-      if (applied.changed) {
-        this.bumpVersion();
-        this.scheduleCoalescedIndexEvent(tracked.id);
-      }
-      if (gap || applied.reconcile) {
-        this.triggerSnapshotRefresh(tracked, reader);
-      }
-    } else if (gap) {
+
+    if (!loadedSameGen) {
+      if (gap) this.triggerSnapshotRefresh(tracked, reader);
+      return;
+    }
+
+    // Gate against the loaded snapshot's eventSeq so an older SSE frame cannot overwrite newer data.
+    if (change.seq <= tracked.store.eventSeq) {
+      if (!reader.refreshInFlight && !gap) reader.overlay.forget(change);
+      if (gap) this.triggerSnapshotRefresh(tracked, reader);
+      return;
+    }
+
+    const applied = tracked.store.applyChange(change);
+    if (applied.changed) {
+      this.bumpVersion();
+      this.events.publishRowDelta(tracked.id, change);
+    }
+
+    if (gap || applied.reconcile) {
       this.triggerSnapshotRefresh(tracked, reader);
+    } else if (!reader.refreshInFlight) {
+      reader.overlay.forget(change);
     }
   }
 
@@ -733,53 +823,27 @@ export class HostRunsIndexManager {
         const snapshot = await this.fetchHostSnapshot(tracked, reader);
         if (!this.isCurrentReader(tracked.id, reader.token) || reader.abort.signal.aborted) return;
         if (!snapshot) {
-          const wasFresh = !tracked.stale;
-          tracked.stale = true;
-          if (wasFresh) this.emitImmediately(tracked.id, false, true);
-          reader.abort.abort();
+          this.failReaderRefresh(tracked, reader);
           return;
         }
         const reconciled = reader.overlay.reconcileSnapshot(tracked.store, snapshot);
         if (reconciled.generationMismatch) {
-          const wasFresh = !tracked.stale;
-          tracked.stale = true;
-          if (wasFresh) this.emitImmediately(tracked.id, false, true);
-          reader.abort.abort();
+          this.failReaderRefresh(tracked, reader);
           return;
         }
-        for (const removedProject of reader.removedProjectsDuringFetch) {
-          tracked.store.dropProject(removedProject);
-        }
-        reader.removedProjectsDuringFetch.clear();
-        for (const [project, usage] of reader.pendingUsage) {
-          tracked.store.applyUsage(project, usage);
-        }
-        reader.pendingUsage.clear();
-
-        tracked.retryAttempt = 0;
-        const becameLoadedOrFresh = !tracked.loaded || tracked.stale;
-        tracked.loaded = true;
-        tracked.stale = false;
-        this.bumpVersion();
-
-        if (becameLoadedOrFresh) {
-          this.emitImmediately(tracked.id, false, true);
-        } else {
-          this.scheduleCoalescedIndexEvent(tracked.id);
-        }
-
+        const postChanged = this.applyPendingPostSnapshot(tracked, reader);
         if (reconciled.needsRefresh) {
+          tracked.loaded = true;
+          this.bumpVersion();
           reader.consecutiveMissedFloor += 1;
           if (reader.consecutiveMissedFloor > 2) {
-            // Protect against a misbehaving remote whose snapshot eventSeq never catches up.
             reader.abort.abort();
             return;
           }
           reader.refreshTrailing = true;
         } else {
-          reader.consecutiveMissedFloor = 0;
+          this.completeFreshSnapshot(tracked, reader, reconciled.changed || postChanged);
         }
-
         if (!reader.refreshTrailing) return;
       }
     } finally {
@@ -787,15 +851,58 @@ export class HostRunsIndexManager {
     }
   }
 
+  private failReaderRefresh(tracked: TrackedHostIndex, reader: ActiveHostReader): void {
+    const wasFresh = !tracked.stale;
+    tracked.stale = true;
+    if (wasFresh) this.emitImmediately(tracked.id, false, true);
+    reader.abort.abort();
+  }
+
+  private applyPendingPostSnapshot(tracked: TrackedHostIndex, reader: ActiveHostReader): boolean {
+    let changed = false;
+    for (const removedProject of reader.removedProjectsDuringFetch) {
+      if (tracked.store.dropProject(removedProject)) changed = true;
+    }
+    reader.removedProjectsDuringFetch.clear();
+    for (const [project, usage] of reader.pendingUsage) {
+      if (tracked.store.applyUsage(project, usage)) changed = true;
+    }
+    reader.pendingUsage.clear();
+    return changed;
+  }
+
+  private completeFreshSnapshot(
+    tracked: TrackedHostIndex,
+    reader: ActiveHostReader,
+    contentChanged: boolean,
+  ): void {
+    reader.consecutiveMissedFloor = 0;
+    const becameLoadedOrFresh = !tracked.loaded || tracked.stale;
+    tracked.loaded = true;
+    tracked.stale = false;
+    this.armStableResetTimer(tracked, reader);
+    this.scheduleBackstopTimer(tracked, reader);
+    if (!becameLoadedOrFresh && !contentChanged) return;
+    this.bumpVersion();
+    if (becameLoadedOrFresh) {
+      this.events.emitImmediately(tracked.id, false, true);
+    } else {
+      this.events.scheduleCoalescedIndexEvent(tracked.id);
+    }
+  }
+
   private async fetchHostSnapshot(
     tracked: TrackedHostIndex,
     reader: ActiveHostReader,
-  ): Promise<RunsIndexResponse | undefined> {
+  ): Promise<PreparedHostSnapshot | undefined> {
+    const admittedPort = this.checkAdmissionForRequest(tracked, reader.localPort);
+    if (admittedPort === undefined) return undefined;
+
     const timed = createTimedAbort(reader.abort.signal, this.opts.snapshotTimeoutMs);
     reader.refreshAbort = timed.controller;
     try {
       const res = await this.opts.fetchHost(
-        reader.localPort,
+        admittedPort,
         '/api/v1/workspace/runs-index',
         {
           signal: timed.controller.signal,
@@ -813,14 +920,12 @@ export class HostRunsIndexManager {
       }
       const text = await readResponseTextBounded(res, this.opts.maxSnapshotBytes);
       if (text === undefined) return undefined;
-      let decoded: unknown;
-      try {
-        decoded = JSON.parse(text);
-      } catch {
-        return undefined;
-      }
-      const parsed = runsIndexResponseSchema.safeParse(decoded);
-      return parsed.success ? parsed.data : undefined;
+      return await parseHostSnapshotInSlices(
+        tracked.id,
+        text,
+        this.opts.snapshotSliceSize,
+        () => !this.isCurrentReader(tracked.id, reader.token) || timed.controller.signal.aborted,
+      );
     } catch {
       return undefined;
     } finally {
@@ -831,57 +936,14 @@ export class HostRunsIndexManager {
 
   private bumpVersion(): void {
     this.dataVersion += 1;
+    this.cachedMergedRuns = [];
+    this.cachedMergedVersion = -1;
+    this.cachedMergedHostKey = '';
   }
 
   private emitImmediately(hostId: string, stateChanged: boolean, indexChanged: boolean): void {
-    if (!stateChanged && !indexChanged) return;
-    this.pendingEventHostIds.add(hostId);
-    if (stateChanged) this.pendingStateChanged = true;
-    if (indexChanged) this.pendingIndexChanged = true;
-    this.flushPendingEvents();
+    this.events.emitImmediately(hostId, stateChanged, indexChanged);
   }
-
-  private scheduleCoalescedIndexEvent(hostId: string): void {
-    this.pendingEventHostIds.add(hostId);
-    this.pendingIndexChanged = true;
-    if (this.opts.coalesceMs <= 0) {
-      this.flushPendingEvents();
-      return;
-    }
-    if (this.coalesceTimer !== undefined) return;
-    this.coalesceTimer = setTimeout(() => {
-      this.coalesceTimer = undefined;
-      this.flushPendingEvents();
-    }, this.opts.coalesceMs);
-    this.coalesceTimer.unref();
-  }
-
-  private flushPendingEvents(): void {
-    this.coalesceTimer = clearTimer(this.coalesceTimer);
-    if (this.pendingEventHostIds.size === 0) return;
-    const payload: HostsChangedEvent = {
-      hostIds: [...this.pendingEventHostIds],
-      stateChanged: this.pendingStateChanged,
-      indexChanged: this.pendingIndexChanged,
-    };
-    this.pendingEventHostIds.clear();
-    this.pendingStateChanged = false;
-    this.pendingIndexChanged = false;
-    this.workspaceEvents.emit(HOSTS_CHANGED_EVENT, payload);
-  }
-}
-
-function mergeSortedHostRuns(entries: readonly TrackedHostIndex[]): HostRunIndexEntry[] {
-  if (entries.length === 0) return [];
-  if (entries.length === 1) return [...entries[0]!.store.getSortedRuns()];
-  const merged: HostRunIndexEntry[] = [];
-  for (const entry of entries) {
-    for (const row of entry.store.getSortedRuns()) {
-      merged.push(row);
-    }
-  }
-  merged.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return merged;
 }
 
 const indexManagersByServer = new WeakMap<ServerPluginContext, HostRunsIndexManager>();
@@ -895,9 +957,9 @@ export function getHostRunsIndexManager(
   if (!manager) {
     manager = new HostRunsIndexManager(
       context.home,
-      getHostSupervisorManager(context),
+      options?.supervisor ?? getHostSupervisorManager(context),
       context.workspaceEvents,
-      options,
+      { summaryFeed: context.workspaceSummaryFeed, ...options },
     );
     indexManagersByServer.set(context, manager);
   }

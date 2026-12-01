@@ -1,14 +1,29 @@
 // Shared testkit for multi-host task index and search unit & integration tests (hearsay-tools/squawk#4541).
+import { mkdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { HostState } from '@open-mercato/cezar-contract/hosts';
+import type { HostEntry, HostState } from '@open-mercato/cezar-contract/hosts';
 import type { RunIndexEntry, RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
-import type { ServerWorkspaceEventsPort } from '../../core/server-hook-registry.ts';
+import type {
+  ServerWorkspaceEventsPort,
+  ServerWorkspaceSummaryFeedPort,
+} from '../../core/server-hook-registry.ts';
+import type { Home } from '../../home/home.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { RunStore } from '../../runs/store.ts';
+import { createApp } from '../../server/server.ts';
+import type { RunManager } from '../../workflows/run.ts';
 import type { ConnectedHostRequestOptions } from './gateway.ts';
+import { createHostsHttpRoute, type HostsHttpRouteOptions } from './index.ts';
 import type { HostRoutesSupervisor } from './routes.ts';
 import type { HostIndexFetcher, HostIndexSupervisor } from './runs-index.ts';
-import type { HostRuntimeSnapshot, HostStateChangeEvent, HostStateChangeListener } from './supervisor.ts';
+import {
+  hostEntryFingerprint,
+  type HostRuntimeSnapshot,
+  type HostStateChangeEvent,
+  type HostStateChangeListener,
+} from './supervisor.ts';
 
 export function makeRunSummary(overrides: Partial<RunSummary> = {}): RunSummary {
   const id = overrides.id ?? 'run-1';
@@ -49,6 +64,7 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
   private readonly snapshots = new Map<string, HostRuntimeSnapshot>();
   private readonly listeners = new Set<HostStateChangeListener>();
   readonly ensureCalls: string[] = [];
+  getTrackedFingerprint?: ((hostId: string) => string | undefined) | undefined;
 
   onStateChange(listener: HostStateChangeListener): () => void {
     this.listeners.add(listener);
@@ -66,6 +82,10 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
   getTunnelPort(hostId: string): number | undefined {
     const snap = this.snapshots.get(hostId);
     return snap?.state === 'connected' ? snap.localPort : undefined;
+  }
+
+  clearHost(hostId: string): void {
+    this.snapshots.delete(hostId);
   }
 
   setState(
@@ -101,6 +121,19 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
   }
 }
 
+/**
+ * Wrapper around `FakeReactiveSupervisor` that always exposes `getTrackedFingerprint` so tests
+ * can exercise exact fingerprint admission matching production `HostSupervisorManager`.
+ */
+export function asFingerprintSupervisor(
+  base: FakeReactiveSupervisor,
+  trackedEntries: readonly HostEntry[],
+): FakeReactiveSupervisor {
+  const map = new Map(trackedEntries.map((entry) => [entry.id, hostEntryFingerprint(entry)]));
+  base.getTrackedFingerprint = (hostId: string) => map.get(hostId);
+  return base;
+}
+
 export interface RecordedWorkspaceEvent {
   event: string;
   data: unknown;
@@ -127,6 +160,51 @@ export function createMemoryWorkspaceEvents(): {
       },
     },
   };
+}
+
+export function createMemorySummaryFeed(generation = 'main-gen-1'): {
+  feed: ServerWorkspaceSummaryFeedPort;
+  frames: Array<{ event: string; data: unknown }>;
+  setSubscribers: (count: number) => void;
+  clear: () => void;
+} {
+  const frames: Array<{ event: string; data: unknown }> = [];
+  let subscribers = 1;
+  return {
+    frames,
+    setSubscribers: (count) => { subscribers = count; },
+    clear: () => { frames.length = 0; },
+    feed: {
+      generation,
+      hasSummarySubscribers: () => subscribers > 0,
+      emitSummary(event, raw) {
+        if (subscribers <= 0) return;
+        frames.push({ event, data: JSON.parse(raw) });
+      },
+    },
+  };
+}
+
+export function createHostsTestApp(
+  home: Home,
+  repoRoot: string,
+  stores: RunStore[],
+  routeOptions: HostsHttpRouteOptions,
+  bootProjectId?: string,
+) {
+  mkdirSync(projectPaths(repoRoot).write, { recursive: true });
+  const store = RunStore.open(projectPaths(repoRoot).write);
+  stores.push(store);
+  const app = createApp({
+    home,
+    repoRoot,
+    ...(bootProjectId !== undefined ? { bootProjectId } : {}),
+    store,
+    manager: {} as RunManager,
+    version: '0.19.0-test',
+    httpRoutes: [createHostsHttpRoute(routeOptions)],
+  });
+  return { app, store };
 }
 
 export interface MockSseConnection {
@@ -293,19 +371,25 @@ export function hangingUntilAbort(signal: AbortSignal | undefined): Promise<Resp
   });
 }
 
-/** Start a minimal real HTTP server tracking open SSE connections and received headers. */
-export async function startTrackedRemoteHttpServer(snapshot: RunsIndexResponse): Promise<{
+/** Start a minimal real HTTP server tracking open SSE connections, received headers, and optional search stalls. */
+export async function startTrackedRemoteHttpServer(
+  snapshot: RunsIndexResponse,
+  options: { stallSearchBody?: boolean } = {},
+): Promise<{
   server: Server;
   port: number;
   receivedHeaders: Array<{ url: string; headers: IncomingMessage['headers'] }>;
   openSseCount: () => number;
   waitAllSseClosed: (timeoutMs?: number) => Promise<void>;
+  waitSearchBodyStarted: () => Promise<void>;
   closeAllSse: () => void;
   close: () => Promise<void>;
 }> {
   const receivedHeaders: Array<{ url: string; headers: IncomingMessage['headers'] }> = [];
   const sseResponses = new Set<ServerResponse>();
   const closeWaiters = new Set<() => void>();
+  let markSearchBodyStarted!: () => void;
+  const searchBodyStarted = new Promise<void>((resolve) => { markSearchBodyStarted = resolve; });
 
   const notifyIfEmpty = () => {
     if (sseResponses.size > 0) return;
@@ -334,6 +418,14 @@ export async function startTrackedRemoteHttpServer(snapshot: RunsIndexResponse):
       return;
     }
     if (req.url?.startsWith('/api/v1/workspace/runs-search')) {
+      if (options.stallSearchBody) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.write('{"runs":[');
+        sseResponses.add(res);
+        res.on('close', () => { sseResponses.delete(res); });
+        markSearchBodyStarted();
+        return;
+      }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ runs: snapshot.runs, truncated: snapshot.truncated }));
       return;
@@ -348,6 +440,7 @@ export async function startTrackedRemoteHttpServer(snapshot: RunsIndexResponse):
     port: (server.address() as AddressInfo).port,
     receivedHeaders,
     openSseCount: () => sseResponses.size,
+    waitSearchBodyStarted: () => searchBodyStarted,
     waitAllSseClosed: (timeoutMs = 5_000) => new Promise<void>((resolve, reject) => {
       if (sseResponses.size === 0) { resolve(); return; }
       // bound: loopback socket close settles well within 5 s.
@@ -376,4 +469,89 @@ export async function startTrackedRemoteHttpServer(snapshot: RunsIndexResponse):
       });
     },
   };
+}
+
+/** Open a real HTTP SSE client to `/api/v1/workspace/events[?runs=summary]` and collect parsed frames. */
+export async function openTestWorkspaceSse(origin: string, summary: boolean): Promise<{
+  frames: Array<{ event: string; data: string }>;
+  waitFor: (predicate: (frame: { event: string; data: string }) => boolean, timeoutMs?: number) => Promise<{ event: string; data: string }>;
+  close: () => void;
+}> {
+  const abort = new AbortController();
+  const res = await fetch(`${origin}/api/v1/workspace/events${summary ? '?runs=summary' : ''}`, {
+    headers: { accept: 'text/event-stream' },
+    signal: abort.signal,
+  });
+  if (!res.ok || !res.body) throw new Error(`Workspace SSE failed: ${res.status}`);
+  const frames: Array<{ event: string; data: string }> = [];
+  const waiters: Array<{
+    predicate: (frame: { event: string; data: string }) => boolean;
+    resolve: (frame: { event: string; data: string }) => void;
+  }> = [];
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let eventName = '';
+  let dataLines: string[] = [];
+
+  const pump = async () => {
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        buf += decoder.decode(next.value, { stream: true });
+        for (;;) {
+          const nl = buf.indexOf('\n');
+          if (nl === -1) break;
+          const line = buf.slice(0, nl).replace(/\r$/, '');
+          buf = buf.slice(nl + 1);
+          if (line.length === 0) {
+            if (dataLines.length > 0) {
+              const frame = { event: eventName || 'message', data: dataLines.join('\n') };
+              frames.push(frame);
+              for (let i = waiters.length - 1; i >= 0; i -= 1) {
+                if (waiters[i]!.predicate(frame)) {
+                  const matched = waiters.splice(i, 1)[0]!;
+                  matched.resolve(frame);
+                }
+              }
+            }
+            eventName = '';
+            dataLines = [];
+          } else if (line.startsWith('event:')) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith('data:')) {
+            dataLines.push(line.slice(5).trimStart());
+          }
+        }
+      }
+    } catch {
+      // Closed on abort.
+    } finally {
+      reader.releaseLock();
+    }
+  };
+  void pump();
+
+  const waitFor = (
+    predicate: (frame: { event: string; data: string }) => boolean,
+    timeoutMs = 15_000,
+  ) => {
+    const existing = frames.find(predicate);
+    if (existing) return Promise.resolve(existing);
+    return new Promise<{ event: string; data: string }>((resolve, reject) => {
+      // bound: loopback SSE event settles well within 15 s on CI.
+      const limit = setTimeout(() => reject(new Error('Timed out waiting for workspace SSE frame')), timeoutMs);
+      waiters.push({
+        predicate,
+        resolve: (frame) => {
+          clearTimeout(limit);
+          resolve(frame);
+        },
+      });
+    });
+  };
+  // bound: loopback SSE ready frame arrives well within 5 s.
+  await waitFor((f) => f.event === 'ready', 5_000);
+  return { frames, waitFor, close: () => { abort.abort(); } };
 }

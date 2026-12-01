@@ -14,6 +14,7 @@ import {
   HOST_NOT_CONNECTED_REASON,
   createHostInputSchema,
   hostRouteParamsSchema,
+  hostsRunsIndexQuerySchema,
   updateHostInputSchema,
   type HostEntry,
   type HostProjectsEntry,
@@ -25,7 +26,7 @@ import { runsSearchQuerySchema } from '@open-mercato/cezar-contract/runs';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../../server/validators.ts';
-import { readResponseTextBounded } from './gateway.ts';
+import { readResponseTextBounded, type HostAdmissionSupervisor } from './admission.ts';
 import {
   HostsRegistryError,
   addHost,
@@ -38,20 +39,18 @@ import {
   type HostSearchFetcher,
 } from './runs-search.ts';
 import { readSshConfigAliases } from './ssh-config.ts';
-import type { HostRuntimeSnapshot } from './supervisor.ts';
+import { hostEntryFingerprint, type HostRuntimeSnapshot } from './supervisor.ts';
 
 export const HOST_PROJECTS_FETCH_TIMEOUT_MS = 5_000;
 export const HOST_PROJECTS_MAX_RESPONSE_BYTES = 1024 * 1024;
 
-export interface HostRoutesSupervisor {
+export interface HostRoutesSupervisor extends HostAdmissionSupervisor {
   isRunning?(): boolean;
   reconcile?(): void;
-  getState(hostId: string): HostRuntimeSnapshot | undefined;
-  getTunnelPort?(hostId: string): number | undefined;
 }
 
 export interface HostRoutesRunsIndex {
-  getSnapshot(): HostsRunsIndexResponse;
+  getSnapshot(options?: { hostId?: string | undefined }): HostsRunsIndexResponse;
   reconcile?(): void;
 }
 
@@ -60,6 +59,8 @@ export interface HostsRouteDeps {
   capabilities: () => Readonly<Record<string, boolean | undefined>>;
   supervisorManager?: HostRoutesSupervisor | undefined;
   runsIndexManager?: HostRoutesRunsIndex | undefined;
+  /** Main server generation id for fallback `GET /api/v1/hosts/runs-index` answers. */
+  generation?: string | undefined;
   /** Invoke the main cockpit HTTP app in-process (for local & gateway project reads). */
   fetchApp?: ((request: Request) => Promise<Response>) | undefined;
   /** Per-host deadline signal for `GET /api/v1/hosts/projects` gateway reads; defaults to `HOST_PROJECTS_FETCH_TIMEOUT_MS`. */
@@ -184,11 +185,14 @@ async function readRemoteHostProjects(
 function fallbackHostsRunsIndexSnapshot(
   home: Home,
   supervisorManager: HostRoutesSupervisor | undefined,
+  generation: string,
+  hostId?: string,
 ): HostsRunsIndexResponse {
   const loaded = readHostsRegistry(home);
+  const filtered = hostId !== undefined ? loaded.hosts.filter((entry) => entry.id === hostId) : loaded.hosts;
   return {
     runs: [],
-    hosts: loaded.hosts.map((entry) => ({
+    hosts: filtered.map((entry) => ({
       id: entry.id,
       label: entry.label,
       state: supervisorManager?.getState(entry.id)?.state ?? 'unreachable',
@@ -197,6 +201,8 @@ function fallbackHostsRunsIndexSnapshot(
       truncated: [],
       referenceStatuses: {},
     })),
+    generation,
+    eventSeq: 0,
     ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
   };
 }
@@ -208,6 +214,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
     capabilities,
     supervisorManager,
     runsIndexManager,
+    generation = 'fallback',
     fetchApp,
     hostProjectsDeadline,
     hostSearchTimeoutMs,
@@ -267,9 +274,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
               const current = currentById.get(host.id);
               return current !== undefined
                 && saved !== undefined
-                && current.sshAlias === saved.sshAlias
-                && current.port === saved.port
-                && current.addedAt === saved.addedAt;
+                && hostEntryFingerprint(current) === hostEntryFingerprint(saved);
             });
           })();
       return c.json(
@@ -281,10 +286,11 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
         200,
       );
     })
-    .get('/hosts/runs-index', (c) => {
+    .get('/hosts/runs-index', queryZodValidator(hostsRunsIndexQuerySchema), (c) => {
+      const { hostId } = c.req.valid('query');
       const snapshot = runsIndexManager
-        ? runsIndexManager.getSnapshot()
-        : fallbackHostsRunsIndexSnapshot(home, supervisorManager);
+        ? runsIndexManager.getSnapshot(hostId !== undefined ? { hostId } : undefined)
+        : fallbackHostsRunsIndexSnapshot(home, supervisorManager, generation, hostId);
       return c.json(snapshot, 200);
     })
     .get('/hosts/runs-search', queryZodValidator(runsSearchQuerySchema), async (c) => {

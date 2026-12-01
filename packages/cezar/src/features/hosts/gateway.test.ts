@@ -727,4 +727,26 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       await harness.cleanup();
     }
   });
+
+  it('refuses with 404 when a host id is removed and re-added for another machine mid-ensureConnected', async () => {
+    let remoteHits = 0;
+    const oldRemote = await rig.startStubHttpServer((_req, res) => {
+      remoteHits += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"old":true}');
+    });
+    const { app, home, supervisor } = await rig.makeHostApp('swap-box', { state: 'unreachable' });
+    supervisor.setHost('swap-box', {
+      state: 'unreachable',
+      onEnsure: async () => {
+        removeHost(home, 'swap-box');
+        addHost(home, { id: 'swap-box', sshAlias: 'other-machine.internal', label: 'New Box' });
+        supervisor.setHost('swap-box', { state: 'connected', localPort: oldRemote.port });
+        return supervisor.getState('swap-box');
+      },
+    });
+    const res = await apiRequest(app, '/api/v1/hosts/swap-box/api/v1/health');
+    expect(res.status).toBe(404);
+    expect(remoteHits).toBe(0);
+  });
 });

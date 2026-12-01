@@ -10,6 +10,8 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   HOSTS_CHANGED_EVENT,
+  HOST_RUN_SUMMARY_EVENT,
+  hostRunSummaryEventSchema,
   hostsChangedEventSchema,
   hostsRunsIndexResponseSchema,
   hostsRunsSearchResponseSchema,
@@ -27,19 +29,8 @@ import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import { GatewayTestRig } from './gateway.testkit.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { addHost } from './registry.ts';
-import { HostRunsIndexManager } from './runs-index.ts';
-import { FakeReactiveSupervisor } from './runs-index.testkit.ts';
-
-async function waitUntil<T>(fn: () => Promise<T | undefined>, message: string, timeoutMs = 15_000): Promise<T> {
-  // bound: two-server loopback HTTP + dry-run task settles well within 15 s on CI.
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = await fn();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-  throw new Error(message);
-}
+import { getHostRunsIndexManager } from './runs-index.ts';
+import { FakeReactiveSupervisor, openTestWorkspaceSse } from './runs-index.testkit.ts';
 
 describe('two-server host task index and search integration (hearsay-tools/squawk#4541)', () => {
   const rig = new GatewayTestRig();
@@ -50,7 +41,7 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
   });
 
   it(
-    'follows a task started on server B through server A runs-index, runs-search, and hosts-changed workspace events',
+    'follows a task started on server B through server A runs-index, delta SSE, runs-search, and hosts-changed',
     { timeout: 45_000 },
     async () => {
       vi.stubEnv('HSQ_DRY_RUN', '1');
@@ -75,9 +66,7 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         0,
       );
       rig.squawkServers.push(remoteServer);
-      if (!remoteServer.listening) {
-        await new Promise<void>((resolve) => remoteServer.once('listening', resolve));
-      }
+      if (!remoteServer.listening) await new Promise<void>((r) => remoteServer.once('listening', r));
       const remotePort = (remoteServer.address() as AddressInfo).port;
 
       const localProject = await registerProject(localRepo, 'local', mainHome);
@@ -88,14 +77,6 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
       addHost(mainHome, { id: 'remote-b', sshAlias: 'remote-b.internal', label: 'Remote B' });
       const supervisor = new FakeReactiveSupervisor();
       const workspaceBus = new WorkspaceEventBus();
-      const observedEvents: Array<{ event: string; data: unknown }> = [];
-      workspaceBus.on((event, data) => {
-        if (event === HOSTS_CHANGED_EVENT) observedEvents.push({ event, data });
-      });
-
-      const indexManager = new HostRunsIndexManager(mainHome, supervisor, workspaceBus, {
-        coalesceMs: 50,
-      });
 
       const mainServer = startServer(
         {
@@ -107,78 +88,90 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
           version: '0.19.0-test',
           workspaceEvents: workspaceBus,
           httpRoutes: [
-            createHostsHttpRoute({ supervisorManager: supervisor, runsIndexManager: indexManager }),
+            createHostsHttpRoute({ supervisorManager: supervisor }),
             createHostGatewayHttpRoute({ supervisor }),
           ],
           serverHooks: [{
             id: 'hosts-s5a-integration',
-            onServerStart: () => { indexManager.start(); },
-            onServerStop: () => { indexManager.stop(); },
+            onAppCreated: (ctx) => { getHostRunsIndexManager(ctx, { supervisor, coalesceMs: 50 }); },
+            onServerStart: (ctx) => { getHostRunsIndexManager(ctx).start(); },
+            onServerStop: (ctx) => { getHostRunsIndexManager(ctx).stop(); },
           }],
           detectEnvironment: async () => [],
         },
         0,
       );
       rig.squawkServers.push(mainServer);
-      if (!mainServer.listening) {
-        await new Promise<void>((resolve) => mainServer.once('listening', resolve));
-      }
-      const mainPort = (mainServer.address() as AddressInfo).port;
-      const mainOrigin = `http://127.0.0.1:${mainPort}`;
+      if (!mainServer.listening) await new Promise<void>((r) => mainServer.once('listening', r));
+      const mainOrigin = `http://127.0.0.1:${(mainServer.address() as AddressInfo).port}`;
 
-      // Connect remote-b and wait for its initial empty index to load.
-      supervisor.setState('remote-b', 'connected', { localPort: remotePort });
-      await waitUntil(async () => {
-        const snap = hostsRunsIndexResponseSchema.parse(
+      const summarySse = await openTestWorkspaceSse(mainOrigin, true);
+      const legacySse = await openTestWorkspaceSse(mainOrigin, false);
+      try {
+        // Connect remote-b and wait on its `hosts-changed` fresh-load event (zero polling).
+        const loadedEvent = summarySse.waitFor(
+          (f) => f.event === HOSTS_CHANGED_EVENT && !hostsChangedEventSchema.parse(JSON.parse(f.data)).stateChanged,
+        );
+        supervisor.setState('remote-b', 'connected', { localPort: remotePort });
+        await loadedEvent;
+
+        const initSnap = hostsRunsIndexResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),
+        );
+        expect(initSnap.hosts[0]).toMatchObject({ id: 'remote-b', loaded: true, stale: false });
+
+        // Start a real dry-run task on Server B through the gateway and wait on `host-run-summary`.
+        const createRes = await fetch(`${mainOrigin}/api/v1/hosts/remote-b/api/v1/p/${remoteProject.id}/runs`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', origin: mainOrigin },
+          body: JSON.stringify({ workflow: 'quick-task', task: 'unique-needle-s5a mock:cezar-done', runner: 'claude' }),
+        });
+        expect(createRes.status).toBe(201);
+        const { id: runId } = (await createRes.json()) as { id: string };
+
+        const settledFrame = await summarySse.waitFor((f) => {
+          if (f.event !== HOST_RUN_SUMMARY_EVENT) return false;
+          const ev = hostRunSummaryEventSchema.parse(JSON.parse(f.data));
+          return ev.hostId === 'remote-b' && ev.run.id === runId && (ev.run.status === 'review' || ev.run.status === 'done');
+        });
+        const settledEvent = hostRunSummaryEventSchema.parse(JSON.parse(settledFrame.data));
+        expect(settledEvent.project).toBe(remoteProject.id);
+
+        // Local run written after host deltas still receives contiguous local seq (no gap from host deltas).
+        const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });
+        const localRun2 = localStore.createRun({ title: 'L2', workflow: 'quick-task', task: 't', steps: [] });
+        await summarySse.waitFor((f) => f.event === 'run-summary' && JSON.parse(f.data).run?.id === localRun2.id);
+        const localSeqs = summarySse.frames
+          .filter((f) => f.event === 'run-summary')
+          .map((f) => (JSON.parse(f.data) as { seq: number; run: { id: string } }))
+          .filter((d) => d.run.id === localRun1.id || d.run.id === localRun2.id)
+          .map((d) => d.seq);
+        expect(localSeqs[1]).toBe(localSeqs[0]! + 1);
+        expect(legacySse.frames.some((f) => f.event === HOST_RUN_SUMMARY_EVENT)).toBe(false);
+
+        const idxSnap = hostsRunsIndexResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),
+        );
+        expect(idxSnap.eventSeq).toBeGreaterThanOrEqual(settledEvent.seq);
+        expect(idxSnap.runs.some((r) => r.hostId === 'remote-b' && r.id === runId)).toBe(true);
+
+        const searchBody = hostsRunsSearchResponseSchema.parse(
+          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-search?q=unique-needle-s5a`)).json(),
+        );
+        expect(searchBody.runs.map((r) => [r.hostId, r.projectId, r.id])).toEqual([['remote-b', remoteProject.id, runId]]);
+        expect(searchBody.unanswered).toEqual([]);
+
+        // Disconnect marks remote-b stale while retaining its task row.
+        supervisor.setState('remote-b', 'unreachable', { reason: 'tunnel dropped' });
+        const staleSnap = hostsRunsIndexResponseSchema.parse(
           await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index`)).json(),
         );
-        return snap.hosts[0]?.loaded && !snap.hosts[0]?.stale ? snap : undefined;
-      }, 'Timed out waiting for remote-b initial runs-index load');
-
-      // Start a real dry-run task on Server B through the gateway.
-      const createRes = await fetch(`${mainOrigin}/api/v1/hosts/remote-b/api/v1/p/${remoteProject.id}/runs`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: mainOrigin },
-        body: JSON.stringify({
-          workflow: 'quick-task',
-          task: 'unique-needle-s5a mock:cezar-done',
-          runner: 'claude',
-        }),
-      });
-      expect(createRes.status).toBe(201);
-      const { id: runId } = (await createRes.json()) as { id: string };
-
-      // Main server's runs-index follows the task live via remote SSE and reaches terminal/review status.
-      const settled = await waitUntil(async () => {
-        const snap = hostsRunsIndexResponseSchema.parse(
-          await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index`)).json(),
-        );
-        const row = snap.runs.find((r) => r.hostId === 'remote-b' && r.id === runId);
-        return row && (row.status === 'review' || row.status === 'done') ? row : undefined;
-      }, 'Timed out waiting for remote task to appear and settle in /api/v1/hosts/runs-index');
-
-      expect(settled.projectId).toBe(remoteProject.id);
-      expect(observedEvents.length).toBeGreaterThan(0);
-      for (const item of observedEvents) {
-        expect(hostsChangedEventSchema.parse(item.data).hostIds).toContain('remote-b');
+        expect(staleSnap.hosts[0]).toMatchObject({ id: 'remote-b', state: 'unreachable', stale: true, loaded: true });
+        expect(staleSnap.runs.some((r) => r.hostId === 'remote-b' && r.id === runId)).toBe(true);
+      } finally {
+        summarySse.close();
+        legacySse.close();
       }
-
-      // Main server's runs-search finds the remote task.
-      const searchRes = await fetch(`${mainOrigin}/api/v1/hosts/runs-search?q=unique-needle-s5a`);
-      expect(searchRes.status).toBe(200);
-      const searchBody = hostsRunsSearchResponseSchema.parse(await searchRes.json());
-      expect(searchBody.runs.map((r) => [r.hostId, r.projectId, r.id])).toEqual([
-        ['remote-b', remoteProject.id, runId],
-      ]);
-      expect(searchBody.unanswered).toEqual([]);
-
-      // Disconnect marks remote-b stale while retaining the task row.
-      supervisor.setState('remote-b', 'unreachable', { reason: 'tunnel dropped' });
-      const staleSnap = hostsRunsIndexResponseSchema.parse(
-        await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index`)).json(),
-      );
-      expect(staleSnap.hosts[0]).toMatchObject({ id: 'remote-b', state: 'unreachable', stale: true, loaded: true });
-      expect(staleSnap.runs.some((r) => r.hostId === 'remote-b' && r.id === runId)).toBe(true);
     },
   );
 });

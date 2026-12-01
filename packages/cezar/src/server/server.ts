@@ -804,6 +804,11 @@ export function createApp(deps: ServerDeps) {
       modelCatalog,
       providerStatus,
       workspaceEvents,
+      workspaceSummaryFeed: {
+        generation: serverGeneration,
+        emitSummary: (event, data) => workspaceRunFeed.emitSummary(event, data),
+        hasSummarySubscribers: () => workspaceRunFeed.hasSummarySubscribers(),
+      },
       projects: {
         boot: bootContext,
         list: () => workspaceProjects.listProjects(),

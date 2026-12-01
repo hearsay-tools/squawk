@@ -14,6 +14,7 @@ import type {
   HostResponse,
   HostsListResponse,
   HostsProjectsResponse,
+  HostsRunsIndexQuery,
   HostsRunsIndexResponse,
   HostsRunsSearchResponse,
   RemoveHostResponse,
@@ -35,7 +36,9 @@ export type HostsRoutesSchema = {
     $get: JsonEndpoint<Record<never, never>, HostsProjectsResponse, 200>;
   };
   '/api/v1/hosts/runs-index': {
-    $get: JsonEndpoint<Record<never, never>, HostsRunsIndexResponse, 200>;
+    $get:
+      | JsonEndpoint<{ query: HostsRunsIndexQuery }, HostsRunsIndexResponse, 200>
+      | ErrorEndpoint<{ query: HostsRunsIndexQuery }, 400>;
   };
   '/api/v1/hosts/runs-search': {
     $get:

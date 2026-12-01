@@ -73,6 +73,7 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
         capabilities: context.server.capabilities,
         supervisorManager: options.supervisorManager ?? getHostSupervisorManager(context.server),
         runsIndexManager: options.runsIndexManager ?? getHostRunsIndexManager(context.server),
+        generation: context.server.workspaceSummaryFeed.generation,
         fetchApp: context.fetchApp,
         hostProjectsDeadline: options.hostProjectsDeadline,
         hostSearchTimeoutMs: options.hostSearchTimeoutMs,

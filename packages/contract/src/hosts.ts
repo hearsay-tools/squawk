@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { projectListEntrySchema } from './projects.ts';
-import { referenceStatusesByProjectSchema, runIndexEntrySchema } from './runs.ts';
+import {
+  processUsageSchema,
+  referenceStatusesByProjectSchema,
+  runIndexEntrySchema,
+  runSummarySchema,
+} from './runs.ts';
 
 /**
  * Multi-host cockpit contract (`packages/contract/src/hosts.ts`, spec
@@ -463,13 +468,28 @@ export const hostRunsIndexStateSchema = z.object({
 });
 export type HostRunsIndexState = z.infer<typeof hostRunsIndexStateSchema>;
 
+/** Optional query parameters for `GET /api/v1/hosts/runs-index`. */
+export const hostsRunsIndexQuerySchema = z.object({
+  /** When set, returns rows and state for that single saved host only. */
+  hostId: hostIdSchema.optional(),
+});
+export type HostsRunsIndexQuery = z.infer<typeof hostsRunsIndexQuerySchema>;
+
 /**
  * `GET /api/v1/hosts/runs-index`: in-memory task rows and per-host freshness across saved remote
- * hosts. Contains remote hosts only (local rows come from `GET /api/v1/workspace/runs-index`).
+ * hosts (or one host when `?hostId=` is supplied). Contains remote hosts only (local rows come
+ * from `GET /api/v1/workspace/runs-index`).
+ *
+ * `generation` matches `ready.generation` on `GET /api/v1/workspace/events?runs=summary`.
+ * `eventSeq` is the last host delta sequence number (`host-run-summary` / `host-run-deleted`)
+ * applied before this snapshot was read. After a restart of the main server, `generation` changes
+ * and `eventSeq` restarts from `0`; clients must read the host index again on a changed generation.
  */
 export const hostsRunsIndexResponseSchema = z.object({
   runs: z.array(hostRunIndexEntrySchema),
   hosts: z.array(hostRunsIndexStateSchema),
+  generation: z.string().min(1),
+  eventSeq: z.number().int().nonnegative(),
   warning: z.string().optional(),
 });
 export type HostsRunsIndexResponse = z.infer<typeof hostsRunsIndexResponseSchema>;
@@ -508,8 +528,10 @@ export const hostsRunsSearchResponseSchema = z.object({
 export type HostsRunsSearchResponse = z.infer<typeof hostsRunsSearchResponseSchema>;
 
 /**
- * Workspace SSE event emitted on the main server's `/api/v1/workspace/events` stream when any
- * saved host's state, registry entry, or cached task index changes (hearsay-tools/squawk#4541).
+ * Workspace SSE event emitted on the main server's `/api/v1/workspace/events` stream when a saved
+ * host's state, `stale`/`loaded` status, registry entry, or full host row set changes (snapshot
+ * replacement or remote project removal; never single-row or usage deltas, which stream through
+ * `host-run-summary`, `host-run-deleted`, and `host-usage` on `?runs=summary`).
  * Safe for every session: carries only host ids and invalidation booleans.
  */
 export const HOSTS_CHANGED_EVENT = 'hosts-changed' as const;
@@ -520,3 +542,41 @@ export const hostsChangedEventSchema = z.object({
   indexChanged: z.boolean(),
 });
 export type HostsChangedEvent = z.infer<typeof hostsChangedEventSchema>;
+
+/**
+ * Summary-mode workspace SSE delta events emitted ONLY to `/api/v1/workspace/events?runs=summary`
+ * subscribers when a connected host's cached task index applies a single row update, row deletion,
+ * or usage tick (hearsay-tools/squawk#4541).
+ *
+ * `host-run-summary` and `host-run-deleted` carry a dedicated monotonic `seq` owned by the main
+ * server's host index manager (independent of the local run feed's `seq` so local clients never
+ * see false gaps). Within one main-server `generation`, `seq` is contiguous across all saved hosts
+ * (`1, 2, 3, ...`) and matches `eventSeq` in `GET /api/v1/hosts/runs-index`. After a main-server
+ * restart, `generation` changes and `seq` starts again from `1`; clients must read the host index
+ * again on a changed generation. `host-usage` carries no `seq`, matching the local `usage` event.
+ */
+export const HOST_RUN_SUMMARY_EVENT = 'host-run-summary' as const;
+export const hostRunSummaryEventSchema = z.object({
+  hostId: hostIdSchema,
+  project: z.string().min(1),
+  seq: z.number().int().positive(),
+  run: runSummarySchema,
+});
+export type HostRunSummaryEvent = z.infer<typeof hostRunSummaryEventSchema>;
+
+export const HOST_RUN_DELETED_EVENT = 'host-run-deleted' as const;
+export const hostRunDeletedEventSchema = z.object({
+  hostId: hostIdSchema,
+  project: z.string().min(1),
+  seq: z.number().int().positive(),
+  id: z.string().min(1),
+});
+export type HostRunDeletedEvent = z.infer<typeof hostRunDeletedEventSchema>;
+
+export const HOST_USAGE_EVENT = 'host-usage' as const;
+export const hostUsageEventSchema = z.object({
+  hostId: hostIdSchema,
+  project: z.string().min(1),
+  usage: z.record(z.string(), processUsageSchema),
+});
+export type HostUsageEvent = z.infer<typeof hostUsageEventSchema>;

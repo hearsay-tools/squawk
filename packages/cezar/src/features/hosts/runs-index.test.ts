@@ -1,12 +1,18 @@
 import '../../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 sealTestRunners();
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   HOSTS_CHANGED_EVENT,
+  HOST_RUN_DELETED_EVENT,
+  HOST_RUN_SUMMARY_EVENT,
+  HOST_USAGE_EVENT,
+  hostRunDeletedEventSchema,
+  hostRunSummaryEventSchema,
+  hostUsageEventSchema,
   hostsChangedEventSchema,
   hostsRunsIndexResponseSchema,
   hostsRunsSearchResponseSchema,
@@ -14,23 +20,27 @@ import {
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { Home } from '../../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
-import { projectPaths } from '../../project-paths.ts';
-import { RunStore } from '../../runs/store.ts';
+import type { RunStore } from '../../runs/store.ts';
 import { apiRequest } from '../../server/loopback-request.testkit.ts';
-import { createApp } from '../../server/server.ts';
 import { startServer } from '../../server/start-server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { registerProject } from '../../workspace/projects.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { addHost, removeHost } from './registry.ts';
 import {
-  HOST_INDEX_EVENT_COALESCE_MS,
+  HOST_INDEX_BACKSTOP_MS,
+  HOST_INDEX_RETRY_INITIAL_MS,
+  HOST_INDEX_RETRY_MAX_MS,
+  HOST_INDEX_STABLE_RESET_MS,
   HostRunsIndexManager,
 } from './runs-index.ts';
 import { SseEventParser } from './runs-index-patch.ts';
 import {
   FakeReactiveSupervisor,
   MockHostTransport,
+  asFingerprintSupervisor,
+  createHostsTestApp,
+  createMemorySummaryFeed,
   createMemoryWorkspaceEvents,
   flushMicrotasks,
   flushUntil,
@@ -43,6 +53,7 @@ import {
 import { HOST_RUNS_SEARCH_TIMEOUT_MS, searchConnectedHosts } from './runs-search.ts';
 
 const FIXED_NOW = new Date('2026-12-01T05:00:00.000Z');
+const WORKER_PARENT_ID = '00000000-0000-4000-8000-000000000001';
 
 describe('multi-host task index, search, and workspace events (hearsay-tools/squawk#4541)', () => {
   const dirs: string[] = [];
@@ -78,57 +89,47 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     const home = Home.sandbox(storeRoot());
     const supervisor = new FakeReactiveSupervisor();
     const workspace = createMemoryWorkspaceEvents();
+    const summaryFeed = createMemorySummaryFeed();
     const transport = new MockHostTransport();
     const manager = new HostRunsIndexManager(home, supervisor, workspace.bus, {
       fetchHost: transport.fetchHost,
+      summaryFeed: summaryFeed.feed,
       streamIdleTimeoutMs: 0,
+      backstopMs: 0,
       ...options,
     });
     managers.push(manager);
-    return { home, supervisor, workspace, transport, manager };
+    return { home, supervisor, workspace, summaryFeed, transport, manager };
   };
 
-  it('parses SSE frames across arbitrary chunk and CRLF boundaries', () => {
+  it.each([
+    { name: 'split across chunks', chunks: ['event: re', 'ady\nda', 'ta: {"a":1}\n\n'], expected: [{ event: 'ready', data: '{"a":1}' }] },
+    { name: 'CRLF with empty chunk between CR and LF', chunks: ['event: ready\r', '', '\ndata: ok\r\n\r\n'], expected: [{ event: 'ready', data: 'ok' }] },
+    { name: 'multi-line data', chunks: ['event: run-summary\ndata: l1\ndata: l2\n\n'], expected: [{ event: 'run-summary', data: 'l1\nl2' }] },
+    { name: 'comment line ignored', chunks: [': keepalive\n\n: ping\ndata: hi\n\n'], expected: [{ event: 'message', data: 'hi' }] },
+    { name: 'malformed/field-only frames ignored', chunks: ['unknown: x\nno-colon\n\nevent: orphan\n\ndata: ok\n\n'], expected: [{ event: 'message', data: 'ok' }] },
+  ])('SseEventParser handles $name', ({ chunks, expected }) => {
     const parser = new SseEventParser();
-    const first = parser.pushText(': keepalive\r\nevent: ready\r');
-    expect(first).toEqual([]);
-    const second = parser.pushText('\ndata: {"generation":"g1","seq":0}\r\n\r\nevent: run-summary\ndata: line1\ndata: line2\n\n');
-    expect(second).toEqual([
-      { event: 'ready', data: '{"generation":"g1","seq":0}' },
-      { event: 'run-summary', data: 'line1\nline2' },
-    ]);
+    expect(chunks.flatMap((chunk) => parser.pushText(chunk))).toEqual(expected);
   });
 
-  it('merges several hosts, keeps identical (projectId, runId) apart by hostId, and leaves local workspace routes unchanged', async () => {
+  it('merges hosts, supports ?hostId= and eventSeq fence, hides admin fields, and keeps local routes unchanged', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const { home, supervisor, transport, manager } = setupIndex();
+    const { home, supervisor, summaryFeed, transport, manager } = setupIndex();
     addHost(home, { id: 'host-a', sshAlias: 'a.internal', label: 'Host A' });
     addHost(home, { id: 'host-b', sshAlias: 'b.internal', label: 'Host B' });
 
     const repoRoot = join(makeTempDir('hsq-idx-local-'), 'shared-proj');
-    mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-    const localProject = await registerProject(repoRoot, 'local', home);
-    expect(localProject.id).toBe('shared-proj');
-    const store = RunStore.open(projectPaths(repoRoot).write);
-    stores.push(store);
-    const localRun = store.createRun({
-      title: 'Local run',
-      workflow: 'quick-task',
-      task: 'Local task',
-      steps: [],
-    });
+    const { app, store } = createHostsTestApp(home, repoRoot, stores, { supervisorManager: supervisor, runsIndexManager: manager }, 'shared-proj');
+    await registerProject(repoRoot, 'local', home);
+    const localRun = store.createRun({ title: 'Local run', workflow: 'quick-task', task: 'Local task', steps: [] });
 
-    transport.registerHost(10001, makeRunsIndexSnapshot({
-      generation: 'gen-a',
-      eventSeq: 2,
-      truncated: ['shared-proj'],
-      runs: [
-        makeRunIndexEntry('shared-proj', { id: localRun.id, title: 'From A', createdAt: '2026-12-01T02:00:00.000Z' }),
-      ],
+    const remoteA = transport.registerHost(10001, makeRunsIndexSnapshot({
+      generation: 'gen-a', eventSeq: 2, truncated: ['shared-proj'],
+      runs: [makeRunIndexEntry('shared-proj', { id: localRun.id, title: 'From A', createdAt: '2026-12-01T02:00:00.000Z' })],
     }));
     transport.registerHost(10002, makeRunsIndexSnapshot({
-      generation: 'gen-b',
-      eventSeq: 5,
+      generation: 'gen-b', eventSeq: 5,
       runs: [
         makeRunIndexEntry('shared-proj', { id: localRun.id, title: 'From B', createdAt: '2026-12-01T03:00:00.000Z' }),
         makeRunIndexEntry('other-proj', { id: 'run-b2', title: 'Earlier B', createdAt: '2026-12-01T01:00:00.000Z' }),
@@ -141,449 +142,452 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     await flushMicrotasks();
 
     process.env.HSQ_REMOTE = '1'; // non-settingsAdmin hosted session
-    const app = createApp({
-      home,
-      repoRoot,
-      bootProjectId: localProject.id,
-      store,
-      manager: {} as RunManager,
-      version: '0.19.0-test',
-      httpRoutes: [createHostsHttpRoute({ supervisorManager: supervisor, runsIndexManager: manager })],
-    });
-
-    const res = await apiRequest(app, '/api/v1/hosts/runs-index');
-    expect(res.status).toBe(200);
-    const raw = await res.json() as { hosts: Array<Record<string, unknown>> };
+    const raw = await (await apiRequest(app, '/api/v1/hosts/runs-index')).json() as { hosts: Array<Record<string, unknown>> };
     const parsed = hostsRunsIndexResponseSchema.parse(raw);
-
-    // Local row is excluded; both remote hosts' identical (shared-proj, localRun.id) rows stay distinct.
+    expect(parsed.generation).toBe('main-gen-1');
+    expect(parsed.eventSeq).toBe(0);
     expect(parsed.runs.map((r) => [r.hostId, r.projectId, r.id, r.title])).toEqual([
       ['host-b', 'shared-proj', localRun.id, 'From B'],
       ['host-a', 'shared-proj', localRun.id, 'From A'],
       ['host-b', 'other-proj', 'run-b2', 'Earlier B'],
     ]);
-    expect(parsed.hosts.map((h) => ({ id: h.id, state: h.state, stale: h.stale, loaded: h.loaded, truncated: h.truncated }))).toEqual([
-      { id: 'host-a', state: 'connected', stale: false, loaded: true, truncated: ['shared-proj'] },
-      { id: 'host-b', state: 'connected', stale: false, loaded: true, truncated: [] },
-    ]);
-    // Non-settingsAdmin session learns no alias, port, or reason.
     for (const host of raw.hosts) {
       expect(Object.keys(host)).not.toEqual(expect.arrayContaining(['reason', 'sshAlias', 'port', 'installId', 'kind', 'addedAt']));
     }
-    // Local /api/v1/workspace/runs-index is unchanged and carries no hostId.
-    const localRes = await apiRequest(app, '/api/v1/workspace/runs-index');
-    expect(localRes.status).toBe(200);
-    const localBody = await localRes.json() as { runs: Array<Record<string, unknown>> };
+
+    // Event applied right before and right after a ?hostId= read fences strictly with eventSeq.
+    remoteA.latestStream()!.send('run-summary', {
+      project: 'shared-proj', seq: 3, relationships: 'r3',
+      run: makeRunSummary({ id: localRun.id, title: 'From A v2', createdAt: '2026-12-01T02:00:00.000Z' }),
+    });
+    await flushMicrotasks();
+    const single = hostsRunsIndexResponseSchema.parse(
+      await (await apiRequest(app, '/api/v1/hosts/runs-index?hostId=host-a')).json(),
+    );
+    expect(single.hosts.map((h) => h.id)).toEqual(['host-a']);
+    expect(single.runs.map((r) => [r.hostId, r.title])).toEqual([['host-a', 'From A v2']]);
+    expect(single.eventSeq).toBe(1);
+
+    remoteA.latestStream()!.send('run-summary', {
+      project: 'shared-proj', seq: 4, relationships: 'r4',
+      run: makeRunSummary({ id: localRun.id, title: 'From A v3', createdAt: '2026-12-01T02:00:00.000Z' }),
+    });
+    await flushMicrotasks();
+    expect(summaryFeed.frames.map((f) => [f.event, (f.data as { seq: number }).seq])).toEqual([
+      [HOST_RUN_SUMMARY_EVENT, 1],
+      [HOST_RUN_SUMMARY_EVENT, 2],
+    ]);
+
+    // Local /api/v1/workspace/runs-index stays unchanged and carries no hostId.
+    const localBody = await (await apiRequest(app, '/api/v1/workspace/runs-index')).json() as { runs: Array<Record<string, unknown>> };
     expect(localBody.runs.map((r) => r.title)).toEqual(['Local run']);
     expect('hostId' in localBody.runs[0]!).toBe(false);
   });
 
-  it('marks rows stale on disconnect, recovers on reconnect, and drops rows on main-server restart with offline host', async () => {
+  it('never prunes tracked hosts on transient corrupt hosts.json and keeps rows when readable again', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, transport, manager } = setupIndex();
+    addHost(home, { id: 'h1', sshAlias: 'h1', label: 'H1' });
+    addHost(home, { id: 'h2', sshAlias: 'h2', label: 'H2' });
+    transport.registerHost(10005, makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p', { id: 'r1' })] }));
+    transport.registerHost(10006, makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p', { id: 'r2' })] }));
+
+    manager.start();
+    supervisor.setState('h1', 'connected', { localPort: 10005 });
+    supervisor.setState('h2', 'connected', { localPort: 10006 });
+    await flushMicrotasks();
+    expect(manager.getSnapshot().runs).toHaveLength(2);
+
+    const savedJson = readFileSync(home.hosts, 'utf8');
+    writeFileSync(home.hosts, '{ broken', 'utf8');
+    const corrupt = manager.getSnapshot();
+    expect(corrupt.runs).toEqual([]);
+    expect(corrupt.warning).toBeDefined();
+    expect(corrupt.warning).not.toContain(home.config);
+    manager.reconcile();
+    expect(manager.activeReaderCount()).toBe(2);
+
+    writeFileSync(home.hosts, savedJson, 'utf8');
+    const recovered = manager.getSnapshot();
+    expect(recovered.runs.map((r) => r.id).sort()).toEqual(['r1', 'r2']);
+    expect(recovered.hosts.every((h) => h.loaded && !h.stale)).toBe(true);
+  });
+
+  it('marks stale on disconnect, recovers on reconnect, and drops rows on main-server restart', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
     const { home, supervisor, workspace, transport, manager } = setupIndex();
     addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
     const remote = transport.registerHost(10010, makeRunsIndexSnapshot({
-      generation: 'g1',
-      eventSeq: 1,
-      runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'Initial' })],
+      generation: 'g1', eventSeq: 1, runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'Initial' })],
     }));
 
     manager.start();
     supervisor.setState('box-1', 'connected', { localPort: 10010 });
     await flushMicrotasks();
-
-    expect(manager.getSnapshot().hosts[0]).toMatchObject({ id: 'box-1', state: 'connected', stale: false, loaded: true });
-    expect(manager.getSnapshot().runs).toHaveLength(1);
-
-    // Disconnect -> keeps last rows, marks stale: true, emits hosts-changed immediately.
     workspace.clear();
+
     supervisor.setState('box-1', 'unreachable', { reason: 'ssh exited' });
-    const staleSnap = manager.getSnapshot();
-    expect(staleSnap.hosts[0]).toMatchObject({ id: 'box-1', state: 'unreachable', stale: true, loaded: true });
-    expect(staleSnap.runs.map((r) => r.id)).toEqual(['r1']);
-    expect(workspace.events).toHaveLength(1);
-    expect(workspace.events[0]!.event).toBe(HOSTS_CHANGED_EVENT);
+    expect(manager.getSnapshot().hosts[0]).toMatchObject({ id: 'box-1', state: 'unreachable', stale: true, loaded: true });
+    expect(manager.getSnapshot().runs.map((r) => r.id)).toEqual(['r1']);
     expect(hostsChangedEventSchema.parse(workspace.events[0]!.data)).toEqual({
-      hostIds: ['box-1'],
-      stateChanged: true,
-      indexChanged: true,
+      hostIds: ['box-1'], stateChanged: true, indexChanged: true,
     });
 
-    // Reconnect with updated snapshot -> clears stale and replaces rows.
     remote.setSnapshot(makeRunsIndexSnapshot({
-      generation: 'g1',
-      eventSeq: 2,
-      runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'Recovered', status: RUN_STATUS.done })],
+      generation: 'g1', eventSeq: 2, runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'Recovered', status: RUN_STATUS.done })],
     }));
     supervisor.setState('box-1', 'connected', { localPort: 10010 });
     await flushMicrotasks();
-    expect(manager.getSnapshot().hosts[0]).toMatchObject({ id: 'box-1', state: 'connected', stale: false, loaded: true });
     expect(manager.getSnapshot().runs[0]?.title).toBe('Recovered');
+    expect(manager.getSnapshot().hosts[0]?.stale).toBe(false);
 
-    // Main-server restart with host offline -> fresh manager holds zero rows and loaded: false.
     manager.stop();
-    const restartedSupervisor = new FakeReactiveSupervisor();
-    restartedSupervisor.setState('box-1', 'unreachable', { silent: true });
-    const restarted = new HostRunsIndexManager(home, restartedSupervisor, workspace.bus, {
-      fetchHost: transport.fetchHost,
-      streamIdleTimeoutMs: 0,
-    });
+    const restartedSup = new FakeReactiveSupervisor();
+    restartedSup.setState('box-1', 'unreachable', { silent: true });
+    const restarted = new HostRunsIndexManager(home, restartedSup, workspace.bus, { fetchHost: transport.fetchHost, streamIdleTimeoutMs: 0, backstopMs: 0 });
     managers.push(restarted);
     restarted.start();
-    const afterRestart = restarted.getSnapshot();
-    expect(afterRestart.runs).toEqual([]);
-    expect(afterRestart.hosts[0]).toMatchObject({ id: 'box-1', state: 'unreachable', stale: true, loaded: false });
+    expect(restarted.getSnapshot().runs).toEqual([]);
+    expect(restarted.getSnapshot().hosts[0]).toMatchObject({ id: 'box-1', state: 'unreachable', stale: true, loaded: false });
   });
 
-  it('re-fetches the index on a feed seq gap and on a changed generation, and coalesces row bursts', async () => {
+  it('grows and caps retry backoff on unstable streams, resets only after stableResetMs, and skips removed hosts on retry', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const { home, supervisor, workspace, transport, manager } = setupIndex({
-      coalesceMs: HOST_INDEX_EVENT_COALESCE_MS,
+    const { home, supervisor, transport, manager } = setupIndex();
+    addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
+    const remote = transport.registerHost(10015, makeRunsIndexSnapshot({ generation: 'g1', eventSeq: 1 }));
+
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 10015 });
+    await flushUntil(() => remote.indexRequests.length === 1);
+
+    // Stream serves ready + snapshot then drops immediately: delays must grow 1s -> 2s -> 4s -> 8s -> 16s -> 30s -> 30s.
+    const expectedDelays = [1_000, 2_000, 4_000, 8_000, 16_000, HOST_INDEX_RETRY_MAX_MS, HOST_INDEX_RETRY_MAX_MS];
+    for (let i = 0; i < expectedDelays.length; i += 1) {
+      const before = remote.indexRequests.length;
+      remote.latestStream()!.close();
+      await flushMicrotasks();
+      vi.advanceTimersByTime(expectedDelays[i]! - 1);
+      await flushMicrotasks();
+      expect(remote.indexRequests).toHaveLength(before);
+      vi.advanceTimersByTime(1);
+      await flushUntil(() => remote.indexRequests.length === before + 1);
+    }
+
+    // Stay fresh for stableResetMs -> next drop resets backoff to initial 1 s.
+    vi.advanceTimersByTime(HOST_INDEX_STABLE_RESET_MS);
+    await flushMicrotasks();
+    const beforeReset = remote.indexRequests.length;
+    remote.latestStream()!.close();
+    await flushMicrotasks();
+    vi.advanceTimersByTime(HOST_INDEX_RETRY_INITIAL_MS);
+    await flushUntil(() => remote.indexRequests.length === beforeReset + 1);
+
+    // Host removed on disk by another process while retry timer is pending -> zero requests sent.
+    const countBeforeRemove = remote.indexRequests.length;
+    const streamsBeforeRemove = remote.streams.length;
+    remote.latestStream()!.close();
+    await flushMicrotasks();
+    removeHost(home, 'box-1');
+    vi.advanceTimersByTime(HOST_INDEX_RETRY_MAX_MS * 2);
+    await flushMicrotasks();
+    expect(remote.indexRequests).toHaveLength(countBeforeRemove);
+    expect(remote.streams).toHaveLength(streamsBeforeRemove);
+  });
+
+  it('streams deltas, gates stale seq, retains usage across refresh, prunes overlay/workers, replays pre-snapshot events, and runs backstop', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, workspace, summaryFeed, transport, manager } = setupIndex({
+      coalesceMs: 0,
+      backstopMs: HOST_INDEX_BACKSTOP_MS,
     });
     addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
     const remote = transport.registerHost(10020, makeRunsIndexSnapshot({
-      generation: 'gen-1',
-      eventSeq: 1,
-      runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'V1', createdAt: '2026-12-01T01:00:00.000Z' })],
+      generation: 'gen-1', eventSeq: 5,
+      runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'V5', createdAt: '2026-12-01T01:00:00.000Z' })],
     }));
+
+    // Hold first snapshot so an event arrives before snapshot resolves (overlay replay) + needsRefresh keeps stale true.
+    let resolveFirst!: (res: Response) => void;
+    let firstSnapCalls = 0;
+    remote.setSnapshotHandler(() => {
+      firstSnapCalls += 1;
+      if (firstSnapCalls === 1) return new Promise<Response>((r) => { resolveFirst = r; });
+      return Response.json(makeRunsIndexSnapshot({
+        generation: 'gen-1', eventSeq: 8,
+        runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'V8', createdAt: '2026-12-01T01:00:00.000Z' })],
+      }));
+    });
 
     manager.start();
     supervisor.setState('box-1', 'connected', { localPort: 10020 });
-    await flushUntil(() => manager.getSnapshot().hosts[0]?.stale === false);
-    expect(remote.indexRequests).toHaveLength(1);
-    workspace.clear();
-
-    // Burst of 5 sequential run-summary updates within 250 ms -> coalesced into ONE hosts-changed event.
+    await flushMicrotasks();
     const stream = remote.latestStream()!;
-    for (let i = 2; i <= 6; i += 1) {
-      stream.send('run-summary', {
-        project: 'proj',
-        seq: i,
-        run: makeRunSummary({ id: 'r1', title: `V${i}`, createdAt: '2026-12-01T01:00:00.000Z' }),
-        relationships: `rel-${i}`,
-      });
-    }
+    stream.send('run-summary', { project: 'proj', seq: 6, relationships: 'r6', run: makeRunSummary({ id: 'r1', title: 'Overlay6' }) });
     await flushMicrotasks();
-    expect(manager.getSnapshot().runs[0]?.title).toBe('V6');
-    expect(workspace.events).toEqual([]);
-    vi.advanceTimersByTime(HOST_INDEX_EVENT_COALESCE_MS);
-    expect(workspace.events).toHaveLength(1);
-    expect(workspace.events[0]!.data).toEqual({
-      hostIds: ['box-1'],
-      stateChanged: false,
-      indexChanged: true,
-    });
+    // Snapshot predates floor (eventSeq 4 < floor 5) -> needsRefresh: true must keep stale: true until follow-up.
+    workspace.clear();
+    resolveFirst(Response.json(makeRunsIndexSnapshot({ generation: 'gen-1', eventSeq: 4, runs: [] })));
+    await flushUntil(() => firstSnapCalls === 2 && manager.getSnapshot().hosts[0]?.stale === false);
+    expect(manager.getSnapshot().runs[0]?.title).toBe('V8');
+    expect(manager.pendingOverlayCount('box-1')).toBe(0);
 
-    // Feed gap (seq jumps 6 -> 9) -> triggers a full /workspace/runs-index re-fetch.
-    remote.setSnapshot(makeRunsIndexSnapshot({
-      generation: 'gen-1',
-      eventSeq: 9,
-      runs: [
-        makeRunIndexEntry('proj', { id: 'r1', title: 'V9', createdAt: '2026-12-01T01:00:00.000Z' }),
-        makeRunIndexEntry('proj', { id: 'r-missed', title: 'Missed 7-8', createdAt: '2026-12-01T02:00:00.000Z' }),
-      ],
-    }));
-    stream.send('run-summary', {
-      project: 'proj',
-      seq: 9,
-      run: makeRunSummary({ id: 'r1', title: 'V9', createdAt: '2026-12-01T01:00:00.000Z' }),
-      relationships: 'rel-9',
-    });
+    // Older SSE frames (seq 7, 8 <= store.eventSeq=8, contiguous with lastSeq=6) must be ignored (B1).
+    remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
+      generation: 'gen-1', eventSeq: 8,
+      runs: [makeRunIndexEntry('proj', { id: 'r1', title: 'V8', createdAt: '2026-12-01T01:00:00.000Z' })],
+    })));
+    summaryFeed.clear();
+    workspace.clear();
+    stream.send('run-summary', { project: 'proj', seq: 7, relationships: 'r7', run: makeRunSummary({ id: 'r1', title: 'Stale7' }) });
+    stream.send('run-summary', { project: 'proj', seq: 8, relationships: 'r8', run: makeRunSummary({ id: 'r1', title: 'Stale8' }) });
+    stream.send('run-summary', { project: 'proj', seq: 9, relationships: 'r9', run: makeRunSummary({ id: 'r1', title: 'Live9' }) });
+    stream.send('run-summary', { project: 'proj', seq: 10, relationships: 'w1', run: makeRunSummary({ id: 'w1', delegation: { role: 'worker', parentRunId: WORKER_PARENT_ID } }) });
+    stream.send('usage', { project: 'proj', usage: { r1: { cpuPct: 12, rssBytes: 4096, procCount: 1 } } });
+    stream.send('run-deleted', { project: 'proj', seq: 11, id: 'r1' });
     await flushMicrotasks();
-    expect(remote.indexRequests).toHaveLength(2);
-    expect(manager.getSnapshot().runs.map((r) => r.id)).toEqual(['r-missed', 'r1']);
 
-    // Changed generation on ready -> triggers a full re-fetch and replaces rows with new generation.
-    remote.setSnapshot(makeRunsIndexSnapshot({
-      generation: 'gen-2',
-      eventSeq: 0,
-      runs: [makeRunIndexEntry('proj', { id: 'r-new-gen', title: 'After remote restart' })],
-    }));
-    stream.send('ready', { generation: 'gen-2', seq: 0 });
-    await flushMicrotasks();
-    expect(remote.indexRequests).toHaveLength(3);
-    expect(manager.getSnapshot().runs.map((r) => r.id)).toEqual(['r-new-gen']);
-
-    // Worker rows stay excluded; usage updates attach and clear; run-deleted and project-removed drop rows;
-    // unexpected stream drop marks stale and reconnects after backoff.
-    stream.send('run-summary', {
-      project: 'proj',
-      seq: 1,
-      run: makeRunSummary({
-        id: 'w1',
-        delegation: { role: 'worker', parentRunId: '00000000-0000-4000-8000-000000000001' },
-      }),
-      relationships: 'rel-w1',
-    });
-    stream.send('usage', { project: 'proj', usage: { 'r-new-gen': { cpuPct: 12, rssBytes: 4096, procCount: 1 } } });
-    await flushMicrotasks();
-    expect(manager.getSnapshot().runs.map((r) => r.id)).toEqual(['r-new-gen']);
-    expect(manager.getSnapshot().runs[0]?.usage).toEqual({ cpuPct: 12, rssBytes: 4096, procCount: 1 });
-
-    stream.send('run-deleted', { project: 'proj', seq: 2, id: 'r-new-gen' });
-    stream.send('project-removed', { id: 'proj' });
-    await flushMicrotasks();
     expect(manager.getSnapshot().runs).toEqual([]);
+    expect(manager.pendingOverlayCount('box-1')).toBe(0);
+    // Single-row/usage deltas stream via summaryFeed only, never emitting hosts-changed.
+    expect(workspace.events).toEqual([]);
+    expect(summaryFeed.frames.map((f) => f.event)).toEqual([HOST_RUN_SUMMARY_EVENT, HOST_USAGE_EVENT, HOST_RUN_DELETED_EVENT]);
+    expect(hostRunSummaryEventSchema.parse(summaryFeed.frames[0]!.data)).toMatchObject({ hostId: 'box-1', seq: 1, run: { title: 'Live9' } });
+    expect(hostUsageEventSchema.parse(summaryFeed.frames[1]!.data)).toMatchObject({ hostId: 'box-1', project: 'proj' });
+    expect(hostRunDeletedEventSchema.parse(summaryFeed.frames[2]!.data)).toMatchObject({ hostId: 'box-1', seq: 2, id: 'r1' });
 
-    // Unexpected stream drop while connected -> marks stale and reconnects after initial retry backoff (1 s).
-    stream.close();
+    // Usage cleared during in-flight refresh is retained and overrides stale snapshot usage (B2).
+    let releaseRefresh!: (res: Response) => void;
+    remote.setSnapshotHandler(() => new Promise<Response>((r) => { releaseRefresh = r; }));
+    stream.send('project-added', { id: 'proj' });
     await flushMicrotasks();
-    expect(manager.getSnapshot().hosts[0]).toMatchObject({ state: 'connected', stale: true, loaded: true });
-    vi.advanceTimersByTime(1_000);
-    await flushUntil(() => manager.getSnapshot().hosts[0]?.stale === false);
-    expect(remote.indexRequests).toHaveLength(4);
+    stream.send('usage', { project: 'proj', usage: {} });
+    await flushMicrotasks();
+    releaseRefresh(Response.json(makeRunsIndexSnapshot({
+      generation: 'gen-1', eventSeq: 14,
+      runs: [makeRunIndexEntry('proj', { id: 'r2', usage: { cpuPct: 50, rssBytes: 100, procCount: 1 } })],
+    })));
+    await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r2');
+    expect(manager.getSnapshot().runs[0]?.usage).toBeUndefined();
+
+    // Feed gap & changed generation trigger full snapshot refresh; 60 s backstop catches foreign-process runs.
+    remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
+      generation: 'gen-1', eventSeq: 20, runs: [makeRunIndexEntry('proj', { id: 'r-gap' })],
+    })));
+    stream.send('run-summary', { project: 'proj', seq: 20, relationships: 'r20', run: makeRunSummary({ id: 'r-gap' }) });
+    await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r-gap');
+
+    remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
+      generation: 'gen-2', eventSeq: 0, runs: [makeRunIndexEntry('proj', { id: 'r-gen2' })],
+    })));
+    stream.send('ready', { generation: 'gen-2', seq: 0 });
+    await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r-gen2');
+
+    // No-op backstop emits nothing; backstop with new foreign-process row updates index and emits hosts-changed.
+    workspace.clear();
+    vi.advanceTimersByTime(HOST_INDEX_BACKSTOP_MS);
+    await flushMicrotasks();
+    expect(workspace.events).toEqual([]);
+    remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
+      generation: 'gen-2', eventSeq: 0, runs: [makeRunIndexEntry('proj', { id: 'r-foreign' })],
+    })));
+    vi.advanceTimersByTime(HOST_INDEX_BACKSTOP_MS);
+    await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r-foreign');
+    expect(workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)).toBe(true);
   });
 
-  it('aborts an in-flight reader request cleanly when a host is removed and never writes rows back', async () => {
+  it.each([
+    { name: 'stream ready deadline', kind: 'ready' as const, opts: { streamReadyTimeoutMs: 500, streamIdleTimeoutMs: 0 }, advanceMs: 500 },
+    { name: 'stream idle deadline', kind: 'idle' as const, opts: { streamReadyTimeoutMs: 500, streamIdleTimeoutMs: 800 }, advanceMs: 800 },
+    { name: 'snapshot deadline', kind: 'snapshot' as const, opts: { snapshotTimeoutMs: 600 }, advanceMs: 600 },
+  ])('enforces $name with fake timers', async ({ kind, opts, advanceMs }) => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const { home, supervisor, workspace, transport, manager } = setupIndex();
+    const { home, supervisor, transport, manager } = setupIndex(opts);
+    addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
+    const remote = transport.registerHost(10025);
+    if (kind === 'ready') remote.setStreamHandler(() => undefined);
+    if (kind === 'snapshot') remote.setSnapshotHandler((sig) => hangingUntilAbort(sig));
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 10025 });
+    await flushMicrotasks();
+    expect(remote.latestStream()!.aborted).toBe(false);
+    vi.advanceTimersByTime(advanceMs);
+    await flushMicrotasks();
+    expect(remote.latestStream()!.aborted).toBe(true);
+    expect(manager.getSnapshot().hosts[0]?.stale).toBe(true);
+  });
+
+  it.each([
+    { name: 'malformed JSON', body: '{bad-json', maxBytes: 1024 },
+    { name: 'oversized body', body: JSON.stringify(makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p', { title: 'x'.repeat(200) })] })), maxBytes: 64 },
+    { name: 'schema-invalid payload', body: JSON.stringify({ runs: 'nope', generation: 'g1', eventSeq: 0 }), maxBytes: 4096 },
+  ])('rejects $name snapshot and never marks host loaded', async ({ body, maxBytes }) => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, transport, manager } = setupIndex({ maxSnapshotBytes: maxBytes });
+    addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
+    const remote = transport.registerHost(10026);
+    remote.setSnapshotHandler(() => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }));
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 10026 });
+    await flushMicrotasks();
+    expect(manager.getSnapshot().hosts[0]).toMatchObject({ loaded: false, stale: true });
+    expect(manager.getSnapshot().runs).toEqual([]);
+  });
+
+  it('aborts in-flight snapshot on host removal and serves GET/DELETE for legacy saved host id runs-index', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, transport, manager } = setupIndex();
     addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
     const remote = transport.registerHost(10030);
-
     let capturedSignal: AbortSignal | undefined;
-    remote.setSnapshotHandler((signal) => {
-      capturedSignal = signal;
-      return hangingUntilAbort(signal);
-    });
-
+    remote.setSnapshotHandler((signal) => { capturedSignal = signal; return hangingUntilAbort(signal); });
     manager.start();
     supervisor.setState('box-1', 'connected', { localPort: 10030 });
     await flushMicrotasks();
-    expect(capturedSignal).toBeDefined();
-    expect(capturedSignal!.aborted).toBe(false);
-    expect(manager.activeReaderCount()).toBe(1);
-
-    workspace.clear();
     removeHost(home, 'box-1');
     manager.reconcile();
     await flushMicrotasks();
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(manager.activeReaderCount()).toBe(0);
 
-    expect(capturedSignal!.aborted).toBe(true);
-    expect(remote.latestStream()!.aborted).toBe(true);
-    expect(manager.activeReaderCount()).toBe(0);
-    expect(manager.getSnapshot()).toEqual({ runs: [], hosts: [] });
-    expect(workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)).toBe(true);
-    // Advancing timers must not schedule any retry for the removed host.
-    vi.advanceTimersByTime(60_000);
-    await flushMicrotasks();
-    expect(manager.activeReaderCount()).toBe(0);
-    expect(remote.indexRequests).toHaveLength(1);
+    // Legacy hosts.json entry with reserved id `runs-index` (fresh home): GET hits index route, DELETE removes the host.
+    const legacyHome = Home.sandbox(storeRoot());
+    writeFileSync(legacyHome.hosts, JSON.stringify({
+      hosts: [{ id: 'runs-index', kind: 'ssh', sshAlias: 'legacy-ri', label: 'Legacy RI', addedAt: '2026-12-01T00:00:00.000Z' }],
+    }), 'utf8');
+    const { app } = createHostsTestApp(legacyHome, makeTempDir('hsq-legacy-ri-'), stores, { supervisorManager: supervisor });
+    const idx = hostsRunsIndexResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/runs-index')).json());
+    expect(idx.hosts.map((h) => h.id)).toEqual(['runs-index']);
+    const delRes = await apiRequest(app, '/api/v1/hosts/runs-index', { method: 'DELETE' });
+    expect(delRes.status).toBe(200);
+    expect(await delRes.json()).toEqual({ removed: true, id: 'runs-index' });
   });
 
-  it('fans out search across connected hosts with fake-timer deadline, classifies unanswered hosts, and starts no connection', async () => {
+  it('fans out search, forwards query, checks fingerprint & mid-search removal, and enforces body deadline on real transport', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
     const home = Home.sandbox(storeRoot());
-    const supervisor = new FakeReactiveSupervisor();
     const transport = new MockHostTransport();
-
-    addHost(home, { id: 'fast', sshAlias: 'fast', label: 'Fast Host' });
-    addHost(home, { id: 'same-id', sshAlias: 'same', label: 'Same ID Host' });
-    addHost(home, { id: 'slow', sshAlias: 'slow', label: 'Slow Host' });
-    addHost(home, { id: 'broken', sshAlias: 'broken', label: 'Broken Host' });
-    addHost(home, { id: 'offline', sshAlias: 'offline', label: 'Offline Host' });
+    const fast = addHost(home, { id: 'fast', sshAlias: 'fast', label: 'Fast' });
+    const swapped = addHost(home, { id: 'swapped', sshAlias: 'old-box', label: 'Swapped' });
+    const removedMid = addHost(home, { id: 'mid-del', sshAlias: 'mid', label: 'Mid' });
+    const slow = addHost(home, { id: 'slow', sshAlias: 'slow', label: 'Slow' });
+    const broken = addHost(home, { id: 'broken', sshAlias: 'broken', label: 'Broken' });
+    const offline = addHost(home, { id: 'offline', sshAlias: 'offline', label: 'Offline' });
+    const supervisor = asFingerprintSupervisor(new FakeReactiveSupervisor(), [fast, swapped, removedMid, slow, broken, offline]);
+    // Replace `swapped` on disk with a different machine while supervisor still tracks the old fingerprint.
+    removeHost(home, 'swapped');
+    addHost(home, { id: 'swapped', sshAlias: 'new-machine', label: 'Swapped New' });
 
     supervisor.setState('fast', 'connected', { localPort: 20001, silent: true });
-    supervisor.setState('same-id', 'connected', { localPort: 20002, silent: true });
-    supervisor.setState('slow', 'connected', { localPort: 20003, silent: true });
-    supervisor.setState('broken', 'connected', { localPort: 20004, silent: true });
-    supervisor.setState('offline', 'paused', { reason: 'paused by operator', silent: true });
+    supervisor.setState('swapped', 'connected', { localPort: 20002, silent: true });
+    supervisor.setState('mid-del', 'connected', { localPort: 20003, silent: true });
+    supervisor.setState('slow', 'connected', { localPort: 20004, silent: true });
+    supervisor.setState('broken', 'connected', { localPort: 20005, silent: true });
+    supervisor.setState('offline', 'paused', { reason: 'paused', silent: true });
 
     const fastHost = transport.registerHost(20001);
-    fastHost.setSearchHandler(() => Response.json({
-      runs: [makeRunIndexEntry('proj-1', { id: 'run-1', title: 'Fix login (fast)', createdAt: '2026-12-01T02:00:00.000Z' })],
-      truncated: ['proj-1'],
-    }));
-    const sameHost = transport.registerHost(20002);
-    sameHost.setSearchHandler(() => Response.json({
-      runs: [makeRunIndexEntry('proj-1', { id: 'run-1', title: 'Fix login (same)', createdAt: '2026-12-01T03:00:00.000Z' })],
-      truncated: [],
-    }));
-    const slowHost = transport.registerHost(20003);
-    let slowSignal: AbortSignal | undefined;
-    slowHost.setSearchHandler((_path, signal) => {
-      slowSignal = signal;
-      return hangingUntilAbort(signal);
-    });
-    const brokenHost = transport.registerHost(20004);
+    fastHost.setSearchHandler(() => Response.json({ runs: [makeRunIndexEntry('p1', { id: 'r1', title: 'Hit' })], truncated: ['p1'] }));
+    const swappedHost = transport.registerHost(20002);
+    const midHost = transport.registerHost(20003);
+    midHost.setSearchHandler(() => { removeHost(home, 'mid-del'); return Response.json({ runs: [makeRunIndexEntry('p1', { id: 'gone' })], truncated: [] }); });
+    const slowHost = transport.registerHost(20004);
+    slowHost.setSearchHandler((_p, sig) => hangingUntilAbort(sig));
+    const brokenHost = transport.registerHost(20005);
     brokenHost.setSearchHandler(() => Response.json({ error: 'boom' }, { status: 500 }));
 
-    const promise = searchConnectedHosts(
-      { q: 'login', limit: 25 },
-      {
-        home,
-        supervisorManager: supervisor,
-        requestSignal: new AbortController().signal,
-        timeoutMs: HOST_RUNS_SEARCH_TIMEOUT_MS,
-        fetchHost: transport.fetchHost,
-      },
-    );
-
+    process.env.HSQ_REMOTE = '1'; // non-settingsAdmin hosted session reading /hosts/runs-search
+    const { app } = createHostsTestApp(home, makeTempDir('hsq-search-'), stores, {
+      supervisorManager: supervisor,
+      hostSearchTimeoutMs: HOST_RUNS_SEARCH_TIMEOUT_MS,
+      hostSearchFetch: transport.fetchHost,
+    });
+    const pending = apiRequest(app, '/api/v1/hosts/runs-search?q=login+bug&limit=25');
     await flushMicrotasks();
-    expect(slowSignal?.aborted).toBe(false);
-
     vi.advanceTimersByTime(HOST_RUNS_SEARCH_TIMEOUT_MS);
-    const result = hostsRunsSearchResponseSchema.parse(await promise);
+    const body = hostsRunsSearchResponseSchema.parse(await (await pending).json());
 
-    expect(slowSignal?.aborted).toBe(true);
+    expect(fastHost.searchRequests[0]?.path).toBe('/api/v1/workspace/runs-search?q=login+bug&limit=25');
+    expect(swappedHost.searchRequests).toEqual([]);
     expect(supervisor.ensureCalls).toEqual([]);
-    expect(result.runs.map((r) => [r.hostId, r.projectId, r.id, r.title])).toEqual([
-      ['same-id', 'proj-1', 'run-1', 'Fix login (same)'],
-      ['fast', 'proj-1', 'run-1', 'Fix login (fast)'],
+    expect(body.runs.map((r) => [r.hostId, r.id])).toEqual([['fast', 'r1']]);
+    expect(body.unanswered).toEqual([
+      { hostId: 'slow', label: 'Slow', state: 'connected', reason: 'deadline' },
+      { hostId: 'broken', label: 'Broken', state: 'connected', reason: 'error' },
+      { hostId: 'offline', label: 'Offline', state: 'paused', reason: 'not-connected' },
+      { hostId: 'swapped', label: 'Swapped New', state: 'unreachable', reason: 'not-connected' },
     ]);
-    expect(result.truncated).toEqual([{ hostId: 'fast', projectId: 'proj-1' }]);
-    expect(result.unanswered).toEqual([
-      { hostId: 'slow', label: 'Slow Host', state: 'connected', reason: 'deadline' },
-      { hostId: 'broken', label: 'Broken Host', state: 'connected', reason: 'error' },
-      { hostId: 'offline', label: 'Offline Host', state: 'paused', reason: 'not-connected' },
-    ]);
+
+    // Real transport body-read deadline (forwardToConnectedHost resolves 200 then stalls mid-body).
+    vi.useRealTimers();
+    const stallRemote = await startTrackedRemoteHttpServer(makeRunsIndexSnapshot(), { stallSearchBody: true });
+    try {
+      const realHome = Home.sandbox(storeRoot());
+      const stallEntry = addHost(realHome, { id: 'stall', sshAlias: 'stall', label: 'Stall' });
+      const realSup = asFingerprintSupervisor(new FakeReactiveSupervisor(), [stallEntry]);
+      realSup.setState('stall', 'connected', { localPort: stallRemote.port, silent: true });
+      const res = await searchConnectedHosts({ q: 'needle' }, {
+        home: realHome, supervisorManager: realSup, requestSignal: new AbortController().signal, timeoutMs: 120,
+      });
+      expect(res.unanswered).toEqual([{ hostId: 'stall', label: 'Stall', state: 'connected', reason: 'deadline' }]);
+    } finally {
+      await stallRemote.close();
+    }
   });
 
-  it('preserves zero-host behavior on both routes (empty lists, zero readers/timers/events)', async () => {
+  it('preserves zero-host behavior and tears down sockets/headers cleanly on server.close()', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
-    const { home, supervisor, workspace, manager } = setupIndex();
+    const { home, supervisor, workspace, summaryFeed, manager } = setupIndex();
     manager.start();
-
-    const repoRoot = makeTempDir('hsq-idx-empty-');
-    mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-    const store = RunStore.open(projectPaths(repoRoot).write);
-    stores.push(store);
-    const app = createApp({
-      home,
-      repoRoot,
-      store,
-      manager: {} as RunManager,
-      version: '0.19.0-test',
-      httpRoutes: [createHostsHttpRoute({ supervisorManager: supervisor, runsIndexManager: manager })],
-    });
-
-    const idxRes = await apiRequest(app, '/api/v1/hosts/runs-index');
-    expect(idxRes.status).toBe(200);
-    expect(hostsRunsIndexResponseSchema.parse(await idxRes.json())).toEqual({ runs: [], hosts: [] });
-
-    const searchRes = await apiRequest(app, '/api/v1/hosts/runs-search?q=login');
-    expect(searchRes.status).toBe(200);
-    expect(hostsRunsSearchResponseSchema.parse(await searchRes.json())).toEqual({
-      runs: [],
-      truncated: [],
-      unanswered: [],
-    });
-
+    const { app } = createHostsTestApp(home, makeTempDir('hsq-empty-'), stores, { supervisorManager: supervisor, runsIndexManager: manager });
+    expect(hostsRunsIndexResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/runs-index')).json())).toMatchObject({ runs: [], hosts: [], eventSeq: 0 });
+    expect(hostsRunsSearchResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/runs-search?q=login')).json())).toEqual({ runs: [], truncated: [], unanswered: [] });
     expect(manager.activeReaderCount()).toBe(0);
     expect(workspace.events).toEqual([]);
+    expect(summaryFeed.frames).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
-  });
 
-  it('tears down every reader socket and timer on server.close() and strips credentials on real HTTP requests', async () => {
-    const home = Home.sandbox(storeRoot());
-    const repoRoot = makeTempDir('hsq-idx-close-');
-    mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-    const store = RunStore.open(projectPaths(repoRoot).write);
-    stores.push(store);
-    addHost(home, { id: 'real-box', sshAlias: 'real-box', label: 'Real Box' });
-
-    const remote = await startTrackedRemoteHttpServer(makeRunsIndexSnapshot({
-      generation: 'real-gen',
-      eventSeq: 1,
-      runs: [makeRunIndexEntry('p1', { id: 'r1', title: 'Live remote task' })],
-    }));
-
-    const supervisor = new FakeReactiveSupervisor();
-    const workspace = createMemoryWorkspaceEvents();
-    const indexManager = new HostRunsIndexManager(home, supervisor, workspace.bus);
-    managers.push(indexManager);
-
-    const server = startServer(
-      {
-        home,
-        repoRoot,
-        store,
-        manager: {} as RunManager,
-        version: '0.19.0-test',
-        httpRoutes: [createHostsHttpRoute({ supervisorManager: supervisor, runsIndexManager: indexManager })],
-        serverHooks: [{
-          id: 'hosts-test',
-          onServerStart: () => { indexManager.start(); },
-          onServerStop: () => { indexManager.stop(); },
-        }],
-        detectEnvironment: async () => [],
-      },
-      0,
-    );
-
+    vi.useRealTimers();
+    const closeHome = Home.sandbox(storeRoot());
+    const closeRepo = makeTempDir('hsq-close-');
+    addHost(closeHome, { id: 'real-box', sshAlias: 'real-box', label: 'Real Box' });
+    const remote = await startTrackedRemoteHttpServer(makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p1', { id: 'r1' })] }));
+    const closeSup = new FakeReactiveSupervisor();
+    const closeBus = createMemoryWorkspaceEvents();
+    const closeMgr = new HostRunsIndexManager(closeHome, closeSup, closeBus.bus);
+    managers.push(closeMgr);
+    const { store: closeStore } = createHostsTestApp(closeHome, closeRepo, stores, {});
+    const server = startServer({
+      home: closeHome, repoRoot: closeRepo, store: closeStore, manager: {} as RunManager, version: '0.19.0-test',
+      httpRoutes: [createHostsHttpRoute({ supervisorManager: closeSup, runsIndexManager: closeMgr })],
+      serverHooks: [{ id: 'hosts-close', onServerStart: () => { closeMgr.start(); }, onServerStop: () => { closeMgr.stop(); } }],
+      detectEnvironment: async () => [],
+    }, 0);
     try {
-      if (!server.listening) {
-        await new Promise<void>((resolve) => server.once('listening', resolve));
-      }
+      if (!server.listening) await new Promise<void>((r) => server.once('listening', r));
       const loadedFresh = new Promise<void>((resolve, reject) => {
-        // bound: loopback HTTP snapshot on localhost completes well within 5 s.
-        const limit = setTimeout(() => {
-          off();
-          reject(new Error('Timed out waiting for real-box runs-index to become fresh'));
-        }, 5_000);
-        const off = workspace.bus.on((event) => {
-          if (event === HOSTS_CHANGED_EVENT && indexManager.getSnapshot().hosts[0]?.stale === false) {
-            clearTimeout(limit);
-            off();
-            resolve();
-          }
+        // bound: loopback HTTP snapshot completes well within 5 s.
+        const limit = setTimeout(() => { off(); reject(new Error('Timed out waiting for fresh index')); }, 5_000);
+        const off = closeBus.bus.on((ev) => {
+          if (ev === HOSTS_CHANGED_EVENT && closeMgr.getSnapshot().hosts[0]?.stale === false) { clearTimeout(limit); off(); resolve(); }
         });
       });
-      supervisor.setState('real-box', 'connected', { localPort: remote.port });
+      closeSup.setState('real-box', 'connected', { localPort: remote.port });
       await loadedFresh;
-      expect(indexManager.getSnapshot().hosts[0]).toMatchObject({ id: 'real-box', loaded: true, stale: false });
-      expect(indexManager.getSnapshot().runs).toHaveLength(1);
-      expect(remote.openSseCount()).toBe(1);
-
-      // Verify zero credentials/Origin headers crossed to the remote host.
       for (const req of remote.receivedHeaders) {
         expect(req.headers.cookie).toBeUndefined();
         expect(req.headers.authorization).toBeUndefined();
         expect(req.headers.origin).toBeUndefined();
         expect(req.headers.host).toBe(`127.0.0.1:${remote.port}`);
       }
-
-      // Close server -> reader must stop immediately and close its upstream SSE socket.
       await server.shutdownForRestart();
-      expect(indexManager.isRunning()).toBe(false);
-      expect(indexManager.activeReaderCount()).toBe(0);
-      expect(supervisor.listenerCount()).toBe(0);
+      expect(closeMgr.isRunning()).toBe(false);
+      expect(closeMgr.activeReaderCount()).toBe(0);
+      expect(closeSup.listenerCount()).toBe(0);
       await remote.waitAllSseClosed();
       expect(remote.openSseCount()).toBe(0);
     } finally {
       if (server.listening) await server.shutdownForRestart();
       await remote.close();
     }
-  });
-
-  it('omits corrupt hosts.json rows and returns a path-free warning on both routes', async () => {
-    const { home, supervisor, manager } = setupIndex();
-    writeFileSync(home.hosts, '{ broken', 'utf8');
-
-    const repoRoot = makeTempDir('hsq-idx-corrupt-');
-    mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-    const store = RunStore.open(projectPaths(repoRoot).write);
-    stores.push(store);
-    const app = createApp({
-      home,
-      repoRoot,
-      store,
-      manager: {} as RunManager,
-      version: '0.19.0-test',
-      httpRoutes: [createHostsHttpRoute({ supervisorManager: supervisor, runsIndexManager: manager })],
-    });
-
-    const idxBody = hostsRunsIndexResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/runs-index')).json());
-    expect(idxBody.runs).toEqual([]);
-    expect(idxBody.hosts).toEqual([]);
-    expect(idxBody.warning).toBeDefined();
-    expect(idxBody.warning).not.toContain(home.config);
-
-    const searchBody = hostsRunsSearchResponseSchema.parse(
-      await (await apiRequest(app, '/api/v1/hosts/runs-search?q=task')).json(),
-    );
-    expect(searchBody.runs).toEqual([]);
-    expect(searchBody.unanswered).toEqual([]);
-    expect(searchBody.warning).toBeDefined();
-    expect(searchBody.warning).not.toContain(home.config);
   });
 });

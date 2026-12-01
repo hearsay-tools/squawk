@@ -20,7 +20,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
-import { HOSTS_CHANGED_EVENT } from '@open-mercato/cezar-contract/hosts';
+import {
+  HOSTS_CHANGED_EVENT,
+  HOST_RUN_SUMMARY_EVENT,
+  HOST_USAGE_EVENT,
+} from '@open-mercato/cezar-contract/hosts';
 import type { RunIndexEntry, RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { bootRuntime } from '../src/boot.ts';
@@ -58,6 +62,95 @@ interface TenKEventsBenchResult {
   memoryBeforeEventsMb: number | null;
   memoryAfterEventsMb: number | null;
   memoryDeltaMb: number | null;
+}
+
+interface RelayAndPerHostBenchResult {
+  rowsPerHost: number;
+  perHostGetMs: number;
+  perHostGetBlockMs: number;
+  perHostGetBytes: number;
+  runningTasks: number;
+  relayedEvents: number;
+  relayEventsPerSec: number;
+  relayPerEventUs: number;
+}
+
+async function openSummarySseClient(origin: string): Promise<{
+  waitForEvent: (eventName: string, count?: number, timeoutMs?: number) => Promise<number>;
+  close: () => void;
+}> {
+  const abort = new AbortController();
+  const res = await fetch(`${origin}/api/v1/workspace/events?runs=summary`, {
+    headers: { accept: 'text/event-stream' },
+    signal: abort.signal,
+  });
+  if (!res.ok || !res.body) throw new Error(`GET /api/v1/workspace/events?runs=summary failed: ${res.status}`);
+  const counts = new Map<string, number>();
+  const waiters: Array<{ eventName: string; target: number; resolve: (t: number) => void }> = [];
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let currentEvent = '';
+
+  const pump = async () => {
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        buf += decoder.decode(next.value, { stream: true });
+        for (;;) {
+          const nl = buf.indexOf('\n');
+          if (nl === -1) break;
+          const line = buf.slice(0, nl).replace(/\r$/, '');
+          buf = buf.slice(nl + 1);
+          if (line.length === 0) {
+            if (currentEvent) {
+              const nextCount = (counts.get(currentEvent) ?? 0) + 1;
+              counts.set(currentEvent, nextCount);
+              const now = performance.now();
+              for (let i = waiters.length - 1; i >= 0; i -= 1) {
+                const w = waiters[i]!;
+                if (w.eventName === currentEvent && nextCount >= w.target) {
+                  waiters.splice(i, 1);
+                  w.resolve(now);
+                }
+              }
+            }
+            currentEvent = '';
+          } else if (line.startsWith('event:')) {
+            currentEvent = line.slice(6).trim();
+          }
+        }
+      }
+    } catch {
+      // Closed on teardown.
+    } finally {
+      reader.releaseLock();
+    }
+  };
+  void pump();
+
+  const waitForEvent = (eventName: string, count = 1, timeoutMs = 15_000): Promise<number> => {
+    const startCount = counts.get(eventName) ?? 0;
+    const target = startCount + count;
+    return new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${count} ${eventName} event(s)`)), timeoutMs);
+      timer.unref();
+      waiters.push({
+        eventName,
+        target,
+        resolve: (t) => {
+          clearTimeout(timer);
+          resolve(t);
+        },
+      });
+    });
+  };
+  await waitForEvent('ready', 1, 5_000);
+  return {
+    waitForEvent,
+    close: () => { abort.abort(); },
+  };
 }
 
 interface RemoteStubHost {
@@ -438,32 +531,20 @@ async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: nu
     })();
 
     // Measure GET /api/v1/hosts/runs-index right after a single live `usage` tick on host-0
-    // (exposes re-sort + serialization cost on every usage tick).
+    // (verifies in-place usage update without re-sorting and delta relay via ?runs=summary).
     const stub0 = stubs[0]!;
-    const usageApplied = new Promise<void>((resolve) => {
-      const off = workspaceEvents.on((event, data) => {
-        if (event !== HOSTS_CHANGED_EVENT) return;
-        const payload = data as { hostIds?: string[]; indexChanged?: boolean } | null;
-        if (!payload?.hostIds?.includes(stub0.hostId) || !payload.indexChanged) return;
-        off();
-        resolve();
+    const sseClient = await openSummarySseClient(mainOrigin);
+    try {
+      const usageRelayed = sseClient.waitForEvent(HOST_USAGE_EVENT, 1, 10_000);
+      const firstRowId = makeRealisticSummary(0, 0, Date.parse('2026-12-01T00:00:00.000Z')).id;
+      stub0.sendSse('usage', {
+        project: 'project-0',
+        usage: { [firstRowId]: { cpuPct: 12.5, rssBytes: 128 * 1024 * 1024, procCount: 2 } },
       });
-    });
-    const firstRowId = makeRealisticSummary(0, 0, Date.parse('2026-12-01T00:00:00.000Z')).id;
-    stub0.sendSse('usage', {
-      project: 'project-0',
-      usage: { [firstRowId]: { cpuPct: 12.5, rssBytes: 128 * 1024 * 1024, procCount: 2 } },
-    });
-    let usageTimer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      usageApplied,
-      new Promise<never>((_, reject) => {
-        usageTimer = setTimeout(() => reject(new Error('Timed out waiting for usage tick')), 10_000);
-        usageTimer.unref();
-      }),
-    ]).finally(() => {
-      if (usageTimer !== undefined) clearTimeout(usageTimer);
-    });
+      await usageRelayed;
+    } finally {
+      sseClient.close();
+    }
     const usageGetProbe = createEventLoopProbe();
     usageGetProbe.start();
     const tUsage0 = performance.now();
@@ -629,6 +710,128 @@ async function runTenKEventsMemoryBench(rowsPerHost: number, eventsCount: number
   }
 }
 
+async function runRelayAndPerHostBench(rowsPerHost: number, runningTasks = 5, bursts = 100): Promise<RelayAndPerHostBenchResult> {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'hsq-bench-relay-'));
+  const homeDir = join(tempRoot, 'home');
+  const repoRoot = join(tempRoot, 'repo');
+  const binDir = join(tempRoot, 'bin');
+  mkdirSync(projectPaths(repoRoot).write, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+
+  const prevPath = process.env.PATH ?? '';
+  process.env.HSQ_HOME = process.env.CEZ_HOME = homeDir;
+  const home = Home.sandbox(homeDir);
+  const store = RunStore.open(projectPaths(repoRoot).write);
+  const workspaceEvents = new WorkspaceEventBus();
+  const stubs = [await startRemoteStubHost(0, rowsPerHost), await startRemoteStubHost(1, rowsPerHost)];
+  writeFakeSshBin(binDir, join(tempRoot, 'hosts-map.json'), stubs);
+  process.env.PATH = `${binDir}:${prevPath}`;
+
+  const server = startServer(
+    {
+      home,
+      repoRoot,
+      store,
+      manager: { isActive: () => false } as unknown as RunManager,
+      version: BENCH_VERSION,
+      workspaceEvents,
+      detectEnvironment: async () => [],
+    },
+    0,
+  );
+  if (!server.listening) {
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+  }
+  const mainOrigin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    for (const stub of stubs) {
+      const loadedPromise = new Promise<void>((resolve) => {
+        const off = workspaceEvents.on((event, data) => {
+          if (event !== HOSTS_CHANGED_EVENT) return;
+          const payload = data as { hostIds?: string[]; stateChanged?: boolean; indexChanged?: boolean } | null;
+          if (!payload?.hostIds?.includes(stub.hostId) || payload.stateChanged || !payload.indexChanged) return;
+          off();
+          resolve();
+        });
+      });
+      const addRes = await fetch(`${mainOrigin}/api/v1/hosts`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: stub.hostId, sshAlias: stub.hostId, label: `Host ${stub.hostId}` }),
+      });
+      if (addRes.status !== 201) throw new Error(`POST /api/v1/hosts failed: ${addRes.status}`);
+      await loadedPromise;
+      stub.releasePayload();
+    }
+
+    // Measure single-host GET /api/v1/hosts/runs-index?hostId=host-0 at 20,000 rows while 2 hosts are loaded.
+    const perHostProbe = createEventLoopProbe();
+    perHostProbe.start();
+    const tGet0 = performance.now();
+    const perHostRes = await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=host-0`);
+    const perHostText = await perHostRes.text();
+    const perHostGetMs = performance.now() - tGet0;
+    const perHostGetBlockMs = await perHostProbe.stopMs();
+    if (perHostRes.status !== 200) throw new Error(`GET ?hostId=host-0 failed: ${perHostRes.status}`);
+    const perHostGetBytes = Buffer.byteLength(perHostText, 'utf8');
+
+    // Measure relaying a live workload for 1 host with `runningTasks` running tasks
+    // (`bursts` rounds x (`runningTasks` run-summary updates + 1 usage tick across all 5 running tasks)).
+    const sseClient = await openSummarySseClient(mainOrigin);
+    try {
+      const baseMs = Date.parse('2026-12-01T00:00:00.000Z');
+      const stub0 = stubs[0]!;
+      const totalSummaryEvents = bursts * runningTasks;
+      const totalUsageEvents = bursts;
+      const totalEvents = totalSummaryEvents + totalUsageEvents;
+      const allSummariesDone = sseClient.waitForEvent(HOST_RUN_SUMMARY_EVENT, totalSummaryEvents, 20_000);
+      const allUsageDone = sseClient.waitForEvent(HOST_USAGE_EVENT, totalUsageEvents, 20_000);
+
+      const t0 = performance.now();
+      let seq = 0;
+      for (let b = 0; b < bursts; b += 1) {
+        const usageMap: Record<string, { cpuPct: number; rssBytes: number; procCount: number }> = {};
+        for (let t = 0; t < runningTasks; t += 1) {
+          seq += 1;
+          const summary = makeRealisticSummary(0, t, baseMs);
+          summary.tokensUsed += seq;
+          stub0.sendSse('run-summary', {
+            project: `project-${t % PROJECTS_PER_HOST}`,
+            seq,
+            run: summary,
+            relationships: `rel-${seq}`,
+          });
+          if (t === 0) {
+            usageMap[summary.id] = { cpuPct: 10 + (b % 40), rssBytes: (100 + b) * 1024 * 1024, procCount: 2 };
+          }
+        }
+        stub0.sendSse('usage', { project: 'project-0', usage: usageMap });
+      }
+      const [tSum, tUse] = await Promise.all([allSummariesDone, allUsageDone]);
+      const elapsedMs = Math.max(0.001, Math.max(tSum, tUse) - t0);
+      return {
+        rowsPerHost,
+        perHostGetMs,
+        perHostGetBlockMs,
+        perHostGetBytes,
+        runningTasks,
+        relayedEvents: totalEvents,
+        relayEventsPerSec: (totalEvents / elapsedMs) * 1_000,
+        relayPerEventUs: (elapsedMs * 1_000) / totalEvents,
+      };
+    } finally {
+      sseClient.close();
+    }
+  } finally {
+    process.env.PATH = prevPath;
+    if (server.listening) await server.shutdownForRestart();
+    for (const stub of stubs) await stub.close();
+    store.close();
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
 function formatMarkdownTable(results: readonly BenchRowResult[]): string {
   const header = [
     '| Hosts | Rows / host | Total rows | First read / host (ms) | Snapshot install block (ms) | Event applied (µs) | GET runs-index cold / warm (ms) | GET after usage tick (ms / block ms) | GET runs-index size | Memory / host (MiB) |',
@@ -683,9 +886,10 @@ async function main(): Promise<void> {
     results.sort((a, b) => a.hosts - b.hosts || a.rowsPerHost - b.rowsPerHost);
 
     const tenKEvents = await runTenKEventsMemoryBench(20_000, 10_000);
+    const relayAndPerHost = await runRelayAndPerHostBench(20_000, 5, 100);
 
     if (values.json) {
-      console.log(JSON.stringify({ node: process.version, results, tenKEvents }, null, 2));
+      console.log(JSON.stringify({ node: process.version, results, tenKEvents, relayAndPerHost }, null, 2));
     } else {
       console.log(`Node ${process.version}, event samples=${eventSamples}`);
       console.log(formatMarkdownTable(results));
@@ -695,6 +899,15 @@ async function main(): Promise<void> {
       console.log(
         `\n10,000 applied events (1 host x ${tenKEvents.rowsPerHost.toLocaleString('en-US')} rows): `
         + `before=${beforeText}, after=${afterText}, delta=${deltaText}`,
+      );
+      console.log(
+        `Per-host GET ?hostId=host-0 (${relayAndPerHost.rowsPerHost.toLocaleString('en-US')} rows): `
+        + `${relayAndPerHost.perHostGetMs.toFixed(1)} ms (block ${relayAndPerHost.perHostGetBlockMs.toFixed(1)} ms), `
+        + `${(relayAndPerHost.perHostGetBytes / (1024 * 1024)).toFixed(2)} MiB (${relayAndPerHost.perHostGetBytes.toLocaleString('en-US')} B)`,
+      );
+      console.log(
+        `Relayed delta events (1 host, ${relayAndPerHost.runningTasks} running tasks, ${relayAndPerHost.relayedEvents} events): `
+        + `${relayAndPerHost.relayEventsPerSec.toFixed(0)} events/s, ${relayAndPerHost.relayPerEventUs.toFixed(1)} µs/event`,
       );
     }
   } finally {

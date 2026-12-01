@@ -88,6 +88,7 @@ describe('src/contract host schemas match HostsAppType and the real handlers', (
   ];
 
   type _HandlerInputChecks = [
+    Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)['runs-index']['$get']>, InferRequestType<(typeof handler.hosts)['runs-index']['$get']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)['runs-search']['$get']>, InferRequestType<(typeof handler.hosts)['runs-search']['$get']>>>,
     Assert<Exact<InferRequestType<typeof client.api.v1.hosts.$post>, InferRequestType<typeof handler.hosts.$post>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.hosts)[':id']['$patch']>, InferRequestType<(typeof handler.hosts)[':id']['$patch']>>>,

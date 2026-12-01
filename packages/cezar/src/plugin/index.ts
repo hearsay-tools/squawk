@@ -61,6 +61,7 @@ export type {
   ServerProjectStoreHandle,
   ServerStartContext,
   ServerWorkspaceEventsPort,
+  ServerWorkspaceSummaryFeedPort,
 } from '../core/server-hook-registry.ts';
 export type { RunSlots, DeletionGate, DeletionGateContext, DeletionKind, ReclaimPreparation, ReclaimContext, RemovalCleanup } from '../runs/removal-slots.ts';
 export type { LaunchCockpitAddress, LaunchPartContext, LaunchPartContribution, LaunchPartDefinition } from '../core/launch-registry.ts';

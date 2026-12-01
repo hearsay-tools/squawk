@@ -20,21 +20,22 @@ import {
 } from '@open-mercato/cezar-contract/runs';
 import type { Home } from '../../home/home.ts';
 import {
-  forwardToConnectedHost,
   readResponseTextBounded,
+  resolveConnectedHostTunnel,
+  type HostAdmissionSupervisor,
+} from './admission.ts';
+import {
+  forwardToConnectedHost,
   type ConnectedHostRequestOptions,
 } from './gateway.ts';
 import { readHostsRegistry } from './registry.ts';
-import type { HostRuntimeSnapshot } from './supervisor.ts';
+import { hostEntryFingerprint } from './supervisor.ts';
 
 /** Per-host deadline for `GET /api/v1/hosts/runs-search` (matches `HOST_PROJECTS_FETCH_TIMEOUT_MS`). */
 export const HOST_RUNS_SEARCH_TIMEOUT_MS = 5_000;
 export const HOST_RUNS_SEARCH_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
-export interface HostSearchSupervisor {
-  getState(hostId: string): HostRuntimeSnapshot | undefined;
-  getTunnelPort?(hostId: string): number | undefined;
-}
+export type HostSearchSupervisor = HostAdmissionSupervisor;
 
 export type HostSearchFetcher = (
   localPort: number,
@@ -72,10 +73,7 @@ function buildSearchUpstreamPath(query: RunsSearchQuery): string {
 }
 
 function sameEntryIdentity(saved: HostEntry, current: HostEntry | undefined): boolean {
-  return current !== undefined
-    && current.sshAlias === saved.sshAlias
-    && current.port === saved.port
-    && current.addedAt === saved.addedAt;
+  return current !== undefined && hostEntryFingerprint(current) === hostEntryFingerprint(saved);
 }
 
 async function searchSingleHost(
@@ -89,15 +87,16 @@ async function searchSingleHost(
     fetchHost: HostSearchFetcher;
   },
 ): Promise<SingleHostSearchResult> {
-  const state: HostState = deps.supervisorManager?.getState(entry.id)?.state ?? 'unreachable';
-  const tunnelPort = deps.supervisorManager?.getTunnelPort?.(entry.id);
-  if (state !== 'connected' || tunnelPort === undefined) {
+  const admitted = resolveConnectedHostTunnel(entry, deps.supervisorManager);
+  if (!admitted.ok) {
     return {
       kind: 'unanswered',
       entry,
-      unanswered: { hostId: entry.id, label: entry.label, state, reason: 'not-connected' },
+      unanswered: { hostId: entry.id, label: entry.label, state: admitted.state, reason: 'not-connected' },
     };
   }
+  const state: HostState = 'connected';
+  const tunnelPort = admitted.localPort;
 
   const deadlineController = new AbortController();
   const combinedController = new AbortController();
@@ -225,7 +224,7 @@ export async function searchConnectedHosts(
     }
   }
 
-  runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  runs.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
 
   return {
     runs,
