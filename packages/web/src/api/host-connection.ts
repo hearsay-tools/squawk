@@ -42,6 +42,7 @@ let cachedSnapshot: HostConnectionSnapshot = CONNECTED_SNAPSHOT
 
 const listeners = new Set<() => void>()
 const stateCheckListeners = new Set<(hostId: string) => void>()
+const observedResponses = new WeakSet<Response>()
 
 function recompute(): void {
   const activeHostId = getActiveHostId()
@@ -188,6 +189,8 @@ export function syncMainHostState(hostId: string, state: HostState, dataUpdatedA
 export function observeGatewayResponse(url: string, response: Response, parsedErrorBody?: unknown): void {
   const activeHostId = getActiveHostId()
   if (activeHostId === null) return
+  if (observedResponses.has(response)) return
+  observedResponses.add(response)
   const gatewayPrefix = `/api/v1/hosts/${encodeURIComponent(activeHostId)}/api/v1/`
   if (!url.includes(gatewayPrefix)) {
     const maybeBase = url.split('/api/v1/')[0] ?? ''

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 
 import { hostIdSchema } from '@open-mercato/cezar-api-client/contract/hosts'
 import { useHostRecoverySync, useMainHosts } from '@/api/hosts'
@@ -29,6 +29,13 @@ export function HostBoundary({
 }) {
   useHostRecoverySync()
   const hostsQuery = useMainHosts({ enabled: hostId !== null, pollWhileOffline: true })
+  const verifiedHostRef = useRef<string | null>(null)
+  const knownInData = Boolean(hostId && hostsQuery.data?.hosts.some((host) => host.id === hostId))
+
+  useEffect(() => {
+    if (knownInData && hostId) verifiedHostRef.current = hostId
+    else if (verifiedHostRef.current !== hostId) verifiedHostRef.current = null
+  }, [hostId, knownInData])
 
   if (hostId === null) return <>{children}</>
 
@@ -76,8 +83,10 @@ export function HostBoundary({
     )
   }
 
-  const known = hostsQuery.data.hosts.some((host) => host.id === hostId)
-  if (!known) {
+  // If an already-verified host's refetch returns an unreadable-registry warning (`hosts: []`),
+  // keep the cockpit mounted rather than discarding unsent input — only a clean list proves removal.
+  const keepVerifiedOnRegistryWarning = Boolean(hostsQuery.data.warning) && verifiedHostRef.current === hostId
+  if (!knownInData && !keepVerifiedOnRegistryWarning) {
     return (
       <div className="min-h-dvh bg-background text-foreground">
         <UnknownHostRoute hostId={hostId} hosts={hostsQuery.data.hosts} warning={hostsQuery.data.warning} />

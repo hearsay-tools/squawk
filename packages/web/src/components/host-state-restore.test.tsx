@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { HostGatewayErrorCode, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
+import { getHealth } from '@/api/client'
 import {
   observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
 } from '@/api/host-connection'
@@ -51,19 +52,15 @@ function renderHostRoutes(opts: { pathname: string; basename?: string; projects:
   client.setQueryData(workspaceQueryKeys.projects, makeProjectsResponse(opts.projects, opts.bootProject))
   vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
   return render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}>
-          <ListViewProvider><AppRoutes /><LocationProbe /></ListViewProvider>
-        </MemoryRouter>
-      </ThemeProvider>
-    </QueryClientProvider>,
+    <QueryClientProvider client={client}><ThemeProvider>
+      <MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}>
+        <ListViewProvider><AppRoutes /><LocationProbe /></ListViewProvider>
+      </MemoryRouter>
+    </ThemeProvider></QueryClientProvider>,
   )
 }
 
-beforeEach(() => {
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
-})
+beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) })
 
 afterEach(() => {
   cleanup(); setApiScope(null); resetDraft(); resetHostConnectionForTests(); resetHostContextForTests()
@@ -109,12 +106,13 @@ describe('State restore table (spec § State restore cases)', () => {
     writeDraft({ ...readDraft('demo'), text: 'kept draft' }, 'demo')
     const seenUrls: string[] = []
     let failHosts = false
+    let hostsWarning: string | undefined
     let hostsList = [makeHostSummary('zeta', 'paused', 'Zeta Box'), makeHostSummary('alpha', 'connected', 'Alpha Box')]
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       seenUrls.push(url)
       if (url === '/api/v1/hosts') {
-        return failHosts ? jsonResponse({ error: 'server restarting' }, 503) : jsonResponse(makeHostsListResponse(hostsList))
+        return failHosts ? jsonResponse({ error: 'server restarting' }, 503) : jsonResponse(makeHostsListResponse(hostsList, hostsWarning))
       }
       throw new Error(`unexpected fetch: ${url}`)
     }))
@@ -135,7 +133,7 @@ describe('State restore table (spec § State restore cases)', () => {
     expect(screen.queryByText(/isn’t a saved host/)).toBeNull()
     cleanup()
 
-    // Already-verified host stays mounted when a background refetch fails
+    // Already-verified host stays mounted on failed refetch AND on corrupt-registry warning (`hosts: []`)
     failHosts = false
     const verifiedClient = createQueryClient()
     render(<QueryClientProvider client={verifiedClient}><ThemeProvider><HostBoundary hostId="alpha"><div data-testid="live-child">kept input</div></HostBoundary></ThemeProvider></QueryClientProvider>)
@@ -143,7 +141,9 @@ describe('State restore table (spec § State restore cases)', () => {
     failHosts = true
     await act(async () => { await verifiedClient.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
     expect(screen.getByTestId('live-child')).toBeTruthy()
-    hostsList = []
+    failHosts = false; hostsList = []; hostsWarning = 'hosts.json could not be parsed; no hosts were loaded.'
+    await act(async () => { await verifiedClient.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
+    expect(screen.getByTestId('live-child')).toBeTruthy()
   })
 
   it('row 6 & pulse suppression: offline host shows banner, truthful retry feedback, stops StatusDot pulses, and recovers without reload', async () => {
@@ -159,12 +159,7 @@ describe('State restore table (spec § State restore cases)', () => {
     }))
     const client = createQueryClient()
     client.setQueryData(mainQueryKeys.hosts, makeHostsListResponse([makeHostSummary('remote-b', 'unreachable', 'Build Box')]))
-    render(
-      <QueryClientProvider client={client}>
-        <HostOfflineBanner />
-        <StatusDot data-testid="sidebar-dot" tone="running" pulse />
-      </QueryClientProvider>,
-    )
+    render(<QueryClientProvider client={client}><HostOfflineBanner /><StatusDot data-testid="sidebar-dot" tone="running" pulse /></QueryClientProvider>)
     await waitFor(() => expect(screen.getByText(/Build Box is unreachable\. Showing last known data — not live\./)).toBeTruthy())
     expect(screen.getByTestId('sidebar-dot').getAttribute('data-pulse')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -226,19 +221,28 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     expect(screen.getByText(expectedText)).toBeTruthy()
   })
 
-  it('ignores single 502 followed by 200, remote 404, and protocol errors; triggers banner on two consecutive 502s', () => {
+  it('ignores single real HTTP 502 followed by 200, remote 404, and protocol errors; triggers banner on two consecutive 502s', async () => {
     initHostContext({ pathname: '/h/remote-b/p/demo/' })
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
+    let healthStatus = 502
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/hosts/remote-b/api/v1/health') {
+        const res = healthStatus === 200 ? jsonResponse(makeHealthResponse(null)) : jsonResponse({ code: 'host-unreachable', error: 'down' }, 502)
+        Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` })
+        return res
+      }
+      return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Build Box')]))
+    }))
     const client = createQueryClient()
     client.setQueryData(mainQueryKeys.hosts, makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Build Box')]))
     render(<QueryClientProvider client={client}><HostOfflineBanner /></QueryClientProvider>)
     const gwUrl = '/api/v1/hosts/remote-b/api/v1/health'
 
-    act(() => {
-      observeGatewayResponse(gwUrl, new Response('', { status: 502 }), { code: 'host-unreachable', error: 'down' })
-    })
+    await expect(getHealth()).rejects.toThrow()
+    await act(async () => { await Promise.resolve() })
     expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
-    act(() => { observeGatewayResponse(gwUrl, new Response('{}', { status: 200 })) })
+    healthStatus = 200
+    await getHealth()
     expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
 
     act(() => {
@@ -248,11 +252,10 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     })
     expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
 
-    act(() => {
-      observeGatewayResponse(gwUrl, new Response('', { status: 502 }), { code: 'host-unreachable', error: 'down' })
-      observeGatewayResponse(gwUrl, new Response('', { status: 502 }), { code: 'host-unreachable', error: 'down' })
-    })
-    expect(document.querySelector('[data-slot="host-offline-banner"]')).not.toBeNull()
+    healthStatus = 502
+    await expect(getHealth()).rejects.toThrow()
+    await expect(getHealth()).rejects.toThrow()
+    await waitFor(() => expect(document.querySelector('[data-slot="host-offline-banner"]')).not.toBeNull())
     act(() => { syncMainHostState('remote-b', 'connected', Date.now() + 100) })
     expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
   })

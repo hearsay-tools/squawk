@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useHref, useLocation, useNavigate } from 'react-router'
 
 import { ApiError, runFileRawUrl } from '@/api/client'
+import { isHostGatewayOfflineError } from '@/api/host-connection'
 import { useRunFile } from '@/api/queries'
 import type { WorktreeEntry } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -50,9 +51,9 @@ export function FilePreview({ runId, path, className }: { runId: string; path: s
       </Pane>
     )
   }
-  if (entry.isError) {
+  if (entry.isError && (!entry.data || !isHostGatewayOfflineError(entry.error))) {
     // A 409 is the server's answer ("symlinks are not served: …"), not an outage.
-    const refused = entry.error instanceof ApiError && entry.error.status === 409
+    const refused = entry.error instanceof ApiError && entry.error.status === 409 && !isHostGatewayOfflineError(entry.error)
     return (
       <Pane className={className}>
         <CenteredState
@@ -65,7 +66,7 @@ export function FilePreview({ runId, path, className }: { runId: string; path: s
       </Pane>
     )
   }
-  if (entry.data.type !== 'file') {
+  if (!entry.data || entry.data.type !== 'file') {
     // An exact-path entry (or a stale file selection) can resolve to a directory.
     return (
       <Pane className={className}>

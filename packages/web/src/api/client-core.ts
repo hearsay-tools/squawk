@@ -215,10 +215,7 @@ export async function unwrap<R extends ClientResponse<unknown, number, ResponseF
   label: string,
 ): Promise<OkJson<R>> {
   const body = await res.text()
-  if (!res.ok) {
-    observeGatewayResponse(res.url ?? '', res, parseJson(body))
-    throw errorFor(res.status, res.statusText, body)
-  }
+  if (!res.ok) throw errorFor(res.status, res.statusText, body)
   const parsed = parseJson(body)
   if (parsed === undefined) {
     throw new ApiError(res.status, `the Squawk server answered ${label} with a non-JSON body`)
