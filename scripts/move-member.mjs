@@ -122,7 +122,10 @@ function memberKind(node, parents) {
   if (explicit) return `.${propertyName(explicit.member)}`;
   const { inner, parent } = outer(node, parents);
   if (isCall(parent) && parent.callee === inner) return node.optional || parent.optional ? 'optional' : 'call';
-  return node.optional ? 'optional' : 'reference';
+  // An optional link right after the member (`store.m?.name`) guards against a missing member, so
+  // the site keeps that guard on the new segment.
+  const guardedRead = isMember(parent) && parent.object === inner && parent.optional;
+  return node.optional || guardedRead ? 'optional' : 'reference';
 }
 
 /** The edit that puts the segment after the receiver. A guarded site keeps its absence guard on

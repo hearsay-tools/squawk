@@ -42,10 +42,12 @@ test('a call on another receiver is reported and left for the typecheck', () => 
 test('optional calls keep their optional chain and guard the new segment', () => {
   const source = 'store.writeRefusal?.(id);\nstore?.writeRefusal(id);\nstore?.writeRefusal;\nstore.writeRefusal?.bind;\n';
   const { sites, output } = scan(source);
-  assert.equal(output, 'store.claims?.writeRefusal?.(id);\nstore?.claims?.writeRefusal(id);\nstore?.claims?.writeRefusal;\nstore.claims.writeRefusal?.bind;\n');
-  assert.deepEqual(summary(sites), [['optional', true, undefined], ['optional', true, undefined], ['optional', true, undefined], ['reference', true, undefined]]);
+  assert.equal(output, 'store.claims?.writeRefusal?.(id);\nstore?.claims?.writeRefusal(id);\nstore?.claims?.writeRefusal;\nstore.claims?.writeRefusal?.bind;\n');
+  assert.deepEqual(summary(sites), [['optional', true, undefined], ['optional', true, undefined], ['optional', true, undefined], ['optional', true, undefined]]);
   const store = {};
   assert.equal(new Function('store', 'id', 'return store.claims?.writeRefusal?.(id);')(store, 'run-1'), undefined);
+  assert.deepEqual(scan('store.writeRefusal?.name;\nstore.writeRefusal.name?.x;\n').output, 'store.claims?.writeRefusal?.name;\nstore.claims.writeRefusal.name?.x;\n');
+  assert.equal(new Function('store', 'return store.claims?.writeRefusal?.name;')(store), undefined);
 });
 
 test('a bind to the receiver binds the segment; a bind to another object is a mismatch', () => {
