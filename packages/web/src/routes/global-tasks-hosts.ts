@@ -10,7 +10,13 @@ import type {
 } from '@open-mercato/cezar-api-client'
 
 import { archiveFinished, formatApiError, markAllRunsSeen } from '@/api/client'
-import { mainQueryKeys, useHostsRunsIndex, useMainHostsProjects, useMainHostsRunsSearch } from '@/api/hosts'
+import {
+  mainQueryKeys,
+  useHostsRunsIndex,
+  useMainHostsRunsSearch,
+  useRootHostsDirectory,
+  type useMainHostsProjects,
+} from '@/api/hosts'
 import { MIN_RUNS_SEARCH_LENGTH, queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
 import { hostsRunsIndexSync } from '@/api/runs-index-sync'
@@ -307,12 +313,7 @@ export function useRemoteHostsData(
   hostFilter: readonly string[] = EMPTY_HOST_FILTER,
 ) {
   const queryClient = useQueryClient()
-  const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
-  const savedHosts = React.useMemo(
-    () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
-    [hostPrefixed, mainHostsProjects.data],
-  )
-  const hasHosts = savedHosts.length > 0
+  const { mainHostsProjects, savedHosts, hasHosts, hostLabels, projectsByHost } = useRootHostsDirectory(hostPrefixed)
   const hostsIndex = useHostsRunsIndex(hasHosts)
   const localOnly = hostFilter.length > 0 && !hostFilter.some((id) => id !== LOCAL_HOST_FILTER)
   const trimmedQuery = searchQuery.trim()
@@ -327,18 +328,6 @@ export function useRemoteHostsData(
       rememberReferenceStatuses(host.referenceStatuses, host.id)
     }
   }, [remoteHostStates])
-
-  const hostLabels = React.useMemo(
-    () => new Map(savedHosts.map((host) => [host.id, host.label])),
-    [savedHosts],
-  )
-  const projectsByHost = React.useMemo(() => {
-    const map = new Map<string, readonly ProjectListEntry[]>()
-    for (const host of savedHosts) {
-      if (host.projects) map.set(host.id, host.projects)
-    }
-    return map
-  }, [savedHosts])
 
   // Live index rows stay strictly separate from server search hits so row events and usage ticks
   // never re-scan search results and deleted/archived rows can never reappear from a cached search.

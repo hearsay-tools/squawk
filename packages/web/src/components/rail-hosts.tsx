@@ -44,6 +44,25 @@ function resolveRemoteProjectSignal(
   return { showSignal: true, signal, known }
 }
 
+function buildRemoteProjectDisplay(
+  hostId: string | null,
+  hostLabel: string,
+  project: ProjectListEntry,
+  hostSignals?: HostSignalsSnapshot | null | undefined,
+) {
+  const { showSignal, signal, known } = resolveRemoteProjectSignal(hostId, project.id, hostSignals)
+  const baseLabel = `${project.name} (${hostLabel})`
+  return {
+    showSignal,
+    signal,
+    known,
+    label: showSignal ? projectSignalLabel(baseLabel, signal, { unknown: !known }) : baseLabel,
+    href: hostProjectHref(hostId, project.id),
+    initials: projectInitials(project.name),
+    ...signalPillSegments(signal),
+  }
+}
+
 function RemoteRailProjectItem({
   hostId,
   hostLabel,
@@ -57,12 +76,12 @@ function RemoteRailProjectItem({
   expanded: boolean
   hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
-  const { showSignal, signal, known } = resolveRemoteProjectSignal(hostId, project.id, hostSignals)
-  const baseLabel = `${project.name} (${hostLabel})`
-  const label = showSignal ? projectSignalLabel(baseLabel, signal, { unknown: !known }) : baseLabel
-  const href = hostProjectHref(hostId, project.id)
-  const initials = projectInitials(project.name)
-  const { top, bottom } = signalPillSegments(signal)
+  const { showSignal, signal, known, label, href, initials, top, bottom } = buildRemoteProjectDisplay(
+    hostId,
+    hostLabel,
+    project,
+    hostSignals,
+  )
   const markClass = 'flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-transparent bg-muted text-[12px] leading-none font-semibold text-muted-foreground'
 
   return (
@@ -403,13 +422,15 @@ function DrawerRemoteProjectRow({
   project: ProjectListEntry
   hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
-  const { showSignal, signal, known } = resolveRemoteProjectSignal(hostId, project.id, hostSignals)
-  const baseLabel = `${project.name} (${hostLabel})`
-  const label = showSignal ? projectSignalLabel(baseLabel, signal, { unknown: !known }) : baseLabel
-  const { top, bottom } = signalPillSegments(signal)
+  const { showSignal, signal, known, label, href, initials, top, bottom } = buildRemoteProjectDisplay(
+    hostId,
+    hostLabel,
+    project,
+    hostSignals,
+  )
   return (
     <a
-      href={hostProjectHref(hostId, project.id)}
+      href={href}
       data-slot="drawer-project"
       data-host-id={hostId ?? 'local'}
       data-project-id={project.id}
@@ -423,7 +444,7 @@ function DrawerRemoteProjectRow({
         aria-hidden="true"
         className="relative flex size-[40px] shrink-0 items-center justify-center rounded-[10px] border border-transparent bg-muted text-[13px] leading-none font-semibold text-muted-foreground"
       >
-        {projectInitials(project.name)}
+        {initials}
         {showSignal ? (
           <>
             <SignalPill position="top" segments={top} className="right-[-4px] border-sidebar" />

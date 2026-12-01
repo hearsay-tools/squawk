@@ -1,7 +1,7 @@
 import * as React from 'react'
-import type { ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-client'
+import type { RunIndexEntry } from '@open-mercato/cezar-api-client'
 
-import { useMainHostsProjects, useMainHostsRunsSearch } from '@/api/hosts'
+import { useMainHostsRunsSearch, useRootHostsDirectory } from '@/api/hosts'
 import { MIN_RUNS_SEARCH_LENGTH } from '@/api/queries'
 import { isHostPrefixed } from '@/lib/host-context'
 import { formatRemoteTruncatedLabels } from '@/lib/host-search'
@@ -22,13 +22,7 @@ export type PaletteRemoteTask = Omit<RunIndexEntry, 'projectId'> & {
  * hearsay-tools/squawk#4541). Disabled when zero hosts are saved or under a `/h/<hostId>` prefix.
  */
 export function usePaletteRemoteSearch(search: string) {
-  const hostPrefixed = isHostPrefixed()
-  const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
-  const savedHosts = React.useMemo(
-    () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
-    [hostPrefixed, mainHostsProjects.data],
-  )
-  const hasHosts = savedHosts.length > 0
+  const { hasHosts, hostLabels, hostStates, projectsByHost } = useRootHostsDirectory(isHostPrefixed())
   const [debouncedSearch, setDebouncedSearch] = React.useState('')
   React.useEffect(() => {
     if (!hasHosts || search.trim().length < MIN_RUNS_SEARCH_LENGTH) {
@@ -41,20 +35,6 @@ export function usePaletteRemoteSearch(search: string) {
 
   const searchReady = hasHosts && search.trim().length >= MIN_RUNS_SEARCH_LENGTH
   const hostsSearch = useMainHostsRunsSearch(searchReady ? debouncedSearch : '', searchReady)
-
-  const hostLabels = React.useMemo(
-    () => new Map(savedHosts.map((host) => [host.id, host.label])),
-    [savedHosts],
-  )
-  const hostStates = React.useMemo(
-    () => new Map(savedHosts.map((host) => [host.id, host.state])),
-    [savedHosts],
-  )
-  const projectsByHost = React.useMemo(() => {
-    const map = new Map<string, readonly ProjectListEntry[]>()
-    for (const host of savedHosts) if (host.projects) map.set(host.id, host.projects)
-    return map
-  }, [savedHosts])
 
   const querySettled = searchReady && debouncedSearch.trim().length >= MIN_RUNS_SEARCH_LENGTH && !hostsSearch.isPlaceholderData
   const freshData = querySettled ? hostsSearch.data : undefined

@@ -1,7 +1,13 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 
-import type { HostState, HostsProjectsResponse, HostsRunsIndexResponse, HostSummary } from '@open-mercato/cezar-api-client'
+import type {
+  HostState,
+  HostsProjectsResponse,
+  HostsRunsIndexResponse,
+  HostSummary,
+  ProjectListEntry,
+} from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
@@ -248,6 +254,32 @@ export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
     retry: false,
     refetchOnWindowFocus: (query) => (active && query.state.status === 'error' ? 'always' : false),
   })
+}
+
+/** Root-only saved hosts directory plus memoized label, state, and project lookups. */
+export function useRootHostsDirectory(hostPrefixed: boolean) {
+  const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
+  const savedHosts = useMemo(
+    () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
+    [hostPrefixed, mainHostsProjects.data],
+  )
+  const lookups = useMemo(() => {
+    const hostLabels = new Map<string, string>()
+    const hostStates = new Map<string, HostState>()
+    const projectsByHost = new Map<string, readonly ProjectListEntry[]>()
+    for (const host of savedHosts) {
+      hostLabels.set(host.id, host.label)
+      hostStates.set(host.id, host.state)
+      if (host.projects) projectsByHost.set(host.id, host.projects)
+    }
+    return { hostLabels, hostStates, projectsByHost }
+  }, [savedHosts])
+  return {
+    mainHostsProjects,
+    savedHosts,
+    hasHosts: savedHosts.length > 0,
+    ...lookups,
+  }
 }
 
 /**
