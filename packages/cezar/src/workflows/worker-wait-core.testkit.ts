@@ -116,7 +116,7 @@ export function track() {
 export function useWorkerWaitFixture(options: { processScope?: false; nudgeReply?: 'card' | 'plain'; mockNotes?: true; unreadInputGraceMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; acquireCiResources?: (workspace: object) => CiResources } = {}): void {
   // One scratch repository per suite, copied into each case: four Git spawns fewer per case
   // (hearsay-tools/squawk#4430). Each case still gets its own copy, store and manager. The
-  // suite's Node children (native mocks, the worktree lock keeper) share one compile cache.
+  // suite's Node children (the native mocks) share one compile cache.
   let repository: string | undefined;
   let compileCache: string | undefined;
   beforeAll(() => {

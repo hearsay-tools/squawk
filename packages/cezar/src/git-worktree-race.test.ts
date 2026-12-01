@@ -49,7 +49,7 @@ async function fixture() {
 #include <string.h>
 #include <stdio.h>
 #include <dirent.h>
-/* One byte per scan of the mutation claim directory, in a file named for the scanning keeper's pid. */
+/* One byte per scan of the mutation claim directory, in a file named for the scanning process's pid. */
 static void note_scan(const char *p) {
   const char *signals = getenv("RACE_SIGNALS");
   const char *suffix = "/cezar-worktree-mutations";
@@ -119,7 +119,7 @@ try {
     return { child, result, stderr: () => stderr };
   }
   const scanning = () => new Set(readdirSync(join(root, 'scans')));
-  /** Ends when `peer` has a result, or when a lock keeper absent from `before` has scanned the claim
+  /** Ends when `peer` has a result, or when a caller absent from `before` has scanned the claim
    *  directory five times: one scan picks its ticket, and each later one follows a refusal. */
   function settledOrRefused(peer: { result: string }, before: ReadonlySet<string>) {
     const scans = join(root, 'scans');
@@ -158,26 +158,6 @@ describe.skipIf(process.platform !== 'linux')('worktree registration vs prune (#
     });
     const listed = await exec('git', ['worktree', 'list', '--porcelain'], { cwd: linked });
     expect(listed.stdout).toContain('branch refs/heads/cez/victim00');
-  }, 25_000);
-
-  it('keeps an active Git child protected when the keeper itself dies', async () => {
-    const { root, linked, start, scanning, settledOrRefused } = await fixture();
-    const victim = start(root, 'create', 'victim', 'victim000000');
-    await until(() => existsSync(join(root, 'paused')), 'Git paused');
-    const directory = join(root, '.git/cezar-worktree-mutations');
-    const claimFile = readdirSync(directory).find(name => name.endsWith('.json'))!;
-    const claim = JSON.parse(readFileSync(join(directory, claimFile), 'utf8')) as { pid: number };
-    process.kill(claim.pid, 'SIGKILL');
-    await until(() => existsSync(victim.result), 'caller observed keeper failure');
-    const before = scanning();
-    const peer = start(linked, 'create', 'peer', 'peer00000000');
-    await settledOrRefused(peer, before);
-    const preserved = existsSync(join(root, '.git/worktrees/victim000000'));
-    const waited = !existsSync(peer.result);
-    writeFileSync(join(root, 'release'), '');
-    await until(() => existsSync(peer.result), 'peer recovered after surviving Git exited');
-    expect({ preserved, waited }).toEqual({ preserved: true, waited: true });
-    expect(JSON.parse(readFileSync(peer.result, 'utf8'))).toMatchObject({ ok: true });
   }, 25_000);
 
   it('keeps Git protected after its calling Squawk process dies, then releases for restart adoption', async () => {

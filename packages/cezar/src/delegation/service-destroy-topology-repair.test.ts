@@ -54,7 +54,7 @@ describe('destroy backoff topology-repair', { timeout: 30_000 }, () => {
     try {
       const claims = join(await gitCommonDir(f.root), 'cezar-worktree-mutations');
       destroy = f.service.destroy(f.caller, { workerId });
-      // The product's own signal that the destroy is queued: its keeper's claim beside the holder's.
+      // The product's own signal that the destroy is queued: its claim beside the holder's.
       await vi.waitFor(() => expect(readdirSync(claims).filter(entry => entry.endsWith('.json'))).toHaveLength(2), { timeout: 15_000 });
     } finally { unlock(); await keeper; }
     expect(await destroy!).toMatchObject({ state: 'complete', remaining: [] });

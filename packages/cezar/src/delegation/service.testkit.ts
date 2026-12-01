@@ -35,7 +35,7 @@ export async function removeAfterOwnedWork(root: string, ownedWork: Promise<void
  * Every automatic (scheduled) full destroy attempt the service starts from here on, as the promise
  * of its settlement (hearsay-tools/cezarion#1109). Ticks that skip an unchanged destroy start none.
  * A test that waits for a background retry to finish awaits the attempt itself: what one full
- * attempt costs is real Git, `/proc` scans and the mutation-lock keeper, and a wall-clock window
+ * attempt costs is real Git, `/proc` scans and the mutation lock, and a wall-clock window
  * sized for an idle host is shorter than that attempt at load ~90.
  */
 /** An open worker wait in the list, as `cez worker wait` registers one from an executing parent

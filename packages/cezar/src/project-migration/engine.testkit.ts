@@ -12,7 +12,7 @@ import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 
 /** Shared helpers of the project migration engine tests (hearsay-tools/cezarion#3088). */
 
-// bound: each case restores a real repository and runs Git, a worktree-lock keeper and SQLite.
+// bound: each case restores a real repository and runs Git under the worktree lock and SQLite.
 export const TIMEOUT = 300_000;
 const none = { liveTasks: () => [] };
 export const owners: CockpitOwnership[] = [];
