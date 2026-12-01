@@ -469,12 +469,15 @@ export function RunOnArrivalDialog({
                 <span className="font-medium text-foreground">{hostLabel}</span> already has an unsent draft
                 for <span className="font-medium text-foreground">{projectName}</span>.
               </p>
-              <blockquote
-                data-slot="run-on-existing-draft"
-                className="max-h-24 overflow-y-auto rounded-md border border-border bg-muted/50 px-3 py-2 text-xs whitespace-pre-wrap break-words text-foreground"
-              >
-                {existingHostDraft}
-              </blockquote>
+              <div className="flex flex-col gap-1">
+                <p className="text-xs font-medium text-foreground">{`Draft on ${hostLabel}`}</p>
+                <blockquote
+                  data-slot="run-on-existing-draft"
+                  className="max-h-24 overflow-y-auto rounded-md border border-border bg-muted/50 px-3 py-2 text-xs whitespace-pre-wrap break-words text-foreground"
+                >
+                  {existingHostDraft}
+                </blockquote>
+              </div>
               <p>
                 Append keeps the host draft and its chosen skill or workflow. Replace replaces the draft text and clears its skill or workflow.
               </p>
@@ -488,19 +491,19 @@ export function RunOnArrivalDialog({
           <Button
             type="button"
             variant="outline"
-            data-slot="run-on-append"
-            onClick={() => onConfirm('append')}
-          >
-            Append
-          </Button>
-          <AlertDialogAction
             data-slot="run-on-replace"
-            onClick={(event) => {
-              event.preventDefault()
-              onConfirm('replace')
-            }}
+            onClick={() => onConfirm('replace')}
           >
             Replace
+          </Button>
+          <AlertDialogAction
+            data-slot="run-on-append"
+            onClick={(event) => {
+              event.preventDefault()
+              onConfirm('append')
+            }}
+          >
+            Append
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -38,6 +38,8 @@ import {
   clearStartedDraft,
   draftRevision,
   draftStored,
+  isHostDraftHandoffClaimed,
+  markHostDraftHandoffClaimed,
   peekHostDraftHandoff,
   persistDraft,
   readDraft,
@@ -107,6 +109,33 @@ function finalizeHandoff(arrival: PendingHostArrival): void {
   clearRootDraftIfUnchanged(arrival.handoff.rootProjectId, arrival.handoff.text)
 }
 
+function resolveInitialArrival(
+  draftProjectId: string | null,
+  urlProjectId: string | undefined,
+): {
+  base: NewTaskDraft
+  autoTake: PendingHostArrival | null
+  claimedArrival: PendingHostArrival | null
+  pendingArrival: PendingHostArrival | null
+} {
+  const activeHostId = getActiveHostId()
+  const handoff = activeHostId !== null && urlProjectId !== undefined
+    ? peekHostDraftHandoff(activeHostId, urlProjectId)
+    : null
+  if (!handoff || activeHostId === null || urlProjectId === undefined) {
+    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: null, pendingArrival: null }
+  }
+  const arrival: PendingHostArrival = { hostId: activeHostId, projectId: urlProjectId, handoff }
+  if (isHostDraftHandoffClaimed(arrival.hostId, arrival.projectId)) {
+    return { base: readDraft(draftProjectId), autoTake: null, claimedArrival: arrival, pendingArrival: null }
+  }
+  const stored = readFreshDraft(draftProjectId)
+  if (stored.text.trim() === '') {
+    return { base: applyArrivalMode(stored, handoff, 'replace'), autoTake: arrival, claimedArrival: null, pendingArrival: null }
+  }
+  return { base: stored, autoTake: null, claimedArrival: null, pendingArrival: arrival }
+}
+
 function initialDraft(
   draftProjectId: string | null,
   urlProjectId: string | undefined,
@@ -114,19 +143,10 @@ function initialDraft(
 ): {
   draft: NewTaskDraft
   autoTake: PendingHostArrival | null
+  claimedArrival: PendingHostArrival | null
   pendingArrival: PendingHostArrival | null
 } {
-  const activeHostId = getActiveHostId()
-  const handoff = activeHostId !== null && urlProjectId !== undefined
-    ? peekHostDraftHandoff(activeHostId, urlProjectId)
-    : null
-  const stored = handoff ? readFreshDraft(draftProjectId) : readDraft(draftProjectId)
-  const arrival: PendingHostArrival | null = handoff && activeHostId !== null && urlProjectId !== undefined
-    ? { hostId: activeHostId, projectId: urlProjectId, handoff }
-    : null
-  const autoTake = arrival && stored.text.trim() === '' ? arrival : null
-  const pendingArrival = arrival && stored.text.trim() !== '' ? arrival : null
-  const base = autoTake ? applyArrivalMode(stored, autoTake.handoff, 'replace') : stored
+  const { base, autoTake, claimedArrival, pendingArrival } = resolveInitialArrival(draftProjectId, urlProjectId)
   return {
     draft: {
       ...base,
@@ -137,6 +157,7 @@ function initialDraft(
         : {}),
     },
     autoTake,
+    claimedArrival,
     pendingArrival,
   }
 }
@@ -151,7 +172,7 @@ export function useNewTaskDraft(
   linkedRunner?: Runner,
   urlProjectId?: string,
 ) {
-  const [{ draft: initial, autoTake, pendingArrival: initialArrival }] = useState(() =>
+  const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival }] = useState(() =>
     initialDraft(draftProjectId, urlProjectId, deepLink),
   )
   const [draft, setDraft] = useState<NewTaskDraft>(initial)
@@ -160,7 +181,7 @@ export function useNewTaskDraft(
   const [submittingDraft, setSubmittingDraft] = useState(false)
   const currentDraft = useRef(draft)
   const autoTakeDone = useRef(false)
-  const unpersistedArrival = useRef<PendingHostArrival | null>(null)
+  const unpersistedArrival = useRef<PendingHostArrival | null>(claimedArrival)
   const clearArrivalError = useCallback(() => setArrivalError(null), [])
 
   useEffect(() => {
@@ -174,6 +195,7 @@ export function useNewTaskDraft(
         finalizeHandoff(autoTake)
         setArrivalError(null)
       } else {
+        markHostDraftHandoffClaimed(autoTake.hostId, autoTake.projectId)
         unpersistedArrival.current = autoTake
         setArrivalError(ARRIVAL_STORAGE_ERROR)
       }
@@ -182,6 +204,12 @@ export function useNewTaskDraft(
     if (initialArrival === null) {
       // Claim this mounted draft even when its text matches the previous visit.
       writeDraft(currentDraft.current, draftProjectId)
+      if (unpersistedArrival.current && draftStored(draftProjectId)) {
+        finalizeHandoff(unpersistedArrival.current)
+        unpersistedArrival.current = null
+        autoTakeDone.current = true
+        setArrivalError(null)
+      }
     }
   }, [autoTake, draftProjectId, initialArrival, urlProjectId])
 

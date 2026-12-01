@@ -347,6 +347,7 @@ describe('Run on arrival at the host composer', () => {
     const dialog = await screen.findByRole('alertdialog')
     await waitFor(() => expect(dialog.textContent).toContain('squawk-remote'))
     expect(dialog.textContent).toContain('Remote Lab')
+    expect(dialog.textContent).toContain('Draft on Remote Lab')
     expect(dialog.textContent).toContain('Live host draft')
     expect(document.activeElement).toBe(dialog.querySelector('[data-slot="run-on-cancel"]'))
 
@@ -383,6 +384,30 @@ describe('Run on arrival at the host composer', () => {
     expect(peekHostDraftHandoff('remote-b', 'remote-proj')?.text).toBe('Do not lose me')
     expect(readDraftStorage(null, null)?.text).toBe('Do not lose me')
     expect(readDraftStorage('remote-b', 'remote-proj')?.text).toBe('Existing on host')
+  })
+
+  it('preserves later in-memory edits across a same-project remount after a failed auto-take save (B3)', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/remote-proj/new' })
+    seedDraftStorage(null, null, { text: 'Initial moved text' })
+    writeVerifiedHostDraftHandoff('remote-b', 'remote-proj', { text: 'Initial moved text', rootProjectId: null, rootUrlProjectId: 'local-app' })
+    serveRunOn({ hostPrefix: 'remote-b', localProjects: [makeProject('remote-proj', 'squawk-remote')] })
+
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError')
+    })
+    const first = renderComposerAt('/p/remote-proj/new', { draftScopeProjectId: 'remote-proj' })
+    await waitFor(() => expect(textarea().value).toBe('Initial moved text'))
+    fireEvent.change(textarea(), { target: { value: 'Edited after failed save' } })
+    expect(textarea().value).toBe('Edited after failed save')
+
+    // Remount the same composer without reloading: cached edits survive, handoff stays for full reload.
+    first.unmount()
+    renderComposerAt('/p/remote-proj/new', { draftScopeProjectId: 'remote-proj' })
+    await waitFor(() => expect(textarea().value).toBe('Edited after failed save'))
+    setSpy.mockRestore()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(peekHostDraftHandoff('remote-b', 'remote-proj')?.text).toBe('Initial moved text')
+    expect(readDraftStorage(null, null)?.text).toBe('Initial moved text')
   })
 
   it('removes a foreign handoff for another project or host without applying it', async () => {

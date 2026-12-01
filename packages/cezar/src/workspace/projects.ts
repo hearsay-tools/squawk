@@ -208,7 +208,7 @@ export interface ProjectListEntry extends WorkspaceProjectWithoutWebhook {
    *  surface link a reference the run knows only by NUMBER — the global Tasks
    *  page has one row per project and so cannot use any single repo's base. */
   repoUrl?: string;
-  /** Canonical lowercased repository identity (`<host>/<owner>/<repo>`) from the parsed git
+  /** Canonical lowercased repository identity (`<host>/<path>`) from the parsed git
    *  remote, independent of registered forges. Credentials and SSH/git ports are stripped.
    *  Absent when the project has no parsable remote. */
   repoIdentity?: string;

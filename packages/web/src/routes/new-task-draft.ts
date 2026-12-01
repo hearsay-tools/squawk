@@ -123,8 +123,20 @@ export interface HostDraftHandoff {
   rootUrlProjectId: string | null
 }
 
+const claimedInMemoryHandoffs = new Set<string>()
+
 function handoffStorageKey(hostId: string, projectId: string): string {
   return hostScopedStorageKey(hostId, `${HANDOFF_STORAGE_KEY}:${projectId}`)
+}
+
+/** Remember that this tab already loaded an unpersisted handoff into memory so in-tab remounts keep later edits. */
+export function markHostDraftHandoffClaimed(hostId: string, projectId: string): void {
+  claimedInMemoryHandoffs.add(handoffStorageKey(hostId, projectId))
+}
+
+/** True when this tab already auto-took the pending handoff into its in-memory draft cache. */
+export function isHostDraftHandoffClaimed(hostId: string, projectId: string): boolean {
+  return claimedInMemoryHandoffs.has(handoffStorageKey(hostId, projectId))
 }
 
 function parseHandoff(raw: string | null): HostDraftHandoff | null {
@@ -157,6 +169,9 @@ export function clearForeignHostDraftHandoffs(
   const keepKey = activeHostId !== null && urlProjectId !== undefined
     ? handoffStorageKey(activeHostId, urlProjectId)
     : null
+  for (const key of claimedInMemoryHandoffs) {
+    if (key !== keepKey) claimedInMemoryHandoffs.delete(key)
+  }
   try {
     for (const key of Object.keys(sessionStorage)) {
       if (key !== keepKey && matchesHostStorageKey(key, HANDOFF_STORAGE_KEY, true)) {
@@ -180,6 +195,7 @@ export function writeVerifiedHostDraftHandoff(
 ): boolean {
   clearForeignHostDraftHandoffs(hostId, projectId)
   const key = handoffStorageKey(hostId, projectId)
+  claimedInMemoryHandoffs.delete(key)
   try {
     sessionStorage.setItem(key, JSON.stringify(handoff))
     const verified = parseHandoff(sessionStorage.getItem(key))
@@ -214,8 +230,10 @@ export function peekHostDraftHandoff(hostId: string, projectId: string): HostDra
 
 /** Remove a consumed or cancelled cross-host handoff from `sessionStorage`. */
 export function clearHostDraftHandoff(hostId: string, projectId: string): void {
+  const key = handoffStorageKey(hostId, projectId)
+  claimedInMemoryHandoffs.delete(key)
   try {
-    sessionStorage.removeItem(handoffStorageKey(hostId, projectId))
+    sessionStorage.removeItem(key)
   } catch {
     // ignore
   }
@@ -318,9 +336,11 @@ export function readDraft(projectId: string | null = null): NewTaskDraft {
   return { ...draft }
 }
 
-/** Read the live draft directly from `localStorage`, refreshing the in-memory cache so cross-tab edits are seen. */
+/** Read the live draft from `localStorage`, preserving unsaved in-memory edits when storage failed. */
 export function readFreshDraft(projectId: string | null = null): NewTaskDraft {
   const key = storageKey(projectId)
+  const cached = cache.get(key)
+  if (cached && stored.get(key) === false) return { ...cached }
   const draft = readDraftFromStorage(key)
   cache.set(key, draft)
   return { ...draft }
@@ -381,6 +401,7 @@ export function resetDraft(): void {
   cache.clear()
   revisions.clear()
   stored.clear()
+  claimedInMemoryHandoffs.clear()
   try {
     for (const key of Object.keys(localStorage)) {
       if (matchesHostStorageKey(key, STORAGE_KEY, true)) localStorage.removeItem(key)
