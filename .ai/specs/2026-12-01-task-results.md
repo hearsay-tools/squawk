@@ -788,7 +788,7 @@ npm run lint
       and checked-out-branch attribution. The helper passes a `beforeLiveIndex` refusal to
       `withPrivateIndex` (`git-private-index.ts:60-95`) on every read-only path (`GET /runs/:id/result`).
       When no scratch index can be created, the read returns
-      `diff: { state: 'unavailable', reason: 'index-unavailable' }` and never falls back to the
+      `diff: { state: 'unavailable', reason: 'unreadable', detail: 'no private index' }` (an existing reason of the contract) and never falls back to the
       worktree's real index, because `git add -N` on the real index would mutate it. Summary from
       `eventLog.readEventsAsync`, published artifacts from `task-files/artifact-kind.ts`, and
       attachments from `workflows/attachment-path.ts`.
