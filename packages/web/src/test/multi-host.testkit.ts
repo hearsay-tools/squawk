@@ -1,5 +1,5 @@
 import type {
-  HealthResponse, HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState,
+  ApiRun, HealthResponse, HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState,
   HostsListResponse, HostsProjectsResponse, HostsRunsIndexResponse, HostState, HostSummary,
   ProjectListEntry, ProjectsResponse, RunSummary, WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
@@ -78,3 +78,8 @@ export const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 export const makeAppearanceUiState = (appearance: WorkspaceUiState['appearance']): WorkspaceUiState => ({ appearance })
+
+export const makeWaitingApiRun = (id = 'r1'): ApiRun => ({
+  id, title: 'Task', workflow: 'quick-task', task: 'Task', status: RUN_STATUS.waiting,
+  createdAt: '2026-11-30T12:00:00.000Z', tokensUsed: 0, archived: false, runner: 'claude', steps: [],
+})

@@ -1,5 +1,6 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
+import { isHostConnectionError, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
 import { usePermissionDecision } from '@/api/permissions'
 import { Button } from '@/components/ui/button'
 import type { ThreadPermission } from './thread-state'
@@ -32,21 +33,28 @@ function PendingPermission({ permission, runId }: { permission: ThreadPermission
   const sending = useRef(false)
   const [state, setState] = useState<'pending' | 'sending' | 'resolved' | 'expired'>('pending')
   const [optionId, setOptionId] = useState<string>()
-  const [error, setError] = useState<string>()
+  const [errorState, setErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | undefined>(undefined)
+  const error = errorState?.message
+  useOnHostRecover(() => {
+    setErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
+  })
   const select = async (id: string) => {
     if (sending.current || !online || state !== 'pending') return
     sending.current = true
     setState('sending')
-    setError(undefined)
+    setErrorState(undefined)
     try {
       await decision.mutateAsync({ requestId: permission.requestId, optionId: id })
       setOptionId(id)
       setState('resolved')
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
+      if (cause instanceof ApiError && cause.status === 409 && !isHostGatewayOfflineError(cause)) {
         setState('expired')
       } else {
-        setError(cause instanceof Error ? cause.message : String(cause))
+        setErrorState({
+          message: cause instanceof Error ? cause.message : String(cause),
+          clearOnHostRecovery: isHostConnectionError(cause),
+        })
         setState('pending')
       }
     } finally {

@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import { isHostPrefixed } from '@/lib/host-context'
 import { HOST_WORKSPACE_EVENT_NAMES, parseHostWorkspaceEvent } from './events'
-import { mainQueryKeys } from './hosts'
+import { mainQueryKeys, refreshIdleHostSearches } from './hosts'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { hostRunDetailKey } from './query-keys'
 import { hostsRunsIndexSync, type HostsRunsIndexSync } from './runs-index-sync'
@@ -43,6 +43,7 @@ export function reconcileMainHosts(queryClient: QueryClient, periodic: boolean):
   if (queryClient.getQueryState(mainQueryKeys.hostsProjects)) {
     work.push(refreshMainQuery(queryClient, mainQueryKeys.hostsProjects))
   }
+  work.push(...refreshIdleHostSearches(queryClient))
   return work
 }
 
@@ -79,6 +80,7 @@ export function attachHostWorkspaceListeners(
       } else {
         if (parsed.stateChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hosts)
+          void Promise.all(refreshIdleHostSearches(queryClient))
         }
         if (parsed.stateChanged || parsed.indexChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)

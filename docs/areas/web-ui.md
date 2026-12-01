@@ -155,7 +155,17 @@ same list keyed by `(host, project, runId)` (`taskRowKey`), link with plain `<a>
 `/h/<hostId>/p/<projectId>/tasks/<runId>`, identify their host with `HostBadge` (`Pill` +
 `ServerIcon`), mark disconnected cached rows with `HostStalePill` (`Pill` with `dot="neutral"`
 `shape="ring"`, matching `Not live`, plus non-pulsing `StatusDot` and `data-host-stale="true"`),
-and show offline/loading/stale host states in `HostIndexStatusStrip`. Where the root cockpit holds
+and show offline/loading/stale host states in `HostIndexStatusStrip`. Root server search across
+hosts (`GET /api/v1/hosts/runs-search`, disabled with zero hosts and under `/h/<hostId>/…`)
+merges into `CommandPalette` (with `HostBadge`, `HostStalePill`, and plain `<a>` links to
+`/h/<hostId>/p/<projectId>/tasks/<runId>`) and renders outside-index remote hits on `/tasks` in
+a read-only `HostSearchMoreMatches` list (`"More matches on hosts"`, computed once per search
+answer), sharing `HostSearchUnansweredNotice`
+(`packages/web/src/components/host-search-unanswered.tsx`) to name every host that did not answer.
+At the root cockpit, `useWorkspaceSignals` also reads connected, loaded, non-stale remote host
+counts through incremental `WeakMap`-cached `host-signals.ts` (`O(1)` across `host-usage` ticks) so
+the desktop rail, mobile menu button (`elsewhereSignal`), and mobile drawer count needs-you tasks
+across connected hosts while skipping `stale` hosts. Where the root cockpit holds
 the main workspace SSE feed (`topics` transport), `hosts-changed` replaces the 30 s `/api/v1/hosts`
 and `/api/v1/hosts/projects` polls; under a host prefix (`/h/<hostId>/…`), the cockpit keeps the
 30 s finite HTTP read per `docs/areas/realtime-events.md` rather than opening a second permanent

@@ -1,13 +1,26 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { keepPreviousData, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 
-import type { HostState, HostsProjectsResponse, HostSummary } from '@open-mercato/cezar-api-client'
+import type {
+  HostState,
+  HostsProjectsResponse,
+  HostsRunsIndexResponse,
+  HostSummary,
+  ProjectListEntry,
+} from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
 import { registerHostLabels } from './client-core'
-import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
+import {
+  getMainHealth,
+  getMainHosts,
+  getMainHostsProjects,
+  getMainWorkspaceUiState,
+  searchMainHostsRuns,
+} from './client-hosts'
+import { MIN_RUNS_SEARCH_LENGTH } from './queries-runs'
 import {
   beginMainHostsFetch,
   getHostConnectionSnapshot,
@@ -25,13 +38,17 @@ const fetchGenByHostsData = new WeakMap<object, number>()
 
 /**
  * Query keys for requests that always address the main server, even under `/h/<hostId>`.
- * None of these keys is a prefix of another, so invalidating one can never cascade into another.
+ * Every top-level domain key is distinct from its siblings; `hostsRunsSearchRoot` prefixes only
+ * `hostsRunsSearch(q)` so callers can locate cached searches with `findAll` and still invalidate
+ * or cancel each search key with `exact: true`.
  */
 export const mainQueryKeys = {
   health: ['main', 'health'] as const,
   hosts: ['main', 'hosts', 'list'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,
   hostsRunsIndex: HOSTS_RUNS_INDEX_QUERY_KEY,
+  hostsRunsSearchRoot: ['main', 'hosts', 'runs-search'] as const,
+  hostsRunsSearch: (q: string) => ['main', 'hosts', 'runs-search', q] as const,
   uiState: ['main', 'workspace', 'ui-state'] as const,
 }
 
@@ -144,20 +161,92 @@ export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefin
  * emit a workspace push event; a clean zero-host response (`hosts: []`, no `warning`) stops at
  * one load read.
  */
+const trailingHostSearchRefreshes = new WeakMap<QueryClient, Set<string>>()
+const lastHostsProjectsStates = new WeakMap<QueryClient, Map<string, HostState>>()
+
+function queueTrailingHostSearchRefresh(
+  queryClient: QueryClient,
+  query: ReturnType<ReturnType<QueryClient['getQueryCache']>['findAll']>[number],
+): void {
+  let pending = trailingHostSearchRefreshes.get(queryClient)
+  if (!pending) {
+    pending = new Set<string>()
+    trailingHostSearchRefreshes.set(queryClient, pending)
+  }
+  if (pending.has(query.queryHash)) return
+  pending.add(query.queryHash)
+  const cache = queryClient.getQueryCache()
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.query !== query) return
+    if (event.type !== 'removed' && query.state.fetchStatus !== 'idle') return
+    unsubscribe()
+    pending.delete(query.queryHash)
+    if (event.type !== 'removed' && query.getObserversCount() > 0) {
+      void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' })
+    }
+  })
+}
+
+/**
+ * Invalidate cached remote-host searches by exact key without cancelling a search already in
+ * flight, queuing at most one trailing refresh when a host state changes mid-search so a
+ * recovered host does not remain excluded until refocus or retyping.
+ */
+export function refreshIdleHostSearches(queryClient: QueryClient): Promise<void>[] {
+  const searches = queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostsRunsSearchRoot })
+  const work: Promise<void>[] = []
+  for (const query of searches) {
+    if (query.state.fetchStatus !== 'idle') {
+      if (query.getObserversCount() > 0) queueTrailingHostSearchRefresh(queryClient, query)
+      continue
+    }
+    work.push(queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' }))
+  }
+  return work
+}
+
+function hostStatesChanged(
+  prev: ReadonlyMap<string, HostState>,
+  next: ReadonlyMap<string, HostState>,
+): boolean {
+  if (prev.size !== next.size) return true
+  for (const [id, state] of next) if (prev.get(id) !== state) return true
+  return false
+}
+
+function notifyFiniteHostsProjectsState(
+  queryClient: QueryClient,
+  hosts: readonly { id: string; state: HostState }[],
+): void {
+  if (isHostPrefixed()) return
+  const next = new Map<string, HostState>()
+  for (const host of hosts) next.set(host.id, host.state)
+  const prev = lastHostsProjectsStates.get(queryClient)
+  lastHostsProjectsStates.set(queryClient, next)
+  if (!prev || liveTransport() !== 'finite') return
+  if (hostStatesChanged(prev, next)) void Promise.all(refreshIdleHostSearches(queryClient))
+}
+
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
   const pageActive = usePageActive()
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: async ({ signal }) => {
       const data = await getMainHostsProjects({ signal })
       registerHostLabels(data.hosts)
+      notifyFiniteHostsProjectsState(queryClient, data.hosts)
       return data
     },
     enabled,
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
     retry: false,
+    // Keep a clean zero-host response at one load read even when a secondary observer (such as ⌘K)
+    // mounts more than 30 s after boot.
+    refetchOnMount: (query) =>
+      enabled && (query.state.data === undefined ? true : shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')),
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     refetchInterval: (query) => {
       if (!enabled || !pageActive) return false
@@ -165,6 +254,30 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
   })
+}
+
+/** Shared finite-transport timer per `HostsRunsIndexSync` so multiple mounted callers share one poll. */
+const finiteIndexTimers = new WeakMap<object, { count: number; timer: ReturnType<typeof setInterval> }>()
+
+function acquireFiniteIndexTimer(sync: ReturnType<typeof hostsRunsIndexSync>, intervalMs: number): () => void {
+  const existing = finiteIndexTimers.get(sync)
+  if (existing) {
+    existing.count += 1
+  } else {
+    const timer = setInterval(() => {
+      void sync.reconcileFinite()
+    }, intervalMs)
+    finiteIndexTimers.set(sync, { count: 1, timer })
+  }
+  return () => {
+    const entry = finiteIndexTimers.get(sync)
+    if (!entry) return
+    entry.count -= 1
+    if (entry.count <= 0) {
+      clearInterval(entry.timer)
+      finiteIndexTimers.delete(sync)
+    }
+  }
 }
 
 /**
@@ -175,7 +288,15 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
  * Failed full reads retry on the same bounded backoff as host slices inside `runs-index-sync`
  * (with or without cached rows) and also retry on window focus while the last read errored.
  */
-export function useHostsRunsIndex(enabled: boolean) {
+export function useHostsRunsIndex<T>(
+  enabled: boolean,
+  select: (index: HostsRunsIndexResponse) => T,
+): UseQueryResult<T>
+export function useHostsRunsIndex(enabled: boolean): UseQueryResult<HostsRunsIndexResponse>
+export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
+  enabled: boolean,
+  select?: (index: HostsRunsIndexResponse) => T,
+): UseQueryResult<T> {
   const queryClient = useQueryClient()
   const sync = hostsRunsIndexSync(queryClient)
   const pageActive = usePageActive()
@@ -185,16 +306,14 @@ export function useHostsRunsIndex(enabled: boolean) {
 
   useEffect(() => {
     if (!finiteInterval) return
-    const timer = setInterval(() => {
-      void sync.reconcileFinite()
-    }, finiteInterval)
-    return () => clearInterval(timer)
+    return acquireFiniteIndexTimer(sync, finiteInterval)
   }, [finiteInterval, sync])
 
-  return useQuery({
+  return useQuery<HostsRunsIndexResponse, Error, T>({
     queryKey: mainQueryKeys.hostsRunsIndex,
     queryFn: ({ signal }) => sync.fetchFull(signal),
     enabled: active,
+    ...(select ? { select } : {}),
     // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
     // structural sharing deep-walks and clones the whole array on every delta event.
     structuralSharing: false,
@@ -202,6 +321,66 @@ export function useHostsRunsIndex(enabled: boolean) {
     // `runs-index-sync` owns the bounded backoff retries for failed full reads.
     retry: false,
     refetchOnWindowFocus: (query) => (active && query.state.status === 'error' ? 'always' : false),
+  })
+}
+
+/** Root-only saved hosts directory plus memoized label, state, and project lookups. */
+export function useRootHostsDirectory(hostPrefixed: boolean) {
+  const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
+  const savedHosts = useMemo(
+    () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
+    [hostPrefixed, mainHostsProjects.data],
+  )
+  const lookups = useMemo(() => {
+    const hostLabels = new Map<string, string>()
+    const hostStates = new Map<string, HostState>()
+    const projectsByHost = new Map<string, readonly ProjectListEntry[]>()
+    for (const host of savedHosts) {
+      hostLabels.set(host.id, host.label)
+      hostStates.set(host.id, host.state)
+      if (host.projects) projectsByHost.set(host.id, host.projects)
+    }
+    return { hostLabels, hostStates, projectsByHost }
+  }, [savedHosts])
+  return {
+    mainHostsProjects,
+    savedHosts,
+    hasHosts: savedHosts.length > 0,
+    ...lookups,
+  }
+}
+
+/**
+ * Server-side task search across every connected remote host (`GET /api/v1/hosts/runs-search`,
+ * hearsay-tools/squawk#4541). Enabled only at the root cockpit when at least one host is saved
+ * and the trimmed query meets `MIN_RUNS_SEARCH_LENGTH`. Cancels a superseded or closed in-flight
+ * search when no observer still watches its exact key so upstream host fan-outs abort promptly.
+ */
+export function useMainHostsRunsSearch(q: string, enabled: boolean) {
+  const queryClient = useQueryClient()
+  const query = q.trim()
+  const active = enabled && !isHostPrefixed() && query.length >= MIN_RUNS_SEARCH_LENGTH
+  const activeQuery = active ? query : null
+
+  useEffect(() => {
+    if (activeQuery === null) return
+    const key = mainQueryKeys.hostsRunsSearch(activeQuery)
+    return () => {
+      const cached = queryClient.getQueryCache().find({ queryKey: key, exact: true })
+      if (cached && cached.state.fetchStatus === 'fetching' && cached.getObserversCount() === 0) {
+        void queryClient.cancelQueries({ queryKey: key, exact: true })
+      }
+    }
+  }, [activeQuery, queryClient])
+
+  return useQuery({
+    queryKey: mainQueryKeys.hostsRunsSearch(query),
+    queryFn: ({ signal }) => searchMainHostsRuns(query, { signal }),
+    enabled: active,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    retry: false,
+    refetchOnWindowFocus: active ? true : false,
   })
 }
 

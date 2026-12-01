@@ -8,6 +8,13 @@ import type {
   RunSummary,
 } from '@open-mercato/cezar-api-client'
 
+import {
+  carryHostSignals,
+  replaceHostSignalsForSlice,
+  updateHostSignalsForDeltas,
+  type HostSignalRowDelta,
+} from '@/lib/host-signals'
+
 /**
  * The workspace and remote-host runs indexes as caches that stream frames patch
  * (hearsay-tools/cezarion#2729, hearsay-tools/squawk#4541).
@@ -221,6 +228,18 @@ const localRowScope = (row: RunIndexEntry) => row.projectId
 const hostScopeKey = (hostId: string, project: string) => `${hostId}\u0000${project}`
 const hostRowScope = (row: HostRunIndexEntry) => hostScopeKey(row.hostId, row.projectId)
 
+/** O(1) membership check for `(hostId, projectId, id)` against the cached host-index position table. */
+export function hasHostIndexRow(
+  runs: readonly HostRunIndexEntry[],
+  hostId: string,
+  projectId: string,
+  id: string,
+): boolean {
+  if (runs.length === 0) return false
+  const positions = cachedPositions.get(runs) ?? buildIndexTables(runs, hostRowScope).positions
+  return positions.get(hostScopeKey(hostId, projectId))?.has(id) ?? false
+}
+
 /** Apply ordered frames with the same row sharing and reconciliation rules as single patches. */
 export function applyIndexBatch(index: RunsIndexResponse, patches: readonly IndexBatchPatch[], registry?: ReadonlySet<string>): IndexPatch {
   const batch = new IndexBatch(index.runs, localRowScope)
@@ -246,6 +265,7 @@ export function applyHostsIndexBatch(
   const batch = new IndexBatch(index.runs, hostRowScope)
   let runs = index.runs
   const reconcileHosts = new Set<string>()
+  const signalDeltas: HostSignalRowDelta[] = []
   let refreshProjects = false
   for (const patch of patches) {
     if (patch.type === 'usage') {
@@ -273,11 +293,16 @@ export function applyHostsIndexBatch(
         // `refreshProjects` triggers a single exact `/hosts/projects` refresh for metadata.
         isKnownScope: () => true,
         buildRow: (run) => ({ hostId, projectId: project, ...run }),
+        onDelta: (previous, next) => signalDeltas.push({ hostId, projectId: project, previous, next }),
       },
       batch,
     )
     runs = result.runs
     if (result.reconcile) reconcileHosts.add(hostId)
+  }
+  if (runs !== index.runs) {
+    if (signalDeltas.length === 0) carryHostSignals(index.runs, runs)
+    else updateHostSignalsForDeltas(index.runs, runs, signalDeltas)
   }
   const next = runs === index.runs ? index : { ...index, runs }
   return { index: next, reconcile: false, reconcileHosts: [...reconcileHosts], refreshProjects }
@@ -332,6 +357,20 @@ interface ScopedChangeRule<R extends RunIndexEntry> {
   perProjectLimit: number | undefined
   isKnownScope: () => boolean
   buildRow: (run: RunSummary) => R
+  onDelta?: (previous: R | undefined, next: R | undefined) => void
+}
+
+function removeScopedRow<R extends RunIndexEntry>(
+  runs: R[],
+  at: number,
+  previous: R | undefined,
+  reconcile: boolean,
+  rule: ScopedChangeRule<R>,
+  batch: IndexBatch<R>,
+): { runs: R[]; reconcile: boolean } {
+  if (!previous) return { runs, reconcile: false }
+  rule.onDelta?.(previous, undefined)
+  return { runs: batch.remove(at), reconcile }
 }
 
 function applyScopedChange<R extends RunIndexEntry>(
@@ -344,22 +383,19 @@ function applyScopedChange<R extends RunIndexEntry>(
   const previous = at >= 0 ? runs[at] : undefined
 
   if (change.type === 'deleted') {
-    if (!previous) return { runs, reconcile: false }
-    return {
-      runs: batch.remove(at),
-      reconcile: rule.truncated && previous.archived,
-    }
+    return removeScopedRow(runs, at, previous, Boolean(rule.truncated && previous?.archived), rule, batch)
   }
 
   const { run } = change
   if (run.delegation?.role === 'worker') {
-    return previous ? { runs: batch.remove(at), reconcile: false } : { runs, reconcile: false }
+    return removeScopedRow(runs, at, previous, false, rule, batch)
   }
   if (!previous && !rule.isKnownScope()) return { runs, reconcile: true }
 
   const row = replaceEqualDeep(previous, rule.buildRow(run)) as R
   if (previous) {
     if (row === previous) return { runs, reconcile: false }
+    rule.onDelta?.(previous, row)
     const nextRuns = batch.replace(at, row)
     // Archive or unarchive: the window of a truncated project moves; a project that was complete
     // becomes truncated once it holds more archived rows than the window.
@@ -367,7 +403,8 @@ function applyScopedChange<R extends RunIndexEntry>(
       && (rule.truncated || (rule.perProjectLimit !== undefined && archivedCount(nextRuns, rule.inScope) > rule.perProjectLimit))
     return { runs: nextRuns, reconcile: boundary }
   }
-  if (rule.truncated) return applyToTruncatedWindow(runs, row, rule.inScope, batch)
+  if (rule.truncated) return applyToTruncatedWindow(runs, row, rule.inScope, batch, rule.onDelta)
+  rule.onDelta?.(undefined, row)
   const nextRuns = batch.insert(row)
   return {
     runs: nextRuns,
@@ -425,10 +462,12 @@ function applyToTruncatedWindow<R extends RunIndexEntry>(
   row: R,
   inScope: (candidate: R) => boolean,
   batch: IndexBatch<R>,
+  onDelta?: (previous: R | undefined, next: R | undefined) => void,
 ): { runs: R[]; reconcile: boolean } {
   const edge = windowEdge(runs, inScope)
   const insideWindow = edge !== undefined && row.createdAt > edge
   if (row.archived && !insideWindow) return { runs, reconcile: false }
+  onDelta?.(undefined, row)
   return { runs: batch.insert(row), reconcile: row.archived || edge === undefined || row.createdAt < edge }
 }
 
@@ -832,6 +871,7 @@ export function mergeHostIndexSlice(
   const keptRuns = current.runs.filter((row) => row.hostId !== hostId)
   const sliceRuns = patchedSlice.index.runs.filter((row) => row.hostId === hostId)
   const runs = mergeSortedByCreatedAt(keptRuns, sliceRuns)
+  replaceHostSignalsForSlice(current.runs, runs, hostId, sliceRuns)
 
   return {
     index: {

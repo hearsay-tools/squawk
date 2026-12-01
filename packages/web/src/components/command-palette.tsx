@@ -7,7 +7,11 @@ import { SunMoonIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useNavigate as useRouterNavigate } from 'react-router'
 import { useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
+import { usePaletteRemoteSearch, type PaletteRemoteTask } from '@/components/command-palette-hosts'
+import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
+import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
+import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems } from '@/components/nav-items'
@@ -129,9 +133,11 @@ export function rankGroups<Group extends { rows: readonly PaletteMatch[] }>(grou
  */
 function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch {
   return {
-    value: `task ${runTitle(task)} ${task.id}`,
+    value: `task ${runTitle(task)} ${task.hostId ? `${task.hostId} ` : ''}${task.projectId ? `${task.projectId} ` : ''}${task.id}`,
     keywords: [
+      ...(task.hostLabel ? [task.hostLabel] : []),
       ...(projectName ? [projectName] : []),
+      ...(task.projectId && task.projectId !== projectName ? [task.projectId] : []),
       ...referenceKeywords(task),
       ...[task.branch, task.workflow, task.workflowLabel, task.pullRequestUrl, task.referencedPullRequestUrl, task.referencedIssueUrl]
         .filter((field): field is string => !!field),
@@ -168,7 +174,7 @@ const THEME_ACTION_MATCH: PaletteMatch = { value: 'action toggle theme' }
  * no id to know. `null` therefore means "wherever we already are", which is exactly how the
  * scope-wrapping navigate reads an unprefixed target.
  */
-export type PaletteTask = Omit<RunIndexEntry, 'projectId'> & { projectId: string | null }
+export type PaletteTask = PaletteRemoteTask
 
 /** How long the palette waits after a keystroke before it asks the server to search runs. */
 const PALETTE_SEARCH_DEBOUNCE_MS = 150
@@ -232,10 +238,11 @@ export function referenceKeywords(task: RunSummary): string[] {
   return [...numbers].flatMap((number) => [String(number), `#${number}`])
 }
 
-/** Stable identity for a row that may come from either source — the run id alone collides
- *  across projects only in theory, but the pair is free and says what it means. */
-const taskKey = (task: Pick<PaletteTask, 'projectId' | 'id'>): string =>
-  `${task.projectId ?? ''}/${task.id}`
+/** Stable identity for a row that may come from any local or remote source. */
+const taskKey = (task: Pick<PaletteTask, 'hostId' | 'projectId' | 'id'>): string =>
+  task.hostId !== undefined
+    ? `${task.hostId}/${task.projectId ?? ''}/${task.id}`
+    : `${task.projectId ?? ''}/${task.id}`
 
 /**
  * Split the merged list into the default view's lead section and everything else.
@@ -287,7 +294,13 @@ export function orderProjects(
   ]
 }
 
-export function CommandPalette({ canCreateTask = true }: { canCreateTask?: boolean } = {}) {
+export function CommandPalette({
+  canCreateTask = true,
+  onNavigateHostHref = (href: string) => window.location.assign(href),
+}: {
+  canCreateTask?: boolean
+  onNavigateHostHref?: (href: string) => void
+} = {}) {
   const [open, setOpen] = React.useState(false)
   const navigate = useNavigate()
 
@@ -331,19 +344,20 @@ export function CommandPalette({ canCreateTask = true }: { canCreateTask?: boole
     >
       {/* The body mounts only while the dialog is open (Radix portals nothing when closed), so
           its queries — notably the skills fetch — run on first open, never on app boot. */}
-      <PaletteContent close={() => setOpen(false)} canCreateTask={canCreateTask} />
+      <PaletteContent close={() => setOpen(false)} canCreateTask={canCreateTask} onNavigateHostHref={onNavigateHostHref} />
     </CommandDialog>
   )
 }
 
 /** A headed group of task rows. Recently finished and Tasks share it. */
-function TaskGroup({ heading, tasks, projectName, showProject, now, onSelect }: {
+function TaskGroup({ heading, tasks, projectName, showProject, now, onSelect, onLinkClick }: {
   heading: string
   tasks: PaletteTask[]
   projectName: (task: PaletteTask) => string | null
   showProject: boolean
   now: number
   onSelect: (task: PaletteTask) => void
+  onLinkClick: () => void
 }) {
   return (
     <CommandGroup heading={heading}>
@@ -355,6 +369,7 @@ function TaskGroup({ heading, tasks, projectName, showProject, now, onSelect }: 
           showProject={showProject}
           now={now}
           onSelect={onSelect}
+          onLinkClick={onLinkClick}
         />
       ))}
     </CommandGroup>
@@ -369,37 +384,70 @@ function TaskItem({
   showProject,
   now,
   onSelect,
+  onLinkClick,
 }: {
   task: PaletteTask
   projectName: string | null
   showProject: boolean
   now: number
   onSelect: (task: PaletteTask) => void
+  onLinkClick: () => void
 }) {
   const attention = runStatusPresentation(task, deriveAttention(task))
   const label = runTitle(task)
-  return (
-    <CommandItem
-      {...taskMatch(task, projectName)}
-      data-slot="palette-task"
-      data-run-id={task.id}
-      data-project-id={task.projectId ?? undefined}
-      onSelect={() => onSelect(task)}
-    >
+  const remoteHref = task.hostId !== undefined && task.projectId !== null
+    ? hostTaskHref(task.hostId, task.projectId, task.id)
+    : null
+  const content = (
+    <>
       <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={attention.label} role="img" />
       {task.delegation?.role === 'worker' ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {/* Only in a multi-project workspace: with one project the label would name the only
-          place a task could possibly be. */}
-      {showProject && projectName ? (
+      {task.hostId !== undefined ? (
+        <HostBadge label={task.hostLabel ?? task.hostId} hostId={task.hostId} className="[&_svg]:size-3!" />
+      ) : null}
+      {task.hostStale ? <HostStalePill /> : null}
+      {/* Only in a multi-project workspace, or on remote host hits (desktop) so the remote project is named. */}
+      {(showProject || task.hostId !== undefined) && projectName ? (
         <span
           data-slot="palette-task-project"
-          className="shrink-0 truncate text-xs text-soft-foreground"
+          className={
+            task.hostId !== undefined
+              ? 'shrink-0 truncate text-xs text-soft-foreground max-sm:hidden'
+              : 'shrink-0 truncate text-xs text-soft-foreground'
+          }
         >
           {projectName}
         </span>
       ) : null}
       <RelativeTime iso={task.finishedAt ?? task.createdAt} now={now} className="shrink-0 text-xs text-soft-foreground" />
+    </>
+  )
+  return (
+    <CommandItem
+      {...taskMatch(task, projectName)}
+      data-slot="palette-task"
+      data-run-id={task.id}
+      data-host-id={task.hostId}
+      data-project-id={task.projectId ?? undefined}
+      onSelect={() => onSelect(task)}
+    >
+      {remoteHref ? (
+        <a
+          href={remoteHref}
+          tabIndex={-1}
+          data-slot="palette-host-task-link"
+          className="-mx-2 -my-3 flex min-w-0 flex-1 items-center gap-2 px-2 py-3 text-inherit no-underline"
+          onClick={(event) => {
+            event.stopPropagation()
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+              onLinkClick()
+            }
+          }}
+        >
+          {content}
+        </a>
+      ) : content}
     </CommandItem>
   )
 }
@@ -534,6 +582,7 @@ function paletteGroups({
           showProject={showProjectOnTasks}
           now={now}
           onSelect={selectTask}
+          onLinkClick={close}
         />
       ),
     })
@@ -603,7 +652,7 @@ function paletteInput({ search, setSearch }: {
 
 /** The results list: the ranked groups, with New task pinned first and the recently-finished
  *  section only in the default view. */
-function paletteResults({ search, searching, recentlyFinished, groups, taskProjectName, showProjectOnTasks, now, selectTask, go, showNewTask }: {
+function paletteResults({ search, searching, recentlyFinished, groups, taskProjectName, showProjectOnTasks, now, selectTask, go, showNewTask, close }: {
   search: string
   searching: boolean
   recentlyFinished: PaletteTask[]
@@ -614,6 +663,7 @@ function paletteResults({ search, searching, recentlyFinished, groups, taskProje
   selectTask: (task: PaletteTask) => void
   go: (to: string) => void
   showNewTask: boolean
+  close: () => void
 }) {
   return (
     // The shadcn default is a flat `max-h-[300px]` — about seven rows, on any monitor. Scaled
@@ -652,6 +702,7 @@ function paletteResults({ search, searching, recentlyFinished, groups, taskProje
           showProject={showProjectOnTasks}
           now={now}
           onSelect={selectTask}
+          onLinkClick={close}
         />
       ) : null}
 
@@ -711,7 +762,15 @@ function resolvePaletteScope(
   }
 }
 
-function PaletteContent({ close, canCreateTask }: { close: () => void; canCreateTask: boolean }) {
+function PaletteContent({
+  close,
+  canCreateTask,
+  onNavigateHostHref,
+}: {
+  close: () => void
+  canCreateTask: boolean
+  onNavigateHostHref: (href: string) => void
+}) {
   const navigate = useNavigate()
   // The UNSCOPED twin, for the handful of targets that live outside every project (`/tasks`).
   const routerNavigate = useRouterNavigate()
@@ -772,23 +831,32 @@ function PaletteContent({ close, canCreateTask }: { close: () => void; canCreate
     return () => clearTimeout(timer)
   }, [search])
   const serverSearch = useRunsSearch(searched)
+  const remoteSearch = usePaletteRemoteSearch(search)
   const serverHits = searching ? serverSearch.data?.runs : undefined
   // Projects whose matches the server capped (hearsay-tools/cezarion#864): said, not silently cut.
-  const cappedProjects = searching && !serverSearch.isPlaceholderData
+  const localCapped = searching && !serverSearch.isPlaceholderData
     ? (serverSearch.data?.truncated ?? []).map((id) => projectNames.get(id) ?? id)
     : []
-  const tasks = React.useMemo(
+  const cappedProjects = [...localCapped, ...remoteSearch.remoteTruncated]
+  const localTasks = React.useMemo(
     () => mergeTasks(runs.data ?? [], runsProjectId, runsIndex.data?.runs, serverHits),
     [runs.data, runsProjectId, runsIndex.data, serverHits],
   )
-  const partitioned = React.useMemo(() => partitionTasks(tasks), [tasks])
+  const tasks = React.useMemo(
+    () => (searching && remoteSearch.remoteTasks.length > 0 ? [...localTasks, ...remoteSearch.remoteTasks] : localTasks),
+    [localTasks, searching, remoteSearch.remoteTasks],
+  )
+  const partitioned = React.useMemo(() => partitionTasks(localTasks), [localTasks])
   // Searching flattens the two task sections into one ranked list — see the Tasks group in
   // `paletteGroups` above.
   const recentlyFinished = searching ? [] : partitioned.recentlyFinished
   const otherTasks = searching ? tasks : partitioned.otherTasks
   const showProjectOnTasks = multiProject
-  const taskProjectName = (task: PaletteTask): string | null =>
-    task.projectId === null ? null : (projectNames.get(task.projectId) ?? null)
+  const taskProjectName = (task: PaletteTask): string | null => {
+    if (task.projectId === null) return null
+    if (task.hostId !== undefined) return remoteSearch.remoteProjectName(task.hostId, task.projectId)
+    return projectNames.get(task.projectId) ?? null
+  }
   const skillUsage = uiState.data?.skillUsage
   const orderedSkills = React.useMemo(
     () => orderSkillsByUsage(skills.data ?? [], skillUsage),
@@ -813,17 +881,19 @@ function PaletteContent({ close, canCreateTask }: { close: () => void; canCreate
     close()
     void projectSwitch.go(projectId)
   }
-  /** A task thread in its OWN project — the one navigation that must ignore the active scope.
-   *  A row with no project id belongs to wherever we already are, which is exactly what an
-   *  unprefixed target means to the scope-wrapping navigate. */
+  /** A task thread in its OWN project — or a full-page link when it lives on a remote host. */
   const selectTask = (task: PaletteTask) => {
     close()
+    if (task.hostId !== undefined && task.projectId !== null) {
+      onNavigateHostHref(hostTaskHref(task.hostId, task.projectId, task.id))
+      return
+    }
     navigate(task.projectId === null ? `/tasks/${task.id}` : scopeTo(task.projectId, `/tasks/${task.id}`))
   }
   const nextTheme = NEXT_THEME[theme]
   const reports = useReportsAvailability() !== 'absent'
 
-  const views = paletteViews({ multiProject, hasProjectScope, health, reports })
+  const views = paletteViews({ multiProject: multiProject || remoteSearch.hasHosts, hasProjectScope, health, reports })
   const groups = paletteGroups({
     views,
     go,
@@ -866,8 +936,15 @@ function PaletteContent({ close, canCreateTask }: { close: () => void; canCreate
         selectTask,
         go,
         showNewTask: hasProjectScope,
+        close,
       })}
       {paletteCappedNote({ cappedProjects })}
+      <HostSearchUnansweredNotice
+        unanswered={remoteSearch.unanswered}
+        error={remoteSearch.searchError}
+        warning={remoteSearch.searchWarning}
+        className="border-t border-border px-3 py-2"
+      />
     </>
   )
 }

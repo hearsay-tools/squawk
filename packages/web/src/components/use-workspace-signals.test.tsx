@@ -6,8 +6,19 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { ProjectsResponse, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 
 import { createQueryClient } from '@/api/query-client'
+import { mainQueryKeys } from '@/api/hosts'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
+import { applyHostsIndexBatch, applyHostsIndexUsage } from '@/api/runs-index-cache'
 import { RUNS_INDEX_RECONCILE_HOLD_MS } from '@/api/runs-index-sync'
+import {
+  makeHostProjectsEntry,
+  makeHostRunEntry,
+  makeHostRunsIndexState,
+  makeHostRunSummary,
+  makeHostsProjectsResponse,
+  makeHostsRunsIndexResponse,
+  makeProject,
+} from '@/test/multi-host.testkit'
 import { useWorkspaceSignals } from './use-workspace-signals'
 
 const project = (id: string) => ({ id, name: id, root: `/repos/${id}`, status: 'ok' })
@@ -98,4 +109,59 @@ it('keeps the shell observer quiet when token and usage fields change', async ()
   await act(async () => vi.advanceTimersByTimeAsync(0))
   expect(result.current?.signals?.get('a')?.inMotion).toBe(0)
   expect(render.mock.calls.length).toBeGreaterThan(before)
+})
+
+describe('useWorkspaceSignals: remote host signals (hearsay-tools/squawk#4541)', () => {
+  it('makes no hosts runs-index request with zero saved hosts', async () => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ localProjects: [makeProject('a')] }))
+    const { result } = renderHook(() => useWorkspaceSignals(), { wrapper })
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(result.current?.hostSignals).toBeUndefined()
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).includes('/hosts/runs-index'))).toBe(false)
+  })
+
+  it('tracks connected host needs-you counts, stays quiet on host-usage ticks, and drops stale hosts', async () => {
+    const hostsProjects = makeHostsProjectsResponse({
+      localProjects: [makeProject('a')],
+      hosts: [makeHostProjectsEntry('alpha', 'connected', [makeProject('api', 'API')], 'Alpha')],
+    })
+    const initialHostsIndex = makeHostsRunsIndexResponse({
+      hosts: [makeHostRunsIndexState('alpha', { state: 'connected', loaded: true, stale: false })],
+      runs: [makeHostRunEntry('alpha', 'api', 'r1', { status: RUN_STATUS.running })],
+    })
+    client.setQueryData(mainQueryKeys.hostsProjects, hostsProjects)
+    client.setQueryData(mainQueryKeys.hostsRunsIndex, initialHostsIndex)
+
+    const render = vi.fn(() => useWorkspaceSignals())
+    const { result } = renderHook(render, { wrapper })
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(result.current?.hostSignals?.byHost.get('alpha')?.get('api')?.inMotion).toBe(1)
+
+    // Usage tick produces zero extra renders and keeps object reference.
+    const rendersBeforeUsage = render.mock.calls.length
+    const snapBeforeUsage = result.current?.hostSignals
+    act(() => client.setQueryData(mainQueryKeys.hostsRunsIndex, applyHostsIndexUsage(initialHostsIndex, 'alpha', 'api', {
+      r1: { cpuPct: 12, rssBytes: 2048, procCount: 1 },
+    })))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(render).toHaveBeenCalledTimes(rendersBeforeUsage)
+    expect(result.current?.hostSignals).toBe(snapBeforeUsage)
+
+    // Host task asks a question -> needsYou rises to 1.
+    const withAsk = applyHostsIndexBatch(initialHostsIndex, [
+      { type: 'change', change: { type: 'run', hostId: 'alpha', project: 'api', seq: 11, run: makeHostRunSummary('r1', { status: RUN_STATUS.waiting }) } },
+    ]).index
+    act(() => client.setQueryData(mainQueryKeys.hostsRunsIndex, withAsk))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(result.current?.hostSignals?.byHost.get('alpha')?.get('api')?.needsYou).toBe(1)
+
+    // Stale host's rows are excluded from counts.
+    act(() => client.setQueryData(mainQueryKeys.hostsRunsIndex, {
+      ...withAsk,
+      hosts: [makeHostRunsIndexState('alpha', { state: 'unreachable', loaded: true, stale: true })],
+    }))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(result.current?.hostSignals?.byHost.has('alpha')).toBe(false)
+    expect(result.current?.hostSignals?.knownHosts.has('alpha')).toBe(false)
+  })
 })

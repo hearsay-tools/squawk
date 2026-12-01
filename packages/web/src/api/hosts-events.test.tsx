@@ -5,7 +5,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { resetHostContextForTests } from '@/lib/host-context'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects } from './hosts'
+import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects, useMainHostsRunsSearch } from './hosts'
 import { resetLiveSession } from './live-coordinator'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
@@ -230,6 +230,91 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     const runs = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.runs
     expect(runs?.find((r) => r.hostId === 'h1')?.title).toBe('H1 fresh')
     expect(runs?.find((r) => r.hostId === 'h2')?.title).toBe('H2 fresh')
+    session.unsubscribe()
+  })
+
+  it('refreshes active host search on reconnect and stateChanged without cancelling an in-flight search across a burst of 10 hosts-changed events', async () => {
+    const sync = hostsRunsIndexSync(client)
+    sync.ready('g1')
+    const source = new EventTarget() as unknown as LiveWorkspaceSource
+    attachHostWorkspaceListeners(source, client, sync)
+    let searchCalls = 0
+    let aborted = 0
+    let hold: ReturnType<typeof createDeferred> | null = null
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (!url.startsWith('/api/v1/hosts/runs-search?')) return Promise.resolve(jsonResponse({}))
+      searchCalls += 1
+      const callNum = searchCalls
+      init?.signal?.addEventListener('abort', () => { aborted += 1 })
+      if (hold) {
+        const pending = hold
+        return pending.promise.then(() => jsonResponse({ runs: [], truncated: [], unanswered: [] }))
+      }
+      return Promise.resolve(jsonResponse({
+        runs: [],
+        truncated: [],
+        unanswered: callNum === 1 ? [{ hostId: 'h1', label: 'Lab 1', state: 'unreachable', reason: 'not-connected' }] : [],
+      }))
+    }))
+
+    const { result } = renderHook(() => useMainHostsRunsSearch('needle', true), { wrapper })
+    await waitFor(() => expect(result.current.data?.unanswered).toHaveLength(1))
+    expect(searchCalls).toBe(1)
+
+    // Reconnect refreshes active search by exact key.
+    await act(async () => { await Promise.all(reconcileMainHosts(client, false)) })
+    await waitFor(() => expect(result.current.data?.unanswered).toEqual([]))
+    expect(searchCalls).toBe(2)
+
+    // indexChanged-only event does not refetch search.
+    emitHostEvent(source, 'hosts-changed', { hostIds: ['h1'], stateChanged: false, indexChanged: true })
+    await act(async () => { await Promise.resolve() })
+    expect(searchCalls).toBe(2)
+
+    // Burst of 10 stateChanged events while refetch is in flight triggers 0 aborts and 1 trailing refresh after it lands.
+    hold = createDeferred()
+    for (let i = 0; i < 10; i += 1) {
+      emitHostEvent(source, 'hosts-changed', { hostIds: ['h1'], stateChanged: true, indexChanged: false })
+    }
+    await waitFor(() => expect(searchCalls).toBe(3))
+    expect(aborted).toBe(0)
+    await act(async () => { hold!.resolve(undefined); hold = null; await Promise.resolve() })
+    await waitFor(() => expect(searchCalls).toBe(4))
+    expect(aborted).toBe(0)
+    sync.stop()
+  })
+
+  it('refreshes active search once under finite transport only when /hosts/projects reports a host state transition', async () => {
+    const session = mountLiveTestSession({ worker: undefined })
+    client = session.client
+    let projectsCalls = 0
+    let searchCalls = 0
+    stubFetchUrls((url) => {
+      if (url === '/api/v1/hosts/projects') {
+        projectsCalls += 1
+        const state = projectsCalls < 3 ? 'unreachable' : 'connected'
+        return jsonResponse(makeHostsProjectsResponse({ hosts: [makeHostProjectsEntry('h1', state, state === 'connected' ? [makeProject('p1', 'p1')] : null, 'Lab 1')] }))
+      }
+      if (url.startsWith('/api/v1/hosts/runs-search?')) {
+        searchCalls += 1
+        return jsonResponse({ runs: [], truncated: [], unanswered: projectsCalls < 3 ? [{ hostId: 'h1', label: 'Lab 1', state: 'unreachable', reason: 'not-connected' }] : [] })
+      }
+      return jsonResponse({})
+    })
+    const { result } = renderHook(() => ({ projects: useMainHostsProjects(), search: useMainHostsRunsSearch('needle', true) }), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(searchCalls).toBe(1)
+    expect(result.current.search.data?.unanswered).toHaveLength(1)
+    // Poll 2: host still unreachable -> search does not re-run.
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    expect(projectsCalls).toBe(2)
+    expect(searchCalls).toBe(1)
+    // Poll 3: host transitioned to connected -> active search refreshes once.
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    expect(projectsCalls).toBe(3)
+    expect(searchCalls).toBe(2)
+    expect(result.current.search.data?.unanswered).toEqual([])
     session.unsubscribe()
   })
 })

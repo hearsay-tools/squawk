@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { HostGatewayErrorCode, HostState } from '@open-mercato/cezar-api-client'
 import { hostGatewayErrorResponseSchema } from '@open-mercato/cezar-api-client/contract/hosts'
@@ -45,6 +45,7 @@ let cachedSnapshot: HostConnectionSnapshot = CONNECTED_SNAPSHOT
 
 const listeners = new Set<() => void>()
 const stateCheckListeners = new Set<(hostId: string) => void>()
+const recoveryListeners = new Set<() => void>()
 const observedResponses = new WeakSet<Response>()
 
 function readBrowserOnline(): boolean {
@@ -142,10 +143,17 @@ function emit(): void {
   }
   syncOnlineManager()
   for (const listener of [...listeners]) listener()
+  if (prev.hostId !== null && prev.hostId === cachedSnapshot.hostId && prev.offline && !cachedSnapshot.offline) {
+    notifyHostRecovered()
+  }
 }
 
 function notifyStateCheckNeeded(hostId: string): void {
   for (const listener of [...stateCheckListeners]) listener(hostId)
+}
+
+function notifyHostRecovered(): void {
+  for (const listener of [...recoveryListeners]) listener()
 }
 
 /** Subscribe to active host connection state transitions. */
@@ -162,6 +170,31 @@ export function onHostStateCheckNeeded(listener: (hostId: string) => void): () =
   return () => {
     stateCheckListeners.delete(listener)
   }
+}
+
+/** Subscribe to active-host recovery transitions (offline/degraded -> connected). */
+export function onHostRecovered(listener: () => void): () => void {
+  recoveryListeners.add(listener)
+  return () => {
+    recoveryListeners.delete(listener)
+  }
+}
+
+/**
+ * True when `error` is a host-connectivity failure: a host-offline gateway error code, a status-0
+ * transport `ApiError` from a host-routed call, or an error wrapping one via `cause`. Genuine
+ * remote HTTP errors (e.g. 400, 409, 500) and unrelated JS errors return `false`.
+ */
+export function isHostConnectionError(error: unknown, depth = 0): boolean {
+  if (isHostGatewayOfflineError(error)) return true
+  if (error instanceof Error) {
+    const api = error as { name?: unknown; status?: unknown; hostId?: unknown }
+    if (api.name === 'ApiError' && api.status === 0 && (getActiveHostId() !== null || typeof api.hostId === 'string')) {
+      return true
+    }
+    if (depth < 4 && error.cause !== undefined) return isHostConnectionError(error.cause, depth + 1)
+  }
+  return false
 }
 
 /** Read the current connection snapshot for the active host. */
@@ -217,12 +250,17 @@ export function reportHostGatewayError(hostId: string, code: HostGatewayErrorCod
 /** Record a successful `2xx` gateway response for `hostId`, clearing any offline mark. */
 export function reportHostConnected(hostId: string): void {
   if (hostId !== getActiveHostId()) return
+  const wasOffline = cachedSnapshot.hostId === hostId && cachedSnapshot.offline
+  const hadTransientUnreachable = !wasOffline && consecutiveUnreachable > 0
   currentHostId = hostId
   currentGateway409Code = null
   currentGatewayErrorAt = 0
   consecutiveUnreachable = 0
   currentReportedState = 'connected'
   emit()
+  // `emit()` notifies recovery when `offline` transitions true -> false; a single transient
+  // `502 host-unreachable` never flipped `offline`, so notify recovery here when it clears.
+  if (hadTransientUnreachable) notifyHostRecovered()
 }
 
 /**
@@ -245,20 +283,24 @@ export function syncMainHostState(
 ): void {
   if (hostId !== getActiveHostId()) return
   const previousReportedState = currentReportedState
+  const hadTransientUnreachable = !cachedSnapshot.offline && consecutiveUnreachable > 0
   currentHostId = hostId
   currentReportedState = state
   const newerFetch =
     fetchGen !== undefined
       ? fetchGen > gatewayErrorAtHostsGen
       : dataUpdatedAt > currentGatewayErrorAt
+  let clearedTransient = false
   if (state === 'connected' && newerFetch) {
     currentGateway409Code = null
     if (previousReportedState !== 'connected') {
       currentGatewayErrorAt = 0
       consecutiveUnreachable = 0
+      clearedTransient = hadTransientUnreachable
     }
   }
   emit()
+  if (clearedTransient && !cachedSnapshot.offline) notifyHostRecovered()
 }
 
 /**
@@ -288,8 +330,10 @@ export function observeGatewayResponse(url: string, response: Response, parsedEr
   }
   // A non-gateway error (e.g. remote 404 or 400) proves the tunnel reached the remote server.
   if (response.status >= 400 && response.status < 500) {
+    const hadTransientUnreachable = !cachedSnapshot.offline && consecutiveUnreachable > 0
     consecutiveUnreachable = 0
     emit()
+    if (hadTransientUnreachable) notifyHostRecovered()
   }
 }
 
@@ -300,6 +344,13 @@ export function useHostConnection(): HostConnectionSnapshot {
 /** True when viewing a remote host whose gateway/supervisor currently reports non-connected. */
 export function useHostOffline(): boolean {
   return useHostConnection().offline
+}
+
+/** Run `onRecover` whenever the active remote host recovers from an offline or unreachable state. */
+export function useOnHostRecover(onRecover: () => void): void {
+  const callbackRef = useRef(onRecover)
+  callbackRef.current = onRecover
+  useEffect(() => onHostRecovered(() => callbackRef.current()), [])
 }
 
 /** Reset module state for test isolation. */

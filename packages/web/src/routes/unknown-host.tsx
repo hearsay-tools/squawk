@@ -26,7 +26,7 @@ export function UnknownHostRoute({
   const ordered = orderHosts(hosts)
 
   return (
-    <ReadingPage route="unknown-host" density="empty">
+    <ReadingPage route="unknown-host" density="empty" flushPadding>
       <CenteredState
         icon={<ServerOffIcon />}
         tone="neutral"

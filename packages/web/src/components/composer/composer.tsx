@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { putUiState } from '@/api/client'
+import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { queryKeys, useRunnerSkills, useUiState } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { toast } from '@/components/ui/toaster'
@@ -364,7 +365,14 @@ export function Composer(props: ComposerProps) {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const [submissionError, setSubmissionError] = useState<string | null>(null)
+  const [submissionErrorState, setSubmissionErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | null>(null)
+  const submissionError = submissionErrorState?.message ?? null
+  const setSubmissionError = useCallback((message: string | null, clearOnHostRecovery = false) => {
+    setSubmissionErrorState(message === null ? null : { message, clearOnHostRecovery })
+  }, [])
+  useOnHostRecover(() => {
+    setSubmissionErrorState((current) => (current?.clearOnHostRecovery ? null : current))
+  })
   const editsBlocked = () => composerEditsBlocked(stopPendingRef.current, retainDraftUntilSuccess, busyRef.current)
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
   const [menuValue, setMenuValue] = useState('')
@@ -555,9 +563,10 @@ export function Composer(props: ComposerProps) {
       )
     } catch (error) {
       if (!mounted.current && retainDraftUntilSuccess) return
+      const clearOnHostRecovery = isHostConnectionError(error)
       composerRestoreFailedDraft(
         retainDraftUntilSuccess, restoreOnError, composerErrorMessage(error), messageText, messageImages,
-        setSubmissionError, setText, setImages,
+        (message) => setSubmissionError(message, clearOnHostRecovery), setText, setImages,
       )
     } finally {
       busyRef.current = false
@@ -566,7 +575,7 @@ export function Composer(props: ComposerProps) {
         setBusy(false)
       }
     }
-  }, [sendRefused, onSubmit, retainDraftUntilSuccess, clearOnSuccess, onPendingChange, setText])
+  }, [sendRefused, onSubmit, retainDraftUntilSuccess, clearOnSuccess, onPendingChange, setSubmissionError, setText])
 
   /** Returns whether the send started: false when `sendRefused` (disabled, stopping, busy, empty). */
   const submitDraft = useCallback(() => {
@@ -599,7 +608,9 @@ export function Composer(props: ComposerProps) {
     try {
       await onStop?.()
     } catch (error) {
-      if (mounted.current) setSubmissionError(composerErrorMessage(error))
+      if (mounted.current) {
+        setSubmissionError(composerErrorMessage(error), isHostConnectionError(error))
+      }
     } finally {
       busyRef.current = false
       if (mounted.current) {

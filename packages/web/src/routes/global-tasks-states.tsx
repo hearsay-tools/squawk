@@ -4,12 +4,19 @@ import type { GroupBy } from '@/lib/global-tasks'
 import { Link } from 'react-router'
 import { ArchiveIcon, LayersIcon, XIcon } from '@/components/design-icons'
 import { AlertCircleIcon, ListChecksIcon, SearchXIcon } from 'lucide-react'
-import type { HostState } from '@open-mercato/cezar-api-client'
+import type { HostSearchUnanswered, HostState } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
-import { HostStalePill, HostStatePill } from '@/components/host-state-pill'
+import { RelativeTime } from '@/components/data-primitives'
+import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
+import { HostBadge, HostStalePill, HostStatePill } from '@/components/host-state-pill'
 import { Pill } from '@/components/pill'
+import { StatusDot } from '@/components/status-dot'
+import { deriveAttention } from '@/lib/attention'
+import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
-import type { ListView } from '@/lib/task-groups'
+import { runStatusPresentation } from '@/lib/status-semantics'
+import { runTitle, type ListView } from '@/lib/task-groups'
+import type { ExtraHostSearchHit } from './global-tasks-hosts'
 
 export interface HostIndexStatusEntry {
   id: string
@@ -36,16 +43,27 @@ function hostStatusDescription(entry: HostIndexStatusEntry): string {
 export function HostIndexStatusStrip({
   entries,
   excludedBulkHosts = [],
+  searchUnanswered = [],
+  searchTruncated = [],
+  searchError = false,
+  searchWarning,
   error,
   onRetry,
 }: {
   entries: readonly HostIndexStatusEntry[]
   /** Remote hosts left out of bulk actions because they are not connected and live. */
   excludedBulkHosts?: readonly string[]
+  /** Saved remote hosts that did not answer the active search query. */
+  searchUnanswered?: readonly HostSearchUnanswered[]
+  /** Remote host projects whose server search matches were capped by `limit`. */
+  searchTruncated?: readonly string[]
+  searchError?: boolean | undefined
+  searchWarning?: string | undefined
   error?: string | undefined
   onRetry?: (() => void) | undefined
 }) {
-  if (entries.length === 0 && excludedBulkHosts.length === 0 && !error) return null
+  const hasSearchNotice = searchUnanswered.length > 0 || searchTruncated.length > 0 || searchError || Boolean(searchWarning)
+  if (entries.length === 0 && excludedBulkHosts.length === 0 && !error && !hasSearchNotice) return null
   return (
     <div
       data-slot="global-hosts-status"
@@ -88,12 +106,72 @@ export function HostIndexStatusStrip({
           <span>{hostStatusDescription(entry)}</span>
         </div>
       ))}
+      <HostSearchUnansweredNotice
+        unanswered={searchUnanswered}
+        error={searchError}
+        warning={searchWarning}
+        className="text-muted-foreground"
+      />
+      {searchTruncated.length > 0 ? (
+        <p data-slot="host-search-truncated" role="status" className="text-muted-foreground">
+          More matches in {searchTruncated.join(', ')}. Type more to narrow them.
+        </p>
+      ) : null}
       {excludedBulkHosts.length > 0 ? (
         <p data-slot="global-bulk-excluded-hosts" className="text-muted-foreground">
           Bulk actions skip hosts that are not live: {excludedBulkHosts.join(', ')}.
         </p>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * Read-only list of remote server-search hits that were outside the loaded host index snapshot
+ * (for example older archived runs past a host's index window). Kept outside the live table so
+ * deleted/archived index rows never reappear and row events incur zero merge work.
+ */
+export function HostSearchMoreMatches({
+  hits,
+  now,
+}: {
+  hits: readonly ExtraHostSearchHit[]
+  now: number
+}) {
+  if (hits.length === 0) return null
+  return (
+    <section
+      data-slot="host-search-more-matches"
+      aria-labelledby="host-search-more-matches-heading"
+      className="rounded-lg border border-border bg-card p-4"
+    >
+      <h2 id="host-search-more-matches-heading" className="text-sm font-semibold text-foreground">
+        More matches on hosts
+      </h2>
+      <div className="mt-2 flex flex-col divide-y divide-border">
+        {hits.map(({ run, hostLabel, projectName }) => {
+          const attention = runStatusPresentation(run, deriveAttention(run))
+          const href = hostTaskHref(run.hostId, run.projectId, run.id)
+          return (
+            <a
+              key={`${run.hostId}/${run.projectId}/${run.id}`}
+              href={href}
+              data-slot="host-search-extra-row"
+              data-host-id={run.hostId}
+              data-project-id={run.projectId}
+              data-run-id={run.id}
+              className="flex min-h-11 items-center gap-2.5 py-2 text-sm text-foreground hover:text-accent-text"
+            >
+              <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={attention.label} role="img" />
+              <span className="min-w-0 flex-1 truncate font-medium">{runTitle(run)}</span>
+              <HostBadge label={hostLabel} hostId={run.hostId} />
+              <span className="shrink-0 truncate text-xs text-soft-foreground max-sm:hidden">{projectName}</span>
+              <RelativeTime iso={run.finishedAt ?? run.createdAt} now={now} className="shrink-0 text-xs text-soft-foreground" />
+            </a>
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
