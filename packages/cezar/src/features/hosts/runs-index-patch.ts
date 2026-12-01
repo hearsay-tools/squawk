@@ -293,10 +293,10 @@ export class HostIndexStore {
   }
 
   /** Apply one project's live usage tick in O(live runs) without invalidating sort order. */
-  applyUsage(project: string, usage: Readonly<Record<string, ProcessUsage>>): boolean {
+  applyUsage(project: string, usage: Readonly<Record<string, ProcessUsage>>): HostRunIndexEntry[] {
     const prevLive = this.liveUsageKeysByProject.get(project);
     const nextLive = new Set<string>();
-    let changed = false;
+    const updatedRows: HostRunIndexEntry[] = [];
 
     for (const [runId, sample] of Object.entries(usage)) {
       const key = hostRowKey(project, runId);
@@ -307,7 +307,7 @@ export class HostIndexStore {
       const updated: HostRunIndexEntry = { ...row, usage: sample };
       this.rowsByKey.set(key, updated);
       this.updateSortedSlotInPlace(key, updated);
-      changed = true;
+      updatedRows.push(updated);
     }
 
     if (prevLive) {
@@ -318,14 +318,14 @@ export class HostIndexStore {
         const { usage: _dropped, ...rest } = row;
         this.rowsByKey.set(key, rest);
         this.updateSortedSlotInPlace(key, rest);
-        changed = true;
+        updatedRows.push(rest);
       }
     }
 
     if (nextLive.size > 0) this.liveUsageKeysByProject.set(project, nextLive);
     else this.liveUsageKeysByProject.delete(project);
 
-    return changed;
+    return updatedRows;
   }
 
   private updateSortedSlotInPlace(key: string, row: HostRunIndexEntry): void {
@@ -765,16 +765,42 @@ export async function parseHostSnapshotInSlices(
   };
 }
 
+/** Linear k-way merge of already newest-first host stores (no full re-sort). */
 export function mergeSortedHostStores(stores: readonly HostIndexStore[]): HostRunIndexEntry[] {
-  if (stores.length === 0) return [];
-  if (stores.length === 1) return [...stores[0]!.getSortedRuns()];
-  const merged: HostRunIndexEntry[] = [];
+  const lists: Array<readonly HostRunIndexEntry[]> = [];
+  let total = 0;
   for (const store of stores) {
-    for (const row of store.getSortedRuns()) {
-      merged.push(row);
+    const sorted = store.getSortedRuns();
+    if (sorted.length > 0) {
+      lists.push(sorted);
+      total += sorted.length;
     }
   }
-  merged.sort(compareCreatedAtDesc);
+  if (lists.length === 0) return [];
+  if (lists.length === 1) return [...lists[0]!];
+
+  const merged: HostRunIndexEntry[] = [];
+  const cursors = new Int32Array(lists.length);
+  const kCount = lists.length;
+
+  for (let out = 0; out < total; out += 1) {
+    let bestIdx = -1;
+    let bestCreatedAt = '';
+    for (let k = 0; k < kCount; k += 1) {
+      const list = lists[k]!;
+      const pos = cursors[k]!;
+      if (pos < list.length) {
+        const ts = list[pos]!.createdAt;
+        if (bestIdx === -1 || ts > bestCreatedAt) {
+          bestIdx = k;
+          bestCreatedAt = ts;
+        }
+      }
+    }
+    const winnerPos = cursors[bestIdx]!;
+    merged.push(lists[bestIdx]![winnerPos]!);
+    cursors[bestIdx] = winnerPos + 1;
+  }
   return merged;
 }
 

@@ -155,6 +155,16 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       expect(Object.keys(host)).not.toEqual(expect.arrayContaining(['reason', 'sshAlias', 'port', 'installId', 'kind', 'addedAt']));
     }
 
+    // Usage tick updates cached merged runs without mutating earlier snapshot references or changing order.
+    const snapBeforeUsage = manager.getSnapshot();
+    remoteA.latestStream()!.send('usage', { project: 'shared-proj', usage: { [localRun.id]: { cpuPct: 22, rssBytes: 2048, procCount: 1 } } });
+    await flushMicrotasks();
+    const snapAfterUsage = manager.getSnapshot();
+    expect(snapBeforeUsage.runs[1]?.usage).toBeUndefined();
+    expect(snapAfterUsage.runs[1]?.usage).toEqual({ cpuPct: 22, rssBytes: 2048, procCount: 1 });
+    expect(snapAfterUsage.runs.map((r) => [r.hostId, r.id])).toEqual(snapBeforeUsage.runs.map((r) => [r.hostId, r.id]));
+    summaryFeed.clear();
+
     // Event applied right before and right after a ?hostId= read fences strictly with eventSeq.
     remoteA.latestStream()!.send('run-summary', {
       project: 'shared-proj', seq: 3, relationships: 'r3',

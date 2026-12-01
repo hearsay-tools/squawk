@@ -24,9 +24,15 @@ import type {
 } from '../../core/server-hook-registry.ts';
 import type { HostIndexChange } from './runs-index-patch.ts';
 
+function flattenAscii(value: string): string {
+  // Flatten V8 ConsString (e.g. from `randomUUID()`) into a sequential 1-byte string once so
+  // `JSON.stringify` of large index snapshots stays on V8's FastJsonStringifier path.
+  return Buffer.from(value, 'utf8').toString('utf8');
+}
+
 function createNoopSummaryFeed(): ServerWorkspaceSummaryFeedPort {
   return {
-    generation: randomUUID(),
+    generation: flattenAscii(randomUUID()),
     emitSummary: () => undefined,
     hasSummarySubscribers: () => false,
   };
@@ -35,6 +41,7 @@ function createNoopSummaryFeed(): ServerWorkspaceSummaryFeedPort {
 export class HostIndexEventPublisher {
   private readonly workspaceEvents: ServerWorkspaceEventsPort;
   private readonly summaryFeed: ServerWorkspaceSummaryFeedPort;
+  private readonly flatGeneration: string;
   private readonly coalesceMs: number;
 
   private hostEventSeq = 0;
@@ -51,10 +58,11 @@ export class HostIndexEventPublisher {
     this.workspaceEvents = workspaceEvents;
     this.coalesceMs = coalesceMs;
     this.summaryFeed = summaryFeed ?? createNoopSummaryFeed();
+    this.flatGeneration = flattenAscii(this.summaryFeed.generation);
   }
 
   get generation(): string {
-    return this.summaryFeed.generation;
+    return this.flatGeneration;
   }
 
   currentEventSeq(): number {

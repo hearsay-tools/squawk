@@ -13,12 +13,13 @@
  *   node --expose-gc --import tsx packages/cezar/scripts/benchmark-hosts-runs-index.ts
  *   node --expose-gc --import tsx packages/cezar/scripts/benchmark-hosts-runs-index.ts --json
  */
+import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
+import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import {
   HOSTS_CHANGED_EVENT,
@@ -413,19 +414,96 @@ async function measureHeapUsed(): Promise<number | null> {
   return process.memoryUsage().heapUsed;
 }
 
-function createEventLoopProbe(): { start(): void; stopMs(): Promise<number> } {
-  const hist = monitorEventLoopDelay({ resolution: 1 });
+interface IsolatedHttpClient {
+  get(url: string): Promise<{ status: number; elapsedMs: number; bytes: number }>;
+  close(): void;
+}
+
+/**
+ * Persistent child-process HTTP reader so `monitorEventLoopDelay` on the main server process
+ * measures only the main server's event-loop block (never client-side `fetch`/`res.text()` work).
+ */
+function createIsolatedHttpClient(): IsolatedHttpClient {
+  const script = `
+    import { createInterface } from 'node:readline';
+    import { performance } from 'node:perf_hooks';
+    const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    for await (const line of rl) {
+      const url = line.trim();
+      if (!url) continue;
+      const t0 = performance.now();
+      const res = await fetch(url);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const elapsedMs = performance.now() - t0;
+      process.stdout.write(JSON.stringify({ status: res.status, elapsedMs, bytes: buf.byteLength }) + '\\n');
+    }
+  `;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  let buf = '';
+  const pending: Array<(result: { status: number; elapsedMs: number; bytes: number }) => void> = [];
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    buf += chunk;
+    for (;;) {
+      const nl = buf.indexOf('\n');
+      if (nl === -1) break;
+      const line = buf.slice(0, nl);
+      buf = buf.slice(nl + 1);
+      const resolve = pending.shift();
+      if (resolve) resolve(JSON.parse(line) as { status: number; elapsedMs: number; bytes: number });
+    }
+  });
   return {
-    start() {
-      hist.reset();
-      hist.enable();
+    get(url: string) {
+      return new Promise((resolve, reject) => {
+        if (child.exitCode !== null) {
+          reject(new Error(`Isolated HTTP client exited early with code ${child.exitCode}`));
+          return;
+        }
+        pending.push(resolve);
+        child.stdin.write(`${url}\n`);
+      });
+    },
+    close() {
+      child.stdin.end();
+      child.kill();
+    },
+  };
+}
+
+/**
+ * Measures the longest synchronous block of the main server's event loop using a 1 ms `setInterval`
+ * heartbeat (unlike `monitorEventLoopDelay`, which can miss a synchronous HTTP `onread` stall on
+ * the first wake after `reset()`).
+ */
+function createEventLoopProbe(): { start(): Promise<void>; stopMs(): Promise<number> } {
+  let maxBlockMs = 0;
+  let lastTick = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  return {
+    async start() {
+      maxBlockMs = 0;
+      lastTick = performance.now();
+      timer = setInterval(() => {
+        const now = performance.now();
+        const lagMs = Math.max(0, now - lastTick - 1);
+        if (lagMs > maxBlockMs) maxBlockMs = lagMs;
+        lastTick = now;
+      }, 1);
+      timer.unref();
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      maxBlockMs = 0;
+      lastTick = performance.now();
     },
     async stopMs() {
-      // Yield two macrotasks so libuv's check phase records the synchronous stall that just ended.
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      hist.disable();
-      return hist.max / 1e6;
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      if (timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+      return maxBlockMs;
     },
   };
 }
@@ -515,7 +593,12 @@ async function addBenchHost(mainOrigin: string, hostId: string, label: string): 
   if (addRes.status !== 201) throw new Error(`POST /api/v1/hosts failed: ${addRes.status}`);
 }
 
-async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: number): Promise<BenchRowResult> {
+async function runCell(
+  hostsCount: number,
+  rowsPerHost: number,
+  eventSamples: number,
+  httpClient: IsolatedHttpClient,
+): Promise<BenchRowResult> {
   const harness = await createBenchHarness('hsq-bench-hosts-', hostsCount, rowsPerHost);
   const { workspaceEvents, stubs, server, mainOrigin } = harness;
 
@@ -528,8 +611,8 @@ async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: nu
       const loadedPromise = waitForHostIndexLoaded(workspaceEvents, stub.hostId);
 
       // Add one host at a time via the real HTTP route so each host's first read is measured cleanly.
+      await probe.start();
       await addBenchHost(mainOrigin, stub.hostId, `Host ${stub.hostId}`);
-      probe.start();
       let loadTimer: ReturnType<typeof setTimeout> | undefined;
       const finishedAt = await Promise.race([
         loadedPromise,
@@ -551,43 +634,47 @@ async function runCell(hostsCount: number, rowsPerHost: number, eventSamples: nu
     const heapWithHosts = await measureHeapUsed();
 
     // Measure GET /api/v1/hosts/runs-index cold (first read, builds merged sorted array) and warm
-    // (cached merged array, JSON serialization only) while all hosts are fresh (`stale: false`).
+    // (cached merged array, JSON serialization only) from an isolated child HTTP client.
     const { getIndexColdMs, getIndexWarmMs, getIndexBytes } = await (async () => {
-      const tCold0 = performance.now();
-      const coldRes = await fetch(`${mainOrigin}/api/v1/hosts/runs-index`);
-      const coldText = await coldRes.text();
-      const coldMs = performance.now() - tCold0;
-      if (coldRes.status !== 200) throw new Error(`GET /api/v1/hosts/runs-index failed: ${coldRes.status}`);
-      const bytes = Buffer.byteLength(coldText, 'utf8');
-
-      const tWarm0 = performance.now();
-      const warmRes = await fetch(`${mainOrigin}/api/v1/hosts/runs-index`);
-      await warmRes.text();
-      const warmMs = performance.now() - tWarm0;
-      return { getIndexColdMs: coldMs, getIndexWarmMs: warmMs, getIndexBytes: bytes };
+      const cold = await httpClient.get(`${mainOrigin}/api/v1/hosts/runs-index`);
+      if (cold.status !== 200) throw new Error(`GET /api/v1/hosts/runs-index failed: ${cold.status}`);
+      const warm = await httpClient.get(`${mainOrigin}/api/v1/hosts/runs-index`);
+      if (warm.status !== 200) throw new Error(`GET /api/v1/hosts/runs-index warm failed: ${warm.status}`);
+      return { getIndexColdMs: cold.elapsedMs, getIndexWarmMs: warm.elapsedMs, getIndexBytes: cold.bytes };
     })();
 
-    // Measure GET /api/v1/hosts/runs-index right after a single live `usage` tick on host-0
-    // (verifies in-place usage update without re-sorting and delta relay via ?runs=summary).
+    // Measure GET /api/v1/hosts/runs-index right after a single live `usage` tick on host-0.
+    // Wait on either the `?runs=summary` `host-usage` delta event (current) or `hosts-changed`
+    // (baseline commit 34923c5c) so this exact script runs unmodified on both commits.
     const stub0 = stubs[0]!;
     const sseClient = await openSummarySseClient(mainOrigin);
     try {
+      let offLegacy: (() => void) | undefined;
+      const legacyUsage = new Promise<number>((resolve) => {
+        offLegacy = workspaceEvents.on((event, data) => {
+          if (event !== HOSTS_CHANGED_EVENT) return;
+          const payload = data as { hostIds?: string[]; indexChanged?: boolean } | null;
+          if (!payload?.hostIds?.includes(stub0.hostId) || !payload.indexChanged) return;
+          offLegacy?.();
+          resolve(performance.now());
+        });
+      });
       const usageRelayed = sseClient.waitForEvent(HOST_USAGE_EVENT, 1, 10_000);
       const firstRowId = makeRealisticSummary(0, 0, Date.parse('2026-12-01T00:00:00.000Z')).id;
       stub0.sendSse('usage', {
         project: 'project-0',
         usage: { [firstRowId]: { cpuPct: 12.5, rssBytes: 128 * 1024 * 1024, procCount: 2 } },
       });
-      await usageRelayed;
+      await Promise.race([usageRelayed, legacyUsage]);
+      offLegacy?.();
     } finally {
       sseClient.close();
     }
     const usageGetProbe = createEventLoopProbe();
-    usageGetProbe.start();
-    const tUsage0 = performance.now();
-    const usageRes = await fetch(`${mainOrigin}/api/v1/hosts/runs-index`);
-    await usageRes.text();
-    const getIndexAfterUsageMs = performance.now() - tUsage0;
+    await usageGetProbe.start();
+    const usageRes = await httpClient.get(`${mainOrigin}/api/v1/hosts/runs-index`);
+    if (usageRes.status !== 200) throw new Error(`GET after usage failed: ${usageRes.status}`);
+    const getIndexAfterUsageMs = usageRes.elapsedMs;
     const getIndexAfterUsageBlockMs = await usageGetProbe.stopMs();
 
     // Measure one SSE `run-summary` event applied via a batch of `eventSamples` frames followed
@@ -697,7 +784,12 @@ async function runTenKEventsMemoryBench(rowsPerHost: number, eventsCount: number
   }
 }
 
-async function runRelayAndPerHostBench(rowsPerHost: number, runningTasks = 5, bursts = 100): Promise<RelayAndPerHostBenchResult> {
+async function runRelayAndPerHostBench(
+  rowsPerHost: number,
+  httpClient: IsolatedHttpClient,
+  runningTasks = 5,
+  bursts = 100,
+): Promise<RelayAndPerHostBenchResult> {
   const harness = await createBenchHarness('hsq-bench-relay-', 2, rowsPerHost);
   const { workspaceEvents, stubs, mainOrigin } = harness;
 
@@ -709,16 +801,14 @@ async function runRelayAndPerHostBench(rowsPerHost: number, runningTasks = 5, bu
       stub.releasePayload();
     }
 
-    // Measure single-host GET /api/v1/hosts/runs-index?hostId=host-0 at 20,000 rows while 2 hosts are loaded.
+    // Measure single-host GET /api/v1/hosts/runs-index?hostId=host-0 at 20,000 rows from the isolated client.
     const perHostProbe = createEventLoopProbe();
-    perHostProbe.start();
-    const tGet0 = performance.now();
-    const perHostRes = await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=host-0`);
-    const perHostText = await perHostRes.text();
-    const perHostGetMs = performance.now() - tGet0;
+    await perHostProbe.start();
+    const perHostRes = await httpClient.get(`${mainOrigin}/api/v1/hosts/runs-index?hostId=host-0`);
+    const perHostGetMs = perHostRes.elapsedMs;
     const perHostGetBlockMs = await perHostProbe.stopMs();
     if (perHostRes.status !== 200) throw new Error(`GET ?hostId=host-0 failed: ${perHostRes.status}`);
-    const perHostGetBytes = Buffer.byteLength(perHostText, 'utf8');
+    const perHostGetBytes = perHostRes.bytes;
 
     // Measure relaying a live workload for 1 host with `runningTasks` running tasks
     // (`bursts` rounds x (`runningTasks` run-summary updates + 1 usage tick across all 5 running tasks)).
@@ -793,6 +883,7 @@ async function main(): Promise<void> {
     options: {
       json: { type: 'boolean', default: false },
       events: { type: 'string', default: '200' },
+      'skip-relay': { type: 'boolean', default: false },
     },
   });
   const eventSamples = Number(values.events);
@@ -802,6 +893,7 @@ async function main(): Promise<void> {
 
   const emptyPlugins = mkdtempSync(join(tmpdir(), 'hsq-bench-plugins-'));
   const bootHome = mkdtempSync(join(tmpdir(), 'hsq-bench-boot-home-'));
+  const httpClient = createIsolatedHttpClient();
   delete process.env.HSQ_REMOTE;
   delete process.env.CEZ_REMOTE;
   process.env.HSQ_HOME = process.env.CEZ_HOME = bootHome;
@@ -810,8 +902,8 @@ async function main(): Promise<void> {
   installWindowsIdentityStore();
   try {
     await bootRuntime({ pluginsDir: emptyPlugins });
-    // Brief warmup cell to settle JIT and plugin paths before timed cells.
-    await runCell(1, 200, 20);
+    // Brief warmup cell to settle JIT, plugin paths, and the child HTTP client before timed cells.
+    await runCell(1, 200, 20, httpClient);
 
     const hostCounts = [1, 3, 8] as const;
     const rowCounts = [1_000, 5_000, 20_000] as const;
@@ -820,13 +912,15 @@ async function main(): Promise<void> {
     // heapUsed deltas of 1,000-row cells, then sort output by (hosts, rowsPerHost).
     for (const rowsPerHost of rowCounts) {
       for (const hosts of hostCounts) {
-        results.push(await runCell(hosts, rowsPerHost, eventSamples));
+        results.push(await runCell(hosts, rowsPerHost, eventSamples, httpClient));
       }
     }
     results.sort((a, b) => a.hosts - b.hosts || a.rowsPerHost - b.rowsPerHost);
 
     const tenKEvents = await runTenKEventsMemoryBench(20_000, 10_000);
-    const relayAndPerHost = await runRelayAndPerHostBench(20_000, 5, 100);
+    const relayAndPerHost = values['skip-relay']
+      ? null
+      : await runRelayAndPerHostBench(20_000, httpClient, 5, 100);
 
     if (values.json) {
       console.log(JSON.stringify({ node: process.version, results, tenKEvents, relayAndPerHost }, null, 2));
@@ -840,17 +934,20 @@ async function main(): Promise<void> {
         `\n10,000 applied events (1 host x ${tenKEvents.rowsPerHost.toLocaleString('en-US')} rows): `
         + `before=${beforeText}, after=${afterText}, delta=${deltaText}`,
       );
-      console.log(
-        `Per-host GET ?hostId=host-0 (${relayAndPerHost.rowsPerHost.toLocaleString('en-US')} rows): `
-        + `${relayAndPerHost.perHostGetMs.toFixed(1)} ms (block ${relayAndPerHost.perHostGetBlockMs.toFixed(1)} ms), `
-        + `${(relayAndPerHost.perHostGetBytes / (1024 * 1024)).toFixed(2)} MiB (${relayAndPerHost.perHostGetBytes.toLocaleString('en-US')} B)`,
-      );
-      console.log(
-        `Relayed delta events (1 host, ${relayAndPerHost.runningTasks} running tasks, ${relayAndPerHost.relayedEvents} events): `
-        + `${relayAndPerHost.relayEventsPerSec.toFixed(0)} events/s, ${relayAndPerHost.relayPerEventUs.toFixed(1)} µs/event`,
-      );
+      if (relayAndPerHost) {
+        console.log(
+          `Per-host GET ?hostId=host-0 (${relayAndPerHost.rowsPerHost.toLocaleString('en-US')} rows): `
+          + `${relayAndPerHost.perHostGetMs.toFixed(1)} ms (block ${relayAndPerHost.perHostGetBlockMs.toFixed(1)} ms), `
+          + `${(relayAndPerHost.perHostGetBytes / (1024 * 1024)).toFixed(2)} MiB (${relayAndPerHost.perHostGetBytes.toLocaleString('en-US')} B)`,
+        );
+        console.log(
+          `Relayed delta events (1 host, ${relayAndPerHost.runningTasks} running tasks, ${relayAndPerHost.relayedEvents} events): `
+          + `${relayAndPerHost.relayEventsPerSec.toFixed(0)} events/s, ${relayAndPerHost.relayPerEventUs.toFixed(1)} µs/event`,
+        );
+      }
     }
   } finally {
+    httpClient.close();
     rmSync(emptyPlugins, { recursive: true, force: true });
     rmSync(bootHome, { recursive: true, force: true });
   }

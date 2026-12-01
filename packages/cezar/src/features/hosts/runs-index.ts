@@ -744,9 +744,12 @@ export class HostRunsIndexManager {
     if (!loadedSameGen || reader.refreshInFlight) {
       reader.pendingUsage.set(project, usage);
     }
-    if (loadedSameGen && tracked.store.applyUsage(project, usage)) {
-      this.bumpVersion();
-      this.events.publishUsageDelta(tracked.id, project, usage);
+    if (loadedSameGen) {
+      const updatedRows = tracked.store.applyUsage(project, usage);
+      if (updatedRows.length > 0) {
+        this.applyUsageToMergedCache(tracked.id, project, updatedRows);
+        this.events.publishUsageDelta(tracked.id, project, usage);
+      }
     }
   }
 
@@ -855,7 +858,7 @@ export class HostRunsIndexManager {
     }
     reader.removedProjectsDuringFetch.clear();
     for (const [project, usage] of reader.pendingUsage) {
-      if (tracked.store.applyUsage(project, usage)) changed = true;
+      if (tracked.store.applyUsage(project, usage).length > 0) changed = true;
     }
     reader.pendingUsage.clear();
     return changed;
@@ -922,6 +925,37 @@ export class HostRunsIndexManager {
       if (reader.refreshAbort === timed.controller) reader.refreshAbort = undefined;
       timed.cleanup();
     }
+  }
+
+  private applyUsageToMergedCache(
+    hostId: string,
+    project: string,
+    updatedRows: readonly HostRunIndexEntry[],
+  ): void {
+    if (this.cachedMergedVersion !== this.dataVersion || this.cachedMergedRuns.length === 0) {
+      this.bumpVersion();
+      return;
+    }
+    const byId = new Map<string, HostRunIndexEntry>();
+    for (const row of updatedRows) byId.set(row.id, row);
+    const next = this.cachedMergedRuns.slice();
+    let remaining = byId.size;
+    for (let i = 0; i < next.length && remaining > 0; i += 1) {
+      const current = next[i]!;
+      if (current.hostId !== hostId || current.projectId !== project) continue;
+      const replacement = byId.get(current.id);
+      if (replacement !== undefined) {
+        next[i] = replacement;
+        remaining -= 1;
+      }
+    }
+    if (remaining > 0) {
+      this.bumpVersion();
+      return;
+    }
+    this.dataVersion += 1;
+    this.cachedMergedRuns = next;
+    this.cachedMergedVersion = this.dataVersion;
   }
 
   private bumpVersion(): void {

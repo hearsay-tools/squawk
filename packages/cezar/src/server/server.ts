@@ -307,7 +307,8 @@ export function createApp(deps: ServerDeps) {
   });
   // Workspace-level SSE bus (step 2.8) — the registry mutators and the
   // checkout flow (Phase 4) emit here; /api/workspace/events relays.
-  const serverGeneration = randomUUID();
+  // Flatten V8 ConsString from randomUUID() so JSON.stringify of large index snapshots stays on FastJsonStringifier.
+  const serverGeneration = Buffer.from(randomUUID(), 'utf8').toString('utf8');
   const checkoutProgress = new CheckoutProgressCache();
   const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
 
