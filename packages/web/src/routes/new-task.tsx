@@ -287,7 +287,7 @@ export function NewTaskRoute() {
               hasGit={hasGit}
               runMode={runMode}
               webhook={{ targets: webhook.webhookTargets, on: webhook.notifyOn, onChange: webhook.setNotifyChoice }}
-              completionDisabled={view.submitting}
+              completionDisabled={starting || planning}
             />
           }
           footerEnd={

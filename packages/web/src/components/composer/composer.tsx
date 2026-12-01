@@ -729,7 +729,7 @@ export function Composer(props: ComposerProps) {
     showStop: composerShowStop(onStop, stopPending),
   }
   const recording = dictation.recording
-  const effectiveError = submissionError ?? externalError ?? null
+  const effectiveError = submissionError ?? (externalError || null)
   const hasCompactFeedback = composerHasCompactFeedback(stopPending, busy, effectiveError, idleFeedback)
   const atRest = composerAtRest(phoneRest && !engaged, text !== '' || images.length > 0, recording !== null, hasCompactFeedback)
   useUnsentDraft(composerHoldsUnsentInput(text, images.length, recording !== null, draftPersisted === true))
@@ -742,11 +742,12 @@ export function Composer(props: ComposerProps) {
       compactFeedback={compactFeedback}
       hasCompactFeedback={hasCompactFeedback}
       textareaId={textareaId}
-      submissionError={effectiveError}
+      submissionError={submissionError}
+      externalError={externalError}
       stopPending={stopPending}
       busy={busy}
       pendingLabel={pendingLabel}
-      failureHint={submissionError !== null ? failureHint : undefined}
+      failureHint={failureHint}
       idleFeedback={idleFeedback}
     />
   )

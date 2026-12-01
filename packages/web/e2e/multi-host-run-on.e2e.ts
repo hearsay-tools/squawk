@@ -231,10 +231,19 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     })()`)
     expect(keptRoot).toBe(movedRootDraft)
 
-    // Pick Remote Lab again and choose Append.
+    // Pick Remote Lab again and choose Append once the root composer has settled.
     browser.waitForFunction(`document.querySelector('[data-slot="run-on-pill"]') !== null`)
+    browser.waitForFunction(`(() => {
+      const s = document.querySelector('[aria-label="Choose a skill or workflow"]');
+      const b = document.querySelector('[aria-label="Start task"]');
+      return s !== null && !s.hasAttribute('disabled') && !s.textContent?.includes('…')
+        && b !== null && !b.hasAttribute('disabled');
+    })()`)
     browser.click('[data-slot="run-on-pill"]')
-    browser.waitForFunction(`document.querySelector('[data-testid="run-on-pill-menu"]') !== null`)
+    browser.waitForFunction(`(() => {
+      const menu = document.querySelector('[data-testid="run-on-pill-menu"]');
+      return menu !== null && menu.getAnimations().every((a) => a.playState !== 'running');
+    })()`)
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
     browser.waitForFunction(`document.querySelector('[data-slot="run-on-arrival-dialog"]') !== null`)
     browser.click('[data-slot="run-on-append"]')

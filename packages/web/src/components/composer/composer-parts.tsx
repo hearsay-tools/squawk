@@ -125,6 +125,7 @@ export function ComposerFeedback({
   hasCompactFeedback,
   textareaId,
   submissionError,
+  externalError,
   stopPending,
   busy,
   pendingLabel,
@@ -136,6 +137,7 @@ export function ComposerFeedback({
   hasCompactFeedback: boolean
   textareaId: string
   submissionError: string | null
+  externalError?: string | null | undefined
   stopPending: boolean
   busy: boolean
   pendingLabel: string
@@ -143,13 +145,15 @@ export function ComposerFeedback({
   idleFeedback: ReactNode
 }) {
   if (!shown) return null
+  const externalAlert = externalError || null
+  const alertMessage = submissionError ?? externalAlert
   return (
     <div data-slot="composer-status" className={composerFeedbackClass(compactFeedback, hasCompactFeedback)}>
       <div
         id={`${textareaId}-submission`}
-        role={submissionError === null ? 'status' : 'alert'}
+        role={alertMessage === null ? 'status' : 'alert'}
         aria-atomic="true"
-        tabIndex={submissionError === null ? undefined : 0}
+        tabIndex={alertMessage === null ? undefined : 0}
         className="break-words"
       >
         {stopPending ? 'Stopping execution. Your draft is kept.' : busy ? pendingLabel : submissionError !== null ? (
@@ -157,6 +161,8 @@ export function ComposerFeedback({
             <p className="font-medium text-foreground">{submissionError}</p>
             <p>{failureHint}</p>
           </>
+        ) : externalAlert !== null ? (
+          <p className="font-medium text-foreground">{externalAlert}</p>
         ) : idleFeedback ?? null}
       </div>
     </div>

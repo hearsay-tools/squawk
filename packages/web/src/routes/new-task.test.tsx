@@ -899,6 +899,7 @@ describe('retained task submission (#164)', () => {
     expect(textarea().value).toBe('  Keep this prompt  ')
     expect(textarea().readOnly).toBe(true)
     expect(screen.getByText('Execution settings').closest('[inert]')).not.toBeNull()
+    expect(screen.queryByText('Unavailable while starting the task or preparing its plan.')).toBeNull()
     expect((screen.getByRole('button', { name: 'Remove notes.txt' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('Starting task…').getAttribute('role')).toBe('status')
     for (const keys of [{}, { ctrlKey: true }, { metaKey: true }]) fireEvent.keyDown(textarea(), { key: 'Enter', ...keys })

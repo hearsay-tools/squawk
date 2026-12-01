@@ -179,6 +179,17 @@ describe('composer submission feedback', () => {
     rerender(<ComposerFeedback {...defaults} busy stopPending />)
     expect(screen.getByRole('status').textContent).toBe('Stopping execution. Your draft is kept.')
   })
+
+  it('shows an external error without the submission hint and lets a submission error take precedence', () => {
+    const { rerender } = render(<ComposerFeedback {...defaults} externalError="Host is unreachable" />)
+    const alert = screen.getByRole('alert')
+    expect(alert.tabIndex).toBe(0)
+    expect(alert.textContent).toBe('Host is unreachable')
+    expect(alert.querySelectorAll('p')).toHaveLength(1)
+    rerender(<ComposerFeedback {...defaults} externalError="Host is unreachable" submissionError="Connection lost" />)
+    expect(screen.getByRole('alert').textContent).toContain('Connection lost')
+    expect(screen.getByRole('alert').textContent).toContain('Try sending again')
+  })
 })
 
 describe('composer file picker', () => {
