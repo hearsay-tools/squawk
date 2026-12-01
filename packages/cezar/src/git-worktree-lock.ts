@@ -174,33 +174,55 @@ async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> 
     // The group: git and every child it started, such as the checkout of `worktree add`.
     try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
   }, command.timeout) : undefined;
+  // The output limit holds while git runs, as execFile's maxBuffer did: a runaway writer is stopped, not left to fill the disk.
+  let overflow = false;
+  const watch = setInterval(() => {
+    void outputOverLimit(files).then(over => {
+      if (!over || overflow) return;
+      overflow = true;
+      try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
+    });
+  }, OUTPUT_CHECK_MS);
   const end = await exited;
   clearTimeout(timer);
-  // Git's exit does not end its group: a git killed by a signal (OOM) can leave its checkout child running.
-  const settled = await settleGroup(group, deadline);
-  const overran = timedOut || settled === 'signalled';
+  // Git's exit does not end its group: a git killed by a signal (OOM), or a hook it ran in the
+  // background, can leave a child that still writes. A stopped command's group gets no more time.
+  const settled = await settleGroup(group, deadline, () => overflow || timedOut);
+  clearInterval(watch);
+  // A command whose group had to be signalled at its deadline overran its bound.
+  const overran = timedOut || (!overflow && settled !== 'exited');
+  const ok = 'code' in end && end.code === 0 && settled === 'exited' && !timedOut && !overflow;
   if (settled === 'running') {
     // Survivors keep the group the claim already names: nothing below may release it.
     const result = await commandResult(files, command, false, overran);
     return { result: { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() }, survivors: group };
   }
   await claim.write({ gitRunning: false });
-  return { result: await commandResult(files, command, 'code' in end && end.code === 0 && !overran, overran) };
+  return { result: await commandResult(files, command, ok, overran) };
+}
+
+/** How often a running command's output files are measured against the limit. */
+const OUTPUT_CHECK_MS = 100;
+
+async function outputOverLimit(files: { out: string; err: string }): Promise<boolean> {
+  const sizes = await Promise.all([files.out, files.err].map(file => stat(file).then(info => info.size, () => 0)));
+  return sizes.some(size => size > MAX_OUTPUT_BYTES);
 }
 
 const groupProbe = (pid: number) => { process.kill(pid, 0); };
 const pause = () => new Promise(resolve => setTimeout(resolve, 50));
 
 /**
- * Wait for every member of a command's group to exit: until the command's deadline, then SIGTERM
- * and 10 s more. `exited` without a signal after the deadline, `signalled` when the group ended
- * only after that SIGTERM, `running` when members remain. Only ESRCH from the group probe proves
- * every member gone (ADR 0003: no PID or `ps` snapshot).
+ * Wait for every member of a command's group to exit: until the command's deadline, or at once for
+ * a command already stopped (timed out, or over the output limit), then SIGTERM and 10 s more.
+ * `exited` without that SIGTERM, `signalled` when the group ended only after it, `running` when
+ * members remain. Only ESRCH from the group probe proves every member gone (ADR 0003: no PID or
+ * `ps` snapshot).
  */
-async function settleGroup(group: number, deadline: number | undefined): Promise<'exited' | 'signalled' | 'running'> {
+async function settleGroup(group: number, deadline: number | undefined, stopped: () => boolean): Promise<'exited' | 'signalled' | 'running'> {
   // Without a deadline it waits as long as git's children run, as the wait for git's output to close did before ADR 0076.
   while (mayExist(groupProbe, -group)) {
-    if (deadline !== undefined && Date.now() >= deadline) {
+    if (stopped() || (deadline !== undefined && Date.now() >= deadline)) {
       try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
       for (let waited = 0; waited < 10_000; waited += 50) {
         if (!mayExist(groupProbe, -group)) return 'signalled';

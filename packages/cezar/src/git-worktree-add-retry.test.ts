@@ -24,9 +24,11 @@ afterEach(async () => {
  * `main` before failing, `litter` writes a file into the reserved path and fails before Git runs,
  * `stuck` leaves a child that ignores SIGTERM and then sleeps past the bound, `unreadable` does the same
  * and turns its output file into a directory, `orphan` leaves a child and dies by SIGKILL as an
- * out-of-memory git does, `pass` runs the real command). A child left behind writes its PID to `child`.
+ * out-of-memory git does, `linger` leaves a child and exits 0 as a git whose hook went to the
+ * background does, `flood` writes to stdout without end, `pass` runs the real command). A child
+ * left behind writes its PID to `child`.
  */
-async function slowGit(script: Array<'slow' | 'fail' | 'pass' | 'symref' | 'litter' | 'stuck' | 'unreadable' | 'orphan'>, options: { failLookup?: boolean } = {}) {
+async function slowGit(script: Array<'slow' | 'fail' | 'pass' | 'symref' | 'litter' | 'stuck' | 'unreadable' | 'orphan' | 'linger' | 'flood'>, options: { failLookup?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'cezar-worktree-add-'));
   roots.push(root);
   await exec('git', ['init', '-q', '-b', 'main', join(root, 'repo')]);
@@ -50,7 +52,8 @@ if [ "$1" = worktree ] && [ "$2" = add ]; then
   if [ "$action" = stuck ] || [ "$action" = unreadable ]; then (trap '' TERM; exec sleep 60) & member=$!; echo $member > ${JSON.stringify(join(root, 'child'))}; ${ownerGuardShell('$member')}
     if [ "$action" = unreadable ]; then out=$(readlink /proc/$$/fd/1); rm -f "$out"; mkdir "$out"; fi
     exec sleep 30; fi
-  if [ "$action" = orphan ]; then sleep 60 & member=$!; ${ownerGuardShell('$member')} echo $member > ${JSON.stringify(join(root, 'child'))}; kill -KILL $$; fi
+  if [ "$action" = orphan ] || [ "$action" = linger ]; then sleep 60 & member=$!; ${ownerGuardShell('$member')} echo $member > ${JSON.stringify(join(root, 'child'))}; [ "$action" = orphan ] && kill -KILL $$; exit 0; fi
+  if [ "$action" = flood ]; then while :; do head -c 1048576 /dev/zero || exit 1; sleep 0.01; done; fi
   [ "$action" = fail ] && { echo "fatal: example failure" >&2; exit 1; }
   if [ "$action" = symref ]; then
     ${JSON.stringify(real)} worktree remove --force "$7" && ${JSON.stringify(real)} symbolic-ref refs/heads/cez/66666666 refs/heads/main
@@ -161,8 +164,8 @@ async function keptGroups(claims: string): Promise<number[]> {
   return parsed.flatMap(claim => claim.pid === undefined ? [] : [claim.pid]);
 }
 
-it.runIf(provesChildrenGone)('holds the lock while a git killed by a signal leaves its child running', async () => {
-  const { repo, child } = await slowGit(['orphan', 'pass']);
+it.runIf(provesChildrenGone).each(['orphan', 'linger'] as const)('holds the lock while a git that ends (%s) leaves its child running', async action => {
+  const { repo, child } = await slowGit([action, 'pass']);
   const created = createWorktree(repo, WORKER, 'main', { freshOnly: true }).then(() => 'created', (error: unknown) => String(error));
   // The product's own signal: the left child wrote its PID; the shim's SIGKILL follows at once.
   await vi.waitFor(async () => { expect(await readFile(child, 'utf8')).toMatch(/^\d+\n$/); }, { timeout: 15_000 }); // bound: a hang guard for the shim
@@ -170,8 +173,14 @@ it.runIf(provesChildrenGone)('holds the lock while a git killed by a signal leav
   try {
     await expect(withWorktreeMutation(repo, async () => {}, { waitMs: 500 })).rejects.toThrow(/timed out waiting for worktree mutation lock/);
   } finally { process.kill(member, 'SIGKILL'); }
-  await created;
+  expect(await created).toBe('created');
   await withWorktreeMutation(repo, async () => {});
+  expect((await readdir(join(repo, '.git/cezar-worktree-mutations'))).filter(entry => entry.endsWith('.json'))).toEqual([]);
+});
+
+it.runIf(provesChildrenGone)('stops a git whose output passes the limit while it runs', { timeout: 60_000 }, async () => {
+  const { repo } = await slowGit(['flood', 'flood']);
+  await expect(createWorktree(repo, WORKER, 'main', { freshOnly: true })).rejects.toThrow(/output is over the 32 MiB limit/);
   expect((await readdir(join(repo, '.git/cezar-worktree-mutations'))).filter(entry => entry.endsWith('.json'))).toEqual([]);
 });
 
