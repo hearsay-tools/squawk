@@ -15,6 +15,7 @@ import { reclaimWorktree } from './retention.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore } from './store.ts';
 import { readPublicTaskResult } from './task-result-builder.ts';
+import { captureTaskResultBeforeRemoval } from './task-result-preparation.ts';
 
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
@@ -212,5 +213,28 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       result: workerResult,
       legacyResult: store.workerResults.readLegacyWorkerResult(parent.id, worker.id),
     }])).toEqual([{ workerId: worker.id, reason: 'uncollected' }]);
+  });
+
+  it('refuses removal when live Git fails after an earlier refused reclaim left a stale snapshot', async () => {
+    const run = store.createRun({ title: 'stale-reclaim', workflow: 'quick-task', task: 'edit', steps: [] });
+    const wt = await createWorktree(root, run.id, 'main');
+    setRunStatus(store, run.id, RUN_STATUS.done, {
+      finishedAt: '2026-12-01T10:00:00.000Z',
+      worktreePath: wt.path,
+      branch: wt.branch,
+      baseBranch: 'main',
+    });
+    writeFileSync(join(wt.path, 'dirty.txt'), 'uncommitted v1\n');
+
+    // First reclaim snapshots dirty.txt, then refuses because the worktree is dirty (onlyClean: true).
+    expect(await reclaimWorktree(root, store, store.getRun(run.id)!)).toBeNull();
+    expect(existsSync(wt.path)).toBe(true);
+    expect(store.taskResults.readTaskResultDiff(run.id)).toContain('uncommitted v1');
+
+    // Newer edit arrives, then live Git breaks: pre-removal capture must fail closed instead of reusing the stale snapshot.
+    writeFileSync(join(wt.path, 'dirty.txt'), 'uncommitted v2\n');
+    writeFileSync(join(wt.path, '.git'), 'gitdir: /nonexistent/broken\n');
+    await expect(captureTaskResultBeforeRemoval(root, store, store.getRun(run.id)!)).rejects.toThrow();
+    expect(store.taskResults.readTaskResultDiff(run.id)).toContain('uncommitted v1');
   });
 });

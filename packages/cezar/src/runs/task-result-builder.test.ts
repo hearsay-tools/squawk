@@ -388,4 +388,25 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     expect(built.diffSnapshot).toContain('review-fix.txt');
     expect(built.diffSnapshot).not.toContain('prior-pr.txt');
   });
+
+  it('keeps a durable pre-removal snapshot readable after manual worktree removal even if the deleted-state update did not run', async () => {
+    const run = store.createRun({ title: 'manual-remove-crash', workflow: 'quick-task', task: 'ship', steps: [] });
+    const wt = await createWorktree(root, run.id, 'main');
+    setRunStatus(store, run.id, RUN_STATUS.done, { worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
+    writeFileSync(join(wt.path, 'durable.txt'), 'survives crash before deleted mark\n');
+    const captured = await buildTaskResult(root, store, store.getRun(run.id)!);
+    store.taskResults.commitTaskResult(run.id, captured.result, captured.diffSnapshot);
+
+    // Simulate manual removal clearing worktreePath before markTaskResultWorktreeDeleted runs.
+    rmSync(wt.path, { recursive: true, force: true });
+    store.updateRun(run.id, { worktreePath: undefined, branch: undefined });
+
+    const pub = await readPublicTaskResult(root, store, store.getRun(run.id)!, { includeDiff: true });
+    expect(pub).toMatchObject({
+      source: 'stored',
+      workspace: { kind: 'owned', state: 'deleted' },
+      head: { state: 'deleted', reason: 'missing', sha: baseSha },
+      diff: { state: 'available', patch: expect.stringContaining('durable.txt') },
+    });
+  });
 });

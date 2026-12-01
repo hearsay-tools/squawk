@@ -27,7 +27,7 @@ export async function captureTaskResultBeforeRemoval(
   run: RunRecord,
 ): Promise<void> {
   if (run.delegation?.role === 'worker') {
-    const built = await buildTaskResult(repoRoot, store, run, { isActive: false });
+    const built = await buildTaskResult(repoRoot, store, run, { isActive: false, requireLiveDiff: true });
     if (!built.workerResult) throw new Error('Worker result was not built');
     if (built.diffSnapshot === undefined || built.workerResult.diff.state !== 'available') {
       const detail = built.workerResult.diff.state === 'unavailable' && built.workerResult.diff.detail
@@ -39,7 +39,7 @@ export async function captureTaskResultBeforeRemoval(
     return;
   }
   if (run.worktree === false || !run.worktreePath) return;
-  const built = await buildTaskResult(repoRoot, store, run, { isActive: false });
+  const built = await buildTaskResult(repoRoot, store, run, { isActive: false, requireLiveDiff: true });
   if (built.diffSnapshot === undefined || built.result.diff.state !== 'available') {
     const detail = built.result.diff.state === 'unavailable' && built.result.diff.detail
       ? `: ${built.result.diff.detail}`

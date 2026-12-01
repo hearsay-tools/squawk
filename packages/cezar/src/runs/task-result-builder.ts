@@ -80,6 +80,8 @@ export interface BuildTaskResultOptions {
   now?: (() => string) | undefined;
   /** Worker workspace evidence adapter; defaults to the registered adapter for worker runs. */
   workerWorkspace?: WorkerWorkspaceEvidenceAdapter | undefined;
+  /** Require a fresh live workspace diff without reusing an earlier stored snapshot (pre-removal capture). */
+  requireLiveDiff?: boolean | undefined;
 }
 
 export interface BuiltTaskResult {
@@ -403,7 +405,7 @@ async function readWorkerDiffEvidence(
   store: WorkerTaskResultStore,
   run: RunRecord,
   delegation: WorkerDelegation,
-  cleanup: { destroyed: boolean; workspaceRemoved: boolean },
+  cleanup: { destroyed: boolean; workspaceRemoved: boolean; requireLiveDiff: boolean },
   adapter: WorkerWorkspaceEvidenceAdapter,
 ): Promise<{ diff: WorkerCollectedResult['diff']; diffSnapshot: string | undefined; fromStored: boolean }> {
   const noDiff = adapter.noDiff(run);
@@ -424,7 +426,7 @@ async function readWorkerDiffEvidence(
     if (!cleanup.destroyed) diff = { state: 'unavailable', reason: 'unverified' };
   }
   // Re-read after the live workspace checks: a concurrent reclaim can commit a snapshot while this read ran.
-  if (diffSnapshot === undefined) {
+  if (diffSnapshot === undefined && !cleanup.requireLiveDiff) {
     const stored = store.workerResults.readWorkerResult(delegation.parentRunId, run.id);
     if (stored?.revision === taskExecutionRevision(run) && stored.diff.state === 'available') {
       const retained = store.workerResults.readWorkerResultDiff(delegation.parentRunId, run.id);
@@ -476,7 +478,7 @@ export async function buildWorkerTaskResult(
   repoRoot: string,
   store: WorkerTaskResultStore,
   run: RunRecord,
-  options: Pick<BuildTaskResultOptions, 'now' | 'workerWorkspace'> = {},
+  options: Pick<BuildTaskResultOptions, 'now' | 'workerWorkspace' | 'requireLiveDiff'> = {},
 ): Promise<{ result: WorkerCollectedResult; storedResult: StoredTaskResult; diffSnapshot?: string; source: 'live' | 'stored' }> {
   if (run.delegation?.role !== 'worker') throw new Error('missing worker ownership');
   const delegation = run.delegation;
@@ -490,7 +492,14 @@ export async function buildWorkerTaskResult(
   const execution = store.workerExecutions.readWorkerExecution(run.id);
   const observation = workerObservation(run, execution);
   const head = await readWorkerHeadEvidence(repoRoot, run, previous, workspaceRemoved, adapter);
-  const { diff, diffSnapshot, fromStored } = await readWorkerDiffEvidence(repoRoot, store, run, delegation, { destroyed, workspaceRemoved }, adapter);
+  const { diff, diffSnapshot, fromStored } = await readWorkerDiffEvidence(
+    repoRoot,
+    store,
+    run,
+    delegation,
+    { destroyed, workspaceRemoved, requireLiveDiff: Boolean(options.requireLiveDiff) },
+    adapter,
+  );
   const dataDir = store.claims.sourceDataDir(run.id);
   const changes = await adapter.changeReport(dataDir, run, { generation: execution?.generation, settled: !isLiveStatus(run.status) });
   const artifacts = toWorkerArtifacts(await listTaskArtifacts(dataDir, run, allEvents));
@@ -553,6 +562,7 @@ async function buildLiveOwnedWorktreeEvidence(
   run: RunRecord,
   worktreePath: string,
   previous: StoredTaskResult | undefined,
+  requireLiveDiff: boolean,
 ): Promise<NonWorkerWorkspaceEvidence> {
   const baselineSha = knownBaselineSha(run, previous);
   const historicalSha = historicalHeadSha(previous?.head);
@@ -561,7 +571,7 @@ async function buildLiveOwnedWorktreeEvidence(
   const head: StoredTaskResult['head'] = liveSha
     ? { state: 'available', sha: liveSha }
     : { state: 'unavailable', reason: 'unverified', ...(historicalSha ? { sha: historicalSha } : {}) };
-  const { diff, diffSnapshot } = await readLiveOwnedWorktreeDiff(store, run, worktreePath, hasGit);
+  const { diff, diffSnapshot } = await readLiveOwnedWorktreeDiff(store, run, worktreePath, hasGit, requireLiveDiff);
   return {
     workspace: {
       kind: 'owned',
@@ -581,6 +591,7 @@ async function readLiveOwnedWorktreeDiff(
   run: RunRecord,
   worktreePath: string,
   hasGit: boolean,
+  requireLiveDiff: boolean,
 ): Promise<{ diff: StoredTaskResult['diff']; diffSnapshot?: string }> {
   if (!hasGit) return { diff: { state: 'unavailable', reason: 'unverified', detail: 'worktree has no .git entry' } };
   const read = await readTaskWorktreeDiff(worktreePath, run.baseBranch ?? 'HEAD', {
@@ -600,8 +611,9 @@ async function readLiveOwnedWorktreeDiff(
       },
     };
   }
-  // Re-read after live Git checks unless the scratch index itself was refused (read-only contract).
-  if (read.detail !== NO_PRIVATE_INDEX.detail) {
+  // Re-read after live Git checks only if a concurrent removal deleted the worktree while Git ran.
+  // Never reuse an earlier snapshot when live Git failed on an existing directory or during pre-removal capture.
+  if (!requireLiveDiff && read.detail !== NO_PRIVATE_INDEX.detail && !existsSync(worktreePath)) {
     const stored = store.taskResults.readTaskResult(run.id);
     if (stored && stored.result.revision === taskExecutionRevision(run) && stored.result.diff.state === 'available' && stored.diffSnapshot !== undefined) {
       return { diffSnapshot: stored.diffSnapshot, diff: { ...stored.result.diff, snapshotId: randomUUID() } };
@@ -643,6 +655,10 @@ function buildMissingWorktreeEvidence(
   };
 }
 
+function isManuallyRemovedOwnedSnapshot(run: RunRecord, previous: StoredTaskResult): boolean {
+  return !run.worktreePath && previous.workspace.kind === 'owned';
+}
+
 function canUseStoredNonWorkerSnapshot(
   run: RunRecord,
   hasLiveWorktree: boolean,
@@ -650,7 +666,10 @@ function canUseStoredNonWorkerSnapshot(
   revision: number,
 ): boolean {
   if (run.worktree === false || hasLiveWorktree || previous.result.revision !== revision) return false;
-  return Boolean(run.worktreeReclaimedAt) || previous.result.workspace.state === 'deleted' || Boolean(run.worktreePath);
+  return Boolean(run.worktreeReclaimedAt)
+    || previous.result.workspace.state === 'deleted'
+    || Boolean(run.worktreePath)
+    || isManuallyRemovedOwnedSnapshot(run, previous.result);
 }
 
 function selectNonWorkerEvidence(
@@ -659,9 +678,10 @@ function selectNonWorkerEvidence(
   run: RunRecord,
   hasLiveWorktree: boolean,
   previous: StoredTaskResult | undefined,
+  requireLiveDiff: boolean,
 ): Promise<NonWorkerWorkspaceEvidence> | NonWorkerWorkspaceEvidence {
   if (run.worktree === false) return buildProjectWorkspaceEvidence(repoRoot, run, previous);
-  if (hasLiveWorktree) return buildLiveOwnedWorktreeEvidence(store, run, run.worktreePath!, previous);
+  if (hasLiveWorktree) return buildLiveOwnedWorktreeEvidence(store, run, run.worktreePath!, previous, requireLiveDiff);
   return buildMissingWorktreeEvidence(run, previous);
 }
 
@@ -674,7 +694,9 @@ async function buildStoredNonWorkerResult(
 ): Promise<BuiltTaskResult> {
   const observation = nonWorkerObservation(run, isActive);
   const outcome = taskExecutionOutcome(run.status);
-  const deleted = Boolean(run.worktreeReclaimedAt) || previous.result.workspace.state === 'deleted';
+  const deleted = Boolean(run.worktreeReclaimedAt)
+    || previous.result.workspace.state === 'deleted'
+    || isManuallyRemovedOwnedSnapshot(run, previous.result);
   const historicalSha = historicalHeadSha(previous.result.head);
   const artifacts = await revalidateTaskArtifacts(dataDir, run, allEvents, previous.result.artifacts);
   const result: StoredTaskResult = {
@@ -705,18 +727,19 @@ async function buildNonWorkerTaskResult(
 ): Promise<BuiltTaskResult> {
   const revision = taskExecutionRevision(run);
   const isActive = options.isActive ?? false;
+  const requireLiveDiff = Boolean(options.requireLiveDiff);
   const previous = store.taskResults.readTaskResult(run.id);
   const allEvents = await store.eventLog.readEventsAsync(run.id);
   const dataDir = store.claims.sourceDataDir(run.id);
   const hasLiveWorktree = run.worktree !== false && Boolean(run.worktreePath && existsSync(run.worktreePath));
-  if (previous && canUseStoredNonWorkerSnapshot(run, hasLiveWorktree, previous, revision)) {
+  if (!requireLiveDiff && previous && canUseStoredNonWorkerSnapshot(run, hasLiveWorktree, previous, revision)) {
     return buildStoredNonWorkerResult(dataDir, run, allEvents, previous, isActive);
   }
   const observation = nonWorkerObservation(run, isActive);
   const outcome = taskExecutionOutcome(run.status);
   const summary = boundedTaskSummary(finalTaskMessage(run, allEvents, { strictScope: false }));
   const artifacts = await listTaskArtifacts(dataDir, run, allEvents);
-  const evidence = await selectNonWorkerEvidence(repoRoot, store, run, hasLiveWorktree, previous?.result);
+  const evidence = await selectNonWorkerEvidence(repoRoot, store, run, hasLiveWorktree, previous?.result, requireLiveDiff);
   const baselineSha = evidence.workspace.baselineSha;
   const result: StoredTaskResult = {
     taskId: run.id,
