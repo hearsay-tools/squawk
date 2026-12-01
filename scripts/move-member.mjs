@@ -98,8 +98,8 @@ const THIS_METHODS = new Set(['bind', 'call', 'apply']);
 const propertyName = member => (member.computed ? member.property?.type === 'StringLiteral' && member.property.value : member.property?.name);
 
 /** Wrappers that leave the value and its `this` as they are: parentheses and TypeScript's `x!`,
- *  `x as T`, `x satisfies T` and `<T>x`. */
-const TRANSPARENT = new Set(['ParenthesizedExpression', 'TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression', 'TSTypeAssertion']);
+ *  `x as T`, `x satisfies T`, `<T>x` and `x<T>`. */
+const TRANSPARENT = new Set(['ParenthesizedExpression', 'TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression', 'TSTypeAssertion', 'TSInstantiationExpression']);
 
 /** The node's parent past any transparent wrapper, and the outermost wrapper below it. */
 function outer(node, parents) {
