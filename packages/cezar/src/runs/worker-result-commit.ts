@@ -1,17 +1,27 @@
 /**
- * Publish a worker-result snapshot and its parent pointer. `WorkerResultsTopic.commitWorkerResult` is a
- * thin call into `commitStoreWorkerResult`; ownership, obsolescence and disk writes stay here.
+ * Publish a worker-result snapshot to `runs/<workerId>-results/<snapshotId>.json` and commit
+ * `worker.result` (plus `parent.workerAcknowledgements` on supervisor acknowledgement, or
+ * `parent.delegation.results` when retaining a deleted worker's pointer) in one fenced write.
  */
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, fsyncSync, openSync, readdirSync, rmSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { DelegationState, RunRecord, WorkerCollectedResult } from '@open-mercato/cezar-contract';
-import { workerCollectedResultSchema, workerResultFileSchema } from '@open-mercato/cezar-contract/delegation';
+import type { DelegationState, RunRecord, TaskResultReference, WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import { delegationStateSchema, workerCollectedResultSchema, workerResultFileSchema } from '@open-mercato/cezar-contract/delegation';
+import { workerAcknowledgementSchema } from '@open-mercato/cezar-contract/task-result';
+import type { CommitSource } from './run-persistence.ts';
+import { removeStaleTaskResultSnapshots, writeAtomicResultSnapshot } from './task-result-commit.ts';
 
 type WorkerResultFile = ReturnType<typeof workerResultFileSchema.parse>;
 type WorkerResultReference = NonNullable<Extract<DelegationState, { role: 'root' }>['results']>[number];
 type RootRun = RunRecord & { delegation: Extract<DelegationState, { role: 'root' }> };
+
+export interface WorkerResultCommitOptions {
+  ignoreCleanup?: boolean;
+  acknowledge?: boolean;
+  retainOnParent?: boolean;
+}
 
 /** The store methods a worker-result commit needs; no import of `store.ts`. */
 export interface WorkerResultCommitState {
@@ -21,8 +31,8 @@ export interface WorkerResultCommitState {
   readWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
   redactText(text: string): string;
   workerResultSnapshotPath(parentId: string, workerId: string, snapshotId: string): string;
-  workerResultsDir(parentId: string): string;
-  commitDelegation(patches: ReadonlyArray<{ id: string; delegation: DelegationState }>): void;
+  workerResultsDir(workerId: string): string;
+  commitIndex(input: ReadonlyMap<string, RunRecord | null>, source?: CommitSource): void;
 }
 
 /**
@@ -36,37 +46,125 @@ function sameWorkerResult(a: WorkerCollectedResult, b: WorkerCollectedResult, op
   return isDeepStrictEqual(comparable(a), comparable(b));
 }
 
+function hasMatchingAcknowledgement(parent: RunRecord, result: Pick<WorkerCollectedResult, 'workerId' | 'revision' | 'status'>): boolean {
+  return Boolean(parent.workerAcknowledgements?.some(
+    (entry) => entry.workerId === result.workerId && entry.revision === result.revision && entry.status === result.status,
+  ));
+}
+
+function withWorkerAcknowledgement(parent: RootRun, result: WorkerCollectedResult): RootRun {
+  if (!result.settled || hasMatchingAcknowledgement(parent, result)) return parent;
+  const entry = workerAcknowledgementSchema.parse({
+    workerId: result.workerId,
+    revision: result.revision,
+    status: result.status,
+    observedAt: result.observedAt,
+  });
+  return {
+    ...parent,
+    workerAcknowledgements: [
+      ...(parent.workerAcknowledgements ?? []).filter((existing) => existing.workerId !== result.workerId),
+      entry,
+    ],
+  };
+}
+
+function withParentResultReference(parent: RootRun, reference: WorkerResultReference): RootRun {
+  const delegation = delegationStateSchema.parse({
+    ...parent.delegation,
+    results: [...(parent.delegation.results ?? []).filter((entry) => entry.workerId !== reference.workerId), reference],
+  });
+  if (delegation.role !== 'root') throw new Error('missing result ownership');
+  return { ...parent, delegation };
+}
+
+function toTaskReference(
+  result: WorkerCollectedResult,
+  snapshotId: string,
+  old: Pick<TaskResultReference, 'revision' | 'observedAt' | 'lastExecutionOutcome' | 'previous'> | undefined,
+): TaskResultReference {
+  return {
+    revision: result.revision,
+    observedAt: result.observedAt,
+    snapshotId,
+    lastExecutionOutcome: result.lastExecutionOutcome,
+    ...(old ? {
+      previous: old.revision === result.revision
+        ? old.previous
+        : { revision: old.revision, observedAt: old.observedAt, lastExecutionOutcome: old.lastExecutionOutcome },
+    } : {}),
+  };
+}
+
+function commitMatchedMetadata(
+  state: WorkerResultCommitState,
+  parentId: string,
+  parent: RootRun,
+  worker: RunRecord | undefined,
+  matched: WorkerCollectedResult,
+  oldParentRef: WorkerResultReference | undefined,
+  opts: WorkerResultCommitOptions,
+): void {
+  let nextParent = parent;
+  if (opts.retainOnParent && worker?.result &&
+    (oldParentRef?.snapshotId !== worker.result.snapshotId || oldParentRef.observedAt !== worker.result.observedAt)) {
+    nextParent = withParentResultReference(nextParent, { workerId: matched.workerId, ...worker.result });
+  }
+  if (opts.acknowledge) {
+    nextParent = withWorkerAcknowledgement(nextParent, matched);
+  }
+  if (nextParent !== parent) {
+    state.commitIndex(new Map([[parentId, nextParent]]), 'delegation-checkpoint');
+  }
+}
+
 /**
- * Publish a pointer only after its redacted immutable snapshot reaches disk. Failed index writes retain the old evidence.
- * A result whose evidence is already stored returns the stored one and writes nothing; `ignoreCleanup` is for a
- * caller that only needs the payload durable, whatever cleanup phase the stored copy names.
+ * Publish a worker snapshot to `runs/<workerId>-results/<snapshotId>.json` and commit `worker.result`
+ * (plus supervisor acknowledgement or deleted-worker parent pointer) in one fenced transaction.
  */
 export function commitStoreWorkerResult(
   state: WorkerResultCommitState,
   parentId: string,
   value: WorkerCollectedResult,
   diffSnapshot?: string,
-  opts: { ignoreCleanup?: boolean } = {},
+  opts: WorkerResultCommitOptions = {},
 ): WorkerCollectedResult {
   const result = workerCollectedResultSchema.parse(state.redactResult(value));
   const parent = state.peek(parentId);
   const worker = state.peek(result.workerId);
   assertWorkerResultOwnership(parentId, parent, worker, result);
-  const old = parent.delegation.results?.find((entry) => entry.workerId === result.workerId);
-  const stored = old && state.readWorkerResultFile(parentId, result.workerId);
+  const oldParentRef = parent.delegation.results?.find((entry) => entry.workerId === result.workerId);
+  const oldPointer: TaskResultReference | undefined = worker ? (worker.result ?? oldParentRef) : oldParentRef;
+  const stored = oldPointer && state.readWorkerResultFile(parentId, result.workerId);
   const matched = matchingStoredWorkerResult(stored, result, diffSnapshot, opts, (text) => state.redactText(text));
-  if (matched) return matched;
-  if (workerResultIsObsolete(worker, old, result, () => state.readWorkerResult(parentId, result.workerId))) {
+  if (matched) {
+    commitMatchedMetadata(state, parentId, parent, worker, matched, oldParentRef, opts);
+    return matched;
+  }
+  if (workerResultIsObsolete(worker, oldPointer, result, () => state.readWorkerResult(parentId, result.workerId))) {
     throw new Error('worker result is obsolete');
   }
   const snapshotId = assignWorkerResultSnapshotPath(result, parentId, (id, workerId, snap) => state.workerResultSnapshotPath(id, workerId, snap), diffSnapshot);
   const file = workerResultFileSchema.parse({ result, ...(diffSnapshot === undefined ? {} : { diffSnapshot: state.redactText(diffSnapshot) }) });
-  const dir = state.workerResultsDir(parentId);
-  const path = join(dir, `${result.workerId}.${snapshotId}.json`);
+  const dir = state.workerResultsDir(result.workerId);
+  const path = join(dir, `${snapshotId}.json`);
   if (existsSync(path)) throw new Error('worker result snapshot identity already exists');
-  writeWorkerResultSnapshot(path, file, parentId, parent, result, snapshotId, old, (patches) => state.commitDelegation(patches));
+  const taskReference = toTaskReference(result, snapshotId, oldPointer);
+  writeAtomicResultSnapshot(path, file, oldPointer?.snapshotId === snapshotId, () => {
+    const staged = new Map<string, RunRecord>();
+    if (worker) staged.set(worker.id, { ...worker, result: taskReference });
+    let nextParent = parent;
+    if (!worker || opts.retainOnParent) {
+      nextParent = withParentResultReference(nextParent, { workerId: result.workerId, ...taskReference });
+    }
+    if (opts.acknowledge) {
+      nextParent = withWorkerAcknowledgement(nextParent, result);
+    }
+    if (nextParent !== parent) staged.set(parentId, nextParent);
+    state.commitIndex(staged, 'delegation-checkpoint');
+  });
   // Keep the latest payload only; bounded previous outcome metadata lives in the pointer.
-  removeStaleWorkerResultSnapshots(dir, result.workerId, snapshotId);
+  removeStaleTaskResultSnapshots(dir, snapshotId);
   return result;
 }
 
@@ -100,7 +198,7 @@ function matchingStoredWorkerResult(
 
 function workerResultIsObsolete(
   worker: RunRecord | undefined,
-  old: WorkerResultReference | undefined,
+  old: Pick<TaskResultReference, 'revision' | 'observedAt'> | undefined,
   result: WorkerCollectedResult,
   readStored: () => WorkerCollectedResult | undefined,
 ): boolean {
@@ -119,44 +217,4 @@ function assignWorkerResultSnapshotPath(
   if (result.diff.state === 'available') result.diff.path = snapshotPath(parentId, result.workerId, snapshotId);
   if (result.diff.state === 'available' && diffSnapshot === undefined) throw new Error('missing diff snapshot');
   return snapshotId;
-}
-
-function workerResultReference(
-  result: WorkerCollectedResult,
-  snapshotId: string,
-  old: WorkerResultReference | undefined,
-): WorkerResultReference {
-  return {
-    workerId: result.workerId, revision: result.revision, observedAt: result.observedAt, snapshotId,
-    lastExecutionOutcome: result.lastExecutionOutcome,
-    ...(old ? { previous: old.revision === result.revision ? old.previous : { revision: old.revision, observedAt: old.observedAt, lastExecutionOutcome: old.lastExecutionOutcome } } : {}),
-  };
-}
-
-function writeWorkerResultSnapshot(
-  path: string,
-  file: WorkerResultFile,
-  parentId: string,
-  parent: RootRun,
-  result: WorkerCollectedResult,
-  snapshotId: string,
-  old: WorkerResultReference | undefined,
-  commitDelegation: WorkerResultCommitState['commitDelegation'],
-): void {
-  const temp = `${path}.${randomUUID()}.tmp`;
-  try {
-    const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { writeFileSync(fd, JSON.stringify(file)); fsyncSync(fd); } finally { closeSync(fd); }
-    renameSync(temp, path);
-    const reference = workerResultReference(result, snapshotId, old);
-    commitDelegation([{ id: parentId, delegation: { ...parent.delegation,
-      results: [...(parent.delegation.results ?? []).filter((entry) => entry.workerId !== result.workerId), reference],
-    } }]);
-  } catch (error) { rmSync(temp, { force: true }); if (old?.snapshotId !== snapshotId) rmSync(path, { force: true }); throw error; }
-}
-
-function removeStaleWorkerResultSnapshots(dir: string, workerId: string, snapshotId: string): void {
-  for (const name of readdirSync(dir)) if (name.startsWith(`${workerId}.`) && name !== `${workerId}.${snapshotId}.json`) {
-    try { rmSync(join(dir, name), { force: true }); } catch { /* retry on next collection */ }
-  }
 }

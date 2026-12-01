@@ -34,7 +34,7 @@ export const worktreeRepairSchema = z.object({ ...pathChange }).strict();
 
 /** Where a stored path lives: a JSON field of a file, a field of a run row, or the handoff's worktree line. */
 export const pathRewriteSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.enum(['receipt', 'cleanup-checkpoint', 'worker-execution', 'autosave-cleanup', 'worker-result', 'artifact-metadata']), file: absolute,
+  z.object({ kind: z.enum(['receipt', 'cleanup-checkpoint', 'worker-execution', 'autosave-cleanup', 'worker-result', 'task-result', 'artifact-metadata']), file: absolute,
     field: z.array(z.string().min(1)).min(1), ...pathChange }).strict(),
   z.object({ kind: z.literal('handoff'), file: absolute, ...pathChange }).strict(),
   z.object({ kind: z.literal('run-row'), runId: z.string().min(1),

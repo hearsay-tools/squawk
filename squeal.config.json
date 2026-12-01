@@ -208,7 +208,7 @@
       "scripts/readers.mjs",
       "packages/cezar/src/runs/legacy-run-rows.ts",
       "packages/cezar/src/runs/run-decode.ts",
-      "packages/cezar/src/runs/worker-results.ts",
+      "packages/cezar/src/runs/task-results.ts",
       "packages/cezar/src/runs/run-summary-page.ts",
       "packages/contract/src/runs.ts",
       "packages/contract/src/run-predicates.ts",

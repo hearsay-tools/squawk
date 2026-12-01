@@ -192,6 +192,7 @@ function evidenceKind(relativeToRuns: string): { kind: Extract<PathRewrite, { fi
   if (parts.length === 1 && first!.endsWith('.autosave-cleanup.json')) return { kind: 'autosave-cleanup', fields: () => [['cwd']] };
   if (parts.length === 1 && first!.endsWith('.handoff.md')) return 'handoff';
   if (parts.length === 2 && first!.endsWith('-worker-results') && second!.endsWith('.json')) return { kind: 'worker-result', fields: WORKER_RESULT_FIELDS };
+  if (parts.length === 2 && first!.endsWith('-results') && second!.endsWith('.json')) return { kind: 'task-result', fields: WORKER_RESULT_FIELDS };
   if (parts.length === 3 && first!.endsWith('-artifacts') && third === 'metadata.json') return { kind: 'artifact-metadata', fields: () => [['sourcePath']] };
   return undefined;
 }

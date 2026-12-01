@@ -8,7 +8,7 @@
  * `.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md`), and the port then points at the module
  * that implements it. A later slice may move a method between ports when its topic moves. The store stays the only writer of status and exit fields (ADR 0056).
  */
-import type { ArchivedRunsResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import type { ArchivedRunsResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, StoredTaskResult, WorkerCollectedResult } from '@open-mercato/cezar-contract';
 import type { AutomationNames } from '@open-mercato/cezar-contract/run-search';
 import type { RepoHandle, RunEvent, RunRecord, RunStore } from './store.ts';
 import type { BranchOwner } from './branch-owners.ts';
@@ -121,13 +121,27 @@ export interface TranscriptFactsPort {
   factsWarmIdle(): Promise<void>;
 }
 
+/** A task's persisted result snapshot (`runs/task-results.ts`, `store.taskResults`). */
+export interface TaskResults {
+  readTaskResult(runId: string): { result: StoredTaskResult; diffSnapshot?: string } | undefined;
+  readTaskResultDiff(runId: string): string | undefined;
+  taskResultSnapshotPath(runId: string, snapshotId: string): string;
+  commitTaskResult(runId: string, value: StoredTaskResult, diffSnapshot?: string, opts?: { ignoreCleanup?: boolean }): StoredTaskResult;
+}
+
 /** A worker's collected result (`runs/worker-results.ts`, `store.workerResults`). */
 export interface WorkerResults {
   readWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
+  readLegacyWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
   readWorkerResultDiff(parentId: string, workerId: string): string | undefined;
   readDeletedWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
   workerResultSnapshotPath(parentId: string, workerId: string, snapshotId: string): string;
-  commitWorkerResult(parentId: string, value: WorkerCollectedResult, diffSnapshot?: string, opts?: { ignoreCleanup?: boolean }): WorkerCollectedResult;
+  commitWorkerResult(
+    parentId: string,
+    value: WorkerCollectedResult,
+    diffSnapshot?: string,
+    opts?: { ignoreCleanup?: boolean; acknowledge?: boolean; retainOnParent?: boolean },
+  ): WorkerCollectedResult;
 }
 
 /** The processes of a worker's scope that a core caller stops (`workflows/run/worker-orphans.ts`). */
