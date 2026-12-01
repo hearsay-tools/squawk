@@ -146,13 +146,12 @@ with `unknown command: mcp`.
 `hsq host list [--json]`, `hsq host remove <id> [--json]`,
 `hsq host test <id> [--json]`, `hsq host start <id> [--json]`,
 `hsq host stop <id> [--json]`, and `hsq host update <id> [--now] [--json]` are the bundled hosts feature
-(`features/hosts/`), registered through `SquawkPluginApi.registerCliCommand`,
+(`features/hosts/`, [Remote hosts](hosts.md), [ADR 0077](../adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md)), registered through `SquawkPluginApi.registerCliCommand`,
 `SquawkPluginApi.registerHttpRoute`, and `SquawkPluginApi.registerServerHook` (spec
-`2026-11-30-multi-host-cockpit`, hearsay-tools/squawk#4537, hearsay-tools/squawk#4539). The registry lives in `<config>/hosts.json` (mode `0600` through
+`2026-11-30-multi-host-cockpit`, hearsay-tools/squawk#4537, hearsay-tools/squawk#4539, hearsay-tools/squawk#4541). The registry lives in `<config>/hosts.json` (mode `0600` through
 `HomeStore`): every read parses the file fresh so multiple cockpits sharing one home stay in sync
 without restart, and every write parses the file inside the write lock first and refuses to
-overwrite an unparseable file. Host ids follow `^[a-z0-9][a-z0-9-]{0,31}$` and refuse `local`
-(the default id is the slugged SSH alias). Without `hosts.json`, the CLI and cockpit behave as
+overwrite an unparseable file. Host ids follow `^[a-z0-9][a-z0-9-]{0,31}$` and refuse `local`; `hsq host add` and `POST /api/v1/hosts` also reserve `projects`, `runs-index`, and `runs-search` (the default id is the slugged SSH alias). Without `hosts.json`, the CLI and cockpit behave as
 before (zero supervisors, timers, or SSH processes); with an unparseable `hosts.json`, `hsq host list` prints a warning and zero hosts. When a local cockpit runs for the same home, `hsq host list` reads live host states from it. Every SSH call runs with `BatchMode=yes`, `ForwardAgent=no`, `SetEnv=_=`, `ControlMaster=no`, `ControlPath=none`, `ControlPersist=no`, `ForkAfterAuthentication=no`, a scrubbed local environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK`, `TMPDIR`), `shellQuote` on remote shell words, and a hard deadline. When `HOME` differs from the account home and holds `.ssh/config`, Squawk passes that file to `ssh` via `-F`, and `ssh` then does not read the system-wide config; keys and `known_hosts` are still resolved by `ssh`, so such a config names them. `hsq host stop`, `start`, and `update` verify the remote `installId` before taking action; `identity-changed` refuses until confirmed with `hsq host remove <id>` followed by `hsq host add <ssh-alias>`. `hsq host update` counts active tasks via `hsq host-server active-tasks` over SSH (failing closed on read errors unless `--now`) and never replaces unmanaged servers.
 
 The same bundled feature registers `hsq host-server ensure|status|stop|resume|install-runtime|active-tasks`

@@ -74,4 +74,29 @@ returns `404`.
   (e.g. `3600s`) for `task_wait` calls. Keep proxy authentication enforced on every other
   path.
 
+## Remote execution hosts (`hsq host`)
+
+One Squawk cockpit can drive tasks on other machines over SSH without exposing their ports
+(epic hearsay-tools/squawk#4536, [ADR 0077](adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md),
+[Remote hosts](areas/hosts.md)). Each remote machine runs a full hosted Squawk server on
+loopback with its own run store, worktrees, agent CLI logins, Git credentials, and `gh` auth.
+The main server installs its own Squawk version over SSH, opens a loopback tunnel (`ssh -N -L`),
+and forwards API calls through its gateway; the browser stays on one origin and opens remote
+projects under `/h/<hostId>/…`.
+
+```bash
+hsq host add <ssh-alias> [--id <id>] [--label <text>] [--port <n>]
+hsq host test <id>                                       # run SSH bootstrap once and print each step
+hsq host list                                            # list saved hosts and live states
+hsq host stop <id>                                       # pause the host and stop its managed server
+hsq host start <id>                                      # clear the pause record and reconnect
+hsq host update <id> [--now]                             # replace a managed server with the main version
+hsq host remove <id>
+```
+
+Adding, editing, or removing hosts from the cockpit requires `settingsAdmin`
+([ADR 0055](adr/0055-grant-remote-settings-administration-from-the-host.md)). Remote servers run
+in hosted mode (`HSQ_REMOTE=1`), so their own settings stay read-only unless granted on that
+machine with `hsq remote-settings enable`.
+
 ---
