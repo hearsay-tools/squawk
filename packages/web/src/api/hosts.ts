@@ -45,11 +45,11 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
   const pageActive = usePageActive()
   const connection = useHostConnection()
   const activeHostId = getActiveHostId()
-  const intervalMs = !enabled || !pageActive
+  const refetchInterval = !enabled || !pageActive
     ? false
     : pollWhileOffline && connection.offline
       ? OFFLINE_POLL_MS
-      : HOSTS_REFRESH_MS
+      : liveRefetchInterval(HOSTS_REFRESH_MS)
 
   const query = useQuery({
     queryKey: mainQueryKeys.hosts,
@@ -63,8 +63,8 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
     enabled,
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: 10_000,
-    // S5 replaces this 30 s interval with a main-server workspace event.
-    refetchInterval: liveRefetchInterval(intervalMs),
+    // S5 replaces the 30 s idle interval with a main-server workspace event; offline recovery keeps polling.
+    refetchInterval,
     refetchOnWindowFocus: enabled ? 'always' : false,
   })
 
