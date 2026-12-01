@@ -1,8 +1,8 @@
 import { FileDiffIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { useMemo, useRef, useState } from 'react'
 
-import { ApiError } from '@/api/client'
 import { getRepoFile } from '@/api/client'
+import { isNonGatewayConflict, shouldShowQueryError } from '@/api/host-connection'
 import { useRepoChanges } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
@@ -35,8 +35,9 @@ export function RepoChangesSection() {
   const [selected, setSelected] = useState<string | null>(null)
   const diffRef = useRef<DiffHandle | null>(null)
 
+  const showError = shouldShowQueryError(changes)
   // A 409 is the server's answer ("not a git repository"), not an outage.
-  const refused = changes.isError && changes.error instanceof ApiError && changes.error.status === 409
+  const refused = isNonGatewayConflict(showError, changes.error)
 
   const files = changes.data?.files ?? []
   const tree = useMemo(() => buildFileTree(files), [files])
@@ -56,13 +57,13 @@ export function RepoChangesSection() {
         <p data-slot="changes-loading" className="py-6 text-center text-xs text-muted-foreground">
           Loading changes…
         </p>
-      ) : changes.isError ? (
+      ) : showError ? (
         <CenteredState
           icon={refused ? <FileDiffIcon size={16} /> : <TriangleAlertIcon size={16} />}
           tone={refused ? 'neutral' : 'danger'}
           heading="h2"
           title={refused ? 'No changes to show' : 'Could not load the changes'}
-          subtitle={changes.error.message}
+          subtitle={changes.error?.message ?? 'Try again.'}
         />
       ) : files.length === 0 ? (
         <CenteredState

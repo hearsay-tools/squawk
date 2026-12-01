@@ -1,11 +1,11 @@
-import { QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { HostGatewayErrorCode, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
-import { getHealth } from '@/api/client'
+import { ApiError, getHealth } from '@/api/client'
 import {
   observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
 } from '@/api/host-connection'
@@ -13,6 +13,7 @@ import { mainQueryKeys, useMainHostsProjects } from '@/api/hosts'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppearanceProvider, useAppearance } from '@/components/appearance-provider'
+import { CommitDetail } from '@/components/diff/commit-detail'
 import { HostBoundary } from '@/components/host-boundary'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ListViewProvider } from '@/components/list-view'
@@ -23,41 +24,28 @@ import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { LAST_LOCATION_STORAGE_KEY, writeStoredLastLocation } from '@/lib/last-location'
 import { AppRoutes } from '@/routes'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
+import { LinkedFilePreview } from '@/routes/task-git/linked-file-preview'
 import {
-  jsonResponse, makeAppearanceUiState, makeHealthResponse, makeHostSummary,
+  jsonResponse, makeAppearanceUiState, makeHealthResponse, makeHostProjectsEntry, makeHostSummary,
   makeHostsListResponse, makeHostsProjectsResponse, makeProject, makeProjectsResponse,
 } from '@/test/multi-host.testkit'
 
 const LocationProbe = () => <div data-testid="loc">{useLocation().pathname}</div>
-
 function AppearanceControls() {
   const { density, width, setDensity } = useAppearance()
-  return (
-    <div>
-      <span data-testid="appearance">{`${density}:${width}`}</span>
-      <button type="button" onClick={() => void setDensity('compact')}>Make compact</button>
-    </div>
-  )
+  return <div><span data-testid="appearance">{`${density}:${width}`}</span><button type="button" onClick={() => void setDensity('compact')}>Make compact</button></div>
 }
-
 function HostsProjectsProbe() {
   const q = useMainHostsProjects()
-  return <div data-testid="hosts-count">{q.data ? q.data.hosts.length : 'loading'}</div>
+  return <div data-testid="hosts-count">{q.isError ? 'err' : q.data ? q.data.hosts.length : 'loading'}</div>
 }
-
 function renderHostRoutes(opts: { pathname: string; basename?: string; projects: ProjectListEntry[]; bootProject: string | null }) {
   initHostContext({ pathname: opts.pathname })
   const client = createQueryClient()
   client.setQueryData(queryKeys.health, makeHealthResponse(opts.bootProject))
   client.setQueryData(workspaceQueryKeys.projects, makeProjectsResponse(opts.projects, opts.bootProject))
   vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
-  return render(
-    <QueryClientProvider client={client}><ThemeProvider>
-      <MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}>
-        <ListViewProvider><AppRoutes /><LocationProbe /></ListViewProvider>
-      </MemoryRouter>
-    </ThemeProvider></QueryClientProvider>,
-  )
+  return render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}><ListViewProvider><AppRoutes /><LocationProbe /></ListViewProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
 }
 
 beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) })
@@ -188,19 +176,31 @@ describe('State restore table (spec § State restore cases)', () => {
     expect(calls.some((c) => c.url.includes('/api/v1/hosts/remote-b/'))).toBe(false)
     cleanup()
 
-    // Zero hosts at local root: 1 GET /api/v1/hosts/projects, 0 GET /api/v1/hosts
-    resetHostContextForTests()
-    initHostContext({ pathname: '/' })
+    // Zero hosts at local root: 1 GET /api/v1/hosts/projects, stays 1 on focus; recovers on focus after initial 503 or warning
+    resetHostContextForTests(); initHostContext({ pathname: '/' })
     const localUrls: string[] = []
+    let mode: 'empty' | 'fail' | 'warn' | 'one' = 'empty'
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      localUrls.push(url)
-      if (url === '/api/v1/hosts/projects') return jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject('local')], hosts: [] }))
-      throw new Error(`unexpected local request: ${url}`)
+      const url = String(input); localUrls.push(url)
+      if (url !== '/api/v1/hosts/projects') throw new Error(`unexpected local request: ${url}`)
+      if (mode === 'fail') return jsonResponse({ error: 'restarting' }, 503)
+      if (mode === 'warn') return jsonResponse(makeHostsProjectsResponse({ hosts: [], warning: 'corrupt hosts.json' }))
+      return jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject('local')], hosts: mode === 'one' ? [makeHostProjectsEntry('b', 'connected', [])] : [] }))
     }))
     render(<QueryClientProvider client={createQueryClient()}><HostsProjectsProbe /></QueryClientProvider>)
     await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe('0'))
-    expect(localUrls).toEqual(['/api/v1/hosts/projects'])
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    expect(localUrls).toEqual(['/api/v1/hosts/projects']); cleanup()
+
+    for (const [startMode, initialText] of [['fail', 'err'], ['warn', '0']] as const) {
+      mode = startMode
+      render(<QueryClientProvider client={createQueryClient()}><HostsProjectsProbe /></QueryClientProvider>)
+      await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe(initialText))
+      mode = 'one'
+      act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+      await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe('1'))
+      cleanup()
+    }
   })
 })
 
@@ -275,5 +275,27 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     mainVer = '0.20.0'
     await act(async () => { await client.refetchQueries({ queryKey: mainQueryKeys.health }) })
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+  })
+
+  it('preserves cached LinkedFilePreview body and CommitDetail diff across gateway offline errors', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/demo/tasks/run-1/files' })
+    let offline = false
+    vi.stubGlobal('fetch', vi.fn(async () => offline
+      ? jsonResponse({ code: 'host-unreachable', error: 'down' }, 502)
+      : jsonResponse({ type: 'file', path: 'README.md', content: 'cached remote body', size: 18, binary: false, tooLarge: false })))
+    const client = createQueryClient()
+    render(<QueryClientProvider client={client}><MemoryRouter basename="/h/remote-b" initialEntries={['/h/remote-b/p/demo/tasks/run-1/files']}><LinkedFilePreview runId="run-1" path="README.md" artifactId={null} /></MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByText('cached remote body')).toBeTruthy()
+    offline = true
+    await act(async () => { await client.refetchQueries() })
+    expect(screen.getByText('cached remote body')).toBeTruthy(); cleanup()
+
+    const pausedErr = new ApiError(409, 'Host paused', { code: 'host-paused' })
+    const commitData = { sha: 'abc1234', subject: 'Cached commit subject', author: 'Dev', when: '', stat: { files: 1, insertions: 1, deletions: 0 }, files: [] }
+    render(<CommitDetail sha="abc1234" slot="task-commit-detail" commit={{ isPending: false, isError: true, error: pausedErr, data: commitData } as never} />)
+    expect(screen.getByText('Cached commit subject')).toBeTruthy(); cleanup()
+    render(<CommitDetail sha="abc1234" slot="task-commit-detail" commit={{ isPending: false, isError: true, error: pausedErr, data: undefined } as never} />)
+    expect(screen.getByText('Could not load commit diff')).toBeTruthy()
+    expect(screen.queryByText('Commit not found')).toBeNull()
   })
 })

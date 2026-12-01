@@ -69,25 +69,16 @@ describe('ProjectRail with saved hosts', () => {
   it('orders This server first then hosts alphabetically, distinguishes failed project reads from empty, and uses plain <a> across hosts', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
     localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
-    render(
-      <ThemeProvider>
-        <MemoryRouter initialEntries={['/p/local-app/']}>
-          <ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} />
-        </MemoryRouter>
-      </ThemeProvider>,
-    )
+    render(<ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}><ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} /></MemoryRouter></ThemeProvider>)
     const groups = [...document.querySelectorAll('[data-slot="rail-host-group"]')]
     expect(groups.map((el) => el.getAttribute('data-host-id'))).toEqual(['local', 'alpha', 'beta', 'empty-box', 'zeta'])
-
     const alphaGroup = groups[1] as HTMLElement
     expect(within(alphaGroup).getByText('Alpha Host')).toBeTruthy()
     expect(within(alphaGroup).getByText('Connected')).toBeTruthy()
     expect(within(alphaGroup).getByRole('link', { name: 'Remote API (Alpha Host)' }).getAttribute('href')).toBe('/h/alpha/p/remote-api/')
-
     const betaGroup = groups[2] as HTMLElement
     expect(within(betaGroup).getByText('Could not load projects')).toBeTruthy()
     expect(within(betaGroup).queryByText('No projects')).toBeNull()
-
     expect(within(groups[3] as HTMLElement).getByText('No projects')).toBeTruthy()
     expect(within(groups[4] as HTMLElement).getByText('Paused')).toBeTruthy()
     expect(within(groups[4] as HTMLElement).queryByText('No projects')).toBeNull()
@@ -102,14 +93,7 @@ describe('ProjectRail with saved hosts', () => {
       seenUrls.push(String(input))
       return jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject('local-app', 'Local App')], hosts: HOSTS_DATA.hosts as never }))
     }))
-
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ThemeProvider><MemoryRouter basename="/h/alpha" initialEntries={['/h/alpha/p/remote-api/']}>
-        <ProjectRail projects={[makeProject('remote-api', 'Remote API')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} />
-        <RailHostsUrlProbe />
-      </MemoryRouter></ThemeProvider></QueryClientProvider>,
-    )
-
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ThemeProvider><MemoryRouter basename="/h/alpha" initialEntries={['/h/alpha/p/remote-api/']}><ProjectRail projects={[makeProject('remote-api', 'Remote API')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} /><RailHostsUrlProbe /></MemoryRouter></ThemeProvider></QueryClientProvider>)
     const localGroup = document.querySelector('[data-slot="rail-host-group"][data-host-id="local"]') as HTMLElement
     expect(within(localGroup).getByRole('link', { name: 'This server' }).getAttribute('href')).toBe('/')
     expect(within(localGroup).getByRole('link', { name: 'Local App (This server)' }).getAttribute('href')).toBe('/p/local-app/')
@@ -119,20 +103,10 @@ describe('ProjectRail with saved hosts', () => {
 
   it('shows host state and failed-projects cue in collapsed rail and mobile drawer', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ThemeProvider>
-          <MemoryRouter initialEntries={['/p/local-app/']}>
-            <ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} />
-            <DrawerProjects nav={{ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: HOSTS_DATA }} currentProjectId="local-app" onNavigate={() => {}} />
-          </MemoryRouter>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    )
+    render(<QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}><ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} /><DrawerProjects nav={{ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: HOSTS_DATA }} currentProjectId="local-app" onNavigate={() => {}} /></MemoryRouter></ThemeProvider></QueryClientProvider>)
     const betaCollapsed = document.querySelector('[data-slot="rail-host-header"][data-host-id="beta"]') as HTMLElement
     expect(betaCollapsed.getAttribute('data-projects-error')).toBe('true')
     expect(betaCollapsed.getAttribute('aria-label')).toBe('Beta Host — Could not load projects')
-
     const drawer = document.querySelector('[data-slot="drawer-hosts"]') as HTMLElement
     expect(within(drawer).getByText('This server')).toBeTruthy()
     expect(within(drawer).getByText('Could not load projects')).toBeTruthy()

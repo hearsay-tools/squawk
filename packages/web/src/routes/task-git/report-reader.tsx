@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ApiError, artifactUrl } from '@/api/client'
+import { shouldShowQueryError } from '@/api/host-connection'
 import { useArtifact, useFileLink } from '@/api/queries'
 import { ArrowLeftIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { CenteredState } from '@/components/centered-state'
@@ -175,8 +176,8 @@ function ReportBody({ conflict, selected, result, source, name, fragment, pane, 
   if (conflict) return <State icon={<FileXIcon />} title="Invalid report link" subtitle="Choose either a path or a published artifact." />
   if (!selected) return <State icon={<FileQuestionIcon />} title="No report selected" subtitle="Open a report from a link in the conversation or from Files." />
   if (result.isPending) return <p role="status" data-slot="report-loading" className="px-4 py-6 text-center text-sm text-soft-foreground">Loading report…</p>
-  if (result.isError) return <ReportError result={result} />
-  const data: FilePreviewData | { type: 'unavailable' | 'unpublished'; path: string; reason: string } = result.data!
+  if (shouldShowQueryError(result) || !result.data) return <ReportError result={result} />
+  const data: FilePreviewData | { type: 'unavailable' | 'unpublished'; path: string; reason: string } = result.data
   if (data.type !== 'file') return <State icon={<FileXIcon />} title={data.type === 'unpublished' ? 'Report not published' : 'Report unavailable'} subtitle={data.reason} />
   if (pane && !isHtmlPath(data.path)) return <State icon={<FileQuestionIcon />} title="Not an HTML report" subtitle="Open this published file in Files."
     action={<Link to={filesHref} className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-accent-text underline active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open in Files</Link>} />

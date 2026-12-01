@@ -127,6 +127,22 @@ export function isHostGatewayOfflineError(error: unknown): boolean {
 }
 
 /**
+ * True when a React Query failure should replace the rendered content with an error state:
+ * always when no cached data is present or the error is not a host-gateway offline failure;
+ * never when cached content is already on screen and a refetch hit `host-unreachable` or a
+ * gateway `409` host state.
+ */
+export function shouldShowQueryError(query: { isError: boolean; data?: unknown; error?: unknown }): boolean {
+  return query.isError && (query.data === undefined || !isHostGatewayOfflineError(query.error))
+}
+
+/** True when `showError` is an application-level `409` conflict rather than a gateway host state. */
+export function isNonGatewayConflict(showError: boolean, error: unknown): boolean {
+  return showError && typeof error === 'object' && error !== null
+    && (error as { status?: unknown }).status === 409 && !isHostGatewayOfflineError(error)
+}
+
+/**
  * True when a run query failure should replace the task view with an error screen:
  * always when no cached run exists or when the server returned `404`; never when a cached run is
  * already on screen and a background refetch hit a transient/gateway failure.

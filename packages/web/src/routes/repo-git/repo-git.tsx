@@ -3,6 +3,7 @@ import { GitBranchIcon, TriangleAlertIcon } from '@/components/design-icons'
 
 import { useParams, useSearchParams } from 'react-router'
 
+import { shouldShowQueryError } from '@/api/host-connection'
 import { useRepo, useRepoBranches, useRepoCommit } from '@/api/queries'
 import type { RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -58,14 +59,14 @@ export function RepoGitRoute({ section, index = false }: {
     return <GitScreen />
   }
   if (repo.isPending) return <RepoGitLoading />
-  if (repo.isError) {
+  if (shouldShowQueryError(repo) || !repo.data) {
     return (
       <PageShell template={template} route="repo-git" density="empty" beforeHeader={<RepoBackLink />}>
         <CenteredState
           icon={<TriangleAlertIcon size={16} />}
           tone="danger"
           title="Could not load the repository"
-          subtitle={repo.error.message}
+          subtitle={repo.error?.message ?? 'Try again.'}
         />
       </PageShell>
     )

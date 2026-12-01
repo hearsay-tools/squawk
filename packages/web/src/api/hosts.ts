@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { HostState, HostSummary } from '@open-mercato/cezar-api-client'
+import type { HostState, HostsProjectsResponse, HostSummary } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
@@ -33,7 +33,7 @@ export function useMainHealth(enabled: boolean) {
     queryFn: ({ signal }) => getMainHealth({ signal }),
     enabled,
     staleTime: HOSTS_REFRESH_MS,
-    refetchOnWindowFocus: enabled,
+    refetchOnWindowFocus: enabled ? 'always' : false,
     // S5 replaces this 30 s interval with a main-server workspace event.
     refetchInterval: liveRefetchInterval(enabled && pageActive ? HOSTS_REFRESH_MS : false),
   })
@@ -58,7 +58,7 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
     staleTime: 10_000,
     // S5 replaces this 30 s interval with a main-server workspace event.
     refetchInterval: liveRefetchInterval(intervalMs),
-    refetchOnWindowFocus: enabled,
+    refetchOnWindowFocus: enabled ? 'always' : false,
   })
 
   useEffect(() => {
@@ -71,9 +71,21 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
 }
 
 /**
+ * True when `GET /api/v1/hosts/projects` should keep refreshing on interval, focus, and local
+ * workspace events: whenever at least one host is saved, when the registry returned a warning
+ * (e.g. corrupt `hosts.json`), or when the last read failed. A clean empty response (`hosts: []`
+ * with no `warning`) stops at one load read.
+ */
+export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefined, isError: boolean): boolean {
+  if (isError) return true
+  if (!data) return false
+  return data.hosts.length > 0 || Boolean(data.warning)
+}
+
+/**
  * Local projects plus each saved host's state and project list from the main server
  * (`GET /api/v1/hosts/projects`). Refreshes every 30 s and on window focus at the root and under
- * every prefix ONLY when at least one host is saved; with zero hosts it performs one read at load.
+ * every prefix unless a clean zero-host response (`hosts: []`, no `warning`) was read.
  */
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
@@ -84,11 +96,11 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     enabled,
     staleTime: HOSTS_REFRESH_MS,
     retry: false,
-    refetchOnWindowFocus: (query) => enabled && (query.state.data?.hosts.length ?? 0) > 0,
+    refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     // S5 replaces this 30 s interval with a main-server workspace event.
     refetchInterval: (query) => {
       if (!enabled || !pageActive) return false
-      if ((query.state.data?.hosts.length ?? 0) === 0) return false
+      if (!shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
   })

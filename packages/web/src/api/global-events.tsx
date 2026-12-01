@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
-import { mainQueryKeys } from './hosts'
+import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -26,6 +26,7 @@ import { runsIndexSync } from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
   HealthResponse,
+  HostsProjectsResponse,
   ProcessUsage,
   ProjectsResponse,
   ProviderStatusResponse,
@@ -777,8 +778,8 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             void indexSync.reconcile({ hold: true })
           } else if (name !== 'checkout-progress' && name !== 'automation-change') {
             void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
-            const cachedHosts = queryClient.getQueryData<{ hosts?: unknown[] }>(mainQueryKeys.hostsProjects)
-            if ((cachedHosts?.hosts?.length ?? 0) > 0) {
+            const hostsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
+            if (hostsState && shouldRefreshHostsProjects(hostsState.data, hostsState.status === 'error')) {
               void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
             }
           }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '@/api/client'
-import { isHostGatewayOfflineError } from '@/api/host-connection'
+import { isHostGatewayOfflineError, shouldShowQueryError } from '@/api/host-connection'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -133,7 +133,7 @@ function PublishedArtifactsSection({
   return (
     <section className="mt-4 border-t border-border pt-3" aria-label="Published artifacts">
       <h2 className="text-sm font-medium">Published artifacts</h2>
-      {artifacts.isPending ? <p className="py-2 text-xs">Loading published files…</p> : artifacts.isError ? <p role="alert" className="py-2 text-xs">Could not load published files.</p> : artifacts.data.artifacts.length === 0 ? <p className="py-2 text-xs text-muted-foreground">No published files yet.</p> : <ul>{artifacts.data.artifacts.map(artifact => <li key={artifact.id}><button type="button" data-slot="artifact-row" aria-current={artifact.id === artifactId ? 'true' : undefined} className="group flex min-h-11 w-full items-center gap-2 rounded px-2 py-2 text-left text-xs text-foreground hover:bg-muted focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium" onClick={() => onSelect(artifact.id)}><FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 wrap-anywhere underline-offset-2 group-hover:underline">{artifact.name}</span><ChevronRightIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" /></button></li>)}</ul>}
+      {artifacts.isPending ? <p className="py-2 text-xs">Loading published files…</p> : shouldShowQueryError(artifacts) || !artifacts.data ? <p role="alert" className="py-2 text-xs">Could not load published files.</p> : artifacts.data.artifacts.length === 0 ? <p className="py-2 text-xs text-muted-foreground">No published files yet.</p> : <ul>{artifacts.data.artifacts.map(artifact => <li key={artifact.id}><button type="button" data-slot="artifact-row" aria-current={artifact.id === artifactId ? 'true' : undefined} className="group flex min-h-11 w-full items-center gap-2 rounded px-2 py-2 text-left text-xs text-foreground hover:bg-muted focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium" onClick={() => onSelect(artifact.id)}><FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 wrap-anywhere underline-offset-2 group-hover:underline">{artifact.name}</span><ChevronRightIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" /></button></li>)}</ul>}
       <Button variant="outline" size="sm" data-action="refresh-artifacts" className="mt-2" onClick={() => void artifacts.refetch()}><RefreshCwIcon aria-hidden="true" />Refresh published files</Button>
     </section>
   )

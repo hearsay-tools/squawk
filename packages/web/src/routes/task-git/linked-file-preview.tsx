@@ -1,5 +1,6 @@
 import { useContext, useMemo } from 'react'
 import { useLocation } from 'react-router'
+import { shouldShowQueryError } from '@/api/host-connection'
 import { useArtifact, useFileLink } from '@/api/queries'
 import { artifactUrl, fileLinkImageUrl } from '@/api/client'
 import { RelativeTime } from '@/components/data-primitives'
@@ -29,7 +30,7 @@ export function LinkedFilePreview({
     ? { runId, ...parentContext, basePath: data.path } : null, [data, parentContext, runId])
   if (!path && !artifactId) return <FilePreview runId={runId} path={null} className="min-w-0 flex-1" />
   if (query.isPending) return <p role="status" className="p-4">Loading file…</p>
-  if (query.isError) return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>Could not load this file</h2><p className="wrap-anywhere text-sm">{query.error.message}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></section>
+  if (shouldShowQueryError(query)) return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>Could not load this file</h2><p className="wrap-anywhere text-sm">{query.error?.message}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></section>
   if (!data) return <p role="alert" className="p-4">No file data was returned.</p>
   const displayPath = formatDisplayFilePath(data.path, worktreePath, path)
   if (data.type !== 'file') return <section data-slot="file-preview" className="min-w-0 flex-1 rounded-lg border p-4"><h2>{data.type === 'unpublished' ? 'File not published' : 'Cannot preview this file'}</h2><p className="wrap-anywhere py-2 font-mono text-xs">{displayPath}</p><p className="text-sm">{data.reason}</p><Button variant="outline" onClick={() => void query.refetch()}>Retry</Button></section>
