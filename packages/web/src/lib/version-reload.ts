@@ -28,6 +28,7 @@
  */
 
 import { useEffect } from 'react'
+import { hostStorageKey } from './host-storage'
 
 export const RELOADED_FOR_KEY = 'hsq:reloaded-for-version'
 
@@ -48,7 +49,7 @@ export function observeServerVersion(page: object, version: string | undefined):
 /** True when this tab already reloaded for `version`: another reload would loop. */
 export function alreadyReloadedFor(version: string, storage: Pick<Storage, 'getItem'> | undefined = safeSessionStorage()): boolean {
   try {
-    return storage?.getItem(RELOADED_FOR_KEY) === version
+    return storage?.getItem(hostStorageKey(RELOADED_FOR_KEY)) === version
   } catch {
     return false
   }
@@ -57,7 +58,7 @@ export function alreadyReloadedFor(version: string, storage: Pick<Storage, 'getI
 /** Mark the reload target, then reload. */
 export function reloadForVersion(version: string, reload: () => void = () => window.location.reload()): void {
   try {
-    safeSessionStorage()?.setItem(RELOADED_FOR_KEY, version)
+    safeSessionStorage()?.setItem(hostStorageKey(RELOADED_FOR_KEY), version)
   } catch {
     // Storage refused (private mode, quota): the reload still happens; the loop guard is lost for
     // this tab only, and the next page's baseline is the new version anyway.

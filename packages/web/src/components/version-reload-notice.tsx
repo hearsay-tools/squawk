@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useMainHealth } from '@/api/hosts'
 import { useHealth } from '@/api/queries'
 import { Button } from '@/components/ui/button'
+import { isHostPrefixed } from '@/lib/host-context'
 import { alreadyReloadedFor, hasUnsentInput, observeServerVersion, reloadForVersion, trackTyping } from '@/lib/version-reload'
 
 /** How often a waiting reload checks again whether the unsent input is gone. */
@@ -12,9 +14,14 @@ type Phase = 'reloading' | 'waiting-for-input' | 'manual'
 /**
  * Reloads the cockpit when the server version changes (rules in `lib/version-reload.ts`), and
  * says so in the banner row: "Squawk was updated" with what happens next.
+ * Under `/h/<hostId>/…`, tracks the main server's version because the cockpit bundle is served by
+ * the main server even if a remote host answers `409 version-mismatch`.
  */
 export function VersionReloadNotice({ reload }: { reload?: () => void }) {
-  const version = useHealth().data?.version
+  const hostPrefixed = isHostPrefixed()
+  const activeHealth = useHealth()
+  const mainHealth = useMainHealth(hostPrefixed)
+  const version = hostPrefixed ? mainHealth.data?.version : activeHealth.data?.version
   const page = useQueryClient()
   const [target, setTarget] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('reloading')

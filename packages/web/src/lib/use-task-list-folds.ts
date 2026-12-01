@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { hostStorageKey } from './host-storage'
 import { readStoredCollapsed, writeStoredCollapsed, type SidebarCollapsed } from './sidebar-collapse'
 import { parseSectionParam, SECTION_PARAM, SIDEBAR_SECTIONS, type BucketLabel, type ListView } from './task-groups'
 import { useSearchParamsWriter } from './use-search-params-writer'
@@ -23,7 +24,7 @@ export function useTaskListFolds(scope: string, view: ListView, revealed: Readon
   const [stored, setStored] = useState<SidebarCollapsed>(() => readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY))
   useEffect(() => {
     const receive = (event: Event) => {
-      if (event instanceof StorageEvent && event.key !== null && event.key !== TASK_LIST_FOLDS_STORAGE_KEY) return
+      if (event instanceof StorageEvent && event.key !== null && event.key !== hostStorageKey(TASK_LIST_FOLDS_STORAGE_KEY)) return
       setStored(event instanceof CustomEvent ? event.detail as SidebarCollapsed : readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY))
     }
     window.addEventListener('storage', receive)

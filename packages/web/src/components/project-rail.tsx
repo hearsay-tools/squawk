@@ -13,6 +13,7 @@ import { pathnameProjectId, scopeTo } from '@/lib/project-router'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { SignalPill, signalPillSegments } from '@/components/signal-pill'
 import { ProjectStateWords } from '@/components/project-state-words'
+import { RailHostsContent, RailHostsWarning, type RailHostsData } from '@/components/rail-hosts'
 import { projectInitials, projectSignalLabel, type ProjectSignal } from '@/lib/project-signal'
 import {
   PROJECT_RAIL_COLLAPSED_WIDTH,
@@ -347,6 +348,8 @@ export type ProjectRailProps = {
   canReorder?: boolean
   /** Persist a new order. Absent, the rail is not sortable. */
   onReorder?: (ids: readonly string[]) => void
+  /** Local and saved remote hosts from `GET /api/v1/hosts/projects` on the main server. */
+  hostsData?: RailHostsData | undefined
 }
 
 const homeOf = (projectId: string): ProjectSwitchTarget => ({ href: String(scopeTo(projectId, '/')), verify: false })
@@ -460,7 +463,7 @@ function StaticRailProjects({ children, rememberFocus, restoreFocus }: {
   return <>{children}</>
 }
 
-export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder }: ProjectRailProps) {
+export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData }: ProjectRailProps) {
   const { pathname } = useLocation()
   const { resolvedTheme } = useTheme()
   const sidebarWidth = React.useContext(ShellSidebarWidthContext)
@@ -512,6 +515,18 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
     </StaticRailProjects>
   )
 
+  const activeProjectsSection = (
+    <>
+      {sortable ? (
+        <React.Suspense fallback={staticProjects}>
+          <SortableRailProjects projects={projects} onReorder={onReorder} renderProject={renderProject} onReady={restoreFocus} />
+        </React.Suspense>
+      ) : staticProjects}
+      <RailAddProject expanded={expanded} />
+    </>
+  )
+  const hasRemoteHosts = hostsData !== undefined && hostsData.hosts.length > 0
+
   return (
     <nav
       id={railId}
@@ -537,12 +552,14 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
           expanded ? 'items-stretch' : 'items-center',
         )}
       >
-        {sortable ? (
-          <React.Suspense fallback={staticProjects}>
-            <SortableRailProjects projects={projects} onReorder={onReorder} renderProject={renderProject} onReady={restoreFocus} />
-          </React.Suspense>
-        ) : staticProjects}
-        <RailAddProject expanded={expanded} />
+        {hasRemoteHosts ? (
+          <RailHostsContent hostsData={hostsData} expanded={expanded} activeSection={activeProjectsSection} />
+        ) : (
+          <>
+            {activeProjectsSection}
+            <RailHostsWarning warning={hostsData?.warning} expanded={expanded} />
+          </>
+        )}
       </div>
 
       <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} allProjectsActive={allProjectsActive} settingsActive={settingsActive} />

@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { resolveBuildApiBase } from './lib/build-env'
+import { initHostContext } from './lib/host-context'
 import { App } from './app'
 import './styles/index.css'
 import './styles/accessibility.css'
@@ -17,9 +17,13 @@ import './styles/accessibility.css'
  * - `<meta name="cez-api-base" content="…">` sets it at RUN time, so an operator can point a
  *   deployed bundle at a different service without rebuilding it. It wins, because the HTML is
  *   served per deployment while the bundle is baked once.
+ *
+ * Under `/h/<hostId>/…`, `initHostContext` appends `/api/v1/hosts/<hostId>` to that base and
+ * sets the router basename to `/h/<hostId>` (spec § Architecture 4, hearsay-tools/squawk#4540).
  */
 const apiMeta = document.querySelector('meta[name="cez-api-base"]')?.getAttribute('content')
-setApiBaseUrl(resolveBuildApiBase(apiMeta, import.meta.env.VITE_HSQ_API_BASE, import.meta.env.VITE_CEZ_API_BASE))
+const mainApiBase = resolveBuildApiBase(apiMeta, import.meta.env.VITE_HSQ_API_BASE, import.meta.env.VITE_CEZ_API_BASE)
+initHostContext({ pathname: window.location.pathname, mainApiBase })
 
 const container = document.getElementById('root')
 if (!container) throw new Error(`Squawk: #root container is missing from index.html`)

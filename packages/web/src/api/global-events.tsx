@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
+import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -25,6 +26,7 @@ import { runsIndexSync } from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
   HealthResponse,
+  HostsProjectsResponse,
   ProcessUsage,
   ProjectsResponse,
   ProviderStatusResponse,
@@ -37,10 +39,9 @@ import type {
  * and usage to their owner.
  */
 
-// Route-relative: `apiPath` adds the version (and would add the project scope, though this
-// stream is workspace-level and never scoped). The cockpit reads list rows, not full records
-// (hearsay-tools/cezarion#2730); the shared worker opens the same URL.
-const SSE_URL = apiPath('/workspace/events?runs=summary')
+// Route-relative: `apiPath` adds the version and any configured host gateway prefix at call time
+// (evaluated lazily so boot-time `setApiBaseUrl` takes effect before the stream opens).
+const WORKSPACE_EVENTS_ROUTE = '/workspace/events?runs=summary'
 
 /** `EventSource.CLOSED`. Spelled as the literal so nothing here depends on the global's statics —
  *  the same reason the constructor is read off `globalThis` below. */
@@ -611,7 +612,7 @@ function syncExplicitProjectDetail(
  * and a handful of components each opening their own stream would spend that budget on duplicate
  * copies of the same messages and then stall every other request behind them.
  */
-export function useGlobalEvents(usage: UsageStore, url: string = SSE_URL): void {
+export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPACE_EVENTS_ROUTE)): void {
   const queryClient = useQueryClient()
 
   useEffect(() => {
@@ -777,6 +778,10 @@ export function useGlobalEvents(usage: UsageStore, url: string = SSE_URL): void 
             void indexSync.reconcile({ hold: true })
           } else if (name !== 'checkout-progress' && name !== 'automation-change') {
             void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
+            const hostsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
+            if (hostsState && shouldRefreshHostsProjects(hostsState.data, hostsState.status === 'error')) {
+              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
+            }
           }
           // A new project may hold runs no frame named; a removed one leaves the index whole,
           // with no request.

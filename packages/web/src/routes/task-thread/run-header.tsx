@@ -6,6 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefOb
 import { Link, useNavigate } from '@/lib/project-router'
 
 import { deleteRun } from '@/api/client'
+import { useHostOffline } from '@/api/host-connection'
 import {
   queryKeys,
   useHealth,
@@ -48,6 +49,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { deriveAttention } from '@/lib/attention'
+import { previewAvailable } from '@/lib/capabilities'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
 import { taskItemTabs, type TaskItemTab } from '@/lib/tasks-table'
@@ -229,16 +231,18 @@ function DesktopHeaderStatus({
   desktopActivitySlot,
   attention,
   statusLine,
+  hostOffline,
 }: {
   isDesktop: boolean
   desktopActivitySlot: ReactNode | undefined
   attention: ReturnType<typeof deriveAttention>
   statusLine: ReturnType<typeof runStatusLine>
+  hostOffline: boolean
 }) {
   if (isDesktop && desktopActivitySlot) return <>{desktopActivitySlot}</>
   return (
     <span data-slot="run-status-slot" className="hidden">
-      <Pill dot={attention.tone} shape={attention.shape} pulse={attention.pulse}>
+      <Pill dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline}>
         {statusLineText(statusLine)}
       </Pill>
     </span>
@@ -252,6 +256,15 @@ function headerPreviewToggle(run: ApiRun, previewCapable: boolean, icon: boolean
 
 function headerArchiveButton(run: ApiRun, flags: ReturnType<typeof runActionFlags>, isDesktop: boolean) {
   return isDesktop && !run.archiveBlocker && flags.archive ? <ArchiveButton run={run} /> : null
+}
+
+function NotLivePill({ offline, className }: { offline: boolean; className?: string | undefined }) {
+  if (!offline) return null
+  return (
+    <Pill data-slot="host-not-live-pill" dot="neutral" shape="ring" className={className}>
+      Not live
+    </Pill>
+  )
 }
 
 function ArchivedPill({ archived, className }: { archived?: boolean | undefined; className?: string | undefined }) {
@@ -275,18 +288,20 @@ function AutoArchiveNote({ run }: { run: ApiRun }) {
  *  Activity trigger, elsewhere the static status pill; then the Archived pill and the notifying
  *  mark. One line that never wraps: the trigger's facts leave first. The room is the column's
  *  width, which the trigger's facts measure against (`MOBILE_STATUS_ROOM`). */
-function MobileStatusLine({ run, statusLine, activityTrigger }: {
+function MobileStatusLine({ run, statusLine, activityTrigger, hostOffline }: {
   run: ApiRun
   statusLine: ReturnType<typeof runStatusLine>
   activityTrigger: ReactNode | undefined
+  hostOffline: boolean
 }) {
   const { attention } = statusLine
   return (
     <span data-slot="mobile-status-room" className="flex min-w-0">
       <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
         {activityTrigger ?? (
-          <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
+          <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
         )}
+        <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
         <NotifyingStatus run={run} />
       </span>
@@ -451,7 +466,8 @@ export function RunHeader({
   const itemTabs = useMemo(() => taskItemTabs(run, repoBase), [run, repoBase])
   const activeItem = typeof tab === 'object' ? tab : null
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem)
-  const previewCapable = health.data?.capabilities?.preview === true
+  const previewCapable = previewAvailable(health.data)
+  const hostOffline = useHostOffline()
   const previewToggle = headerPreviewToggle(run, previewCapable, false)
   const actionsKebab = (
     <ActionsKebab
@@ -493,7 +509,7 @@ export function RunHeader({
               run={run}
               title={titleEditor}
               returnFocus={kebabRef}
-              status={<MobileStatusLine run={run} statusLine={statusLine} activityTrigger={mobileActivitySlot} />}
+              status={<MobileStatusLine run={run} statusLine={statusLine} activityTrigger={mobileActivitySlot} hostOffline={hostOffline} />}
             />
             {headerPreviewToggle(run, previewCapable, true)}
             <WorkerParentLink run={run} compact />
@@ -510,7 +526,9 @@ export function RunHeader({
               desktopActivitySlot={desktopActivitySlot}
               attention={attention}
               statusLine={statusLine}
+              hostOffline={hostOffline}
             />
+            <NotLivePill offline={hostOffline} className="max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}

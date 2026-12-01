@@ -2,6 +2,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { BotIcon } from "lucide-react"
+import { useHostOffline } from "@/api/host-connection"
 import { cn } from "@/lib/utils"
 
 /* The 7px status dot — the design system's single carrier of status color.
@@ -83,13 +84,15 @@ function StatusDot({
   pulse = false,
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof statusDotVariants>) {
+  const hostOffline = useHostOffline()
+  const livePulse = Boolean(pulse) && !hostOffline
   return (
     <span
       data-slot="status-dot"
       data-tone={tone}
       data-shape={shape}
-      data-pulse={pulse ? "true" : undefined}
-      className={cn(statusDotVariants({ tone, shape, pulse, className }))}
+      data-pulse={livePulse ? "true" : undefined}
+      className={cn(statusDotVariants({ tone, shape, pulse: livePulse, className }))}
       {...props}
     >
       {shape === "workers" ? <BotIcon className="size-[12px]" aria-hidden="true" /> : null}

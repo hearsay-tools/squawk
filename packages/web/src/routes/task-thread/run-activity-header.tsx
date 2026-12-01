@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { ChevronDownIcon } from '@/components/design-icons'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { useHostOffline } from '@/api/host-connection'
 import { useRunRelationships } from '@/api/queries'
 import { Pill } from '@/components/pill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -215,6 +216,7 @@ export const MOBILE_STATUS_ROOM = "[data-slot='mobile-status-room']"
 export function MobileActivityHeaderControl(props: ThreadActivityProps) {
   const { run, thread, currentThread, currentComplete, open } = props
   const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
+  const hostOffline = useHostOffline()
   const label = triggerAriaLabel(facts, 'popover')
   const { attention } = facts.line
 
@@ -238,7 +240,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
       >
         {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
             out of the column, but only once every fact has left: the facts' track shrinks first. */}
-        <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse} className="min-w-0 px-2 py-px text-xs leading-4">
+        <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4">
           <span data-slot="run-activity-status-label" className="truncate">{facts.line.label}</span>
         </Pill>
         {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the

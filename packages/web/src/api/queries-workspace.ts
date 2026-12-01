@@ -562,10 +562,11 @@ export function useProjectRepoBase(
 
 /** The cross-project GUI state (`~/.cezar/ui-state.json`). Read once and cached — the sidebar
  *  applies its own writes optimistically and PUTs behind a debounce, so nothing polls this. */
-export function useWorkspaceUiState() {
+export function useWorkspaceUiState(enabled = true) {
   return useQuery({
     queryKey: workspaceQueryKeys.uiState,
     queryFn: ({ signal }) => getWorkspaceUiState({ signal }),
+    enabled,
   })
 }
 

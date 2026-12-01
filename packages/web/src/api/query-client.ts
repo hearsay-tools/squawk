@@ -1,13 +1,21 @@
 import { QueryClient } from '@tanstack/react-query'
 
+import { isHostPrefixed } from '@/lib/host-context'
 import { ApiError } from './client'
+import {
+  getHostConnectionSnapshot,
+  installHostOnlineManager,
+  isHostGatewayOfflineError,
+  subscribeHostConnection,
+} from './host-connection'
 
 /**
  * Query defaults for stream-patched local state. Reconcile from authoritative HTTP snapshots;
  * external forge state and cold indexes use their explicit recheck policies.
  */
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  installHostOnlineManager()
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         // No polling. The stream says when something changed.
@@ -30,9 +38,66 @@ export function createQueryClient(): QueryClient {
       },
       mutations: {
         // Mutations act (cancel, delete, start). Replaying one that may have landed is worse
-        // than reporting the failure.
+        // than reporting the failure. Under a host prefix, `networkMode: 'always'` fails at
+        // once with the host's error state instead of queueing silently while the remote host
+        // is offline; at the local root TanStack Query's default `'online'` mode stays unchanged.
+        ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
         retry: false,
       },
     },
   })
+
+  // Keep host-scoped queries out of error states across remote-host offline transitions and
+  // refresh them once on recovery without per-component offline logic.
+  const baseMount = client.mount.bind(client)
+  const baseUnmount = client.unmount.bind(client)
+  let mountCount = 0
+  let unsubscribeHost: (() => void) | null = null
+
+  client.mount = () => {
+    baseMount()
+    mountCount += 1
+    if (mountCount !== 1) return
+    let wasOffline = getHostConnectionSnapshot().offline
+    unsubscribeHost = subscribeHostConnection(() => {
+      const { hostId, offline } = getHostConnectionSnapshot()
+      if (hostId === null) {
+        wasOffline = false
+        return
+      }
+      if (!wasOffline && offline) {
+        for (const query of client.getQueryCache().getAll()) {
+          if (query.options.networkMode === 'always') continue
+          if (query.state.fetchStatus === 'fetching') {
+            void query.cancel({ revert: true })
+          } else if (
+            query.state.status === 'error' &&
+            query.state.data !== undefined &&
+            isHostGatewayOfflineError(query.state.error)
+          ) {
+            query.setState({ status: 'success', error: null, fetchStatus: 'idle' })
+          }
+        }
+      } else if (wasOffline && !offline) {
+        // Paused queries already resumed via `onlineManager.setOnline(true)`; `cancelRefetch: false`
+        // deduplicates onto them while refetching idle active host-scoped queries once.
+        void client.invalidateQueries(
+          { predicate: (query) => query.options.networkMode !== 'always' },
+          { cancelRefetch: false },
+        )
+      }
+      wasOffline = offline
+    })
+  }
+
+  client.unmount = () => {
+    mountCount = Math.max(0, mountCount - 1)
+    if (mountCount === 0) {
+      unsubscribeHost?.()
+      unsubscribeHost = null
+    }
+    baseUnmount()
+  }
+
+  return client
 }

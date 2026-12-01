@@ -3,12 +3,17 @@ import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
+import { useHostOffline } from '@/api/host-connection'
+import { useMainHealth, useMainHostsProjects } from '@/api/hosts'
+import { isHostPrefixed } from '@/lib/host-context'
 import { useRunners } from '@/api/runners'
-import type { HealthResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { RailHostsData } from '@/components/rail-hosts'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { ListViewProvider } from '@/components/list-view'
 import { automationsAvailable, reportsAvailability } from '@/lib/capabilities'
+import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
 import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -149,13 +154,60 @@ function shellBreadcrumb(
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
 
+function toRailHostsData(response: HostsProjectsResponse | undefined): RailHostsData | undefined {
+  if (!response || (response.hosts.length === 0 && !response.warning)) return undefined
+  return {
+    localProjects: response.local.projects,
+    hosts: response.hosts,
+    warning: response.warning,
+  }
+}
+
+function shellBundleVersion(
+  shellHealth: HealthResponse | undefined,
+  mainHealth: HealthResponse | undefined,
+): { version: string | null; latestVersion: string | null } {
+  const source = isHostPrefixed() ? mainHealth : shellHealth
+  return { version: source?.version ?? null, latestVersion: source?.latestVersion ?? null }
+}
+
+function shellMobileProjects(
+  workspace: ReturnType<typeof useWorkspaceSignals>,
+  hostsData: RailHostsData | undefined,
+) {
+  if (workspace) return hostsData ? { ...workspace, hostsData } : workspace
+  return hostsData ? { projects: [], signals: null, hostsData } : null
+}
+
 function shellProjectRail(
   workspace: ReturnType<typeof useWorkspaceSignals>,
   projectSwitch: ReturnType<typeof useProjectSwitch>,
   projectsPending: boolean,
   version: string | null,
+  hostsData: RailHostsData | undefined,
 ) {
-  return workspace ? <ProjectRail {...workspace} projectTarget={projectSwitch.target} onSwitchProject={(id) => void projectSwitch.go(id)} version={version} /> : projectsPending ? <ProjectRailPlaceholder /> : null
+  if (workspace) {
+    return (
+      <ProjectRail
+        {...workspace}
+        hostsData={hostsData}
+        projectTarget={projectSwitch.target}
+        onSwitchProject={(id) => void projectSwitch.go(id)}
+        version={version}
+      />
+    )
+  }
+  if (hostsData) {
+    return (
+      <ProjectRail
+        projects={[]}
+        signals={null}
+        hostsData={hostsData}
+        version={version}
+      />
+    )
+  }
+  return projectsPending ? <ProjectRailPlaceholder /> : null
 }
 
 function shellProjectSlots(sidebarProjectId: string | null, sidebarBoot: boolean, queriesEnabled: boolean) {
@@ -185,6 +237,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const projectId = useActiveProjectId()
   const health = useHealth()
+  const mainHealth = useMainHealth(isHostPrefixed())
   // Read here, at the shell, so the runners list is in the cache before any runner picker opens.
   const runners = useRunners()
   const lastKnownHealth = useRef<HealthResponse | undefined>(undefined)
@@ -202,6 +255,9 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // The registry and every project's counts, read once: the rail (md+) and the phone's menu button
   // and drawer paint from this one result.
   const workspace = useWorkspaceSignals()
+  // One main-server read for the rail's saved remote hosts (zero extra UI when `hosts` is empty).
+  const hostsData = toRailHostsData(useMainHostsProjects().data)
+  const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname, { reports })
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled } =
@@ -250,7 +306,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     registry,
     health.data,
   )
-  const version = shellHealth?.version ?? null
+  const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
+  const hostOffline = useHostOffline()
 
   return (
     // The sidebar's Active/Automations filter. The Tasks table owns a separate copy and is not a
@@ -260,7 +317,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
         breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects)}
         version={version}
-        latestVersion={shellHealth?.latestVersion ?? null}
+        latestVersion={latestVersion}
         // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
         // the chips: the nav must not claim a GitHub tab it cannot back. The Tools menu's
         // forge note says why it is absent.
@@ -269,14 +326,15 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         automationsAvailable={automations}
         // Hidden when health confirms the bundled reports feature is absent (hearsay-tools/squawk#4570).
         reportsAvailable={reports}
+        hostLive={hostOffline ? 'false' : undefined}
         {...projectSlots}
-        banner={<><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
+        banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
         sidebarList={viewSidebar}
-        mobileProjects={workspace}
+        mobileProjects={mobileProjects}
         needsYou={needsYou}
         toolsMenu={<ToolsMenu health={health.data} runners={runners.data} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version)}
+        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData)}
       >
         {children}
       </AppShell>

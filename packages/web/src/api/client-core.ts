@@ -1,6 +1,8 @@
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { invalidateLiveReads } from './live-coordinator'
-import type { AutomationsAppType, ReportsAppType, WebhooksAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
+import { observeGatewayResponse } from './host-connection'
+import { getMainApiBaseUrl } from '@/lib/host-context'
+import type { AutomationsAppType, HostsAppType, ReportsAppType, WebhooksAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
 import {
   API_PREFIX,
   apiPath,
@@ -148,6 +150,21 @@ export const cez = createSquawkClient<AppType | AutomationsAppType | ReportsAppT
 })
 
 /**
+ * Typed client targeting the MAIN server directly, bypassing any active `/api/v1/hosts/<hostId>`
+ * prefix. Used by the hosts routes (`GET /api/v1/hosts`, `GET /api/v1/hosts/projects`) and by
+ * Appearance (`GET/PUT /api/v1/workspace/ui-state`), which always belong to the main server.
+ */
+export const mainCez = createSquawkClient<AppType | HostsAppType>({
+  fetch: (input: string | URL | Request, init?: RequestInit) =>
+    fetchOrThrow(withMainApiBase(String(input)), init),
+})
+
+function withMainApiBase(url: string): string {
+  const path = url.endsWith('?') ? url.slice(0, -1) : url
+  return path.startsWith('/') ? `${getMainApiBaseUrl()}${path}` : path
+}
+
+/**
  * Prefix a root-relative URL the typed client built with the configured service origin.
  *
  * Also the one place the two request paths are reconciled on the wire. `hc` appends a `?` for
@@ -253,7 +270,17 @@ export async function unwrapValidated<R extends ClientResponse<unknown, number, 
 async function fetchOrThrow(url: string, init?: RequestInit): Promise<Response> {
   try {
     const response = await fetch(url, { ...init, credentials: 'include' })
-    if (response.ok && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
+    if (response.ok) {
+      observeGatewayResponse(url, response)
+      if (init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
+    } else if (response.status === 502 || response.status === 409) {
+      // Await the cloned body before returning so host-connection and onlineManager update
+      // before any caller (e.g. unwrap / TanStack Query) throws on this response.
+      const body = await response.clone().text().catch(() => '')
+      observeGatewayResponse(url, response, parseJson(body))
+    } else if (response.status >= 400 && response.status < 500) {
+      observeGatewayResponse(url, response)
+    }
     return response
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause

@@ -1,4 +1,5 @@
 import { isSkillInputEcho } from './thread-skill-input'
+import { previewAvailable } from '@/lib/capabilities'
 import { useMemo, type ReactNode } from 'react'
 import { TaskFileScope } from './task-file-scope'
 import { useTranscriptReports } from './transcript-reports'
@@ -631,7 +632,7 @@ function ThreadEntryRenderer({
 /** The card with its pane wiring: no action when the task view hosts no pane or the server has preview off. */
 function PreviewServerEntry({ entry }: { entry: ThreadPreviewServer }) {
   const pane = usePreviewPane()
-  const available = useHealth().data?.capabilities?.preview === true
+  const available = previewAvailable(useHealth().data)
   // 5.15: with the worktree gone, no card may offer to run the command "in this task's worktree".
   const shown: ThreadPreviewServer = pane?.worktreeRemoved
     ? { kind: 'preview-server', id: entry.id, server: entry.server, state: 'unavailable' }

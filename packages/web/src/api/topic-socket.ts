@@ -5,6 +5,7 @@
  */
 
 import { setIdleSource } from '@/lib/cez-idle'
+import { isHostPrefixed } from '@/lib/host-context'
 
 export type TopicListener = (data: unknown) => void
 
@@ -96,6 +97,13 @@ export function createTopicSocket(url?: string, options: TopicSocketOptions = {}
   }
 
   const connect = (): void => {
+    // Under a remote host prefix (`/h/<hostId>`), never open a topic WebSocket against the main
+    // origin (spec § Architecture 4, hearsay-tools/squawk#4540).
+    if (url === undefined && isHostPrefixed()) {
+      refused = true
+      options.onRefused?.()
+      return
+    }
     const Ctor = globalThis.WebSocket
     if (typeof Ctor !== 'function') return // jsdom / prerender — subscriptions stay silent
     if (socket && (socket.readyState === CONNECTING || socket.readyState === OPEN)) return
