@@ -132,7 +132,7 @@ async function waitListening(server: ReturnType<typeof startServer>): Promise<nu
 export class GatewayTestRig {
   readonly dirs: string[] = [];
   readonly rawServers: Server[] = [];
-  readonly tcpServers: TcpServer[] = [];
+  readonly tcpServers: Array<{ server: TcpServer; destroySockets: () => void }> = [];
   readonly managers: HostSupervisorManager[] = [];
   readonly squawkServers: Array<ReturnType<typeof startServer>> = [];
   readonly stores: RunStore[] = [];
@@ -190,12 +190,13 @@ export class GatewayTestRig {
       sockets.add(sock);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    this.tcpServers.push(server);
+    const destroySockets = () => {
+      for (const sock of sockets) sock.destroy();
+    };
+    this.tcpServers.push({ server, destroySockets });
     return {
       port: (server.address() as AddressInfo).port,
-      destroySockets: () => {
-        for (const sock of sockets) sock.destroy();
-      },
+      destroySockets,
     };
   }
 
@@ -351,8 +352,9 @@ export class GatewayTestRig {
     while (this.squawkServers.length > 0) await this.squawkServers.pop()!.shutdownForRestart();
     while (this.rawServers.length > 0) await closeHttpServer(this.rawServers.pop()!);
     while (this.tcpServers.length > 0) {
-      const srv = this.tcpServers.pop()!;
-      await new Promise<void>((resolve) => srv.close(() => resolve()));
+      const entry = this.tcpServers.pop()!;
+      entry.destroySockets();
+      await new Promise<void>((resolve) => entry.server.close(() => resolve()));
     }
     while (this.stores.length > 0) this.stores.pop()!.close();
     while (this.dirs.length > 0) rmSync(this.dirs.pop()!, { recursive: true, force: true });
@@ -415,11 +417,19 @@ export async function waitForRunCondition(
   const deadline = Date.now() + timeoutMs;
   let last: RunView | undefined;
   while (Date.now() < deadline) {
-    const res = await fetch(url);
-    if (res.status !== 200) throw new Error(`Expected 200 from ${url}, got ${res.status}`);
-    last = (await res.json()) as RunView;
-    if (predicate(last)) return last;
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(remainingMs) });
+      if (res.status !== 200) throw new Error(`Expected 200 from ${url}, got ${res.status}`);
+      last = (await res.json()) as RunView;
+      if (predicate(last)) return last;
+    } catch (error) {
+      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) break;
+      throw error;
+    }
+    const sleepMs = Math.min(100, deadline - Date.now());
+    if (sleepMs > 0) await new Promise((resolve) => setTimeout(resolve, sleepMs));
   }
   throw new Error(`Timed out waiting for run condition at ${url}; last state=${JSON.stringify(last)}`);
 }
@@ -431,9 +441,13 @@ export function waitForSupervisorSignal(
   timeoutMs = 2_000,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    // bound: stubbed fake-SSH or 120 ms backoff signal settles well within timeoutMs.
-    const limit = setTimeout(() => reject(new Error(errorMessage)), timeoutMs);
-    const off = manager.onStateChange((ev) => {
+    // bound: stubbed fake-SSH or 250 ms backoff signal settles well within timeoutMs.
+    let off: () => void = () => undefined;
+    const limit = setTimeout(() => {
+      off();
+      reject(new Error(errorMessage));
+    }, timeoutMs);
+    off = manager.onStateChange((ev) => {
       if (predicate(ev.state)) {
         clearTimeout(limit);
         off();

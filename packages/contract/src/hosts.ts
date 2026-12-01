@@ -374,7 +374,7 @@ export const HOST_GATEWAY_ERROR_CODES = [
 export const hostGatewayErrorCodeSchema = z.enum(HOST_GATEWAY_ERROR_CODES);
 export type HostGatewayErrorCode = z.infer<typeof hostGatewayErrorCodeSchema>;
 
-/** Error body returned by the host gateway on 400 / 409 / 502 refusals. */
+/** Error body returned by the host gateway on 400 / 409 / 502 refusals and the 404 nested-gateway refusal (`host-nested-gateway-unsupported`). */
 export const hostGatewayErrorResponseSchema = z.object({
   code: hostGatewayErrorCodeSchema,
   error: z.string().min(1),

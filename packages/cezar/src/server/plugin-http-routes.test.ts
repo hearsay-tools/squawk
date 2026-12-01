@@ -318,6 +318,13 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
         },
       },
       {
+        id: 'overlap-core-stream',
+        method: 'POST',
+        path: '/api/v1/p/*',
+        managesBodyLimit: true,
+        handle: async () => Response.json({ overlapped: true }),
+      },
+      {
         id: 'normal-handler',
         method: 'POST',
         path: '/api/v1/normal-handler',
@@ -368,6 +375,7 @@ describe('plugin HTTP route bundles (hearsay-tools/squawk#4441)', () => {
     for (const path of [
       '/api/v1/normal-handler',
       '/api/v1/runs',
+      '/api/v1/p/default/runs',
       '/api/v1/hosts/box-1/api/v2/runs',
       '/api/v1/hosts//api/v1/runs',
       '/api/v1/hosts/box-1/api',

@@ -189,7 +189,7 @@ async function readRemoteHostProjects(
   const state = deps.supervisorManager?.getState(entry.id)?.state ?? 'unreachable';
   const tunnelPort = deps.supervisorManager?.getTunnelPort?.(entry.id);
   if (state !== 'connected' || tunnelPort === undefined || !deps.fetchApp) {
-    return { id: entry.id, label: entry.label, state, projects: [] };
+    return { id: entry.id, label: entry.label, state, projects: state === 'connected' ? null : [] };
   }
   const signal = AbortSignal.any([deps.requestSignal, AbortSignal.timeout(deps.timeoutMs)]);
   const projects = await fetchRemoteProjectsList(entry.id, deps.fetchApp, signal);
@@ -244,13 +244,21 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           ),
         ),
       ]);
-      // Recheck membership once after all per-host reads settle so any host removed during the
-      // call (whether its read succeeded, failed, or was offline) is omitted from the response.
+      // Recheck membership once after all per-host reads settle so any host removed or replaced
+      // (changed sshAlias, port, or addedAt) during the call is omitted from the response.
       const hosts = rawHosts.length === 0
         ? []
         : (() => {
-            const currentIds = new Set(readHostsRegistry(home).hosts.map((entry) => entry.id));
-            return rawHosts.filter((host) => currentIds.has(host.id));
+            const currentById = new Map(readHostsRegistry(home).hosts.map((entry) => [entry.id, entry]));
+            return rawHosts.filter((host, index) => {
+              const saved = loaded.hosts[index];
+              const current = currentById.get(host.id);
+              return current !== undefined
+                && saved !== undefined
+                && current.sshAlias === saved.sshAlias
+                && current.port === saved.port
+                && current.addedAt === saved.addedAt;
+            });
           })();
       return c.json(
         {

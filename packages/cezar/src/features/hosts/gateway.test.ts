@@ -241,10 +241,10 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     const server2 = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"server":2}'); });
     const hungSockets = new Set<IncomingMessage['socket']>();
     const hungServer = await rig.startStubHttpServer((req, res) => {
-      if (req.url === '/api/v1/slow-post') {
+      if (req.url === '/api/v1/slow-headers') {
         // bound: answers after readHeadersTimeoutMs (100 ms) but before mutationHeadersTimeoutMs (350 ms).
         const timer = setTimeout(() => {
-          if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"slowPost":true}'); }
+          if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"slowHeaders":true}'); }
         }, 180);
         timer.unref();
         return;
@@ -276,18 +276,18 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(hostGatewayErrorResponseSchema.parse(await timedOutConnect.json()).code).toBe('host-unreachable');
 
     supervisor.setHost('box-1', { state: 'connected', localPort: hungServer.port });
-    const hungGet = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang');
-    expect(hungGet.status).toBe(502);
-    expect(hostGatewayErrorResponseSchema.parse(await hungGet.json()).code).toBe('host-unreachable');
+    const slowGet = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers');
+    expect(slowGet.status).toBe(502);
+    expect(hostGatewayErrorResponseSchema.parse(await slowGet.json()).code).toBe('host-unreachable');
 
-    const hungHead = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang', { method: 'HEAD' });
-    expect(hungHead.status).toBe(502);
-    expect(hungHead.headers.get('cache-control')).toBe('no-store');
-    expect(await hungHead.text()).toBe('');
+    const slowHead = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers', { method: 'HEAD' });
+    expect(slowHead.status).toBe(502);
+    expect(slowHead.headers.get('cache-control')).toBe('no-store');
+    expect(await slowHead.text()).toBe('');
 
-    const slowPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-post', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const slowPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect(slowPost.status).toBe(200);
-    expect(await slowPost.json()).toEqual({ slowPost: true });
+    expect(await slowPost.json()).toEqual({ slowHeaders: true });
 
     const hungPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect(hungPost.status).toBe(502);
@@ -388,7 +388,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     });
     const emptyUp = await jsonOk('{"projects":[],"bootProject":null,"projectsDir":"/srv"}');
     const badJsonUp = await jsonOk('{not json');
-    const hugeUp = await jsonOk(JSON.stringify({ projects: [], pad: 'x'.repeat(HOST_PROJECTS_MAX_RESPONSE_BYTES + 1024) }));
+    const hugeUp = await jsonOk(JSON.stringify({ projects: [], bootProject: null, projectsDir: '/srv', pad: 'x'.repeat(HOST_PROJECTS_MAX_RESPONSE_BYTES + 1024) }));
     const vanishUp = await rig.startStubHttpServer((_req, res) => {
       removeHost(home, 'vanishing');
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -476,6 +476,11 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   it('bounds stalled uploads at uploadIdleTimeoutMs, keeps moving uploads alive, and cancels unfinished uploads on early upstream response', async () => {
     const silent = await rig.startSilentTcpServer();
     const { app, home, supervisor } = await rig.makeConnectedApp((req, res) => {
+      if (req.url === '/api/v1/early-stream') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.write('open');
+        return;
+      }
       if (req.url === '/api/v1/reject-early') {
         res.writeHead(413, { 'content-type': 'application/json' });
         res.end('{"error":"too large"}');
@@ -496,9 +501,12 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     const stalled = await app.request('/api/v1/hosts/silent/api/v1/upload', {
       method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: flood, duplex: 'half',
     } as RequestInit);
-    expect(stalled.status).toBe(502);
-    expect(hostGatewayErrorResponseSchema.parse(await stalled.json()).code).toBe('host-unreachable');
-    silent.destroySockets();
+    try {
+      expect(stalled.status).toBe(502);
+      expect(hostGatewayErrorResponseSchema.parse(await stalled.json()).code).toBe('host-unreachable');
+    } finally {
+      silent.destroySockets();
+    }
 
     let chunks = 0;
     const moving = new ReadableStream<Uint8Array>({
@@ -533,6 +541,25 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('unfinished upload reader was not cancelled')), 2_000)),
     ]);
     expect(stalledUntilRejected.locked).toBe(false);
+
+    // Early open 200 stream keeps uploadIdleTimeoutMs armed until the upload finishes and tears down if upload stalls.
+    let markOpenCancelled!: () => void;
+    const openCancelled = new Promise<void>((r) => { markOpenCancelled = r; });
+    const stalledWithOpenRes = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(new TextEncoder().encode('head')); },
+      cancel() { markOpenCancelled(); },
+    });
+    const earlyOpen = await app.request('/api/v1/hosts/active/api/v1/early-stream', {
+      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledWithOpenRes, duplex: 'half',
+    } as RequestInit);
+    expect(earlyOpen.status).toBe(200);
+    // bound: uploadIdleTimeoutMs (120 ms) fires well within 2 s and cancels the stalled upload stream.
+    await Promise.race([
+      openCancelled,
+      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('stalled upload after early headers did not time out')), 2_000)),
+    ]);
+    await earlyOpen.body?.cancel().catch(() => undefined);
+    expect(stalledWithOpenRes.locked).toBe(false);
   });
 
   it.each(['identity', 'gzip'] as const)(
@@ -581,7 +608,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         },
       });
       manager = new HostSupervisorManager(trackedHome, {
-        nowMs: () => now, initialBackoffMs: 120, minBackoffMs: 120, maxBackoffMs: 120, jitterRatio: 0,
+        nowMs: () => now, initialBackoffMs: 250, minBackoffMs: 250, maxBackoffMs: 250, jitterRatio: 0,
         unreachableOnDemandCooldownMs: 10_000, bootstrapDeps: harness.bootstrapDeps(),
       });
       const reconcileSpy = vi.spyOn(manager, 'reconcile');

@@ -465,8 +465,8 @@ async function pipeRequestBody(
         hooks.expectedContentLength !== undefined
         && bytesWritten + chunk.byteLength > hooks.expectedContentLength
       ) {
-        await reader.cancel().catch(() => undefined);
         hooks.onBodyMismatch();
+        void reader.cancel().catch(() => undefined);
         return;
       }
       bytesWritten += chunk.byteLength;
@@ -599,6 +599,8 @@ function createForwardTimers(
     }
   };
   return {
+    clearUpload,
+    clearHeaders,
     clearAll() {
       clearUpload();
       clearHeaders();
@@ -634,6 +636,7 @@ function forwardOverLoopback(
   return new Promise<Response>((resolve) => {
     let settled = false;
     let responded = false;
+    let uploadFinished = request.body === null;
     let streamCleanup: (() => void) | undefined;
     const uploadAbort = new AbortController();
 
@@ -654,12 +657,28 @@ function forwardOverLoopback(
       settle(response);
     };
 
+    const abortActiveExchange = () => {
+      uploadAbort.abort();
+      if (streamCleanup) {
+        streamCleanup();
+      } else {
+        detachAbort();
+      }
+      if (!upstreamReq.destroyed) upstreamReq.destroy();
+    };
+
     const timers = createForwardTimers(
       timeouts,
-      () => failUpstreamBeforeResponse(gatewayErrorResponse(502, {
-        code: 'host-unreachable',
-        error: 'Host timed out while receiving request body.',
-      })),
+      () => {
+        if (responded) {
+          abortActiveExchange();
+          return;
+        }
+        failUpstreamBeforeResponse(gatewayErrorResponse(502, {
+          code: 'host-unreachable',
+          error: 'Host timed out while receiving request body.',
+        }));
+      },
       () => failUpstreamBeforeResponse(gatewayErrorResponse(502, {
         code: 'host-unreachable',
         error: 'Host timed out before answering.',
@@ -675,7 +694,7 @@ function forwardOverLoopback(
     const settle = (response: Response) => {
       if (settled) return;
       settled = true;
-      timers.clearAll();
+      timers.clearHeaders();
       resolve(response);
     };
 
@@ -711,7 +730,8 @@ function forwardOverLoopback(
 
     upstreamReq.once('response', (upstreamRes) => {
       responded = true;
-      timers.clearAll();
+      timers.clearHeaders();
+      if (uploadFinished) timers.clearUpload();
       const status = upstreamRes.statusCode ?? 502;
       if (status >= 300 && status < 400 && status !== 304) {
         detachAbort();
@@ -754,12 +774,20 @@ function forwardOverLoopback(
       void pipeRequestBody(request.body, upstreamReq, uploadAbort.signal, {
         expectedContentLength: prepared.expectedContentLength,
         onUploadProgress: () => {
-          if (!responded && !settled) timers.resetUpload();
+          if (!uploadFinished && !uploadAbort.signal.aborted) timers.resetUpload();
         },
-        onBodyMismatch: () => failUpstreamBeforeResponse(gatewayErrorResponse(400, {
-          error: 'Request body length does not match Content-Length.',
-        })),
+        onBodyMismatch: () => {
+          if (responded) {
+            abortActiveExchange();
+            return;
+          }
+          failUpstreamBeforeResponse(gatewayErrorResponse(400, {
+            error: 'Request body length does not match Content-Length.',
+          }));
+        },
         onBodyFinished: () => {
+          uploadFinished = true;
+          timers.clearUpload();
           if (!responded && !settled) timers.startHeaders();
         },
       });
@@ -771,6 +799,7 @@ function forwardOverLoopback(
 }
 
 async function resolveTunnelPortForRequest(
+  home: Home,
   supervisor: HostGatewaySupervisor,
   entry: HostEntry,
   timeoutMs: number,
@@ -797,7 +826,13 @@ async function resolveTunnelPortForRequest(
     const state = outcome.snapshot?.state ?? 'unreachable';
     if (state === 'connected') {
       const freshPort = supervisor.getTunnelPort(entry.id);
-      if (freshPort !== undefined) return { ok: true, localPort: freshPort };
+      if (freshPort !== undefined) {
+        if (!getHostById(home, entry.id).host) {
+          supervisor.reconcile?.();
+          return { ok: false, response: gatewayErrorResponse(404, { error: 'Unknown host.' }) };
+        }
+        return { ok: true, localPort: freshPort };
+      }
       return { ok: false, response: mapHostStateToGatewayError('unreachable') };
     }
     return { ok: false, response: mapHostStateToGatewayError(state) };
@@ -807,6 +842,10 @@ async function resolveTunnelPortForRequest(
   }
   if (outcome.snapshot.state !== 'connected') {
     return { ok: false, response: mapHostStateToGatewayError(outcome.snapshot.state) };
+  }
+  if (!getHostById(home, entry.id).host) {
+    supervisor.reconcile?.();
+    return { ok: false, response: gatewayErrorResponse(404, { error: 'Unknown host.' }) };
   }
   const freshPort = supervisor.getTunnelPort(entry.id);
   if (freshPort === undefined) {
@@ -847,6 +886,7 @@ export async function handleHostGatewayRequest(
 
   const timeoutMs = options.connectTimeoutMs ?? GATEWAY_CONNECT_TIMEOUT_MS;
   const resolved = await resolveTunnelPortForRequest(
+    deps.home,
     deps.supervisor,
     loaded.host,
     timeoutMs,

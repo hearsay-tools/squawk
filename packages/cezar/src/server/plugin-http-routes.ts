@@ -163,10 +163,15 @@ export function createPluginHandlerMiddlewareGates() {
   const bypassWhenMatched = (
     handlers: ReadonlySet<unknown>,
     middleware: MiddlewareHandler,
-  ): MiddlewareHandler => (c, next) =>
-    matchedRoutes(c).some((route) => handlers.has(route.handler))
+  ): MiddlewareHandler => (c, next) => {
+    // Only exempt when the first terminal route handler (arity < 2, i.e. not a `(c, next)`
+    // middleware) is one of the registered plugin handlers, so a wildcard plugin pattern
+    // overlapping an earlier core route never strips the global cap from that core route.
+    const firstHandler = matchedRoutes(c).find((route) => route.handler.length < 2);
+    return firstHandler !== undefined && handlers.has(firstHandler.handler)
       ? next()
       : middleware(c, next);
+  };
   return {
     bypassCompression: (middleware: MiddlewareHandler) => bypassWhenMatched(skipCompressionHandlers, middleware),
     bypassBodyLimit: (middleware: MiddlewareHandler) => bypassWhenMatched(managedBodyLimitHandlers, middleware),
