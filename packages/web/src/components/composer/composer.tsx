@@ -16,7 +16,7 @@ import {
 } from 'react'
 
 import { putUiState } from '@/api/client'
-import { isHostConnectionDegraded, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
+import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { queryKeys, useRunnerSkills, useUiState } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { toast } from '@/components/ui/toaster'
@@ -563,7 +563,7 @@ export function Composer(props: ComposerProps) {
       )
     } catch (error) {
       if (!mounted.current && retainDraftUntilSuccess) return
-      const clearOnHostRecovery = isHostGatewayOfflineError(error) || isHostConnectionDegraded()
+      const clearOnHostRecovery = isHostConnectionError(error)
       composerRestoreFailedDraft(
         retainDraftUntilSuccess, restoreOnError, composerErrorMessage(error), messageText, messageImages,
         (message) => setSubmissionError(message, clearOnHostRecovery), setText, setImages,
@@ -609,7 +609,7 @@ export function Composer(props: ComposerProps) {
       await onStop?.()
     } catch (error) {
       if (mounted.current) {
-        setSubmissionError(composerErrorMessage(error), isHostGatewayOfflineError(error) || isHostConnectionDegraded())
+        setSubmissionError(composerErrorMessage(error), isHostConnectionError(error))
       }
     } finally {
       busyRef.current = false

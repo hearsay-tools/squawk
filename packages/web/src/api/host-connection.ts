@@ -181,12 +181,13 @@ export function onHostRecovered(listener: () => void): () => void {
 }
 
 /**
- * True when the active remote host currently has any offline or transient unreachable signal
- * (including a first `502 host-unreachable` before the two-failure offline threshold trips).
+ * True when `error` is a host-connectivity failure (a host-offline gateway error code, or a
+ * browser network `TypeError` while talking through a host prefix). Genuine remote HTTP errors
+ * (e.g. 400, 409, 500) return `false` so recovery never silently clears them.
  */
-export function isHostConnectionDegraded(): boolean {
-  const snapshot = getHostConnectionSnapshot()
-  return snapshot.hostId !== null && (snapshot.offline || consecutiveUnreachable > 0)
+export function isHostConnectionError(error: unknown): boolean {
+  if (isHostGatewayOfflineError(error)) return true
+  return getActiveHostId() !== null && error instanceof TypeError
 }
 
 /** Read the current connection snapshot for the active host. */

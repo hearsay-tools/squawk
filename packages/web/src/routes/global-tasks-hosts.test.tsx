@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { __clearRememberedStatusesForTests } from '@/api/queries'
+import { applyHostsIndexBatch, applyHostsIndexUsage } from '@/api/runs-index-cache'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
 import { resetToasts } from '@/components/ui/toaster'
 import { resetHostContextForTests } from '@/lib/host-context'
+import * as hostSearchLib from '@/lib/host-search'
 import {
   makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeProject, mountAllTasks,
 } from './global-tasks-hosts.testkit'
@@ -165,10 +167,12 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(onRender).not.toHaveBeenCalled()
   })
 
-  it('merges /api/v1/hosts/runs-search hits on /tasks and names hosts that did not answer', async () => {
+  it('shows extra /api/v1/hosts/runs-search hits read-only, words search caps accurately, and never revives deleted rows or re-scans on usage/row events', async () => {
     const proj = makeProject('p1', 'App')
-    const { requests } = mountAllTasks({
-      initialEntry: '/tasks?q=needle&archived=1',
+    const selectSpy = vi.spyOn(hostSearchLib, 'selectExtraHostSearchHits')
+    const liveRun = makeHostRunEntry('lab-a', 'p1', 'live-hit', { title: 'Needle live row' })
+    const { client, requests } = mountAllTasks({
+      initialEntry: '/tasks?q=needle',
       localProjects: [proj],
       hostProjects: [
         makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A'),
@@ -178,17 +182,41 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
         makeHostRunsIndexState('lab-a', { label: 'Lab A' }),
         makeHostRunsIndexState('lab-off', { label: 'Lab Off', state: 'unreachable', loaded: false, stale: true }),
       ],
-      hostRuns: [],
+      hostRuns: [liveRun],
       hostSearchResponses: {
         needle: {
-          runs: [makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: true })],
-          truncated: [],
+          runs: [
+            liveRun,
+            makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: true }),
+          ],
+          truncated: [{ hostId: 'lab-a', projectId: 'p1' }],
           unanswered: [{ hostId: 'lab-off', label: 'Lab Off', state: 'unreachable', reason: 'not-connected' }],
         },
       },
     })
-    await waitFor(() => expect(screen.getByText('Needle beyond window')).toBeTruthy())
+    await waitFor(() => expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]')).not.toBeNull())
+    const extraRow = document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]') as HTMLAnchorElement
+    expect(extraRow.getAttribute('href')).toBe('/h/lab-a/p/p1/tasks/old-hit')
+    expect(extraRow.textContent).toContain('Needle beyond window')
+    expect(extraRow.textContent).toContain('Lab A')
+    expect(extraRow.querySelector('button')).toBeNull()
     expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Not searched: Lab Off (offline).')
+    expect(document.querySelector('[data-slot="host-search-truncated"]')?.textContent).toBe('More matches in App (Lab A). Type more to narrow them.')
+    expect(document.querySelector('[data-slot="global-tasks-truncated"]')).toBeNull()
     expect(requests.some((r) => r.url === '/api/v1/hosts/runs-search?q=needle')).toBe(true)
+
+    // Usage ticks and row delete events must not re-run extra-hit selection and deleted rows must not reappear.
+    const callsAfterSearch = selectSpy.mock.calls.length
+    const curIndex = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)!
+    const afterUsage = applyHostsIndexUsage(curIndex, 'lab-a', 'p1', { 'live-hit': { cpuPct: 10, rssBytes: 1024, procCount: 1 } })
+    act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterUsage))
+    const afterDelete = applyHostsIndexBatch(afterUsage, [
+      { type: 'change', change: { type: 'deleted', hostId: 'lab-a', project: 'p1', seq: 11, id: 'live-hit' } },
+    ]).index
+    act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterDelete))
+    await waitFor(() => expect(document.querySelector('[data-slot="global-task-row"][data-run-id="live-hit"]')).toBeNull())
+    expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="live-hit"]')).toBeNull()
+    expect(selectSpy).toHaveBeenCalledTimes(callsAfterSearch)
+    selectSpy.mockRestore()
   })
 })

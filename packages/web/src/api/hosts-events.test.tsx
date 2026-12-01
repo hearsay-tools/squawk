@@ -5,7 +5,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { resetHostContextForTests } from '@/lib/host-context'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects } from './hosts'
+import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects, useMainHostsRunsSearch } from './hosts'
 import { resetLiveSession } from './live-coordinator'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
@@ -231,5 +231,55 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     expect(runs?.find((r) => r.hostId === 'h1')?.title).toBe('H1 fresh')
     expect(runs?.find((r) => r.hostId === 'h2')?.title).toBe('H2 fresh')
     session.unsubscribe()
+  })
+
+  it('refreshes active host search on reconnect and stateChanged without cancelling an in-flight search across a burst of 10 hosts-changed events', async () => {
+    const sync = hostsRunsIndexSync(client)
+    sync.ready('g1')
+    const source = new EventTarget() as unknown as LiveWorkspaceSource
+    attachHostWorkspaceListeners(source, client, sync)
+    let searchCalls = 0
+    let aborted = 0
+    let hold: ReturnType<typeof createDeferred> | null = null
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (!url.startsWith('/api/v1/hosts/runs-search?')) return Promise.resolve(jsonResponse({}))
+      searchCalls += 1
+      const callNum = searchCalls
+      init?.signal?.addEventListener('abort', () => { aborted += 1 })
+      if (hold) {
+        const pending = hold
+        return pending.promise.then(() => jsonResponse({ runs: [], truncated: [], unanswered: [] }))
+      }
+      return Promise.resolve(jsonResponse({
+        runs: [],
+        truncated: [],
+        unanswered: callNum === 1 ? [{ hostId: 'h1', label: 'Lab 1', state: 'unreachable', reason: 'not-connected' }] : [],
+      }))
+    }))
+
+    const { result } = renderHook(() => useMainHostsRunsSearch('needle', true), { wrapper })
+    await waitFor(() => expect(result.current.data?.unanswered).toHaveLength(1))
+    expect(searchCalls).toBe(1)
+
+    // Reconnect refreshes active search by exact key.
+    await act(async () => { await Promise.all(reconcileMainHosts(client, false)) })
+    await waitFor(() => expect(result.current.data?.unanswered).toEqual([]))
+    expect(searchCalls).toBe(2)
+
+    // indexChanged-only event does not refetch search.
+    emitHostEvent(source, 'hosts-changed', { hostIds: ['h1'], stateChanged: false, indexChanged: true })
+    await act(async () => { await Promise.resolve() })
+    expect(searchCalls).toBe(2)
+
+    // Burst of 10 stateChanged events while refetch is in flight triggers 1 fetch and 0 aborts.
+    hold = createDeferred()
+    for (let i = 0; i < 10; i += 1) {
+      emitHostEvent(source, 'hosts-changed', { hostIds: ['h1'], stateChanged: true, indexChanged: false })
+    }
+    await waitFor(() => expect(searchCalls).toBe(3))
+    expect(aborted).toBe(0)
+    await act(async () => { hold!.resolve(undefined); hold = null; await Promise.resolve() })
+    sync.stop()
   })
 })

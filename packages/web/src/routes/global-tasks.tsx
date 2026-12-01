@@ -3,6 +3,7 @@ import {
   GlobalTasksEmptyState,
   GlobalTasksLoadError,
   HostIndexStatusStrip,
+  HostSearchMoreMatches,
   OtherProjects,
   TruncatedNotice,
   type HostIndexStatusEntry,
@@ -587,6 +588,7 @@ export function GlobalTasksRoute() {
             entries={remote.hostStatusEntries}
             excludedBulkHosts={bulk.excludedBulkHosts}
             searchUnanswered={remote.searchUnanswered}
+            searchTruncated={remote.searchTruncated}
             searchError={remote.searchError}
             searchWarning={remote.searchWarning}
             error={remote.statusError}
@@ -600,32 +602,37 @@ export function GlobalTasksRoute() {
               Loading tasks…
             </div>
           ) : (
-            <GlobalTaskResults
-              view={view}
-              filtered={hasActiveFilters(filters)}
-              visibleCount={visible.length}
-              unloadedHosts={unloadedHosts}
-              referenceRequests={referenceRequests}
-              lists={{
-                desktop,
-                groupBy,
-                view,
-                statusGroups,
-                groups,
-                folds,
-                showReferences,
-                expandedColumns: taskTableColumns.expandedColumns,
-                now,
-                runners: runners.data,
-                showTokens: metrics.tokens,
-                showCost: metrics.cost,
-                automationName: nameOf,
-                onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
-                onArchive: rowActions.onArchive,
-                onSetRead: rowActions.onSetRead,
-                busy: rowActions.busy,
-              }}
-            />
+            <>
+              {visible.length === 0 && remote.extraSearchHits.length > 0 ? null : (
+                <GlobalTaskResults
+                  view={view}
+                  filtered={hasActiveFilters(filters)}
+                  visibleCount={visible.length}
+                  unloadedHosts={unloadedHosts}
+                  referenceRequests={referenceRequests}
+                  lists={{
+                    desktop,
+                    groupBy,
+                    view,
+                    statusGroups,
+                    groups,
+                    folds,
+                    showReferences,
+                    expandedColumns: taskTableColumns.expandedColumns,
+                    now,
+                    runners: runners.data,
+                    showTokens: metrics.tokens,
+                    showCost: metrics.cost,
+                    automationName: nameOf,
+                    onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
+                    onArchive: rowActions.onArchive,
+                    onSetRead: rowActions.onSetRead,
+                    busy: rowActions.busy,
+                  }}
+                />
+              )}
+              <HostSearchMoreMatches hits={remote.extraSearchHits} now={now} />
+            </>
           )}
           <OtherProjects registry={registry} />
         </div>

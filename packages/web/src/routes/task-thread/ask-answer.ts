@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 
 import { ApiError, formatApiError } from '@/api/client'
-import { isHostConnectionDegraded, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
+import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { useContinueRun, useSendMessage } from '@/api/queries'
 import { HOST_GATEWAY_ERROR_CODES } from '@open-mercato/cezar-api-client/contract/hosts'
 import type { ApiRun, MessageInput, RunRecord } from '@open-mercato/cezar-api-client'
@@ -200,7 +200,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
       return undefined
     } catch (err) {
       const message = formatApiError(err)
-      setErrorState({ message, clearOnHostRecovery: isHostGatewayOfflineError(err) || isHostConnectionDegraded() })
+      setErrorState({ message, clearOnHostRecovery: isHostConnectionError(err) })
       return message
     } finally {
       deliveringRef.current = false

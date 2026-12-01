@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
-import { isHostConnectionDegraded, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
+import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
@@ -479,7 +479,7 @@ function PendingAskSecondaryActions({
     void Promise.resolve(action()).catch((err: unknown) => {
       onActionError(
         err instanceof Error ? err.message : String(err),
-        isHostGatewayOfflineError(err) || isHostConnectionDegraded(),
+        isHostConnectionError(err),
       )
     })
   }

@@ -8,7 +8,7 @@ import type {
 import { hostStatePresentation } from '@/lib/host-state'
 
 /**
- * Pure formatting and merge helpers for multi-host task search (`GET /api/v1/hosts/runs-search`,
+ * Pure formatting and selection helpers for multi-host task search (`GET /api/v1/hosts/runs-search`,
  * hearsay-tools/squawk#4541).
  */
 
@@ -16,6 +16,7 @@ import { hostStatePresentation } from '@/lib/host-state'
 export function formatUnansweredHostReason(entry: Pick<HostSearchUnanswered, 'reason' | 'state'>): string {
   if (entry.reason === 'deadline') return 'timed out'
   if (entry.reason === 'error') return 'search failed'
+  if (entry.state === 'connected') return 'not connected'
   if (entry.state === 'unreachable') return 'offline'
   if (entry.state === 'paused') return 'paused'
   if (entry.state === 'connecting') return 'connecting'
@@ -60,25 +61,31 @@ export function formatRemoteTruncatedLabels(
 }
 
 /**
- * Merge live-indexed remote rows with server-search hits for `/tasks`, keeping indexed rows on
- * `(hostId, projectId, id)` collisions (so live SSE state wins) and ordering newest-first.
+ * Return read-only remote search hits that were NOT already present in the loaded index snapshot
+ * when the search answer arrived (for example archived runs beyond a host's index window).
+ *
+ * Computed once per search answer — never re-run on row events or `host-usage` ticks — so deleted
+ * or archived index rows can never reappear as live rows and event work stays O(1).
  */
-export function mergeRemoteSearchRuns(
-  indexedRuns: readonly HostRunIndexEntry[],
+export function selectExtraHostSearchHits(
   searchRuns: readonly HostRunIndexEntry[],
+  indexedRunsSnapshot: readonly HostRunIndexEntry[],
+  hostFilter: readonly string[] = [],
 ): HostRunIndexEntry[] {
-  if (searchRuns.length === 0) return indexedRuns as HostRunIndexEntry[]
-  const seen = new Set(indexedRuns.map((run) => `${run.hostId}\u0000${run.projectId}\u0000${run.id}`))
+  if (searchRuns.length === 0) return []
+  const indexedKeys = new Set(indexedRunsSnapshot.map((run) => `${run.hostId}\u0000${run.projectId}\u0000${run.id}`))
+  const selectedHosts = hostFilter.length > 0 ? new Set(hostFilter) : null
+  const seen = new Set<string>()
   const extra: HostRunIndexEntry[] = []
   for (const run of searchRuns) {
     if (run.delegation?.role === 'worker') continue
+    if (selectedHosts && !selectedHosts.has(run.hostId)) continue
     const key = `${run.hostId}\u0000${run.projectId}\u0000${run.id}`
-    if (seen.has(key)) continue
+    if (indexedKeys.has(key) || seen.has(key)) continue
     seen.add(key)
     extra.push(run)
   }
-  if (extra.length === 0) return indexedRuns as HostRunIndexEntry[]
-  return [...indexedRuns, ...extra].sort((a, b) =>
+  return extra.sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt) || a.hostId.localeCompare(b.hostId) || a.id.localeCompare(b.id),
   )
 }

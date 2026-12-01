@@ -157,8 +157,10 @@ same list keyed by `(host, project, runId)` (`taskRowKey`), link with plain `<a>
 `shape="ring"`, matching `Not live`, plus non-pulsing `StatusDot` and `data-host-stale="true"`),
 and show offline/loading/stale host states in `HostIndexStatusStrip`. Root server search across
 hosts (`GET /api/v1/hosts/runs-search`, disabled with zero hosts and under `/h/<hostId>/…`)
-merges into both `CommandPalette` (with `HostBadge`, `HostStalePill`, and plain `<a>` links to
-`/h/<hostId>/p/<projectId>/tasks/<runId>`) and `/tasks`, sharing `HostSearchUnansweredNotice`
+merges into `CommandPalette` (with `HostBadge`, `HostStalePill`, and plain `<a>` links to
+`/h/<hostId>/p/<projectId>/tasks/<runId>`) and renders outside-index remote hits on `/tasks` in
+a read-only `HostSearchMoreMatches` list (`"More matches on hosts"`, computed once per search
+answer), sharing `HostSearchUnansweredNotice`
 (`packages/web/src/components/host-search-unanswered.tsx`) to name every host that did not answer.
 At the root cockpit, `useWorkspaceSignals` also reads connected, loaded, non-stale remote host
 counts through incremental `WeakMap`-cached `host-signals.ts` (`O(1)` across `host-usage` ticks) so

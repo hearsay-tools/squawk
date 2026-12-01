@@ -1,6 +1,6 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '@/api/client'
-import { isHostConnectionDegraded, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
+import { isHostConnectionError, isHostGatewayOfflineError, useOnHostRecover } from '@/api/host-connection'
 import { usePermissionDecision } from '@/api/permissions'
 import { Button } from '@/components/ui/button'
 import type { ThreadPermission } from './thread-state'
@@ -53,7 +53,7 @@ function PendingPermission({ permission, runId }: { permission: ThreadPermission
       } else {
         setErrorState({
           message: cause instanceof Error ? cause.message : String(cause),
-          clearOnHostRecovery: isHostGatewayOfflineError(cause) || isHostConnectionDegraded(),
+          clearOnHostRecovery: isHostConnectionError(cause),
         })
         setState('pending')
       }

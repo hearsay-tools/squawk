@@ -3,12 +3,14 @@ import * as React from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type {
   HostProjectsEntry,
+  HostRunIndexEntry,
   HostRunsIndexState,
+  HostsRunsIndexResponse,
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 
 import { archiveFinished, formatApiError, markAllRunsSeen } from '@/api/client'
-import { useHostsRunsIndex, useMainHostsProjects, useMainHostsRunsSearch } from '@/api/hosts'
+import { mainQueryKeys, useHostsRunsIndex, useMainHostsProjects, useMainHostsRunsSearch } from '@/api/hosts'
 import { MIN_RUNS_SEARCH_LENGTH, queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
 import { hostsRunsIndexSync } from '@/api/runs-index-sync'
@@ -22,13 +24,14 @@ import {
   type GlobalTaskFilters,
   type RemoteHostsTaskInput,
 } from '@/lib/global-tasks'
-import { formatRemoteTruncatedLabels, mergeRemoteSearchRuns } from '@/lib/host-search'
+import { formatRemoteTruncatedLabels, selectExtraHostSearchHits } from '@/lib/host-search'
 import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import { matchesOrigin, originAutomationFlag, type TaskOrigin } from '@/lib/task-origin'
 import { finishedRunCount } from '@/lib/tasks-table'
 import type { HostIndexStatusEntry } from './global-tasks-states'
 
 const ARCHIVABLE_STATUSES = new Set(['done', 'failed', 'cancelled'])
+const EMPTY_HOST_FILTER: readonly string[] = []
 
 export interface BulkGroupTarget {
   hostId?: string | undefined
@@ -262,49 +265,24 @@ function deriveHostStatusEntries(
   return entries
 }
 
-function mergeSearchHostStates(
-  indexHosts: readonly HostRunsIndexState[],
-  searchHostIds: readonly string[],
-  hostLabels: ReadonlyMap<string, string>,
-): HostRunsIndexState[] {
-  if (searchHostIds.length === 0) return indexHosts as HostRunsIndexState[]
-  const known = new Set(indexHosts.map((host) => host.id))
-  const extra: HostRunsIndexState[] = []
-  for (const hostId of searchHostIds) {
-    if (known.has(hostId)) continue
-    known.add(hostId)
-    extra.push({
-      id: hostId,
-      label: hostLabels.get(hostId) ?? hostId,
-      state: 'connected',
-      loaded: true,
-      stale: false,
-      truncated: [],
-      referenceStatuses: {},
-    })
-  }
-  return extra.length === 0 ? (indexHosts as HostRunsIndexState[]) : [...indexHosts, ...extra]
+export interface ExtraHostSearchHit {
+  run: HostRunIndexEntry
+  hostLabel: string
+  projectName: string
 }
 
-function collectRemoteTruncated(
+function collectIndexTruncated(
   indexHosts: readonly HostRunsIndexState[] | undefined,
-  searchTruncated: readonly { hostId: string; projectId: string }[] | undefined,
-  hostLabels: ReadonlyMap<string, string>,
   projectsByHost: ReadonlyMap<string, readonly ProjectListEntry[]>,
 ): string[] {
-  const names = new Set<string>()
+  const names: string[] = []
   for (const host of indexHosts ?? []) {
     if (host.truncated.length === 0) continue
     for (const name of truncatedProjectNames(host.truncated, projectsByHost.get(host.id) ?? [])) {
-      names.add(`${name} (${host.label})`)
+      names.push(`${name} (${host.label})`)
     }
   }
-  if (searchTruncated) {
-    for (const label of formatRemoteTruncatedLabels(searchTruncated, hostLabels, projectsByHost)) {
-      names.add(label)
-    }
-  }
-  return [...names]
+  return names
 }
 
 function resolveHostsStatusControls(
@@ -326,8 +304,9 @@ function resolveHostsStatusControls(
 export function useRemoteHostsData(
   hostPrefixed: boolean,
   searchQuery = '',
-  hostFilter: readonly string[] = [],
+  hostFilter: readonly string[] = EMPTY_HOST_FILTER,
 ) {
+  const queryClient = useQueryClient()
   const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
   const savedHosts = React.useMemo(
     () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
@@ -361,19 +340,28 @@ export function useRemoteHostsData(
     return map
   }, [savedHosts])
 
+  // Live index rows stay strictly separate from server search hits so row events and usage ticks
+  // never re-scan search results and deleted/archived rows can never reappear from a cached search.
   const remoteInput = React.useMemo<RemoteHostsTaskInput | undefined>(() => {
-    if (!hasHosts) return undefined
-    const indexRuns = hostsIndex.data?.runs ?? []
-    const searchRuns = freshSearch?.runs ?? []
-    if (!hostsIndex.data && searchRuns.length === 0) return undefined
-    const runs = mergeRemoteSearchRuns(indexRuns, searchRuns)
-    const hosts = mergeSearchHostStates(
-      hostsIndex.data?.hosts ?? [],
-      searchRuns.map((run) => run.hostId),
-      hostLabels,
-    )
-    return { runs, hosts, projectsByHost }
-  }, [hasHosts, hostsIndex.data, freshSearch, hostLabels, projectsByHost])
+    if (!hasHosts || !hostsIndex.data) return undefined
+    return { runs: hostsIndex.data.runs, hosts: hostsIndex.data.hosts, projectsByHost }
+  }, [hasHosts, hostsIndex.data, projectsByHost])
+
+  // Computed once per search answer once the initial host index has settled (never on row events
+  // or usage ticks): remote hits outside the loaded index snapshot render as a read-only link list.
+  const indexSettled = hostsIndex.data !== undefined || hostsIndex.isError
+  const hostFilterKey = hostFilter.join('\u0000')
+  const extraSearchHits = React.useMemo<ExtraHostSearchHit[]>(() => {
+    if (!freshSearch || freshSearch.runs.length === 0 || !indexSettled) return []
+    const indexedSnapshot = queryClient.getQueryData<HostsRunsIndexResponse>(mainQueryKeys.hostsRunsIndex)?.runs ?? []
+    const filter = hostFilterKey === '' ? EMPTY_HOST_FILTER : hostFilterKey.split('\u0000')
+    const extra = selectExtraHostSearchHits(freshSearch.runs, indexedSnapshot, filter)
+    return extra.map((run) => ({
+      run,
+      hostLabel: hostLabels.get(run.hostId) ?? run.hostId,
+      projectName: projectsByHost.get(run.hostId)?.find((project) => project.id === run.projectId)?.name ?? run.projectId,
+    }))
+  }, [freshSearch, indexSettled, hostFilterKey, hostLabels, projectsByHost, queryClient])
 
   const hostStatusEntries = React.useMemo(
     () => deriveHostStatusEntries(savedHosts, hostsIndex.data?.hosts, hostsIndex.isPending),
@@ -386,8 +374,13 @@ export function useRemoteHostsData(
   )
 
   const remoteTruncated = React.useMemo(
-    () => collectRemoteTruncated(hostsIndex.data?.hosts, freshSearch?.truncated, hostLabels, projectsByHost),
-    [hostsIndex.data?.hosts, freshSearch?.truncated, hostLabels, projectsByHost],
+    () => collectIndexTruncated(hostsIndex.data?.hosts, projectsByHost),
+    [hostsIndex.data?.hosts, projectsByHost],
+  )
+
+  const searchTruncated = React.useMemo(
+    () => (freshSearch ? formatRemoteTruncatedLabels(freshSearch.truncated, hostLabels, projectsByHost) : []),
+    [freshSearch, hostLabels, projectsByHost],
   )
 
   const searchUnanswered = React.useMemo(() => {
@@ -410,9 +403,11 @@ export function useRemoteHostsData(
     savedHosts,
     hostsIndex,
     remoteInput,
+    extraSearchHits,
     hostStatusEntries,
     remoteProjectsFlat,
     remoteTruncated,
+    searchTruncated,
     hostFilterOptions,
     statusError,
     retryStatus,

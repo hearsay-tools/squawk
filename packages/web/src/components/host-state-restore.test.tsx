@@ -7,7 +7,7 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { HostGatewayErrorCode, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { ApiError, getHealth } from '@/api/client'
 import {
-  observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
+  isHostConnectionError, observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
 } from '@/api/host-connection'
 import { mainQueryKeys, useMainHosts, useMainHostsProjects } from '@/api/hosts'
 import { createLiveCoordinator } from '@/api/live-coordinator'
@@ -27,9 +27,13 @@ import { LAST_LOCATION_STORAGE_KEY, writeStoredLastLocation } from '@/lib/last-l
 import { AppRoutes } from '@/routes'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
 import { LinkedFilePreview } from '@/routes/task-git/linked-file-preview'
+import { AskCard } from '@/routes/task-thread/ask-card'
+import { PermissionCard } from '@/routes/task-thread/permission-card'
+import { THREAD_PERMISSION_STATUSES } from '@/routes/task-thread/thread-state'
+import { seedRunners } from '@/test/runners.testkit'
 import {
   jsonResponse, makeAppearanceUiState, makeHealthResponse, makeHostProjectsEntry, makeHostSummary,
-  makeHostsListResponse, makeHostsProjectsResponse, makeProject, makeProjectsResponse,
+  makeHostsListResponse, makeHostsProjectsResponse, makeProject, makeProjectsResponse, makeWaitingApiRun,
 } from '@/test/multi-host.testkit'
 
 const LocationProbe = () => <div data-testid="loc">{useLocation().pathname}</div>
@@ -387,11 +391,84 @@ describe('S4b UI defect fixes (hearsay-tools/squawk#4541)', () => {
     await waitFor(() => expect(screen.queryByText('Host is unreachable.')).toBeNull())
     expect((textarea as HTMLTextAreaElement).value).toBe('hello')
 
-    // Ordinary non-host errors are preserved across an unrelated offline/recovery cycle.
-    nextError = new ApiError(400, 'Prompt too long.')
+    // Ordinary non-host errors are preserved across an unrelated offline/recovery cycle,
+    // even when they arrive while the host is already degraded.
+    nextError = new ApiError(500, 'Remote internal error.')
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable') })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-    expect(await screen.findByText('Prompt too long.')).toBeTruthy()
-    act(() => { reportHostGatewayError('remote-b', 'host-paused'); reportHostConnected('remote-b') })
-    expect(screen.getByText('Prompt too long.')).toBeTruthy()
+    expect(await screen.findByText('Remote internal error.')).toBeTruthy()
+    act(() => { reportHostConnected('remote-b') })
+    expect(screen.getByText('Remote internal error.')).toBeTruthy()
+  })
+
+  it.each([
+    { label: 'gateway 502 host-unreachable', prefixed: true, error: new ApiError(502, 'Host is unreachable.', { code: 'host-unreachable' }), expected: true },
+    { label: 'gateway 409 host-paused', prefixed: true, error: new ApiError(409, 'Host is paused.', { code: 'host-paused' }), expected: true },
+    { label: 'network TypeError on remote host', prefixed: true, error: new TypeError('Failed to fetch'), expected: true },
+    { label: 'network TypeError at local root', prefixed: false, error: new TypeError('Failed to fetch'), expected: false },
+    { label: 'remote HTTP 500 error', prefixed: true, error: new ApiError(500, 'Internal error'), expected: false },
+    { label: 'remote HTTP 409 non-gateway error', prefixed: true, error: new ApiError(409, 'Conflict'), expected: false },
+  ])('isHostConnectionError classifies $label as $expected', ({ prefixed, error, expected }) => {
+    if (prefixed) initHostContext({ pathname: '/h/remote-b/p/demo/tasks/r1' })
+    else resetHostContextForTests()
+    expect(isHostConnectionError(error)).toBe(expected)
+  })
+
+  it('clears AskCard and PermissionCard host-offline errors on recovery while keeping non-connection errors', async () => {
+    initHostContext({ pathname: '/h/remote-b/p/demo/tasks/r1' })
+    let permResponse: Response = jsonResponse({ code: 'host-unreachable', error: 'Host is unreachable.' }, 502)
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('permission') ? permResponse : jsonResponse({}),
+    ))
+    let askActionError: Error = new ApiError(502, 'Host is unreachable.', { code: 'host-unreachable' })
+    const client = seedRunners(createQueryClient())
+    const waitingRun = makeWaitingApiRun('r1')
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AskCard
+            run={waitingRun}
+            ask={{
+              kind: 'ask',
+              id: 'a1',
+              resolved: false,
+              questions: [{ header: 'Choice', question: 'Pick one', options: [{ label: 'Alpha' }] }],
+            }}
+            onFinish={async () => { throw askActionError }}
+          />
+          <PermissionCard
+            runId="r1"
+            sessionOpen
+            permission={{
+              kind: 'permission',
+              id: 'permission:p1',
+              requestId: 'p1',
+              title: 'Allow tool',
+              status: THREAD_PERMISSION_STATUSES[0],
+              options: [{ id: 'allow', label: 'Allow', kind: 'allow_once' }],
+            }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable'); reportHostGatewayError('remote-b', 'host-unreachable') })
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    await waitFor(() => expect(screen.getAllByText('Host is unreachable.')).toHaveLength(2))
+
+    act(() => { reportHostConnected('remote-b') })
+    await waitFor(() => expect(screen.queryByText('Host is unreachable.')).toBeNull())
+
+    // Non-connection 500 arriving while host is degraded stays visible after recovery.
+    askActionError = new ApiError(500, 'Ask failed remotely.')
+    permResponse = jsonResponse({ error: 'Permission failed remotely.' }, 500)
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable') })
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    expect(await screen.findByText('Ask failed remotely.')).toBeTruthy()
+    expect(await screen.findByText('Permission failed remotely.')).toBeTruthy()
+    act(() => { reportHostConnected('remote-b') })
+    expect(screen.getByText('Ask failed remotely.')).toBeTruthy()
+    expect(screen.getByText('Permission failed remotely.')).toBeTruthy()
   })
 })

@@ -32,7 +32,9 @@ const fetchGenByHostsData = new WeakMap<object, number>()
 
 /**
  * Query keys for requests that always address the main server, even under `/h/<hostId>`.
- * None of these keys is a prefix of another, so invalidating one can never cascade into another.
+ * Every top-level domain key is distinct from its siblings; `hostsRunsSearchRoot` prefixes only
+ * `hostsRunsSearch(q)` so callers can locate cached searches with `findAll` and still invalidate
+ * or cancel each search key with `exact: true`.
  */
 export const mainQueryKeys = {
   health: ['main', 'health'] as const,
@@ -167,6 +169,10 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
     retry: false,
+    // Keep a clean zero-host response at one load read even when a secondary observer (such as ⌘K)
+    // mounts more than 30 s after boot.
+    refetchOnMount: (query) =>
+      enabled && (query.state.data === undefined ? true : shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')),
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     refetchInterval: (query) => {
       if (!enabled || !pageActive) return false
@@ -247,11 +253,26 @@ export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
 /**
  * Server-side task search across every connected remote host (`GET /api/v1/hosts/runs-search`,
  * hearsay-tools/squawk#4541). Enabled only at the root cockpit when at least one host is saved
- * and the trimmed query meets `MIN_RUNS_SEARCH_LENGTH`.
+ * and the trimmed query meets `MIN_RUNS_SEARCH_LENGTH`. Cancels a superseded or closed in-flight
+ * search when no observer still watches its exact key so upstream host fan-outs abort promptly.
  */
 export function useMainHostsRunsSearch(q: string, enabled: boolean) {
+  const queryClient = useQueryClient()
   const query = q.trim()
   const active = enabled && !isHostPrefixed() && query.length >= MIN_RUNS_SEARCH_LENGTH
+  const activeQuery = active ? query : null
+
+  useEffect(() => {
+    if (activeQuery === null) return
+    const key = mainQueryKeys.hostsRunsSearch(activeQuery)
+    return () => {
+      const cached = queryClient.getQueryCache().find({ queryKey: key, exact: true })
+      if (cached && cached.state.fetchStatus === 'fetching' && cached.getObserversCount() === 0) {
+        void queryClient.cancelQueries({ queryKey: key, exact: true })
+      }
+    }
+  }, [activeQuery, queryClient])
+
   return useQuery({
     queryKey: mainQueryKeys.hostsRunsSearch(query),
     queryFn: ({ signal }) => searchMainHostsRuns(query, { signal }),

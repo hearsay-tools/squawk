@@ -65,6 +65,7 @@ function respondPaletteRequest(
 
 export function mountPaletteWithHosts(fixture: PaletteHostsFixture) {
   const requests: string[] = []
+  const searchSignals: Array<{ q: string; signal: AbortSignal | null | undefined }> = []
   const localProjects = fixture.localProjects ?? [makeProject('local-app', 'Local App')]
   if (fixture.hostPrefix) initHostContext({ pathname: `/h/${fixture.hostPrefix}/p/${localProjects[0]!.id}/` })
 
@@ -72,9 +73,13 @@ export function mountPaletteWithHosts(fixture: PaletteHostsFixture) {
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
   Element.prototype.scrollIntoView = vi.fn()
 
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     requests.push(url)
+    if (url.startsWith('/api/v1/hosts/runs-search?')) {
+      const q = new URL(url, 'http://localhost').searchParams.get('q') ?? ''
+      searchSignals.push({ q, signal: init?.signal })
+    }
     return respondPaletteRequest(url, fixture, localProjects)
   }))
 
@@ -93,5 +98,5 @@ export function mountPaletteWithHosts(fixture: PaletteHostsFixture) {
       </ThemeProvider>
     </QueryClientProvider>,
   )
-  return { requests, onNavigateHostHref }
+  return { client, requests, searchSignals, onNavigateHostHref }
 }

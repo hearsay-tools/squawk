@@ -17,6 +17,20 @@ function refreshMainQuery(queryClient: QueryClient, queryKey: readonly unknown[]
   return queryClient.invalidateQueries({ queryKey, exact: true })
 }
 
+/**
+ * Invalidate cached remote-host searches by exact key without cancelling a search already in
+ * flight, so a flapping host cannot abort an in-progress fan-out before its first answer lands.
+ */
+function refreshIdleHostSearches(queryClient: QueryClient): Promise<void>[] {
+  const searches = queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostsRunsSearchRoot })
+  const work: Promise<void>[] = []
+  for (const query of searches) {
+    if (query.state.fetchStatus !== 'idle') continue
+    work.push(queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' }))
+  }
+  return work
+}
+
 function hasInFlightRemoteRunMutation(queryClient: QueryClient, hostId: string, projectId: string, runId: string): boolean {
   const detailKey = hostRunDetailKey(hostId, projectId, runId)
   if (queryClient.isMutating({ mutationKey: detailKey, exact: true }) > 0) return true
@@ -43,9 +57,7 @@ export function reconcileMainHosts(queryClient: QueryClient, periodic: boolean):
   if (queryClient.getQueryState(mainQueryKeys.hostsProjects)) {
     work.push(refreshMainQuery(queryClient, mainQueryKeys.hostsProjects))
   }
-  if (queryClient.getQueryCache().find({ queryKey: mainQueryKeys.hostsRunsSearchRoot })) {
-    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsRunsSearchRoot, refetchType: 'active' }))
-  }
+  work.push(...refreshIdleHostSearches(queryClient))
   return work
 }
 
@@ -82,10 +94,10 @@ export function attachHostWorkspaceListeners(
       } else {
         if (parsed.stateChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hosts)
+          void Promise.all(refreshIdleHostSearches(queryClient))
         }
         if (parsed.stateChanged || parsed.indexChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)
-          void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsRunsSearchRoot, refetchType: 'active' })
         }
         if (parsed.indexChanged) {
           void hostsSync.reconcileHosts(parsed.hostIds)

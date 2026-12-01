@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { mainQueryKeys } from '@/api/hosts'
 import { openCommandPalette } from '@/components/command-palette'
 import { resetHostContextForTests } from '@/lib/host-context'
 import {
@@ -9,6 +10,7 @@ import {
   makeHostProjectsEntry,
   makeHostRunEntry,
   makeHostRunSummary,
+  makeHostsProjectsResponse,
   makeProject,
 } from '@/test/multi-host.testkit'
 import { mountPaletteWithHosts } from './command-palette-hosts.testkit'
@@ -17,7 +19,7 @@ beforeEach(() => { resetHostContextForTests() })
 afterEach(() => { cleanup(); resetHostContextForTests(); localStorage.clear(); vi.unstubAllGlobals() })
 
 describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
-  it('shows local matches immediately while remote search is pending, then merges host links, unanswered hosts, and truncated notes', async () => {
+  it('shows local matches immediately while remote search is pending, then merges host links, real Enter/anchor navigation, unanswered hosts, and caps', async () => {
     let releaseRemote!: (response: Response) => void
     const pendingRemote = new Promise<Response>((resolve) => { releaseRemote = resolve })
     const { onNavigateHostHref } = mountPaletteWithHosts({
@@ -33,7 +35,6 @@ describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
     const input = await screen.findByRole('combobox')
     fireEvent.change(input, { target: { value: 'deploy' } })
 
-    // Local hit appears immediately even while remote search has not settled.
     await waitFor(() => expect(document.querySelector('[data-slot="palette-task"][data-run-id="local-1"]')).not.toBeNull())
     expect(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]')).toBeNull()
 
@@ -51,12 +52,49 @@ describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
     expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Not searched: Lab Off (offline).')
     expect(document.querySelector('[data-slot="palette-search-truncated"]')?.textContent).toContain('Remote API (Lab A)')
 
-    // Selecting the remote item via keyboard triggers host href navigation.
-    fireEvent.click(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]') as HTMLElement)
+    // Real Enter key on the remote item (ArrowDown past local-1 -> Enter) invokes host navigation.
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onNavigateHostHref).toHaveBeenCalledTimes(1)
     expect(onNavigateHostHref).toHaveBeenCalledWith('/h/lab-a/p/api/tasks/remote-1')
+
+    // Reopen and test real anchor click: closes dialog without double-firing onNavigateHostHref.
+    vi.mocked(onNavigateHostHref).mockClear()
+    act(() => openCommandPalette())
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'deploy' } })
+    await waitFor(() => expect(document.querySelector('[data-slot="palette-host-task-link"]')).not.toBeNull())
+    const anchor = document.querySelector('[data-slot="palette-host-task-link"]') as HTMLAnchorElement
+    anchor.addEventListener('click', (e) => e.preventDefault(), { once: true })
+    fireEvent.click(anchor)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onNavigateHostHref).not.toHaveBeenCalled()
   })
 
-  it('shows unanswered host notice even when nothing matches and surfaces remote search request errors', async () => {
+  it('aborts an in-flight remote search when superseded by a newer query or when the palette closes', async () => {
+    const never = new Promise<Response>(() => {})
+    const { searchSignals } = mountPaletteWithHosts({
+      hosts: [makeHostProjectsEntry('lab-a', 'connected', [makeProject('api', 'Remote API')], 'Lab A')],
+      hostsSearch: { de: never, dep: never },
+    })
+    act(() => openCommandPalette())
+    const input = await screen.findByRole('combobox')
+    fireEvent.change(input, { target: { value: 'de' } })
+    await waitFor(() => expect(searchSignals.some((entry) => entry.q === 'de')).toBe(true))
+    const firstSignal = searchSignals.find((entry) => entry.q === 'de')!.signal!
+    expect(firstSignal.aborted).toBe(false)
+
+    fireEvent.change(input, { target: { value: 'dep' } })
+    await waitFor(() => expect(searchSignals.some((entry) => entry.q === 'dep')).toBe(true))
+    expect(firstSignal.aborted).toBe(true)
+
+    const secondSignal = searchSignals.find((entry) => entry.q === 'dep')!.signal!
+    expect(secondSignal.aborted).toBe(false)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(secondSignal.aborted).toBe(true)
+  })
+
+  it('shows unanswered notice on empty matches/error and never refetches /hosts/projects on mount with zero hosts', async () => {
     mountPaletteWithHosts({
       hosts: [makeHostProjectsEntry('lab-off', 'paused', null, 'Lab Off')],
       hostsSearchError: true,
@@ -65,6 +103,18 @@ describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'zzz' } })
     await waitFor(() => expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Could not search remote hosts.'))
     expect(screen.getByText('Nothing matches.')).toBeTruthy()
+    cleanup()
+
+    // Seed a stale (>30 s old) clean zero-host response and open ⌘K: zero new /hosts/projects requests.
+    const { client, requests } = mountPaletteWithHosts({ hosts: [] })
+    client.setQueryData(
+      mainQueryKeys.hostsProjects,
+      makeHostsProjectsResponse({ localProjects: [makeProject('local-app', 'Local App')], hosts: [] }),
+      { updatedAt: Date.now() - 60_000 },
+    )
+    act(() => openCommandPalette())
+    await screen.findByRole('combobox')
+    expect(requests.filter((url) => url === '/api/v1/hosts/projects')).toEqual([])
   })
 
   it.each([

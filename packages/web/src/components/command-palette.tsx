@@ -6,13 +6,12 @@ import { CheckIcon, FolderOpenIcon, LayersIcon, PlusIcon } from '@/components/de
 import { SunMoonIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useNavigate as useRouterNavigate } from 'react-router'
-import { useMainHostsProjects, useMainHostsRunsSearch } from '@/api/hosts'
-import { MIN_RUNS_SEARCH_LENGTH, useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
+import { useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
+import { usePaletteRemoteSearch, type PaletteRemoteTask } from '@/components/command-palette-hosts'
 import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
-import { hostTaskHref, isHostPrefixed } from '@/lib/host-context'
-import { formatRemoteTruncatedLabels } from '@/lib/host-search'
+import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems } from '@/components/nav-items'
@@ -175,12 +174,7 @@ const THEME_ACTION_MATCH: PaletteMatch = { value: 'action toggle theme' }
  * no id to know. `null` therefore means "wherever we already are", which is exactly how the
  * scope-wrapping navigate reads an unprefixed target.
  */
-export type PaletteTask = Omit<RunIndexEntry, 'projectId'> & {
-  projectId: string | null
-  hostId?: string | undefined
-  hostLabel?: string | undefined
-  hostStale?: boolean | undefined
-}
+export type PaletteTask = PaletteRemoteTask
 
 /** How long the palette waits after a keystroke before it asks the server to search runs. */
 const PALETTE_SEARCH_DEBOUNCE_MS = 150
@@ -410,14 +404,18 @@ function TaskItem({
       {task.delegation?.role === 'worker' ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {task.hostId !== undefined ? (
-        <HostBadge label={task.hostLabel ?? task.hostId} hostId={task.hostId} />
+        <HostBadge label={task.hostLabel ?? task.hostId} hostId={task.hostId} className="[&_svg]:size-3!" />
       ) : null}
       {task.hostStale ? <HostStalePill /> : null}
-      {/* Only in a multi-project workspace, or on remote host hits so the remote project is named. */}
+      {/* Only in a multi-project workspace, or on remote host hits (desktop) so the remote project is named. */}
       {(showProject || task.hostId !== undefined) && projectName ? (
         <span
           data-slot="palette-task-project"
-          className="shrink-0 truncate text-xs text-soft-foreground"
+          className={
+            task.hostId !== undefined
+              ? 'shrink-0 truncate text-xs text-soft-foreground max-sm:hidden'
+              : 'shrink-0 truncate text-xs text-soft-foreground'
+          }
         >
           {projectName}
         </span>
@@ -764,80 +762,6 @@ function resolvePaletteScope(
   }
 }
 
-/**
- * Root-only remote host search for the command palette (`GET /api/v1/hosts/runs-search`,
- * hearsay-tools/squawk#4541). Disabled when zero hosts are saved or under a `/h/<hostId>` prefix.
- */
-function usePaletteRemoteSearch(search: string, searched: string) {
-  const hostPrefixed = isHostPrefixed()
-  const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
-  const savedHosts = React.useMemo(
-    () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
-    [hostPrefixed, mainHostsProjects.data],
-  )
-  const hasHosts = savedHosts.length > 0
-  const searchReady = hasHosts && search.trim().length >= MIN_RUNS_SEARCH_LENGTH
-  const hostsSearch = useMainHostsRunsSearch(searchReady ? searched : '', searchReady)
-
-  const hostLabels = React.useMemo(
-    () => new Map(savedHosts.map((host) => [host.id, host.label])),
-    [savedHosts],
-  )
-  const hostStates = React.useMemo(
-    () => new Map(savedHosts.map((host) => [host.id, host.state])),
-    [savedHosts],
-  )
-  const projectsByHost = React.useMemo(() => {
-    const map = new Map<string, readonly ProjectListEntry[]>()
-    for (const host of savedHosts) if (host.projects) map.set(host.id, host.projects)
-    return map
-  }, [savedHosts])
-
-  const querySettled = searchReady && searched.trim().length >= MIN_RUNS_SEARCH_LENGTH && !hostsSearch.isPlaceholderData
-  const freshData = querySettled ? hostsSearch.data : undefined
-  const activeRuns = searchReady ? hostsSearch.data?.runs : undefined
-
-  const remoteTasks = React.useMemo<PaletteTask[]>(() => {
-    if (!activeRuns || activeRuns.length === 0) return []
-    const seen = new Set<string>()
-    return activeRuns
-      .filter((entry) => {
-        if (isOwnedWorker(entry)) return false
-        const key = `${entry.hostId}/${entry.projectId}/${entry.id}`
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.hostId.localeCompare(b.hostId) || a.id.localeCompare(b.id))
-      .map((entry) => ({
-        ...entry,
-        hostLabel: hostLabels.get(entry.hostId) ?? entry.hostId,
-        hostStale: hostStates.get(entry.hostId) !== 'connected',
-      }))
-  }, [activeRuns, hostLabels, hostStates])
-
-  const remoteTruncated = React.useMemo(
-    () => (freshData ? formatRemoteTruncatedLabels(freshData.truncated, hostLabels, projectsByHost) : []),
-    [freshData, hostLabels, projectsByHost],
-  )
-
-  const remoteProjectName = React.useCallback(
-    (hostId: string, projectId: string): string =>
-      projectsByHost.get(hostId)?.find((project) => project.id === projectId)?.name ?? projectId,
-    [projectsByHost],
-  )
-
-  return {
-    hasHosts,
-    remoteTasks,
-    remoteTruncated,
-    remoteProjectName,
-    unanswered: freshData?.unanswered ?? [],
-    searchError: querySettled && hostsSearch.isError,
-    searchWarning: freshData?.warning,
-  }
-}
-
 function PaletteContent({
   close,
   canCreateTask,
@@ -907,7 +831,7 @@ function PaletteContent({
     return () => clearTimeout(timer)
   }, [search])
   const serverSearch = useRunsSearch(searched)
-  const remoteSearch = usePaletteRemoteSearch(search, searched)
+  const remoteSearch = usePaletteRemoteSearch(search)
   const serverHits = searching ? serverSearch.data?.runs : undefined
   // Projects whose matches the server capped (hearsay-tools/cezarion#864): said, not silently cut.
   const localCapped = searching && !serverSearch.isPlaceholderData
