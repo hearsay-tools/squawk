@@ -202,6 +202,17 @@ async function touchTap(selector: string) {
   await browser.touchTapAt(point.x, point.y)
 }
 
+/** The PR's evidence: one viewport screenshot in each theme, the dark one first. */
+function shootBothThemes(name: string) {
+  browser.screenshot(join(artifacts, `${name}-dark.png`), { viewport: true })
+  const settled = `document.getAnimations().every(animation => !(animation instanceof CSSTransition))`
+  browser.evaluate(`document.documentElement.classList.add('light')`)
+  browser.waitForFunction(settled)
+  browser.screenshot(join(artifacts, `${name}-light.png`), { viewport: true })
+  browser.evaluate(`document.documentElement.classList.remove('light')`)
+  browser.waitForFunction(settled)
+}
+
 function clickFooter(label: string) {
   browser.evaluate(`[...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].find(el => el.textContent.trim().startsWith(${JSON.stringify(label)})).click()`)
 }
@@ -246,10 +257,7 @@ describe('the phone pending question', () => {
     // The transcript has the room above the row and scrolls.
     const scrolled = browser.evaluate(`(() => { const main = ${MAIN}; main.scrollTop = 0; return main.scrollHeight > main.clientHeight && main.getBoundingClientRect().height > 844 * 0.6 })()`)
     expect(scrolled).toBe(true)
-    browser.screenshot(join(artifacts, 'folded-390-dark.png'), { viewport: true })
-    browser.evaluate(`localStorage.setItem('cez-theme', 'light'); document.documentElement.classList.add('light')`)
-    browser.screenshot(join(artifacts, 'folded-390-light.png'), { viewport: true })
-    browser.evaluate(`localStorage.setItem('cez-theme', 'dark'); document.documentElement.classList.remove('light')`)
+    shootBothThemes('folded-390')
     await touchTap('[data-slot="ask-folded-row"]')
     sample((value) => value.folded === 'false')
     expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]')?.value ?? null`)).toBe('Keep this comment')
@@ -289,7 +297,7 @@ describe('the phone pending question', () => {
     expect(jump.left).toBeGreaterThan(390 / 2)
     expect(jump.left).toBeGreaterThan(jump.textStart)
     expect(jump.name).toBe('Jump to latest (1 question pending)')
-    browser.screenshot(join(artifacts, 'jump-390-dark.png'), { viewport: true })
+    shootBothThemes('jump-390')
     await touchTap('[data-slot="jump-to-latest"]')
     sample((value) => value.folded === 'false')
     browser.waitForValue(`document.activeElement === document.querySelector('${PINNED} [data-slot="ask-question"] button')`,
@@ -308,6 +316,7 @@ describe('the phone pending question', () => {
     })()`, (value) => value !== null)
     expect(row).toMatchObject({ clipped: true, ellipsis: 'ellipsis' })
     expect(row.height).toBeLessThanOrEqual(28)
+    shootBothThemes('thinking-390')
   })
 
   it('shows the position of a folded stepped question and keeps its chosen answers', async () => {
@@ -323,6 +332,7 @@ describe('the phone pending question', () => {
     sample((value) => value.folded === 'true')
     expect(browser.text('[data-slot="ask-folded-position"]')).toBe('2 of 3')
     expect(browser.text('[data-slot="ask-folded-row"]')).toContain('How wide should the change be?')
+    shootBothThemes('stepped-folded-390')
     await touchTap('[data-slot="ask-folded-row"]')
     sample((value) => value.folded === 'false')
     clickFooter('Back')
@@ -354,6 +364,7 @@ describe('the phone pending question', () => {
       expect(lastFooter.primaryOnFirstRow, `Send answer at ${width}px`).toBe(true)
       expect(lastFooter.labels[0], `Back starts the first row at ${width}px`).toBe('Back')
       expectTouchSized(last.controls)
+      if (width === 390) shootBothThemes('stepped-last-390')
       console.info(`stepped footer at ${width}px: first step ${first.height}px (${first.labels.join(', ')}), last step ${lastFooter.height}px (first row: ${lastFooter.labels.join(', ')})`)
     }
   })
