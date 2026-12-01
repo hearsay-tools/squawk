@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { taskResultIdSchema } from '@open-mercato/cezar-contract/task-result';
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { dataReadDirs, fallbackProjectWriteError, isFallbackProjectPath, pathPresent } from '../project-paths.ts';
@@ -69,6 +70,15 @@ export function bindWorkerResultPath(diff: { state: string; path?: string }, dat
   return true;
 }
 
+/** Same fallback path rebinding for task-owned snapshots under `runs/<runId>-results/`. */
+export function bindTaskResultPath(diff: { state: string; path?: string | undefined }, dataDir: string, hasFallback: boolean, runId: string, path: string): boolean {
+  if (diff.state !== 'available' || diff.path === undefined || diff.path === path) return true;
+  const fallback = dataReadDirs(dataDir)[1];
+  if (!fallback || !hasFallback || diff.path !== join(fallback, 'runs', `${runId}-results`, basename(path))) return false;
+  diff.path = path;
+  return true;
+}
+
 export function fallbackRunDeleteError(dataDir: string, hasFallback: boolean, worktree?: string): string | undefined {
   const source = hasFallback ? dataReadDirs(dataDir)[1] :
     worktree && isFallbackProjectPath(dirname(dirname(dataDir)), worktree) ? worktree : undefined;
@@ -80,5 +90,13 @@ export function workerResultsDirectory(dataDir: string, parentId: string, write:
   const dir = join(dataDir, 'runs', `${parentId}-worker-results`);
   if (write) mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (realpathSync(dir) !== resolve(dir) || !lstatSync(dir).isDirectory()) throw new Error('worker result storage redirected');
+  return dir;
+}
+
+export function taskResultsDirectory(dataDir: string, runId: string, write: boolean): string {
+  taskResultIdSchema.parse(runId);
+  const dir = join(dataDir, 'runs', `${runId}-results`);
+  if (write) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (realpathSync(dir) !== resolve(dir) || !lstatSync(dir).isDirectory()) throw new Error('task result storage redirected');
   return dir;
 }

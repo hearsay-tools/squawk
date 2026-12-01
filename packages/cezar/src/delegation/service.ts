@@ -840,7 +840,7 @@ export class DelegationService {
       if (!retained || !project.store.retention.canDeleteRun(workerId)) throw new DelegationPolicyError('incompatible_state', 'Worker history deletion evidence is unavailable');
       const evidence = await revalidateRetainedWorkerResult(project.root, retained, project.store.claims.sourceDataDir(family.id));
       if (!project.store.retention.canDeleteRun(workerId)) throw new DelegationPolicyError('incompatible_state', 'Worker history changed during collection');
-      return project.store.workerResults.commitWorkerResult(family.id, evidence, project.store.workerResults.readWorkerResultDiff(family.id, workerId));
+      return project.store.workerResults.commitWorkerResult(family.id, evidence, project.store.workerResults.readWorkerResultDiff(family.id, workerId), { retainOnParent: true });
     }
     // Store records preserve object references. Copy before yielding to Continue or cleanup.
     const snapshot = structuredClone(worker);
@@ -852,7 +852,9 @@ export class DelegationService {
     }
     // Private completion can arrive during evidence I/O without changing the public revision.
     const observation = workerObservation(current.worker, project.store.workerExecutions.readWorkerExecution(workerId));
-    return project.store.workerResults.commitWorkerResult(family.id, { ...evidence.result, ...observation }, evidence.diffSnapshot);
+    // Only the worker's direct supervisor acknowledges a settled revision (D1, hearsay-tools/squawk#4628).
+    const acknowledge = caller.runId === supervisorIdOf(current.worker) && observation.settled;
+    return project.store.workerResults.commitWorkerResult(family.id, { ...evidence.result, ...observation }, evidence.diffSnapshot, { acknowledge });
   }
   async steer(caller: Caller, params: WorkerParams, value: WorkerSteerRequest) {
     const request = workerSteerRequestSchema.parse(value);

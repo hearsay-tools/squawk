@@ -47,6 +47,7 @@ import { importLegacyIndex, OPEN_RETRY_DELAYS_MS, sleepSync } from './store-open
 import { RunClaimsTopic, RunWriteRefusedError } from './run-claims-topic.ts';
 import { RunPinsTopic, type RunPinHolder } from './run-pins.ts';
 import { createStoreOwnedRun, type SpawnCapacityRefusal } from './owned-run-create.ts';
+import { TaskResultsTopic } from './task-results.ts';
 import { WorkerResultsTopic } from './worker-results.ts';
 import { RunEventLogTopic } from './event-log.ts';
 import { RunRedaction } from './run-redaction.ts';
@@ -149,6 +150,8 @@ export class RunStore {
   readonly transcriptFacts: RunTranscriptFacts;
   /** Whether a run may go, and its deletion; the count-based archive (hearsay-tools/squawk#4037). */
   readonly retention: RunRetentionTopic;
+  /** The saved snapshot of a task's own result (E2, hearsay-tools/squawk#4628). */
+  readonly taskResults: TaskResultsTopic;
   /** The saved snapshot of a worker's collected result (hearsay-tools/squawk#4038). */
   readonly workerResults: WorkerResultsTopic;
   /** The event log and reference markers (hearsay-tools/squawk#4040). */
@@ -209,12 +212,15 @@ export class RunStore {
       listConversationRootIds: () => this.queries.listConversationRootIds(),
       listRunIds: () => this.queries.listRunIds(),
     });
-    this.workerResults = new WorkerResultsTopic(dataDir, {
-      peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id), hasFallbackRun: (id) => this.claims.hasFallbackRun(id),
-      writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
-      redactResult: (result) => this.redaction.redact({ type: 'worker-result', seq: 0, ts: result.observedAt, result }).result,
-      redactText: (text) => this.redaction.redactText(text), commitDelegation: (patches) => this.commitDelegation(patches),
+    this.taskResults = new TaskResultsTopic(dataDir, {
+      peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id), isFallbackRun: (id) => this.claims.isFallbackRun(id),
+      hasFallbackRun: (id) => this.claims.hasFallbackRun(id), writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
+      redactTaskResult: (result) => this.redaction.redact({ type: 'task-result', seq: 0, ts: result.observedAt, result }).result,
+      redactWorkerResult: (result) => this.redaction.redact({ type: 'worker-result', seq: 0, ts: result.observedAt, result }).result,
+      redactText: (text) => this.redaction.redactText(text),
+      commitIndex: (input, source) => this.persistence.commitIndex(input, source),
     });
+    this.workerResults = new WorkerResultsTopic(this.taskResults);
     this.eventLog = new RunEventLogTopic(dataDir, {
       seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction,
       record: (id) => this.rows.record(id), missingRunError: (runId) => this.claims.missingRunError(runId), sourceDataDir: (id) => this.claims.sourceDataDir(id),

@@ -18,6 +18,7 @@ import { waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type Waitin
 import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import { completionControlsShape, taskAccessShape } from './task-options.ts';
+import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
 
 export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, stepKindSchema, type StepKind } from './run-status.ts';
 
@@ -297,6 +298,15 @@ export const runRecordSchema = z.object({
    *  the strict worker `delegation`, so an older Squawk strips it instead of quarantining the worker,
    *  and keeps it across its own writes. The API shows it as the worker's `destroy.retry`. */
   destroyRetry: workerDestroyRetrySchema.optional(),
+  /** Latest persisted task result snapshot pointer (E2, hearsay-tools/squawk#4628). */
+  result: taskResultReferenceSchema.optional(),
+  /** Accepted execution revision for this task (defaults to 0 when absent; S2 bumps on Continue). */
+  executionRevision: z.number().int().nonnegative().optional(),
+  /** Transcript sequence before the latest continuation (defaults to -1 when absent). */
+  executionStartSeq: z.number().int().nonnegative().optional(),
+  /** Supervisor acknowledgements of settled worker revisions, stored top-level on the family root
+   *  so older binaries strip and preserve them via raw-record.ts without quarantining the row (D1). */
+  workerAcknowledgements: z.array(workerAcknowledgementSchema).max(1_024).optional(),
   /** Task webhook opt-in (#589): the project's webhook receives this run's status changes.
    *  Absent = off. Changes after start through `POST /runs/:id/notify`, which is why it is not
    *  part of the idempotent-start hash. */

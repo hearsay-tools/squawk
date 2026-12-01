@@ -642,7 +642,8 @@ describe('RunStore durable delegation', () => {
     }
     store.close();
     store = openTestRunStore(dataDir, { keepLive: true });
-    const blockers = parentReadiness(store.getRun(run.id)!, run.id, ids.map(id => ({ workerId: id, run: store.getRun(id), terminated: false })));
+    const root = store.getRun(run.id)!;
+    const blockers = parentReadiness(root, root, ids.map(id => ({ workerId: id, run: store.getRun(id), terminated: false })));
     expect(blockers).toHaveLength(33);
     expect(blockers.at(-1)).toEqual({ workerId: ids[32], reason: 'outstanding' });
   });

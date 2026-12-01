@@ -49,7 +49,7 @@ export function assertDurableOrder(events: readonly string[], journal: ProjectMi
   const admin = (worktree: string) => resolve(worktree, readFileSync(join(worktree, '.git'), 'utf8').replace(/^gitdir: /, '').trim());
   const files = (kinds: readonly string[]) => [...new Set(journal.rewrites.flatMap(rewrite => 'file' in rewrite && kinds.includes(rewrite.kind) ? [rewrite.file] : []))];
   const receipts = files(['receipt', 'cleanup-checkpoint']);
-  const evidence = files(['worker-execution', 'autosave-cleanup', 'worker-result', 'artifact-metadata', 'handoff']);
+  const evidence = files(['worker-execution', 'autosave-cleanup', 'worker-result', 'task-result', 'artifact-metadata', 'handoff']);
   const required = (point: string): string[] => {
     const [step, kind, at] = point.split(':');
     const index = Number(at);

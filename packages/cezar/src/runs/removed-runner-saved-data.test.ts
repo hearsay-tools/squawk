@@ -7,10 +7,14 @@ import { removedRunnerStepAfter } from '../delegation/execution-identity.ts';
 
 // hearsay-tools/squawk#3715: a collected result of a worker that ran on a removed runner stays readable.
 describe('upgradeRemovedRunnerResult', () => {
-  it('drops a removed runner from a saved worker result and keeps every other field', () => {
-    const file = { result: { workerId: 'w', backend: 'cursor', model: 'auto' }, diffSnapshot: 'diff' };
-    upgradeRemovedRunnerResult(file);
-    expect(file).toEqual({ result: { workerId: 'w', model: 'auto' }, diffSnapshot: 'diff' });
+  it('drops a removed runner from a saved worker or task result and keeps every other field', () => {
+    const workerFile = { result: { workerId: 'w', backend: 'cursor', model: 'auto' }, diffSnapshot: 'diff' };
+    upgradeRemovedRunnerResult(workerFile);
+    expect(workerFile).toEqual({ result: { workerId: 'w', model: 'auto' }, diffSnapshot: 'diff' });
+
+    const taskFile = { result: { taskId: 't', runner: 'cursor', model: 'auto' }, diffSnapshot: 'diff' };
+    upgradeRemovedRunnerResult(taskFile);
+    expect(taskFile).toEqual({ result: { taskId: 't', model: 'auto' }, diffSnapshot: 'diff' });
   });
 
   it('leaves a live runner and malformed input untouched', () => {

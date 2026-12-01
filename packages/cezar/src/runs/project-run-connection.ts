@@ -218,10 +218,12 @@ export class ProjectRunConnection {
     this.assertAdoptable(families, changes.fence?.owner.session);
     for (const family of families) {
       const rows = this.current.prepare(`SELECT * FROM project_runs WHERE id = ? OR parent_run_id = ?`).all(family, family);
+      const presentIds = new Set(rows.map(row => row.id as string));
       for (const row of rows) {
         const id = row.id as string;
         if (!this.isFallback(id)) continue;
         this.copyRunFiles(id);
+        if (id === family) this.copyRetainedWorkerResults(row.data, presentIds);
         this.current.prepare(`INSERT INTO main.meta (key, value) VALUES ('commit-seq', ?)
           ON CONFLICT(key) DO UPDATE SET value = CAST(MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)`)
           .run(String(row.revision));
@@ -258,6 +260,16 @@ export class ProjectRunConnection {
     this.copied = [];
   }
 
+  private copyRunPath(path: string, destination: string): void {
+    if (lstatSync(path).isSymbolicLink()) throw new Error(`Cannot preserve redirected fallback run file: ${path}`);
+    if (pathPresent(destination)) {
+      if (sameRunFiles(path, destination)) return;
+      throw new Error(`Legacy run sidecar already exists without its record: ${destination}`);
+    }
+    this.copied.push(destination);
+    cpSync(path, destination, { recursive: true, force: false, errorOnExist: true, dereference: false });
+  }
+
   private copyRunFiles(id: string): void {
     const source = join(dirname(this.source), 'runs');
     if (!pathPresent(source)) return;
@@ -265,17 +277,43 @@ export class ProjectRunConnection {
     mkdirSync(target, { recursive: true });
     for (const name of readdirSync(source)) {
       if (!name.startsWith(`${id}.`) && !name.startsWith(`${id}-`)) continue;
-      const path = join(source, name);
-      if (lstatSync(path).isSymbolicLink()) throw new Error(`Cannot preserve redirected fallback run file: ${path}`);
-      const destination = join(target, name);
-      if (pathPresent(destination)) {
-        if (sameRunFiles(path, destination)) continue;
-        throw new Error(`Legacy run sidecar already exists without its record: ${destination}`);
-      }
-      this.copied.push(destination);
-      cpSync(path, destination, { recursive: true, force: false, errorOnExist: true, dereference: false });
+      this.copyRunPath(join(source, name), join(target, name));
     }
   }
+
+  /** Copy retained `<workerId>-results/` directories for workers already deleted from the fallback family. */
+  private copyRetainedWorkerResults(rawData: unknown, presentIds: ReadonlySet<string>): void {
+    const source = join(dirname(this.source), 'runs');
+    if (!pathPresent(source)) return;
+    const target = join(dirname(this.target), 'runs');
+    for (const workerId of retainedWorkerIds(rawData)) {
+      if (presentIds.has(workerId)) continue;
+      const name = `${workerId}-results`;
+      const path = join(source, name);
+      if (!pathPresent(path)) continue;
+      mkdirSync(target, { recursive: true });
+      this.copyRunPath(path, join(target, name));
+    }
+  }
+}
+
+const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function retainedWorkerIds(rawData: unknown): string[] {
+  if (typeof rawData !== 'string') return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(rawData); } catch { return []; }
+  const delegation = (parsed as { delegation?: { role?: unknown; receipts?: unknown; results?: unknown } } | null)?.delegation;
+  if (!delegation || delegation.role !== 'root') return [];
+  const ids = new Set<string>();
+  for (const list of [delegation.receipts, delegation.results]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const workerId = (entry as { workerId?: unknown } | null)?.workerId;
+      if (typeof workerId === 'string' && UUID_ID.test(workerId)) ids.add(workerId);
+    }
+  }
+  return [...ids];
 }
 
 function hasTable(db: DatabaseSync, schema: string, table: string): boolean {

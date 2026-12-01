@@ -36,10 +36,16 @@ export function parentCompletionBlockers(context: RunModuleContext, host: Comple
   const parent = context.store.getRun(runId);
   const family = familyRecordOf(parent, id => context.store.getRun(id));
   if (!parent || !family) return [];
-  const workers = parentReadiness(parent, family.id, completionWorkerIds(context.store.queries, parent, family).map(workerId => ({ workerId, run: context.store.getRun(workerId),
-    terminated: context.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete', result: context.store.getRun(workerId)
-      ? context.store.workerResults.readWorkerResult(family.id, workerId) : context.store.workerResults.readDeletedWorkerResult(family.id, workerId),
-  })));
+  const workers = parentReadiness(parent, family, completionWorkerIds(context.store.queries, parent, family).map(workerId => {
+    const run = context.store.getRun(workerId);
+    return {
+      workerId,
+      run,
+      terminated: context.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete',
+      result: run ? undefined : context.store.workerResults.readDeletedWorkerResult(family.id, workerId),
+      legacyResult: run ? context.store.workerResults.readLegacyWorkerResult(family.id, workerId) : undefined,
+    };
+  }));
   return [...workers, ...openCompletionRequests(context.store, runId).sent.map(request => ({ workerId: request.recipientRunId, reason: 'request' as const, request }))];
 }
 

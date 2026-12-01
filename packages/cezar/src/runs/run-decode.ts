@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runPullRequestSchema, runRecordSchema as contractRunRecordSchema, stepStateSchema as contractStepStateSchema } from '@open-mercato/cezar-contract/runs';
 import { previewServerSchema } from '@open-mercato/cezar-contract/preview';
+import { workerAcknowledgementSchema } from '@open-mercato/cezar-contract/task-result';
 import { waitSchema } from '@open-mercato/cezar-contract/waits';
 import { LEGACY_RUNNER_IDS } from '../core/runner-ids.ts';
 // Type-only module (zod + nothing else), so this cannot cycle back into the store.
@@ -45,6 +46,15 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   notify: z.boolean().optional().catch(undefined),
   webhook: contractRunRecordSchema.shape.webhook.catch(undefined),
   destroyRetry: contractRunRecordSchema.shape.destroyRetry.catch(undefined),
+  result: contractRunRecordSchema.shape.result.catch(undefined),
+  executionRevision: contractRunRecordSchema.shape.executionRevision.catch(undefined),
+  executionStartSeq: contractRunRecordSchema.shape.executionStartSeq.catch(undefined),
+  workerAcknowledgements: z.preprocess((value) => Array.isArray(value)
+    ? value.flatMap((entry) => {
+        const parsed = workerAcknowledgementSchema.safeParse(entry);
+        return parsed.success ? [parsed.data] : [];
+      }).slice(-1_024)
+    : undefined, z.array(workerAcknowledgementSchema).max(1_024).optional()),
   stopping: contractRunRecordSchema.shape.stopping.catch(undefined),
   autoResumeAt: z.string().datetime().optional().catch(undefined),
   autoResumeAttempts: z.number().int().min(0).optional().catch(undefined), autoResumeReason: contractRunRecordSchema.shape.autoResumeReason.catch(undefined),

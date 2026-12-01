@@ -147,11 +147,14 @@ type RunContext = { now: number; tools: ToolActivitySource; ci: CiProgressSource
 
 function activityRoot(store: ActivityStore, root: RunRecord, context: RunContext): ActivityRun {
   const ledger = (id: string) => (root.delegation?.role === 'root' ? store.conversations.findMessage(root.id, id) : undefined);
-  const results = root.delegation?.role === 'root' ? root.delegation.results ?? [] : [];
+  const acknowledgements = root.workerAcknowledgements ?? [];
+  const legacyResults = root.delegation?.role === 'root' ? root.delegation.results ?? [] : [];
   const workers = store.queries.listOwnedWorkers(root.id).sort(byCreation)
     .map((worker): ActivityWorker => {
       const revision = workerRevision(worker);
-      return { ...activityRunBase(worker, ledger, context), revision, collected: results.some((result) => result.workerId === worker.id && result.revision === revision) };
+      const collected = acknowledgements.some((entry) => entry.workerId === worker.id && entry.revision === revision) ||
+        legacyResults.some((result) => result.workerId === worker.id && result.revision === revision);
+      return { ...activityRunBase(worker, ledger, context), revision, collected };
     });
   return { ...activityRunBase(root, ledger, context), workers };
 }

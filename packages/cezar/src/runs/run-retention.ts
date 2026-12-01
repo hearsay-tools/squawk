@@ -111,7 +111,7 @@ export class RunRetentionTopic implements RunRetention {
             items: result.artifacts.items.map(item => ({ state: 'unavailable' as const, reason: 'unreadable' as const,
               detail: 'History deletion is in progress', id: item.id, path: item.path })),
           } : result.artifacts,
-        }, this.state.workerResults.readWorkerResultDiff(parent.id, id));
+        }, this.state.workerResults.readWorkerResultDiff(parent.id, id), { retainOnParent: true });
         this.removeRunHistoryBytes(id);
         // Delete scratch while its generation evidence still exists; failed removal keeps it.
         removeAgentTmpDir(this.dataDir, id);
@@ -127,7 +127,7 @@ export class RunRetentionTopic implements RunRetention {
           artifacts: retained.artifacts.state === 'available' ? { ...retained.artifacts,
             items: retained.artifacts.items.map(item => ({ state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path })),
           } : retained.artifacts,
-        }, this.state.workerResults.readWorkerResultDiff(parent.id, id));
+        }, this.state.workerResults.readWorkerResultDiff(parent.id, id), { retainOnParent: true });
         // Re-read after the result commits so a detached cold parent cannot restore stale `delegation.results`.
         const latestParent = this.state.peek(parent.id);
         if (latestParent?.delegation?.role !== 'root') return false;
@@ -137,7 +137,11 @@ export class RunRetentionTopic implements RunRetention {
       } else if (run.delegation?.role === 'root') {
         this.state.commitDelegation([{ id, delegation: { ...run.delegation, historyDeletion: 'pending' } }]);
         this.removeRunHistoryBytes(id);
+        rmSync(join(runDataDir(this.dataDir, id), 'runs', `${id}-results`), { recursive: true, force: true });
         rmSync(join(runDataDir(this.dataDir, id), 'runs', `${id}-worker-results`), { recursive: true, force: true });
+        for (const receipt of run.delegation.receipts) {
+          rmSync(join(runDataDir(this.dataDir, receipt.workerId), 'runs', `${receipt.workerId}-results`), { recursive: true, force: true });
+        }
         this.state.commitIndex(new Map([[id, null]]));
       } else return false;
       removeAgentTmpDir(this.dataDir, id);
@@ -186,7 +190,10 @@ export class RunRetentionTopic implements RunRetention {
    *  Best effort: a failure is logged, and the row stays deleted. */
   removeOwedHistory(id: string): void {
     if (!this.state.historyOwed.delete(id)) return;
-    try { this.removeHistoryFiles(id); } catch (error) {
+    try {
+      this.removeHistoryFiles(id);
+      rmSync(this.resultsDir(id), { recursive: true, force: true });
+    } catch (error) {
       console.warn(`[hsq] History cleanup of run ${id} is incomplete: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -252,5 +259,10 @@ export class RunRetentionTopic implements RunRetention {
   /** Agent screenshots persisted by the run manager (see persistImage). */
   private imagesDir(runId: string): string {
     return join(this.state.sourceDataDir(runId), 'runs', `${runId}-images`);
+  }
+
+  /** Task-owned result snapshots for a plain (non-delegated) run. */
+  private resultsDir(runId: string): string {
+    return join(this.state.sourceDataDir(runId), 'runs', `${runId}-results`);
   }
 }
