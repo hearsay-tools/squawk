@@ -1,0 +1,188 @@
+'use strict';
+// Says whether a review app can still post on a pull request's head
+// (docs/sdlc/ci.md § Review apps). A `pr` wait does not wake on reviews, so an agent
+// runs this instead of a blind timer:
+//
+//   node .github/scripts/review-apps.cjs --pr <number> [--repo <owner/name>]
+//
+// It prints one verdict line, then one line per review app and the thread count:
+//   SETTLED <head>  no app is reviewing the head and no thread is unresolved: stop
+//                   watching for reviews (exit 0)
+//   PENDING <head>  an app can still post on the head: run it again in 5 minutes (exit 1)
+//   THREADS <head>  a review thread is unresolved: answer it; the reviewer or the
+//                   owner resolves it (exit 1)
+// An error exits 2. Each app reads its state from the signals it leaves on GitHub.
+// Replacing a review app changes only REVIEW_APPS.
+const { execFileSync } = require('node:child_process');
+const { parseArgs } = require('node:util');
+const { listReviewThreads } = require('./review-threads.cjs');
+
+// An app shows its first signal seconds after a push or the PR opening.
+const START_GRACE_MS = 2 * 60 * 1000;
+// A review that still shows as running after this long is stuck, not running.
+const STALL_MS = 60 * 60 * 1000;
+
+const reviewing = (reason) => ({ reviewing: true, reason });
+const settled = (reason) => ({ reviewing: false, reason });
+const latest = (items, field) => items.reduce((last, item) => (!last || Date.parse(item[field]) > Date.parse(last[field]) ? item : last), null);
+const ageMs = (now, iso) => now - Date.parse(iso);
+
+// CodeRabbit reviews each new head. GitHub opens its check suite on the push; the suite
+// is in progress while CodeRabbit reviews and completes when it is done. A `neutral`
+// conclusion is a skip: "Review rate limited", or a PR it does not review.
+const CODERABBIT = {
+  name: 'CodeRabbit',
+  state({ suites, now }) {
+    const suite = latest(suites.filter((item) => item?.app?.slug === 'coderabbitai'), 'created_at');
+    if (!suite) return settled('no check suite on this head');
+    if (suite.status === 'completed') {
+      return settled(suite.conclusion === 'neutral'
+        ? 'skipped this head (rate limited or not reviewable); no review comes for it; do not request one'
+        : `finished reviewing this head (${suite.conclusion})`);
+    }
+    const age = ageMs(now, suite.created_at);
+    if (suite.latest_check_runs_count === 0 && age > START_GRACE_MS) return settled('never started on this head');
+    if (age > STALL_MS) return settled('stuck: its check suite has not completed in an hour');
+    return reviewing('is reviewing this head');
+  },
+};
+
+// The Codex connector reviews when a PR opens, turns ready or gets an `@codex review`
+// comment. A repository setting also makes it review each push. It reacts 👀 on the PR
+// while a review runs. Its summary comment carries the review state as
+// `codex-review-state:v1 {json}`.
+const CODEX_LOGIN = 'chatgpt-codex-connector[bot]';
+const CODEX_STATE = /codex-review-state:v1 (\{.*?\}) -->/;
+const CODEX_REQUEST = /@codex\s+(?:security\s+)?review\b/i;
+function codexState(comment) {
+  try { return JSON.parse(CODEX_STATE.exec(comment.body)[1]); } catch { throw new Error('Malformed Codex review state'); }
+}
+// The last time something could start a Codex review: the PR opening, the push of the
+// head (its first check suite), a ready-for-review event or an `@codex review` comment.
+const firstTime = (times) => Math.min(...times.map((time) => Date.parse(time)).filter(Number.isFinite));
+function codexTrigger({ pull, suites, comments, events }) {
+  // A workflow can open a later suite on the same head; only the first one marks the push.
+  const pushed = firstTime(suites.map((suite) => suite?.created_at));
+  const times = [pull.createdAt, ...(Number.isFinite(pushed) ? [new Date(pushed).toISOString()] : []),
+    ...events.filter((event) => event?.event === 'ready_for_review').map((event) => event.created_at),
+    ...comments.filter((item) => item?.user?.login !== CODEX_LOGIN && CODEX_REQUEST.test(item?.body ?? '')).map((item) => item.created_at)];
+  return Math.max(...times.map((time) => Date.parse(time)).filter(Number.isFinite));
+}
+const CODEX = {
+  name: 'Codex connector',
+  state({ pull, suites, comments, reactions, events, now }) {
+    const watching = latest(reactions.filter((item) => item?.user?.login === CODEX_LOGIN && item.content === 'eyes'), 'created_at');
+    if (watching && ageMs(now, watching.created_at) < STALL_MS) return reviewing('is reviewing');
+    const comment = latest(comments.filter((item) => item?.user?.login === CODEX_LOGIN && CODEX_STATE.test(item.body ?? '')), 'updated_at');
+    const trigger = codexTrigger({ pull, suites, comments, events });
+    const answered = comment ? Date.parse(comment.updated_at) : -Infinity;
+    if (trigger > answered && now - trigger < START_GRACE_MS) {
+      return reviewing('may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago');
+    }
+    if (!comment) return settled('posted no review on this PR');
+    const state = codexState(comment);
+    const reviews = [state.code_review, state.security_review].filter((review) => review?.status);
+    if (reviews.some((review) => review.status !== 'completed') && ageMs(now, comment.updated_at) < STALL_MS) return reviewing('is reviewing');
+    const sha = state.code_review?.commit_sha;
+    if (sha === pull.head) return settled('finished reviewing this head');
+    return settled(`reviewed ${sha ? sha.slice(0, 9) : 'an earlier head'}; it started no review of this head`);
+  },
+};
+
+const REVIEW_APPS = [CODERABBIT, CODEX];
+
+/**
+ * Each review app's state for the pull request's live head. `read` reads GitHub:
+ * `suites(sha)` the head's check suites, `comments()`, `reactions()` and `events()` the
+ * PR's issue comments, reactions and events. `pull` is `{ head, createdAt }`.
+ */
+async function readReviewApps({ read, pull, now = Date.now() }) {
+  const [suites, comments, reactions, events] = await Promise.all([read.suites(pull.head), read.comments(), read.reactions(), read.events()]);
+  return REVIEW_APPS.map((app) => ({ name: app.name, ...app.state({ pull, suites, comments, reactions, events, now }) }));
+}
+
+/** The verdict for one pull request: 'settled', 'pending' or 'threads', with one line per fact. */
+async function decideReviews({ github, read, owner, repo, pullNumber, now = Date.now() }) {
+  const pull = await read.pull();
+  // Apps first: a review that finishes after this read posted its threads before the
+  // thread read below, so a settled app never hides one of its threads.
+  const apps = await readReviewApps({ read, pull, now });
+  const threads = await listReviewThreads({ github, owner, repo, pullNumber });
+  const after = await read.pull();
+  if (after.head !== pull.head) throw new Error(`the head moved from ${pull.head} to ${after.head} during the check: run it again`);
+  const unresolved = threads.filter((thread) => !thread.isResolved).length;
+  const lines = apps.map((app) => `${app.name} ${app.reason}`);
+  lines.push(`${unresolved} unresolved review thread${unresolved === 1 ? '' : 's'}`);
+  const outcome = unresolved > 0 ? 'threads' : apps.some((app) => app.reviewing) ? 'pending' : 'settled';
+  return { outcome, head: pull.head, apps, unresolved, lines };
+}
+
+const NEXT_STEP = {
+  settled: 'No review app can post on this head. Stop watching for reviews; run this again after the next push.',
+  pending: 'A review can still arrive. Run this again in 5 minutes with a timer wait: a pr wait does not wake on reviews.',
+  threads: 'Answer each thread you have not answered. The reviewer or the owner resolves it; an answered thread does not stop a hand-off.',
+};
+
+function gh(...args) {
+  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+const ghPages = (path) => JSON.parse(gh('api', '--paginate', '--slurp', path)).flat();
+function ghGraphql(query, variables) {
+  const args = ['api', 'graphql', '-f', `query=${query}`];
+  for (const [name, value] of Object.entries(variables)) {
+    if (value === null || value === undefined) continue;
+    args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`);
+  }
+  return JSON.parse(gh(...args)).data;
+}
+const graphqlClient = () => ({ graphql: async (query, variables) => ghGraphql(query, variables) });
+
+/** Reads the review apps' signals through `gh` for one pull request. */
+function ghReader(fullName, pullNumber) {
+  return {
+    async pull() {
+      const pull = JSON.parse(gh('pr', 'view', String(pullNumber), '--repo', fullName, '--json', 'headRefOid,createdAt,labels'));
+      if (typeof pull?.headRefOid !== 'string' || typeof pull.createdAt !== 'string' || !Array.isArray(pull.labels)) {
+        throw new Error('Malformed pull request response');
+      }
+      return { head: pull.headRefOid, createdAt: pull.createdAt, labels: pull.labels };
+    },
+    async suites(sha) {
+      const pages = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${fullName}/commits/${sha}/check-suites?per_page=100`));
+      if (!Array.isArray(pages) || pages.some((page) => !Array.isArray(page?.check_suites))) throw new Error('Malformed check suites');
+      return pages.flatMap((page) => page.check_suites);
+    },
+    comments: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/comments?per_page=100`),
+    reactions: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/reactions?per_page=100`),
+    events: async () => ghPages(`repos/${fullName}/issues/${pullNumber}/events?per_page=100`),
+  };
+}
+
+function splitRepo(values) {
+  const fullName = values.repo ?? gh('repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner');
+  const [owner, repo] = fullName.split('/');
+  if (!owner || !repo) throw new Error(`not an owner/name repository: ${fullName}`);
+  return { fullName, owner, repo };
+}
+
+async function main() {
+  try {
+    const { values } = parseArgs({ options: { pr: { type: 'string' }, repo: { type: 'string' } } });
+    const pullNumber = Number(values.pr);
+    if (!Number.isSafeInteger(pullNumber) || pullNumber <= 0) throw new Error('pass --pr <number>');
+    const { fullName, owner, repo } = splitRepo(values);
+    const result = await decideReviews({ github: graphqlClient(), read: ghReader(fullName, pullNumber), owner, repo, pullNumber });
+    console.log(`${result.outcome.toUpperCase()} ${result.head}`);
+    for (const line of result.lines) console.log(`- ${line}`);
+    console.log(NEXT_STEP[result.outcome]);
+    process.exit(result.outcome === 'settled' ? 0 : 1);
+  } catch (error) {
+    console.log('ERROR');
+    console.log(`- the check failed: ${String(error.stderr || error.message).trim().split('\n')[0]}`);
+    process.exit(2);
+  }
+}
+
+if (require.main === module) main();
+
+module.exports = { REVIEW_APPS, START_GRACE_MS, STALL_MS, readReviewApps, decideReviews, ghReader, splitRepo, graphqlClient };

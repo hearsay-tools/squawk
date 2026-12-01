@@ -1,7 +1,7 @@
 'use strict';
 // The arming check in .ai/skills/auto-merge/arm-check.mjs: auto-merge is armed only
 // while no review thread on the pull request is unresolved, no pre-pr-review label
-// holds the PR, and CodeRabbit is not still reviewing the head.
+// holds the PR, and no review app is still reviewing the head.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -30,11 +30,18 @@ function threadPages(...pages) {
   };
 }
 const thread = (id, isResolved) => ({ id, isResolved });
-const coderabbit = (status) => ({ name: 'CodeRabbit', app: { slug: 'coderabbitai' }, status });
-const args = (github, readPull = async () => ({ head: HEAD, labels: [] }), runs = [coderabbit('completed')]) => ({
-  github, reviewedHead: HEAD, readPull, readCheckRuns: async (sha) => { assert.equal(sha, HEAD); return runs; },
-  owner: 'o', repo: 'r', pullNumber: 7,
+const NOW = Date.parse('2026-12-01T12:00:00Z');
+const OPENED = '2026-12-01T11:00:00Z';
+const coderabbit = (status, conclusion = status === 'completed' ? 'success' : null) => ({
+  app: { slug: 'coderabbitai' }, status, conclusion, created_at: '2026-12-01T11:50:00Z', latest_check_runs_count: 1,
 });
+const codexDone = { user: { login: 'chatgpt-codex-connector[bot]' }, updated_at: OPENED,
+  body: `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${HEAD}","status":"completed"}} -->` };
+// A review-apps reader (.github/scripts/review-apps.cjs) that serves fixed GitHub state.
+function reader({ pull = async () => ({ head: HEAD, createdAt: OPENED, labels: [] }), suites = [coderabbit('completed')], comments = [codexDone] } = {}) {
+  return { pull, suites: async (sha) => { assert.equal(sha, HEAD); return suites; }, comments: async () => comments, reactions: async () => [], events: async () => [] };
+}
+const args = (github, state) => ({ github, reviewedHead: HEAD, read: reader(state), owner: 'o', repo: 'r', pullNumber: 7, now: NOW });
 
 test('arms the head when every review thread is resolved', async () => {
   const { decideArm } = await load();
@@ -42,37 +49,51 @@ test('arms the head when every review thread is resolved', async () => {
   assert.deepEqual(result, { outcome: 'arm', head: HEAD, reasons: [] });
 });
 
-test('arms a pull request with no review thread and no CodeRabbit check run', async () => {
+test('arms a pull request with no review thread and no review app signal', async () => {
   const { decideArm } = await load();
-  assert.equal((await decideArm(args(threadPages([]), undefined, []))).outcome, 'arm');
+  assert.equal((await decideArm(args(threadPages([]), { suites: [], comments: [] }))).outcome, 'arm');
+});
+
+test('arms a head CodeRabbit skipped as rate limited', async () => {
+  const { decideArm } = await load();
+  assert.equal((await decideArm(args(threadPages([]), { suites: [coderabbit('completed', 'neutral')] }))).outcome, 'arm');
 });
 
 test('waits while CodeRabbit is queued or reviewing the head', async () => {
   const { decideArm } = await load();
   for (const status of ['queued', 'in_progress']) {
-    const result = await decideArm(args(threadPages([thread('t1', true)]), undefined, [coderabbit(status)]));
+    const result = await decideArm(args(threadPages([thread('t1', true)]), { suites: [coderabbit(status)] }));
     assert.equal(result.outcome, 'wait');
-    assert.deepEqual(result.reasons, [`CodeRabbit is reviewing ${HEAD}: run the check again when its check run completes`]);
+    assert.deepEqual(result.reasons, ['CodeRabbit is reviewing this head: run the check again in 5 minutes']);
   }
 });
 
-test('reads the CodeRabbit check run before the review threads', async () => {
+test('waits while the Codex connector can still post its first review', async () => {
+  const { decideArm } = await load();
+  const opened = async () => ({ head: HEAD, createdAt: new Date(NOW - 30_000).toISOString(), labels: [] });
+  const result = await decideArm(args(threadPages([]), { pull: opened, comments: [] }));
+  assert.equal(result.outcome, 'wait');
+  assert.deepEqual(result.reasons, ['Codex connector may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago: run the check again in 5 minutes']);
+});
+
+test('reads the review apps before the review threads', async () => {
   const { decideArm } = await load();
   const order = [];
   const github = { graphql: async (...call) => { order.push('threads'); return threadPages([]).graphql(...call); } };
-  await decideArm({ ...args(github), readCheckRuns: async () => { order.push('runs'); return []; } });
-  assert.deepEqual(order, ['runs', 'threads']);
+  const read = { ...reader(), suites: async () => { order.push('apps'); return []; } };
+  await decideArm({ ...args(github), read });
+  assert.deepEqual(order, ['apps', 'threads']);
 });
 
-test('a check run of the same name from another app does not hold arming', async () => {
+test('a check suite from another app does not hold arming', async () => {
   const { decideArm } = await load();
-  const other = { name: 'CodeRabbit', app: { slug: 'someone-else' }, status: 'in_progress' };
-  assert.equal((await decideArm(args(threadPages([]), undefined, [other]))).outcome, 'arm');
+  const other = { ...coderabbit('in_progress'), app: { slug: 'someone-else' } };
+  assert.equal((await decideArm(args(threadPages([]), { suites: [other] }))).outcome, 'arm');
 });
 
 test('an unresolved thread refuses even while CodeRabbit still reviews', async () => {
   const { decideArm } = await load();
-  const result = await decideArm(args(threadPages([thread('t1', false)]), undefined, [coderabbit('in_progress')]));
+  const result = await decideArm(args(threadPages([thread('t1', false)]), { suites: [coderabbit('in_progress')] }));
   assert.equal(result.outcome, 'refuse');
 });
 
@@ -96,7 +117,7 @@ test('reads every page of threads before it decides', async () => {
 test('refuses when the live head is not the reviewed head, before any other read', async () => {
   const { decideArm } = await load();
   const github = threadPages([]);
-  const result = await decideArm(args(github, async () => ({ head: 'b'.repeat(40), labels: [] })));
+  const result = await decideArm(args(github, { pull: async () => ({ head: 'b'.repeat(40), createdAt: OPENED, labels: [] }) }));
   assert.equal(result.outcome, 'refuse');
   assert.deepEqual(result.reasons, [`the head is ${'b'.repeat(40)}, not the reviewed head ${HEAD}: decide again for the new head`]);
   assert.equal(github.calls.length, 0);
@@ -104,20 +125,21 @@ test('refuses when the live head is not the reviewed head, before any other read
 
 test('refuses when the head moves during the check', async () => {
   const { decideArm } = await load();
-  const pulls = [{ head: HEAD, labels: [] }, { head: 'b'.repeat(40), labels: [] }];
-  const result = await decideArm(args(threadPages([]), async () => pulls.shift()));
+  const pulls = [{ head: HEAD, createdAt: OPENED, labels: [] }, { head: 'b'.repeat(40), createdAt: OPENED, labels: [] }];
+  const result = await decideArm(args(threadPages([]), { pull: async () => pulls.shift() }));
   assert.equal(result.outcome, 'refuse');
   assert.match(result.reasons[0], /the head moved/);
 });
 
 test('refuses while the PR carries the pre-pr-review label, including when added during the check, and arms once removed', async () => {
   const { decideArm } = await load();
-  const labeled = await decideArm(args(threadPages([]), async () => ({ head: HEAD, labels: [{ name: 'auto-merge' }, { name: 'pre-pr-review' }] })));
+  const pull = (labels) => async () => ({ head: HEAD, createdAt: OPENED, labels });
+  const labeled = await decideArm(args(threadPages([]), { pull: pull([{ name: 'auto-merge' }, { name: 'pre-pr-review' }]) }));
   assert.deepEqual(labeled, { outcome: 'refuse', head: HEAD,
     reasons: ['the PR carries the pre-pr-review label: arm only after the review round marks it clean'] });
-  const addedDuring = [{ head: HEAD, labels: [] }, { head: HEAD, labels: [{ name: 'pre-pr-review' }] }];
-  assert.equal((await decideArm(args(threadPages([]), async () => addedDuring.shift()))).outcome, 'refuse');
-  assert.equal((await decideArm(args(threadPages([]), async () => ({ head: HEAD, labels: [{ name: 'auto-merge' }] })))).outcome, 'arm');
+  const addedDuring = [{ head: HEAD, createdAt: OPENED, labels: [] }, { head: HEAD, createdAt: OPENED, labels: [{ name: 'pre-pr-review' }] }];
+  assert.equal((await decideArm(args(threadPages([]), { pull: async () => addedDuring.shift() }))).outcome, 'refuse');
+  assert.equal((await decideArm(args(threadPages([]), { pull: pull([{ name: 'auto-merge' }]) }))).outcome, 'arm');
 });
 
 test('a malformed thread page is an error, not a decision', async () => {
@@ -137,12 +159,14 @@ const argv = process.argv.slice(2);
 if (fixture.fail) { process.stderr.write(fixture.fail + '\\n'); process.exit(1); }
 if (argv[0] === 'repo') process.stdout.write('o/r\\n');
 else if (argv[0] === 'pr') {
-  if (!argv.includes('headRefOid,labels')) process.exit(4);
-  process.stdout.write(JSON.stringify({ headRefOid: fixture.head, labels: fixture.labels ?? [] }));
+  if (!argv.includes('headRefOid,createdAt,labels')) process.exit(4);
+  process.stdout.write(JSON.stringify({ headRefOid: fixture.head, createdAt: '2026-01-01T00:00:00Z', labels: fixture.labels ?? [] }));
 }
 else if (argv[1] !== 'graphql') {
-  if (argv[1] !== 'repos/o/r/commits/' + fixture.head + '/check-runs?check_name=CodeRabbit&per_page=100') process.exit(3);
-  process.stdout.write(JSON.stringify({ check_runs: fixture.runs ?? [] }));
+  const url = argv[argv.length - 1];
+  if (url === 'repos/o/r/commits/' + fixture.head + '/check-suites?per_page=100') process.stdout.write(JSON.stringify([{ check_suites: fixture.suites ?? [] }]));
+  else if (['comments', 'reactions', 'events'].some((kind) => url === 'repos/o/r/issues/7/' + kind + '?per_page=100')) process.stdout.write('[[]]');
+  else process.exit(3);
 }
 else process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {
   nodes: fixture.threads, pageInfo: { hasNextPage: false, endCursor: null } } } } } }));
@@ -165,9 +189,11 @@ test('the command prints DO NOT ARM and exits 1 on an unresolved thread', (t) =>
 });
 
 test('the command prints WAIT and exits 1 while CodeRabbit reviews the head', (t) => {
-  const run = runCli(t, { head: HEAD, threads: [], runs: [coderabbit('in_progress')] }, ['--pr', '7', '--head', HEAD]);
+  const suites = [{ ...coderabbit('in_progress'), created_at: new Date().toISOString() }];
+  const run = runCli(t, { head: HEAD, threads: [], suites }, ['--pr', '7', '--head', HEAD]);
   assert.equal(run.status, 1, run.stderr);
-  assert.equal(run.stdout, `WAIT\n- CodeRabbit is reviewing ${HEAD}: run the check again when its check run completes\n`);
+  assert.equal(run.stdout, 'WAIT\n- CodeRabbit is reviewing this head: run the check again in 5 minutes\n'
+    + '- Codex connector may still start: the head was pushed, or the PR opened, turned ready or asked for a review, under 2 minutes ago: run the check again in 5 minutes\n');
 });
 
 test('the command prints DO NOT ARM and exits 1 while the pre-pr-review label is present', (t) => {

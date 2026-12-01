@@ -11,20 +11,17 @@
 // review round settle. The `Protect main` ruleset requires every thread resolved, so
 // queue admission removes a PR armed with an open thread. This check reads the same
 // threads as queue admission: every page, outdated threads included, any author.
-// It also waits while CodeRabbit's check run on the head has not completed: until
-// then, CodeRabbit's threads for that head can still arrive. It refuses while the
+// It also waits while a review app can still post on the head
+// (.github/scripts/review-apps.cjs). It refuses while the
 // pull request carries the `pre-pr-review` label (.github/scripts/pre-pr-review.cjs):
 // a review round is open, or found a finding scored 5 or more.
-import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
 
 const require = createRequire(import.meta.url)
 const { listReviewThreads } = require('../../../.github/scripts/review-threads.cjs')
 const { REVIEW_LABEL } = require('../../../.github/scripts/pre-pr-review.cjs')
-
-// The review app whose check run on the head shows that its review is still running.
-export const REVIEWING_APP = { slug: 'coderabbitai', checkName: 'CodeRabbit' }
+const { readReviewApps, ghReader, splitRepo, graphqlClient } = require('../../../.github/scripts/review-apps.cjs')
 
 function hasReviewLabel(labels) {
   return Array.isArray(labels) && labels.some((label) => (typeof label === 'string' ? label : label?.name) === REVIEW_LABEL)
@@ -32,21 +29,21 @@ function hasReviewLabel(labels) {
 
 /**
  * The arming decision for one pull request: 'arm', 'wait' or 'refuse'. `reviewedHead`
- * is the head the reviewer round covered. `readPull` returns `{ head, labels }` for
- * the live pull request; `readCheckRuns(sha)` returns the head's check runs named
- * REVIEWING_APP.checkName; `github.graphql` answers like Octokit's: the `data` object
+ * is the head the reviewer round covered. `read` is a review-apps reader
+ * (.github/scripts/review-apps.cjs): `read.pull()` returns `{ head, createdAt, labels }`
+ * for the live pull request. `github.graphql` answers like Octokit's: the `data` object
  * of a GraphQL reply.
  */
-export async function decideArm({ github, reviewedHead, readPull, readCheckRuns, owner, repo, pullNumber }) {
-  const before = await readPull()
+export async function decideArm({ github, reviewedHead, read, owner, repo, pullNumber, now = Date.now() }) {
+  const before = await read.pull()
   if (before.head !== reviewedHead) {
     return { outcome: 'refuse', head: before.head, reasons: [`the head is ${before.head}, not the reviewed head ${reviewedHead}: decide again for the new head`] }
   }
-  // Check runs first: a review that completes after this read posted its threads
-  // before the thread read below, so a completed run never hides one of its threads.
-  const runs = await readCheckRuns(before.head)
+  // Review apps first: a review that finishes after this read posted its threads
+  // before the thread read below, so a settled app never hides one of its threads.
+  const apps = await readReviewApps({ read, pull: before, now })
   const threads = await listReviewThreads({ github, owner, repo, pullNumber })
-  const after = await readPull()
+  const after = await read.pull()
   if (after.head !== before.head) return { outcome: 'refuse', head: after.head, reasons: [`the head moved from ${before.head} to ${after.head} during the check`] }
   const unresolved = threads.filter((thread) => !thread.isResolved).length
   if (unresolved > 0) {
@@ -55,22 +52,9 @@ export async function decideArm({ github, reviewedHead, readPull, readCheckRuns,
   if (hasReviewLabel(after.labels)) {
     return { outcome: 'refuse', head: before.head, reasons: [`the PR carries the ${REVIEW_LABEL} label: arm only after the review round marks it clean`] }
   }
-  const reviewing = runs.some((run) => run?.app?.slug === REVIEWING_APP.slug && run.status !== 'completed')
-  if (reviewing) return { outcome: 'wait', head: before.head, reasons: [`${REVIEWING_APP.checkName} is reviewing ${before.head}: run the check again when its check run completes`] }
+  const busy = apps.filter((app) => app.reviewing)
+  if (busy.length > 0) return { outcome: 'wait', head: before.head, reasons: busy.map((app) => `${app.name} ${app.reason}: run the check again in 5 minutes`) }
   return { outcome: 'arm', head: before.head, reasons: [] }
-}
-
-function gh(...args) {
-  return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-}
-
-function ghGraphql(query, variables) {
-  const args = ['api', 'graphql', '-f', `query=${query}`]
-  for (const [name, value] of Object.entries(variables)) {
-    if (value === null || value === undefined) continue
-    args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`)
-  }
-  return JSON.parse(gh(...args)).data
 }
 
 if (import.meta.main) {
@@ -79,23 +63,9 @@ if (import.meta.main) {
     const pullNumber = Number(values.pr)
     if (!Number.isSafeInteger(pullNumber) || pullNumber <= 0) throw new Error('pass --pr <number>')
     if (!/^[0-9a-f]{40}$/.test(values.head ?? '')) throw new Error('pass --head <the reviewed 40-character sha>')
-    const fullName = values.repo ?? gh('repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner')
-    const [owner, repo] = fullName.split('/')
-    if (!owner || !repo) throw new Error(`not an owner/name repository: ${fullName}`)
+    const { fullName, owner, repo } = splitRepo(values)
     const result = await decideArm({
-      github: { graphql: async (query, variables) => ghGraphql(query, variables) },
-      reviewedHead: values.head,
-      readPull: async () => {
-        const pull = JSON.parse(gh('pr', 'view', String(pullNumber), '--repo', fullName, '--json', 'headRefOid,labels'))
-        if (typeof pull?.headRefOid !== 'string' || !Array.isArray(pull?.labels)) throw new Error('Malformed pull request response')
-        return { head: pull.headRefOid, labels: pull.labels }
-      },
-      readCheckRuns: async (sha) => {
-        const runs = JSON.parse(gh('api', `repos/${fullName}/commits/${sha}/check-runs?check_name=${REVIEWING_APP.checkName}&per_page=100`)).check_runs
-        if (!Array.isArray(runs)) throw new Error('Malformed check runs')
-        return runs
-      },
-      owner, repo, pullNumber,
+      github: graphqlClient(), reviewedHead: values.head, read: ghReader(fullName, pullNumber), owner, repo, pullNumber,
     })
     console.log({ arm: `ARM ${result.head}`, wait: 'WAIT', refuse: 'DO NOT ARM' }[result.outcome])
     for (const reason of result.reasons) console.log(`- ${reason}`)
