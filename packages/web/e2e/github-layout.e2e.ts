@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { clickInView, settleVisual, waitForSettledSample } from './visual-ready'
 import { dismissWithEscape } from './contrast'
 import { clearWithKeyboard } from './clear-field'
-import { artifactsDir, createGitHubFixture, DESKTOP } from './github-fixture'
+import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 
 const sessionId = `e2e-ghl-${process.pid}`
@@ -387,9 +387,10 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
   browser.setViewport(width, 1000)
   await openGitHub(`/github/issues/${first.number}`)
   browser.waitForFunction(`document.querySelector('[data-slot="gh-hand"]') !== null`)
-  // The thread mounts after its own request and pushes the hand-off box down. Scroll, measure
-  // and click only the final layout (hearsay-tools/squawk#3762).
-  browser.waitForFunction(`document.querySelector('[data-slot="gh-thread"]') !== null`)
+  // The thread mounts after its own request and pushes the hand-off box down; its image grows it
+  // again when it loads. Scroll, measure and click only the final layout
+  // (hearsay-tools/squawk#3762, hearsay-tools/squawk#4561).
+  waitForThread(browser)
   browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.width = 'wide'; delete document.documentElement.dataset.density; document.querySelector('[data-slot="gh-hand"]').scrollIntoView({block:'start'})`)
   // #724: the engine pills share New Task's row, so the geometry depends on the row's own width
   // (>= 550px: one row; narrower, or a phone viewport: Runner + Effort over a full-width Model).
@@ -428,7 +429,7 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
   browser.waitForFunction(`document.querySelector('[data-slot="gh-custom-prompt"]').value === 'Review this issue and keep this draft'`)
   settleVisual(browser, '[data-route="github"]', { theme, width: 'wide', idle: true })
   browser.screenshot(`${artifactsDir}/revised-github-handoff-${width}-${theme}.png`, { viewport: true })
-  browser.click('[data-slot="gh-workflow-trigger"]')
+  openWorkflowMenu(browser)
   browser.waitForFunction(`document.querySelector('[data-slot="gh-workflow-menu"]') !== null`)
   dismissWithEscape(browser, { content: '[data-slot="gh-workflow-menu"]', focus: '[data-slot="gh-workflow-trigger"]' })
   expect(browser.waitForValue(
