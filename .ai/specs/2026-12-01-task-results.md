@@ -326,7 +326,9 @@ Every task's result is built at two moments:
    - `GET /api/v1/p/:projectId/runs/:id/result` (used by `hsq task result`, MCP `task_result`, and
      the cockpit) is **strictly read-only**: it never writes to disk or `runs.db`.
      - If the task's worktree is present, it builds live evidence in memory (using a private temp
-       Git index, never touching the worktree's index or files) and returns `source: 'live'`. If a
+       Git index, never touching the worktree's index or files) and returns `source: 'live'`. When
+       `withPrivateIndex` cannot create a scratch index, the read refuses the real-index fallback
+       through `beforeLiveIndex` and reports the diff as unavailable (S2). If a
        live Git read fails for a task whose revision already has a stored diff snapshot, it falls
        back to the stored diff snapshot (as `readWorkerDiff` does in `delegation/results.ts:135-141`).
      - If the worktree is gone (reclaimed, manually removed, or destroyed) and a stored snapshot
@@ -777,9 +779,17 @@ npm run lint
   - Add core `packages/cezar/src/runs/task-result-builder.ts` that builds a `TaskResult` (and
     optional `diffSnapshot`) for any task:
     - Non-worker owned worktree (`worktreePath` present): reads HEAD via `git rev-parse --verify HEAD^{commit}`,
-      diff via a structured helper over `withPrivateIndex` (bounded to `DIFF_CAP = 400_000`, using
-      `resolveTaskDiffBase` or `diffFromMergeBase` and returning `{ diff, truncated }` rather than
-      `worktreeDiff`'s plain string with sentinel text in `git-worktree.ts:625-641`), summary from
+      diff via a structured helper over `withPrivateIndex` (bounded to `DIFF_CAP = 400_000` and
+      returning `{ diff, truncated }` rather than `worktreeDiff`'s plain string with sentinel text
+      in `git-worktree.ts:625-641`). The helper anchors the diff the way `docs/areas/git-worktree.md`
+      requires for a task-diff surface: `resolveTaskDiffAnchor` with the run's `branch` and
+      `startedAt`, then `diffFromMergeBase` (or `resolveTaskDiffBase` for a two-step read). Calling
+      `diffFromMergeBase` alone against the base branch is not allowed: it drops the freshest-base
+      and checked-out-branch attribution. The helper passes a `beforeLiveIndex` refusal to
+      `withPrivateIndex` (`git-private-index.ts:60-95`) on every read-only path (`GET /runs/:id/result`).
+      When no scratch index can be created, the read returns
+      `diff: { state: 'unavailable', reason: 'index-unavailable' }` and never falls back to the
+      worktree's real index, because `git add -N` on the real index would mutate it. Summary from
       `eventLog.readEventsAsync`, published artifacts from `task-files/artifact-kind.ts`, and
       attachments from `workflows/attachment-path.ts`.
     - Non-worker `--no-worktree` (`worktree === false`): `workspace.kind: 'project'`,
@@ -811,7 +821,10 @@ npm run lint
     `checkpointContinuation`), `packages/cezar/src/server/runs-routes.ts` (`POST /runs/:id/remove-worktree`).
 - **Tests:**
   - `packages/cezar/src/runs/task-result-builder.test.ts` (new: standalone worktree task,
-    `--no-worktree` task, queued task, failed task, continued task revision bump, worker tasks).
+    `--no-worktree` task, queued task, failed task, continued task revision bump, worker tasks;
+    no writable scratch location leaves the real index byte-identical and reports the diff
+    unavailable; a worktree that checked out another branch is anchored at that branch as the run
+    found it).
   - `packages/cezar/src/runs/task-result-preparation.test.ts` (new: reclaim saves non-worker diff
     before removing directory; failed capture keeps worktree; `discardWork: true` proceeds;
     worker reclaim still saves evidence without writing `workerAcknowledgements`).
