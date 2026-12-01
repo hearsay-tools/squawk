@@ -28,78 +28,51 @@ export interface RailHostsData {
 const TEXT_IN = 'motion-safe:rail-text-in'
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
-function RemoteCollapsedProjectMark({
+function RemoteRailProjectItem({
   hostId,
   hostLabel,
   project,
+  expanded,
 }: {
   hostId: string | null
   hostLabel: string
   project: ProjectListEntry
+  expanded: boolean
 }) {
   const label = `${project.name} (${hostLabel})`
-  return (
-    <div
-      data-slot="rail-project"
-      data-host-id={hostId ?? 'local'}
-      data-project-id={project.id}
-      className="relative flex h-[52px] w-full shrink-0 items-center justify-center"
-    >
-      <div className="relative size-9">
-        <a
-          href={hostProjectHref(hostId, project.id)}
-          aria-label={label}
-          title={label}
-          className={cn(
-            'flex size-full items-center justify-center rounded-[9px] border border-transparent bg-muted text-[12px] leading-none font-semibold text-muted-foreground hover:text-foreground',
-            FOCUS_RING,
-          )}
-        >
-          {projectInitials(project.name)}
-        </a>
-      </div>
-    </div>
-  )
-}
+  const href = hostProjectHref(hostId, project.id)
+  const initials = projectInitials(project.name)
+  const markClass = 'flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-transparent bg-muted text-[12px] leading-none font-semibold text-muted-foreground'
 
-function RemoteExpandedProjectRow({
-  hostId,
-  hostLabel,
-  project,
-}: {
-  hostId: string | null
-  hostLabel: string
-  project: ProjectListEntry
-}) {
-  const label = `${project.name} (${hostLabel})`
   return (
     <div
       data-slot="rail-project"
       data-host-id={hostId ?? 'local'}
       data-project-id={project.id}
-      className="relative w-full shrink-0"
+      className={expanded ? 'relative w-full shrink-0' : 'relative flex h-[52px] w-full shrink-0 items-center justify-center'}
     >
-      <a
-        href={hostProjectHref(hostId, project.id)}
-        aria-label={label}
-        className={cn(
-          'group flex h-[52px] w-full items-center gap-[10px] rounded-[8px] px-[6px] hover:bg-sidebar-row-hover',
-          FOCUS_RING,
-        )}
-      >
-        <span
-          aria-hidden="true"
-          data-slot="rail-mark"
-          className="relative flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-transparent bg-muted text-[12px] leading-none font-semibold text-muted-foreground"
+      {expanded ? (
+        <a
+          href={href}
+          aria-label={label}
+          className={cn('group flex h-[52px] w-full items-center gap-[10px] rounded-[8px] px-[6px] hover:bg-sidebar-row-hover', FOCUS_RING)}
         >
-          {projectInitials(project.name)}
-        </span>
-        <span className={cn('flex min-w-0 flex-1 flex-col gap-px', TEXT_IN)}>
-          <span data-slot="rail-project-name" className="truncate text-[13.5px] leading-[18px] font-semibold text-muted-foreground group-hover:text-foreground">
-            {project.name}
+          <span aria-hidden="true" data-slot="rail-mark" className={cn('relative', markClass)}>
+            {initials}
           </span>
-        </span>
-      </a>
+          <span className={cn('flex min-w-0 flex-1 flex-col gap-px', TEXT_IN)}>
+            <span data-slot="rail-project-name" className="truncate text-[13.5px] leading-[18px] font-semibold text-muted-foreground group-hover:text-foreground">
+              {project.name}
+            </span>
+          </span>
+        </a>
+      ) : (
+        <div className="relative size-9">
+          <a href={href} aria-label={label} title={label} className={cn(markClass, 'size-full hover:text-foreground', FOCUS_RING)}>
+            {initials}
+          </a>
+        </div>
+      )}
     </div>
   )
 }
@@ -257,11 +230,10 @@ function RemoteHostProjectsList({
       </p>
     ) : null
   }
-  const Row = expanded ? RemoteExpandedProjectRow : RemoteCollapsedProjectMark
   return (
     <>
       {host.projects.map((project) => (
-        <Row key={project.id} hostId={host.id} hostLabel={host.label} project={project} />
+        <RemoteRailProjectItem key={project.id} hostId={host.id} hostLabel={host.label} project={project} expanded={expanded} />
       ))}
     </>
   )
@@ -283,7 +255,6 @@ export function RailHostsContent({
   const activeHostId = getActiveHostId()
   const orderedHosts = orderHosts(hostsData.hosts)
   const localActive = activeHostId === null
-  const LocalRow = expanded ? RemoteExpandedProjectRow : RemoteCollapsedProjectMark
 
   return (
     <>
@@ -301,7 +272,7 @@ export function RailHostsContent({
           activeSection
         ) : hostsData.localProjects.length > 0 ? (
           hostsData.localProjects.map((project) => (
-            <LocalRow key={project.id} hostId={null} hostLabel="This server" project={project} />
+            <RemoteRailProjectItem key={project.id} hostId={null} hostLabel="This server" project={project} expanded={expanded} />
           ))
         ) : expanded ? (
           <p data-slot="rail-host-empty" data-host-id="local" className={cn('px-1.5 py-1 text-xs text-soft-foreground', TEXT_IN)}>
