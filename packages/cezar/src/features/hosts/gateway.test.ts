@@ -553,12 +553,11 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledWithOpenRes, duplex: 'half',
     } as RequestInit);
     expect(earlyOpen.status).toBe(200);
-    // bound: uploadIdleTimeoutMs (120 ms) fires well within 2 s and cancels the stalled upload stream.
+    // bound: uploadIdleTimeoutMs (120 ms) fires well within 2 s, cancels the upload, and errors the truncated stream.
     await Promise.race([
-      openCancelled,
+      Promise.all([openCancelled, expect(earlyOpen.text()).rejects.toThrow(/timed out/i)]),
       new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('stalled upload after early headers did not time out')), 2_000)),
     ]);
-    await earlyOpen.body?.cancel().catch(() => undefined);
     expect(stalledWithOpenRes.locked).toBe(false);
   });
 
@@ -588,7 +587,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     },
   );
 
-  it('rate-limits on-demand connect in unreachable (10 s) without resetting backoff and reads hosts.json once per gateway request', async () => {
+  it('rate-limits on-demand connect in unreachable (10 s) without resetting backoff, reads hosts.json once on hot path, and skips SSH when removed before connect', async () => {
     const { home, repoRoot, store } = rig.makeHomeAndStore();
     const harness = await createFakeSshHarness({ mainVersion: '0.19.0-test' });
     let manager: HostSupervisorManager | undefined;
@@ -607,8 +606,18 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
           return typeof value === 'function' ? value.bind(target) : value;
         },
       });
+      const hotUp = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); });
+      const hotSup = new FakeHostSupervisor();
+      addHost(home, { id: 'online-gw', sshAlias: 'online-gw', label: 'Online GW' });
+      hotSup.setHost('online-gw', { state: 'connected', localPort: hotUp.port });
+      hostsReads = 0;
+      expect((await apiRequest(rig.makeApp(trackedHome, repoRoot, store, hotSup), '/api/v1/hosts/online-gw/api/v1/health')).status).toBe(200);
+      expect(hostsReads).toBe(1);
+      removeHost(home, 'online-gw');
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       manager = new HostSupervisorManager(trackedHome, {
-        nowMs: () => now, initialBackoffMs: 250, minBackoffMs: 250, maxBackoffMs: 250, jitterRatio: 0,
+        nowMs: () => now, initialBackoffMs: 120, minBackoffMs: 120, maxBackoffMs: 120, jitterRatio: 0,
         unreachableOnDemandCooldownMs: 10_000, bootstrapDeps: harness.bootstrapDeps(),
       });
       const reconcileSpy = vi.spyOn(manager, 'reconcile');
@@ -629,7 +638,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       expect(callsAfterOnDemand).toBeGreaterThan(callsAfterBoot);
       expect(reconcileSpy).not.toHaveBeenCalled();
       expect(syncEntrySpy).toHaveBeenCalledTimes(2);
-      expect(hostsReads).toBe(1);
+      expect(hostsReads).toBeLessThanOrEqual(2);
 
       for (let i = 0; i < 3; i++) {
         hostsReads = 0;
@@ -641,11 +650,9 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       expect(reconcileSpy).not.toHaveBeenCalled();
 
       const callsBeforeBackoff = harness.calls.length;
-      await waitForSupervisorSignal(
-        manager,
-        (s) => s === 'unreachable' && harness.calls.length > callsBeforeBackoff,
-        'backoff timer was cancelled',
-      );
+      const backoffSettled = waitForSupervisorSignal(manager, (s) => s === 'unreachable' && harness.calls.length > callsBeforeBackoff, 'backoff timer was cancelled');
+      vi.advanceTimersByTime(120);
+      await backoffSettled;
       await new Promise<void>((r) => setImmediate(r));
       expect(harness.calls.length).toBeGreaterThan(callsBeforeBackoff);
 
@@ -653,7 +660,15 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       now += 11_000;
       expect((await apiRequest(app, '/api/v1/hosts/offline-gw/api/v1/health')).status).toBe(502);
       expect(harness.calls.length).toBeGreaterThan(callsBeforeAfterWindow);
+
+      const saved = addHost(home, { id: 'raced-gw', sshAlias: 'raced-gw', label: 'Raced GW' });
+      harness.pointAlias('raced-gw', offline);
+      const callsBeforeRaced = harness.calls.length;
+      removeHost(home, 'raced-gw');
+      await manager.ensureConnected('raced-gw', saved);
+      expect(harness.calls.length).toBe(callsBeforeRaced);
     } finally {
+      vi.useRealTimers();
       await manager?.stop();
       await harness.cleanup();
     }

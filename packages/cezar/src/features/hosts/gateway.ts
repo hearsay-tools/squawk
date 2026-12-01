@@ -501,12 +501,12 @@ function createStreamingResponseBody(
   upstreamReq: ClientRequest,
   upstreamRes: IncomingMessage,
   detachAbort: () => void,
-  registerCleanup: (fn: () => void) => void,
+  registerCleanup: (fn: (error?: Error) => void) => void,
 ): ReadableStream<Uint8Array> {
   let closed = false;
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
 
-  const stop = () => {
+  const stop = (error?: Error) => {
     if (closed) return;
     closed = true;
     detachAbort();
@@ -514,7 +514,8 @@ function createStreamingResponseBody(
     if (!upstreamReq.destroyed) upstreamReq.destroy();
     if (streamController) {
       try {
-        streamController.close();
+        if (error) streamController.error(error);
+        else streamController.close();
       } catch {
         // Stream controller already closed or errored.
       }
@@ -637,7 +638,7 @@ function forwardOverLoopback(
     let settled = false;
     let responded = false;
     let uploadFinished = request.body === null;
-    let streamCleanup: (() => void) | undefined;
+    let streamCleanup: ((error?: Error) => void) | undefined;
     const uploadAbort = new AbortController();
 
     const upstreamReq = httpRequest({
@@ -657,10 +658,10 @@ function forwardOverLoopback(
       settle(response);
     };
 
-    const abortActiveExchange = () => {
+    const abortActiveExchange = (error: Error) => {
       uploadAbort.abort();
       if (streamCleanup) {
-        streamCleanup();
+        streamCleanup(error);
       } else {
         detachAbort();
       }
@@ -671,7 +672,7 @@ function forwardOverLoopback(
       timeouts,
       () => {
         if (responded) {
-          abortActiveExchange();
+          abortActiveExchange(new Error('Host timed out while receiving request body.'));
           return;
         }
         failUpstreamBeforeResponse(gatewayErrorResponse(502, {
@@ -778,7 +779,7 @@ function forwardOverLoopback(
         },
         onBodyMismatch: () => {
           if (responded) {
-            abortActiveExchange();
+            abortActiveExchange(new Error('Request body length does not match Content-Length.'));
             return;
           }
           failUpstreamBeforeResponse(gatewayErrorResponse(400, {
