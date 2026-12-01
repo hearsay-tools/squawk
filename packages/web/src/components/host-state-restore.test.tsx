@@ -10,6 +10,7 @@ import {
   observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
 } from '@/api/host-connection'
 import { mainQueryKeys, useMainHosts, useMainHostsProjects } from '@/api/hosts'
+import { createLiveCoordinator } from '@/api/live-coordinator'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppearanceProvider, useAppearance } from '@/components/appearance-provider'
@@ -60,28 +61,20 @@ describe('State restore table (spec § State restore cases)', () => {
     renderHostRoutes({ pathname: '/', projects: [makeProject('local-boot')], bootProject: 'local-boot' })
     expect(screen.getByTestId('loc').textContent).toBe('/p/local-boot/')
     writeStoredLastLocation({ projectId: 'local-boot', pathname: '/p/local-boot/git' })
-    expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/local-boot/git')
-    cleanup()
-
+    expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/local-boot/git'); cleanup()
     renderHostRoutes({ pathname: '/h/b/', basename: '/h/b', projects: [makeProject('remote-app')], bootProject: null })
     expect(screen.getByTestId('loc').textContent).toBe('/p/remote-app/')
   })
 
   it('row 3: keeps per-host drafts isolated for identical project ids across host a and host b', () => {
-    initHostContext({ pathname: '/h/a/p/shared/new' })
-    writeDraft({ ...readDraft('shared'), text: 'Draft on host A', runner: 'claude' }, 'shared')
-    initHostContext({ pathname: '/h/b/p/shared/new' })
-    expect(readDraft('shared').text).toBe('')
-    writeDraft({ ...readDraft('shared'), text: 'Draft on host B', runner: 'codex' }, 'shared')
-    initHostContext({ pathname: '/h/a/p/shared/new' })
-    expect(readDraft('shared')).toMatchObject({ text: 'Draft on host A', runner: 'claude' })
-    initHostContext({ pathname: '/h/b/p/shared/new' })
-    expect(readDraft('shared')).toMatchObject({ text: 'Draft on host B', runner: 'codex' })
+    initHostContext({ pathname: '/h/a/p/shared/new' }); writeDraft({ ...readDraft('shared'), text: 'Draft on host A', runner: 'claude' }, 'shared')
+    initHostContext({ pathname: '/h/b/p/shared/new' }); expect(readDraft('shared').text).toBe(''); writeDraft({ ...readDraft('shared'), text: 'Draft on host B', runner: 'codex' }, 'shared')
+    initHostContext({ pathname: '/h/a/p/shared/new' }); expect(readDraft('shared')).toMatchObject({ text: 'Draft on host A', runner: 'claude' })
+    initHostContext({ pathname: '/h/b/p/shared/new' }); expect(readDraft('shared')).toMatchObject({ text: 'Draft on host B', runner: 'codex' })
   })
 
   it('row 4: saved location pointing to a removed project on host b renders host project list with not-registered notice', () => {
-    initHostContext({ pathname: '/h/b/' })
-    writeStoredLastLocation({ projectId: 'removed-repo', pathname: '/p/removed-repo/' })
+    initHostContext({ pathname: '/h/b/' }); writeStoredLastLocation({ projectId: 'removed-repo', pathname: '/p/removed-repo/' })
     renderHostRoutes({ pathname: '/h/b/', basename: '/h/b', projects: [makeProject('alive-repo', 'Alive Repo')], bootProject: null })
     expect(screen.getByTestId('loc').textContent).toBe('/p/removed-repo/')
     expect(screen.getByText(/“removed-repo” isn’t registered here/)).toBeTruthy()
@@ -89,28 +82,18 @@ describe('State restore table (spec § State restore cases)', () => {
   })
 
   it('row 5 & HostBoundary resilience: unknown host lists saved hosts; failed refetch keeps mounted; failed first read shows retryable error', async () => {
-    initHostContext({ pathname: '/h/removed-b/p/demo/' })
-    writeDraft({ ...readDraft('demo'), text: 'kept draft' }, 'demo')
-    const seenUrls: string[] = []
-    let failHosts = false
-    let hostsWarning: string | undefined
+    initHostContext({ pathname: '/h/removed-b/p/demo/' }); writeDraft({ ...readDraft('demo'), text: 'kept draft' }, 'demo')
+    const seenUrls: string[] = []; let failHosts = false; let hostsWarning: string | undefined
     let hostsList = [makeHostSummary('zeta', 'paused', 'Zeta Box'), makeHostSummary('alpha', 'connected', 'Alpha Box')]
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      seenUrls.push(url)
-      if (url === '/api/v1/hosts') {
-        return failHosts ? jsonResponse({ error: 'server restarting' }, 503) : jsonResponse(makeHostsListResponse(hostsList, hostsWarning))
-      }
+      const url = String(input); seenUrls.push(url)
+      if (url === '/api/v1/hosts') return failHosts ? jsonResponse({ error: 'server restarting' }, 503) : jsonResponse(makeHostsListResponse(hostsList, hostsWarning))
       throw new Error(`unexpected fetch: ${url}`)
     }))
-    const unknownClient = createQueryClient()
-    render(<QueryClientProvider client={unknownClient}><ThemeProvider><HostBoundary hostId="removed-b"><div data-testid="remote-child">nope</div></HostBoundary></ThemeProvider></QueryClientProvider>)
-    expect(await screen.findByText(/“removed-b” isn’t a saved host/)).toBeTruthy()
-    expect(screen.queryByTestId('remote-child')).toBeNull()
+    render(<QueryClientProvider client={createQueryClient()}><ThemeProvider><HostBoundary hostId="removed-b"><div data-testid="remote-child">nope</div></HostBoundary></ThemeProvider></QueryClientProvider>)
+    expect(await screen.findByText(/“removed-b” isn’t a saved host/)).toBeTruthy(); expect(screen.queryByTestId('remote-child')).toBeNull()
     expect(screen.getAllByRole('link').filter((el) => el.getAttribute('data-slot') === 'saved-host-link').map((el) => el.getAttribute('href'))).toEqual(['/h/alpha/', '/h/zeta/'])
-    expect(seenUrls).toEqual(['/api/v1/hosts'])
-    expect(readDraft('demo').text).toBe('kept draft')
-    cleanup()
+    expect(seenUrls).toEqual(['/api/v1/hosts']); expect(readDraft('demo').text).toBe('kept draft'); cleanup()
 
     // Failed first read -> retryable error, NOT "isn't a saved host"
     failHosts = true
@@ -177,28 +160,23 @@ describe('State restore table (spec § State restore cases)', () => {
 
     // Zero hosts at local root: 1 GET /api/v1/hosts/projects, stays 1 on focus; recovers on focus after initial 503 or warning
     resetHostContextForTests(); initHostContext({ pathname: '/' })
-    const localUrls: string[] = []
-    let mode: 'empty' | 'fail' | 'warn' | 'one' = 'empty'
+    const localUrls: string[] = []; let mode: 'empty' | 'fail' | 'warn' | 'one' = 'empty'
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input); localUrls.push(url)
       if (url !== '/api/v1/hosts/projects') throw new Error(`unexpected local request: ${url}`)
       if (mode === 'fail') return jsonResponse({ error: 'restarting' }, 503)
-      if (mode === 'warn') return jsonResponse(makeHostsProjectsResponse({ hosts: [], warning: 'corrupt hosts.json' }))
-      return jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject('local')], hosts: mode === 'one' ? [makeHostProjectsEntry('b', 'connected', [])] : [] }))
+      return jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject('local')], hosts: mode === 'one' ? [makeHostProjectsEntry('b', 'connected', [])] : [], ...(mode === 'warn' ? { warning: 'corrupt hosts.json' } : {}) }))
     }))
     render(<QueryClientProvider client={createQueryClient()}><HostsProjectsProbe /></QueryClientProvider>)
     await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe('0'))
     act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
     expect(localUrls).toEqual(['/api/v1/hosts/projects']); cleanup()
-
     for (const [startMode, initialText] of [['fail', 'err'], ['warn', '0']] as const) {
       mode = startMode
       render(<QueryClientProvider client={createQueryClient()}><HostsProjectsProbe /></QueryClientProvider>)
       await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe(initialText))
-      mode = 'one'
-      act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
-      await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe('1'))
-      cleanup()
+      mode = 'one'; act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+      await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe('1')); cleanup()
     }
   })
 })
@@ -328,7 +306,23 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     await waitFor(() => expect(screen.getByTestId('root-probe').textContent).toBe('idle:paused'))
     expect(rootMutFn).not.toHaveBeenCalled()
     act(() => { window.dispatchEvent(new Event('online')) })
-    await waitFor(() => expect(screen.getByTestId('root-probe').textContent).toBe('idle:ok'))
-    expect(rootMutFn).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByTestId('root-probe').textContent).toBe('idle:ok')); expect(rootMutFn).toHaveBeenCalledTimes(1); cleanup()
+
+    // Finite live reads suppress gateway 409 host states (e.g. Activity never gets unavailableActivity) and pause while offline.
+    resetHostConnectionForTests(); resetHostContextForTests(); initHostContext({ pathname: '/h/remote-b/p/demo/activity' })
+    const liveValues = vi.fn(); let liveFetches = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      liveFetches += 1
+      const res = jsonResponse({ code: 'host-paused', error: 'Host is paused.' }, 409)
+      Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${String(input)}` }); return res
+    }))
+    const coord = createLiveCoordinator()
+    coord.configure({ apiBase: '/api/v1/hosts/remote-b', bootProject: null })
+    const release = coord.subscribe({ kind: 'read', path: '/api/v1/workspace/activity?project=demo', intervalMs: 5_000 }, { value: liveValues })
+    coord.invalidateReads()
+    await waitFor(() => expect(onlineManager.isOnline()).toBe(false))
+    expect(liveValues).not.toHaveBeenCalled()
+    const fetchesAtOffline = liveFetches; coord.invalidateReads(); expect(liveFetches).toBe(fetchesAtOffline)
+    release(); coord.dispose()
   })
 })

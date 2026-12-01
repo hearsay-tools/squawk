@@ -1,6 +1,6 @@
 import type { LiveRunDemand } from '@open-mercato/cezar-api-client'
 import { healthPayloadSchema } from './health-payload'
-import { observeGatewayResponse } from './host-connection'
+import { getHostConnectionSnapshot, observeGatewayResponse, subscribeHostConnection } from './host-connection'
 import { createLiveFallback, type FallbackEntry } from './live-fallback'
 import { LEASE_MS, LIVE_PROTOCOL, LIVE_WORKER_NAME, RENEW_MS, liveDemandSchema, ownerOutputSchema, type LiveDemand, type LiveFrame } from './live-protocol'
 import { pageIsActive, subscribePageActivity } from './live-visibility'
@@ -56,6 +56,21 @@ function signalReady(entries: readonly Subscription[]): void {
 }
 
 /** Documents own their cursors. The worker owns only local wire work for visible demand. */
+async function observeLiveFetch(url: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init)
+  if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 409)) {
+    observeGatewayResponse(url, response)
+  } else if (response.status === 502 || response.status === 409) {
+    // Await cloned body before returning so host-connection stops finite reads before any
+    // gateway 409/502 error can reach finite-read consumers (e.g. project Activity).
+    const text = await response.clone().text().catch(() => '')
+    let parsed: unknown
+    try { parsed = JSON.parse(text) } catch { /* non-JSON */ }
+    observeGatewayResponse(url, response, parsed)
+  }
+  return response
+}
+
 export function createLiveCoordinator() {
   const subscriptions = new Map<string, Subscription>()
   const documentId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -63,6 +78,9 @@ export function createLiveCoordinator() {
   let worker: SharedWorker | undefined
   let renewal: ReturnType<typeof setInterval> | undefined
   let releaseActivity: (() => void) | undefined
+  let releaseHostConnection: (() => void) | undefined
+  let wasHostOffline = false
+  const hostOffline = () => getHostConnectionSnapshot().offline
   let epoch = 0, nextId = 0, lastAlive = 0
   let active = false, workerFailed = false, disposed = false
   /** The worker reported that the path does not carry its requests: a shared channel never
@@ -89,21 +107,7 @@ export function createLiveCoordinator() {
     const deadline = setTimeout(() => current.abort(), 10_000)
     void reconcileLive(current.signal).catch(() => {}).finally(() => clearTimeout(deadline))
   }
-  const observedFetch = async (url: string, init?: RequestInit): Promise<Response> => {
-    const response = await fetch(url, init)
-    if (response.ok) {
-      observeGatewayResponse(url, response)
-    } else if (response.status === 502 || response.status === 409) {
-      const clone = response.clone()
-      void clone.text().then((text) => {
-        try { observeGatewayResponse(url, response, JSON.parse(text)) } catch { /* non-JSON */ }
-      }).catch(() => {})
-    } else if (response.status >= 400 && response.status < 500) {
-      observeGatewayResponse(url, response)
-    }
-    return response
-  }
-  const fallback = createLiveFallback(available, signal => reconcileLive(signal, true), (path, init) => observedFetch(`${session?.apiBase ?? ''}${String(path)}`, init))
+  const fallback = createLiveFallback(available, signal => reconcileLive(signal, true), (path, init) => observeLiveFetch(`${session?.apiBase ?? ''}${String(path)}`, init))
   const canonical = (demand: LiveDemand): LiveDemand => demand.kind === 'run' && demand.projectId === 'default' && session?.bootProject
     ? { ...demand, projectId: session.bootProject } : demand
   const post = (payload: Record<string, unknown>) => {
@@ -165,7 +169,7 @@ export function createLiveCoordinator() {
     }
   }
   const start = (workspaceReconciled = false) => {
-    if (disposed || restoration || !session || !subscriptions.size || !pageIsActive()) return
+    if (disposed || restoration || !session || !subscriptions.size || !pageIsActive() || hostOffline()) return
     active = true
     // The shared owner serves root-relative URLs. Other origins or service prefixes
     // use document-authenticated finite requests, which preserve the configured base.
@@ -226,7 +230,7 @@ export function createLiveCoordinator() {
   }
   const onActivity = (visible: boolean) => {
     if (!visible) { stop(); return }
-    if (active || disposed || !session || !subscriptions.size) return
+    if (active || disposed || !session || !subscriptions.size || hostOffline()) return
     workerFailed = false
     active = true
     const current = restoration = new AbortController()
@@ -234,7 +238,7 @@ export function createLiveCoordinator() {
     // Cached health is not proof of the current proxy session or boot project.
     // Keep all shared delivery closed until authenticated scope and history recover.
     void (async () => {
-      const response = await observedFetch(`${session!.apiBase}/api/v1/health`, { credentials: 'include', signal: current.signal, cache: 'no-store' })
+      const response = await observeLiveFetch(`${session!.apiBase}/api/v1/health`, { credentials: 'include', signal: current.signal, cache: 'no-store' })
       if (!response.ok) throw new Error(`bootstrap HTTP ${response.status}`)
       const health = healthPayloadSchema.pick({ bootProject: true }).parse(await response.json())
       current.signal.throwIfAborted()
@@ -255,11 +259,27 @@ export function createLiveCoordinator() {
       restoreRetry = setTimeout(() => { restoreRetry = undefined; onActivity(true) }, Math.min(30_000, 1_000 * 2 ** restoreFailures))
     }).finally(() => clearTimeout(deadline))
   }
+  const onHostChange = () => {
+    if (hostOffline()) {
+      wasHostOffline = true
+      stop()
+    } else if (wasHostOffline) {
+      wasHostOffline = false
+      if (pageIsActive() && subscriptions.size) start(true)
+    }
+  }
   const onOnline = () => { if (pageIsActive()) { stop(); onActivity(true) } }
   const watch = () => {
     if (releaseActivity || typeof window === 'undefined') return
+    wasHostOffline = hostOffline()
     releaseActivity = subscribePageActivity(onActivity)
+    releaseHostConnection = subscribeHostConnection(onHostChange)
     window.addEventListener('online', onOnline)
+  }
+  const unwatch = () => {
+    releaseActivity?.(); releaseActivity = undefined
+    releaseHostConnection?.(); releaseHostConnection = undefined
+    if (typeof window !== 'undefined') window.removeEventListener('online', onOnline)
   }
   return {
     resetSession() { stop(); session = undefined; workerFailed = false; channelsRefused = false; workspaceReadyWanted = false; setTransport(undefined) },
@@ -319,17 +339,16 @@ export function createLiveCoordinator() {
         if (entry.released) return
         entry.released = true; entry.recovery?.abort(); subscriptions.delete(id); ++epoch
         if (subscriptions.size) { sync(); return }
-        stop(); releaseActivity?.(); releaseActivity = undefined
-        window.removeEventListener('online', onOnline)
+        stop(); unwatch()
       }
     },
     invalidateReads() {
+      if (hostOffline()) return
       for (const entry of available()) if (entry.demand.kind === 'read') post({ type: 'refresh', id: entry.id })
       fallback.refresh()
     },
     dispose() {
-      disposed = true; stop(); subscriptions.clear(); releaseActivity?.(); releaseActivity = undefined
-      if (typeof window !== 'undefined') window.removeEventListener('online', onOnline)
+      disposed = true; stop(); subscriptions.clear(); unwatch()
     },
   }
 }
