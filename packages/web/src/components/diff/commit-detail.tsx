@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { RepoCommitPayload } from '@open-mercato/cezar-api-client'
 
-import { isNonGatewayConflict, shouldShowQueryError } from '@/api/host-connection'
+import { ApiError } from '@/api/client'
 import { CenteredState } from '@/components/centered-state'
 import { Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { DiffStat, Sha } from '@/components/data-primitives'
@@ -43,11 +43,8 @@ export function CommitDetail({
   const section = useRef<HTMLElement>(null)
   useRevealOnSelect(section, sha)
 
-  const showError = shouldShowQueryError(commit)
   // 409 = the server's answer (unknown sha, not a hash): a dead link, not an outage.
-  // Gateway 409 host states (paused, not-hosted, etc.) are outages, not missing commits.
-  const refused = isNonGatewayConflict(showError, commit.error)
-  const data = commit.data
+  const refused = commit.isError && commit.error instanceof ApiError && commit.error.status === 409
 
   return (
     <section
@@ -61,27 +58,27 @@ export function CommitDetail({
     >
       {commit.isPending ? (
         <p data-slot="commit-loading" className="px-4 py-8 text-center text-xs text-muted-foreground">Loading commit diff…</p>
-      ) : showError || !data ? (
+      ) : commit.isError ? (
         <CenteredState
           icon={refused ? <SearchXIcon /> : <TriangleAlertIcon size={16} />}
           tone={refused ? 'neutral' : 'danger'}
           heading="h2"
           title={refused ? 'Commit not found' : 'Could not load commit diff'}
-          subtitle={commit.error?.message ?? 'Try again.'}
+          subtitle={commit.error.message}
         />
       ) : (
         <>
           <div data-slot="commit-meta" className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border px-4 py-3">
             <div className="min-w-0 flex-1">
-              <Heading className="break-words text-sm leading-snug font-semibold text-foreground">{data.subject}</Heading>
+              <Heading className="break-words text-sm leading-snug font-semibold text-foreground">{commit.data.subject}</Heading>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                <span>{data.author}</span>
+                <span>{commit.data.author}</span>
                 <span aria-hidden="true">·</span>
-                <span title={data.when}>{gitAge(data.when)}</span>
+                <span title={commit.data.when}>{gitAge(commit.data.when)}</span>
                 <span aria-hidden="true">·</span>
-                <Sha sha={data.sha} variant="inline" />
+                <Sha sha={commit.data.sha} variant="inline" />
                 <span aria-hidden="true">·</span>
-                <span data-slot="commit-stat"><DiffStat stat={data.stat} /></span>
+                <span data-slot="commit-stat"><DiffStat stat={commit.data.stat} /></span>
               </p>
             </div>
             <span className="flex shrink-0 items-center gap-1.5">
@@ -89,7 +86,7 @@ export function CommitDetail({
               <DiffViewMenu wrap={wrap} onWrapChange={setWrap} />
             </span>
           </div>
-          {data.files.length === 0 ? (
+          {commit.data.files.length === 0 ? (
             <CenteredState
               icon={<GitCommitHorizontalIcon size={16} />}
               tone="neutral"
@@ -104,7 +101,7 @@ export function CommitDetail({
                 key={sha}
                 {...(diffRef ? { viewRef: diffRef } : {})}
                 {...(loadFileText ? { loadFileText } : {})}
-                files={data.files} mode={desktop ? mode : 'unified'} wrap={wrap} totals={false} className="min-w-0" />
+                files={commit.data.files} mode={desktop ? mode : 'unified'} wrap={wrap} totals={false} className="min-w-0" />
             </div>
           )}
         </>

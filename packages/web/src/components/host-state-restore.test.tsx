@@ -1,19 +1,18 @@
-import { focusManager, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, onlineManager, QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { HostGatewayErrorCode, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
-import { ApiError, getHealth } from '@/api/client'
+import { getHealth } from '@/api/client'
 import {
   observeGatewayResponse, reportHostConnected, reportHostGatewayError, resetHostConnectionForTests, syncMainHostState,
 } from '@/api/host-connection'
-import { mainQueryKeys, useMainHostsProjects } from '@/api/hosts'
+import { mainQueryKeys, useMainHosts, useMainHostsProjects } from '@/api/hosts'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppearanceProvider, useAppearance } from '@/components/appearance-provider'
-import { CommitDetail } from '@/components/diff/commit-detail'
 import { HostBoundary } from '@/components/host-boundary'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ListViewProvider } from '@/components/list-view'
@@ -277,25 +276,62 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
-  it('preserves cached LinkedFilePreview body and CommitDetail diff across gateway offline errors', async () => {
+  it('pauses host-scoped queries offline, keeps main-server reads and immediate mutations working, respects browser offline, and recovers once (plus LinkedFilePreview sample)', async () => {
     initHostContext({ pathname: '/h/remote-b/p/demo/tasks/run-1/files' })
-    let offline = false
-    vi.stubGlobal('fetch', vi.fn(async () => offline
-      ? jsonResponse({ code: 'host-unreachable', error: 'down' }, 502)
-      : jsonResponse({ type: 'file', path: 'README.md', content: 'cached remote body', size: 18, binary: false, tooLarge: false })))
+    let remoteCalls = 0; let mainHostsCalls = 0; let hostMode: 'ok' | 'paused' = 'ok'; let remoteBody = 'cached remote body'
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/hosts') {
+        mainHostsCalls += 1
+        return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', hostMode === 'ok' ? 'connected' : 'paused', 'Build Box')]))
+      }
+      remoteCalls += 1
+      const res = hostMode === 'paused'
+        ? jsonResponse({ code: 'host-paused', error: 'Host is paused.' }, 409)
+        : jsonResponse({ type: 'file', path: 'README.md', content: remoteBody, size: 18, binary: false, tooLarge: false })
+      Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` })
+      return res
+    }))
+    let runMutation!: () => Promise<unknown>
+    function MechanismProbe() {
+      const hosts = useMainHosts({ enabled: true })
+      const remote = useQuery({ queryKey: ['demo-remote'], queryFn: () => getHealth() })
+      const mut = useMutation({ mutationFn: () => getHealth() })
+      runMutation = () => mut.mutateAsync()
+      return <div data-testid="probe">{`${remote.isError ? 'err' : remote.data ? 'ok' : 'pend'}:${remote.fetchStatus}:${hosts.data?.hosts[0]?.state ?? 'none'}`}</div>
+    }
     const client = createQueryClient()
-    render(<QueryClientProvider client={client}><MemoryRouter basename="/h/remote-b" initialEntries={['/h/remote-b/p/demo/tasks/run-1/files']}><LinkedFilePreview runId="run-1" path="README.md" artifactId={null} /></MemoryRouter></QueryClientProvider>)
+    render(<QueryClientProvider client={client}><MemoryRouter basename="/h/remote-b" initialEntries={['/h/remote-b/p/demo/tasks/run-1/files']}><MechanismProbe /><LinkedFilePreview runId="run-1" path="README.md" artifactId={null} /></MemoryRouter></QueryClientProvider>)
     expect(await screen.findByText('cached remote body')).toBeTruthy()
-    offline = true
-    await act(async () => { await client.refetchQueries() })
-    expect(screen.getByText('cached remote body')).toBeTruthy(); cleanup()
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('ok:idle:connected'))
 
-    const pausedErr = new ApiError(409, 'Host paused', { code: 'host-paused' })
-    const commitData = { sha: 'abc1234', subject: 'Cached commit subject', author: 'Dev', when: '', stat: { files: 1, insertions: 1, deletions: 0 }, files: [] }
-    render(<CommitDetail sha="abc1234" slot="task-commit-detail" commit={{ isPending: false, isError: true, error: pausedErr, data: commitData } as never} />)
-    expect(screen.getByText('Cached commit subject')).toBeTruthy(); cleanup()
-    render(<CommitDetail sha="abc1234" slot="task-commit-detail" commit={{ isPending: false, isError: true, error: pausedErr, data: undefined } as never} />)
-    expect(screen.getByText('Could not load commit diff')).toBeTruthy()
-    expect(screen.queryByText('Commit not found')).toBeNull()
+    // Transition edge: in-flight 409 flips onlineManager offline; cached queries revert & stay error-free.
+    hostMode = 'paused'
+    await act(async () => { await client.refetchQueries({ queryKey: ['demo-remote'] }) })
+    expect(onlineManager.isOnline()).toBe(false)
+    expect(screen.getByTestId('probe').textContent).toMatch(/^ok:/)
+    expect(screen.getByText('cached remote body')).toBeTruthy()
+
+    // While offline: host-scoped refetch pauses without hitting fetch; main-server read still fetches; mutation fails immediately.
+    const callsWhileOffline = remoteCalls; const hostsBefore = mainHostsCalls
+    act(() => { void client.invalidateQueries({ queryKey: ['demo-remote'] }) })
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toContain(':paused:'))
+    expect(remoteCalls).toBe(callsWhileOffline)
+    await act(async () => { await client.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
+    expect(mainHostsCalls).toBe(hostsBefore + 1)
+    await expect(runMutation()).rejects.toThrow(/paused/i)
+
+    // Real browser offline is never overridden by host recovery.
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    hostMode = 'ok'; remoteBody = 'updated remote body'
+    await act(async () => { await client.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
+    expect(onlineManager.isOnline()).toBe(false)
+
+    // Browser back online + host connected -> paused/active queries recover once with fresh data.
+    const callsBeforeRecover = remoteCalls
+    act(() => { window.dispatchEvent(new Event('online')) })
+    expect(onlineManager.isOnline()).toBe(true)
+    expect(await screen.findByText('updated remote body')).toBeTruthy()
+    expect(remoteCalls - callsBeforeRecover).toBeLessThanOrEqual(2)
   })
 })

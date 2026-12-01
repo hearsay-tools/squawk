@@ -5,7 +5,6 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from '@/lib/project-router'
 
 import { ApiError } from '@/api/client'
-import { isHostGatewayOfflineError } from '@/api/host-connection'
 import { getRunCommit, getRunCommitFile } from '@/api/client-runs'
 import { queryKeys, useRun, useRunCommit, useRunCommits } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat, RunCommit } from '@open-mercato/cezar-api-client'
@@ -22,7 +21,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { RunHeader } from '../task-thread/run-header'
 import { CommitList } from './commit-list'
-import { gitTabRunFallback } from './git-tab-loading'
+import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
 /**
@@ -35,15 +34,9 @@ export function TaskCommitsRoute() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
 
-  const fallback = gitTabRunFallback('changes', run)
-  if (fallback || !run.data) return fallback
+  if (run.isPending) return <GitTabLoading tab="changes" />
+  if (run.isError) return <GitTabLoadError tab="changes" error={run.error} />
   return <CommitsView run={run.data} />
-}
-
-function commitsErrorState(commits: ReturnType<typeof useRunCommits>): { show: boolean; refused: boolean } {
-  const show = commits.isError && (!commits.data || !isHostGatewayOfflineError(commits.error))
-  const refused = show && commits.error instanceof ApiError && commits.error.status === 409 && !isHostGatewayOfflineError(commits.error)
-  return { show, refused }
 }
 
 function CommitsView({ run }: { run: ApiRun }) {
@@ -53,9 +46,8 @@ function CommitsView({ run }: { run: ApiRun }) {
   // Desktop keeps the list beside the commit the URL names, or beside the newest one. A phone
   // opens a named commit on a page of its own, and so does a desktop with no list to keep: a
   // merged task's log (`merge-base..HEAD`) can be empty or refused while its commits still resolve.
-  const { show: commitsShowError, refused: commitsRefused } = commitsErrorState(commits)
   const selectedSha = sha ?? commits.data?.commits[0]?.sha
-  const ownPage = sha !== undefined && (!desktop || commitsShowError || commits.data?.commits.length === 0)
+  const ownPage = sha !== undefined && (!desktop || commits.isError || commits.data?.commits.length === 0)
 
   return (
     <ReadingPage route="task-commits" density={pageShellDensity(commits.data?.commits.length ?? 0)} flushPadding>
@@ -66,15 +58,19 @@ function CommitsView({ run }: { run: ApiRun }) {
         <p data-slot="commits-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
           Loading commits…
         </p>
-      ) : commitsShowError ? (
+      ) : commits.isError ? (
         <CenteredState
           icon={<GitCommitHorizontalIcon size={16} />}
-          tone={commitsRefused ? 'neutral' : 'danger'}
+          tone={commits.error instanceof ApiError && commits.error.status === 409 ? 'neutral' : 'danger'}
           heading="h2"
-          title={commitsRefused ? 'No commits to show' : 'Could not load the commits'}
-          subtitle={commits.error?.message ?? ''}
+          title={
+            commits.error instanceof ApiError && commits.error.status === 409
+              ? 'No commits to show'
+              : 'Could not load the commits'
+          }
+          subtitle={commits.error.message}
         />
-      ) : !commits.data || commits.data.commits.length === 0 ? (
+      ) : commits.data.commits.length === 0 ? (
         <CenteredState
           icon={<GitCommitHorizontalIcon size={16} />}
           tone="neutral"

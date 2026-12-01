@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { isHostGatewayOfflineError } from '@/api/host-connection'
 import { queryKeys, useHealth, useRepo, useRun, useRunChanges } from '@/api/queries'
 import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -24,7 +23,7 @@ import { RunHeader } from '../task-thread/run-header'
 import { ChangesTree } from './changes-tree'
 import { CommitDialog } from './commit-dialog'
 import { buildFileTree, type TreeDir } from './file-tree'
-import { gitTabRunFallback } from './git-tab-loading'
+import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 import { GitToolbar } from './git-toolbar'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
 
@@ -42,8 +41,8 @@ export function TaskChangesRoute() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
 
-  const fallback = gitTabRunFallback('changes', run)
-  if (fallback || !run.data) return fallback
+  if (run.isPending) return <GitTabLoading tab="changes" />
+  if (run.isError) return <GitTabLoadError tab="changes" error={run.error} />
   // One view per task: its line-note drafts and view toggles never carry over to another task.
   return <ChangesView key={run.data.id} run={run.data} />
 }
@@ -243,14 +242,9 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
   )
 }
 
-/** A 409 from /changes is an answer, not an outage: "no worktree — …" (excluding host gateway 409s). */
+/** A 409 from /changes is an answer, not an outage: "no worktree — …" (or a git failure). */
 function isChangesRefused(changes: ReturnType<typeof useRunChanges>): boolean {
-  return (
-    changes.isError &&
-    changes.error instanceof ApiError &&
-    changes.error.status === 409 &&
-    !isHostGatewayOfflineError(changes.error)
-  )
+  return changes.isError && changes.error instanceof ApiError && changes.error.status === 409
 }
 
 function ChangesState({ changes, changesRefused, fileCount, children }: {
@@ -259,12 +253,11 @@ function ChangesState({ changes, changesRefused, fileCount, children }: {
   fileCount: number
   children: ReactNode
 }) {
-  const showError = changes.isError && (!changes.data || !isHostGatewayOfflineError(changes.error))
   return changes.isPending ? (
     <p data-slot="changes-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
       Loading changes…
     </p>
-  ) : showError ? (
+  ) : changes.isError ? (
     <CenteredState
       icon={changesRefused ? <FileDiffIcon size={16} /> : <GitCommitHorizontalIcon size={16} />}
       tone={changesRefused ? 'neutral' : 'danger'}

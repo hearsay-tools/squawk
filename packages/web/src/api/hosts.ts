@@ -7,12 +7,11 @@ import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
 import { onHostStateCheckNeeded, syncMainHostState, useHostConnection } from './host-connection'
-import { invalidateLiveReads } from './live-coordinator'
 import { usePageActive } from './live-visibility'
-import { queryKeys, workspaceQueryKeys } from './query-keys'
 
 const OFFLINE_POLL_MS = 3_000
 const HOSTS_REFRESH_MS = 30_000
+let mainHostsFetchSeq = 0
 
 /** Query keys for requests that always address the main server, even under `/h/<hostId>`. */
 export const mainQueryKeys = {
@@ -32,6 +31,7 @@ export function useMainHealth(enabled: boolean) {
     queryKey: mainQueryKeys.health,
     queryFn: ({ signal }) => getMainHealth({ signal }),
     enabled,
+    networkMode: 'always',
     staleTime: HOSTS_REFRESH_MS,
     refetchOnWindowFocus: enabled ? 'always' : false,
     // S5 replaces this 30 s interval with a main-server workspace event.
@@ -53,8 +53,15 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
 
   const query = useQuery({
     queryKey: mainQueryKeys.hosts,
-    queryFn: ({ signal }) => getMainHosts({ signal }),
+    queryFn: async ({ signal }) => {
+      const data = await getMainHosts({ signal })
+      const hostId = getActiveHostId()
+      const entry = hostId ? data.hosts.find((host) => host.id === hostId) : undefined
+      if (hostId && entry) syncMainHostState(hostId, entry.state, Date.now(), ++mainHostsFetchSeq)
+      return data
+    },
     enabled,
+    networkMode: 'always',
     staleTime: 10_000,
     // S5 replaces this 30 s interval with a main-server workspace event.
     refetchInterval: liveRefetchInterval(intervalMs),
@@ -94,6 +101,7 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: ({ signal }) => getMainHostsProjects({ signal }),
     enabled,
+    networkMode: 'always',
     staleTime: HOSTS_REFRESH_MS,
     retry: false,
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
@@ -112,14 +120,15 @@ export function useMainWorkspaceUiState(enabled: boolean) {
     queryKey: mainQueryKeys.uiState,
     queryFn: ({ signal }) => getMainWorkspaceUiState({ signal }),
     enabled,
+    networkMode: 'always',
   })
 }
 
 /**
- * Coordinates host-state refreshes with the active host connection edges:
+ * Coordinates main-server host-state refreshes with the active host connection edges:
  * - On any gateway host error trigger, reads `GET /api/v1/hosts` from the main server at once.
- * - On an offline edge, refreshes `hostsProjects` once.
- * - On an online recovery edge, invalidates active remote queries and `hostsProjects` once.
+ * - On an offline or online edge, refreshes `hostsProjects` once.
+ * (Host-scoped query pause/resume and single-shot recovery invalidation live in `createQueryClient`.)
  */
 export function useHostRecoverySync(): void {
   const queryClient = useQueryClient()
@@ -138,15 +147,8 @@ export function useHostRecoverySync(): void {
       wasOffline.current = false
       return
     }
-    if (!wasOffline.current && offline) {
+    if (wasOffline.current !== offline) {
       void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
-    } else if (wasOffline.current && !offline) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.health })
-      void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-      void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex })
-      void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
-      invalidateLiveReads()
     }
     wasOffline.current = offline
   }, [hostId, offline, queryClient])

@@ -3,7 +3,6 @@ import { ImageIcon } from 'lucide-react'
 import { ChevronRightIcon, FileCodeIcon, FolderIcon } from '@/components/design-icons'
 import { useContext, useEffect, useState } from 'react'
 
-import { isHostGatewayOfflineError } from '@/api/host-connection'
 import { useRunFile } from '@/api/queries'
 import { MiddleTruncatedName } from '@/components/code-workbench/middle-truncated-name'
 import { cn } from '@/lib/utils'
@@ -66,14 +65,14 @@ function DirChildren({
       </li>
     )
   }
-  if (entry.isError && (!entry.data || !isHostGatewayOfflineError(entry.error))) {
+  if (entry.isError) {
     return (
       <li data-slot="files-tree-error" className="px-1.5 py-1 text-xs text-danger" style={{ paddingLeft: `${6 + depth * 14}px` }}>
         {entry.error.message}
       </li>
     )
   }
-  if (!entry.data || entry.data.type !== 'dir') return null
+  if (entry.data.type !== 'dir') return null
   if (entry.data.entries.length === 0) {
     return (
       <li data-slot="files-tree-empty" className="px-1.5 py-1 text-xs text-soft-foreground" style={{ paddingLeft: `${6 + depth * 14}px` }}>

@@ -274,12 +274,10 @@ async function fetchOrThrow(url: string, init?: RequestInit): Promise<Response> 
       observeGatewayResponse(url, response)
       if (init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
     } else if (response.status === 502 || response.status === 409) {
-      // Clone before returning so callers can still read the body while the host-connection store
-      // inspects gateway error codes even for non-unwrap callers (e.g. requestText).
-      const clone = response.clone()
-      void clone.text().then((body) => {
-        observeGatewayResponse(url, response, parseJson(body))
-      }).catch(() => {})
+      // Await the cloned body before returning so host-connection and onlineManager update
+      // before any caller (e.g. unwrap / TanStack Query) throws on this response.
+      const body = await response.clone().text().catch(() => '')
+      observeGatewayResponse(url, response, parseJson(body))
     } else if (response.status >= 400 && response.status < 500) {
       observeGatewayResponse(url, response)
     }

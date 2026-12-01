@@ -124,16 +124,16 @@ export function TaskThreadRoute() {
 
   if (run.isPending) return <ThreadLoading />
 
-  const runNotFound = run.isError && run.error instanceof ApiError && run.error.status === 404
-  if (run.isError && (!run.data || runNotFound)) {
+  if (run.isError) {
+    const notFound = run.error instanceof ApiError && run.error.status === 404
     return (
       <ReadingPage route="task-thread" density="empty" flushPadding>
         <CenteredState
-          icon={runNotFound ? <SearchXIcon /> : <MessageSquareTextIcon />}
-          tone={runNotFound ? 'neutral' : 'danger'}
-          title={runNotFound ? 'Task not found' : 'Could not load this task'}
+          icon={notFound ? <SearchXIcon /> : <MessageSquareTextIcon />}
+          tone={notFound ? 'neutral' : 'danger'}
+          title={notFound ? 'Task not found' : 'Could not load this task'}
           subtitle={
-            runNotFound
+            notFound
               ? 'No run has this id. It may have been deleted, or the link is from another machine.'
               : run.error.message
           }
@@ -147,7 +147,7 @@ export function TaskThreadRoute() {
     )
   }
 
-  if (!run.data || history.isPending) return <ThreadLoading />
+  if (history.isPending) return <ThreadLoading />
 
   return (
     <ThreadView

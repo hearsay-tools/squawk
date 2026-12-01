@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 
 import type { HostGatewayErrorCode, HostState } from '@open-mercato/cezar-api-client'
@@ -36,6 +37,8 @@ const CONNECTED_SNAPSHOT: HostConnectionSnapshot = {
 let currentHostId: string | null = null
 let currentGateway409Code: HostGatewayErrorCode | null = null
 let currentGatewayErrorAt = 0
+let lastHostsUpdateCount = 0
+let gatewayErrorAtHostsCount = 0
 let consecutiveUnreachable = 0
 let currentReportedState: HostState | null = null
 let cachedSnapshot: HostConnectionSnapshot = CONNECTED_SNAPSHOT
@@ -44,12 +47,64 @@ const listeners = new Set<() => void>()
 const stateCheckListeners = new Set<(hostId: string) => void>()
 const observedResponses = new WeakSet<Response>()
 
+function readBrowserOnline(): boolean {
+  return typeof navigator === 'undefined' || navigator.onLine !== false
+}
+
+let browserOnline = readBrowserOnline()
+let onlineManagerSetter: ((online: boolean) => void) | null = null
+let onlineManagerInstalled = false
+
+function syncOnlineManager(): void {
+  const next = browserOnline && !cachedSnapshot.offline
+  if (onlineManagerSetter) {
+    onlineManagerSetter(next)
+  } else if (onlineManagerInstalled) {
+    onlineManager.setOnline(next)
+  }
+}
+
+/**
+ * Connect TanStack Query's `onlineManager` to both real browser online/offline events and the
+ * active remote host's offline state (`online = browserOnline && !activeHostOffline`). Idempotent.
+ */
+export function installHostOnlineManager(): void {
+  if (onlineManagerInstalled) return
+  onlineManagerInstalled = true
+  onlineManager.setEventListener((setOnline) => {
+    browserOnline = readBrowserOnline()
+    onlineManagerSetter = setOnline
+    const onBrowserOnline = () => {
+      browserOnline = true
+      syncOnlineManager()
+    }
+    const onBrowserOffline = () => {
+      browserOnline = false
+      syncOnlineManager()
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', onBrowserOnline, false)
+      window.addEventListener('offline', onBrowserOffline, false)
+    }
+    syncOnlineManager()
+    return () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('online', onBrowserOnline)
+        window.removeEventListener('offline', onBrowserOffline)
+      }
+      if (onlineManagerSetter === setOnline) onlineManagerSetter = null
+    }
+  })
+}
+
 function recompute(): void {
   const activeHostId = getActiveHostId()
   if (activeHostId === null) {
     currentHostId = null
     currentGateway409Code = null
     currentGatewayErrorAt = 0
+    lastHostsUpdateCount = 0
+    gatewayErrorAtHostsCount = 0
     consecutiveUnreachable = 0
     currentReportedState = null
     cachedSnapshot = CONNECTED_SNAPSHOT
@@ -59,6 +114,8 @@ function recompute(): void {
     currentHostId = activeHostId
     currentGateway409Code = null
     currentGatewayErrorAt = 0
+    lastHostsUpdateCount = 0
+    gatewayErrorAtHostsCount = 0
     consecutiveUnreachable = 0
     currentReportedState = null
   }
@@ -85,6 +142,7 @@ function emit(): void {
   ) {
     return
   }
+  syncOnlineManager()
   for (const listener of [...listeners]) listener()
 }
 
@@ -92,7 +150,8 @@ function notifyStateCheckNeeded(hostId: string): void {
   for (const listener of [...stateCheckListeners]) listener(hostId)
 }
 
-function subscribe(listener: () => void): () => void {
+/** Subscribe to active host connection state transitions. */
+export function subscribeHostConnection(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -107,7 +166,8 @@ export function onHostStateCheckNeeded(listener: (hostId: string) => void): () =
   }
 }
 
-function getSnapshot(): HostConnectionSnapshot {
+/** Read the current connection snapshot for the active host. */
+export function getHostConnectionSnapshot(): HostConnectionSnapshot {
   const activeHostId = getActiveHostId()
   if (cachedSnapshot.hostId !== activeHostId) recompute()
   return cachedSnapshot
@@ -126,33 +186,6 @@ export function isHostGatewayOfflineError(error: unknown): boolean {
   return typeof code === 'string' && hostStateFromGatewayError(code as HostGatewayErrorCode) !== null
 }
 
-/**
- * True when a React Query failure should replace the rendered content with an error state:
- * always when no cached data is present or the error is not a host-gateway offline failure;
- * never when cached content is already on screen and a refetch hit `host-unreachable` or a
- * gateway `409` host state.
- */
-export function shouldShowQueryError(query: { isError: boolean; data?: unknown; error?: unknown }): boolean {
-  return query.isError && (query.data === undefined || !isHostGatewayOfflineError(query.error))
-}
-
-/** True when `showError` is an application-level `409` conflict rather than a gateway host state. */
-export function isNonGatewayConflict(showError: boolean, error: unknown): boolean {
-  return showError && typeof error === 'object' && error !== null
-    && (error as { status?: unknown }).status === 409 && !isHostGatewayOfflineError(error)
-}
-
-/**
- * True when a run query failure should replace the task view with an error screen:
- * always when no cached run exists or when the server returned `404`; never when a cached run is
- * already on screen and a background refetch hit a transient/gateway failure.
- */
-export function shouldShowRunLoadError(run: { isError: boolean; data?: unknown; error?: unknown }): boolean {
-  if (!run.isError) return false
-  if (!run.data) return true
-  return typeof run.error === 'object' && run.error !== null && (run.error as { status?: unknown }).status === 404
-}
-
 /** Record an offline-class gateway error observed for `hostId`. */
 export function reportHostGatewayError(hostId: string, code: HostGatewayErrorCode): void {
   if (hostId !== getActiveHostId()) return
@@ -161,10 +194,14 @@ export function reportHostGatewayError(hostId: string, code: HostGatewayErrorCod
   currentHostId = hostId
   if (code === 'host-unreachable') {
     consecutiveUnreachable += 1
-    if (consecutiveUnreachable >= 2) currentGatewayErrorAt = Date.now()
+    if (consecutiveUnreachable >= 2) {
+      currentGatewayErrorAt = Date.now()
+      gatewayErrorAtHostsCount = lastHostsUpdateCount
+    }
   } else {
     currentGateway409Code = code
     currentGatewayErrorAt = Date.now()
+    gatewayErrorAtHostsCount = lastHostsUpdateCount
   }
   emit()
   notifyStateCheckNeeded(hostId)
@@ -183,14 +220,26 @@ export function reportHostConnected(hostId: string): void {
 
 /**
  * Synchronize the main server's host state from `GET /api/v1/hosts`.
- * A `connected` snapshot clears a gateway error only when it was fetched AFTER that error
- * (`dataUpdatedAt > currentGatewayErrorAt`), so a stale cached snapshot never hides a fresh drop.
+ * A `connected` snapshot clears a gateway error only when it came from a newer fetch
+ * (`dataUpdateCount > gatewayErrorAtHostsCount` or `dataUpdatedAt > currentGatewayErrorAt`),
+ * so a stale cached snapshot never hides a fresh drop while same-millisecond refetches recover.
  */
-export function syncMainHostState(hostId: string, state: HostState, dataUpdatedAt = Date.now()): void {
+export function syncMainHostState(
+  hostId: string,
+  state: HostState,
+  dataUpdatedAt = Date.now(),
+  dataUpdateCount?: number,
+): void {
   if (hostId !== getActiveHostId()) return
   currentHostId = hostId
+  if (dataUpdateCount !== undefined && dataUpdateCount > lastHostsUpdateCount) {
+    lastHostsUpdateCount = dataUpdateCount
+  }
   currentReportedState = state
-  if (state === 'connected' && dataUpdatedAt > currentGatewayErrorAt) {
+  const newerFetch =
+    (dataUpdateCount !== undefined && dataUpdateCount > gatewayErrorAtHostsCount) ||
+    dataUpdatedAt > currentGatewayErrorAt
+  if (state === 'connected' && newerFetch) {
     currentGateway409Code = null
     currentGatewayErrorAt = 0
     consecutiveUnreachable = 0
@@ -231,7 +280,7 @@ export function observeGatewayResponse(url: string, response: Response, parsedEr
 }
 
 export function useHostConnection(): HostConnectionSnapshot {
-  return useSyncExternalStore(subscribe, getSnapshot, () => CONNECTED_SNAPSHOT)
+  return useSyncExternalStore(subscribeHostConnection, getHostConnectionSnapshot, () => CONNECTED_SNAPSHOT)
 }
 
 /** True when viewing a remote host whose gateway/supervisor currently reports non-connected. */
@@ -244,7 +293,11 @@ export function resetHostConnectionForTests(): void {
   currentHostId = null
   currentGateway409Code = null
   currentGatewayErrorAt = 0
+  lastHostsUpdateCount = 0
+  gatewayErrorAtHostsCount = 0
   consecutiveUnreachable = 0
   currentReportedState = null
   cachedSnapshot = CONNECTED_SNAPSHOT
+  browserOnline = readBrowserOnline()
+  syncOnlineManager()
 }

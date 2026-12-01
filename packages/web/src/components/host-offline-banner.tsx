@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 
 import { getHealth } from '@/api/client'
 import { mainQueryKeys, useActiveHostStatus } from '@/api/hosts'
-import { invalidateLiveReads } from '@/api/live-coordinator'
 import { HostStatePill } from '@/components/host-state-pill'
 import { Button } from '@/components/ui/button'
 import { hostOfflineMessage, hostStatePresentation } from '@/lib/host-state'
@@ -54,7 +53,6 @@ export function HostOfflineBanner() {
         // Gateway error triggers host-state sync automatically.
       }
       await queryClient.refetchQueries({ queryKey: mainQueryKeys.hosts, exact: true })
-      invalidateLiveReads()
       const freshHosts = queryClient.getQueryData<{ hosts: Array<{ id: string; state: typeof state | 'connected' }> }>(
         mainQueryKeys.hosts,
       )

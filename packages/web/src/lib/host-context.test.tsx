@@ -81,62 +81,34 @@ describe('host-storage isolation', () => {
 
   it('isolates per-server client state across local, host a, and host b', () => {
     // Local
-    writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/git' })
-    writeStoredProjectLocation({ projectId: 'demo', pathname: '/p/demo/skills' })
+    writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/git' }); writeStoredProjectLocation({ projectId: 'demo', pathname: '/p/demo/skills' })
     writeDraft({ ...readDraft('demo'), text: 'local draft', runner: 'claude', planFirst: true }, 'demo')
-    writeStoredCollapsed({ demo: true }, SIDEBAR_COLLAPSED_STORAGE_KEY)
-    writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY)
-    writeStoredCollapsed({ review: true }, TASK_LIST_FOLDS_STORAGE_KEY)
-    writeFollowupSelection({ workflow: 'local-wf', skills: [] })
-    writeFollowupPrompt('https://github.com/o/r/issues/1', 'local prompt')
-    reloadForVersion('0.19.0', () => {})
+    writeStoredCollapsed({ demo: true }, SIDEBAR_COLLAPSED_STORAGE_KEY); writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY); writeStoredCollapsed({ review: true }, TASK_LIST_FOLDS_STORAGE_KEY)
+    writeFollowupSelection({ workflow: 'local-wf', skills: [] }); writeFollowupPrompt('https://github.com/o/r/issues/1', 'local prompt'); reloadForVersion('0.19.0', () => {})
 
     // Host A
     setApiBaseUrl('/api/v1/hosts/host-a')
-    expect(readStoredLastLocation()).toBeNull()
-    expect(readStoredProjectLocation('demo')).toBeNull()
-    expect(readDraft('demo')).toMatchObject({ text: '', planFirst: false })
-    expect(readStoredCollapsed(SIDEBAR_COLLAPSED_STORAGE_KEY)).toEqual({})
-    expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({})
-    expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
-    expect(readFollowupSelection().workflow).toBeNull()
-    expect(readFollowupPrompt('https://github.com/o/r/issues/1')).toBe('')
-    expect(alreadyReloadedFor('0.19.0')).toBe(false)
-
+    expect(readStoredLastLocation()).toBeNull(); expect(readStoredProjectLocation('demo')).toBeNull(); expect(readDraft('demo')).toMatchObject({ text: '', planFirst: false })
+    expect(readStoredCollapsed(SIDEBAR_COLLAPSED_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
+    expect(readFollowupSelection().workflow).toBeNull(); expect(readFollowupPrompt('https://github.com/o/r/issues/1')).toBe(''); expect(alreadyReloadedFor('0.19.0')).toBe(false)
     writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/tasks/a1' })
     writeDraft({ ...readDraft('demo'), text: 'draft on a', runner: 'codex', model: 'gpt-5' }, 'demo')
-    writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY)
-    writeStoredCollapsed({ done: true }, TASK_LIST_FOLDS_STORAGE_KEY)
+    writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY); writeStoredCollapsed({ done: true }, TASK_LIST_FOLDS_STORAGE_KEY)
     writeFollowupSelection({ workflow: 'wf-a', skills: [{ id: 's-a' }] })
-    const prKey = refStatusKey({ projectId: 'shop', kind: 'PR', number: 7 })
-    rememberStatus(prKey, 'merged')
-    rememberConflict(prKey, true)
+    const prKey = refStatusKey({ projectId: 'shop', kind: 'PR', number: 7 }); rememberStatus(prKey, 'merged'); rememberConflict(prKey, true)
 
     // Host B must not see Host A's drafts, folds, or remembered PR status/conflict for identical projectId
     setApiBaseUrl('/api/v1/hosts/host-b')
-    expect(readStoredLastLocation()).toBeNull()
-    expect(readDraft('demo')).toMatchObject({ text: '', runner: null })
-    expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({})
-    expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
-    const hostBEntry = collectReferenceStatusEntries(
-      [{ projectId: 'shop', prs: [7], issues: [] }],
-      [{ data: { available: false, reason: 'no forge', recheckAfterMs: null }, isError: false, error: null }],
-    ).get(prKey)
-    expect(hostBEntry).toEqual({ state: 'unavailable', reason: 'no forge' })
+    expect(readStoredLastLocation()).toBeNull(); expect(readDraft('demo')).toMatchObject({ text: '', runner: null })
+    expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
+    expect(collectReferenceStatusEntries([{ projectId: 'shop', prs: [7], issues: [] }], [{ data: { available: false, reason: 'no forge', recheckAfterMs: null }, isError: false, error: null }]).get(prKey)).toEqual({ state: 'unavailable', reason: 'no forge' })
 
-    // Local keys remained exact bare keys
+    // Local keys remained exact bare keys; Host A still holds its own values
     setApiBaseUrl('')
-    expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/demo/git')
-    expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain('/p/demo/skills')
-    expect(localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)).toContain('"active":true')
-    expect(localStorage.getItem(TASK_LIST_FOLDS_STORAGE_KEY)).toContain('"review":true')
-    expect(readDraft('demo').text).toBe('local draft')
-
-    // Host A still holds its own values
+    expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/demo/git'); expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain('/p/demo/skills')
+    expect(localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)).toContain('"active":true'); expect(localStorage.getItem(TASK_LIST_FOLDS_STORAGE_KEY)).toContain('"review":true'); expect(readDraft('demo').text).toBe('local draft')
     setApiBaseUrl('/api/v1/hosts/host-a')
-    expect(readDraft('demo')).toMatchObject({ text: 'draft on a', model: 'gpt-5' })
-    expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({ done: true })
-    expect(readFollowupSelection().workflow).toBe('wf-a')
+    expect(readDraft('demo')).toMatchObject({ text: 'draft on a', model: 'gpt-5' }); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({ done: true }); expect(readFollowupSelection().workflow).toBe('wf-a')
   })
 })
 
