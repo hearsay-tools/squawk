@@ -283,13 +283,15 @@ export function useReferenceProjectId(): string | undefined {
  */
 export function rememberReferenceStatuses(
   byProject: Record<string, { prs: Record<number, ReferenceStatus>; issues: Record<number, ReferenceStatus> }>,
+  hostId?: string | undefined,
 ): void {
+  const host = hostId === undefined ? {} : { hostId }
   for (const [projectId, buckets] of Object.entries(byProject)) {
     for (const [number, status] of Object.entries(buckets.prs)) {
-      rememberStatus(refStatusKey({ projectId, kind: 'PR', number: Number(number) }), status)
+      rememberStatus(refStatusKey({ ...host, projectId, kind: 'PR', number: Number(number) }), status)
     }
     for (const [number, status] of Object.entries(buckets.issues)) {
-      rememberStatus(refStatusKey({ projectId, kind: 'Issue', number: Number(number) }), status)
+      rememberStatus(refStatusKey({ ...host, projectId, kind: 'Issue', number: Number(number) }), status)
     }
   }
 }
@@ -314,14 +316,21 @@ export function useReferenceStatuses(
     .sort()
     .join('|')
   const groups = useMemo(() => {
-    const byProject = new Map<string, { prs: Set<number>; issues: Set<number> }>()
+    const byOwner = new Map<string, { hostId?: string | undefined; projectId: string; prs: Set<number>; issues: Set<number> }>()
     for (const ref of refs) {
-      const bucket = byProject.get(ref.projectId) ?? { prs: new Set<number>(), issues: new Set<number>() }
+      const ownerKey = ref.hostId === undefined ? ref.projectId : `host:${ref.hostId}\u0000${ref.projectId}`
+      const bucket = byOwner.get(ownerKey) ?? {
+        ...(ref.hostId === undefined ? {} : { hostId: ref.hostId }),
+        projectId: ref.projectId,
+        prs: new Set<number>(),
+        issues: new Set<number>(),
+      }
       bucket[ref.kind === 'PR' ? 'prs' : 'issues'].add(ref.number)
-      byProject.set(ref.projectId, bucket)
+      byOwner.set(ownerKey, bucket)
     }
-    return [...byProject.entries()].map(([projectId, bucket]) => ({
-      projectId,
+    return [...byOwner.values()].map((bucket) => ({
+      ...(bucket.hostId === undefined ? {} : { hostId: bucket.hostId }),
+      projectId: bucket.projectId,
       prs: cappedNumbers(bucket.prs),
       issues: cappedNumbers(bucket.issues),
     }))
@@ -330,19 +339,32 @@ export function useReferenceStatuses(
 
   const results = useQueries({
     queries: groups.map((group) => ({
-      queryKey: queryKeys.githubRefStatus(group.projectId, group.prs, group.issues),
+      queryKey: queryKeys.githubRefStatus(group.projectId, group.prs, group.issues, group.hostId),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        getGithubRefStatus(group.projectId, { prs: group.prs, issues: group.issues }, { signal }),
+        getGithubRefStatus(
+          group.projectId,
+          { prs: group.prs, issues: group.issues },
+          { signal, ...(group.hostId === undefined ? {} : { hostId: group.hostId }) },
+        ),
       enabled: enabled && group.prs.length + group.issues.length > 0,
       staleTime: (query: { state: { data?: GithubRefStatusData | undefined } }) =>
         refStatusRecheckAfter(query.state.data) ?? Infinity,
-      refetchInterval: false,
+      refetchInterval:
+        group.hostId === undefined
+          ? false
+          : (query: { state: { data?: GithubRefStatusData | undefined } }) =>
+              liveRefetchInterval(enabled && !isCockpitE2e() ? (refStatusRecheckAfter(query.state.data) ?? false) : false),
       refetchOnWindowFocus: true,
     })),
   })
 
   const referenceClient = useQueryClient()
-  const readsSignature = JSON.stringify(groups.map((group, index) => ({ ...group, interval: refStatusRecheckAfter(results[index]?.data) ?? false })))
+  const readsSignature = JSON.stringify(
+    groups.flatMap((group, index) =>
+      group.hostId === undefined
+        ? [{ projectId: group.projectId, prs: group.prs, issues: group.issues, interval: refStatusRecheckAfter(results[index]?.data) ?? false }]
+        : []),
+  )
   useEffect(() => {
     if (!enabled || isCockpitE2e()) return
     let active = true

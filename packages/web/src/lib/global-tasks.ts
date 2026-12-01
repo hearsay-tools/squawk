@@ -1,4 +1,11 @@
-import type { ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-client'
+import type {
+  HostRunIndexEntry,
+  HostRunsIndexState,
+  HostState,
+  ProjectListEntry,
+  RunIndexEntry,
+} from '@open-mercato/cezar-api-client'
+import { LOCAL_HOST_ID } from '@open-mercato/cezar-api-client/contract/hosts'
 
 import { matchesRunSearch, type RunSearchExtras } from '@open-mercato/cezar-api-client/contract/run-search'
 
@@ -36,9 +43,17 @@ import { availableOrigin, matchesOrigin, parseOrigin, type TaskOrigin } from '@/
 export type { ListView } from '@/lib/task-groups'
 
 /** One row of the global table: an index entry plus everything the registry knows about the
- *  project it came from. Resolved once, so no cell has to look a project up again. */
+ *  project and host it came from. Resolved once, so no cell has to look a project up again. */
 export interface GlobalTask {
   run: RunIndexEntry
+  /** Remote host id when this row belongs to a saved remote host; `undefined` for local rows. */
+  hostId?: string | undefined
+  /** Display label of the remote host; `undefined` for local rows. */
+  hostLabel?: string | undefined
+  /** True while the row's remote host is not connected and showing cached rows. */
+  hostStale?: boolean | undefined
+  /** Supervisor state of the row's remote host. */
+  hostState?: HostState | undefined
   /** The registered project, or `undefined` when the index names one the registry no longer
    *  does (a project removed between the two requests). Such a row still renders — losing a
    *  task from the list because its project row is a few seconds stale would be worse — it
@@ -48,6 +63,26 @@ export interface GlobalTask {
   projectName: string
   /** The project's tags, normalized server-side; `[]` for an untagged or unknown project. */
   tags: readonly string[]
+}
+
+/** Remote host inputs merged with local rows on the root All tasks page. */
+export interface RemoteHostsTaskInput {
+  runs: readonly HostRunIndexEntry[]
+  hosts: readonly HostRunsIndexState[]
+  projectsByHost: ReadonlyMap<string, readonly ProjectListEntry[]>
+}
+
+/** Host filter value for local rows (`'local'`, matching `LOCAL_HOST_ID`). */
+export const LOCAL_HOST_FILTER = LOCAL_HOST_ID
+
+/** Host facet value for one row: `'local'` for local rows, or the saved host id. */
+export function taskHostValue(task: Pick<GlobalTask, 'hostId'>): string {
+  return task.hostId ?? LOCAL_HOST_FILTER
+}
+
+/** Project facet value for one row: bare `projectId` for local rows, `<hostId>/<projectId>` for remote hosts. */
+export function projectFilterValue(projectId: string, hostId?: string | undefined): string {
+  return hostId === undefined ? projectId : `${hostId}/${projectId}`
 }
 
 /** The bucket a task with no tags falls into — a filter value and a group key, so it has to be
@@ -82,12 +117,14 @@ export function toggleGroupBy(current: GroupBy, picked: Exclude<GroupBy, 'none'>
 
 /** Which facets exist. Named as a type so the filter bar can render them from one list and the
  *  toggle helper can name the one it edits without a stringly-typed key. */
-export type FacetId = 'tags' | 'statuses' | 'workflows' | 'projects'
+export type FacetId = 'hosts' | 'tags' | 'statuses' | 'workflows' | 'projects'
 
 export interface GlobalTaskFilters {
   /** Free text over what the table shows — title, project, workflow, branch, tags. */
   query: string
-  /** Registry IDs; optional for existing consumers and older bookmarks. */
+  /** Host IDs (`'local'` or saved host IDs); optional for existing consumers and zero-host root. */
+  hosts?: readonly string[]
+  /** Registry IDs (`projectId` for local, `<hostId>/<projectId>` for remote hosts). */
   projects?: readonly string[]
   /** Tags, `UNTAGGED` included. Empty = every project, tagged or not. */
   tags: readonly string[]
@@ -125,7 +162,7 @@ export function toggleFacetValue(
 /** How many facet values are selected — the number the "Clear" affordance and each facet pill's
  *  badge print. The query is not one of them; it has its own visible input. */
 export function activeFacetCount(filters: GlobalTaskFilters): number {
-  return (filters.projects?.length ?? 0) + filters.tags.length + filters.statuses.length + filters.workflows.length +
+  return (filters.hosts?.length ?? 0) + (filters.projects?.length ?? 0) + filters.tags.length + filters.statuses.length + filters.workflows.length +
     (filters.origin === undefined || filters.origin === 'all' ? 0 : 1)
 }
 
@@ -145,26 +182,105 @@ export function canReset(state: Pick<GlobalTasksUrlState, 'filters' | 'groupBy'>
   return resetCount(state) > 0 || state.groupBy !== 'none'
 }
 
+interface CachedGlobalTask {
+  project: ProjectListEntry | undefined
+  hostId: string | undefined
+  hostLabel: string | undefined
+  hostStale: boolean | undefined
+  hostState: HostState | undefined
+  task: GlobalTask
+}
+
+const globalTaskCache = new WeakMap<RunIndexEntry, CachedGlobalTask>()
+
+function projectGlobalTask(
+  run: RunIndexEntry,
+  project: ProjectListEntry | undefined,
+  host?: { id: string; label: string; stale: boolean; state: HostState },
+): GlobalTask {
+  const cached = globalTaskCache.get(run)
+  if (
+    cached &&
+    cached.project === project &&
+    cached.hostId === host?.id &&
+    cached.hostLabel === host?.label &&
+    cached.hostStale === host?.stale &&
+    cached.hostState === host?.state
+  ) {
+    return cached.task
+  }
+  const task: GlobalTask = {
+    run,
+    ...(host
+      ? { hostId: host.id, hostLabel: host.label, hostStale: host.stale, hostState: host.state }
+      : {}),
+    project,
+    projectName: project?.name || run.projectId,
+    tags: project?.tags ?? [],
+  }
+  globalTaskCache.set(run, {
+    project,
+    hostId: host?.id,
+    hostLabel: host?.label,
+    hostStale: host?.stale,
+    hostState: host?.state,
+    task,
+  })
+  return task
+}
+
+function mergeGlobalTasksByCreatedAt(local: readonly GlobalTask[], remote: readonly GlobalTask[]): GlobalTask[] {
+  if (remote.length === 0) return local as GlobalTask[]
+  if (local.length === 0) return remote as GlobalTask[]
+  const out: GlobalTask[] = []
+  let i = 0
+  let j = 0
+  while (i < local.length && j < remote.length) {
+    if ((local[i]!.run.createdAt ?? '') >= remote[j]!.run.createdAt) out.push(local[i++]!)
+    else out.push(remote[j++]!)
+  }
+  while (i < local.length) out.push(local[i++]!)
+  while (j < remote.length) out.push(remote[j++]!)
+  return out
+}
+
 /**
- * Join the index to the registry. Order is preserved — the server already sorts newest-first
- * across every project, and re-sorting here would only invent a second opinion about "recent".
+ * Join the local index (and optional remote hosts' index) to their project registries. Order is
+ * preserved (`createdAt` descending) and unchanged run objects reuse their prior `GlobalTask`
+ * wrapper so downstream row-model caches stay warm across delta events.
  */
 export function toGlobalTasks(
   runs: readonly RunIndexEntry[],
   projects: readonly ProjectListEntry[],
+  remote?: RemoteHostsTaskInput,
 ): GlobalTask[] {
   const byId = new Map(projects.map((project) => [project.id, project]))
-  return runs
-    .filter((run) => !isOwnedWorker(run))
-    .map((run) => {
-      const project = byId.get(run.projectId)
-      return {
-        run,
-        project,
-        projectName: project?.name || run.projectId,
-        tags: project?.tags ?? [],
-      }
-    })
+  const localTasks: GlobalTask[] = []
+  for (const run of runs) {
+    if (isOwnedWorker(run)) continue
+    localTasks.push(projectGlobalTask(run, byId.get(run.projectId)))
+  }
+  if (!remote || remote.runs.length === 0) return localTasks
+  const hostById = new Map(remote.hosts.map((host) => [host.id, host]))
+  const projectsByHostId = new Map<string, Map<string, ProjectListEntry>>()
+  for (const [hostId, list] of remote.projectsByHost) {
+    projectsByHostId.set(hostId, new Map(list.map((project) => [project.id, project])))
+  }
+  const remoteTasks: GlobalTask[] = []
+  for (const run of remote.runs) {
+    if (isOwnedWorker(run)) continue
+    const hostState = hostById.get(run.hostId)
+    const project = projectsByHostId.get(run.hostId)?.get(run.projectId)
+    remoteTasks.push(
+      projectGlobalTask(run, project, {
+        id: run.hostId,
+        label: hostState?.label ?? run.hostId,
+        stale: hostState?.stale ?? false,
+        state: hostState?.state ?? 'connected',
+      }),
+    )
+  }
+  return mergeGlobalTasksByCreatedAt(localTasks, remoteTasks)
 }
 
 /** Every workflow present in the CURRENT list — the workflow facet's options. Derived from the
@@ -226,7 +342,7 @@ const matchesTags = (task: GlobalTask, selected: readonly string[]): boolean => 
 function searchExtras(task: GlobalTask, automationName: AutomationNameOf): RunSearchExtras {
   return {
     displayTitle: runTitle(task.run),
-    projectName: task.projectName,
+    projectName: task.hostLabel ? `${task.projectName} ${task.hostLabel}` : task.projectName,
     tags: task.tags,
     // The origin line under the title names the automation, so a search can too (#1616).
     automation: task.run.automationId === undefined ? undefined : automationName(task) ?? task.run.automationId,
@@ -249,10 +365,13 @@ export function filterGlobalTasks(
   automationName: AutomationNameOf = () => undefined,
 ): GlobalTask[] {
   const searching = filters.query.trim() !== ''
+  const selectedHosts = filters.hosts ?? []
+  const selectedProjects = filters.projects ?? []
   return tasks.filter((task) => {
     if (view === 'archived' ? !task.run.archived : task.run.archived) return false
     if (!matchesOrigin(task.run, filters.origin ?? 'all')) return false
-    if (!matchesFacet(filters.projects ?? [], [task.run.projectId])) return false
+    if (!matchesFacet(selectedHosts, [taskHostValue(task)])) return false
+    if (!matchesFacet(selectedProjects, [projectFilterValue(task.run.projectId, task.hostId)])) return false
     if (!matchesFacet(filters.statuses, [task.run.status])) return false
     if (!matchesFacet(filters.workflows, [task.run.workflow])) return false
     if (!matchesTags(task, filters.tags)) return false
@@ -281,6 +400,9 @@ export function tasksExcludingFacet(
 export interface TaskGroup {
   key: string
   label: string
+  projectId?: string | undefined
+  hostId?: string | undefined
+  hostLabel?: string | undefined
   tasks: GlobalTask[]
 }
 
@@ -299,15 +421,24 @@ export function groupGlobalTasks(tasks: readonly GlobalTask[], groupBy: GroupBy)
   if (groupBy === 'none') return [{ key: 'all', label: '', tasks: [...tasks] }]
 
   const groups = new Map<string, TaskGroup>()
-  const push = (key: string, label: string, task: GlobalTask) => {
+  const push = (
+    key: string,
+    label: string,
+    task: GlobalTask,
+    meta?: { projectId?: string | undefined; hostId?: string | undefined; hostLabel?: string | undefined },
+  ) => {
     const existing = groups.get(key)
     if (existing) existing.tasks.push(task)
-    else groups.set(key, { key, label, tasks: [task] })
+    else groups.set(key, { key, label, ...meta, tasks: [task] })
   }
 
   for (const task of tasks) {
     if (groupBy === 'project') {
-      push(task.run.projectId, task.projectName, task)
+      const key = task.hostId === undefined ? task.run.projectId : `host:${task.hostId}/${task.run.projectId}`
+      push(key, task.projectName, task, {
+        projectId: task.run.projectId,
+        ...(task.hostId === undefined ? {} : { hostId: task.hostId, hostLabel: task.hostLabel }),
+      })
     } else if (groupBy === 'status') {
       push(task.run.status, rawRunStatusLabel(task.run.status), task)
     } else if (groupBy === 'workflow') {
@@ -355,6 +486,7 @@ export function truncatedProjectNames(
  */
 export const SEARCH_PARAMS = {
   query: 'q',
+  host: 'host',
   project: 'project',
   tag: 'tag',
   untagged: 'untagged',
@@ -403,6 +535,7 @@ export function urlStateToSearchParams(state: GlobalTasksUrlState): URLSearchPar
     if (tag === UNTAGGED) params.set(SEARCH_PARAMS.untagged, '1')
     else params.append(SEARCH_PARAMS.tag, tag)
   }
+  for (const host of state.filters.hosts ?? []) params.append(SEARCH_PARAMS.host, host)
   for (const project of state.filters.projects ?? []) params.append(SEARCH_PARAMS.project, project)
   for (const status of state.filters.statuses) params.append(SEARCH_PARAMS.status, status)
   for (const workflow of state.filters.workflows) params.append(SEARCH_PARAMS.workflow, workflow)
@@ -428,6 +561,7 @@ export function urlStateFromSearchParams(params: URLSearchParams, automations: b
   return {
     filters: {
       query: params.get(SEARCH_PARAMS.query) ?? '',
+      ...(params.has(SEARCH_PARAMS.host) ? { hosts: params.getAll(SEARCH_PARAMS.host).filter(Boolean) } : {}),
       ...(params.has(SEARCH_PARAMS.project) ? { projects: params.getAll(SEARCH_PARAMS.project).filter(Boolean) } : {}),
       tags,
       statuses: params.getAll(SEARCH_PARAMS.status).filter((status) => status !== ''),

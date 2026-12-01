@@ -3,8 +3,9 @@ import { hostStorageKey } from '@/lib/host-storage'
 import { isReferenceStatus } from '@/lib/reference-status'
 import type { GithubRefStatusData, ReferenceStatus } from '@open-mercato/cezar-api-client'
 
-/** One chip's identity: which project's forge to ask, and about what. */
+/** One chip's identity: which host and project's forge to ask, and about what. */
 export interface ReferenceStatusRequest {
+  hostId?: string | undefined
   projectId: string
   kind: 'PR' | 'Issue'
   number: number
@@ -194,9 +195,12 @@ export function __clearRememberedStatusesForTests(): void {
   }
 }
 
-export const refStatusKey = (ref: ReferenceStatusRequest) => `${ref.projectId}\u0000${ref.kind}#${ref.number}`
+export const refStatusKey = (ref: ReferenceStatusRequest) =>
+  ref.hostId === undefined
+    ? `${ref.projectId}\u0000${ref.kind}#${ref.number}`
+    : `host:${ref.hostId}\u0000${ref.projectId}\u0000${ref.kind}#${ref.number}`
 
-type ReferenceStatusGroup = { projectId: string; prs: number[]; issues: number[] }
+type ReferenceStatusGroup = { hostId?: string | undefined; projectId: string; prs: number[]; issues: number[] }
 type ReferenceStatusResult = {
   data: GithubRefStatusData | undefined
   isError: boolean
@@ -214,9 +218,10 @@ function withRemembered(
 }
 
 function askedRefs(group: ReferenceStatusGroup): ReferenceStatusRequest[] {
+  const host = group.hostId === undefined ? {} : { hostId: group.hostId }
   return [
-    ...group.prs.map((number) => ({ projectId: group.projectId, kind: 'PR' as const, number })),
-    ...group.issues.map((number) => ({ projectId: group.projectId, kind: 'Issue' as const, number })),
+    ...group.prs.map((number) => ({ ...host, projectId: group.projectId, kind: 'PR' as const, number })),
+    ...group.issues.map((number) => ({ ...host, projectId: group.projectId, kind: 'Issue' as const, number })),
   ]
 }
 

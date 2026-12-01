@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
 
-import { ApiError } from '@/api/client'
+import { ApiError, formatApiError } from '@/api/client'
 import { useContinueRun, useSendMessage } from '@/api/queries'
+import { HOST_GATEWAY_ERROR_CODES } from '@open-mercato/cezar-api-client/contract/hosts'
 import type { ApiRun, MessageInput, RunRecord } from '@open-mercato/cezar-api-client'
+
+const GATEWAY_ERROR_CODE_SET: ReadonlySet<string> = new Set(HOST_GATEWAY_ERROR_CODES)
 
 import {
   useActiveProviderAvailability,
@@ -112,11 +115,12 @@ export interface AskAnswerDelivery {
  * same reason the card does — a task parked at `review` has no live session, and a prompt that
  * only worked on a running task would be offered exactly when it could not be taken.
  */
-export function useAskAnswer(run: ApiRun, projectId?: string): AskAnswerDelivery {
+export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): AskAnswerDelivery {
   // `projectId` only from a surface standing OUTSIDE the run's project — the global Tasks page.
-  // Everywhere else the scope is already the run's own and naming it would be noise.
-  const sendMessage = useSendMessage(run.id, projectId)
-  const resume = useContinueRun(run.id, projectId)
+  // `hostId` routes delivery through a remote host's gateway; provider logins are host-owned, so
+  // the main server's local provider availability never blocks a remote host's run.
+  const sendMessage = useSendMessage(run.id, projectId, hostId)
+  const resume = useContinueRun(run.id, projectId, hostId)
   const activeProvider = useActiveProviderAvailability(run)
   const existingProvider = useExistingProviderAvailability(run)
   const [error, setError] = useState<string | undefined>(undefined)
@@ -124,10 +128,14 @@ export function useAskAnswer(run: ApiRun, projectId?: string): AskAnswerDelivery
   const deliveringRef = useRef(false)
 
   const mode = askDeliveryMode(run)
-  const providerBlocked =
-    mode === 'resume' ? !existingProvider.usable
-    : mode === 'live' ? !activeProvider.usable
-    : false
+  const remoteHost = hostId !== undefined
+  const providerBlocked = remoteHost
+    ? false
+    : mode === 'resume'
+      ? !existingProvider.usable
+      : mode === 'live'
+        ? !activeProvider.usable
+        : false
   const blockedBy: AskBlockedReason | undefined =
     mode === 'unavailable' ? 'no-session'
     : providerBlocked ? 'provider'
@@ -140,7 +148,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string): AskAnswerDelivery
         : undefined
 
   const resumeWith = (text: string, images?: MessageInput['images']) => {
-    if (!existingProvider.usable) {
+    if (!remoteHost && !existingProvider.usable) {
       return Promise.reject(new Error(existingProvider.reason ?? 'The run provider is unavailable.'))
     }
     // No runner override: the server keeps the run's own backend and model, so answering a
@@ -171,12 +179,13 @@ export function useAskAnswer(run: ApiRun, projectId?: string): AskAnswerDelivery
         if (
           sendError instanceof ApiError &&
           sendError.status === 409 &&
+          (sendError.code === undefined || !GATEWAY_ERROR_CODE_SET.has(sendError.code)) &&
           lastSessionId(run) !== undefined
         ) {
           try {
             await resumeAfterIdleTeardown(() => resumeWith(text, images))
           } catch (resumeError) {
-            const detail = resumeError instanceof Error ? resumeError.message : String(resumeError)
+            const detail = formatApiError(resumeError)
             throw new Error(`Session closed. Retry to reopen the session. ${detail}`)
           }
           return undefined
@@ -185,7 +194,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string): AskAnswerDelivery
       }
       return undefined
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = formatApiError(err)
       setError(message)
       return message
     } finally {

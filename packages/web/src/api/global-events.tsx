@@ -5,8 +5,10 @@ import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/r
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
+import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
+import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -22,7 +24,11 @@ import { apiPath, getApiScope, queryScope } from '@open-mercato/cezar-api-client
 import { healthPayloadSchema } from './health-payload'
 import { queryKeys, useHealthSubscription, workspaceQueryKeys } from './queries'
 import { createRunDetailFetcher, createRunDetailRefresher, dropFinishVerdict, type RunDetailFetcher } from './run-detail-refresh'
-import { runsIndexSync } from './runs-index-sync'
+import {
+  HOSTS_RUNS_INDEX_QUERY_KEY,
+  hostsRunsIndexSync,
+  runsIndexSync,
+} from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
   HealthResponse,
@@ -153,10 +159,18 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
   if (signal?.aborted) return Promise.resolve()
   // Cancel just this reconciliation's demanded families when the document hides or its
   // finite recovery deadline expires. Query functions receive TanStack's own AbortSignal.
-  const keys = [queryKeys.runs.all, workspaceQueryKeys.runsIndex, workspaceQueryKeys.projects,
+  const keys = [
+    queryKeys.runs.all, workspaceQueryKeys.runsIndex, workspaceQueryKeys.projects,
     queryKeys.health, queryKeys.worktrees, queryKeys.repoBranches,
-    workspaceQueryKeys.providerStatus]
-  const cancel = () => { for (const key of keys) void queryClient.cancelQueries({ queryKey: key }) }
+    workspaceQueryKeys.providerStatus,
+  ]
+  const exactMainKeys = isHostPrefixed() || periodic
+    ? []
+    : [mainQueryKeys.hosts, mainQueryKeys.hostsProjects, HOSTS_RUNS_INDEX_QUERY_KEY]
+  const cancel = () => {
+    for (const key of keys) void queryClient.cancelQueries({ queryKey: key })
+    for (const key of exactMainKeys) void queryClient.cancelQueries({ queryKey: key, exact: true })
+  }
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
     // Warm invalidation already replaces a running GET. Cold invalidation reuses it, so cancel
@@ -176,6 +190,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
       // Events happened while we were disconnected, and the index is cross-project — nothing else
       // here covers it. A fenced reconciliation: frames heard during the read stay on top of it.
       runsIndexSync(queryClient).reconcile(),
+      ...reconcileMainHosts(queryClient, periodic),
       queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects }),
       reconcileBackgroundQuery(queryClient, queryKeys.health),
       // The worktree panel's list/total (#483) — a run finishing or a reclaim changes it.
@@ -623,14 +638,17 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
 
     let source: LiveWorkspaceSource | null = null
     const indexSync = runsIndexSync(queryClient)
+    const hostsSync = isHostPrefixed() ? null : hostsRunsIndexSync(queryClient)
+    const requestReadyFromSource = (): boolean => {
+      const requestReady = (source as { requestReady?: () => boolean } | null)?.requestReady
+      return typeof requestReady === 'function' && requestReady.call(source)
+    }
     // A numbered frame that arrives while this document knows no stream generation (its first
     // `ready` was lost to an epoch change, hearsay-tools/cezarion#2729): the shared source asks its
     // worker for the `ready` again. One request until the next accepted `ready`; that `ready`
     // reads the index once for the frames skipped meanwhile.
-    indexSync.setUnknownGenerationHandler(() => {
-      const requestReady = (source as { requestReady?: () => boolean } | null)?.requestReady
-      return typeof requestReady === 'function' && requestReady.call(source)
-    })
+    indexSync.setUnknownGenerationHandler(requestReadyFromSource)
+    hostsSync?.setUnknownGenerationHandler(requestReadyFromSource)
     const runDetailRefresher = createRunDetailRefresher(queryClient)
     const runDetailFetcher = createRunDetailFetcher(queryClient)
     const details = { fetcher: runDetailFetcher, refreshParent: runDetailRefresher.refresh }
@@ -680,6 +698,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         // A new attachment: its `ready` (or first numbered frame) sets the seq baseline.
         seqFence.reset()
         indexSync.detach()
+        hostsSync?.detach()
         setWorkspaceLive(false)
         // Not the first one: at boot the queries are fetching anyway, and invalidating them here
         // would only ask the same questions twice. Every later open is a *re*connect — we were
@@ -712,6 +731,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             // means frames were lost: reconcile as after any other gap.
             const lost = seqFence.ready(parsed.event.seq)
             indexSync.ready(parsed.event.generation, parsed.event.seq)
+            hostsSync?.ready(parsed.event.generation)
             if (lost) {
               runListBatcher.flush()
               void reconcile(queryClient)
@@ -760,6 +780,8 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         })
       }
 
+      if (hostsSync) attachHostWorkspaceListeners(source, queryClient, hostsSync)
+
       for (const name of WORKSPACE_EVENT_NAMES) {
         source.addEventListener(name, (event) => {
           let payload: unknown
@@ -780,7 +802,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
             const hostsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
             if (hostsState && shouldRefreshHostsProjects(hostsState.data, hostsState.status === 'error')) {
-              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
+              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
             }
           }
           // A new project may hold runs no frame named; a removed one leaves the index whole,
@@ -839,6 +861,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         // No stream is attached now, so it names no generation: a snapshot from a restarted
         // server (the backstop, a poll) must not wait for a stream that may never reopen.
         indexSync.detach()
+        hostsSync?.detach()
         // An ordinary drop leaves the stream CONNECTING and the browser retries it on its own —
         // touching that would just race its backoff. CLOSED means it gave up for good, which is
         // what a restarting server produces (the request is answered with a non-2xx while it
@@ -854,6 +877,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       // queued patches here; a second invalidation would cancel its recovery reads.
       runListBatcher.flush()
       indexSync.flush()
+      hostsSync?.flush()
       if (!source || source.readyState === CLOSED) {
         // Don't make them wait out a backoff that started while they were away.
         clearTimeout(reopenTimer)
@@ -886,9 +910,11 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       runListBatcher.flush()
       runListBatcher.cancel()
       indexSync.stop()
+      hostsSync?.stop()
       runDetailRefresher.cancel()
       runDetailFetcher.cancel()
       indexSync.setUnknownGenerationHandler(undefined)
+      hostsSync?.setUnknownGenerationHandler(undefined)
       relationshipsRefresher.cancel()
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('pagehide', onPageHide)

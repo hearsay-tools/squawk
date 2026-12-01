@@ -1,0 +1,135 @@
+import { type ChildProcess } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
+import { pollFor, pollJson } from './poll'
+// fixture-server starts: 2
+
+let root: string
+let mainServer: ChildProcess
+let remoteServer: ChildProcess
+let mainOrigin: string
+let remoteOrigin: string
+let sharedProjectId: string
+let downFile: string
+let browser: AgentBrowser
+
+async function createFinishedRun(origin: string, projectId: string, task: string): Promise<string> {
+  const res = await fetch(`${origin}/api/v1/p/${projectId}/runs`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, workflow: 'quick-task' }),
+  })
+  const text = await res.text()
+  expect(res.status, text).toBe(201)
+  const { id } = JSON.parse(text) as { id: string }
+  await pollFor(async (signal) => {
+    const run = await pollJson<{ status: string }>(`${origin}/api/v1/p/${projectId}/runs/${id}`, signal)
+    return ['done', 'review', 'failed', 'cancelled'].includes(run.status) ? true : undefined
+  }, () => `run ${id} on ${origin} did not finish`, { timeoutMs: 30_000 })
+  return id
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'cez-multi-host-all-tasks-e2e-'))
+  const mainRepo = join(root, 'main', 'shared-app')
+  const remoteData = join(root, 'remote-data')
+  const fakeBinDir = join(root, 'fake-bin')
+  const fakeSshConfigPath = join(root, 'fake-ssh.json')
+  downFile = join(root, 'tunnel-down')
+  mkdirSync(mainRepo, { recursive: true })
+  mkdirSync(remoteData, { recursive: true })
+  initFixtureGitRepo(mainRepo, 'Local Shared App')
+
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', CEZ_AUTONAME: '0' })
+  const remoteRepo = join(remoteEnv.HOME!, 'projects', 'shared-app')
+  mkdirSync(remoteRepo, { recursive: true })
+  initFixtureGitRepo(remoteRepo, 'Remote Shared App')
+  remoteServer = spawnFixtureServer([squawkCli, 'serve', '--no-project', '--port', '0', '--no-open'], { env: remoteEnv, stdio: 'ignore' })
+  remoteOrigin = await waitForFixtureServer(remoteServer)
+  const remotePort = Number(new URL(remoteOrigin).port)
+  const regRemote = await fetch(`${remoteOrigin}/api/v1/projects`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ root: remoteRepo }),
+  })
+  expect(regRemote.status).toBe(200)
+  const remoteProjectId = ((await regRemote.json()) as { project: { id: string } }).project.id
+  const remoteIdentity = await getJson<{ installId: string; version: string }>(`${remoteOrigin}/api/v1/workspace/identity`)
+  writeFileSync(fakeSshConfigPath, JSON.stringify({
+    remotePort, remotePid: remoteServer.pid ?? process.pid, remoteInstallId: remoteIdentity.installId,
+    remoteVersion: remoteIdentity.version, remoteHome: join(remoteData, '.cez-home'), downFile,
+  }))
+  writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
+
+  const mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
+  mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
+  mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], { env: mainEnv, stdio: 'ignore' })
+  mainOrigin = await waitForFixtureServer(mainServer)
+  expect((await getJson<{ bootProject: string }>(`${mainOrigin}/api/v1/projects`)).bootProject).toBe(remoteProjectId)
+  sharedProjectId = remoteProjectId
+  const addHost = await fetch(`${mainOrigin}/api/v1/hosts`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'remote-b', label: 'Remote Lab', sshAlias: 'remote-b-ssh', port: remotePort }),
+  })
+  expect(addHost.status).toBe(201)
+  await waitForHostState(mainOrigin, 'remote-b', 'connected')
+  browser = AgentBrowser.open(`e2e-multi-host-all-tasks-${process.pid}`)
+  browser.setViewport(1440, 900)
+}, 120_000)
+
+afterAll(async () => {
+  browser?.close()
+  await stopFixtureServer(mainServer)
+  await stopFixtureServer(remoteServer)
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+
+describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
+  it('merges local and remote tasks sharing projectId, isolates bulk actions by host, and reflects stale/live transitions', async () => {
+    const localRunId = await createFinishedRun(mainOrigin, sharedProjectId, 'mock:cezar-done Local shared task')
+    const remoteRunId = await createFinishedRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote shared task')
+
+    browser.goto(`${mainOrigin}/tasks`)
+    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]:not([data-host-id])') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"]') !== null`)
+
+    const remoteHref = browser.evaluate(
+      `document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"] a[data-task-control="title"]')?.getAttribute('href')`,
+    )
+    expect(remoteHref).toBe(`/h/remote-b/p/${sharedProjectId}/tasks/${remoteRunId}`)
+
+    // Filter to Remote Lab only and run bulk Archive finished -> remote run archives, local stays active!
+    browser.goto(`${mainOrigin}/tasks?host=remote-b`)
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="global-task-row"]').length === 1`)
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
+    browser.click('[data-slot="archive-finished"]')
+    await pollFor(
+      async (signal) => ((await pollJson<{ archived: boolean }>(`${remoteOrigin}/api/v1/p/${sharedProjectId}/runs/${remoteRunId}`, signal)).archived ? true : undefined),
+      () => 'remote run was not archived by remote-scoped bulk action',
+      { timeoutMs: 15_000 },
+    )
+    expect((await getJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`)).archived).toBe(false)
+
+    // Filter to This server only and run bulk Archive finished -> local archives while remote is untouched.
+    browser.goto(`${mainOrigin}/tasks?host=local`)
+    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
+    browser.click('[data-slot="archive-finished"]')
+    await pollFor(
+      async (signal) => ((await pollJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`, signal)).archived ? true : undefined),
+      () => 'local run was not archived by local-scoped bulk action',
+      { timeoutMs: 15_000 },
+    )
+
+    // Create a fresh live remote run, drop tunnel -> row becomes stale without reload, then recovers.
+    const liveRemoteId = await createFinishedRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote live recovery')
+    browser.goto(`${mainOrigin}/tasks`)
+    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
+    writeFileSync(downFile, 'down', 'utf8')
+    browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]')?.getAttribute('data-host-stale') === 'true'`)
+    rmSync(downFile, { force: true })
+    browser.waitForFunction(`(() => { const el = document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]'); return el !== null && el.getAttribute('data-host-stale') === null; })()`)
+  }, 120_000)
+})

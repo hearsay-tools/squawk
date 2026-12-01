@@ -53,6 +53,7 @@ import {
 import {
   ApiError,
   cez,
+  clientForHost,
   errorFor,
   init,
   parseJson,
@@ -352,7 +353,7 @@ export async function postPlan(task: string, agentProfile?: string | null): Prom
  *  availability and the scheduler summary — one read, the whole page. */
 export async function getAutomations(opts?: ReadOptions & { archived?: 'include' | 'only' }): Promise<AutomationsResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].automations.$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].automations.$get(
       // hearsay-tools/cezarion#1465: archived one-time schedules are left out unless asked for.
       { param: { projectId: opts?.projectId ?? queryScope() }, query: opts?.archived ? { archived: opts.archived } : {} },
       init(opts),

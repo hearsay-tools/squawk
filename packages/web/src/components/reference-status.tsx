@@ -120,10 +120,14 @@ export function ReferenceStatusProvider({
   // The CONTENT is what the registry needs, and it is rebuilt every render — so the effect keys
   // off a signature rather than the array, or it would republish (and re-render the whole app)
   // on every repaint of every surface.
-  const signature = requests
-    .map((ref) => `${ref.projectId} ${ref.kind}#${ref.number}`)
-    .sort()
-    .join('|')
+  const signature = useMemo(
+    () =>
+      requests
+        .map((ref) => `${ref.hostId ?? ''}:${ref.projectId} ${ref.kind}#${ref.number}`)
+        .sort()
+        .join('|'),
+    [requests],
+  )
   useEffect(() => {
     if (!registry) return
     registry.publish(id, requests)
@@ -155,21 +159,24 @@ export function useReferenceStatus(
   kind: 'PR' | 'Issue',
   number: number | undefined,
   projectId?: string,
+  hostId?: string,
 ): ReferenceStatusEntry {
   const context = useContext(ReferenceStatusContext)
   const owner = projectId ?? context?.projectId
   if (!context || !owner || number === undefined) return IDLE
-  return context.lookup({ projectId: owner, kind, number })
+  return context.lookup({ ...(hostId === undefined ? {} : { hostId }), projectId: owner, kind, number })
 }
 
 /** Which of these PR numbers the surrounding provider knows to be conflicting — the roll-up a
  *  summary row paints without rendering every chip (hearsay-tools/cezarion#1333). Empty outside a
  *  provider, like every other read here. */
-export function useConflictingPullRequests(numbers: readonly number[], projectId?: string): number[] {
+export function useConflictingPullRequests(numbers: readonly number[], projectId?: string, hostId?: string): number[] {
   const context = useContext(ReferenceStatusContext)
   const owner = projectId ?? context?.projectId
   if (!context || !owner) return []
-  return numbers.filter((number) => context.lookup({ projectId: owner, kind: 'PR', number }).conflicting === true)
+  return numbers.filter((number) =>
+    context.lookup({ ...(hostId === undefined ? {} : { hostId }), projectId: owner, kind: 'PR', number }).conflicting === true,
+  )
 }
 
 /** Outside a provider (a bare render, a test, a surface that never mounted one) nothing has been

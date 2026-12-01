@@ -138,6 +138,17 @@ export function hostProjectHref(hostId: string | null, projectId: string): strin
   return hostId === null ? projectPath : `/h/${encodeURIComponent(hostId)}${projectPath}`
 }
 
+/** Full-page URL to a specific task on a host (`/h/<hostId>/p/<projectId>/tasks/<runId>`). */
+export function hostTaskHref(hostId: string, projectId: string, runId: string): string {
+  return `/h/${encodeURIComponent(hostId)}/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(runId)}`
+}
+
+/** Prefix a root-relative in-app path with `/h/<hostId>` for full-page navigation to a remote host. */
+export function hostPrefixedHref(hostId: string, path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  return `/h/${encodeURIComponent(hostId)}${normalized}`
+}
+
 /** Reset module state for test isolation. */
 export function resetHostContextForTests(): void {
   mainApiBaseUrl = ''

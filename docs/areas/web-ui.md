@@ -150,6 +150,16 @@ suppression in `StatusDot` under an offline host, and `data-host-live="false"` o
 and `RailHostsContent` / `DrawerHostsContent` (`packages/web/src/components/rail-hosts.tsx`, showing
 `"This server"` first and saved hosts alphabetically with plain `<a>` links across hosts; zero saved
 hosts keeps the local rail unchanged while still surfacing a corrupt `hosts.json` warning).
+On the root All tasks page (`/tasks`, hearsay-tools/squawk#4541), remote host rows merge into the
+same list keyed by `(host, project, runId)` (`taskRowKey`), link with plain `<a>` tags to
+`/h/<hostId>/p/<projectId>/tasks/<runId>`, identify their host with `HostBadge` (`Pill` +
+`ServerIcon`), mark disconnected cached rows with `HostStalePill` (`Pill` with `dot="neutral"`
+`shape="ring"`, matching `Not live`, plus non-pulsing `StatusDot` and `data-host-stale="true"`),
+and show offline/loading/stale host states in `HostIndexStatusStrip`. Where the root cockpit holds
+the main workspace SSE feed (`topics` transport), `hosts-changed` replaces the 30 s `/api/v1/hosts`
+and `/api/v1/hosts/projects` polls; under a host prefix (`/h/<hostId>/…`), the cockpit keeps the
+30 s finite HTTP read per `docs/areas/realtime-events.md` rather than opening a second permanent
+SSE stream.
 Non-admin surfaces never show `sshAlias`, `reason`, `port`, or `installId`.
 
 ## Activity view

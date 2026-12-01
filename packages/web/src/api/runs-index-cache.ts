@@ -1,21 +1,22 @@
 import { replaceEqualDeep } from '@tanstack/react-query'
-import type { ProcessUsage, RunIndexEntry, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type {
+  HostRunIndexEntry,
+  HostsRunsIndexResponse,
+  ProcessUsage,
+  RunIndexEntry,
+  RunsIndexResponse,
+  RunSummary,
+} from '@open-mercato/cezar-api-client'
 
 /**
- * The workspace runs index as a cache that stream frames patch (hearsay-tools/cezarion#2729).
+ * The workspace and remote-host runs indexes as caches that stream frames patch
+ * (hearsay-tools/cezarion#2729, hearsay-tools/squawk#4541).
  *
- * Pure: every function takes the cached `GET /workspace/runs-index` answer and returns the next
- * one, or the same object when nothing changed. `runs-index-sync.ts` wires them to the query cache.
+ * Pure: every function takes the cached index answer and returns the next one, or the same
+ * object when nothing changed. `runs-index-sync.ts` wires both caches to the query cache.
  *
- * Rows are keyed by `(projectId, id)`. A row comes only from a snapshot or from a `run-summary`
- * frame's `run` plus the frame's `project`: the frame's row is exactly the row the route returns,
- * so a patch never invents fields. `referenceStatuses` are cache-only server reads; a patch never
- * touches them, and only a snapshot refreshes them.
- *
- * The index holds every unarchived root run of each project and its newest `perProjectLimit`
- * archived roots by `createdAt`. A project in `truncated` has archived roots past that window. A
- * change that moves the window of such a project is patched, and the result asks for a
- * reconciliation, because the row that enters the window is not on the client.
+ * Local rows are keyed by `(projectId, id)`; remote host rows are keyed by `(hostId, projectId, id)`.
+ * Both share one row-batching, truncated-window, usage-patching, and generation/seq overlay engine.
  */
 
 /** One run frame from the workspace stream, reduced to what the index needs. */
@@ -23,18 +24,37 @@ export type IndexChange =
   | { type: 'run'; project: string; seq: number; run: RunSummary }
   | { type: 'deleted'; project: string; seq: number; id: string }
 
-/** A patched index, and whether only a full snapshot can make it exact. */
+/** One remote-host run frame from the workspace stream, keyed by `(hostId, project, id)`. */
+export type HostIndexChange =
+  | { type: 'run'; hostId: string; project: string; seq: number; run: RunSummary }
+  | { type: 'deleted'; hostId: string; project: string; seq: number; id: string }
+
+/** A patched local index, and whether only a full snapshot can make it exact. */
 export interface IndexPatch {
   index: RunsIndexResponse
   reconcile: boolean
 }
 
-/** The overlay key of a row: `id` is unique only within one project. */
+/** A patched remote-hosts index, plus whether full/per-host reconciliation or projects refresh is needed. */
+export interface HostsIndexPatch {
+  index: HostsRunsIndexResponse
+  reconcile: boolean
+  reconcileHosts: string[]
+  /** True when a row arrived for a host project not yet in `/api/v1/hosts/projects`. */
+  refreshProjects?: boolean | undefined
+}
+
+/** The overlay key of a local row: `id` is unique only within one project. */
 export function indexKey(project: string, id: string): string {
   return JSON.stringify([project, id])
 }
 
-function changeId(change: IndexChange): string {
+/** The key of a remote-host row: `(hostId, projectId, id)`. */
+export function hostIndexKey(hostId: string, project: string, id: string): string {
+  return JSON.stringify([hostId, project, id])
+}
+
+function changeId(change: { type: 'run'; run: RunSummary } | { type: 'deleted'; id: string }): string {
   return change.type === 'run' ? change.run.id : change.id
 }
 
@@ -42,42 +62,143 @@ function withRuns(index: RunsIndexResponse, runs: RunIndexEntry[]): RunsIndexRes
   return { ...index, runs }
 }
 
-function archivedCount(runs: readonly RunIndexEntry[], project: string): number {
+function archivedCount<R extends RunIndexEntry>(
+  runs: readonly R[],
+  inScope: (row: R) => boolean,
+): number {
   let count = 0
-  for (const row of runs) if (row.projectId === project && row.archived) count += 1
+  for (const row of runs) if (inScope(row) && row.archived) count += 1
   return count
 }
 
-/** One lazy array copy shared by every patch in a flush. Membership edits rebuild positions. */
-class IndexBatch {
-  runs: RunIndexEntry[]
+/** Cached two-level `(scope → (id → index))` lookup per runs array, reused in O(1) across replace-only flushes. */
+const cachedPositions = new WeakMap<readonly RunIndexEntry[], Map<string, Map<string, number>>>()
+/** Cached `(scope → Set<id>)` of rows currently carrying live `usage`, so usage ticks are O(|active|). */
+const cachedLiveUsage = new WeakMap<readonly RunIndexEntry[], Map<string, Set<string>>>()
+
+function buildIndexTables<R extends RunIndexEntry>(
+  runs: readonly R[],
+  scopeOf: (row: R) => string,
+): { positions: Map<string, Map<string, number>>; liveUsage: Map<string, Set<string>> } {
+  const positions = new Map<string, Map<string, number>>()
+  const liveUsage = new Map<string, Set<string>>()
+  for (let at = 0; at < runs.length; at += 1) {
+    const row = runs[at]!
+    const scope = scopeOf(row)
+    let inner = positions.get(scope)
+    if (!inner) {
+      inner = new Map<string, number>()
+      positions.set(scope, inner)
+    }
+    inner.set(row.id, at)
+    if (row.usage !== undefined) {
+      let live = liveUsage.get(scope)
+      if (!live) {
+        live = new Set<string>()
+        liveUsage.set(scope, live)
+      }
+      live.add(row.id)
+    }
+  }
+  cachedPositions.set(runs, positions)
+  cachedLiveUsage.set(runs, liveUsage)
+  return { positions, liveUsage }
+}
+
+/** One lazy array copy shared by every patch in a flush. Replace preserves positions in O(1). */
+class IndexBatch<R extends RunIndexEntry> {
+  runs: R[]
   private copied = false
-  private positions = new Map<string, number>()
-  constructor(runs: RunIndexEntry[]) {
+  private positions: Map<string, Map<string, number>>
+  private liveUsage: Map<string, Set<string>>
+  private liveUsageCopied = false
+  private readonly scopeOf: (row: R) => string
+
+  constructor(runs: R[], scopeOf: (row: R) => string) {
     this.runs = runs
-    this.reindex()
+    this.scopeOf = scopeOf
+    const existingPositions = cachedPositions.get(runs)
+    const existingLive = cachedLiveUsage.get(runs)
+    if (existingPositions && existingLive) {
+      this.positions = existingPositions
+      this.liveUsage = existingLive
+    } else {
+      const built = buildIndexTables(runs, scopeOf)
+      this.positions = built.positions
+      this.liveUsage = built.liveUsage
+    }
   }
+
   private reindex(): void {
-    this.positions.clear()
-    this.runs.forEach((row, at) => this.positions.set(indexKey(row.projectId, row.id), at))
+    const built = buildIndexTables(this.runs, this.scopeOf)
+    this.positions = built.positions
+    this.liveUsage = built.liveUsage
+    this.liveUsageCopied = true
   }
-  at(project: string, id: string): number {
-    return this.positions.get(indexKey(project, id)) ?? -1
+
+  private mutableLiveUsage(): Map<string, Set<string>> {
+    if (!this.liveUsageCopied) {
+      const next = new Map<string, Set<string>>()
+      for (const [scope, ids] of this.liveUsage) next.set(scope, new Set(ids))
+      this.liveUsage = next
+      this.liveUsageCopied = true
+      if (this.copied) cachedLiveUsage.set(this.runs, this.liveUsage)
+    }
+    return this.liveUsage
   }
-  private mutable(): RunIndexEntry[] {
-    if (!this.copied) { this.runs = [...this.runs]; this.copied = true }
+
+  at(scope: string, id: string): number {
+    return this.positions.get(scope)?.get(id) ?? -1
+  }
+
+  liveUsageIds(scope: string): ReadonlySet<string> | undefined {
+    return this.liveUsage.get(scope)
+  }
+
+  setLiveUsage(scope: string, id: string, present: boolean): void {
+    const map = this.mutableLiveUsage()
+    if (present) {
+      let set = map.get(scope)
+      if (!set) {
+        set = new Set<string>()
+        map.set(scope, set)
+      }
+      set.add(id)
+    } else {
+      const set = map.get(scope)
+      if (!set) return
+      set.delete(id)
+      if (set.size === 0) map.delete(scope)
+    }
+  }
+
+  private mutable(): R[] {
+    if (!this.copied) {
+      this.runs = [...this.runs]
+      this.copied = true
+      // Replace leaves every row's index unchanged, so the new array can reuse the position map in O(1).
+      cachedPositions.set(this.runs, this.positions)
+      cachedLiveUsage.set(this.runs, this.liveUsage)
+    }
     return this.runs
   }
-  replace(at: number, row: RunIndexEntry): RunIndexEntry[] {
+
+  replace(at: number, row: R): R[] {
+    const prev = this.runs[at]
     this.mutable()[at] = row
+    if ((prev?.usage !== undefined) !== (row.usage !== undefined)) {
+      this.setLiveUsage(this.scopeOf(row), row.id, row.usage !== undefined)
+    }
     return this.runs
   }
-  remove(at: number): RunIndexEntry[] {
+
+  remove(at: number): R[] {
     this.mutable().splice(at, 1)
     this.reindex()
     return this.runs
   }
-  insert(row: RunIndexEntry): RunIndexEntry[] {
+
+  insert(row: R): R[] {
     const at = this.runs.findIndex((r) => (r.createdAt ?? '').localeCompare(row.createdAt) < 0)
     this.mutable().splice(at < 0 ? this.runs.length : at, 0, row)
     this.reindex()
@@ -89,20 +210,77 @@ export type IndexBatchPatch =
   | { type: 'change'; change: IndexChange }
   | { type: 'usage'; project: string; usage: Readonly<Record<string, ProcessUsage>> }
 
+export type HostIndexBatchPatch =
+  | { type: 'change'; change: HostIndexChange }
+  | { type: 'usage'; hostId: string; project: string; usage: Readonly<Record<string, ProcessUsage>> }
+
+/** Lookup whether `(hostId, project)` is known to the hosts/projects registry (`undefined` = fall back to index rows). */
+export type HostProjectKnown = (hostId: string, project: string) => boolean | undefined
+
+const localRowScope = (row: RunIndexEntry) => row.projectId
+const hostScopeKey = (hostId: string, project: string) => `${hostId}\u0000${project}`
+const hostRowScope = (row: HostRunIndexEntry) => hostScopeKey(row.hostId, row.projectId)
+
 /** Apply ordered frames with the same row sharing and reconciliation rules as single patches. */
 export function applyIndexBatch(index: RunsIndexResponse, patches: readonly IndexBatchPatch[], registry?: ReadonlySet<string>): IndexPatch {
-  const batch = new IndexBatch(index.runs)
+  const batch = new IndexBatch(index.runs, localRowScope)
   let next = index
   let reconcile = false
   for (const patch of patches) {
-    if (patch.type === 'usage') next = applyUsage(next, patch.project, patch.usage, batch)
+    if (patch.type === 'usage') next = applyLocalUsage(next, patch.project, patch.usage, batch)
     else {
-      const result = applyChange(next, patch.change, registry, batch)
+      const result = applyLocalChange(next, patch.change, registry, batch)
       next = result.index
       reconcile ||= result.reconcile
     }
   }
   return { index: next, reconcile }
+}
+
+/** Apply ordered remote-host frames using the same row-sharing and window rules as the local index. */
+export function applyHostsIndexBatch(
+  index: HostsRunsIndexResponse,
+  patches: readonly HostIndexBatchPatch[],
+  isKnownHostProject?: HostProjectKnown,
+): HostsIndexPatch {
+  const batch = new IndexBatch(index.runs, hostRowScope)
+  let runs = index.runs
+  const reconcileHosts = new Set<string>()
+  let refreshProjects = false
+  for (const patch of patches) {
+    if (patch.type === 'usage') {
+      runs = applyScopedUsage(runs, hostScopeKey(patch.hostId, patch.project), patch.usage, batch)
+      continue
+    }
+    const { hostId, project } = patch.change
+    const hostState = index.hosts.find((host) => host.id === hostId)
+    if (!hostState || !hostState.loaded) {
+      reconcileHosts.add(hostId)
+      continue
+    }
+    const known = isKnownHostProject?.(hostId, project)
+    if (patch.change.type === 'run' && known === false) refreshProjects = true
+    const result = applyScopedChange(
+      runs,
+      patch.change,
+      {
+        scope: hostScopeKey(hostId, project),
+        id: changeId(patch.change),
+        inScope: (row) => row.hostId === hostId && row.projectId === project,
+        truncated: hostState.truncated.includes(project),
+        perProjectLimit: hostState.perProjectLimit,
+        // Keep new rows of a newly added host project instead of dropping them and looping `?hostId=`;
+        // `refreshProjects` triggers a single exact `/hosts/projects` refresh for metadata.
+        isKnownScope: () => true,
+        buildRow: (run) => ({ hostId, projectId: project, ...run }),
+      },
+      batch,
+    )
+    runs = result.runs
+    if (result.reconcile) reconcileHosts.add(hostId)
+  }
+  const next = runs === index.runs ? index : { ...index, runs }
+  return { index: next, reconcile: false, reconcileHosts: [...reconcileHosts], refreshProjects }
 }
 
 /**
@@ -135,52 +313,97 @@ export function applyIndexChange(
   change: IndexChange,
   registry?: ReadonlySet<string>,
 ): IndexPatch {
-  return applyChange(index, change, registry, new IndexBatch(index.runs))
+  return applyLocalChange(index, change, registry, new IndexBatch(index.runs, localRowScope))
 }
 
-function applyChange(index: RunsIndexResponse, change: IndexChange, registry: ReadonlySet<string> | undefined, batch: IndexBatch): IndexPatch {
-  const { project } = change
-  const at = batch.at(project, changeId(change))
-  const previous = at >= 0 ? index.runs[at] : undefined
-  const truncated = index.truncated.includes(project)
+export function applyHostsIndexChange(
+  index: HostsRunsIndexResponse,
+  change: HostIndexChange,
+  isKnownHostProject?: HostProjectKnown,
+): HostsIndexPatch {
+  return applyHostsIndexBatch(index, [{ type: 'change', change }], isKnownHostProject)
+}
+
+interface ScopedChangeRule<R extends RunIndexEntry> {
+  scope: string
+  id: string
+  inScope: (row: R) => boolean
+  truncated: boolean
+  perProjectLimit: number | undefined
+  isKnownScope: () => boolean
+  buildRow: (run: RunSummary) => R
+}
+
+function applyScopedChange<R extends RunIndexEntry>(
+  runs: R[],
+  change: { type: 'run'; run: RunSummary } | { type: 'deleted'; id: string },
+  rule: ScopedChangeRule<R>,
+  batch: IndexBatch<R>,
+): { runs: R[]; reconcile: boolean } {
+  const at = batch.at(rule.scope, rule.id)
+  const previous = at >= 0 ? runs[at] : undefined
 
   if (change.type === 'deleted') {
-    if (!previous) return { index, reconcile: false }
+    if (!previous) return { runs, reconcile: false }
     return {
-      index: withRuns(index, batch.remove(at)),
-      reconcile: truncated && previous.archived,
+      runs: batch.remove(at),
+      reconcile: rule.truncated && previous.archived,
     }
   }
 
   const { run } = change
   if (run.delegation?.role === 'worker') {
-    return previous ? { index: withRuns(index, batch.remove(at)), reconcile: false } : { index, reconcile: false }
+    return previous ? { runs: batch.remove(at), reconcile: false } : { runs, reconcile: false }
   }
-  if (!previous && !isKnownProject(index, project, registry)) return { index, reconcile: true }
+  if (!previous && !rule.isKnownScope()) return { runs, reconcile: true }
 
-  const row = replaceEqualDeep(previous, { projectId: project, ...run } satisfies RunIndexEntry) as RunIndexEntry
+  const row = replaceEqualDeep(previous, rule.buildRow(run)) as R
   if (previous) {
-    if (row === previous) return { index, reconcile: false }
-    const runs = batch.replace(at, row)
+    if (row === previous) return { runs, reconcile: false }
+    const nextRuns = batch.replace(at, row)
     // Archive or unarchive: the window of a truncated project moves; a project that was complete
     // becomes truncated once it holds more archived rows than the window.
     const boundary = previous.archived !== row.archived
-      && (truncated || archivedCount(runs, project) > index.perProjectLimit)
-    return { index: withRuns(index, runs), reconcile: boundary }
+      && (rule.truncated || (rule.perProjectLimit !== undefined && archivedCount(nextRuns, rule.inScope) > rule.perProjectLimit))
+    return { runs: nextRuns, reconcile: boundary }
   }
-  if (truncated) return applyToTruncatedWindow(index, row, batch)
-  const runs = batch.insert(row)
+  if (rule.truncated) return applyToTruncatedWindow(runs, row, rule.inScope, batch)
+  const nextRuns = batch.insert(row)
   return {
-    index: withRuns(index, runs),
-    reconcile: row.archived && archivedCount(runs, project) > index.perProjectLimit,
+    runs: nextRuns,
+    reconcile: row.archived && rule.perProjectLimit !== undefined && archivedCount(nextRuns, rule.inScope) > rule.perProjectLimit,
   }
 }
 
+function applyLocalChange(
+  index: RunsIndexResponse,
+  change: IndexChange,
+  registry: ReadonlySet<string> | undefined,
+  batch: IndexBatch<RunIndexEntry>,
+): IndexPatch {
+  const { project } = change
+  const result = applyScopedChange(
+    index.runs,
+    change,
+    {
+      scope: project,
+      id: changeId(change),
+      inScope: (row) => row.projectId === project,
+      truncated: index.truncated.includes(project),
+      perProjectLimit: index.perProjectLimit,
+      isKnownScope: () => isKnownProject(index, project, registry),
+      buildRow: (run) => ({ projectId: project, ...run }),
+    },
+    batch,
+  )
+  return { index: result.runs === index.runs ? index : withRuns(index, result.runs), reconcile: result.reconcile }
+}
+
 /** The `createdAt` of the oldest archived row a truncated project still holds: the window edge. */
-function windowEdge(runs: readonly RunIndexEntry[], project: string): string | undefined {
+function windowEdge<R extends RunIndexEntry>(runs: readonly R[], inScope: (row: R) => boolean): string | undefined {
   let edge: string | undefined
   for (const row of runs) {
-    if (row.projectId === project && row.archived && (edge === undefined || row.createdAt < edge)) edge = row.createdAt
+    if (inScope(row) && row.archived && (edge === undefined || row.createdAt < edge)) edge = row.createdAt
   }
   return edge
 }
@@ -197,11 +420,16 @@ function windowEdge(runs: readonly RunIndexEntry[], project: string): string | u
  *
  * With no held archived row there is no edge, so an unarchived row reconciles to stay honest.
  */
-function applyToTruncatedWindow(index: RunsIndexResponse, row: RunIndexEntry, batch: IndexBatch): IndexPatch {
-  const edge = windowEdge(index.runs, row.projectId)
+function applyToTruncatedWindow<R extends RunIndexEntry>(
+  runs: R[],
+  row: R,
+  inScope: (candidate: R) => boolean,
+  batch: IndexBatch<R>,
+): { runs: R[]; reconcile: boolean } {
+  const edge = windowEdge(runs, inScope)
   const insideWindow = edge !== undefined && row.createdAt > edge
-  if (row.archived && !insideWindow) return { index, reconcile: false }
-  return { index: withRuns(index, batch.insert(row)), reconcile: row.archived || edge === undefined || row.createdAt < edge }
+  if (row.archived && !insideWindow) return { runs, reconcile: false }
+  return { runs: batch.insert(row), reconcile: row.archived || edge === undefined || row.createdAt < edge }
 }
 
 /**
@@ -213,26 +441,60 @@ export function applyIndexUsage(
   project: string,
   usage: Readonly<Record<string, ProcessUsage>>,
 ): RunsIndexResponse {
-  return applyUsage(index, project, usage, new IndexBatch(index.runs))
+  return applyLocalUsage(index, project, usage, new IndexBatch(index.runs, localRowScope))
 }
 
-function applyUsage(index: RunsIndexResponse, project: string, usage: Readonly<Record<string, ProcessUsage>>, batch: IndexBatch): RunsIndexResponse {
+export function applyHostsIndexUsage(
+  index: HostsRunsIndexResponse,
+  hostId: string,
+  project: string,
+  usage: Readonly<Record<string, ProcessUsage>>,
+): HostsRunsIndexResponse {
+  return applyHostsIndexBatch(index, [{ type: 'usage', hostId, project, usage }]).index
+}
+
+function applyScopedUsage<R extends RunIndexEntry>(
+  runs: R[],
+  scope: string,
+  usage: Readonly<Record<string, ProcessUsage>>,
+  batch: IndexBatch<R>,
+): R[] {
   let changed = false
-  index.runs.forEach((row, at) => {
-    if (row.projectId !== project) return
-    const sample = usage[row.id]
-    if (sample) {
-      const next = replaceEqualDeep(row.usage, sample) as ProcessUsage
-      if (next === row.usage) return
-      batch.replace(at, { ...row, usage: next })
-    } else {
-      if (row.usage === undefined) return
-      const { usage: _dropped, ...rest } = row
-      batch.replace(at, rest)
-    }
+  // 1. Update rows that have a sample in this tick (O(|usage|)).
+  for (const [id, sample] of Object.entries(usage)) {
+    const at = batch.at(scope, id)
+    if (at < 0) continue
+    const row = batch.runs[at]!
+    const next = replaceEqualDeep(row.usage, sample) as ProcessUsage
+    if (next === row.usage) continue
+    batch.replace(at, { ...row, usage: next })
     changed = true
-  })
-  return changed ? withRuns(index, batch.runs) : index
+  }
+  // 2. Clear rows in this scope that previously carried usage and are absent from this tick.
+  const prevLive = batch.liveUsageIds(scope)
+  if (prevLive) {
+    for (const id of [...prevLive]) {
+      if (Object.prototype.hasOwnProperty.call(usage, id)) continue
+      const at = batch.at(scope, id)
+      if (at < 0) continue
+      const row = batch.runs[at]!
+      if (row.usage === undefined) continue
+      const { usage: _dropped, ...rest } = row
+      batch.replace(at, rest as R)
+      changed = true
+    }
+  }
+  return changed ? batch.runs : runs
+}
+
+function applyLocalUsage(
+  index: RunsIndexResponse,
+  project: string,
+  usage: Readonly<Record<string, ProcessUsage>>,
+  batch: IndexBatch<RunIndexEntry>,
+): RunsIndexResponse {
+  const nextRuns = applyScopedUsage(index.runs, project, usage, batch)
+  return nextRuns === index.runs ? index : withRuns(index, nextRuns)
 }
 
 /** A removed project leaves the index whole: its rows, its `truncated` entry and its statuses. */
@@ -247,7 +509,7 @@ export function dropIndexProject(index: RunsIndexResponse, project: string): Run
 }
 
 /** A recorded frame and the generation of the stream that delivered it. */
-export type OverlayEntry = IndexChange & { generation: string }
+export type OverlayEntry<C extends { seq: number } = IndexChange> = C & { generation: string }
 
 /**
  * The frames this document heard, kept until a snapshot of their generation includes them.
@@ -260,26 +522,32 @@ export type OverlayEntry = IndexChange & { generation: string }
  * - `changes`: the newest frame per row key, deletes included (tombstones), each with its own
  *   generation. A merge uses only the entries of the snapshot's generation.
  */
-export interface IndexOverlay {
+export interface IndexOverlay<C extends { seq: number } = IndexChange> {
   stream: string | undefined
   lastStream: string | undefined
   /** The last snapshot generation that disagreed with the stream's. It asks for one
    *  reconciliation, not one per snapshot: the stream's next `ready` settles which is current. */
   mismatch: string | undefined
   floor: number | undefined
-  changes: Map<string, OverlayEntry>
+  changes: Map<string, OverlayEntry<C>>
 }
 
-export function createIndexOverlay(): IndexOverlay {
+export function createIndexOverlay<C extends { seq: number } = IndexChange>(): IndexOverlay<C> {
   return { stream: undefined, lastStream: undefined, mismatch: undefined, floor: undefined, changes: new Map() }
 }
 
 /** A stream `ready`. Another generation than the last one is a reset: frames of other
  *  generations leave. In the same generation, frames up to `seq` may have passed while
- *  detached, so the overlay covers only frames above it. */
-export function overlayReady(overlay: IndexOverlay, generation: string, seq: number): void {
+ *  detached, so the overlay covers only frames above it. When `seq` is omitted (the host index
+ *  has its own seq sequence independent of local `ready.seq`), `floor` resets until the next
+ *  host frame or snapshot establishes it. */
+export function overlayReady<C extends { seq: number }>(
+  overlay: IndexOverlay<C>,
+  generation: string,
+  seq?: number,
+): void {
   if (overlay.lastStream === generation) {
-    overlay.floor = Math.max(overlay.floor ?? seq, seq)
+    overlay.floor = seq === undefined ? undefined : Math.max(overlay.floor ?? seq, seq)
   } else {
     for (const [key, entry] of overlay.changes) if (entry.generation !== generation) overlay.changes.delete(key)
     overlay.floor = seq
@@ -290,8 +558,14 @@ export function overlayReady(overlay: IndexOverlay, generation: string, seq: num
 }
 
 /** A new attachment: until its `ready`, the stream's generation is unknown. */
-export function overlayDetach(overlay: IndexOverlay): void {
+export function overlayDetach<C extends { seq: number }>(overlay: IndexOverlay<C>): void {
   overlay.stream = undefined
+}
+
+function overlayChangeKey(generation: string, change: IndexChange | HostIndexChange): string {
+  return 'hostId' in change
+    ? JSON.stringify([generation, change.hostId, change.project, changeId(change)])
+    : JSON.stringify([generation, change.project, changeId(change)])
 }
 
 /**
@@ -299,23 +573,75 @@ export function overlayDetach(overlay: IndexOverlay): void {
  * overlay then covers only frames from this one on. Returns false, recording nothing, while the
  * stream's generation is unknown.
  */
-export function overlayRecord(overlay: IndexOverlay, change: IndexChange, gap = false): boolean {
+export function overlayRecord<C extends IndexChange | HostIndexChange>(
+  overlay: IndexOverlay<C>,
+  change: C,
+  gap = false,
+): boolean {
   const generation = overlay.stream
   if (generation === undefined) return false
   if (overlay.floor === undefined || gap) overlay.floor = change.seq - 1
-  const key = JSON.stringify([generation, change.project, changeId(change)])
+  const key = overlayChangeKey(generation, change)
   const held = overlay.changes.get(key)
   if (!held || held.seq < change.seq) overlay.changes.set(key, { ...change, generation })
   return true
 }
 
+/** Maximum overlay entries kept in memory without a snapshot; older entries evict and advance `floor`. */
+export const OVERLAY_MAX_ENTRIES = 1_000
+
+/**
+ * Bound overlay memory for long-running sessions (such as the host index, which has no periodic
+ * snapshot): evict the oldest entries above `maxEntries` and raise `overlay.floor` to the highest
+ * evicted `seq` so the coverage invariant ("every frame above floor is in changes") still holds.
+ */
+export function pruneOverlay<C extends { seq: number }>(
+  overlay: IndexOverlay<C>,
+  maxEntries = OVERLAY_MAX_ENTRIES,
+): void {
+  if (overlay.changes.size <= maxEntries) return
+  const entries = [...overlay.changes.entries()].sort((a, b) => a[1].seq - b[1].seq)
+  const excess = entries.length - maxEntries
+  let evictedSeq: number | undefined
+  for (let i = 0; i < excess; i += 1) {
+    const [key, entry] = entries[i]!
+    overlay.changes.delete(key)
+    if (entry.generation === overlay.lastStream) {
+      evictedSeq = evictedSeq === undefined ? entry.seq : Math.max(evictedSeq, entry.seq)
+    }
+  }
+  if (evictedSeq !== undefined) {
+    overlay.floor = overlay.floor === undefined ? evictedSeq : Math.max(overlay.floor, evictedSeq)
+  }
+}
+
 /** A removed project's frames must not bring its rows back at the next snapshot. */
-export function overlayDropProject(overlay: IndexOverlay, project: string): void {
+export function overlayDropProject(overlay: IndexOverlay<IndexChange>, project: string): void {
   for (const [key, change] of overlay.changes) if (change.project === project) overlay.changes.delete(key)
 }
 
-function hasFence(snapshot: RunsIndexResponse): boolean {
+function hasFence(snapshot: { generation?: unknown; eventSeq?: unknown }): snapshot is { generation: string; eventSeq: number } {
   return typeof snapshot.generation === 'string' && typeof snapshot.eventSeq === 'number'
+}
+
+/** Shared generation & floor check for full index snapshots. */
+function fenceSnapshot<C extends { seq: number }>(
+  overlay: IndexOverlay<C>,
+  generation: string,
+  eventSeq: number,
+):
+  | { mismatch: true; first: boolean }
+  | { mismatch: false; covered: boolean; missed: boolean; own: Array<[string, OverlayEntry<C>]>; newer: OverlayEntry<C>[] } {
+  if (overlay.stream !== undefined && overlay.stream !== generation) {
+    const first = overlay.mismatch !== generation
+    overlay.mismatch = generation
+    return { mismatch: true, first }
+  }
+  const covered = overlay.lastStream === generation && overlay.floor !== undefined
+  const missed = covered && eventSeq < overlay.floor!
+  const own = [...overlay.changes.entries()].filter(([, entry]) => entry.generation === generation)
+  const newer = own.map(([, entry]) => entry).filter((entry) => entry.seq > eventSeq).sort((a, b) => a.seq - b.seq)
+  return { mismatch: false, covered, missed, own, newer }
 }
 
 /**
@@ -331,29 +657,193 @@ function hasFence(snapshot: RunsIndexResponse): boolean {
  *   overlay no longer holds: the result asks for one more reconciliation.
  */
 export function mergeIndexSnapshot(
-  overlay: IndexOverlay,
+  overlay: IndexOverlay<IndexChange>,
   snapshot: RunsIndexResponse,
   registry?: ReadonlySet<string>,
 ): IndexPatch {
   if (!hasFence(snapshot)) return { index: snapshot, reconcile: false }
   const { generation, eventSeq } = snapshot
-  if (overlay.stream !== undefined && overlay.stream !== generation) {
-    const first = overlay.mismatch !== generation
-    overlay.mismatch = generation
-    return { index: snapshot, reconcile: first }
+  const fenced = fenceSnapshot(overlay, generation, eventSeq)
+  if (fenced.mismatch) return { index: snapshot, reconcile: fenced.first }
+  const applied = applyIndexBatch(
+    snapshot,
+    fenced.newer.map((change) => ({ type: 'change', change })),
+    registry,
+  )
+  for (const [key, entry] of fenced.own) if (entry.seq <= eventSeq) overlay.changes.delete(key)
+  if (fenced.covered && !fenced.missed) overlay.floor = eventSeq
+  return { index: applied.index, reconcile: fenced.missed || applied.reconcile }
+}
+
+/** Fence a full `GET /api/v1/hosts/runs-index` snapshot using the same overlay rules. */
+export function mergeHostsIndexSnapshot(
+  overlay: IndexOverlay<HostIndexChange>,
+  snapshot: HostsRunsIndexResponse,
+  isKnownHostProject?: HostProjectKnown,
+): HostsIndexPatch {
+  if (!hasFence(snapshot)) return { index: snapshot, reconcile: false, reconcileHosts: [] }
+  const { generation, eventSeq } = snapshot
+  const fenced = fenceSnapshot(overlay, generation, eventSeq)
+  if (fenced.mismatch) return { index: snapshot, reconcile: fenced.first, reconcileHosts: [] }
+  const applied = applyHostsIndexBatch(
+    snapshot,
+    fenced.newer.map((change) => ({ type: 'change', change })),
+    isKnownHostProject,
+  )
+  for (const [key, entry] of fenced.own) if (entry.seq <= eventSeq) overlay.changes.delete(key)
+  if (fenced.covered && !fenced.missed) overlay.floor = eventSeq
+  else if (overlay.lastStream === generation && overlay.floor === undefined) overlay.floor = eventSeq
+  return {
+    index: applied.index,
+    reconcile: fenced.missed,
+    reconcileHosts: applied.reconcileHosts,
+    refreshProjects: applied.refreshProjects,
   }
-  const covered = overlay.lastStream === generation && overlay.floor !== undefined
-  const missed = covered && eventSeq < overlay.floor!
-  let index = snapshot
-  let reconcile = missed
-  const own = [...overlay.changes.entries()].filter(([, entry]) => entry.generation === generation)
-  const newer = own.map(([, entry]) => entry).filter((entry) => entry.seq > eventSeq).sort((a, b) => a.seq - b.seq)
-  for (const change of newer) {
-    const patch = applyIndexChange(index, change, registry)
-    index = patch.index
-    reconcile ||= patch.reconcile
+}
+
+/**
+ * Reuse unchanged row object references from `previous` when merging a fresh HTTP snapshot so
+ * `structuralSharing: false` keeps WeakMap caches warm and avoids re-rendering unchanged rows.
+ */
+function reuseUnchangedRuns<R extends RunIndexEntry>(
+  previous: readonly R[],
+  incoming: R[],
+  scopeOf: (row: R) => string,
+): R[] {
+  if (previous.length === 0) return incoming
+  const positions = cachedPositions.get(previous) ?? buildIndexTables(previous, scopeOf).positions
+  let sameArray = previous.length === incoming.length
+  let reusedAny = false
+  const out: R[] = []
+  for (let i = 0; i < incoming.length; i += 1) {
+    const row = incoming[i]!
+    const prevAt = positions.get(scopeOf(row))?.get(row.id)
+    const prevRow = prevAt !== undefined ? previous[prevAt] : undefined
+    const shared = prevRow !== undefined ? (replaceEqualDeep(prevRow, row) as R) : row
+    if (shared === prevRow) reusedAny = true
+    if (sameArray && shared !== previous[i]) sameArray = false
+    out.push(shared)
   }
-  for (const [key, entry] of own) if (entry.seq <= eventSeq) overlay.changes.delete(key)
-  if (covered && !missed) overlay.floor = eventSeq
-  return { index, reconcile }
+  if (sameArray) return previous as R[]
+  return reusedAny ? out : incoming
+}
+
+/** Preserve unchanged row, status-map, and truncated-list references across local index HTTP polls. */
+export function reuseSnapshotIdentity(
+  previous: RunsIndexResponse | undefined,
+  incoming: RunsIndexResponse,
+): RunsIndexResponse {
+  if (!previous || previous.generation !== incoming.generation) return incoming
+  const runs = reuseUnchangedRuns(previous.runs, incoming.runs, localRowScope)
+  const referenceStatuses = replaceEqualDeep(previous.referenceStatuses, incoming.referenceStatuses)
+  const truncated = replaceEqualDeep(previous.truncated, incoming.truncated)
+  if (
+    runs === previous.runs
+    && referenceStatuses === previous.referenceStatuses
+    && truncated === previous.truncated
+    && incoming.perProjectLimit === previous.perProjectLimit
+    && incoming.eventSeq === previous.eventSeq
+  ) {
+    return previous
+  }
+  if (runs === incoming.runs && referenceStatuses === incoming.referenceStatuses && truncated === incoming.truncated) {
+    return incoming
+  }
+  return { ...incoming, runs, referenceStatuses, truncated }
+}
+
+/** Preserve unchanged row and host-state references across remote-hosts index HTTP polls and slices. */
+export function reuseHostsSnapshotIdentity(
+  previous: HostsRunsIndexResponse | undefined,
+  incoming: HostsRunsIndexResponse,
+): HostsRunsIndexResponse {
+  if (!previous || previous.generation !== incoming.generation) return incoming
+  const runs = reuseUnchangedRuns(previous.runs, incoming.runs, hostRowScope)
+  const hosts = replaceEqualDeep(previous.hosts, incoming.hosts)
+  if (
+    runs === previous.runs
+    && hosts === previous.hosts
+    && incoming.eventSeq === previous.eventSeq
+    && incoming.warning === previous.warning
+  ) {
+    return previous
+  }
+  if (runs === incoming.runs && hosts === incoming.hosts) return incoming
+  return { ...incoming, runs, hosts }
+}
+
+/** Merge two `createdAt`-descending lists in O(n + m), preserving existing row object references. */
+function mergeSortedByCreatedAt(
+  kept: readonly HostRunIndexEntry[],
+  incoming: readonly HostRunIndexEntry[],
+): HostRunIndexEntry[] {
+  if (incoming.length === 0) return kept as HostRunIndexEntry[]
+  if (kept.length === 0) return [...incoming]
+  const out: HostRunIndexEntry[] = []
+  let i = 0
+  let j = 0
+  while (i < kept.length && j < incoming.length) {
+    if ((kept[i]!.createdAt ?? '') >= incoming[j]!.createdAt) out.push(kept[i++]!)
+    else out.push(incoming[j++]!)
+  }
+  while (i < kept.length) out.push(kept[i++]!)
+  while (j < incoming.length) out.push(incoming[j++]!)
+  return out
+}
+
+/**
+ * Merge a per-host `GET /api/v1/hosts/runs-index?hostId=<id>` answer into an existing full index.
+ * A generation change escalates to a full reconciliation; otherwise only `hostId`'s state, rows,
+ * and overlay entries are updated, leaving `current.eventSeq` (the full-snapshot watermark) and
+ * every other host's rows untouched by reference.
+ */
+export function mergeHostIndexSlice(
+  current: HostsRunsIndexResponse,
+  slice: HostsRunsIndexResponse,
+  hostId: string,
+  overlay: IndexOverlay<HostIndexChange>,
+  isKnownHostProject?: HostProjectKnown,
+): { index: HostsRunsIndexResponse; fullReconcile: boolean; reconcileHosts: string[] } {
+  if (slice.generation !== current.generation || (overlay.stream !== undefined && overlay.stream !== slice.generation)) {
+    return { index: current, fullReconcile: true, reconcileHosts: [] }
+  }
+  const ownForHost = [...overlay.changes.entries()].filter(
+    ([, entry]) => entry.generation === slice.generation && entry.hostId === hostId,
+  )
+  const newer = ownForHost
+    .map(([, entry]) => entry)
+    .filter((entry) => entry.seq > slice.eventSeq)
+    .sort((a, b) => a.seq - b.seq)
+  const patchedSlice = applyHostsIndexBatch(
+    slice,
+    newer.map((change) => ({ type: 'change', change })),
+    isKnownHostProject,
+  )
+  for (const [key, entry] of ownForHost) if (entry.seq <= slice.eventSeq) overlay.changes.delete(key)
+
+  const nextHost = patchedSlice.index.hosts.find((host) => host.id === hostId)
+  const hadHost = current.hosts.some((host) => host.id === hostId)
+  const hosts = nextHost
+    ? hadHost
+      ? current.hosts.map((host) => (host.id === hostId ? nextHost : host))
+      : [...current.hosts, nextHost]
+    : current.hosts.filter((host) => host.id !== hostId)
+
+  const keptRuns = current.runs.filter((row) => row.hostId !== hostId)
+  const sliceRuns = patchedSlice.index.runs.filter((row) => row.hostId === hostId)
+  const runs = mergeSortedByCreatedAt(keptRuns, sliceRuns)
+
+  return {
+    index: {
+      runs,
+      hosts,
+      generation: current.generation,
+      // Never raise the full-index watermark from a single-host slice: other hosts have not been
+      // refreshed to `slice.eventSeq`, and raising it would cause an older full repair to be dropped.
+      eventSeq: current.eventSeq,
+      ...(slice.warning !== undefined ? { warning: slice.warning } : {}),
+    },
+    fullReconcile: false,
+    reconcileHosts: patchedSlice.reconcileHosts,
+  }
 }

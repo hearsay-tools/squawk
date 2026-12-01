@@ -13,7 +13,7 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
  * group must read that SAME entry, or its list and needs-you badge freeze at whatever the
  * expand-time fetch answered. The fetch itself still goes to the explicitly named project.
  */
-export type ProjectAddress = Readonly<{ projectId: string; cacheScope: string }>
+export type ProjectAddress = Readonly<{ projectId: string; cacheScope: string; hostId?: string | undefined }>
 /**
  * The global Tasks page stands outside every `/p/:projectId`, so `queryScope()` would send the
  * BOOT project's id for a row that belongs to another project, and the archive would either 404
@@ -29,12 +29,20 @@ export type ProjectAddress = Readonly<{ projectId: string; cacheScope: string }>
  */
 export type RunAddress = ProjectAddress & Readonly<{ runId: string }>
 
-type AddressOptions = { projectId?: string | undefined; cacheScope?: string | undefined; boot?: boolean }
+type AddressOptions = {
+  projectId?: string | undefined
+  cacheScope?: string | undefined
+  boot?: boolean
+  hostId?: string | undefined
+}
 
 /** Capture before asynchronous work; only callers that explicitly need late scope pass a getter. */
 export function projectAddress(options: AddressOptions = {}): ProjectAddress {
   const projectId = options.projectId ?? queryScope()
-  return { projectId, cacheScope: options.cacheScope ?? (options.boot ? 'default' : projectId) }
+  const cacheScope = options.cacheScope ?? (options.boot ? 'default' : projectId)
+  return options.hostId === undefined
+    ? { projectId, cacheScope }
+    : { projectId, cacheScope, hostId: options.hostId }
 }
 
 export function runAddress(runId: string, options: AddressOptions = {}): RunAddress {

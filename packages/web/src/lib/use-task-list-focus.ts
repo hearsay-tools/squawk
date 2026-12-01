@@ -1,4 +1,5 @@
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { taskRowKey } from '@/lib/task-model'
 
 /** A layout swap replaces row controls. Restore focus only if that swap removed its owner. */
 export const TaskListFocusContext = createContext<{ focused: string | null; revision: unknown; registerList: ((id: symbol, keys: readonly string[] | null) => void) | undefined } | null>(null)
@@ -20,15 +21,15 @@ export function useTaskListFocus(layout: string, revision?: unknown, onFocused?:
   const membership = useRef(contains)
   useLayoutEffect(() => { membership.current = contains })
   const ref = useRef<HTMLDivElement>(null)
-  const focused = useRef<{ element: HTMLElement; runId: string; project: string | undefined; control: string | null; label: string | null; tag: string } | null>(null)
+  const focused = useRef<{ element: HTMLElement; runId: string; project: string | undefined; hostId: string | undefined; control: string | null; label: string | null; tag: string } | null>(null)
   const onFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
     const element = event.target as HTMLElement
     const row = element.closest<HTMLElement>('[data-run-id]')
     focused.current = row ? {
-      element, runId: row.dataset.runId!, project: row.dataset.project, control: element.dataset.taskControl ?? null,
+      element, runId: row.dataset.runId!, project: row.dataset.project, hostId: row.dataset.hostId, control: element.dataset.taskControl ?? null,
       label: element.getAttribute('aria-label'), tag: element.tagName,
     } : null
-    onFocused?.(row ? row.dataset.project ? `${row.dataset.project}/${row.dataset.runId}` : row.dataset.runId! : null)
+    onFocused?.(row ? taskRowKey(row.dataset.project, row.dataset.runId!, row.dataset.hostId) : null)
   }
   const onBlurCapture = (event: FocusEvent<HTMLDivElement>) => {
     const element = event.target as HTMLElement
@@ -48,12 +49,12 @@ export function useTaskListFocus(layout: string, revision?: unknown, onFocused?:
       if (focused.current === previous) { focused.current = null; onFocused?.(null) }
     }
     const restore = () => {
-      const key = previous.project ? `${previous.project}/${previous.runId}` : previous.runId
+      const key = taskRowKey(previous.project, previous.runId, previous.hostId)
       if (membership.current && !membership.current(key)) { clear(); return true }
       // A user focus move takes precedence over a pending layout restoration.
       if (document.activeElement !== document.body || previous.element.isConnected) { clear(); return true }
       const rows = [...(ref.current?.querySelectorAll<HTMLElement>('[data-run-id]') ?? [])]
-        .filter((element) => element.dataset.runId === previous.runId && element.dataset.project === previous.project)
+        .filter((element) => element.dataset.runId === previous.runId && element.dataset.project === previous.project && element.dataset.hostId === previous.hostId)
       const controls = rows.flatMap((row) => [...row.querySelectorAll<HTMLElement>('a,button,input')])
       const same = controls.find((element) => previous.control
         ? element.dataset.taskControl === previous.control

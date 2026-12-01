@@ -1,7 +1,16 @@
-import { GlobalTasksEmptyState, GlobalTasksLoadError, OtherProjects, TruncatedNotice } from './global-tasks-states'
+import {
+  BulkActionErrorAlert,
+  GlobalTasksEmptyState,
+  GlobalTasksLoadError,
+  HostIndexStatusStrip,
+  OtherProjects,
+  TruncatedNotice,
+  type HostIndexStatusEntry,
+} from './global-tasks-states'
 import { FilterBar, panelFacetCount } from './global-tasks-filter-bar'
+import { useGlobalBulkActions, useRemoteHostsData } from './global-tasks-hosts'
 import { TaskListFocusBoundary } from '@/components/task-list-items'
-import { projectAddress, runAddress } from '@/api/run-address'
+import { runAddress } from '@/api/run-address'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import './task-lists.css'
 import {
@@ -19,42 +28,42 @@ import {
   TablePage,
   pageShellDensity,
 } from '@/components/page-shell'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { PlusIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Link } from 'react-router'
-import { archiveFinished, archiveRun, markAllRunsSeen, pinRun, setRunRead } from '@/api/client'
+import { archiveRun, formatApiError, pinRun, setRunRead } from '@/api/client'
 import {
-  queryKeys,
   rememberReferenceStatuses,
   useAutomationNames,
   useHealth,
   useProjects,
   useRunsIndex,
-  workspaceQueryKeys,
+  type ReferenceStatusRequest,
 } from '@/api/queries'
 import { useRunners } from '@/api/runners'
-import type { ProjectsResponse, RunIndexEntry, RunnersResponse } from '@open-mercato/cezar-api-client'
+import type {
+  ProjectsResponse,
+  RunIndexEntry,
+  RunnersResponse,
+} from '@open-mercato/cezar-api-client'
 import { Count } from '@/components/data-primitives'
+import { HostBadge } from '@/components/host-state-pill'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusGroupSection } from '@/components/task-status-groups'
 import { TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
-import {
-  finishedRunCount,
-  isOwnRepoReference,
-  taskReferences,
-} from '@/lib/tasks-table'
+import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
 import {
   NO_FILTERS,
+  LOCAL_HOST_FILTER,
   filterGlobalTasks,
   urlStateFromSearchParams,
   urlStateToSearchParams,
   groupGlobalTasks,
   hasActiveFilters,
-  tagValuesOf,
   tasksExcludingFacet,
   toGlobalTasks,
   toggleFacetValue,
@@ -67,16 +76,13 @@ import {
   type GroupBy,
   type TaskGroup,
 } from '@/lib/global-tasks'
+import { hostProjectHref, isHostPrefixed } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
-import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import { unifiedTableColumns, type NormalizedExpandedColumns } from '@/lib/task-columns'
 import { BUCKET_ORDER, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
   groupIndexedTasks,
-  groupMembers,
-  matchesOrigin,
-  originAutomationFlag,
   originCounts,
   rowTasks,
   type TaskOrigin,
@@ -94,25 +100,22 @@ import { cn } from '@/lib/utils'
 const RUNS_INDEX_POLL_MS = 15_000
 /** Search input debounce before updating the URL. */
 const QUERY_DEBOUNCE_MS = 250
-/** Archivable statuses — outcomes, not human gates. */
-const ARCHIVABLE_STATUSES: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled'])
+type IndexedRunTarget = { hostId?: string | undefined; projectId: string; runId: string }
 
-type IndexedRunTarget = { projectId: string; runId: string }
-
-/** Archive (or restore) one indexed run in its own project. */
+/** Archive (or restore) one indexed run in its own host and project. */
 function useArchiveIndexedRun() {
   return useIndexedRunMutation({
-    request: ({ projectId, runId, archived }: IndexedRunTarget & { archived: boolean }) =>
-      archiveRun(runAddress(runId, { projectId }), archived),
+    request: ({ hostId, projectId, runId, archived }: IndexedRunTarget & { archived: boolean }) =>
+      archiveRun(runAddress(runId, { projectId, hostId }), archived),
     patch: ({ archived }) => (run) => ({ ...run, archived }),
   })
 }
 
-/** Mark one indexed run read or unread in its own project. */
+/** Mark one indexed run read or unread in its own host and project. */
 function useReadIndexedRun() {
   return useIndexedRunMutation({
-    request: ({ projectId, runId, read }: IndexedRunTarget & { read: boolean }) =>
-      setRunRead(runAddress(runId, { projectId }), read),
+    request: ({ hostId, projectId, runId, read }: IndexedRunTarget & { read: boolean }) =>
+      setRunRead(runAddress(runId, { projectId, hostId }), read),
     patch:
       ({ read }) =>
       (run) => {
@@ -123,11 +126,11 @@ function useReadIndexedRun() {
   })
 }
 
-/** Pin or unpin one indexed run in its own project. */
+/** Pin or unpin one indexed run in its own host and project. */
 function usePinIndexedRun() {
   return useIndexedRunMutation({
-    request: ({ projectId, runId, pinned }: IndexedRunTarget & { pinned: boolean }) =>
-      pinRun(runAddress(runId, { projectId }), pinned),
+    request: ({ hostId, projectId, runId, pinned }: IndexedRunTarget & { pinned: boolean }) =>
+      pinRun(runAddress(runId, { projectId, hostId }), pinned),
     patch: ({ pinned }) => (run) => ({ ...run, pinned }),
   })
 }
@@ -143,68 +146,30 @@ function useIndexedRunMutation<V extends IndexedRunTarget>({
   return useMutation({
     mutationFn: request,
     onMutate: (variables: V) =>
-      writer.patchIndex(runAddress(variables.runId, { projectId: variables.projectId }), () =>
+      writer.patchIndex(runAddress(variables.runId, { projectId: variables.projectId, hostId: variables.hostId }), () =>
         patch(variables),
       ),
     onError: (error: Error, _variables, context) => {
       context?.rollback()
-      toast(error.message, { tone: 'danger' })
+      toast(formatApiError(error), { tone: 'danger' })
     },
-    onSettled: (_data, _error, { projectId, runId }, context) => {
+    onSettled: (_data, _error, { hostId, projectId, runId }, context) => {
       if (context) context.settle()
-      else writer.invalidateAfter('indexed', runAddress(runId, { projectId }))
+      else writer.invalidateAfter('indexed', runAddress(runId, { projectId, hostId }))
     },
-  })
-}
-
-/**
- * Bulk cross-project sweep helper: fires one project-scoped request per affected project in
- * parallel, surfaces any rejection, and invalidates the workspace runs index.
- */
-async function runAcrossProjects(
-  projectIds: readonly string[],
-  action: (projectId: string) => Promise<unknown>,
-): Promise<void> {
-  if (projectIds.length === 0) return
-  const results = await Promise.allSettled(projectIds.map((projectId) => action(projectId)))
-  const firstFailure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-  if (firstFailure) {
-    const message = firstFailure.reason instanceof Error ? firstFailure.reason.message : String(firstFailure.reason)
-    throw new Error(message)
-  }
-}
-
-/**
- * Filter loaded tasks to the bulk-action scope: active origin plus any selected Project or Tag
- * filter. Search text and status/workflow facets do not narrow bulk actions.
- */
-function selectBulkScopeTasks(
-  tasks: readonly GlobalTask[],
-  origin: TaskOrigin,
-  filters: GlobalTaskFilters,
-): GlobalTask[] {
-  const projectSet = filters.projects && filters.projects.length > 0 ? new Set(filters.projects) : undefined
-  const tagSet =
-    filters.tags.length > 0 ? new Set(filters.tags.map((tag) => tag.toLowerCase())) : undefined
-  return tasks.filter((task) => {
-    if (!matchesOrigin(task.run, origin)) return false
-    if (projectSet && !projectSet.has(task.run.projectId)) return false
-    if (tagSet) {
-      const taskTags = tagValuesOf(task)
-      if (!taskTags.some((tag) => tagSet.has(tag.toLowerCase()))) return false
-    }
-    return true
   })
 }
 
 function globalTasksHeader({
   projectCount,
+  hostCount,
   projectsPending,
   newTaskProject,
   status,
   secondaryActions,
 }: {
   projectCount: number
+  hostCount: number
   projectsPending: boolean
   newTaskProject: string | null | undefined
   status: React.ReactNode
@@ -215,9 +180,10 @@ function globalTasksHeader({
     status: (
       <TaskHeaderStatus
         scope={
-          projectCount > 0 ? (
+          projectCount > 0 || hostCount > 0 ? (
             <span className="tabular-nums">
               {projectCount} {projectCount === 1 ? 'project' : 'projects'}
+              {hostCount > 0 ? ` · ${hostCount} ${hostCount === 1 ? 'host' : 'hosts'}` : ''}
             </span>
           ) : null
         }
@@ -301,76 +267,6 @@ function globalTasksSparseFooter(
  * `<TaskBulkActions>`, and `<TaskTable />` primitives with Project Tasks, adding automatic project
  * badges, cross-project pinning, column selection, and origin+Project/Tag-scoped bulk actions.
  */
-function useGlobalBulkActions({
-  tasks,
-  origin,
-  filters,
-}: {
-  tasks: readonly GlobalTask[]
-  origin: TaskOrigin
-  filters: GlobalTaskFilters
-}) {
-  const queryClient = useQueryClient()
-  const bulkScopeTasks = React.useMemo(
-    () => selectBulkScopeTasks(tasks, origin, filters),
-    [tasks, origin, filters],
-  )
-  const bulkRuns = React.useMemo(() => bulkScopeTasks.map((task) => task.run), [bulkScopeTasks])
-  const unread = React.useMemo(() => unreadDoneCount(bulkRuns), [bulkRuns])
-  const finished = React.useMemo(() => finishedRunCount(bulkRuns), [bulkRuns])
-
-  const invalidate = React.useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex })
-    void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-  }, [queryClient])
-
-  const markAllRead = useMutation({
-    mutationFn: (projectIds: readonly string[]) =>
-      runAcrossProjects(projectIds, (projectId) =>
-        markAllRunsSeen(originAutomationFlag(origin), projectAddress({ projectId })),
-      ),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-    onSettled: invalidate,
-  })
-  const archiveAllFinished = useMutation({
-    mutationFn: (projectIds: readonly string[]) =>
-      runAcrossProjects(projectIds, (projectId) =>
-        archiveFinished(projectAddress({ projectId }), undefined, originAutomationFlag(origin)),
-      ),
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-    onSettled: invalidate,
-  })
-
-  const onMarkAllRead = React.useCallback(() => {
-    if (markAllRead.isPending) return
-    const projectIds = [
-      ...new Set(bulkScopeTasks.filter((task) => isUnread(task.run)).map((task) => task.run.projectId)),
-    ]
-    if (projectIds.length > 0) markAllRead.mutate(projectIds)
-  }, [bulkScopeTasks, markAllRead])
-
-  const onArchiveFinished = React.useCallback(() => {
-    if (archiveAllFinished.isPending) return
-    const projectIds = [
-      ...new Set(
-        bulkScopeTasks
-          .filter((task) => !task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status))
-          .map((task) => task.run.projectId),
-      ),
-    ]
-    if (projectIds.length > 0) archiveAllFinished.mutate(projectIds)
-  }, [bulkScopeTasks, archiveAllFinished])
-
-  return {
-    unread,
-    finished,
-    archivePending: archiveAllFinished.isPending,
-    markReadPending: markAllRead.isPending,
-    onMarkAllRead,
-    onArchiveFinished,
-  }
-}
-
 function useGlobalRowActions() {
   const { mutate: mutateArchive, isPending: archivePending } = useArchiveIndexedRun()
   const { mutate: mutateRead, isPending: readPending } = useReadIndexedRun()
@@ -378,19 +274,19 @@ function useGlobalRowActions() {
 
   const onArchive = React.useCallback(
     (item: TaskRowModel, archived: boolean) => {
-      if (item.projectId) mutateArchive({ projectId: item.projectId, runId: item.runId, archived })
+      if (item.projectId) mutateArchive({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, archived })
     },
     [mutateArchive],
   )
   const onSetRead = React.useCallback(
     (item: TaskRowModel, read: boolean) => {
-      if (item.projectId) mutateRead({ projectId: item.projectId, runId: item.runId, read })
+      if (item.projectId) mutateRead({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, read })
     },
     [mutateRead],
   )
   const onTogglePin = React.useCallback(
     (item: TaskRowModel, pinned: boolean) => {
-      if (item.projectId) mutatePin({ projectId: item.projectId, runId: item.runId, pinned })
+      if (item.projectId) mutatePin({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, pinned })
     },
     [mutatePin],
   )
@@ -404,19 +300,34 @@ function useGlobalRowActions() {
 
 export function GlobalTasksRoute() {
   const desktop = useIsDesktop()
+  const hostPrefixed = isHostPrefixed()
   const projects = useProjects()
   const runners = useRunners()
   const health = useHealth()
   const metrics = usageMetricVisibility(health.data)
   const index = useRunsIndex(true, RUNS_INDEX_POLL_MS)
+  const remote = useRemoteHostsData(hostPrefixed)
   const taskTableColumns = useTaskTableColumns()
   const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
   const automations = useAutomationsAvailable()
-  const { filters, groupBy, view } = React.useMemo(
+  const { filters: rawFilters, groupBy, view } = React.useMemo(
     () => urlStateFromSearchParams(searchParams, automations),
     [searchParams, automations],
   )
+  // Ignore `?host=` under `/h/<id>` or after host discovery confirms no matching host exists.
+  // While `/hosts/projects` is still loading or errored, keep the requested host filter so local
+  // rows never flash into view or become bulk-action targets.
+  const filters = React.useMemo<GlobalTaskFilters>(() => {
+    const requestedHosts = rawFilters.hosts
+    if (!requestedHosts || requestedHosts.length === 0) return rawFilters
+    if (hostPrefixed) return { ...rawFilters, hosts: [] }
+    if (!remote.hostsResolved) return rawFilters
+    if (!remote.hasHosts) return { ...rawFilters, hosts: [] }
+    const validIds = new Set<string>([LOCAL_HOST_FILTER, ...remote.savedHosts.map((host) => host.id)])
+    const validHosts = requestedHosts.filter((id) => validIds.has(id))
+    return validHosts.length === requestedHosts.length ? rawFilters : { ...rawFilters, hosts: validHosts }
+  }, [rawFilters, hostPrefixed, remote.hostsResolved, remote.hasHosts, remote.savedHosts])
   const now = useNow(30_000)
 
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
@@ -443,26 +354,54 @@ export function GlobalTasksRoute() {
   }, [indexedStatuses])
 
   const registry = React.useMemo(() => projects.data?.projects ?? [], [projects.data])
+  const allProjects = React.useMemo(
+    () => (remote.remoteProjectsFlat.length === 0 ? registry : [...registry, ...remote.remoteProjectsFlat]),
+    [registry, remote.remoteProjectsFlat],
+  )
+  // Count distinct `(hostId, projectId)` pairs across local registry, live host projects, and
+  // cached/stale remote rows so identical ids on different hosts count separately and stale rows
+  // keep their project counted while a host is temporarily disconnected.
+  const projectCount = React.useMemo(() => {
+    if (remote.savedHosts.length === 0) return registry.length
+    const keys = new Set<string>(registry.map((project) => `\u0000${project.id}`))
+    for (const host of remote.savedHosts) {
+      for (const project of host.projects ?? []) keys.add(`${host.id}\u0000${project.id}`)
+    }
+    for (const run of remote.remoteInput?.runs ?? []) keys.add(`${run.hostId}\u0000${run.projectId}`)
+    return keys.size
+  }, [registry, remote.savedHosts, remote.remoteInput])
   const indexRuns = React.useMemo(() => index.data?.runs ?? [], [index.data])
-  const tasks = React.useMemo(() => toGlobalTasks(indexRuns, registry), [indexRuns, registry])
+  const allIndexRuns = React.useMemo(
+    () => (remote.remoteInput ? [...indexRuns, ...remote.remoteInput.runs] : indexRuns),
+    [indexRuns, remote.remoteInput],
+  )
+  const tasks = React.useMemo(
+    () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
+    [indexRuns, registry, remote.remoteInput],
+  )
   const { nameOf, visible, originTotals, statusGroups, folds } = useStatusGroups({
     tasks,
     filters,
     view,
     groupBy,
-    index: indexRuns,
+    index: allIndexRuns,
     automationsOn: automations,
   })
   const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
-  const open = statusGroups.filter((group) => !folds.isCollapsed(group.label))
-  const showReferences =
-    groupBy === 'none'
-      ? open.some((group) =>
-          group.rows.flatMap(rowTasks).some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-        )
-      : groups.some((group) =>
-          group.tasks.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-        )
+  const showReferences = React.useMemo(() => {
+    if (groupBy === 'none') {
+      return statusGroups.some(
+        (group) =>
+          !folds.isCollapsed(group.label) &&
+          group.rows.some((row) =>
+            rowTasks(row).some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
+          ),
+      )
+    }
+    return groups.some((group) =>
+      group.tasks.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
+    )
+  }, [groupBy, statusGroups, groups, folds])
   const origin = filters.origin ?? 'all'
   const tabCounts = React.useMemo(() => {
     const runs = tasks.map((task) => task.run)
@@ -473,20 +412,31 @@ export function GlobalTasksRoute() {
   const bulk = useGlobalBulkActions({ tasks, origin, filters })
   const rowActions = useGlobalRowActions()
 
-  const referenceRequests = React.useMemo(
-    () =>
-      visible.flatMap((task) =>
-        taskReferences(task.run, task.project?.repoUrl)
-          .filter((reference) => isOwnRepoReference(reference, task.project?.repoUrl))
-          .map((reference) => ({
-            projectId: task.run.projectId,
-            kind: reference.kind,
-            number: reference.number,
-          })),
-      ),
-    [visible],
+  const referenceRequests = React.useMemo(() => {
+    const seen = new Set<string>()
+    const out: ReferenceStatusRequest[] = []
+    for (const task of visible) {
+      // Stale remote hosts keep their seeded/remembered statuses without firing gateway calls.
+      if (task.hostStale) continue
+      const refs = ownRepoReferences(task.run, task.project?.repoUrl)
+      for (const reference of refs) {
+        const key = `${task.hostId ?? ''}\u0000${task.run.projectId}\u0000${reference.kind}\u0000${reference.number}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push({
+          ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
+          projectId: task.run.projectId,
+          kind: reference.kind,
+          number: reference.number,
+        })
+      }
+    }
+    return out
+  }, [visible])
+  const truncated = React.useMemo(
+    () => [...truncatedProjectNames(index.data?.truncated ?? [], registry), ...remote.remoteTruncated],
+    [index.data?.truncated, registry, remote.remoteTruncated],
   )
-  const truncated = truncatedProjectNames(index.data?.truncated ?? [], registry)
 
   const toggle = (facet: FacetId, value: string) =>
     setFilters((current) => ({ ...current, [facet]: toggleFacetValue(current[facet] ?? [], value) }))
@@ -528,8 +478,17 @@ export function GlobalTasksRoute() {
     </Button>
   )
 
-  const bulkActionProps = { view, ...bulk }
+  const bulkActionProps = {
+    view,
+    unread: bulk.unread,
+    finished: bulk.finished,
+    archivePending: bulk.archivePending,
+    markReadPending: bulk.markReadPending,
+    onMarkAllRead: bulk.onMarkAllRead,
+    onArchiveFinished: bulk.onArchiveFinished,
+  }
   const newTaskProject = defaultNewTaskProject(projects.data)
+  const unloadedHosts = remote.hostStatusEntries.filter((entry) => entry.kind !== 'stale')
 
   return (
     <TablePage
@@ -542,7 +501,8 @@ export function GlobalTasksRoute() {
       }}
       bodyClassName="gap-3"
       header={globalTasksHeader({
-        projectCount: registry.length,
+        projectCount,
+        hostCount: remote.savedHosts.length,
         projectsPending: awaitingFirstAnswer(projects),
         newTaskProject,
         status: (
@@ -613,10 +573,21 @@ export function GlobalTasksRoute() {
             }}
             groupBy={groupBy}
             onGroupByChange={setGroupBy}
-            projects={registry}
+            projects={allProjects}
+            hosts={remote.hostFilterOptions}
             tasks={tasks}
+            visible={visible}
             view={view}
             automationName={nameOf}
+          />
+
+          <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
+
+          <HostIndexStatusStrip
+            entries={remote.hostStatusEntries}
+            excludedBulkHosts={bulk.excludedBulkHosts}
+            error={remote.statusError}
+            onRetry={remote.retryStatus}
           />
 
           <TruncatedNotice projects={truncated} perProjectLimit={index.data?.perProjectLimit} />
@@ -630,6 +601,7 @@ export function GlobalTasksRoute() {
               view={view}
               filtered={hasActiveFilters(filters)}
               visibleCount={visible.length}
+              unloadedHosts={unloadedHosts}
               referenceRequests={referenceRequests}
               lists={{
                 desktop,
@@ -663,16 +635,20 @@ function GlobalTaskResults({
   view,
   filtered,
   visibleCount,
+  unloadedHosts,
   referenceRequests,
   lists,
 }: {
   view: ListView
   filtered: boolean
   visibleCount: number
+  unloadedHosts: readonly HostIndexStatusEntry[]
   referenceRequests: React.ComponentProps<typeof ReferenceStatusProvider>['requests']
   lists: React.ComponentProps<typeof GroupedTaskLists>
 }) {
-  if (visibleCount === 0) return <GlobalTasksEmptyState view={view} filtered={filtered} />
+  if (visibleCount === 0) {
+    return <GlobalTasksEmptyState view={view} filtered={filtered} unloadedHosts={unloadedHosts} />
+  }
   return (
     <ReferenceStatusProvider requests={referenceRequests}>
       <GroupedTaskLists {...lists} />
@@ -755,33 +731,39 @@ function GroupedTaskLists({
     <>
       {groupBy === 'none'
         ? statusGroups.map((group) => {
-            const members = groupMembers(group)
-            const rows = group.rows.flatMap((row) =>
-              rowTasks(row).map((task) => ({
-                task,
-                queuePosition: task.run.status === 'queued' ? row.queuePosition : null,
-              })),
-            )
+            const collapsed = folds.isCollapsed(group.label)
             return (
               <StatusGroupSection
                 key={group.label}
                 id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
                 label={group.label}
-                count={members.length}
+                count={group.rows.length}
                 tone={headingTone(
                   group.label,
-                  members.map((task) => task.run),
+                  group.label === 'Finished' ? group.rows.map((row) => row.run.run) : [],
                 )}
                 folded={folds.isFolded(group.label)}
-                collapsed={folds.isCollapsed(group.label)}
+                collapsed={collapsed}
                 onToggle={() => folds.toggle(group.label)}
               >
-                <TaskTable
-                  {...sharedTableProps}
-                  items={toModels(rows)}
-                  showHeader={group === open[0]}
-                  showProject
-                />
+                {collapsed ? null : (
+                  <TaskTable
+                    {...sharedTableProps}
+                    items={group.rows.map((row) =>
+                      globalTaskToTaskModel({
+                        task: row.run,
+                        queuePosition: row.run.run.status === 'queued' ? row.queuePosition : null,
+                        runners,
+                        automationName,
+                        now,
+                        showTokens,
+                        showCost,
+                      }),
+                    )}
+                    showHeader={group === open[0]}
+                    showProject
+                  />
+                )}
               </StatusGroupSection>
             )
           })
@@ -794,13 +776,26 @@ function GroupedTaskLists({
               <section key={group.key} data-slot="task-group" data-group-key={group.key}>
                 <h2 className="mb-1.5 flex items-center gap-2 text-[12px] font-semibold tracking-[0.04em] text-soft-foreground uppercase">
                   {groupBy === 'project' ? (
-                    <Link
-                      to={scopeTo(group.key, '/')}
-                      data-slot="group-project-link"
-                      className="hover:text-foreground hover:underline"
-                    >
-                      {group.label}
-                    </Link>
+                    group.hostId !== undefined ? (
+                      <>
+                        <a
+                          href={hostProjectHref(group.hostId, group.projectId ?? group.key)}
+                          data-slot="group-project-link"
+                          className="hover:text-foreground hover:underline"
+                        >
+                          {group.label}
+                        </a>
+                        <HostBadge label={group.hostLabel ?? group.hostId} hostId={group.hostId} className="normal-case tracking-normal" />
+                      </>
+                    ) : (
+                      <Link
+                        to={scopeTo(group.projectId ?? group.key, '/')}
+                        data-slot="group-project-link"
+                        className="hover:text-foreground hover:underline"
+                      >
+                        {group.label}
+                      </Link>
+                    )
                   ) : (
                     group.label
                   )}
@@ -850,26 +845,52 @@ function useStatusGroups({
   filters: GlobalTaskFilters
   view: ListView
   groupBy: GroupBy
-  index: readonly RunIndexEntry[]
+  index: readonly (RunIndexEntry & { hostId?: string | undefined })[]
   automationsOn: boolean
 }) {
-  const automationProjects = React.useMemo(
-    () => [...new Set(tasks.filter((task) => task.run.automationId !== undefined).map((task) => task.run.projectId))],
-    [tasks],
-  )
-  const automationNameIn = useAutomationNames(automationProjects, automationsOn && automationProjects.length > 0)
+  const automationTargets = React.useMemo(() => {
+    const seen = new Map<string, { projectId: string; hostId?: string | undefined }>()
+    for (const task of tasks) {
+      // Stale remote hosts keep their cached state without firing gateway automation reads.
+      if (task.run.automationId === undefined || task.hostStale) continue
+      const key = `${task.hostId ?? ''}\u0000${task.run.projectId}`
+      if (!seen.has(key)) {
+        seen.set(key, {
+          projectId: task.run.projectId,
+          ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
+        })
+      }
+    }
+    return [...seen.values()]
+  }, [tasks])
+  const automationNameIn = useAutomationNames(automationTargets, automationsOn && automationTargets.length > 0)
   const nameOf = React.useCallback(
     (task: GlobalTask) =>
-      task.run.automationId === undefined ? undefined : automationNameIn(task.run.projectId, task.run.automationId),
+      task.run.automationId === undefined
+        ? undefined
+        : automationNameIn(task.run.projectId, task.run.automationId, task.hostId),
     [automationNameIn],
   )
   const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view, nameOf), [tasks, filters, view, nameOf])
-  const originTotals = originCounts(
-    tasksExcludingFacet(tasks, filters, view, 'origin', nameOf).map((task) => task.run),
-    view,
+  const originTotals = React.useMemo(
+    () =>
+      originCounts(
+        (filters.origin === undefined || filters.origin === 'all'
+          ? visible
+          : tasksExcludingFacet(tasks, filters, view, 'origin', nameOf)
+        ).map((task) => task.run),
+        view,
+      ),
+    [tasks, visible, filters, view, nameOf],
   )
-  const statusGroups = groupBy === 'none' ? groupIndexedTasks(visible, view, index) : []
-  const revealed = new Set<BucketLabel>(filters.query.trim() !== '' ? statusGroups.map((group) => group.label) : [])
+  const statusGroups = React.useMemo(
+    () => (groupBy === 'none' ? groupIndexedTasks(visible, view, index) : []),
+    [groupBy, visible, view, index],
+  )
+  const revealed = React.useMemo(
+    () => new Set<BucketLabel>(filters.query.trim() !== '' ? statusGroups.map((group) => group.label) : []),
+    [filters.query, statusGroups],
+  )
   const folds = useTaskListFolds('global', view, revealed)
   return { nameOf, visible, originTotals, statusGroups, folds }
 }

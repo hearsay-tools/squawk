@@ -60,11 +60,15 @@ export class ApiError extends Error {
   /** `POST /runs/:id/worker-destroy`: the work the cleanup refused to delete; a retry with
    *  `discardWork` deletes it (hearsay-tools/squawk#3553). */
   readonly work?: WorkerDestroyWork | undefined
+  /** Remote host id when the request went through `clientForHost(hostId)`. */
+  readonly hostId?: string | undefined
+  /** Human label for `hostId` when known at error time (falling back to `hostId`), for display only. */
+  readonly hostLabel?: string | undefined
 
   constructor(
     status: number,
     message: string,
-    extras: { code?: string | undefined; manual?: string | undefined; command?: string | undefined; exists?: boolean | undefined; work?: WorkerDestroyWork | undefined; cause?: unknown } = {},
+    extras: { code?: string | undefined; manual?: string | undefined; command?: string | undefined; exists?: boolean | undefined; work?: WorkerDestroyWork | undefined; hostId?: string | undefined; hostLabel?: string | undefined; cause?: unknown } = {},
   ) {
     super(message, extras.cause !== undefined ? { cause: extras.cause } : undefined)
     this.name = 'ApiError'
@@ -74,6 +78,8 @@ export class ApiError extends Error {
     this.command = extras.command
     this.exists = extras.exists
     this.work = extras.work
+    this.hostId = extras.hostId
+    this.hostLabel = extras.hostLabel ?? (extras.hostId ? hostLabelFor(extras.hostId) : undefined)
   }
 }
 
@@ -83,6 +89,8 @@ export type ReadOptions = {
   /** Read another project than the active one — only for the functions that say so (the
    *  project-switch existence checks); everything else follows `queryScope()`. */
   projectId?: string | undefined
+  /** Read a remote host through the main server's gateway (`/api/v1/hosts/<hostId>/api/v1/*`). */
+  hostId?: string | undefined
 }
 
 type Json = Record<string, unknown>
@@ -107,8 +115,30 @@ function destroyWork(value: unknown): WorkerDestroyWork | undefined {
   return typeof uncommittedFiles === 'number' && typeof commits === 'number' ? { uncommittedFiles, commits } : undefined
 }
 
-/** Build the ApiError for a non-2xx, preferring the server's own message. */
-export function errorFor(status: number, statusText: string, body: string): ApiError {
+const hostLabelRegistry = new Map<string, string>()
+
+/** Record known host labels so gateway errors name the human label when available. */
+export function registerHostLabels(hosts: readonly { id: string; label: string }[]): void {
+  for (const host of hosts) hostLabelRegistry.set(host.id, host.label)
+}
+
+/** Resolve a host's display label, falling back to its id when not yet loaded. */
+export function hostLabelFor(hostId: string): string {
+  return hostLabelRegistry.get(hostId) ?? hostId
+}
+
+/** Format an error for user-facing display, naming the remote host when an `ApiError` came through a host gateway. */
+export function formatApiError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const host = error.hostLabel ?? (error.hostId ? hostLabelFor(error.hostId) : undefined)
+    if (host && !error.message.startsWith(`${host}: `)) return `${host}: ${error.message}`
+    return error.message
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** Build the ApiError for a non-2xx, keeping `message` as the raw server text and attaching `hostId`/`hostLabel` when routed through a host gateway. */
+export function errorFor(status: number, statusText: string, body: string, hostId?: string | undefined): ApiError {
   const parsed = parseJson(body)
   const json: Json = parsed && typeof parsed === 'object' ? (parsed as Json) : {}
   const message =
@@ -122,6 +152,7 @@ export function errorFor(status: number, statusText: string, body: string): ApiE
     command: str(json.command),
     exists: typeof json.exists === 'boolean' ? json.exists : undefined,
     work: destroyWork(json.work),
+    hostId,
   })
 }
 
@@ -162,6 +193,37 @@ export const mainCez = createSquawkClient<AppType | HostsAppType>({
 function withMainApiBase(url: string): string {
   const path = url.endsWith('?') ? url.slice(0, -1) : url
   return path.startsWith('/') ? `${getMainApiBaseUrl()}${path}` : path
+}
+
+type SquawkClient = typeof cez
+const hostClients = new Map<string, SquawkClient>()
+const responseHostIds = new WeakMap<object, string>()
+
+function withHostApiBase(hostId: string, url: string): string {
+  const path = url.endsWith('?') ? url.slice(0, -1) : url
+  return path.startsWith('/')
+    ? `${getMainApiBaseUrl()}/api/v1/hosts/${encodeURIComponent(hostId)}${path}`
+    : path
+}
+
+/**
+ * Typed client targeting the active server (`cez`) when `hostId` is absent, or a remote host's
+ * gateway (`/api/v1/hosts/<hostId>/api/v1/*`) on the main server when `hostId` is named.
+ */
+export function clientForHost(hostId?: string | undefined): SquawkClient {
+  if (!hostId) return cez
+  const cached = hostClients.get(hostId)
+  if (cached) return cached
+  if (hostClients.size >= 64) hostClients.clear()
+  const client = createSquawkClient<AppType | AutomationsAppType | ReportsAppType | WebhooksAppType>({
+    fetch: async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await fetchOrThrow(withHostApiBase(hostId, String(input)), init, hostId)
+      responseHostIds.set(response, hostId)
+      return response
+    },
+  })
+  hostClients.set(hostId, client)
+  return client
 }
 
 /**
@@ -214,11 +276,12 @@ export async function unwrap<R extends ClientResponse<unknown, number, ResponseF
   res: R,
   label: string,
 ): Promise<OkJson<R>> {
+  const hostId = responseHostIds.get(res)
   const body = await res.text()
-  if (!res.ok) throw errorFor(res.status, res.statusText, body)
+  if (!res.ok) throw errorFor(res.status, res.statusText, body, hostId)
   const parsed = parseJson(body)
   if (parsed === undefined) {
-    throw new ApiError(res.status, `the Squawk server answered ${label} with a non-JSON body`)
+    throw new ApiError(res.status, `the Squawk server answered ${label} with a non-JSON body`, { hostId })
   }
   return parsed as OkJson<R>
 }
@@ -257,7 +320,9 @@ export async function unwrapValidated<R extends ClientResponse<unknown, number, 
   const parsed = await unwrap(res, label)
   const result = schema.safeParse(parsed)
   if (!result.success) {
-    throw new ApiError(status, `the Squawk server answered ${label} with an unexpected body`)
+    throw new ApiError(status, `the Squawk server answered ${label} with an unexpected body`, {
+      hostId: responseHostIds.get(res),
+    })
   }
   return result.data
 }
@@ -267,7 +332,7 @@ export async function unwrapValidated<R extends ClientResponse<unknown, number, 
  * convert unreachable transport failures to status-0 ApiError, and rethrow caller aborts
  * unchanged.
  */
-async function fetchOrThrow(url: string, init?: RequestInit): Promise<Response> {
+async function fetchOrThrow(url: string, init?: RequestInit, hostId?: string | undefined): Promise<Response> {
   try {
     const response = await fetch(url, { ...init, credentials: 'include' })
     if (response.ok) {
@@ -284,7 +349,7 @@ async function fetchOrThrow(url: string, init?: RequestInit): Promise<Response> 
     return response
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
-    throw new ApiError(0, `cannot reach the Squawk server (${url})`, { cause })
+    throw new ApiError(0, `cannot reach the Squawk server (${url})`, { hostId, cause })
   }
 }
 

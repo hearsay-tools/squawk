@@ -7,6 +7,7 @@ import type { AttentionTone } from '@/lib/attention'
 import { DiffStat, Path, RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
 import { TitleEditInput } from '@/components/editable-title'
+import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
@@ -146,13 +147,20 @@ function AutomationBadge({ badge }: { badge: NonNullable<TaskRowModel['automatio
   )
 }
 
-function ProjectBadge({ name, href }: { name: string; href?: string | undefined }) {
+function ProjectBadge({ name, href, fullPage = false }: { name: string; href?: string | undefined; fullPage?: boolean | undefined }) {
   const cls = 'inline-flex h-[18px] max-w-[140px] shrink-0 items-center truncate rounded-md border border-border bg-muted px-1.5 font-mono text-xs leading-none font-medium text-foreground'
   if (!href) {
     return (
       <span data-slot="task-project" className={cls} title={name}>
         {name}
       </span>
+    )
+  }
+  if (fullPage) {
+    return (
+      <a href={href} data-slot="task-project" title={name} className={cn(cls, 'hover:border-control-border hover:bg-muted/80')}>
+        {name}
+      </a>
     )
   }
   return (
@@ -162,13 +170,21 @@ function ProjectBadge({ name, href }: { name: string; href?: string | undefined 
   )
 }
 
-function TaskLink({ scoped, to, className, title, children, ...props }: {
+function TaskLink({ scoped, fullPage = false, to, className, title, children, ...props }: {
   scoped: boolean
+  fullPage?: boolean | undefined
   to: string
   className?: string | undefined
   title?: string | undefined
   children: React.ReactNode
 } & Record<string, unknown>) {
+  if (fullPage) {
+    return (
+      <a href={to} title={title} className={className} {...props}>
+        {children}
+      </a>
+    )
+  }
   if (scoped) {
     return (
       <ScopedLink to={to} title={title} className={className} {...props}>
@@ -297,9 +313,10 @@ function StaticTaskTitle({ model, scoped, showProject, onTogglePin, clamp }: {
 }) {
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'min-h-[18px]')}>
-      {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} /> : null}
+      {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
+      {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} fullPage={model.fullPageNav} /> : null}
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <TaskLink scoped={scoped} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.unread, model.readDone, clamp), clamp && 'flex-1')}>
+      <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.unread, model.readDone, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskLink>
       {!clamp && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
@@ -332,14 +349,16 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, trailing }: {
       <Pill
         dot={status.tone}
         shape={status.shape}
-        pulse={status.pulse}
+        pulse={model.hostStale ? false : status.pulse}
         title={scheduled?.title ?? status.label}
         className="shrink-0 py-0.5"
       >
         {status.label}
         {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
       </Pill>
-      {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} /> : null}
+      {model.hostStale ? <HostStalePill /> : null}
+      {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
+      {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} fullPage={model.fullPageNav} /> : null}
       {showAutomationOnMeta && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
       {runnerModel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -415,6 +434,7 @@ function ReferenceCellContent({ model, scoped }: { model: TaskRowModel; scoped: 
       maxVisible={1}
       taskTitle={model.title}
       projectId={model.projectId}
+      hostId={model.hostId}
       runId={model.runId}
       repoBase={model.repoBase}
       compact
@@ -461,7 +481,7 @@ function RowTelemetryControl({
       className={className}
       openLink={
         <TelemetryOpenButton>
-          <TaskLink scoped={scoped} to={model.href} data-task-control="open">
+          <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">
             Open task<span className="sr-only">: {model.title}</span>
           </TaskLink>
         </TelemetryOpenButton>
@@ -554,8 +574,13 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 function sameTaskModel(a: TaskRowModel, b: TaskRowModel): boolean {
+  if (a === b) return true
   return (
     a.run === b.run &&
+    a.hostId === b.hostId &&
+    a.hostLabel === b.hostLabel &&
+    a.hostStale === b.hostStale &&
+    a.href === b.href &&
     a.projectName === b.projectName &&
     a.projectHref === b.projectHref &&
     a.runnerModel === b.runnerModel &&
@@ -576,6 +601,33 @@ function samePropsWithModel<T extends { model: TaskRowModel }>(previous: T, next
   )
 }
 
+function useTaskRowNavigation(scoped: boolean) {
+  const scopedNavigate = useScopedNavigate()
+  const routerNavigate = useRouterNavigate()
+  return (href: string, fullPage?: boolean) => {
+    if (fullPage) {
+      window.location.assign(href)
+      return
+    }
+    if (scoped) scopedNavigate(href)
+    else routerNavigate(href)
+  }
+}
+
+function taskRowDataAttributes(model: TaskRowModel, slot: string) {
+  return {
+    'data-slot': slot,
+    'data-task-row': 'true',
+    'data-status': model.run.status,
+    'data-urgent': model.urgent ? 'true' : undefined,
+    'data-run-id': model.runId,
+    'data-project': model.projectId,
+    'data-host-id': model.hostId,
+    'data-host-stale': model.hostStale ? 'true' : undefined,
+    'data-host-live': model.hostId !== undefined ? String(!model.hostStale) : undefined,
+  }
+}
+
 export const TaskTableRow = React.memo(function TaskTableRow({
   rowIndex,
   columns,
@@ -589,29 +641,24 @@ export const TaskTableRow = React.memo(function TaskTableRow({
   rowSlot: string
 }) {
   const { model, scoped } = ctx
-  const scopedNavigate = useScopedNavigate()
-  const routerNavigate = useRouterNavigate()
-  const navigateTo = (href: string) => (scoped ? scopedNavigate(href) : routerNavigate(href))
+  const navigateTo = useTaskRowNavigation(scoped)
   const hasUsageColumn = columns.some((column) => column.id === 'usage')
 
   return (
     <div
       role="row"
       aria-rowindex={rowIndex}
-      data-slot={rowSlot}
-      data-task-row="true"
-      data-status={model.run.status}
-      data-urgent={model.urgent ? 'true' : undefined}
-      data-run-id={model.runId}
-      data-project={model.projectId}
+      {...taskRowDataAttributes(model, rowSlot)}
       style={{ gridTemplateColumns: gridTemplate }}
       onClick={(event) => {
         if (isInteractiveTarget(event.target)) return
-        navigateTo(model.href)
+        navigateTo(model.href, model.fullPageNav)
       }}
       className={cn(
         'group/row grid cursor-pointer items-center gap-x-2.5 border-b border-border px-4 transition-colors hover:bg-muted/70',
-        model.urgent && 'bg-pending/[0.07] hover:bg-pending/[0.11]',
+        model.hostStale
+          ? 'bg-muted/30 hover:bg-muted/50'
+          : model.urgent && 'bg-pending/[0.07] hover:bg-pending/[0.11]',
       )}
     >
       {columns.map((column) => (
@@ -648,25 +695,18 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   busy: boolean
   cardSlot: string
 }) {
-  const scopedNavigate = useScopedNavigate()
-  const routerNavigate = useRouterNavigate()
-  const navigateTo = (href: string) => (scoped ? scopedNavigate(href) : routerNavigate(href))
+  const navigateTo = useTaskRowNavigation(scoped)
 
   return (
     <article
-      data-slot={cardSlot}
-      data-task-row="true"
-      data-status={model.run.status}
-      data-urgent={model.urgent ? 'true' : undefined}
-      data-run-id={model.runId}
-      data-project={model.projectId}
+      {...taskRowDataAttributes(model, cardSlot)}
       onClick={(event) => {
         if (isInteractiveTarget(event.target)) return
-        navigateTo(model.href)
+        navigateTo(model.href, model.fullPageNav)
       }}
       className={cn(
         'flex cursor-pointer flex-col gap-1.5 border-b border-border px-3 py-2.5 transition-colors',
-        model.urgent && 'bg-pending/[0.07]',
+        model.hostStale ? 'bg-muted/30' : model.urgent && 'bg-pending/[0.07]',
       )}
     >
       <div data-slot="mobile-task-title-row">
@@ -706,7 +746,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
             className="max-md:px-2"
             openLink={
               <TelemetryOpenButton>
-                <TaskLink scoped={scoped} to={model.href} data-task-control="open">
+                <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">
                   Open task<span className="sr-only">: {model.title}</span>
                 </TaskLink>
               </TelemetryOpenButton>

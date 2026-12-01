@@ -3,6 +3,10 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
 
+/** Exact query/mutation key for one remote host's run detail (`useProjectRun` with `hostId`). */
+export const hostRunDetailKey = (hostId: string, projectId: string, runId: string) =>
+  ['host', hostId, projectId, 'runs', 'detail', runId] as const
+
 /**
  * Shared hierarchical query keys, prefixed by the current project scope at access time. Stream
  * handlers and consumers must use these keys for matching invalidation.
@@ -86,14 +90,21 @@ export const queryKeys = {
   /** Batched PR/issue chip status. Led by the EXPLICIT project rather than `queryScope()` —
    *  the global Tasks page asks about several projects at once, and two of them may each have a
    *  PR #42. Keyed by the sorted numbers, so the same window de-dupes to one cache entry. */
-  githubRefStatus: (projectId: string, prNumbers: readonly number[], issueNumbers: readonly number[]) =>
-    [
+  githubRefStatus: (
+    projectId: string,
+    prNumbers: readonly number[],
+    issueNumbers: readonly number[],
+    hostId?: string | undefined,
+  ) => {
+    const tail = [
       projectId,
       'github',
       'ref-status',
       [...prNumbers].sort((a, b) => a - b).join(','),
       [...issueNumbers].sort((a, b) => a - b).join(','),
-    ] as const,
+    ] as const
+    return hostId === undefined ? tail : (['host', hostId, ...tail] as const)
+  },
   githubComments: (kind: 'issue' | 'pr', number: number) =>
     [queryScope(), 'github', 'comments', kind, number] as const,
   /** One issue/PR by number (`GET /api/github/items/…`, #692). Scoped, so the same number in two

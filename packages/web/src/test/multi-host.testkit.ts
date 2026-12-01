@@ -1,12 +1,41 @@
 import type {
-  HealthResponse, HostProjectsEntry, HostsListResponse, HostsProjectsResponse, HostState, HostSummary,
-  ProjectListEntry, ProjectsResponse, WorkspaceUiState,
+  HealthResponse, HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState,
+  HostsListResponse, HostsProjectsResponse, HostsRunsIndexResponse, HostState, HostSummary,
+  ProjectListEntry, ProjectsResponse, RunSummary, WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
-/** Shared builders for multi-host cockpit unit and component tests (hearsay-tools/squawk#4540). */
-export const makeProject = (id: string, name = id): ProjectListEntry => ({
+/** Shared builders for multi-host cockpit unit and component tests (hearsay-tools/squawk#4540, hearsay-tools/squawk#4541). */
+export const makeProject = (id: string, name = id, over: Partial<ProjectListEntry> = {}): ProjectListEntry => ({
   id, name, root: `/work/${id}`, addedAt: '2026-11-30T10:00:00.000Z',
-  lastOpenedAt: '2026-11-30T10:00:00.000Z', source: 'local', status: 'ok', branch: 'main',
+  lastOpenedAt: '2026-11-30T10:00:00.000Z', source: 'local', status: 'ok', branch: 'main', ...over,
+})
+
+export const makeHostRunSummary = (id: string, over: Partial<RunSummary> = {}): RunSummary => ({
+  id, title: id, status: RUN_STATUS.running, createdAt: '2026-11-30T12:00:00.000Z',
+  archived: false, workflow: 'quick-task', workflowLabel: 'Quick task', tokensUsed: 0, ...over,
+}) as RunSummary
+
+export const makeHostRunEntry = (
+  hostId: string,
+  projectId: string,
+  id: string,
+  over: Partial<RunSummary> = {},
+): HostRunIndexEntry => ({ hostId, projectId, ...makeHostRunSummary(id, over) })
+
+export const makeHostRunsIndexState = (
+  id: string,
+  over: Partial<HostRunsIndexState> = {},
+): HostRunsIndexState => ({
+  id, label: over.label ?? id, state: over.state ?? 'connected', loaded: over.loaded ?? true,
+  stale: over.stale ?? false, truncated: over.truncated ?? [], referenceStatuses: over.referenceStatuses ?? {},
+  ...(over.perProjectLimit === undefined ? {} : { perProjectLimit: over.perProjectLimit }),
+})
+
+export const makeHostsRunsIndexResponse = (opts: {
+  hosts?: HostRunsIndexState[]; runs?: HostRunIndexEntry[]; generation?: string; eventSeq?: number
+} = {}): HostsRunsIndexResponse => ({
+  hosts: opts.hosts ?? [], runs: opts.runs ?? [], generation: opts.generation ?? 'g1', eventSeq: opts.eventSeq ?? 10,
 })
 
 export const makeProjectsResponse = (projects: ProjectListEntry[], bootProject: string | null = projects[0]?.id ?? null): ProjectsResponse => ({

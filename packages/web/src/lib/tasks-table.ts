@@ -266,7 +266,20 @@ export function referenceKey(reference: { kind: string; number?: number | undefi
  *
  * Deduped by scoped identity, so repeated fields stay one chip without hiding another repo.
  */
+const taskReferencesCache = new WeakMap<
+  TaskReferenceInput,
+  { repoBase: string | undefined; projectId: string | undefined; refs: TaskReference[] }
+>()
+
 export function taskReferences(run: TaskReferenceInput, repoBase?: string, projectId = run.projectId): TaskReference[] {
+  const cached = taskReferencesCache.get(run)
+  if (cached && cached.repoBase === repoBase && cached.projectId === projectId) return cached.refs
+  const refs = computeTaskReferences(run, repoBase, projectId)
+  taskReferencesCache.set(run, { repoBase, projectId, refs })
+  return refs
+}
+
+function computeTaskReferences(run: TaskReferenceInput, repoBase: string | undefined, projectId: string | undefined): TaskReference[] {
   const prs = prUrls(run)
   const declared = run.markerRefs?.pr
   const sources: { kind: TaskReference['kind']; url?: string | undefined; number?: number | undefined; authoritative?: boolean }[] = [
@@ -344,6 +357,26 @@ export function isOwnRepoReference(reference: TaskReference, repoBase: string | 
   if (!repoBase) return false
   const own = repoIdentity(repoBase)
   return own !== undefined && repoIdentity(reference.url) === own
+}
+
+const ownRepoReferencesCache = new WeakMap<
+  TaskReferenceInput,
+  { repoBase: string | undefined; projectId: string | undefined; refs: TaskReference[] }
+>()
+
+/** Cached subset of `taskReferences` belonging to the project's own repository. */
+export function ownRepoReferences(
+  run: TaskReferenceInput,
+  repoBase?: string,
+  projectId = run.projectId,
+): TaskReference[] {
+  const cached = ownRepoReferencesCache.get(run)
+  if (cached && cached.repoBase === repoBase && cached.projectId === projectId) return cached.refs
+  const refs = taskReferences(run, repoBase, projectId).filter((reference) =>
+    isOwnRepoReference(reference, repoBase),
+  )
+  ownRepoReferencesCache.set(run, { repoBase, projectId, refs })
+  return refs
 }
 
 /** `host/owner/repo`, lower-cased, of a forge URL; undefined when it does not parse. */

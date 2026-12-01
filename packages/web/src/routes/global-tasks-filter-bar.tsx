@@ -8,13 +8,14 @@ import { XIcon } from '@/components/design-icons'
 import { FacetFilter, SegmentedControl, ToggleChip } from '@/components/facet-filter'
 import {
   GROUP_BY_OPTIONS,
+  LOCAL_HOST_FILTER,
   UNTAGGED,
-  allStatuses,
-  allWorkflows,
   canReset,
   facetCounts,
+  projectFilterValue,
   resetCount,
   tagValuesOf,
+  taskHostValue,
   tasksExcludingFacet,
   toggleGroupBy,
   type AutomationNameOf,
@@ -31,7 +32,7 @@ import type { RunStatus } from '@open-mercato/cezar-api-client'
 /** The facet values picked inside the Filters panel. The origin row and the search box sit
  *  outside it, so they do not count. */
 export function panelFacetCount(filters: GlobalTaskFilters): number {
-  return (filters.projects?.length ?? 0) + filters.tags.length + filters.statuses.length + filters.workflows.length
+  return (filters.hosts?.length ?? 0) + (filters.projects?.length ?? 0) + filters.tags.length + filters.statuses.length + filters.workflows.length
 }
 
 /**
@@ -52,6 +53,56 @@ export function panelFacetCount(filters: GlobalTaskFilters): number {
  * the deliberate exception, taken from the registry, because a tag on a project with no tasks
  * yet is still the answer to "which repos are in this group?".
  */
+function inc(map: Map<string, number>, key: string): void {
+  map.set(key, (map.get(key) ?? 0) + 1)
+}
+
+function collectUnselectedCounts(
+  visible: readonly GlobalTask[],
+  filters: GlobalTaskFilters,
+  hasHosts: boolean,
+) {
+  const hosts = new Map<string, number>()
+  const projects = new Map<string, number>()
+  const tags = new Map<string, number>()
+  const statuses = new Map<string, number>()
+  const workflows = new Map<string, number>()
+  const countHosts = hasHosts && (!filters.hosts || filters.hosts.length === 0)
+  const countProjects = !filters.projects || filters.projects.length === 0
+  const countTags = filters.tags.length === 0
+  const countStatuses = filters.statuses.length === 0
+  const countWorkflows = filters.workflows.length === 0
+  if (countHosts || countProjects || countTags || countStatuses || countWorkflows) {
+    for (const task of visible) {
+      if (countHosts) inc(hosts, taskHostValue(task))
+      if (countProjects) inc(projects, projectFilterValue(task.run.projectId, task.hostId))
+      if (countTags) for (const tag of tagValuesOf(task)) inc(tags, tag)
+      if (countStatuses) inc(statuses, task.run.status)
+      if (countWorkflows) inc(workflows, task.run.workflow)
+    }
+  }
+  return { hosts, projects, tags, statuses, workflows }
+}
+
+function collectCatalog(tasks: readonly GlobalTask[], hasHosts: boolean) {
+  const projects = new Map<string, string>()
+  const statuses = new Set<string>()
+  const workflows = new Set<string>()
+  for (const task of tasks) {
+    const projectValue = projectFilterValue(task.run.projectId, task.hostId)
+    if (!projects.has(projectValue)) {
+      projects.set(projectValue, hasHosts && task.hostLabel ? `${task.projectName} · ${task.hostLabel}` : task.projectName)
+    }
+    statuses.add(task.run.status)
+    workflows.add(task.run.workflow)
+  }
+  return {
+    projects: [...projects.entries()],
+    statuses: [...statuses].sort((a, b) => a.localeCompare(b)),
+    workflows: [...workflows].sort((a, b) => a.localeCompare(b)),
+  }
+}
+
 export function FilterBar({
   filters,
   onToggle,
@@ -60,7 +111,9 @@ export function FilterBar({
   groupBy,
   onGroupByChange,
   projects,
+  hosts = [],
   tasks,
+  visible,
   view,
   automationName,
 }: {
@@ -71,30 +124,71 @@ export function FilterBar({
   groupBy: GroupBy
   onGroupByChange: (next: GroupBy) => void
   projects: readonly ProjectListEntry[]
+  /** Saved remote hosts on root All tasks; empty hides the Host facet completely. */
+  hosts?: readonly { id: string; label: string }[]
   tasks: readonly GlobalTask[]
+  /** Already-filtered visible tasks, reused for unselected facets to avoid redundant passes. */
+  visible?: readonly GlobalTask[]
   view: ListView
   /** The list's automation-name lookup, so a name match counts in every facet. */
   automationName: AutomationNameOf
 }) {
   const tags = React.useMemo(() => allProjectTags(projects), [projects])
+  const hasHosts = hosts.length > 0
 
-  // One `tasksExcludingFacet` per facet: the counts a facet shows must not already assume that
-  // facet's own ticks, or unticking a value would promise fewer rows than it delivers.
+  // One shared pass over `visible` for every unselected facet; only selected facets run
+  // `tasksExcludingFacet`. Eliminates 5 redundant loops and per-row array allocations per delta.
   const counts = React.useMemo(() => {
-    const per = (facet: FacetId, valueOf: (task: GlobalTask) => readonly string[]) =>
-      facetCounts(tasksExcludingFacet(tasks, filters, view, facet, automationName), valueOf)
+    const base = visible !== undefined
+      ? collectUnselectedCounts(visible, filters, hasHosts)
+      : { hosts: new Map<string, number>(), projects: new Map<string, number>(), tags: new Map<string, number>(), statuses: new Map<string, number>(), workflows: new Map<string, number>() }
+    const selected = (facet: FacetId, picked: readonly string[] | undefined, valueOf: (task: GlobalTask) => readonly string[], fallback: Map<string, number>) =>
+      visible !== undefined && (!picked || picked.length === 0)
+        ? fallback
+        : facetCounts(tasksExcludingFacet(tasks, filters, view, facet, automationName), valueOf)
     return {
-      projects: per('projects', (task) => [task.run.projectId]),
-      tags: per('tags', tagValuesOf),
-      statuses: per('statuses', (task) => [task.run.status]),
-      workflows: per('workflows', (task) => [task.run.workflow]),
+      hosts: hasHosts ? selected('hosts', filters.hosts, (task) => [taskHostValue(task)], base.hosts) : base.hosts,
+      projects: selected('projects', filters.projects, (task) => [projectFilterValue(task.run.projectId, task.hostId)], base.projects),
+      tags: selected('tags', filters.tags, tagValuesOf, base.tags),
+      statuses: selected('statuses', filters.statuses, (task) => [task.run.status], base.statuses),
+      workflows: selected('workflows', filters.workflows, (task) => [task.run.workflow], base.workflows),
     }
-  }, [tasks, filters, view, automationName])
+  }, [tasks, visible, filters, view, automationName, hasHosts])
 
-  const withCount = (map: Map<string, number>) => (option: { value: string; label: string }) => ({
-    ...option,
-    count: map.get(option.value) ?? 0,
-  })
+  const catalog = React.useMemo(() => collectCatalog(tasks, hasHosts), [tasks, hasHosts])
+
+  const projectOptions = React.useMemo(
+    () => catalog.projects.map(([value, label]) => ({ value, label, count: counts.projects.get(value) ?? 0 })),
+    [catalog.projects, counts.projects],
+  )
+
+  const hostOptions = React.useMemo(() => {
+    if (!hasHosts) return []
+    return [
+      { value: LOCAL_HOST_FILTER, label: 'This server', count: counts.hosts.get(LOCAL_HOST_FILTER) ?? 0 },
+      ...hosts.map((host) => ({ value: host.id, label: host.label, count: counts.hosts.get(host.id) ?? 0 })),
+    ]
+  }, [hasHosts, hosts, counts.hosts])
+
+  const statusOptions = React.useMemo(
+    () =>
+      catalog.statuses.map((status) => ({
+        value: status,
+        label: rawRunStatusLabel(status as RunStatus),
+        count: counts.statuses.get(status) ?? 0,
+      })),
+    [catalog.statuses, counts.statuses],
+  )
+
+  const workflowOptions = React.useMemo(
+    () =>
+      catalog.workflows.map((workflow) => ({
+        value: workflow,
+        label: workflow,
+        count: counts.workflows.get(workflow) ?? 0,
+      })),
+    [tasks, counts.workflows],
+  )
 
   return (
     <div
@@ -103,14 +197,24 @@ export function FilterBar({
       className="flex flex-col gap-2"
     >
       <div className="flex flex-wrap items-center gap-1.5">
+        {hasHosts ? (
+          <FacetFilter
+            slot="host"
+            label="Host"
+            selected={filters.hosts ?? []}
+            onToggle={(value) => onToggle('hosts', value)}
+            onClear={() => onClearFacet('hosts')}
+            options={hostOptions}
+            emptyLabel="No hosts"
+          />
+        ) : null}
         <FacetFilter
           slot="project"
           label="Project"
           selected={filters.projects ?? []}
           onToggle={(value) => onToggle('projects', value)}
           onClear={() => onClearFacet('projects')}
-          options={[...new Map(tasks.map((task) => [task.run.projectId, task.projectName])).entries()]
-            .map(([value, label]) => ({ value, label })).map(withCount(counts.projects))}
+          options={projectOptions}
           emptyLabel="No tasks to filter"
         />
         <FacetFilter
@@ -119,9 +223,7 @@ export function FilterBar({
           selected={filters.statuses}
           onToggle={(value) => onToggle('statuses', value)}
           onClear={() => onClearFacet('statuses')}
-          options={allStatuses(tasks)
-            .map((status) => ({ value: status, label: rawRunStatusLabel(status as RunStatus) }))
-            .map(withCount(counts.statuses))}
+          options={statusOptions}
           emptyLabel="No tasks to filter"
         />
         <FacetFilter
@@ -130,9 +232,7 @@ export function FilterBar({
           selected={filters.workflows}
           onToggle={(value) => onToggle('workflows', value)}
           onClear={() => onClearFacet('workflows')}
-          options={allWorkflows(tasks)
-            .map((workflow) => ({ value: workflow, label: workflow }))
-            .map(withCount(counts.workflows))}
+          options={workflowOptions}
           emptyLabel="No tasks to filter"
         />
         <div data-slot="group-controls" className="flex flex-wrap items-center gap-2"><span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />

@@ -2,11 +2,133 @@ import { Button } from '@/components/ui/button'
 import { TablePage } from '@/components/page-shell'
 import type { GroupBy } from '@/lib/global-tasks'
 import { Link } from 'react-router'
-import { ArchiveIcon, LayersIcon } from '@/components/design-icons'
-import { ListChecksIcon, SearchXIcon } from 'lucide-react'
+import { ArchiveIcon, LayersIcon, XIcon } from '@/components/design-icons'
+import { AlertCircleIcon, ListChecksIcon, SearchXIcon } from 'lucide-react'
+import type { HostState } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { HostStalePill, HostStatePill } from '@/components/host-state-pill'
+import { Pill } from '@/components/pill'
 import { scopeTo } from '@/lib/project-router'
 import type { ListView } from '@/lib/task-groups'
+
+export interface HostIndexStatusEntry {
+  id: string
+  label: string
+  state: HostState
+  kind: 'offline' | 'loading' | 'stale'
+}
+
+function hostStatusDescription(entry: HostIndexStatusEntry): string {
+  if (entry.kind === 'loading') return 'Loading tasks from this host…'
+  if (entry.kind === 'stale') {
+    return entry.state === 'connected'
+      ? 'Not live — showing last known tasks while syncing.'
+      : 'Not live — showing last known tasks.'
+  }
+  return 'No tasks loaded yet.'
+}
+
+/**
+ * Compact status strip for saved remote hosts that are offline with no cached rows, still loading
+ * their initial task index, or showing stale cached rows (hearsay-tools/squawk#4541).
+ * Uses only non-admin host fields (`id`, `label`, `state`).
+ */
+export function HostIndexStatusStrip({
+  entries,
+  excludedBulkHosts = [],
+  error,
+  onRetry,
+}: {
+  entries: readonly HostIndexStatusEntry[]
+  /** Remote hosts left out of bulk actions because they are not connected and live. */
+  excludedBulkHosts?: readonly string[]
+  error?: string | undefined
+  onRetry?: (() => void) | undefined
+}) {
+  if (entries.length === 0 && excludedBulkHosts.length === 0 && !error) return null
+  return (
+    <div
+      data-slot="global-hosts-status"
+      className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground"
+    >
+      {error ? (
+        <div role="alert" data-slot="global-hosts-error" className="flex flex-wrap items-center justify-between gap-2 text-semantic-red">
+          <span className="inline-flex items-center gap-1.5">
+            <AlertCircleIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Could not load tasks from remote hosts: {error}</span>
+          </span>
+          {onRetry ? (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {entries.map((entry) => (
+        <div
+          key={entry.id}
+          data-slot="global-host-status-row"
+          data-host-id={entry.id}
+          data-host-status={entry.kind}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <span className="font-medium text-foreground">{entry.label}</span>
+          {entry.kind === 'loading' ? (
+            <Pill data-slot="host-loading-pill" dot="pending" pulse className="py-0.5 text-muted-foreground">
+              Loading
+            </Pill>
+          ) : entry.kind === 'stale' ? (
+            <>
+              <HostStatePill state={entry.state} />
+              <HostStalePill />
+            </>
+          ) : (
+            <HostStatePill state={entry.state} />
+          )}
+          <span>{hostStatusDescription(entry)}</span>
+        </div>
+      ))}
+      {excludedBulkHosts.length > 0 ? (
+        <p data-slot="global-bulk-excluded-hosts" className="text-muted-foreground">
+          Bulk actions skip hosts that are not live: {excludedBulkHosts.join(', ')}.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** Inline alert shown when one or more hosts failed during a bulk action while other hosts ran. */
+export function BulkActionErrorAlert({
+  message,
+  onDismiss,
+}: {
+  message: string | null
+  onDismiss: () => void
+}) {
+  if (!message) return null
+  return (
+    <div
+      role="alert"
+      data-slot="global-bulk-error"
+      className="flex items-center justify-between gap-2 rounded-lg border border-danger/35 bg-danger/10 py-1.5 pr-1.5 pl-3.5 text-xs text-semantic-red"
+    >
+      <span className="inline-flex min-w-0 items-start gap-2">
+        <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 break-words">{message}</span>
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Dismiss error"
+        onClick={onDismiss}
+        className="shrink-0 text-semantic-red/80 hover:bg-danger/15 hover:text-semantic-red"
+      >
+        <XIcon className="size-3.5" aria-hidden="true" />
+      </Button>
+    </div>
+  )
+}
 
 /** Projects whose older archived tasks the index left out, and where to find them. */
 export function TruncatedNotice({ projects, perProjectLimit }: { projects: readonly string[]; perProjectLimit: number | undefined }) {
@@ -34,7 +156,15 @@ export function OtherProjects({ registry }: { registry: readonly { id: string; n
 }
 
 /** What an empty global list honestly means, given how it got empty. */
-export function GlobalTasksEmptyState({ view, filtered }: { view: ListView; filtered: boolean }) {
+export function GlobalTasksEmptyState({
+  view,
+  filtered,
+  unloadedHosts = [],
+}: {
+  view: ListView
+  filtered: boolean
+  unloadedHosts?: readonly HostIndexStatusEntry[]
+}) {
   if (filtered) {
     return (
       <CenteredState
@@ -43,6 +173,25 @@ export function GlobalTasksEmptyState({ view, filtered }: { view: ListView; filt
         tone="neutral"
         title="No matching tasks"
         subtitle="No task in any project matches these filters."
+      />
+    )
+  }
+  const hasLoading = unloadedHosts.some((host) => host.kind === 'loading')
+  const hasOffline = unloadedHosts.some((host) => host.kind === 'offline')
+  if (hasLoading || hasOffline) {
+    const title = hasLoading && !hasOffline ? 'Loading remote host tasks…' : 'No tasks available yet'
+    const subtitle = hasLoading && hasOffline
+      ? 'Connected hosts are loading and offline hosts have no cached tasks.'
+      : hasLoading
+        ? 'No local tasks yet. Tasks from connected remote hosts are loading.'
+        : 'No local tasks yet. Offline hosts are not connected and have no cached tasks.'
+    return (
+      <CenteredState
+        heading="h2"
+        icon={<ListChecksIcon />}
+        tone="neutral"
+        title={title}
+        subtitle={subtitle}
       />
     )
   }
