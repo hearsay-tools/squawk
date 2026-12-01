@@ -90,11 +90,20 @@ owner the PR, `H`, gate evidence and the specific missing approval. Register
 a PR merge wait, or use `cezar_ask` when an explicit decision is needed.
 
 With authority and a ready PR, re-read the head and state immediately before
-merging. Keep the PR title as the squash subject:
+merging. Keep the PR title as the squash subject. The merge queue on `main`
+squashes, so pass no strategy flag:
 
 ```bash
-gh pr merge <P> --squash --match-head-commit <H>
+gh pr merge <P> --match-head-commit <H>
 ```
+
+`--squash` on a queue base prints `! The merge strategy for main is set by the
+merge queue`: a warning, not a refusal. When `gh` answers `--merge, --rebase,
+or --squash required`, the base has no merge queue: run the command again with
+`--squash`. Before you register the merge wait, confirm the PR is queued or
+armed for `H` with the queue-state query in
+[auto-merge's follow reference](../auto-merge/references/follow.md#act-on-the-prs-state).
+`already queued to merge` means queued.
 
 A rejected merge returns its reason; do not broaden permissions or bypass a
 rule. On a head change, return to review. On pending checks, use the wait rule

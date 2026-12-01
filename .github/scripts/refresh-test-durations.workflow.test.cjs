@@ -87,5 +87,5 @@ test('the refresh PR arms squash auto-merge only after CodeRabbit finishes and t
   assert.ok(count > 0 && count < guard);
   assert.match(arm.run, /\[ "\$runs" -gt 0 \] && break/);
   assert.match(arm.run, /grep -q '\^WAIT\$'/);
-  assert.match(arm.run, /GH_TOKEN="\$ARM_TOKEN" gh pr merge "\$number" --repo "\$GITHUB_REPOSITORY" --auto --squash --match-head-commit "\$head"$/m);
+  assert.match(arm.run, /GH_TOKEN="\$ARM_TOKEN" gh pr merge "\$number" --repo "\$GITHUB_REPOSITORY" --auto --match-head-commit "\$head"$/m);
 });
