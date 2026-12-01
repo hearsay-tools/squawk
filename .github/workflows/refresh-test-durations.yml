@@ -212,4 +212,4 @@ jobs:
             fi
             sleep 10
           done
-          GH_TOKEN="$ARM_TOKEN" gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$head"
+          GH_TOKEN="$ARM_TOKEN" gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --auto --match-head-commit "$head"

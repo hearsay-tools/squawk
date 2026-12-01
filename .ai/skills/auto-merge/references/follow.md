@@ -6,10 +6,15 @@ draft/ready change.
 
 ## Squash, always
 
-Every merge is a squash: pass `--squash` on every command. The repository also
-allows merge commits and rebase. One commit per PR, titled `<PR title> (#<n>)`,
-lets the owner trace a dev-channel problem to its PR and revert it with one
-`git revert`.
+Every merge into `main` is a squash. The merge queue on `main` sets that
+method, so pass no strategy flag: `gh pr merge` with `--squash` prints
+`! The merge strategy for main is set by the merge queue`. That line is a
+warning, not a refusal. The repository also allows merge commits and rebase.
+One commit per PR, titled `<PR title> (#<n>)`, lets the owner trace a
+dev-channel problem to its PR and revert it with one `git revert`.
+
+When `gh` answers `--merge, --rebase, or --squash required`, the base has no
+merge queue: run the same command again with `--squash`.
 
 ## Act on the PR's state
 
@@ -21,8 +26,16 @@ Read queue membership separately with GraphQL (the `gh pr view --json` field lis
 does not include it):
 
 ```bash
-gh api graphql -f owner='<owner>' -f repo='<repo>' -F number=<n> -f query='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){id isInMergeQueue}}}' --jq '.data.repository.pullRequest | {id, isInMergeQueue}'
+gh api graphql -f owner='<owner>' -f repo='<repo>' -F number=<n> -f query='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){id headRefOid isInMergeQueue mergeQueueEntry{state headCommit{oid}} autoMergeRequest{enabledAt}}}}' --jq '.data.repository.pullRequest'
 ```
+
+This query also confirms a merge command. After `gh pr merge`, run it before
+you register a merge wait. The command took effect when `isInMergeQueue` is
+true and `mergeQueueEntry.headCommit.oid` is the head you merged, or when
+`autoMergeRequest` is set and `headRefOid` is that head. Then register the
+wait. `gh` output alone does not decide it: a warning line, or `already
+queued to merge`, can come with a queued PR. When neither holds, read the
+command's error and act on it.
 
 `gh pr merge <n> --disable-auto` clears the auto-merge request only: a PR
 already in the merge queue stays queued and still merges when its checks
@@ -50,7 +63,7 @@ Act on the first row that matches:
 | A push is about to happen | Do not arm on this visit. If auto-merge is armed, turn it off first: `gh pr merge <n> --disable-auto`; an armed request never carries across a push. When `isInMergeQueue` is true, GitHub refuses the push with `GH006`: dequeue the PR as above only when you armed its current head; otherwise the owner queued it, so do not push. Push, then act on this table again for the new head. |
 | New head or title since your last decision | Run the decision in [`.ai/skills/auto-merge/SKILL.md`](../SKILL.md) again. On `DOES NOT QUALIFY`, leave auto-merge. A request left armed across the new head does not carry: turn it off (`gh pr merge <n> --disable-auto`) and arm it again only as the `autoMergeRequest is null` row says. |
 | `isInMergeQueue` is true | A reviewer round on this head with a finding scored 5 or more, or a review thread that opens on this head, takes the request off (`gh pr merge <n> --disable-auto`) and dequeues the PR when you armed this head; an entry you did not arm is the owner's, as above. Then fix and push, or answer the thread, as the rows below say, and arm again only when `arm-check.mjs` prints `ARM`. Otherwise the merge is pending. Keep following it with `until: "merge_or_blocked"`; a null `autoMergeRequest` does not mean it needs another merge command. |
-| `autoMergeRequest` is null | Arm it only when the precondition of [`.ai/skills/auto-merge/SKILL.md`](../SKILL.md) holds for this head: the reviewer round has no finding scored 5 or more, and `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <headRefOid>` prints `ARM <headRefOid>`, where `<headRefOid>` is the head the reviewer round and the decision covered. On `WAIT`, a review app can still post on this head: register a 5-minute timer wait, then run the check again. On `DO NOT ARM`, answer each open thread, then run the check again. Then run `gh pr merge <n> --auto --squash --match-head-commit <headRefOid>`: the request arms only the head the precondition was checked on. When the check reports another head, start this table again for it. When the command reports the head moved, start this table again for the new head. When GitHub refuses because the PR is a draft, leave it as a draft and tell the owner it needs promotion: no workflow promotes a draft, including one a saved automation opened. When GitHub answers that the PR is in clean status, merge it now: `gh pr merge <n> --squash --match-head-commit <headRefOid>`. |
+| `autoMergeRequest` is null | Arm it only when the precondition of [`.ai/skills/auto-merge/SKILL.md`](../SKILL.md) holds for this head: the reviewer round has no finding scored 5 or more, and `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <headRefOid>` prints `ARM <headRefOid>`, where `<headRefOid>` is the head the reviewer round and the decision covered. On `WAIT`, a review app can still post on this head: register a 5-minute timer wait, then run the check again. On `DO NOT ARM`, answer each open thread, then run the check again. Then run `gh pr merge <n> --auto --match-head-commit <headRefOid>`: the request arms only the head the precondition was checked on. Confirm the request with the query above before you open the merge wait. When the check reports another head, start this table again for it. When the command reports the head moved, start this table again for the new head. When GitHub refuses because the PR is a draft, leave it as a draft and tell the owner it needs promotion: no workflow promotes a draft, including one a saved automation opened. When GitHub answers that the PR is in clean status, merge it now: `gh pr merge <n> --match-head-commit <headRefOid>`, then confirm it with the query above. |
 | `autoMergeRequest` is set | A later reviewer round on this head with a finding scored 5 or more takes the request off: `gh pr merge <n> --disable-auto`. Fix, push, and arm again for the new head. A review thread that opens on this head takes it off too, because queue admission would remove the PR: answer the thread, and arm again only when `arm-check.mjs` prints `ARM`. Otherwise wait for the next event. |
 
 After requesting a merge, keep responsibility for the PR and register:

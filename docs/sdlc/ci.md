@@ -493,7 +493,8 @@ one, so a PR that conflicts with `main` never blocks later refreshes. The
 existing release App creates the PR so native PR CI runs. The run then waits up
 to four minutes for CodeRabbit's check run on the head to complete (CodeRabbit
 skips bot PRs), and for `.ai/skills/auto-merge/arm-check.mjs` to print `ARM`.
-Then it arms squash auto-merge for that head with a second token that needs the
+Then it arms auto-merge for that head (the merge queue squashes, so the command
+passes no strategy flag) with a second token that needs the
 App's **Contents: Read and write** grant
 ([release App setup](../publishing.md#release-app-setup)). Without that grant,
 or when CodeRabbit is still reviewing or a thread is open, the run warns and the

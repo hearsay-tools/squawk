@@ -43,7 +43,9 @@ PR the usual way, without the label; this skill is then finished.
 ## Arm it only after the review
 
 A qualifying PR does not merge on checks alone. Arm
-`gh pr merge --auto --squash` only when both hold for the PR's current head:
+`gh pr merge --auto` only when both hold for the PR's current head. Pass no
+`--squash`: the merge queue on `main` squashes
+([Squash, always](references/follow.md#squash-always)).
 
 - The reviewer round has no blocking finding: no finding scored 5 or more.
   Findings scored 4 or lower do not block; list them in the PR body. Mark the
