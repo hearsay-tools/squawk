@@ -11,6 +11,7 @@ import type {
   SquawkPluginApi,
 } from '../../plugin/index.ts';
 import { hostGatewayHttpRoute } from './gateway-routes.ts';
+import { getHostRegistryReconciler } from './registry-reconciler.ts';
 import {
   createHostsRoutes,
   type HostRoutesRunsIndex,
@@ -68,11 +69,24 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
       if (!context.server) {
         throw new Error('HTTP routes: hosts bundle requires server plugin context.');
       }
+      const supervisorManager = options.supervisorManager ?? getHostSupervisorManager(context.server);
+      const runsIndexManager = options.runsIndexManager ?? getHostRunsIndexManager(context.server);
+      const useSharedReconciler = options.supervisorManager === undefined && options.runsIndexManager === undefined;
       return createHostsRoutes({
         home: context.home,
         capabilities: context.server.capabilities,
-        supervisorManager: options.supervisorManager ?? getHostSupervisorManager(context.server),
-        runsIndexManager: options.runsIndexManager ?? getHostRunsIndexManager(context.server),
+        supervisorManager,
+        runsIndexManager,
+        reconcileHosts: useSharedReconciler
+          ? (mode) => {
+              const reconciler = getHostRegistryReconciler(context.server!);
+              if (mode === 'write') {
+                reconciler.reconcileNow();
+              } else {
+                reconciler.syncIfChanged();
+              }
+            }
+          : undefined,
         generation: context.server.workspaceSummaryFeed.generation,
         fetchApp: context.fetchApp,
         hostProjectsDeadline: options.hostProjectsDeadline,
@@ -85,18 +99,21 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
 
 export const hostsHttpRoute: HttpBundleRouteDefinition = createHostsHttpRoute();
 
-/** Server lifecycle hook owning per-host SSH supervisors, local tunnels, and in-memory task indexes. */
+/** Server lifecycle hook owning per-host SSH supervisors, local tunnels, in-memory task indexes, and registry sync. */
 export const hostsServerHook: ServerHookDefinition = {
   id: 'hosts',
   onAppCreated: (context) => {
     getHostSupervisorManager(context);
     getHostRunsIndexManager(context);
+    getHostRegistryReconciler(context);
   },
   onServerStart: (context) => {
     getHostSupervisorManager(context).start();
     getHostRunsIndexManager(context).start();
+    getHostRegistryReconciler(context).start();
   },
   onServerStop: (context) => {
+    getHostRegistryReconciler(context).stop();
     getHostRunsIndexManager(context).stop();
     void getHostSupervisorManager(context).stop();
   },

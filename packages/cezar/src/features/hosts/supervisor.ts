@@ -696,7 +696,9 @@ export class HostSupervisorManager {
 
   /** Synchronize supervisors with `<config>/hosts.json` (starts added, restarts edited, disposes removed). */
   reconcile(): void {
-    const { hosts } = readHostsRegistry(this.home);
+    const loaded = readHostsRegistry(this.home);
+    if (loaded.httpWarning !== undefined) return;
+    const { hosts } = loaded;
     const desired = new Map(hosts.map((entry) => [entry.id, entry]));
 
     for (const [id, tracked] of this.supervisors) {

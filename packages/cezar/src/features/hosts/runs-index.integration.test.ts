@@ -106,8 +106,9 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
       const mainOrigin = `http://127.0.0.1:${(mainServer.address() as AddressInfo).port}`;
 
       const summarySse = await openTestWorkspaceSse(mainOrigin, true);
-      const legacySse = await openTestWorkspaceSse(mainOrigin, false);
+      let legacySse: Awaited<ReturnType<typeof openTestWorkspaceSse>> | undefined;
       try {
+        legacySse = await openTestWorkspaceSse(mainOrigin, false);
         // Connect remote-b and wait on its `hosts-changed` fresh-load event (zero polling).
         const loadedEvent = summarySse.waitFor(
           (f) => f.event === HOSTS_CHANGED_EVENT && !hostsChangedEventSchema.parse(JSON.parse(f.data)).stateChanged,
@@ -119,6 +120,13 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
           await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),
         );
         expect(initSnap.hosts[0]).toMatchObject({ id: 'remote-b', loaded: true, stale: false });
+
+        // Observe local seq BEFORE remote host deltas so any accidental seq advance is caught.
+        const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });
+        const localFrame1 = await summarySse.waitFor(
+          (f) => f.event === 'run-summary' && JSON.parse(f.data).run?.id === localRun1.id,
+        );
+        const seqBeforeHostDelta = (JSON.parse(localFrame1.data) as { seq: number }).seq;
 
         // Start a real dry-run task on Server B through the gateway and wait on `host-run-summary`.
         const createRes = await fetch(`${mainOrigin}/api/v1/hosts/remote-b/api/v1/p/${remoteProject.id}/runs`, {
@@ -137,16 +145,13 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         const settledEvent = hostRunSummaryEventSchema.parse(JSON.parse(settledFrame.data));
         expect(settledEvent.project).toBe(remoteProject.id);
 
-        // Local run written after host deltas still receives contiguous local seq (no gap from host deltas).
-        const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });
+        // Local run written AFTER host deltas still gets seqBeforeHostDelta + 1 (no gap from host deltas).
         const localRun2 = localStore.createRun({ title: 'L2', workflow: 'quick-task', task: 't', steps: [] });
-        await summarySse.waitFor((f) => f.event === 'run-summary' && JSON.parse(f.data).run?.id === localRun2.id);
-        const localSeqs = summarySse.frames
-          .filter((f) => f.event === 'run-summary')
-          .map((f) => (JSON.parse(f.data) as { seq: number; run: { id: string } }))
-          .filter((d) => d.run.id === localRun1.id || d.run.id === localRun2.id)
-          .map((d) => d.seq);
-        expect(localSeqs[1]).toBe(localSeqs[0]! + 1);
+        const localFrame2 = await summarySse.waitFor(
+          (f) => f.event === 'run-summary' && JSON.parse(f.data).run?.id === localRun2.id,
+        );
+        const seqAfterHostDelta = (JSON.parse(localFrame2.data) as { seq: number }).seq;
+        expect(seqAfterHostDelta).toBe(seqBeforeHostDelta + 1);
         expect(legacySse.frames.some((f) => f.event === HOST_RUN_SUMMARY_EVENT)).toBe(false);
 
         const idxSnap = hostsRunsIndexResponseSchema.parse(
@@ -169,8 +174,8 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
         expect(staleSnap.hosts[0]).toMatchObject({ id: 'remote-b', state: 'unreachable', stale: true, loaded: true });
         expect(staleSnap.runs.some((r) => r.hostId === 'remote-b' && r.id === runId)).toBe(true);
       } finally {
+        legacySse?.close();
         summarySse.close();
-        legacySse.close();
       }
     },
   );

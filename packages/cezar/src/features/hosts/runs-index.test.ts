@@ -26,6 +26,7 @@ import { startServer } from '../../server/start-server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { registerProject } from '../../workspace/projects.ts';
 import { createHostsHttpRoute } from './index.ts';
+import { HOST_REGISTRY_SYNC_INTERVAL_MS } from './registry-reconciler.ts';
 import { addHost, removeHost } from './registry.ts';
 import {
   HOST_INDEX_BACKSTOP_MS,
@@ -34,11 +35,12 @@ import {
   HOST_INDEX_STABLE_RESET_MS,
   HostRunsIndexManager,
 } from './runs-index.ts';
-import { SseEventParser } from './runs-index-patch.ts';
+import { HostIndexStore, SseEventParser } from './runs-index-patch.ts';
 import {
   FakeReactiveSupervisor,
   MockHostTransport,
   asFingerprintSupervisor,
+  createExternalReconcileFixture,
   createHostsTestApp,
   createMemorySummaryFeed,
   createMemoryWorkspaceEvents,
@@ -152,7 +154,9 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       ['host-b', 'other-proj', 'run-b2', 'Earlier B'],
     ]);
     for (const host of raw.hosts) {
-      expect(Object.keys(host)).not.toEqual(expect.arrayContaining(['reason', 'sshAlias', 'port', 'installId', 'kind', 'addedAt']));
+      for (const field of ['reason', 'sshAlias', 'port', 'installId', 'kind', 'addedAt']) {
+        expect(host).not.toHaveProperty(field);
+      }
     }
 
     // Usage tick updates cached merged runs without mutating earlier snapshot references or changing order.
@@ -377,7 +381,8 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     expect(hostUsageEventSchema.parse(summaryFeed.frames[1]!.data)).toMatchObject({ hostId: 'box-1', project: 'proj' });
     expect(hostRunDeletedEventSchema.parse(summaryFeed.frames[2]!.data)).toMatchObject({ hostId: 'box-1', seq: 2, id: 'r1' });
 
-    // Usage cleared during in-flight refresh is retained and overrides stale snapshot usage (B2).
+    // Usage cleared during in-flight refresh overrides stale snapshot usage (B2),
+    // and a project removed + re-registered during a fetch schedules a follow-up fetch restoring its rows.
     let releaseRefresh!: (res: Response) => void;
     remote.setSnapshotHandler(() => new Promise<Response>((r) => { releaseRefresh = r; }));
     stream.send('project-added', { id: 'proj' });
@@ -390,6 +395,36 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     })));
     await flushUntil(() => manager.getSnapshot().runs[0]?.id === 'r2');
     expect(manager.getSnapshot().runs[0]?.usage).toBeUndefined();
+
+    let refreshCalls = 0;
+    remote.setSnapshotHandler(() => {
+      refreshCalls += 1;
+      if (refreshCalls === 1) return new Promise<Response>((r) => { releaseRefresh = r; });
+      return Response.json(makeRunsIndexSnapshot({
+        generation: 'gen-1', eventSeq: 15,
+        runs: [makeRunIndexEntry('proj', { id: 'r2', title: 'Restored' })],
+      }));
+    });
+    stream.send('project-added', { id: 'proj' });
+    await flushMicrotasks();
+    stream.send('project-removed', { id: 'proj' });
+    await flushMicrotasks();
+    releaseRefresh(Response.json(makeRunsIndexSnapshot({
+      generation: 'gen-1', eventSeq: 14, runs: [makeRunIndexEntry('proj', { id: 'r2', title: 'Stale' })],
+    })));
+    await flushUntil(() => refreshCalls === 2 && manager.getSnapshot().runs[0]?.title === 'Restored');
+
+    // Archived window-edge tie requests refresh; SseEventParser counts UTF-8 wire bytes including delimiters.
+    const edgeStore = new HostIndexStore('h1');
+    edgeStore.replaceFromSnapshot(makeRunsIndexSnapshot({
+      truncated: ['p'], perProjectLimit: 1,
+      runs: [makeRunIndexEntry('p', { id: 'e1', archived: true, createdAt: '2026-12-01T01:00:00.000Z' })],
+    }));
+    expect(edgeStore.applyChange({
+      type: 'run', project: 'p', seq: 2,
+      run: makeRunSummary({ id: 'e2', archived: true, createdAt: '2026-12-01T01:00:00.000Z' }),
+    })).toEqual({ changed: false, reconcile: true });
+    expect(() => new SseEventParser(10).pushText('data: ééé\r\n')).toThrow(/byte limit/);
 
     // Feed gap & changed generation trigger full snapshot refresh; 60 s backstop catches foreign-process runs.
     remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
@@ -546,9 +581,12 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       const stallEntry = addHost(realHome, { id: 'stall', sshAlias: 'stall', label: 'Stall' });
       const realSup = asFingerprintSupervisor(new FakeReactiveSupervisor(), [stallEntry]);
       realSup.setState('stall', 'connected', { localPort: stallRemote.port, silent: true });
+      let bodyStarted = false;
+      void stallRemote.waitSearchBodyStarted().then(() => { bodyStarted = true; });
       const res = await searchConnectedHosts({ q: 'needle' }, {
-        home: realHome, supervisorManager: realSup, requestSignal: new AbortController().signal, timeoutMs: 120,
+        home: realHome, supervisorManager: realSup, requestSignal: new AbortController().signal, timeoutMs: 250,
       });
+      expect(bodyStarted).toBe(true);
       expect(res.unanswered).toEqual([{ hostId: 'stall', label: 'Stall', state: 'connected', reason: 'deadline' }]);
     } finally {
       await stallRemote.close();
@@ -566,6 +604,22 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     expect(workspace.events).toEqual([]);
     expect(summaryFeed.frames).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+
+    // External CLI host add (zero HTTP calls) creates supervisor, starts index reader, and emits hosts-changed within bound.
+    const ext = createExternalReconcileFixture(Home.sandbox(storeRoot()));
+    managers.push(ext.manager);
+    ext.manager.start();
+    ext.reconciler.start();
+    vi.advanceTimersByTime(HOST_REGISTRY_SYNC_INTERVAL_MS);
+    expect(ext.workspace.events).toEqual([]);
+    expect(ext.manager.activeReaderCount()).toBe(0);
+    ext.addExternalHost('cli-box', 'cli.lan');
+    vi.advanceTimersByTime(HOST_REGISTRY_SYNC_INTERVAL_MS);
+    await flushUntil(() => ext.manager.getSnapshot().runs[0]?.id === 'cli-run-1');
+    expect(ext.reconciledHostIds).toEqual(['cli-box']);
+    expect(ext.manager.activeReaderCount()).toBe(1);
+    expect(ext.workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)).toBe(true);
+    ext.reconciler.stop();
 
     vi.useRealTimers();
     const closeHome = Home.sandbox(storeRoot());

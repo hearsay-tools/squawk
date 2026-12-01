@@ -293,10 +293,10 @@ export class HostIndexStore {
   }
 
   /** Apply one project's live usage tick in O(live runs) without invalidating sort order. */
-  applyUsage(project: string, usage: Readonly<Record<string, ProcessUsage>>): HostRunIndexEntry[] {
+  applyUsage(project: string, usage: Readonly<Record<string, ProcessUsage>>): boolean {
     const prevLive = this.liveUsageKeysByProject.get(project);
     const nextLive = new Set<string>();
-    const updatedRows: HostRunIndexEntry[] = [];
+    let changed = false;
 
     for (const [runId, sample] of Object.entries(usage)) {
       const key = hostRowKey(project, runId);
@@ -307,7 +307,7 @@ export class HostIndexStore {
       const updated: HostRunIndexEntry = { ...row, usage: sample };
       this.rowsByKey.set(key, updated);
       this.updateSortedSlotInPlace(key, updated);
-      updatedRows.push(updated);
+      changed = true;
     }
 
     if (prevLive) {
@@ -318,14 +318,14 @@ export class HostIndexStore {
         const { usage: _dropped, ...rest } = row;
         this.rowsByKey.set(key, rest);
         this.updateSortedSlotInPlace(key, rest);
-        updatedRows.push(rest);
+        changed = true;
       }
     }
 
     if (nextLive.size > 0) this.liveUsageKeysByProject.set(project, nextLive);
     else this.liveUsageKeysByProject.delete(project);
 
-    return updatedRows;
+    return changed;
   }
 
   private updateSortedSlotInPlace(key: string, row: HostRunIndexEntry): void {
@@ -361,7 +361,7 @@ export class HostIndexStore {
     const edge = this.windowEdge(row.projectId);
     const insideWindow = edge !== undefined && row.createdAt > edge;
     if (row.archived && !insideWindow) {
-      return { changed: false, reconcile: false };
+      return { changed: false, reconcile: edge !== undefined && row.createdAt === edge };
     }
     this.insertRowInternal(row);
     this.sortedDirty = true;
@@ -615,6 +615,7 @@ export class SseEventParser {
     if (this.pendingCR) {
       this.pendingCR = false;
       if (text.length > 0 && text.charCodeAt(0) === 0x0a) {
+        if (this.bufferedBytes > 0) this.addWireBytes(1);
         start = 1;
         i = 1;
       }
@@ -624,35 +625,42 @@ export class SseEventParser {
       const code = text.charCodeAt(i);
       if (code === 0x0a || code === 0x0d) {
         const segment = text.slice(start, i);
-        this.appendToLine(segment);
-        const line = this.lineBuffer;
-        this.lineBuffer = '';
-        const emitted = this.processLine(line);
-        if (emitted) events.push(emitted);
+        let delimiterBytes = 1;
         if (code === 0x0d) {
           if (i + 1 < text.length && text.charCodeAt(i + 1) === 0x0a) {
             i += 1;
+            delimiterBytes = 2;
           } else if (i + 1 === text.length) {
             this.pendingCR = true;
           }
         }
+        this.appendToLine(segment, delimiterBytes);
+        const line = this.lineBuffer;
+        this.lineBuffer = '';
+        const emitted = this.processLine(line);
+        if (emitted) events.push(emitted);
         start = i + 1;
       }
     }
 
     if (start < text.length) {
-      this.appendToLine(text.slice(start));
+      this.appendToLine(text.slice(start), 0);
     }
     return events;
   }
 
-  private appendToLine(segment: string): void {
-    if (segment.length === 0) return;
-    this.bufferedBytes += segment.length;
+  private addWireBytes(bytes: number): void {
+    if (bytes <= 0) return;
+    this.bufferedBytes += bytes;
     if (this.bufferedBytes > this.maxEventBytes) {
       throw new Error(`SSE event exceeded ${this.maxEventBytes} byte limit.`);
     }
-    this.lineBuffer += segment;
+  }
+
+  private appendToLine(segment: string, delimiterBytes: number): void {
+    const wireBytes = (segment.length > 0 ? Buffer.byteLength(segment, 'utf8') : 0) + delimiterBytes;
+    this.addWireBytes(wireBytes);
+    if (segment.length > 0) this.lineBuffer += segment;
   }
 
   private processLine(line: string): ParsedSseEvent | undefined {

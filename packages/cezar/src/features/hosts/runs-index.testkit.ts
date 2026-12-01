@@ -16,9 +16,10 @@ import { createApp } from '../../server/server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import type { ConnectedHostRequestOptions } from './gateway.ts';
 import { createHostsHttpRoute, type HostsHttpRouteOptions } from './index.ts';
-import { getHostById } from './registry.ts';
+import { addHost, getHostById, readHostsRegistry } from './registry.ts';
+import { HostRegistryReconciler } from './registry-reconciler.ts';
 import type { HostRoutesSupervisor } from './routes.ts';
-import type { HostIndexFetcher, HostIndexSupervisor } from './runs-index.ts';
+import { HostRunsIndexManager, type HostIndexFetcher, type HostIndexSupervisor } from './runs-index.ts';
 import {
   hostEntryFingerprint,
   type HostRuntimeSnapshot,
@@ -101,6 +102,10 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
   clearHost(hostId: string): void {
     this.snapshots.delete(hostId);
     this.fingerprints.delete(hostId);
+  }
+
+  reconcile(): void {
+    // No-op default for tests that override reconcile behavior per fixture.
   }
 
   setState(
@@ -440,7 +445,10 @@ export async function startTrackedRemoteHttpServer(
         res.writeHead(200, { 'content-type': 'application/json' });
         res.write('{"runs":[');
         sseResponses.add(res);
-        res.on('close', () => { sseResponses.delete(res); });
+        res.on('close', () => {
+          sseResponses.delete(res);
+          notifyIfEmpty();
+        });
         markSearchBodyStarted();
         return;
       }
@@ -558,18 +566,62 @@ export async function openTestWorkspaceSse(origin: string, summary: boolean): Pr
     const existing = frames.find(predicate);
     if (existing) return Promise.resolve(existing);
     return new Promise<{ event: string; data: string }>((resolve, reject) => {
-      // bound: loopback SSE event settles well within 15 s on CI.
-      const limit = setTimeout(() => reject(new Error('Timed out waiting for workspace SSE frame')), timeoutMs);
-      waiters.push({
+      const waiter = {
         predicate,
-        resolve: (frame) => {
+        resolve: (frame: { event: string; data: string }) => {
           clearTimeout(limit);
           resolve(frame);
         },
-      });
+      };
+      // bound: loopback SSE event settles well within 15 s on CI.
+      const limit = setTimeout(() => {
+        const idx = waiters.indexOf(waiter);
+        if (idx >= 0) waiters.splice(idx, 1);
+        reject(new Error('Timed out waiting for workspace SSE frame'));
+      }, timeoutMs);
+      waiters.push(waiter);
     });
   };
-  // bound: loopback SSE ready frame arrives well within 5 s.
-  await waitFor((f) => f.event === 'ready', 5_000);
+  try {
+    // bound: loopback SSE ready frame arrives well within 5 s.
+    await waitFor((f) => f.event === 'ready', 5_000);
+  } catch (err) {
+    abort.abort();
+    throw err;
+  }
   return { frames, waitFor, close: () => { abort.abort(); } };
+}
+
+/** Fixture wiring `HostRegistryReconciler` to a tracking supervisor double and `HostRunsIndexManager`. */
+export function createExternalReconcileFixture(home: Home, portForNewHost = 10099) {
+  const supervisor = new FakeReactiveSupervisor(home);
+  const reconciledHostIds: string[] = [];
+  supervisor.reconcile = () => {
+    for (const entry of readHostsRegistry(home).hosts) {
+      if (!reconciledHostIds.includes(entry.id)) {
+        reconciledHostIds.push(entry.id);
+        supervisor.setState(entry.id, 'connected', { localPort: portForNewHost });
+      }
+    }
+  };
+  const workspace = createMemoryWorkspaceEvents();
+  const transport = new MockHostTransport();
+  transport.registerHost(portForNewHost, makeRunsIndexSnapshot({
+    runs: [makeRunIndexEntry('cli-proj', { id: 'cli-run-1', title: 'From CLI host' })],
+  }));
+  const manager = new HostRunsIndexManager(home, supervisor, workspace.bus, {
+    fetchHost: transport.fetchHost,
+    coalesceMs: 0,
+    streamIdleTimeoutMs: 0,
+    backstopMs: 0,
+  });
+  const reconciler = new HostRegistryReconciler(home, supervisor, manager, { enableWatch: false });
+  return {
+    supervisor,
+    workspace,
+    manager,
+    reconciler,
+    reconciledHostIds,
+    addExternalHost: (id: string, sshAlias: string) => addHost(home, { id, sshAlias, label: id }),
+  };
 }

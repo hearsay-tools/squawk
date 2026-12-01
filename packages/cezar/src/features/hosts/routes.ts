@@ -63,6 +63,8 @@ export interface HostsRouteDeps {
   capabilities: () => Readonly<Record<string, boolean | undefined>>;
   supervisorManager?: HostRoutesSupervisor | undefined;
   runsIndexManager?: HostRoutesRunsIndex | undefined;
+  /** Shared registry reconciler synchronizing both supervisors and index tracking with `<config>/hosts.json`. */
+  reconcileHosts?: ((mode: 'read' | 'write') => void) | undefined;
   /** Main server generation id for fallback `GET /api/v1/hosts/runs-index` answers. */
   generation?: string | undefined;
   /** Invoke the main cockpit HTTP app in-process (for local & gateway project reads). */
@@ -218,6 +220,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
     capabilities,
     supervisorManager,
     runsIndexManager,
+    reconcileHosts,
     generation = 'fallback',
     fetchApp,
     hostProjectsDeadline,
@@ -228,6 +231,15 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
   } = deps;
   const hasSettingsAdmin = () => Boolean(capabilities().settingsAdmin);
   const projectsDeadline = hostProjectsDeadline ?? (() => AbortSignal.timeout(HOST_PROJECTS_FETCH_TIMEOUT_MS));
+  const syncHosts = (mode: 'read' | 'write') => {
+    if (mode === 'read' && !supervisorManager?.isRunning?.()) return;
+    if (reconcileHosts) {
+      reconcileHosts(mode);
+      return;
+    }
+    supervisorManager?.reconcile?.();
+    runsIndexManager?.reconcile?.();
+  };
 
   const requireSettingsAdmin = async (c: Context, next: Next) => {
     if (!hasSettingsAdmin()) return c.json(remoteHostsAdminRefusal(), 409);
@@ -236,7 +248,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
 
   return new Hono()
     .get('/hosts', (c) => {
-      if (supervisorManager?.isRunning?.()) supervisorManager.reconcile?.();
+      syncHosts('read');
       const isAdmin = hasSettingsAdmin();
       const loaded = readHostsRegistry(home);
       const hosts = loaded.hosts.map((entry) =>
@@ -252,7 +264,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       );
     })
     .get('/hosts/projects', async (c) => {
-      if (supervisorManager?.isRunning?.()) supervisorManager.reconcile?.();
+      syncHosts('read');
       const loaded = readHostsRegistry(home);
       const [local, rawHosts] = await Promise.all([
         readLocalProjects(fetchApp, c.req.raw.signal),
@@ -291,6 +303,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       );
     })
     .get('/hosts/runs-index', queryZodValidator(hostsRunsIndexQuerySchema), (c) => {
+      syncHosts('read');
       const { hostId } = c.req.valid('query');
       const snapshot = runsIndexManager
         ? runsIndexManager.getSnapshot(hostId !== undefined ? { hostId } : undefined)
@@ -298,6 +311,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       return c.json(snapshot, 200);
     })
     .get('/hosts/runs-search', queryZodValidator(runsSearchQuerySchema), async (c) => {
+      syncHosts('read');
       const query = c.req.valid('query');
       const result = await searchConnectedHosts(query, {
         home,
@@ -317,8 +331,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           label: body.label,
           port: body.port,
         });
-        supervisorManager?.reconcile?.();
-        runsIndexManager?.reconcile?.();
+        syncHosts('write');
         return c.json({ host: toHostSummary(created, true, supervisorManager?.getState(created.id)) }, 201);
       } catch (error) {
         return respondRegistryError(c, error);
@@ -338,8 +351,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
             sshAlias: body.sshAlias,
             port: body.port,
           });
-          supervisorManager?.reconcile?.();
-          runsIndexManager?.reconcile?.();
+          syncHosts('write');
           return c.json({ host: toHostSummary(updated, true, supervisorManager?.getState(updated.id)) }, 200);
         } catch (error) {
           return respondRegistryError(c, error);
@@ -350,8 +362,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
       const { id } = c.req.valid('param');
       try {
         const removed = removeHost(home, id);
-        supervisorManager?.reconcile?.();
-        runsIndexManager?.reconcile?.();
+        syncHosts('write');
         return c.json({ removed: true as const, id: removed.id }, 200);
       } catch (error) {
         return respondRegistryError(c, error);
