@@ -26,18 +26,21 @@ import { resolveConflictsPrompt } from '@/routes/task-thread/run-actions'
 export function ResolveConflictsButton({
   run,
   projectId,
+  hostId,
   prNumber,
 }: {
   run: ApiRun
   /** Named only by a surface standing OUTSIDE this run's project — the global Tasks page, whose
    *  rows span the registry. Elsewhere the scope is already right. */
   projectId?: string | undefined
+  /** Remote host id when triggered from a remote row on the root All tasks page. */
+  hostId?: string | undefined
   prNumber?: number | undefined
 }) {
   // Whichever seam this run's state allows — a live message, or a continue for a task parked at
   // review. Offering a prompt that only worked on a running task would offer it exactly when it
   // could not be taken: a conflicting PR is usually attached to a task that has already finished.
-  const delivery = useAskAnswer(run, projectId)
+  const delivery = useAskAnswer(run, projectId, hostId)
   const close = useCloseReferenceCard()
   const [busy, setBusy] = useState(false)
   const pending = busy || delivery.isPending
@@ -103,14 +106,16 @@ export function ResolveConflictsButton({
  */
 export function ResolveConflictsForRun({
   projectId,
+  hostId,
   runId,
   prNumber,
 }: {
   projectId: string
+  hostId?: string | undefined
   runId: string
   prNumber?: number | undefined
 }) {
-  const run = useProjectRun(projectId, runId)
+  const run = useProjectRun(projectId, runId, true, hostId === undefined ? undefined : { hostId })
   if (!run.data) {
     return (
       <Button type="button" size="sm" disabled className="w-full text-xs">
@@ -118,7 +123,7 @@ export function ResolveConflictsForRun({
       </Button>
     )
   }
-  return <ResolveConflictsButton run={run.data} projectId={projectId} prNumber={prNumber} />
+  return <ResolveConflictsButton run={run.data} projectId={projectId} hostId={hostId} prNumber={prNumber} />
 }
 
 /**

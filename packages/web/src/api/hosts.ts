@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type { HostState, HostsProjectsResponse, HostSummary } from '@open-mercato/cezar-api-client'
@@ -6,7 +6,7 @@ import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
-import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
+import { getMainHealth, getMainHosts, getMainHostsProjects, getMainHostsRunsIndex, getMainWorkspaceUiState } from './client-hosts'
 import {
   beginMainHostsFetch,
   getHostConnectionSnapshot,
@@ -14,7 +14,9 @@ import {
   syncMainHostState,
   useHostConnection,
 } from './host-connection'
+import { liveTransport, onLiveTransport } from './live-coordinator'
 import { usePageActive } from './live-visibility'
+import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync } from './runs-index-sync'
 
 const OFFLINE_POLL_MS = 3_000
 const HOSTS_REFRESH_MS = 30_000
@@ -25,7 +27,25 @@ export const mainQueryKeys = {
   health: ['main', 'health'] as const,
   hosts: ['main', 'hosts'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,
+  hostsRunsIndex: HOSTS_RUNS_INDEX_QUERY_KEY,
   uiState: ['main', 'workspace', 'ui-state'] as const,
+}
+
+/** Reactive view of the live coordinator's active transport (`'topics'` | `'finite'` | `undefined`). */
+export function useLiveTransport() {
+  return useSyncExternalStore(onLiveTransport, liveTransport, () => undefined)
+}
+
+/**
+ * True when this document holds a live workspace SSE connection to the main server and therefore
+ * receives `hosts-changed` push events instead of polling `GET /api/v1/hosts` every 30 s.
+ *
+ * Under a host prefix (`/h/<hostId>`), `docs/areas/realtime-events.md` mandates finite HTTP reads
+ * rather than opening a second permanent SSE stream per remote-host tab, so host-prefixed tabs
+ * keep the 30 s finite read (plus 3 s offline recovery polling and immediate gateway-error checks).
+ */
+function hasMainWorkspaceFeed(transport: ReturnType<typeof liveTransport>): boolean {
+  return !isHostPrefixed() && transport === 'topics'
 }
 
 /**
@@ -41,7 +61,7 @@ export function useMainHealth(enabled: boolean) {
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
     refetchOnWindowFocus: enabled ? 'always' : false,
-    // S5 replaces this 30 s interval with a main-server workspace event.
+    // Only mounted under `/h/<hostId>`, where finite HTTP reads apply (`docs/areas/realtime-events.md`).
     refetchInterval: liveRefetchInterval(enabled && pageActive ? HOSTS_REFRESH_MS : false),
   })
 }
@@ -51,12 +71,15 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
   const { enabled = true, pollWhileOffline = false } = options
   const pageActive = usePageActive()
   const connection = useHostConnection()
+  const transport = useLiveTransport()
   const activeHostId = getActiveHostId()
   const refetchInterval = !enabled || !pageActive
     ? false
     : pollWhileOffline && connection.offline
       ? OFFLINE_POLL_MS
-      : liveRefetchInterval(HOSTS_REFRESH_MS)
+      : hasMainWorkspaceFeed(transport)
+        ? false
+        : liveRefetchInterval(HOSTS_REFRESH_MS)
 
   const query = useQuery({
     queryKey: mainQueryKeys.hosts,
@@ -82,7 +105,7 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
     // Generation is keyed by object identity in fetchGenByHostsData; structural sharing would replace the object on any field change.
     structuralSharing: false,
     staleTime: 10_000,
-    // S5 replaces the 30 s idle interval with a main-server workspace event; offline recovery keeps polling.
+    // Replaced by `hosts-changed` when the main workspace SSE feed is open; finite/host-prefix tabs keep 30 s reads.
     refetchInterval,
     refetchOnWindowFocus: enabled ? 'always' : false,
   })
@@ -110,12 +133,15 @@ export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefin
 
 /**
  * Local projects plus each saved host's state and project list from the main server
- * (`GET /api/v1/hosts/projects`). Refreshes every 30 s and on window focus at the root and under
- * every prefix unless a clean zero-host response (`hosts: []`, no `warning`) was read.
+ * (`GET /api/v1/hosts/projects`). At the root with the workspace SSE feed open, `hosts-changed`
+ * replaces the 30 s timer. Under `/h/<hostId>` or on finite HTTP transport, keeps 30 s reads
+ * unless a clean zero-host response (`hosts: []`, no `warning`) was read.
  */
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
   const pageActive = usePageActive()
+  const transport = useLiveTransport()
+  const pushDriven = hasMainWorkspaceFeed(transport)
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: ({ signal }) => getMainHostsProjects({ signal }),
@@ -124,12 +150,30 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     staleTime: HOSTS_REFRESH_MS,
     retry: false,
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
-    // S5 replaces this 30 s interval with a main-server workspace event.
     refetchInterval: (query) => {
-      if (!enabled || !pageActive) return false
+      if (!enabled || !pageActive || pushDriven) return false
       if (!shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
+  })
+}
+
+/**
+ * Remote hosts' task index from the main server (`GET /api/v1/hosts/runs-index`,
+ * hearsay-tools/squawk#4541). Read once when at least one host is saved at the root, then patched
+ * live from `host-run-summary`, `host-run-deleted`, and `host-usage`; re-read only on a `seq`
+ * gap, a changed `generation`, reconnect, or `hosts-changed` with `indexChanged` (via `?hostId=`).
+ */
+export function useHostsRunsIndex(enabled: boolean) {
+  const queryClient = useQueryClient()
+  const sync = hostsRunsIndexSync(queryClient)
+  return useQuery({
+    queryKey: mainQueryKeys.hostsRunsIndex,
+    queryFn: ({ signal }) => getMainHostsRunsIndex({ signal }).then(sync.merge),
+    enabled: enabled && !isHostPrefixed(),
+    staleTime: Infinity,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
   })
 }
 

@@ -3,9 +3,25 @@ import { createPortal } from 'react-dom'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ResolveConflictsForRun } from '@/components/reference-conflict-action'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { hostPrefixedHref } from '@/lib/host-context'
 import { taskItemPath, isOwnRepoReference, referenceKey, type TaskReference } from '@/lib/tasks-table'
 
 const HOVER_CLOSE_DELAY_MS = 220
+
+function referenceDestination(
+  projectId: string | undefined,
+  runId: string,
+  reference: TaskReference,
+  repoBase: string | undefined,
+  hostId: string | undefined,
+): { to: string | undefined; fullPage: boolean } {
+  if (projectId === undefined) return { to: undefined, fullPage: false }
+  const localPath = taskItemPath(projectId, runId, reference, repoBase)
+  if (!localPath) return { to: undefined, fullPage: false }
+  return hostId !== undefined
+    ? { to: hostPrefixedHref(hostId, localPath), fullPage: true }
+    : { to: localPath, fullPage: false }
+}
 
 export function ReferenceOverflow({
   references,
@@ -13,6 +29,7 @@ export function ReferenceOverflow({
   visibleCount,
   plain = false,
   projectId,
+  hostId,
   runId,
   repoBase,
 }: {
@@ -21,6 +38,7 @@ export function ReferenceOverflow({
   visibleCount: number
   plain?: boolean
   projectId?: string | undefined
+  hostId?: string | undefined
   runId: string
   repoBase?: string | undefined
 }) {
@@ -122,19 +140,24 @@ export function ReferenceOverflow({
       >
         <p className="px-1 pb-1.5 text-xs text-soft-foreground">References</p>
         <span className="flex flex-col items-start gap-1">
-          {references.map((reference) => (
-            <ReferenceChip
-              key={referenceKey(reference)}
-              reference={reference}
-              taskTitle={taskTitle}
-              projectId={projectId}
-              repoBase={repoBase}
-              to={projectId !== undefined ? taskItemPath(projectId, runId, reference, repoBase) : undefined}
-              plain={plain}
-              className="no-hover:min-h-[44px] max-md:min-h-[44px]"
-              conflictAction={projectId && isOwnRepoReference(reference, repoBase) ? <ResolveConflictsForRun projectId={projectId} runId={runId} prNumber={reference.number} /> : undefined}
-            />
-          ))}
+          {references.map((reference) => {
+            const dest = referenceDestination(projectId, runId, reference, repoBase, hostId)
+            return (
+              <ReferenceChip
+                key={referenceKey(reference)}
+                reference={reference}
+                taskTitle={taskTitle}
+                projectId={projectId}
+                hostId={hostId}
+                repoBase={repoBase}
+                to={dest.to}
+                fullPage={dest.fullPage}
+                plain={plain}
+                className="no-hover:min-h-[44px] max-md:min-h-[44px]"
+                conflictAction={projectId && isOwnRepoReference(reference, repoBase) ? <ResolveConflictsForRun projectId={projectId} hostId={hostId} runId={runId} prNumber={reference.number} /> : undefined}
+              />
+            )
+          })}
         </span>
       </PopoverContent>
     </Popover>
@@ -143,11 +166,11 @@ export function ReferenceOverflow({
 
 
 /** Both surfaces share partitioning, so hidden counts and destinations cannot diverge. */
-export function ReferenceList({ references, maxVisible, taskTitle, projectId, runId, repoBase,
+export function ReferenceList({ references, maxVisible, taskTitle, projectId, hostId, runId, repoBase,
   plain = false, compact = false, inertInline = false, fitContainer = false, overflowContainer,
 }: {
   references: readonly TaskReference[]; maxVisible: number; taskTitle: string; projectId?: string | undefined;
-  runId: string; repoBase?: string | undefined; plain?: boolean; compact?: boolean; inertInline?: boolean; fitContainer?: boolean; overflowContainer?: HTMLElement | null;
+  hostId?: string | undefined; runId: string; repoBase?: string | undefined; plain?: boolean; compact?: boolean; inertInline?: boolean; fitContainer?: boolean; overflowContainer?: HTMLElement | null;
 }) {
   const container = React.useRef<HTMLSpanElement>(null)
   const [visibleCount, setVisibleCount] = React.useState(maxVisible)
@@ -206,12 +229,17 @@ export function ReferenceList({ references, maxVisible, taskTitle, projectId, ru
   }, [fitContainer, maxVisible, signature, inertInline, references, overflowContainer])
   const count = Math.min(visibleCount, maxVisible, references.length)
   const overflow = <ReferenceOverflow references={references} visibleCount={count} taskTitle={taskTitle} projectId={projectId}
-    runId={runId} repoBase={repoBase} plain={plain} />
+    hostId={hostId} runId={runId} repoBase={repoBase} plain={plain} />
   return <span ref={container} data-slot="reference-list" className="inline-flex max-w-full flex-nowrap items-center gap-1 align-middle">
-      {references.slice(0, count).map(reference => <ReferenceChip key={referenceKey(reference)} reference={reference}
-        taskTitle={taskTitle} projectId={projectId} repoBase={repoBase} to={projectId !== undefined ? taskItemPath(projectId, runId, reference, repoBase) : undefined}
-        plain={plain} compact={compact} inert={inertInline} className="shrink-0"
-        conflictAction={projectId && isOwnRepoReference(reference, repoBase) ? <ResolveConflictsForRun projectId={projectId} runId={runId} prNumber={reference.number} /> : undefined} />)}
+      {references.slice(0, count).map((reference) => {
+        const dest = referenceDestination(projectId, runId, reference, repoBase, hostId)
+        return (
+          <ReferenceChip key={referenceKey(reference)} reference={reference}
+            taskTitle={taskTitle} projectId={projectId} hostId={hostId} repoBase={repoBase} to={dest.to} fullPage={dest.fullPage}
+            plain={plain} compact={compact} inert={inertInline} className="shrink-0"
+            conflictAction={projectId && isOwnRepoReference(reference, repoBase) ? <ResolveConflictsForRun projectId={projectId} hostId={hostId} runId={runId} prNumber={reference.number} /> : undefined} />
+        )
+      })}
       {overflowContainer === undefined ? overflow : overflowContainer ? createPortal(overflow, overflowContainer) : null}
     </span>
 }

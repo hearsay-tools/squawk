@@ -86,14 +86,29 @@ export const queryKeys = {
   /** Batched PR/issue chip status. Led by the EXPLICIT project rather than `queryScope()` —
    *  the global Tasks page asks about several projects at once, and two of them may each have a
    *  PR #42. Keyed by the sorted numbers, so the same window de-dupes to one cache entry. */
-  githubRefStatus: (projectId: string, prNumbers: readonly number[], issueNumbers: readonly number[]) =>
-    [
-      projectId,
-      'github',
-      'ref-status',
-      [...prNumbers].sort((a, b) => a - b).join(','),
-      [...issueNumbers].sort((a, b) => a - b).join(','),
-    ] as const,
+  githubRefStatus: (
+    projectId: string,
+    prNumbers: readonly number[],
+    issueNumbers: readonly number[],
+    hostId?: string | undefined,
+  ) =>
+    hostId === undefined
+      ? ([
+          projectId,
+          'github',
+          'ref-status',
+          [...prNumbers].sort((a, b) => a - b).join(','),
+          [...issueNumbers].sort((a, b) => a - b).join(','),
+        ] as const)
+      : ([
+          'host',
+          hostId,
+          projectId,
+          'github',
+          'ref-status',
+          [...prNumbers].sort((a, b) => a - b).join(','),
+          [...issueNumbers].sort((a, b) => a - b).join(','),
+        ] as const),
   githubComments: (kind: 'issue' | 'pr', number: number) =>
     [queryScope(), 'github', 'comments', kind, number] as const,
   /** One issue/PR by number (`GET /api/github/items/…`, #692). Scoped, so the same number in two

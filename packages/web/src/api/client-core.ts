@@ -83,6 +83,8 @@ export type ReadOptions = {
   /** Read another project than the active one — only for the functions that say so (the
    *  project-switch existence checks); everything else follows `queryScope()`. */
   projectId?: string | undefined
+  /** Read a remote host through the main server's gateway (`/api/v1/hosts/<hostId>/api/v1/*`). */
+  hostId?: string | undefined
 }
 
 type Json = Record<string, unknown>
@@ -162,6 +164,33 @@ export const mainCez = createSquawkClient<AppType | HostsAppType>({
 function withMainApiBase(url: string): string {
   const path = url.endsWith('?') ? url.slice(0, -1) : url
   return path.startsWith('/') ? `${getMainApiBaseUrl()}${path}` : path
+}
+
+type SquawkClient = typeof cez
+const hostClients = new Map<string, SquawkClient>()
+
+function withHostApiBase(hostId: string, url: string): string {
+  const path = url.endsWith('?') ? url.slice(0, -1) : url
+  return path.startsWith('/')
+    ? `${getMainApiBaseUrl()}/api/v1/hosts/${encodeURIComponent(hostId)}${path}`
+    : path
+}
+
+/**
+ * Typed client targeting the active server (`cez`) when `hostId` is absent, or a remote host's
+ * gateway (`/api/v1/hosts/<hostId>/api/v1/*`) on the main server when `hostId` is named.
+ */
+export function clientForHost(hostId?: string | undefined): SquawkClient {
+  if (!hostId) return cez
+  const cached = hostClients.get(hostId)
+  if (cached) return cached
+  if (hostClients.size >= 64) hostClients.clear()
+  const client = createSquawkClient<AppType | AutomationsAppType | ReportsAppType | WebhooksAppType>({
+    fetch: (input: string | URL | Request, init?: RequestInit) =>
+      fetchOrThrow(withHostApiBase(hostId, String(input)), init),
+  })
+  hostClients.set(hostId, client)
+  return client
 }
 
 /**

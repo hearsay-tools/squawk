@@ -160,17 +160,22 @@ export function useRun(id: string | undefined) {
 }
 
 /**
- * One run of a NAMED project — what a surface outside `/p/:projectId` has to use.
+ * One run of a NAMED project (local or remote host) — what a surface outside `/p/:projectId`
+ * has to use.
  */
 export function useProjectRun(
   projectId: string | undefined,
   id: string | undefined,
   enabled = true,
-  options?: { staleTime?: number; refetchOnMount?: boolean | 'always' },
+  options?: { staleTime?: number; refetchOnMount?: boolean | 'always'; hostId?: string | undefined },
 ) {
+  const hostId = options?.hostId
   return useQuery({
-    queryKey: [projectId ?? 'default', 'runs', 'detail', id ?? ''] as const,
-    queryFn: ({ signal }) => getRun(runAddress(id as string, { projectId: projectId as string }), { signal }),
+    queryKey:
+      hostId === undefined
+        ? ([projectId ?? 'default', 'runs', 'detail', id ?? ''] as const)
+        : (['host', hostId, projectId ?? 'default', 'runs', 'detail', id ?? ''] as const),
+    queryFn: ({ signal }) => getRun(runAddress(id as string, { projectId: projectId as string, hostId }), { signal }),
     enabled: enabled && Boolean(projectId) && Boolean(id),
     ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
     ...(options?.refetchOnMount !== undefined ? { refetchOnMount: options.refetchOnMount } : {}),
@@ -262,28 +267,59 @@ export function useRunHandoff(id: string | undefined, enabled = true) {
 }
 
 /** A Tasks row's inline preview (hearsay-tools/cezarion#1616): the same journal, read when the row
- *  opens. `projectId` names another project's run (All tasks); absent reads the active scope, under
- *  the Notes panel's own key so the two share one fetch. */
-export function useTaskPreviewHandoff(projectId: string | undefined, id: string, enabled: boolean) {
+ *  opens. `projectId` names another project's run (All tasks); `hostId` routes through a remote
+ *  host's gateway; absent reads the active scope, under the Notes panel's own key so the two share one fetch. */
+export function useTaskPreviewHandoff(
+  projectId: string | undefined,
+  id: string,
+  enabled: boolean,
+  hostId?: string | undefined,
+) {
   return useQuery({
-    queryKey: projectId === undefined ? queryKeys.runs.handoff(id) : [projectId, 'runs', 'handoff', id] as const,
-    queryFn: ({ signal }) => getRunHandoff(runAddress(id, { projectId }), { signal }),
+    queryKey:
+      hostId !== undefined
+        ? (['host', hostId, projectId ?? 'default', 'runs', 'handoff', id] as const)
+        : projectId === undefined
+          ? queryKeys.runs.handoff(id)
+          : ([projectId, 'runs', 'handoff', id] as const),
+    queryFn: ({ signal }) => getRunHandoff(runAddress(id, { projectId, hostId }), { signal }),
     enabled,
     staleTime: 15_000,
   })
 }
 
+export type AutomationNamesTarget = string | undefined | { projectId: string; hostId?: string | undefined }
+
+function normalizeAutomationTarget(target: AutomationNamesTarget): { projectId: string | undefined; hostId: string | undefined } {
+  return typeof target === 'object' && target !== null
+    ? { projectId: target.projectId, hostId: target.hostId }
+    : { projectId: target, hostId: undefined }
+}
+
 /**
  * Automation names for the Tasks pages' origin line (hearsay-tools/cezarion#1616), one read per
- * project that shows automation tasks, archived definitions included.
+ * `(host, project)` that shows automation tasks, archived definitions included.
  */
-export function useAutomationNames(projectIds: readonly (string | undefined)[], enabled: boolean) {
-  const unique = [...new Set(projectIds)]
+export function useAutomationNames(targets: readonly AutomationNamesTarget[], enabled: boolean) {
+  const uniqueMap = new Map<string, { projectId: string | undefined; hostId: string | undefined }>()
+  for (const target of targets) {
+    const normalized = normalizeAutomationTarget(target)
+    uniqueMap.set(JSON.stringify([normalized.hostId ?? null, normalized.projectId ?? null]), normalized)
+  }
+  const unique = [...uniqueMap.values()]
   const results = useQueries({
-    queries: unique.map((projectId) => ({
-      queryKey: [projectId ?? queryScope(), 'automations', 'names'] as const,
+    queries: unique.map(({ projectId, hostId }) => ({
+      queryKey:
+        hostId === undefined
+          ? ([projectId ?? queryScope(), 'automations', 'names'] as const)
+          : (['host', hostId, projectId ?? queryScope(), 'automations', 'names'] as const),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        getAutomations({ signal, archived: 'include', ...(projectId === undefined ? {} : { projectId }) }),
+        getAutomations({
+          signal,
+          archived: 'include',
+          ...(projectId === undefined ? {} : { projectId }),
+          ...(hostId === undefined ? {} : { hostId }),
+        }),
       enabled,
       staleTime: 60_000,
       retry: false,
@@ -296,10 +332,13 @@ export function useAutomationNames(projectIds: readonly (string | undefined)[], 
     const names = new Map<string, string>()
     answers.forEach((data, index) => {
       if (!data?.available) return
-      for (const automation of data.automations) names.set(JSON.stringify([unique[index] ?? null, automation.id]), automation.name)
+      const target = unique[index]!
+      for (const automation of data.automations) {
+        names.set(JSON.stringify([target.hostId ?? null, target.projectId ?? null, automation.id]), automation.name)
+      }
     })
-    return (projectId: string | undefined, automationId: string): string | undefined =>
-      names.get(JSON.stringify([projectId ?? null, automationId]))
+    return (projectId: string | undefined, automationId: string, hostId?: string | undefined): string | undefined =>
+      names.get(JSON.stringify([hostId ?? null, projectId ?? null, automationId]))
     // `version` changes exactly when an answer or the project set does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version])
@@ -397,11 +436,11 @@ export function usePinRun(address?: ProjectAddress) {
 }
 
 /** Deliver a reply into a live session (`POST /api/runs/:id/messages`). */
-export function useSendMessage(id: string, projectId?: string) {
+export function useSendMessage(id: string, projectId?: string, hostId?: string) {
   const writer = useRunCacheWriter()
   return useMutation({
-    mutationFn: (message: MessageInput) => sendMessage(runAddress(id, { projectId }), message),
-    onMutate: () => projectAddress({ projectId }),
+    mutationFn: (message: MessageInput) => sendMessage(runAddress(id, { projectId, hostId }), message),
+    onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _message, address) => writer.invalidateAfter('send', address),
     onError: (error, _message, address) => {
       if (error instanceof ApiError && error.status === 409 && address) {
@@ -413,11 +452,11 @@ export function useSendMessage(id: string, projectId?: string) {
 
 /** Reopen a closed run's last agent session (`POST /api/runs/:id/continue`), starting it on an
  *  opening prompt. */
-export function useContinueRun(id: string, projectId?: string) {
+export function useContinueRun(id: string, projectId?: string, hostId?: string) {
   const writer = useRunCacheWriter()
   return useMutation({
-    mutationFn: (opts: ContinueOptions = {}) => continueRun(runAddress(id, { projectId }), opts),
-    onMutate: () => projectAddress({ projectId }),
+    mutationFn: (opts: ContinueOptions = {}) => continueRun(runAddress(id, { projectId, hostId }), opts),
+    onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _opts, address) => writer.invalidateAfter('continue', address),
   })
 }

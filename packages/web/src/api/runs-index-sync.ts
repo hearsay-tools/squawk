@@ -1,40 +1,49 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { ProcessUsage, ProjectsResponse, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import type {
+  HostsProjectsResponse,
+  HostsRunsIndexResponse,
+  ProcessUsage,
+  ProjectsResponse,
+  RunsIndexResponse,
+} from '@open-mercato/cezar-api-client'
 
-import type { WorkspaceRunEvent } from './events'
+import { getMainHostsRunsIndex } from './client-hosts'
+import { createWorkspaceSeqFence, type HostRunDeltaEvent, type WorkspaceRunEvent } from './events'
 import {
+  applyHostsIndexBatch,
   applyIndexBatch,
   createIndexOverlay,
   dropIndexProject,
+  mergeHostIndexSlice,
+  mergeHostsIndexSnapshot,
   mergeIndexSnapshot,
   overlayDetach,
   overlayDropProject,
   overlayReady,
   overlayRecord,
+  type HostIndexChange,
+  type HostProjectKnown,
   type IndexChange,
   type IndexOverlay,
 } from './runs-index-cache'
 
 /**
- * The workspace runs index, kept current from the workspace stream (hearsay-tools/cezarion#2729).
+ * The workspace and remote-host runs indexes, kept current from the workspace stream
+ * (hearsay-tools/cezarion#2729, hearsay-tools/squawk#4541).
  *
- * Each `run-summary`, `run-deleted` and `usage` frame patches the cached index with no request.
- * The first patch after a quiet period lands in the next animation frame; after a write, the next
- * one waits until `RUNS_INDEX_WRITE_INTERVAL_MS` has passed, and that wait never restarts. This is
- * a measured correction of the plan's "once per animation frame" (accepted by the planner on
- * 2026-11-06): every index write re-renders the app shell, and the per-frame cadence turned a
- * bootstrap burst of about 120 frames into about 190 commits. A full `GET /workspace/runs-index`
- * runs only as a fenced reconciliation:
- * bootstrap, reconnect, visibility restore, a `seq` gap, an unknown project, a truncated window
- * boundary, a new project, and the visible-only backstop read (`useRunsIndex`).
- *
- * Every snapshot passes `merge`, which lays the frames newer than the snapshot's `eventSeq` over
- * it (`runs-index-cache.ts`). A cold cache records those frames but is never created by them.
+ * Each `run-summary`, `run-deleted`, `usage`, `host-run-summary`, `host-run-deleted`, and
+ * `host-usage` frame patches its cached index with no request. Both indexes share one write
+ * scheduler (leading animation frame, then `RUNS_INDEX_WRITE_INTERVAL_MS` minimum interval)
+ * and one reconciliation coordinator (`RUNS_INDEX_RECONCILE_HOLD_MS` coalescing hold, single
+ * in-flight read plus one trailing read).
  */
 
 /** The query key of `useRunsIndex`. Kept here so this module does not import `queries.ts`. */
 export const RUNS_INDEX_QUERY_KEY = ['workspace', 'runs-index'] as const
+/** The query key of `useHostsRunsIndex`. Kept here so this module does not import `hosts.ts`. */
+export const HOSTS_RUNS_INDEX_QUERY_KEY = ['main', 'hosts', 'runs-index'] as const
 const PROJECTS_QUERY_KEY = ['workspace', 'projects'] as const
+const HOSTS_PROJECTS_QUERY_KEY = ['main', 'hosts', 'projects'] as const
 
 /** How long an event-driven reconciliation waits for more triggers before it fires. The wait
  *  holds its first deadline, so sustained events cannot postpone it. */
@@ -53,6 +62,10 @@ type QueuedPatch =
   /** `generation`: the stream generation the frame came from. A patch never crosses a restart. */
   | { type: 'change'; change: IndexChange; generation: string | undefined }
   | { type: 'usage'; project: string; usage: Readonly<Record<string, ProcessUsage>>; generation: string | undefined }
+
+type QueuedHostPatch =
+  | { type: 'change'; change: HostIndexChange; generation: string | undefined }
+  | { type: 'usage'; hostId: string; project: string; usage: Readonly<Record<string, ProcessUsage>>; generation: string | undefined }
 
 export interface RunsIndexSync {
   /** The stream attached: `ready` names its generation and last frame number. */
@@ -89,7 +102,30 @@ export interface RunsIndexSync {
   stop(): void
 }
 
+export interface HostsRunsIndexSync {
+  /** The main server's workspace stream attached with `generation`. */
+  ready(generation: string): void
+  /** The stream detached or dropped: generation is unknown until the next `ready`. */
+  detach(): void
+  /** One `host-run-summary` or `host-run-deleted` delta frame. */
+  run(event: HostRunDeltaEvent): void
+  /** One remote host project's live usage tick (`host-usage`). */
+  usage(hostId: string, project: string, usage: Readonly<Record<string, ProcessUsage>>): void
+  setUnknownGenerationHandler(handler: (() => boolean) | undefined): void
+  /** Fence a full `GET /api/v1/hosts/runs-index` snapshot before it enters the cache. */
+  merge(snapshot: HostsRunsIndexResponse): HostsRunsIndexResponse
+  /** Ask for a full `GET /api/v1/hosts/runs-index` snapshot (only when observed or cached). */
+  reconcile(options?: { hold?: boolean }): Promise<void>
+  /** Ask for targeted `GET /api/v1/hosts/runs-index?hostId=<id>` updates for specific hosts. */
+  reconcileHosts(hostIds: readonly string[], options?: { hold?: boolean }): Promise<void>
+  /** Apply queued patches now. */
+  flush(): void
+  /** Cancel timers and queued patches. */
+  stop(): void
+}
+
 const syncs = new WeakMap<QueryClient, RunsIndexSync>()
+const hostSyncs = new WeakMap<QueryClient, HostsRunsIndexSync>()
 
 /** The one index sync of a query client, created on first use. */
 export function runsIndexSync(queryClient: QueryClient): RunsIndexSync {
@@ -97,6 +133,16 @@ export function runsIndexSync(queryClient: QueryClient): RunsIndexSync {
   if (!sync) {
     sync = createRunsIndexSync(queryClient)
     syncs.set(queryClient, sync)
+  }
+  return sync
+}
+
+/** The one remote-hosts index sync of a query client, created on first use. */
+export function hostsRunsIndexSync(queryClient: QueryClient): HostsRunsIndexSync {
+  let sync = hostSyncs.get(queryClient)
+  if (!sync) {
+    sync = createHostsRunsIndexSync(queryClient)
+    hostSyncs.set(queryClient, sync)
   }
   return sync
 }
@@ -112,18 +158,25 @@ function registryOf(queryClient: QueryClient): ReadonlySet<string> | undefined {
   return projects ? new Set(projects.map((project) => project.id)) : undefined
 }
 
+function hostProjectsLookup(queryClient: QueryClient): HostProjectKnown | undefined {
+  const hosts = queryClient.getQueryData<HostsProjectsResponse>(HOSTS_PROJECTS_QUERY_KEY)?.hosts
+  if (!hosts) return undefined
+  const byHost = new Map<string, ReadonlySet<string>>()
+  for (const host of hosts) {
+    if (host.projects !== null) byHost.set(host.id, new Set(host.projects.map((project) => project.id)))
+  }
+  return (hostId, project) => byHost.get(hostId)?.has(project)
+}
+
 /**
  * The cached index when it is known to be newer than a late snapshot, which then must not replace
- * it (the merge has already asked for a reconciliation). Two sources answer independently (the
- * document's read and the shared worker's), so an older answer can land after a newer one:
- * - same generation, lower `eventSeq`;
- * - another generation than the stream's while the cache is of the stream's generation, and only
- *   while a stream is attached (`stream` is cleared when the source opens anew or drops).
- *   Generations are opaque, so an attached stream decides: after a real restart its reconnect
- *   brings the new `ready` and a fenced read. With no stream attached, the newest snapshot wins
- *   under the same-generation rule only, so a stream that never reopens cannot freeze the index.
+ * it (the merge has already asked for a reconciliation).
  */
-function newerCached(current: RunsIndexResponse | undefined, snapshot: RunsIndexResponse, stream: string | undefined): RunsIndexResponse | undefined {
+function newerCached<T extends { generation?: string | undefined; eventSeq?: number | undefined }>(
+  current: T | undefined,
+  snapshot: T,
+  stream: string | undefined,
+): T | undefined {
   if (!current || typeof current.eventSeq !== 'number' || typeof snapshot.eventSeq !== 'number') return undefined
   if (current.generation === snapshot.generation) return snapshot.eventSeq < current.eventSeq ? current : undefined
   return stream !== undefined && current.generation === stream && snapshot.generation !== stream ? current : undefined
@@ -135,60 +188,58 @@ function toChange(project: string, event: WorkspaceRunEvent): IndexChange {
     : { type: 'deleted', project, seq: event.seq, id: event.id }
 }
 
-export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
-  const overlay: IndexOverlay = createIndexOverlay()
-  let queue: QueuedPatch[] = []
+function toHostChange(event: HostRunDeltaEvent): HostIndexChange {
+  return event.type === 'host-run-summary'
+    ? { type: 'run', hostId: event.hostId, project: event.project, seq: event.seq, run: event.summary }
+    : { type: 'deleted', hostId: event.hostId, project: event.project, seq: event.seq, id: event.id }
+}
+
+/**
+ * Shared leading-edge + minimum-interval batch write scheduler used by both local and remote-host
+ * index syncs. A scheduled flush is never moved, so a stream that never goes quiet cannot postpone it.
+ */
+function createBatchScheduler(onFlush: () => void) {
   let frame: number | undefined
   let fallback: ReturnType<typeof setTimeout> | undefined
+  let lastWrite = -Infinity
+
+  const cancelPending = (): void => {
+    if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+    frame = undefined
+    clearTimeout(fallback)
+    fallback = undefined
+  }
+
+  return {
+    markWrite(): void {
+      lastWrite = Date.now()
+    },
+    cancelPending,
+    schedule(): void {
+      if (fallback !== undefined) return
+      const wait = lastWrite + RUNS_INDEX_WRITE_INTERVAL_MS - Date.now()
+      if (wait > 0) {
+        fallback = setTimeout(onFlush, wait)
+        return
+      }
+      fallback = setTimeout(onFlush, FLUSH_FALLBACK_MS)
+      if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(onFlush)
+    },
+  }
+}
+
+/**
+ * Shared single-flight + trailing + coalescing-hold reconciliation coordinator for both indexes.
+ */
+function createReconcileCoordinator(runOnce: () => Promise<void>) {
   let hold: ReturnType<typeof setTimeout> | undefined
   let inFlight: Promise<void> | undefined
   let trailing = false
-  let lastWrite = -Infinity
-  /**
-   * Two fences hold every input. Generation: every frame records the generation of the stream
-   * that delivered it (its `ready`; the shared worker sends one to a late subscriber too). A frame
-   * of unknown generation is not applied and asks for one fenced reconciliation. A queued patch
-   * (`run`, `usage`) applies only to data of its own generation (`data.generation`), and `merge`
-   * (query function, shared read, reconciliation) lays only frames of the snapshot's own
-   * generation over it. Removed project: `run` and `usage` are ignored, `flush` skips queued patches, and
-   * `merge` strips the project from every snapshot; only `restoreProject` lifts it, because the
-   * document read and the shared read are independent sources that can answer out of order.
-   * `detach` and `reconcile` pass through these same paths.
-   */
-  const removed = new Set<string>()
-  /** A frame of unknown generation arrived since the last `ready`; it asked for a reconciliation. */
-  let unknownAsked = false
-  let unknownHandler: (() => boolean) | undefined
-  /** The handler took a recovery: the `ready` it brings reads the index once for the frames
-   *  skipped meanwhile. */
-  let awaitingReady = false
-  const unknownGeneration = (): void => {
-    if (unknownAsked) return
-    unknownAsked = true
-    if (unknownHandler?.()) {
-      awaitingReady = true
-      return
-    }
-    void reconcile({ hold: true })
-  }
-  const write = (next: RunsIndexResponse): void => {
-    lastWrite = Date.now()
-    queryClient.setQueryData<RunsIndexResponse>(RUNS_INDEX_QUERY_KEY, next)
-  }
-
-  const cached = () => queryClient.getQueryData<RunsIndexResponse>(RUNS_INDEX_QUERY_KEY)
 
   const fire = (): Promise<void> => {
     clearTimeout(hold)
     hold = undefined
-    const query = queryClient.getQueryCache().find({ queryKey: RUNS_INDEX_QUERY_KEY, exact: true })
-    // Invalidation reuses a running cold request, which may predate the trigger. Cancel it first.
-    const cold = query !== undefined && query.state.data === undefined && query.state.fetchStatus !== 'idle'
-    const run = cold
-      ? queryClient.cancelQueries({ queryKey: RUNS_INDEX_QUERY_KEY, exact: true })
-        .then(() => queryClient.invalidateQueries({ queryKey: RUNS_INDEX_QUERY_KEY }))
-      : queryClient.invalidateQueries({ queryKey: RUNS_INDEX_QUERY_KEY })
-    const current: Promise<void> = run.catch(() => undefined).finally(() => {
+    const current: Promise<void> = runOnce().catch(() => undefined).finally(() => {
       if (inFlight !== current) return
       inFlight = undefined
       if (trailing) {
@@ -200,23 +251,59 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     return current
   }
 
-  const reconcile = (options: { hold?: boolean } = {}): Promise<void> => {
-    if (inFlight) {
-      trailing = true
-      return inFlight
+  return {
+    reconcile(options: { hold?: boolean } = {}): Promise<void> {
+      if (inFlight) {
+        trailing = true
+        return inFlight
+      }
+      if (options.hold) {
+        hold ??= setTimeout(() => { void fire() }, RUNS_INDEX_RECONCILE_HOLD_MS)
+        return Promise.resolve()
+      }
+      return fire()
+    },
+    stop(): void {
+      clearTimeout(hold)
+      hold = undefined
+      trailing = false
+    },
+  }
+}
+
+function invalidateIndexQuery(queryClient: QueryClient, queryKey: readonly unknown[]): Promise<void> {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true })
+  // Invalidation reuses a running cold request, which may predate the trigger. Cancel it first.
+  const cold = query !== undefined && query.state.data === undefined && query.state.fetchStatus !== 'idle'
+  return cold
+    ? queryClient.cancelQueries({ queryKey, exact: true })
+      .then(() => queryClient.invalidateQueries({ queryKey }))
+    : queryClient.invalidateQueries({ queryKey })
+}
+
+export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
+  const overlay: IndexOverlay<IndexChange> = createIndexOverlay()
+  let queue: QueuedPatch[] = []
+  const removed = new Set<string>()
+  let unknownAsked = false
+  let unknownHandler: (() => boolean) | undefined
+  let awaitingReady = false
+
+  const cached = () => queryClient.getQueryData<RunsIndexResponse>(RUNS_INDEX_QUERY_KEY)
+  const reconciler = createReconcileCoordinator(() => invalidateIndexQuery(queryClient, RUNS_INDEX_QUERY_KEY))
+
+  const unknownGeneration = (): void => {
+    if (unknownAsked) return
+    unknownAsked = true
+    if (unknownHandler?.()) {
+      awaitingReady = true
+      return
     }
-    if (options.hold) {
-      hold ??= setTimeout(() => { void fire() }, RUNS_INDEX_RECONCILE_HOLD_MS)
-      return Promise.resolve()
-    }
-    return fire()
+    void reconciler.reconcile({ hold: true })
   }
 
   const flush = (): void => {
-    if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
-    frame = undefined
-    clearTimeout(fallback)
-    fallback = undefined
+    scheduler.cancelPending()
     const patches = queue
     queue = []
     const data = cached()
@@ -230,20 +317,13 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     })
     const { index: next, reconcile: needsReconcile } = applyIndexBatch(data, applicable, registry)
     if (next !== data) write(next)
-    if (needsReconcile) void reconcile({ hold: true })
+    if (needsReconcile) void reconciler.reconcile({ hold: true })
   }
 
-  /** Leading edge: the next frame. Within the interval after a write: one timer at its end. A
-   *  scheduled flush is never moved, so a stream that never goes quiet cannot postpone it. */
-  const schedule = (): void => {
-    if (fallback !== undefined) return
-    const wait = lastWrite + RUNS_INDEX_WRITE_INTERVAL_MS - Date.now()
-    if (wait > 0) {
-      fallback = setTimeout(flush, wait)
-      return
-    }
-    fallback = setTimeout(flush, FLUSH_FALLBACK_MS)
-    if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(flush)
+  const scheduler = createBatchScheduler(flush)
+  const write = (next: RunsIndexResponse): void => {
+    scheduler.markWrite()
+    queryClient.setQueryData<RunsIndexResponse>(RUNS_INDEX_QUERY_KEY, next)
   }
 
   return {
@@ -252,7 +332,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
       unknownAsked = false
       if (awaitingReady) {
         awaitingReady = false
-        void reconcile({ hold: true })
+        void reconciler.reconcile({ hold: true })
       }
     },
     detach() {
@@ -266,7 +346,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
         return
       }
       queue.push({ type: 'change', change, generation: overlay.stream })
-      schedule()
+      scheduler.schedule()
     },
     usage(project, usage) {
       if (removed.has(project)) return
@@ -275,7 +355,7 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
         return
       }
       queue.push({ type: 'usage', project, usage, generation: overlay.stream })
-      schedule()
+      scheduler.schedule()
     },
     dropProject(project) {
       removed.add(project)
@@ -297,20 +377,216 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
       const result = mergeIndexSnapshot(overlay, snapshot, registryOf(queryClient))
       for (const project of removed) result.index = dropIndexProject(result.index, project)
       // The snapshot is still being written; the next reconciliation must start after it.
-      if (result.reconcile) queueMicrotask(() => { void reconcile({ hold: true }) })
+      if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
       return newerCached(current, snapshot, overlay.stream) ?? result.index
     },
-    reconcile,
+    reconcile: reconciler.reconcile,
     flush,
     stop() {
-      if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
-      frame = undefined
-      clearTimeout(fallback)
-      fallback = undefined
-      clearTimeout(hold)
-      hold = undefined
+      scheduler.cancelPending()
+      reconciler.stop()
       queue = []
-      trailing = false
+    },
+  }
+}
+
+/**
+ * Remote-host runs index sync (`GET /api/v1/hosts/runs-index`), sharing the same overlay, seq
+ * fence, write cadence, and reconciliation coordinator as the local index.
+ *
+ * Uses per-host `?hostId=<id>` reads on `hosts-changed` with `indexChanged`, and escalates to a
+ * full read only on a `seq` gap, a changed `generation`, or reconnect.
+ */
+export function createHostsRunsIndexSync(
+  queryClient: QueryClient,
+  fetchHostSlice: (hostId: string) => Promise<HostsRunsIndexResponse> = (hostId) => getMainHostsRunsIndex({ hostId }),
+): HostsRunsIndexSync {
+  const overlay: IndexOverlay<HostIndexChange> = createIndexOverlay()
+  const seqFence = createWorkspaceSeqFence()
+  const perHostEventSeq = new Map<string, number>()
+  let queue: QueuedHostPatch[] = []
+  let unknownAsked = false
+  let unknownHandler: (() => boolean) | undefined
+  let awaitingReady = false
+  let sliceHold: ReturnType<typeof setTimeout> | undefined
+  let sliceInFlight: Promise<void> | undefined
+  const pendingHosts = new Set<string>()
+
+  const cached = () => queryClient.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
+  const indexQuery = () => queryClient.getQueryCache().find({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY, exact: true })
+
+  const reconciler = createReconcileCoordinator(() => {
+    const query = indexQuery()
+    if (!query) return Promise.resolve()
+    return invalidateIndexQuery(queryClient, HOSTS_RUNS_INDEX_QUERY_KEY)
+  })
+
+  const unknownGeneration = (): void => {
+    if (unknownAsked) return
+    unknownAsked = true
+    if (unknownHandler?.()) {
+      awaitingReady = true
+      return
+    }
+    void reconciler.reconcile({ hold: true })
+  }
+
+  const applySliceResult = (hostId: string, slice: HostsRunsIndexResponse): boolean => {
+    const current = cached()
+    if (!current) return false
+    const merged = mergeHostIndexSlice(current, slice, hostId, overlay, hostProjectsLookup(queryClient))
+    if (merged.fullReconcile) {
+      void reconciler.reconcile()
+      return true
+    }
+    perHostEventSeq.set(hostId, Math.max(perHostEventSeq.get(hostId) ?? 0, slice.eventSeq))
+    if (overlay.stream === slice.generation || overlay.lastStream === slice.generation) {
+      seqFence.seed(slice.eventSeq)
+    }
+    write(merged.index)
+    return false
+  }
+
+  const fireSlices = (): Promise<void> => {
+    clearTimeout(sliceHold)
+    sliceHold = undefined
+    const batch = [...pendingHosts]
+    pendingHosts.clear()
+    if (batch.length === 0) return Promise.resolve()
+    const query = indexQuery()
+    if (!query) return Promise.resolve()
+    if (query.getObserversCount() === 0) {
+      void queryClient.invalidateQueries({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY, exact: true, refetchType: 'none' })
+      return Promise.resolve()
+    }
+    if (!cached()) return reconciler.reconcile()
+    const current: Promise<void> = Promise.allSettled(
+      batch.map(async (hostId) => ({ hostId, slice: await fetchHostSlice(hostId) })),
+    ).then((results) => {
+      for (const result of results) {
+        if (result.status !== 'fulfilled') continue
+        if (applySliceResult(result.value.hostId, result.value.slice)) break
+      }
+    }).finally(() => {
+      if (sliceInFlight !== current) return
+      sliceInFlight = undefined
+      if (pendingHosts.size > 0) void fireSlices()
+    })
+    sliceInFlight = current
+    return current
+  }
+
+  const reconcileHosts = (hostIds: readonly string[], options: { hold?: boolean } = {}): Promise<void> => {
+    if (hostIds.length === 0) return Promise.resolve()
+    const query = indexQuery()
+    if (!query) return Promise.resolve()
+    if (query.getObserversCount() === 0) {
+      void queryClient.invalidateQueries({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY, exact: true, refetchType: 'none' })
+      return Promise.resolve()
+    }
+    if (!cached()) return reconciler.reconcile(options)
+    for (const id of hostIds) pendingHosts.add(id)
+    if (sliceInFlight) return sliceInFlight
+    if (options.hold) {
+      sliceHold ??= setTimeout(() => { void fireSlices() }, RUNS_INDEX_RECONCILE_HOLD_MS)
+      return Promise.resolve()
+    }
+    return fireSlices()
+  }
+
+  const flush = (): void => {
+    scheduler.cancelPending()
+    const patches = queue
+    queue = []
+    const data = cached()
+    if (!data || patches.length === 0) return
+    const applicable = patches.filter((patch) => {
+      if (patch.generation !== data.generation) return false
+      if (patch.type === 'usage') return true
+      const floorSeq = perHostEventSeq.get(patch.change.hostId) ?? data.eventSeq
+      return patch.change.seq > floorSeq
+    })
+    const { index: next, reconcileHosts: hostsToReconcile } = applyHostsIndexBatch(
+      data,
+      applicable,
+      hostProjectsLookup(queryClient),
+    )
+    if (next !== data) write(next)
+    if (hostsToReconcile.length > 0) void reconcileHosts(hostsToReconcile, { hold: true })
+  }
+
+  const scheduler = createBatchScheduler(flush)
+  const write = (next: HostsRunsIndexResponse): void => {
+    scheduler.markWrite()
+    queryClient.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, next)
+  }
+
+  return {
+    ready(generation) {
+      const previous = overlay.lastStream
+      overlayReady(overlay, generation)
+      unknownAsked = false
+      const generationChanged = (previous !== undefined && previous !== generation)
+        || (cached() !== undefined && cached()!.generation !== generation)
+      if (generationChanged || awaitingReady) {
+        awaitingReady = false
+        if (generationChanged) seqFence.reset()
+        void reconciler.reconcile({ hold: true })
+      }
+    },
+    detach() {
+      overlayDetach(overlay)
+      seqFence.reset()
+    },
+    run(event) {
+      const gap = seqFence.frame(event.seq)
+      const change = toHostChange(event)
+      if (!overlayRecord(overlay, change, gap)) {
+        unknownGeneration()
+        return
+      }
+      queue.push({ type: 'change', change, generation: overlay.stream })
+      scheduler.schedule()
+      if (gap) void reconciler.reconcile({ hold: true })
+    },
+    usage(hostId, project, usage) {
+      if (overlay.stream === undefined) {
+        unknownGeneration()
+        return
+      }
+      queue.push({ type: 'usage', hostId, project, usage, generation: overlay.stream })
+      scheduler.schedule()
+    },
+    setUnknownGenerationHandler(handler) {
+      unknownHandler = handler
+    },
+    merge(snapshot) {
+      const current = cached()
+      const result = mergeHostsIndexSnapshot(overlay, snapshot, hostProjectsLookup(queryClient))
+      const chosen = newerCached(current, snapshot, overlay.stream)
+      if (!chosen) {
+        perHostEventSeq.clear()
+        for (const host of snapshot.hosts) perHostEventSeq.set(host.id, snapshot.eventSeq)
+        if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
+          seqFence.seed(snapshot.eventSeq)
+        }
+      }
+      if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
+      else if (result.reconcileHosts.length > 0) {
+        queueMicrotask(() => { void reconcileHosts(result.reconcileHosts, { hold: true }) })
+      }
+      return chosen ?? result.index
+    },
+    reconcile: reconciler.reconcile,
+    reconcileHosts,
+    flush,
+    stop() {
+      scheduler.cancelPending()
+      reconciler.stop()
+      clearTimeout(sliceHold)
+      sliceHold = undefined
+      pendingHosts.clear()
+      queue = []
     },
   }
 }

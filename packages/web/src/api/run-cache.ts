@@ -1,12 +1,22 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { RunRecord, RunSummary, RunIndexEntry, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import type {
+  HostsRunsIndexResponse,
+  RunRecord,
+  RunSummary,
+  RunIndexEntry,
+  RunsIndexResponse,
+} from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectAddress, RunAddress } from './run-address'
 import { liveBootProject } from './live-coordinator'
+import { HOSTS_RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
 
 const indexKey = ['workspace', 'runs-index'] as const
 const listKey = (address: ProjectAddress) => [address.cacheScope, 'runs', 'list'] as const
-const detailKey = (address: RunAddress) => [address.cacheScope, 'runs', 'detail', address.runId] as const
+const detailKey = (address: RunAddress) =>
+  address.hostId === undefined
+    ? ([address.cacheScope, 'runs', 'detail', address.runId] as const)
+    : (['host', address.hostId, address.projectId, 'runs', 'detail', address.runId] as const)
 export type AddressSource = RunAddress | (() => RunAddress)
 const resolve = (source: AddressSource) => typeof source === 'function' ? source() : source
 
@@ -55,6 +65,13 @@ export function createRunCacheWriter(client: QueryClient) {
   function invalidateAfter(action: 'runs' | 'continue' | 'send' | 'index' | 'indexed', address: ProjectAddress | (() => ProjectAddress)) {
     if (action === 'index') return invalidateIndex()
     const target = typeof address === 'function' ? address() : address
+    if (target.hostId !== undefined) {
+      // Remote host mutations never invalidate local caches or force an extra full
+      // `/api/v1/hosts/runs-index` read: the optimistic patch + SSE `host-run-summary` delta
+      // settle the host index row, and only that host's cached detail queries refresh.
+      if (action === 'indexed') return
+      return client.invalidateQueries({ queryKey: ['host', target.hostId, target.projectId, 'runs'] })
+    }
     if (action === 'indexed') {
       invalidateIndex()
       void client.invalidateQueries({ queryKey: [queryScope(), 'runs'] })
@@ -112,6 +129,26 @@ export function createRunCacheWriter(client: QueryClient) {
   }
 
   async function patchIndex(address: RunAddress, patch: () => (run: RunIndexEntry) => RunIndexEntry) {
+    if (address.hostId !== undefined) {
+      await client.cancelQueries({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY })
+      const previous = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
+      const apply = patch()
+      client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
+        ...current,
+        runs: current.runs.map(run =>
+          run.hostId === address.hostId && run.projectId === address.projectId && run.id === address.runId
+            ? { ...apply(run), hostId: run.hostId }
+            : run),
+      })
+      return {
+        previous,
+        rollback() { if (previous) client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, previous) },
+        settle() {
+          // Host index rows settle through the optimistic write and the remote host's
+          // `host-run-summary` delta without triggering an unrequested full index read.
+        },
+      }
+    }
     await client.cancelQueries({ queryKey: indexKey })
     const previous = client.getQueryData<RunsIndexResponse>(indexKey)
     const apply = patch()

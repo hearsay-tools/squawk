@@ -280,8 +280,10 @@ export function ReferenceChip({
   conflicting: explicitConflicting,
   conflictAction,
   projectId,
+  hostId,
   repoBase: explicitRepoBase,
   to,
+  fullPage = false,
   className,
   compact = false,
   plain = false,
@@ -303,10 +305,14 @@ export function ReferenceChip({
   /** Only the global Tasks page needs this: its rows come from different projects, and two of
    *  them may each have a #42. Elsewhere the provider's own project is right. */
   projectId?: string | undefined
+  /** Remote host owner when rendered on the root All tasks page. */
+  hostId?: string | undefined
   repoBase?: string | undefined
   /** An in-app destination (#692): the chip becomes a router link opening in the same tab instead
    *  of an external GitHub link. Set only for a reference in the project's own repository. */
   to?: string | undefined
+  /** When true, `to` renders as a plain `<a href>` full page load (used for `/h/<hostId>/…` links). */
+  fullPage?: boolean
   className?: string | undefined
   /**
    * The narrow sidebar row (#788, option C): the number ALONE — `#402` — with no `Issue ` word
@@ -340,7 +346,7 @@ export function ReferenceChip({
   const scope = useReferenceScope()
   const repoBase = explicitRepoBase ?? scope.repoBase
   const localStatus = isLocalReferenceStatus(kind, number, url, repoBase)
-  const entry = useReferenceStatus(kind, localStatus ? number : undefined, projectId)
+  const entry = useReferenceStatus(kind, localStatus ? number : undefined, projectId, hostId)
   const status = explicitStatus ?? entry.status
   // A status this bundle has never heard of resolves to `undefined` here and is then treated
   // exactly like no status at all — the neutral chip, no glyph, no claim in the accessible name.
@@ -408,6 +414,7 @@ export function ReferenceChip({
   ) : (
     <ChipAnchor
       to={to}
+      fullPage={fullPage}
       url={url}
       data-slot={chipDataSlot(kind)}
       data-status={status}
@@ -445,11 +452,15 @@ export function ReferenceChip({
  *  new tab. Everything else (slot, status, aria) is the caller's, identical for both. */
 function ChipAnchor({
   to,
+  fullPage,
   url,
   children,
   ...props
-}: { to?: string | undefined; url?: string | undefined } & Omit<React.ComponentProps<'a'>, 'href'>) {
-  if (to) return <RouterLink to={to} {...props}>{children}</RouterLink>
+}: { to?: string | undefined; fullPage?: boolean; url?: string | undefined } & Omit<React.ComponentProps<'a'>, 'href'>) {
+  if (to) {
+    if (fullPage) return <a href={to} {...props}>{children}</a>
+    return <RouterLink to={to} {...props}>{children}</RouterLink>
+  }
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" {...props}>
       {children}

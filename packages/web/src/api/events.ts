@@ -1,5 +1,16 @@
 import type { ProcessUsage, RunRecord, RunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import {
+  HOST_RUN_DELETED_EVENT,
+  HOST_RUN_SUMMARY_EVENT,
+  HOST_USAGE_EVENT,
+  HOSTS_CHANGED_EVENT,
+  hostRunDeletedEventSchema,
+  hostRunSummaryEventSchema,
+  hostUsageEventSchema,
+  hostsChangedEventSchema,
+  type HostsChangedEvent,
+} from '@open-mercato/cezar-api-client/contract/hosts'
+import {
   workspaceReadyEventSchema,
   workspaceRunDeletedEventSchema,
   workspaceRunSummaryEventSchema,
@@ -113,6 +124,61 @@ export function parseWorkspaceEvent(
 }
 
 /**
+ * Multi-host workspace SSE events emitted by the main server on
+ * `GET /api/v1/workspace/events?runs=summary` (hearsay-tools/squawk#4541).
+ */
+export type HostRunDeltaEvent =
+  | { type: 'host-run-summary'; hostId: string; project: string; seq: number; summary: RunSummary }
+  | { type: 'host-run-deleted'; hostId: string; project: string; seq: number; id: string }
+
+export type HostWorkspaceEvent =
+  | HostRunDeltaEvent
+  | { type: 'host-usage'; hostId: string; project: string; usage: Record<string, ProcessUsage> }
+  | ({ type: 'hosts-changed' } & HostsChangedEvent)
+
+export const HOST_WORKSPACE_EVENT_NAMES = [
+  HOST_RUN_SUMMARY_EVENT,
+  HOST_RUN_DELETED_EVENT,
+  HOST_USAGE_EVENT,
+  HOSTS_CHANGED_EVENT,
+] as const
+
+export function parseHostWorkspaceEvent(name: string, data: string): HostWorkspaceEvent | null {
+  let payload: unknown
+  try {
+    payload = JSON.parse(data)
+  } catch {
+    return null
+  }
+  switch (name) {
+    case HOST_RUN_SUMMARY_EVENT: {
+      const frame = hostRunSummaryEventSchema.safeParse(payload)
+      return frame.success
+        ? { type: 'host-run-summary', hostId: frame.data.hostId, project: frame.data.project, seq: frame.data.seq, summary: frame.data.run }
+        : null
+    }
+    case HOST_RUN_DELETED_EVENT: {
+      const frame = hostRunDeletedEventSchema.safeParse(payload)
+      return frame.success
+        ? { type: 'host-run-deleted', hostId: frame.data.hostId, project: frame.data.project, seq: frame.data.seq, id: frame.data.id }
+        : null
+    }
+    case HOST_USAGE_EVENT: {
+      const frame = hostUsageEventSchema.safeParse(payload)
+      return frame.success
+        ? { type: 'host-usage', hostId: frame.data.hostId, project: frame.data.project, usage: frame.data.usage }
+        : null
+    }
+    case HOSTS_CHANGED_EVENT: {
+      const frame = hostsChangedEventSchema.safeParse(payload)
+      return frame.success ? { type: 'hosts-changed', ...frame.data } : null
+    }
+    default:
+      return null
+  }
+}
+
+/**
  * The `seq` fence of one workspace connection (hearsay-tools/cezarion#2730). Within one connection
  * and generation the numbers are contiguous; a jump means lost frames. `ready` and a reopened
  * connection set a new baseline, so a new generation is a reset, not a gap. Without a baseline
@@ -124,6 +190,8 @@ export function createWorkspaceSeqFence(): {
   ready: (seq: number) => boolean
   /** True when the frame proves that frames before it were lost. */
   frame: (seq: number) => boolean
+  /** Advance the baseline from an authoritative snapshot without rewinding past newer frames. */
+  seed: (seq: number) => void
   reset: () => void
 } {
   let last: number | undefined
@@ -137,6 +205,9 @@ export function createWorkspaceSeqFence(): {
       const gap = last !== undefined && seq !== last + 1
       last = seq
       return gap
+    },
+    seed(seq) {
+      last = last === undefined ? seq : Math.max(last, seq)
     },
     reset() {
       last = undefined

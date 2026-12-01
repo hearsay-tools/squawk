@@ -13,7 +13,7 @@ import type {
   GithubSearchData,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { cez, init, unwrap, type ReadOptions } from './client-core'
+import { cez, clientForHost, init, unwrap, type ReadOptions } from './client-core'
 
 /** Issues + PRs via the logged-in `gh`. Degrades to `{ available: false, reason }` server-side —
  *  an unreachable forge is a hint in the tab, not an ApiError. */
@@ -130,7 +130,7 @@ export async function getGithubRefStatus(
   opts?: ReadOptions,
 ): Promise<GithubRefStatusData> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].github['ref-status'].$get(
+    await clientForHost(opts?.hostId).api.v1.p[':projectId'].github['ref-status'].$get(
       {
         param: { projectId },
         query: {

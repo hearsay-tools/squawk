@@ -59,6 +59,7 @@ import {
 } from '@open-mercato/cezar-api-client/contract/runs'
 import {
   cez,
+  clientForHost,
   errorFor,
   init,
   requestText,
@@ -121,9 +122,9 @@ export async function getRunRelationships(id: string, opts?: ReadOptions): Promi
 }
 
 /** Read the addressed project's full record; All tasks needs its steps, which the workspace index omits. */
-export async function getRun({ projectId, runId: id }: RunAddress, opts?: ReadOptions): Promise<ApiRun> {
+export async function getRun({ projectId, runId: id, hostId }: RunAddress, opts?: ReadOptions): Promise<ApiRun> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].$get(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].$get(
       { param: { projectId, id: encodeURIComponent(id) } },
       init(opts),
     ),
@@ -205,8 +206,8 @@ export async function getRunDiff(id: string, opts?: ReadOptions): Promise<string
 }
 
 /** The journal: '' until seeded; only unknown runs 404. All tasks names its project to avoid the boot scope (hearsay-tools/cezarion#1616). */
-export async function getRunHandoff({ projectId, runId: id }: RunAddress, opts?: ReadOptions): Promise<string> {
-  const res = await cez.api.v1.p[':projectId'].runs[':id'].handoff.$get(
+export async function getRunHandoff({ projectId, runId: id, hostId }: RunAddress, opts?: ReadOptions): Promise<string> {
+  const res = await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].handoff.$get(
     { param: { projectId, id: encodeURIComponent(id) } },
     { init: { ...defined({ signal: opts?.signal }) }, headers: { accept: 'text/plain' } },
   )
@@ -313,9 +314,9 @@ export async function cancelRun(id: string): Promise<CancelResponse> {
 }
 
 /** Archives by default; pass `false` to bring a run back into the live list. */
-export async function archiveRun({ projectId, runId: id }: RunAddress, archived = true): Promise<RunRecord> {
+export async function archiveRun({ projectId, runId: id, hostId }: RunAddress, archived = true): Promise<RunRecord> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].archive.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].archive.$post({
       param: { projectId, id: encodeURIComponent(id) },
       json: { archived },
     }),
@@ -324,9 +325,9 @@ export async function archiveRun({ projectId, runId: id }: RunAddress, archived 
 }
 
 /** Pins by default; pass `false` to drop the task back into its ordinary bucket (#935). */
-export async function pinRun({ projectId, runId: id }: RunAddress, pinned = true): Promise<RunRecord> {
+export async function pinRun({ projectId, runId: id, hostId }: RunAddress, pinned = true): Promise<RunRecord> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].pin.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].pin.$post({
       param: { projectId, id: encodeURIComponent(id) },
       json: { pinned },
     }),
@@ -340,16 +341,17 @@ export async function pinRun({ projectId, runId: id }: RunAddress, pinned = true
  * stamp the receipt on the boot project. `read: false` is the inverse route (#775).
  */
 export async function setRunRead(
-  { projectId, runId: id }: RunAddress,
+  { projectId, runId: id, hostId }: RunAddress,
   read: boolean,
 ): Promise<RunRecord> {
+  const client = clientForHost(hostId)
   const route = read ? 'read' : 'unread'
   return unwrap(
     await (read
-      ? cez.api.v1.p[':projectId'].runs[':id'].read.$post({
+      ? client.api.v1.p[':projectId'].runs[':id'].read.$post({
           param: { projectId, id: encodeURIComponent(id) },
         })
-      : cez.api.v1.p[':projectId'].runs[':id'].unread.$post({
+      : client.api.v1.p[':projectId'].runs[':id'].unread.$post({
           param: { projectId, id: encodeURIComponent(id) },
         })),
     runPath(id, `/${route}`),
@@ -372,12 +374,12 @@ export async function cancelAutoResume(id: string): Promise<CancelAutoResumeResp
  *  button (no scope) or one sidebar group (`unpinned` / `pinned`). What it takes is
  *  the contract's `isSweepable` (`run-predicates`): owned workers are skipped. */
 export async function archiveFinished(
-  { projectId }: ProjectAddress,
+  { projectId, hostId }: ProjectAddress,
   scope?: ArchiveFinishedScope,
   automation?: boolean,
 ): Promise<ArchiveFinishedResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs['archive-finished'].$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].runs['archive-finished'].$post({
       param: { projectId },
       json: { ...(scope ? { scope } : {}), ...(automation !== undefined ? { automation } : {}) },
     }),
@@ -388,10 +390,10 @@ export async function archiveFinished(
 /** "Mark all read": stamp every currently-unread finished run in one call. */
 export async function markAllRunsSeen(
   automation?: boolean,
-  address: { projectId: string } = { projectId: queryScope() },
+  address: { projectId: string; hostId?: string | undefined } = { projectId: queryScope() },
 ): Promise<MarkAllReadResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs['read-all'].$post({
+    await clientForHost(address.hostId).api.v1.p[':projectId'].runs['read-all'].$post({
       param: { projectId: address.projectId },
       // `automation` narrows the sweep to one origin (hearsay-tools/cezarion#1616); absent is all.
       json: automation !== undefined ? { automation } : {},
@@ -429,7 +431,7 @@ export interface ContinueOptions {
 /** Reopen a finished run's session. 409 (with the reason) when it cannot be resumed. An optional
  *  runner/model override lets the follow-up choose the engine; omitted keeps the run's current
  *  backend (backward compat). */
-export async function continueRun({ projectId, runId: id }: RunAddress, opts: ContinueOptions = {}): Promise<ContinueResponse> {
+export async function continueRun({ projectId, runId: id, hostId }: RunAddress, opts: ContinueOptions = {}): Promise<ContinueResponse> {
   const body = {
     ...(opts.text !== undefined ? { text: opts.text } : {}),
     ...(opts.images !== undefined ? { images: opts.images } : {}),
@@ -439,7 +441,7 @@ export async function continueRun({ projectId, runId: id }: RunAddress, opts: Co
     ...(opts.agentProfile !== undefined ? { agentProfile: opts.agentProfile } : {}),
   }
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].continue.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].continue.$post({
       param: { projectId, id: encodeURIComponent(id) },
       json: body,
     }),
@@ -581,9 +583,9 @@ export async function decidePermission(id: string, decision: PermissionDecision)
 }
 
 /** Deliver text and/or pasted screenshots into a run's live session. 409 once it has closed. */
-export async function sendMessage({ projectId, runId: id }: RunAddress, message: MessageInput): Promise<MessageResponse> {
+export async function sendMessage({ projectId, runId: id, hostId }: RunAddress, message: MessageInput): Promise<MessageResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].messages.$post({
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].messages.$post({
       param: { projectId, id: encodeURIComponent(id) },
       json: { text: message.text ?? '', images: message.images ?? [] },
     }),
