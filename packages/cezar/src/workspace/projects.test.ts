@@ -24,13 +24,13 @@ it('fresh undefined probe fields clear stale passthrough project metadata on the
   const project = {
     id: 'stale', name: 'Stale', root: '/repo', addedAt: '2026-10-25T00:00:00Z',
     lastOpenedAt: '2026-10-25T00:00:00Z', source: 'local' as const,
-    branch: 'old', forge: 'github', repoUrl: 'https://example.test/old',
+    branch: 'old', forge: 'github', repoUrl: 'https://example.test/old', repoIdentity: 'example.test/old/repo',
   };
   const result = toProjectListEntry(project, {
-    status: 'ok', branch: undefined, forge: undefined, repoUrl: undefined,
+    status: 'ok', branch: undefined, forge: undefined, repoUrl: undefined, repoIdentity: undefined,
   });
   expect(result.status).toBe('ok');
-  for (const key of ['branch', 'forge', 'repoUrl']) expect(Object.hasOwn(result, key)).toBe(false);
+  for (const key of ['branch', 'forge', 'repoUrl', 'repoIdentity']) expect(Object.hasOwn(result, key)).toBe(false);
   expect(project.branch).toBe('old');
 });
 
@@ -185,14 +185,16 @@ describe('workspace projects', () => {
       expect(entry).toMatchObject({ status: 'ok', forge: 'github', repoUrl: 'https://github.com/acme/empty' });
     });
 
-    it('omits forge for a non-github remote and for a remote-less repo', async () => {
+    it('omits forge for a non-github remote and for a remote-less repo while keeping repoIdentity on parsable remotes', async () => {
       const gitlab = makeRepo('lab');
-      execFileSync('git', ['remote', 'add', 'origin', 'git@gitlab.com:acme/lab.git'], { cwd: gitlab });
+      execFileSync('git', ['remote', 'add', 'origin', 'git@gitlab.com:Acme/Lab.git'], { cwd: gitlab });
       const bare = makeRepo('loner');
       await registerProject(gitlab, undefined, testHome());
       await registerProject(bare, undefined, testHome());
       const entries = await listProjects(testHome());
       expect(entries.every((entry) => entry.forge === undefined)).toBe(true);
+      expect(entries.find((entry) => entry.name === 'lab')?.repoIdentity).toBe('gitlab.com/acme/lab');
+      expect(entries.find((entry) => entry.name === 'loner')?.repoIdentity).toBeUndefined();
     });
 
     it('reports a deleted root as missing (after the probe TTL cache is cleared)', async () => {
@@ -338,10 +340,11 @@ describe('workspace projects', () => {
     const listed = (await listProjects(testHome()))[0];
     // Rebuilt from the parsed remote, so the token in it cannot reach the cockpit.
     expect(listed?.repoUrl).toBe('https://github.com/acme/linked');
+    expect(listed?.repoIdentity).toBe('github.com/acme/linked');
     expect(listed?.forge).toBe('github');
   });
 
-  it('omits the web root for a repo with no forge remote', async () => {
+  it('omits the web root and repoIdentity for a repo with a local-path remote', async () => {
     const root = makeRepo('local-only');
     execFileSync('git', ['remote', 'add', 'origin', '/srv/git/local-only.git'], { cwd: root });
     await registerProject(root, undefined, testHome());
@@ -349,6 +352,7 @@ describe('workspace projects', () => {
 
     const listed = (await listProjects(testHome()))[0];
     expect(listed?.repoUrl).toBeUndefined();
+    expect(listed?.repoIdentity).toBeUndefined();
     expect(listed?.forge).toBeUndefined();
   });
 

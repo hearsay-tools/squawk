@@ -1,6 +1,7 @@
 // real-clock: runs two real Squawk HTTP servers in one process tree with HSQ_DRY_RUN=1 mock agents
 import '../../built-in-run-slots.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
+import '../../features/github/built-in-forges.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 sealTestRunners(claudeRunner);
@@ -40,7 +41,10 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
         localStartRun,
         localStore,
         mainRequestPaths,
-      } = await rig.startTwoServerGatewayFixture();
+      } = await rig.startTwoServerGatewayFixture({
+        localRemote: 'https://user:secret-token@GitLab.Example.com/Acme/App.git',
+        remoteRemote: 'ssh://git@gitlab.example.com:2222/acme/app.git',
+      });
 
       // 1. Remote health through gateway: hosted mode, no boot project, CORS dropped.
       const healthRes = await fetch(`${gwBase}/health`);
@@ -57,9 +61,11 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       const rawHostsProjects = await hostsProjectsRes.json() as { hosts: Array<Record<string, unknown>> };
       const hostsProjects = hostsProjectsResponseSchema.parse(rawHostsProjects);
       expect(hostsProjects.local.projects.map((p) => p.id)).toContain(localProject.id);
+      expect(hostsProjects.local.projects.find((p) => p.id === localProject.id)?.repoIdentity).toBe('gitlab.example.com/acme/app');
       expect(hostsProjects.hosts).toHaveLength(1);
       expect(hostsProjects.hosts[0]).toMatchObject({ id: 'remote-b', state: 'connected' });
       expect(hostsProjects.hosts[0]?.projects?.map((p) => p.id)).toEqual([remoteProject.id]);
+      expect(hostsProjects.hosts[0]?.projects?.[0]?.repoIdentity).toBe('gitlab.example.com/acme/app');
       expect(Object.keys(rawHostsProjects.hosts[0]!).sort()).toEqual(['id', 'label', 'projects', 'state']);
 
       // 3. Create task on Server B through the gateway (mock:cezar-ask + mock:resume-cezar-done).

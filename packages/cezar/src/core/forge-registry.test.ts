@@ -135,10 +135,32 @@ describe('parseRemote', () => {
   it.each([
     ['/srv/git/demo.git'],
     ['../relative/path'],
+    ['file:///srv/git/acme/demo.git'],
+    ['file://localhost/srv/git/acme/demo.git'],
+    ['C:\\repos\\acme\\demo.git'],
     ['https://github.com/only-owner'],
     [''],
   ])('rejects %s', async (remote) => {
     const { parseRemote } = await import('./forge-registry.ts');
     expect(parseRemote(remote)).toBeNull();
+  });
+});
+
+describe('remoteRepositoryIdentity', () => {
+  it.each([
+    { key: 'https', remote: 'https://github.com/acme/demo', expected: 'github.com/acme/demo' },
+    { key: 'https with .git suffix', remote: 'https://github.com/acme/demo.git', expected: 'github.com/acme/demo' },
+    { key: 'ssh scheme with port', remote: 'ssh://git@gitlab.com:2222/acme/demo.git', expected: 'gitlab.com/acme/demo' },
+    { key: 'scp-like', remote: 'git@codeberg.org:acme/demo.git', expected: 'codeberg.org/acme/demo' },
+    { key: 'credentials stripped', remote: 'https://user:secret-token@github.com/acme/demo.git', expected: 'github.com/acme/demo' },
+    { key: 'mixed case lowercased', remote: 'HTTPS://GitHub.COM/Acme/Demo.GIT', expected: 'github.com/acme/demo' },
+    { key: 'non-default https port kept', remote: 'https://git.example.com:3000/Acme/Demo.git', expected: 'git.example.com:3000/acme/demo' },
+    { key: 'default https port dropped', remote: 'https://git.example.com:443/Acme/Demo.git', expected: 'git.example.com/acme/demo' },
+    { key: 'local path rejected', remote: '/srv/git/acme/demo.git', expected: null },
+    { key: 'file url rejected', remote: 'file:///srv/git/acme/demo.git', expected: null },
+    { key: 'undefined rejected', remote: undefined, expected: null },
+  ])('$key', async ({ remote, expected }) => {
+    const { remoteRepositoryIdentity } = await import('./forge-registry.ts');
+    expect(remoteRepositoryIdentity(remote)).toBe(expected);
   });
 });

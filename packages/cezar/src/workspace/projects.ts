@@ -7,7 +7,7 @@ import { basename, join, resolve } from 'node:path';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
 import type { ProjectWebhook, WebhookTrigger } from '@open-mercato/cezar-contract';
 import { projectWebhooks, redactWebhook } from './webhooks.ts';
-import { forgeKindOfRemote, forgeWebRoot } from '../core/forge-registry.ts';
+import { forgeKindOfRemote, forgeWebRoot, remoteRepositoryIdentity } from '../core/forge-registry.ts';
 import { createRootProbeCache } from './root-probe-cache.ts';
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
 import {
@@ -208,6 +208,10 @@ export interface ProjectListEntry extends WorkspaceProjectWithoutWebhook {
    *  surface link a reference the run knows only by NUMBER — the global Tasks
    *  page has one row per project and so cannot use any single repo's base. */
   repoUrl?: string;
+  /** Canonical lowercased repository identity (`<host>/<owner>/<repo>`) from the parsed git
+   *  remote, independent of registered forges. Credentials and SSH/git ports are stripped.
+   *  Absent when the project has no parsable remote. */
+  repoIdentity?: string;
 }
 
 export interface RootProbe {
@@ -215,6 +219,7 @@ export interface RootProbe {
   branch?: string | undefined;
   forge?: string | undefined;
   repoUrl?: string | undefined;
+  repoIdentity?: string | undefined;
 }
 
 /**
@@ -228,7 +233,11 @@ export function toProjectListEntry(project: WorkspaceProject, probe: RootProbe):
   const task = webhooks.find((entry) => entry.tasks);
   return defined({
     ...rest,
-    ...probe,
+    status: probe.status,
+    branch: probe.branch,
+    forge: probe.forge,
+    repoUrl: probe.repoUrl,
+    repoIdentity: probe.repoIdentity,
     ...(task
       ? {
           webhook: {
@@ -277,11 +286,13 @@ async function computeProbe(root: string): Promise<RootProbe> {
   const remote = info ? info.remote : await getRepoRemote(root);
   const forge = forgeKindOfRemote(remote);
   const repoUrl = forgeWebRoot(remote);
+  const repoIdentity = remoteRepositoryIdentity(remote);
   return {
     status: 'ok',
     ...(info?.branch ? { branch: info.branch } : {}),
     ...(forge ? { forge } : {}),
     ...(repoUrl ? { repoUrl } : {}),
+    ...(repoIdentity ? { repoIdentity } : {}),
   };
 }
 

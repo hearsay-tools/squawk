@@ -294,11 +294,17 @@ export class GatewayTestRig {
     return { server, port: await waitListening(server) };
   }
 
-  async startTwoServerGatewayFixture() {
+  async startTwoServerGatewayFixture(options: { localRemote?: string; remoteRemote?: string } = {}) {
     const mainHome = Home.sandbox(this.makeTempDir('hsq-gw-main-home-'));
     const remoteHome = Home.sandbox(this.makeTempDir('hsq-gw-remote-home-'));
     const localRepo = this.makeGitRepo('local-repo');
     const remoteRepo = this.makeGitRepo('remote-repo');
+    if (options.localRemote) {
+      execFileSync('git', ['remote', 'add', 'origin', options.localRemote], { cwd: localRepo });
+    }
+    if (options.remoteRemote) {
+      execFileSync('git', ['remote', 'add', 'origin', options.remoteRemote], { cwd: remoteRepo });
+    }
 
     const remoteProject = await registerProject(remoteRepo, 'local', remoteHome);
     const remoteServer = startServer(
