@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono, type Context, type Next } from 'hono';
@@ -52,6 +53,7 @@ import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import type { RunRecord } from '../runs/store.ts';
+import { captureTaskResultBeforeRemoval, markTaskResultWorktreeDeleted } from '../runs/task-result-preparation.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
@@ -862,11 +864,32 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         claim: 'publish', checksActive: true, deletion: 'worktree',
         nullClaimError: 'worktree cleanup pending — retry after cleanup is confirmed',
       });
-      if ('status' in checkout) return c.json(checkout.body, checkout.status);
+      if ('status' in checkout) {
+        if (checkout.status === 404 && store.isUnreadable(id)) return c.json({ error: UNREADABLE_RUN_ERROR }, 409);
+        return c.json(checkout.body, checkout.status);
+      }
       const { run, release } = checkout;
       try {
-        if (run.worktreePath) await releaseThenRemoveWorktree({ previewHost }, id, repoRoot, run.worktreePath, run.branch);
-        store.updateRun(id, { worktreePath: undefined, branch: undefined });
+        if (run.worktreePath) {
+          if (existsSync(run.worktreePath)) {
+            try {
+              await captureTaskResultBeforeRemoval(repoRoot, store, run);
+            } catch (error) {
+              const reason = error instanceof Error && error.message ? error.message : 'failed to capture task result';
+              return c.json({ error: `worktree kept — ${reason}` }, 409);
+            }
+          }
+          await releaseThenRemoveWorktree({ previewHost }, id, repoRoot, run.worktreePath, run.branch);
+          if (existsSync(run.worktreePath)) {
+            return c.json({ error: 'the worktree directory could not be removed' }, 409);
+          }
+          store.updateRun(id, { worktreePath: undefined, branch: undefined });
+          try {
+            markTaskResultWorktreeDeleted(store, store.getRun(id) ?? run);
+          } catch { /* pre-removal snapshot is already durable; best-effort state update */ }
+        } else {
+          store.updateRun(id, { worktreePath: undefined, branch: undefined });
+        }
         return c.json({ removed: true });
       } finally { release(); }
     })

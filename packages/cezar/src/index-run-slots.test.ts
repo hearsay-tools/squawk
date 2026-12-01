@@ -84,12 +84,15 @@ it('built-in registration leaves sealing to the boot boundary', async () => {
   const builtIn = await import('./built-in-run-slots.ts');
   const slots = await import('./runs/removal-slots.ts');
   const executions = await import('./runs/worker-executions-registry.ts');
+  const workerEvidence = await import('./runs/worker-workspace-evidence-registry.ts');
   builtIn.registerBuiltInRunSlots();
   expect(slots.runSlotsSealed()).toBe(false);
   expect(executions.workerExecutionsSealed()).toBe(false);
+  expect(workerEvidence.workerWorkspaceEvidenceSealed()).toBe(false);
   builtIn.sealBuiltInRunSlots();
   builtIn.registerBuiltInRunSlots();
   builtIn.sealBuiltInRunSlots();
   expect(slots.runSlotsSealed()).toBe(true);
   expect(executions.workerExecutionsSealed()).toBe(true);
+  expect(workerEvidence.workerWorkspaceEvidenceSealed()).toBe(true);
 });

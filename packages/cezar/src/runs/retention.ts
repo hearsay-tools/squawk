@@ -7,6 +7,7 @@ import { isFallbackProjectPath, projectPaths } from '../project-paths.ts';
 // is pure and unit-testable; the enforcer never throws (helper discipline).
 import { existsSync } from 'node:fs';
 import { assertRunSlotsSealed, deletionRefusal, prepareReclaim, type ReclaimStore } from './removal-slots.ts';
+import { markTaskResultWorktreeDeleted } from './task-result-preparation.ts';
 import { hostsLiveSharedWorker } from './shared-hosts.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
@@ -263,12 +264,15 @@ export async function reclaimWorktree(
   if (!pinned) { release(); return null; }
   try {
     assertSafe();
-    if (!(await prepareReclaim(run, { repoRoot, store }).then(() => true, () => false))) return null;
+    if (!(await prepareReclaim(run, { repoRoot, store, discardWork: opts.discardWork }).then(() => true, () => false))) return null;
     if (opts.remove) assertSafe(); // injected reclaimer has no final callback
     await remove(repoRoot, run.worktreePath);
     if (existsSync(run.worktreePath)) return null; // reclaim failed; retry next pass
     const stamp = now();
     store.updateRun(run.id, { worktreeReclaimedAt: stamp });
+    try {
+      markTaskResultWorktreeDeleted(store, store.getRun(run.id) ?? run, stamp);
+    } catch { /* pre-removal snapshot is already durable; best-effort state update */ }
     return stamp;
   } catch {
     // best-effort: never let retention crash a terminal transition or startup.

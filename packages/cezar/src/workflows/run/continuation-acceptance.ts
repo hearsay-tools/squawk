@@ -168,6 +168,14 @@ export class ContinuationAcceptance {
     return { ok: true };
   }
 
+  private nonWorkerRevisionPatch(runId: string, run: RunRecord): { executionRevision: number; executionStartSeq: number } {
+    const current = this.context.store.getRun(runId) ?? run;
+    return {
+      executionRevision: (current.executionRevision ?? 0) + 1,
+      executionStartSeq: this.context.store.transcriptFacts.transcriptFacts(runId).lastSeq,
+    };
+  }
+
   private commitUntouchedContinuation(
     runId: string,
     current: RunRecord,
@@ -187,7 +195,7 @@ export class ContinuationAcceptance {
       }, undefined, conversation, workerOverride, identityStaged);
     }
     this.context.store.archive.setArchived(runId, false);
-    this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch });
+    this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
     this.context.store.persistence.flush();
     return undefined;
   }
@@ -275,7 +283,7 @@ export class ContinuationAcceptance {
     if (run.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, exit, acceptedPatch, continuationStep, conversation, workerOverride, false);
     }
-    this.context.store.move(runId, exit, acceptedPatch);
+    this.context.store.move(runId, exit, { ...acceptedPatch, ...this.nonWorkerRevisionPatch(runId, run) });
   }
 
   private dispatchAcceptedContinuation(runId: string, toLine: boolean, stepId: string,
