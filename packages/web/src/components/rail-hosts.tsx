@@ -4,10 +4,13 @@ import { Link as RouterLink } from 'react-router'
 
 import type { HostProjectsEntry, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { HostStatePill } from '@/components/host-state-pill'
+import { ProjectStateWords } from '@/components/project-state-words'
+import { SignalPill, signalPillSegments } from '@/components/signal-pill'
 import { StatusDot } from '@/components/status-dot'
 import { getActiveHostId, hostHomeHref, hostProjectHref } from '@/lib/host-context'
+import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { hostStatePresentation, orderHosts } from '@/lib/host-state'
-import { projectInitials } from '@/lib/project-signal'
+import { projectInitials, projectSignalLabel, type ProjectSignal } from '@/lib/project-signal'
 import { cn } from '@/lib/utils'
 
 /**
@@ -23,25 +26,43 @@ export interface RailHostsData {
   localProjects: readonly ProjectListEntry[]
   hosts: readonly HostProjectsEntry[]
   warning?: string | undefined
+  /** Per-host project signals at the root cockpit (`null` while loading, `undefined` when absent). */
+  hostSignals?: HostSignalsSnapshot | null | undefined
 }
 
 const TEXT_IN = 'motion-safe:rail-text-in'
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
+function resolveRemoteProjectSignal(
+  hostId: string | null,
+  projectId: string,
+  hostSignals: HostSignalsSnapshot | null | undefined,
+): { showSignal: boolean; signal: ProjectSignal | undefined; known: boolean } {
+  if (hostId === null || hostSignals === undefined) return { showSignal: false, signal: undefined, known: false }
+  const known = hostSignals !== null && hostSignals.knownHosts.has(hostId)
+  const signal = known ? hostSignals.byHost.get(hostId)?.get(projectId) : undefined
+  return { showSignal: true, signal, known }
+}
 
 function RemoteRailProjectItem({
   hostId,
   hostLabel,
   project,
   expanded,
+  hostSignals,
 }: {
   hostId: string | null
   hostLabel: string
   project: ProjectListEntry
   expanded: boolean
+  hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
-  const label = `${project.name} (${hostLabel})`
+  const { showSignal, signal, known } = resolveRemoteProjectSignal(hostId, project.id, hostSignals)
+  const baseLabel = `${project.name} (${hostLabel})`
+  const label = showSignal ? projectSignalLabel(baseLabel, signal, { unknown: !known }) : baseLabel
   const href = hostProjectHref(hostId, project.id)
   const initials = projectInitials(project.name)
+  const { top, bottom } = signalPillSegments(signal)
   const markClass = 'flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-transparent bg-muted text-[12px] leading-none font-semibold text-muted-foreground'
 
   return (
@@ -59,11 +80,27 @@ function RemoteRailProjectItem({
         >
           <span aria-hidden="true" data-slot="rail-mark" className={cn('relative', markClass)}>
             {initials}
+            {showSignal ? (
+              <>
+                <SignalPill position="top" segments={top} className="border-background group-hover:border-sidebar-row-hover" />
+                <SignalPill position="bottom" segments={bottom} className="border-background group-hover:border-sidebar-row-hover" />
+              </>
+            ) : null}
           </span>
           <span className={cn('flex min-w-0 flex-1 flex-col gap-px', TEXT_IN)}>
             <span data-slot="rail-project-name" className="truncate text-[13.5px] leading-[18px] font-semibold text-muted-foreground group-hover:text-foreground">
               {project.name}
             </span>
+            {showSignal ? (
+              <ProjectStateWords
+                signal={signal}
+                known={known}
+                current={false}
+                maxParts={2}
+                slot="rail-project-state"
+                className="h-4 gap-x-[4px] overflow-hidden text-xs leading-4 whitespace-nowrap"
+              />
+            ) : null}
           </span>
         </a>
       ) : (
@@ -71,6 +108,12 @@ function RemoteRailProjectItem({
           <a href={href} aria-label={label} title={label} className={cn(markClass, 'size-full hover:text-foreground', FOCUS_RING)}>
             {initials}
           </a>
+          {showSignal ? (
+            <>
+              <SignalPill position="top" segments={top} />
+              <SignalPill position="bottom" segments={bottom} />
+            </>
+          ) : null}
         </div>
       )}
     </div>
@@ -211,9 +254,11 @@ function ExpandedHostHeader({
 function RemoteHostProjectsList({
   host,
   expanded,
+  hostSignals,
 }: {
   host: HostProjectsEntry
   expanded: boolean
+  hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
   if (host.state !== 'connected') return null
   if (host.projects === null) {
@@ -233,7 +278,14 @@ function RemoteHostProjectsList({
   return (
     <>
       {host.projects.map((project) => (
-        <RemoteRailProjectItem key={project.id} hostId={host.id} hostLabel={host.label} project={project} expanded={expanded} />
+        <RemoteRailProjectItem
+          key={project.id}
+          hostId={host.id}
+          hostLabel={host.label}
+          project={project}
+          expanded={expanded}
+          hostSignals={hostSignals}
+        />
       ))}
     </>
   )
@@ -330,7 +382,7 @@ export function RailHostsContent({
             ) : (
               <CollapsedHostHeader hostId={host.id} label={host.label} active={active} host={host} />
             )}
-            {active ? activeSection : <RemoteHostProjectsList host={host} expanded={expanded} />}
+            {active ? activeSection : <RemoteHostProjectsList host={host} expanded={expanded} hostSignals={hostsData.hostSignals} />}
           </div>
         )
       })}
@@ -344,18 +396,24 @@ function DrawerRemoteProjectRow({
   hostId,
   hostLabel,
   project,
+  hostSignals,
 }: {
   hostId: string | null
   hostLabel: string
   project: ProjectListEntry
+  hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
+  const { showSignal, signal, known } = resolveRemoteProjectSignal(hostId, project.id, hostSignals)
+  const baseLabel = `${project.name} (${hostLabel})`
+  const label = showSignal ? projectSignalLabel(baseLabel, signal, { unknown: !known }) : baseLabel
+  const { top, bottom } = signalPillSegments(signal)
   return (
     <a
       href={hostProjectHref(hostId, project.id)}
       data-slot="drawer-project"
       data-host-id={hostId ?? 'local'}
       data-project-id={project.id}
-      aria-label={`${project.name} (${hostLabel})`}
+      aria-label={label}
       className={cn(
         'flex h-[64px] min-w-0 items-center gap-[12px] rounded-[10px] px-[10px] text-foreground hover:bg-sidebar-row-hover',
         FOCUS_RING,
@@ -366,9 +424,24 @@ function DrawerRemoteProjectRow({
         className="relative flex size-[40px] shrink-0 items-center justify-center rounded-[10px] border border-transparent bg-muted text-[13px] leading-none font-semibold text-muted-foreground"
       >
         {projectInitials(project.name)}
+        {showSignal ? (
+          <>
+            <SignalPill position="top" segments={top} className="right-[-4px] border-sidebar" />
+            <SignalPill position="bottom" segments={bottom} className="right-[-4px] border-sidebar top-[29px]" />
+          </>
+        ) : null}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
         <span className="truncate text-[14.5px] leading-tight font-semibold">{project.name}</span>
+        {showSignal ? (
+          <ProjectStateWords
+            signal={signal}
+            known={known}
+            current={false}
+            slot="drawer-project-state"
+            className="flex-wrap gap-x-[6px] text-xs leading-tight"
+          />
+        ) : null}
       </span>
     </a>
   )
@@ -478,7 +551,13 @@ export function DrawerHostsContent({
               </p>
             ) : (
               host.projects.map((project) => (
-                <DrawerRemoteProjectRow key={project.id} hostId={host.id} hostLabel={host.label} project={project} />
+                <DrawerRemoteProjectRow
+                  key={project.id}
+                  hostId={host.id}
+                  hostLabel={host.label}
+                  project={project}
+                  hostSignals={hostsData.hostSignals}
+                />
               ))
             )}
           </div>

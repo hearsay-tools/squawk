@@ -4,11 +4,12 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMainHostsProjects } from '@/api/hosts'
-import { DrawerProjects } from '@/components/mobile-projects'
+import { DrawerProjects, elsewhereSignal } from '@/components/mobile-projects'
 import { ProjectRail } from '@/components/project-rail'
 import type { RailHostsData } from '@/components/rail-hosts'
 import { ThemeProvider } from '@/components/theme-provider'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { PROJECT_RAIL_EXPANDED_STORAGE_KEY } from '@/lib/project-rail-expanded'
 import { UnknownHostRoute } from '@/routes/unknown-host'
 import { jsonResponse, makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from '@/test/multi-host.testkit'
@@ -111,5 +112,41 @@ describe('ProjectRail with saved hosts', () => {
     expect(within(drawer).getByText('This server')).toBeTruthy()
     expect(within(drawer).getByText('Could not load projects')).toBeTruthy()
     expect(within(drawer).getByRole('link', { name: 'Remote API (Alpha Host)' }).getAttribute('href')).toBe('/h/alpha/p/remote-api/')
+  })
+
+  it('paints remote host needs-you pills in desktop rail, mobile drawer, and elsewhereSignal while skipping stale hosts', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
+    const hostSignals: HostSignalsSnapshot = {
+      knownHosts: new Set(['alpha']),
+      byHost: new Map([
+        ['alpha', new Map([['remote-api', { needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0 }]])],
+      ]),
+    }
+    const hostsData: RailHostsData = { ...HOSTS_DATA, hostSignals }
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}>
+        <ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={hostsData} />
+        <DrawerProjects nav={{ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData }} currentProjectId="local-app" onNavigate={() => {}} />
+      </MemoryRouter></ThemeProvider></QueryClientProvider>,
+    )
+    const railRemote = document.querySelector('[data-slot="rail-project"][data-host-id="alpha"][data-project-id="remote-api"]') as HTMLElement
+    expect(railRemote.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(railRemote.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('2 needs you')
+    const drawerRemote = document.querySelector('[data-slot="drawer-project"][data-host-id="alpha"][data-project-id="remote-api"]') as HTMLElement
+    expect(drawerRemote.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(drawerRemote.querySelector('[data-slot="drawer-project-state"]')?.textContent).toContain('2 needs you')
+    expect(elsewhereSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData }, 'local-app')).toEqual({
+      needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0,
+    })
+    // A disconnected/unlisted host in hostSignals is excluded from elsewhereSignal.
+    const disconnectedHostsData: RailHostsData = {
+      ...hostsData,
+      hosts: [makeHostProjectsEntry('alpha', 'unreachable', null, 'Alpha Host')],
+    }
+    expect(elsewhereSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: disconnectedHostsData }, 'local-app')).toEqual({
+      needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0,
+    })
   })
 })

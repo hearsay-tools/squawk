@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 
-import type { HostState, HostsProjectsResponse, HostSummary } from '@open-mercato/cezar-api-client'
+import type { HostState, HostsProjectsResponse, HostsRunsIndexResponse, HostSummary } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
@@ -167,6 +167,30 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   })
 }
 
+/** Shared finite-transport timer per `HostsRunsIndexSync` so multiple mounted callers share one poll. */
+const finiteIndexTimers = new WeakMap<object, { count: number; timer: ReturnType<typeof setInterval> }>()
+
+function acquireFiniteIndexTimer(sync: ReturnType<typeof hostsRunsIndexSync>, intervalMs: number): () => void {
+  const existing = finiteIndexTimers.get(sync)
+  if (existing) {
+    existing.count += 1
+  } else {
+    const timer = setInterval(() => {
+      void sync.reconcileFinite()
+    }, intervalMs)
+    finiteIndexTimers.set(sync, { count: 1, timer })
+  }
+  return () => {
+    const entry = finiteIndexTimers.get(sync)
+    if (!entry) return
+    entry.count -= 1
+    if (entry.count <= 0) {
+      clearInterval(entry.timer)
+      finiteIndexTimers.delete(sync)
+    }
+  }
+}
+
 /**
  * Remote hosts' task index from the main server (`GET /api/v1/hosts/runs-index`,
  * hearsay-tools/squawk#4541). Read once when at least one host is saved at the root, then patched
@@ -175,7 +199,15 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
  * Failed full reads retry on the same bounded backoff as host slices inside `runs-index-sync`
  * (with or without cached rows) and also retry on window focus while the last read errored.
  */
-export function useHostsRunsIndex(enabled: boolean) {
+export function useHostsRunsIndex<T>(
+  enabled: boolean,
+  select: (index: HostsRunsIndexResponse) => T,
+): UseQueryResult<T>
+export function useHostsRunsIndex(enabled: boolean): UseQueryResult<HostsRunsIndexResponse>
+export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
+  enabled: boolean,
+  select?: (index: HostsRunsIndexResponse) => T,
+): UseQueryResult<T> {
   const queryClient = useQueryClient()
   const sync = hostsRunsIndexSync(queryClient)
   const pageActive = usePageActive()
@@ -185,16 +217,14 @@ export function useHostsRunsIndex(enabled: boolean) {
 
   useEffect(() => {
     if (!finiteInterval) return
-    const timer = setInterval(() => {
-      void sync.reconcileFinite()
-    }, finiteInterval)
-    return () => clearInterval(timer)
+    return acquireFiniteIndexTimer(sync, finiteInterval)
   }, [finiteInterval, sync])
 
-  return useQuery({
+  return useQuery<HostsRunsIndexResponse, Error, T>({
     queryKey: mainQueryKeys.hostsRunsIndex,
     queryFn: ({ signal }) => sync.fetchFull(signal),
     enabled: active,
+    ...(select ? { select } : {}),
     // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
     // structural sharing deep-walks and clones the whole array on every delta event.
     structuralSharing: false,

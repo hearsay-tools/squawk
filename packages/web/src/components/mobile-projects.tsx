@@ -32,11 +32,23 @@ export type MobileProjectNav = {
   hostsData?: RailHostsData | undefined
 }
 
-/** Every project but the current one, summed. Null while activity is unknown. */
+/** Every project (local and connected non-stale remote hosts) except the current one, summed. Null while activity is unknown. */
 export function elsewhereSignal(nav: MobileProjectNav | null | undefined, currentProjectId: string | null): ProjectSignal | null {
   if (!nav?.signals) return null
   const signals = nav.signals
-  return sumSignals(nav.projects.filter((project) => project.id !== currentProjectId).map((project) => signals.get(project.id)))
+  const parts: (ProjectSignal | undefined)[] = nav.projects
+    .filter((project) => project.id !== currentProjectId)
+    .map((project) => signals.get(project.id))
+  const hostSignals = nav.hostsData?.hostSignals
+  if (hostSignals) {
+    for (const host of nav.hostsData?.hosts ?? []) {
+      if (host.state !== 'connected' || !hostSignals.knownHosts.has(host.id)) continue
+      const byProject = hostSignals.byHost.get(host.id)
+      if (!byProject) continue
+      for (const projectSignal of byProject.values()) parts.push(projectSignal)
+    }
+  }
+  return sumSignals(parts)
 }
 
 /** `Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished`, or plain `Open projects`. */

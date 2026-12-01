@@ -1,0 +1,105 @@
+// real-clock: finishedAt timestamps are static fixture metadata compared only against seenAt, never wall-clock time.
+import { describe, expect, it } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+
+import {
+  applyHostsIndexBatch,
+  applyHostsIndexUsage,
+  createIndexOverlay,
+  mergeHostIndexSlice,
+} from '@/api/runs-index-cache'
+import { deriveHostSignals, hostSignalsEqual } from '@/lib/host-signals'
+import {
+  makeHostRunEntry,
+  makeHostRunsIndexState,
+  makeHostRunSummary,
+  makeHostsRunsIndexResponse,
+} from '@/test/multi-host.testkit'
+
+describe('host-signals', () => {
+  it('counts only connected, loaded, non-stale hosts and skips archived and worker runs', () => {
+    const index = makeHostsRunsIndexResponse({
+      hosts: [
+        makeHostRunsIndexState('alpha', { state: 'connected', loaded: true, stale: false }),
+        makeHostRunsIndexState('beta', { state: 'connected', loaded: true, stale: true }),
+        makeHostRunsIndexState('gamma', { state: 'unreachable', loaded: true, stale: true }),
+        makeHostRunsIndexState('delta', { state: 'connected', loaded: false, stale: false }),
+        makeHostRunsIndexState('idle-host', { state: 'connected', loaded: true, stale: false }),
+      ],
+      runs: [
+        makeHostRunEntry('alpha', 'api', 'r1', { status: RUN_STATUS.waiting }),
+        makeHostRunEntry('alpha', 'api', 'r2', { status: RUN_STATUS.running }),
+        makeHostRunEntry('alpha', 'api', 'r3', { status: RUN_STATUS.failed, finishedAt: '2026-09-27T11:00:00Z' }),
+        makeHostRunEntry('alpha', 'api', 'r4', { status: RUN_STATUS.done, finishedAt: '2026-09-27T11:05:00Z' }),
+        makeHostRunEntry('alpha', 'api', 'r5', { status: RUN_STATUS.waiting, archived: true }),
+        makeHostRunEntry('alpha', 'api', 'r6', { status: RUN_STATUS.waiting, delegation: { role: 'worker', parentRunId: 'r2' } }),
+        makeHostRunEntry('beta', 'web', 'b1', { status: RUN_STATUS.waiting }),
+        makeHostRunEntry('gamma', 'web', 'g1', { status: RUN_STATUS.waiting }),
+        makeHostRunEntry('delta', 'web', 'd1', { status: RUN_STATUS.waiting }),
+      ],
+    })
+
+    const snap = deriveHostSignals(index)
+    expect([...snap.knownHosts]).toEqual(['alpha', 'idle-host'])
+    expect(snap.byHost.get('alpha')?.get('api')).toEqual({
+      needsYou: 1,
+      failedUnread: 1,
+      inMotion: 1,
+      finishedUnread: 1,
+    })
+    expect(snap.byHost.has('beta')).toBe(false)
+    expect(snap.byHost.has('gamma')).toBe(false)
+    expect(snap.byHost.has('delta')).toBe(false)
+    expect(snap.byHost.has('idle-host')).toBe(false)
+  })
+
+  it('keeps cached host maps across usage ticks and updates incrementally on row changes and slice merges', () => {
+    const initial = makeHostsRunsIndexResponse({
+      hosts: [
+        makeHostRunsIndexState('alpha', { state: 'connected', loaded: true, stale: false }),
+        makeHostRunsIndexState('beta', { state: 'connected', loaded: true, stale: false }),
+      ],
+      runs: [
+        makeHostRunEntry('alpha', 'api', 'r1', { status: RUN_STATUS.running }),
+        makeHostRunEntry('beta', 'web', 'b1', { status: RUN_STATUS.waiting }),
+      ],
+    })
+
+    const snap0 = deriveHostSignals(initial)
+    expect(snap0.byHost.get('alpha')?.get('api')).toEqual({ needsYou: 0, failedUnread: 0, inMotion: 1, finishedUnread: 0 })
+
+    // Usage tick: O(1) carry-forward preserves identical inner project map reference and equality.
+    const afterUsage = applyHostsIndexUsage(initial, 'alpha', 'api', { r1: { cpuPct: 42, rssBytes: 1024, procCount: 1 } })
+    const snap1 = deriveHostSignals(afterUsage)
+    expect(hostSignalsEqual(snap0, snap1)).toBe(true)
+    expect(snap1.byHost.get('alpha')).toBe(snap0.byHost.get('alpha'))
+
+    // Row transition running -> waiting updates alpha only, preserving beta map reference.
+    const afterAsk = applyHostsIndexBatch(afterUsage, [
+      { type: 'change', change: { type: 'run', hostId: 'alpha', project: 'api', seq: 11, run: makeHostRunSummary('r1', { status: RUN_STATUS.waiting }) } },
+    ]).index
+    const snap2 = deriveHostSignals(afterAsk)
+    expect(hostSignalsEqual(snap1, snap2)).toBe(false)
+    expect(snap2.byHost.get('alpha')?.get('api')).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 })
+    expect(snap2.byHost.get('beta')).toBe(snap0.byHost.get('beta'))
+
+    // Deleting r1 clears alpha's entry cleanly.
+    const afterDelete = applyHostsIndexBatch(afterAsk, [
+      { type: 'change', change: { type: 'deleted', hostId: 'alpha', project: 'api', seq: 12, id: 'r1' } },
+    ]).index
+    const snap3 = deriveHostSignals(afterDelete)
+    expect(snap3.byHost.has('alpha')).toBe(false)
+    expect(snap3.knownHosts.has('alpha')).toBe(true)
+
+    // Per-host slice merge replaces only beta while keeping alpha's known state.
+    const slice = makeHostsRunsIndexResponse({
+      hosts: [makeHostRunsIndexState('beta', { state: 'connected', loaded: true, stale: false })],
+      runs: [makeHostRunEntry('beta', 'web', 'b2', { status: RUN_STATUS.waiting }), makeHostRunEntry('beta', 'web', 'b3', { status: RUN_STATUS.waiting })],
+      eventSeq: 15,
+    })
+    const merged = mergeHostIndexSlice(afterDelete, slice, 'beta', createIndexOverlay()).index
+    const snap4 = deriveHostSignals(merged)
+    expect(snap4.byHost.get('beta')?.get('web')?.needsYou).toBe(2)
+    expect(snap4.byHost.has('alpha')).toBe(false)
+  })
+})

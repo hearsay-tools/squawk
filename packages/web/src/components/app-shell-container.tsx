@@ -9,6 +9,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import type { RailHostsData } from '@/components/rail-hosts'
+import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { ListViewProvider } from '@/components/list-view'
@@ -158,6 +159,7 @@ export function toRailHostsData(
   response: HostsProjectsResponse | undefined,
   activeHostStatus?: ActiveHostStatus | null,
   reportedConnected = false,
+  hostSignals?: HostSignalsSnapshot | null,
 ): RailHostsData | undefined {
   if (!response || (response.hosts.length === 0 && !response.warning)) return undefined
   const hosts = activeHostStatus
@@ -176,6 +178,7 @@ export function toRailHostsData(
     localProjects: response.local.projects,
     hosts,
     warning: response.warning,
+    ...(hostSignals !== undefined ? { hostSignals } : {}),
   }
 }
 
@@ -280,6 +283,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     useMainHostsProjects().data,
     activeHostStatus,
     hostConnection.reportedState === 'connected',
+    workspace?.hostSignals,
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()

@@ -22,7 +22,33 @@ export type ProjectSignal = {
   finishedUnread: number
 }
 
+/** Which of the four `ProjectSignal` counters one run contributes to, if any. */
+export type SignalCategory = keyof ProjectSignal
+
 const IDLE: ProjectSignal = { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 }
+
+/** Classify a single run into the rail signal counter it increments, or `null` when ignored. */
+export function runSignalCategory(run: RunIndexEntry): SignalCategory | null {
+  if (run.archived || isOwnedWorker(run)) return null
+  if (needsYou(run)) return 'needsYou'
+  // Violet is the running family: running, monitoring, and a parent parked on its workers.
+  if (deriveAttention(run).tone === 'running') return 'inMotion'
+  if (isUnread(run)) {
+    if (run.status === 'failed') return 'failedUnread'
+    if (run.status === 'done') return 'finishedUnread'
+  }
+  return null
+}
+
+/** True when two `ProjectSignal` objects carry identical counts. */
+export function projectSignalsEqual(a: ProjectSignal | undefined, b: ProjectSignal | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.needsYou === b.needsYou
+    && a.failedUnread === b.failedUnread
+    && a.inMotion === b.inMotion
+    && a.finishedUnread === b.finishedUnread
+}
 
 /**
  * The four counts for one project's runs.
@@ -38,14 +64,8 @@ const IDLE: ProjectSignal = { needsYou: 0, failedUnread: 0, inMotion: 0, finishe
 export function projectSignal(runs: readonly RunIndexEntry[]): ProjectSignal {
   const signal = { ...IDLE }
   for (const run of runs) {
-    if (run.archived || isOwnedWorker(run)) continue
-    if (needsYou(run)) signal.needsYou += 1
-    // Violet is the running family: running, monitoring, and a parent parked on its workers.
-    else if (deriveAttention(run).tone === 'running') signal.inMotion += 1
-    else if (isUnread(run)) {
-      if (run.status === 'failed') signal.failedUnread += 1
-      else if (run.status === 'done') signal.finishedUnread += 1
-    }
+    const category = runSignalCategory(run)
+    if (category) signal[category] += 1
   }
   return signal
 }

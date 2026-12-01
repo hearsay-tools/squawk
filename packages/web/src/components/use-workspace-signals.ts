@@ -2,11 +2,14 @@ import * as React from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
 
+import { useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
 import { useProjects, useRunsIndex } from '@/api/queries'
 import { runsIndexSync } from '@/api/runs-index-sync'
-import type { RunsIndexResponse, ProjectListEntry } from '@open-mercato/cezar-api-client'
+import type { HostsRunsIndexResponse, ProjectListEntry, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import { isHostPrefixed } from '@/lib/host-context'
+import { deriveHostSignals, hostSignalsEqual, type HostSignalsSnapshot } from '@/lib/host-signals'
 import { canPersistProjectOrder, orderProjects } from '@/lib/project-order'
-import { signalsByProject, type ProjectSignal } from '@/lib/project-signal'
+import { projectSignalsEqual, signalsByProject, type ProjectSignal } from '@/lib/project-signal'
 import { useProjectOrder } from '@/lib/use-project-order'
 
 export type WorkspaceSignals = {
@@ -14,6 +17,11 @@ export type WorkspaceSignals = {
   projects: readonly ProjectListEntry[]
   /** Null while the runs index has not loaded: activity is then unknown, not idle. */
   signals: ReadonlyMap<string, ProjectSignal> | null
+  /**
+   * Connected, loaded, non-stale remote host signals at the root cockpit.
+   * `undefined` when zero hosts are saved or under a host prefix; `null` while the host index loads.
+   */
+  hostSignals?: HostSignalsSnapshot | null | undefined
   /** The workspace ui-state has loaded, so a reorder can be written without dropping its siblings,
    *  and the registry fits the stored order whole (`canPersistProjectOrder`). */
   canReorder: boolean
@@ -37,6 +45,7 @@ export type WorkspaceSignals = {
  */
 export function useWorkspaceSignals(): WorkspaceSignals | null {
   const queryClient = useQueryClient()
+  const hostPrefixed = isHostPrefixed()
   const registered = useProjects().data?.projects
   const { order, canReorder: uiStateLoaded, setOrder } = useProjectOrder()
   const canReorder = uiStateLoaded && registered !== undefined && canPersistProjectOrder(registered.length)
@@ -45,16 +54,30 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
     let previous: Map<string, ProjectSignal> | undefined
     return (index: RunsIndexResponse) => {
       const next = signalsByProject(index.runs)
-      if (previous && previous.size === next.size && [...next].every(([id, signal]) => {
-        const old = previous!.get(id)
-        return old && old.needsYou === signal.needsYou && old.failedUnread === signal.failedUnread
-          && old.inMotion === signal.inMotion && old.finishedUnread === signal.finishedUnread
-      })) return previous
+      if (previous && previous.size === next.size && [...next].every(([id, signal]) => projectSignalsEqual(previous!.get(id), signal))) {
+        return previous
+      }
       previous = next
       return next
     }
   }, [])
   const signals = useRunsIndex(true, undefined, selectSignals).data ?? null
+
+  const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
+  const hasRemoteHosts = !hostPrefixed && (mainHostsProjects.data?.hosts.length ?? 0) > 0
+  const selectHostSignals = React.useMemo(() => {
+    let previous: HostSignalsSnapshot | undefined
+    return (index: HostsRunsIndexResponse) => {
+      const next = deriveHostSignals(index)
+      if (hostSignalsEqual(previous, next)) return previous!
+      previous = next
+      return next
+    }
+  }, [])
+  const hostSignalsQuery = useHostsRunsIndex(hasRemoteHosts, selectHostSignals)
+  const hostSignals: HostSignalsSnapshot | null | undefined = hasRemoteHosts
+    ? (hostSignalsQuery.data ?? null)
+    : undefined
 
   // The stream patches the index row by row, and none of its frames fire when the registry
   // changes. A project registered (or cloned) with runs already on disk would show no signal until
@@ -79,7 +102,7 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
   }, [queryClient, registry])
 
   return React.useMemo(
-    () => (projects ? { projects, signals, canReorder, onReorder: setOrder } : null),
-    [projects, signals, canReorder, setOrder],
+    () => (projects ? { projects, signals, ...(hostSignals !== undefined ? { hostSignals } : {}), canReorder, onReorder: setOrder } : null),
+    [projects, signals, hostSignals, canReorder, setOrder],
   )
 }
