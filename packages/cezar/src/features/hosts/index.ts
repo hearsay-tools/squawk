@@ -46,7 +46,7 @@ export const hostServerCliCommand: CliCommandDefinition = {
 
 export interface HostsHttpRouteOptions {
   supervisorManager?: HostRoutesSupervisor | undefined;
-  hostProjectsTimeoutMs?: number | undefined;
+  hostProjectsDeadline?: ((hostId: string) => AbortSignal) | undefined;
 }
 
 /** Workspace-scoped `/api/v1/hosts`, `/api/v1/hosts/projects`, and `/api/v1/hosts/:id` HTTP route bundle. */
@@ -64,7 +64,7 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
         capabilities: context.server.capabilities,
         supervisorManager: options.supervisorManager ?? getHostSupervisorManager(context.server),
         fetchApp: context.fetchApp,
-        hostProjectsTimeoutMs: options.hostProjectsTimeoutMs,
+        hostProjectsDeadline: options.hostProjectsDeadline,
       });
     },
   };

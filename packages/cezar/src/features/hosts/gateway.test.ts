@@ -239,17 +239,24 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
 
     const server1 = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"server":1}'); });
     const server2 = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"server":2}'); });
+    // Fake setTimeout drives every deadline here: the gateway's timers and the stub's late answer.
+    // The clock moves only after the stub has received the whole request, so the gateway has armed its headers deadline.
+    const arrivals: Array<() => void> = [];
+    const nextArrival = () => new Promise<void>((resolve) => { arrivals.push(resolve); });
     const hungSockets = new Set<IncomingMessage['socket']>();
     const hungServer = await rig.startStubHttpServer((req, res) => {
-      if (req.url === '/api/v1/slow-headers') {
-        // bound: answers after readHeadersTimeoutMs (100 ms) but before mutationHeadersTimeoutMs (350 ms).
-        const timer = setTimeout(() => {
-          if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"slowHeaders":true}'); }
-        }, 180);
-        timer.unref();
-        return;
-      }
-      hungSockets.add(req.socket);
+      req.resume();
+      req.on('end', () => {
+        if (req.url === '/api/v1/slow-headers') {
+          // Answers after readHeadersTimeoutMs (100 ms) but before mutationHeadersTimeoutMs (350 ms) of fake time.
+          setTimeout(() => {
+            if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"slowHeaders":true}'); }
+          }, 180);
+        } else {
+          hungSockets.add(req.socket);
+        }
+        arrivals.shift()?.();
+      });
     });
 
     const { app, supervisor } = await rig.makeHostApp(
@@ -257,51 +264,71 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       { state: 'unreachable' },
       { connectTimeoutMs: 80, readHeadersTimeoutMs: 100, mutationHeadersTimeoutMs: 350 },
     );
-    supervisor.setHost('box-1', {
-      state: 'unreachable',
-      onEnsure: async () => {
-        supervisor.setHost('box-1', { state: 'connected', localPort: server1.port });
-        return supervisor.getState('box-1');
-      },
-    });
+    const requestAfterStubArrival = async (path: string, advanceMs: number, init?: RequestInit) => {
+      const arrived = nextArrival();
+      const pending = apiRequest(app, path, init);
+      await arrived;
+      vi.advanceTimersByTime(advanceMs);
+      return pending;
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      supervisor.setHost('box-1', {
+        state: 'unreachable',
+        onEnsure: async () => {
+          supervisor.setHost('box-1', { state: 'connected', localPort: server1.port });
+          return supervisor.getState('box-1');
+        },
+      });
 
-    expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping')).json()).toEqual({ server: 1 });
-    expect(supervisor.ensureCalls).toEqual(['box-1']);
-    supervisor.setHost('box-1', { state: 'connected', localPort: server2.port });
-    expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping')).json()).toEqual({ server: 2 });
+      expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping')).json()).toEqual({ server: 1 });
+      expect(supervisor.ensureCalls).toEqual(['box-1']);
+      supervisor.setHost('box-1', { state: 'connected', localPort: server2.port });
+      expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping')).json()).toEqual({ server: 2 });
 
-    supervisor.setHost('box-1', { state: 'connecting', onEnsure: () => new Promise(() => undefined) });
-    const timedOutConnect = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping');
-    expect(timedOutConnect.status).toBe(502);
-    expect(hostGatewayErrorResponseSchema.parse(await timedOutConnect.json()).code).toBe('host-unreachable');
+      let markConnectWaiting!: () => void;
+      const connectWaiting = new Promise<void>((resolve) => { markConnectWaiting = resolve; });
+      supervisor.setHost('box-1', { state: 'connecting', onEnsure: () => { markConnectWaiting(); return new Promise(() => undefined); } });
+      const pendingConnect = apiRequest(app, '/api/v1/hosts/box-1/api/v1/ping');
+      await connectWaiting;
+      vi.advanceTimersByTime(80);
+      const timedOutConnect = await pendingConnect;
+      expect(timedOutConnect.status).toBe(502);
+      expect(hostGatewayErrorResponseSchema.parse(await timedOutConnect.json()).code).toBe('host-unreachable');
 
-    supervisor.setHost('box-1', { state: 'connected', localPort: hungServer.port });
-    const slowGet = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers');
-    expect(slowGet.status).toBe(502);
-    expect(hostGatewayErrorResponseSchema.parse(await slowGet.json()).code).toBe('host-unreachable');
+      supervisor.setHost('box-1', { state: 'connected', localPort: hungServer.port });
+      const slowGet = await requestAfterStubArrival('/api/v1/hosts/box-1/api/v1/slow-headers', 100);
+      expect(slowGet.status).toBe(502);
+      expect(hostGatewayErrorResponseSchema.parse(await slowGet.json()).code).toBe('host-unreachable');
 
-    const slowHead = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers', { method: 'HEAD' });
-    expect(slowHead.status).toBe(502);
-    expect(slowHead.headers.get('cache-control')).toBe('no-store');
-    expect(await slowHead.text()).toBe('');
+      const slowHead = await requestAfterStubArrival('/api/v1/hosts/box-1/api/v1/slow-headers', 100, { method: 'HEAD' });
+      expect(slowHead.status).toBe(502);
+      expect(slowHead.headers.get('cache-control')).toBe('no-store');
+      expect(await slowHead.text()).toBe('');
 
-    const slowPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/slow-headers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    expect(slowPost.status).toBe(200);
-    expect(await slowPost.json()).toEqual({ slowHeaders: true });
+      const slowPost = await requestAfterStubArrival('/api/v1/hosts/box-1/api/v1/slow-headers', 180, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      expect(slowPost.status).toBe(200);
+      expect(await slowPost.json()).toEqual({ slowHeaders: true });
 
-    const hungPost = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/hang', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    expect(hungPost.status).toBe(502);
-    expect(hostGatewayErrorResponseSchema.parse(await hungPost.json()).code).toBe('host-unreachable');
-    for (const sock of hungSockets) sock.destroy();
+      const hungPost = await requestAfterStubArrival('/api/v1/hosts/box-1/api/v1/hang', 350, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      expect(hungPost.status).toBe(502);
+      expect(hostGatewayErrorResponseSchema.parse(await hungPost.json()).code).toBe('host-unreachable');
+    } finally {
+      vi.useRealTimers();
+      for (const sock of hungSockets) sock.destroy();
+    }
   });
 
   it('answers 502 host-unreachable on pre-header drop and ends the stream cleanly on mid-stream drop', async () => {
+    let dropMidStream!: () => void;
+    const midStreamDropped = new Promise<void>((resolve) => { dropMidStream = resolve; });
     const { app } = await rig.makeConnectedApp((req, res) => {
       if (req.url === '/api/v1/drop-before-headers') { req.socket.destroy(); return; }
       if (req.url === '/api/v1/drop-mid-stream') {
         res.writeHead(200, { 'content-type': 'application/octet-stream' });
         res.write('first-chunk');
-        setTimeout(() => res.socket?.destroy(), 20);
+        // The host drops the connection only after the client has read the first chunk.
+        void midStreamDropped.then(() => res.socket?.destroy());
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -317,6 +344,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(midStream.status).toBe(200);
     const reader = midStream.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe('first-chunk');
+    dropMidStream();
     await expect(reader.read()).rejects.toThrow();
     expect(await (await apiRequest(app, '/api/v1/hosts/box-1/api/v1/ok')).json()).toEqual({ ok: true });
   });
@@ -395,7 +423,9 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       res.end(JSON.stringify({ projects: [SAMPLE_REMOTE_PROJECT], bootProject: null, projectsDir: '/srv' }));
     });
     const slowSockets = new Set<IncomingMessage['socket']>();
-    const slowUp = await rig.startStubHttpServer((req) => { slowSockets.add(req.socket); });
+    // The slow host's deadline expires once its read hangs at the stub; healthy hosts get a deadline that never expires.
+    const slowDeadline = new AbortController();
+    const slowUp = await rig.startStubHttpServer((req) => { slowSockets.add(req.socket); slowDeadline.abort(); });
 
     const supervisor = new FakeHostSupervisor();
     for (const [id, label, state, port] of [
@@ -409,7 +439,9 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     }
 
     process.env.HSQ_REMOTE = '1';
-    const app = rig.makeApp(home, repoRoot, store, supervisor, { hostProjectsTimeoutMs: 120 });
+    const app = rig.makeApp(home, repoRoot, store, supervisor, {
+      hostProjectsDeadline: (hostId) => (hostId === 'slow' ? slowDeadline.signal : new AbortController().signal),
+    });
     expect((await apiRequest(app, '/api/v1/hosts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"sshAlias":"another-box"}' })).status).toBe(409);
     expect(await (await apiRequest(app, '/api/v1/hosts/fast/api/v1/ping')).json()).toEqual({ ok: true });
 
@@ -474,6 +506,11 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   });
 
   it('bounds stalled uploads at uploadIdleTimeoutMs, keeps moving uploads alive, and cancels unfinished uploads on early upstream response', async () => {
+    let uploadWaiter: { atLeast: number; resolve: () => void } | undefined;
+    const onUploadData = (receivedBytes: number) => {
+      if (uploadWaiter && receivedBytes >= uploadWaiter.atLeast) { uploadWaiter.resolve(); uploadWaiter = undefined; }
+    };
+    const hostReceived = (atLeast: number) => new Promise<void>((resolve) => { uploadWaiter = { atLeast, resolve }; });
     const silent = await rig.startSilentTcpServer();
     const { app, home, supervisor } = await rig.makeConnectedApp((req, res) => {
       if (req.url === '/api/v1/early-stream') {
@@ -487,7 +524,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         return;
       }
       let bytes = 0;
-      req.on('data', (c: Buffer) => { bytes += c.byteLength; });
+      req.on('data', (c: Buffer) => { bytes += c.byteLength; onUploadData(bytes); });
       req.on('end', () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ bytes })); });
     }, { hostId: 'active', uploadIdleTimeoutMs: 120, mutationHeadersTimeoutMs: 5_000 });
     addHost(home, { id: 'silent', sshAlias: 'silent', label: 'Silent' });
@@ -508,20 +545,32 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       silent.destroySockets();
     }
 
+    // Fake setTimeout drives uploadIdleTimeoutMs (120 ms): 100 ms pass before each later chunk, 500 ms in all.
+    // Each step waits until the host has received every earlier chunk, so the gateway has re-armed its idle timer.
     let chunks = 0;
+    let sentBytes = 0;
     const moving = new ReadableStream<Uint8Array>({
       async pull(c) {
         if (chunks >= 6) { c.close(); return; }
-        // bound: spaces 6 chunks across ~210 ms to exceed uploadIdleTimeoutMs (120 ms) while making progress.
-        await new Promise((r) => setTimeout(r, 35));
-        c.enqueue(new TextEncoder().encode(`chunk-${++chunks}\n`));
+        if (chunks > 0) {
+          await hostReceived(sentBytes);
+          vi.advanceTimersByTime(100);
+        }
+        const chunk = new TextEncoder().encode(`chunk-${++chunks}\n`);
+        sentBytes += chunk.byteLength;
+        c.enqueue(chunk);
       },
     });
-    const ok = await app.request('/api/v1/hosts/active/api/v1/upload', {
-      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain' }, body: moving, duplex: 'half',
-    } as RequestInit);
-    expect(ok.status).toBe(200);
-    expect((await ok.json() as { bytes: number }).bytes).toBeGreaterThan(0);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const ok = await app.request('/api/v1/hosts/active/api/v1/upload', {
+        method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'text/plain' }, body: moving, duplex: 'half',
+      } as RequestInit);
+      expect(ok.status).toBe(200);
+      expect((await ok.json() as { bytes: number }).bytes).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
 
     // Early upstream 413 terminates the response and cancels the stalled upload stream without leaking a locked reader.
     let markUploadCancelled!: () => void;

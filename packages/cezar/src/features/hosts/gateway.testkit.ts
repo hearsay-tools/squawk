@@ -100,7 +100,7 @@ export interface GatewayAppOptions {
   uploadIdleTimeoutMs?: number | undefined;
   readHeadersTimeoutMs?: number | undefined;
   mutationHeadersTimeoutMs?: number | undefined;
-  hostProjectsTimeoutMs?: number | undefined;
+  hostProjectsDeadline?: ((hostId: string) => AbortSignal) | undefined;
 }
 
 export interface RunView {
@@ -216,7 +216,7 @@ export class GatewayTestRig {
       httpRoutes: [
         createHostsHttpRoute({
           supervisorManager: supervisor,
-          hostProjectsTimeoutMs: options.hostProjectsTimeoutMs,
+          hostProjectsDeadline: options.hostProjectsDeadline,
         }),
         createHostGatewayHttpRoute({
           supervisor,
