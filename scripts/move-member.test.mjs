@@ -65,7 +65,7 @@ test('a bind through parentheses around the member or the bind is still a bind',
   const { sites, output } = scan(source);
   assert.equal(output, '(store.claims.writeRefusal).bind(store.claims);\n(store.writeRefusal).bind(other);\n(store.claims.writeRefusal.bind)(store.claims);\n(store.claims.writeRefusal)(id);\n');
   assert.deepEqual(summary(sites), [['bind', true, undefined], ['bind', false, 'bind'], ['bind', true, undefined], ['call', true, undefined]]);
-  assert.deepEqual(scan(output).sites, []);
+  assert.deepEqual(summary(scan(output).sites), [['bind', false, 'bind']]);
 });
 
 test('a parenthesized receiver is never rewritten inside its parentheses', () => {
