@@ -146,7 +146,7 @@ export function scanSource(file, source, { members, segment, receivers }) {
   try {
     ast = parse(source, { sourceType: 'unambiguous', plugins: plugins(file), createParenthesizedExpressions: true });
   } catch {
-    return { sites: [{ file, kind: 'file', line: 1, column: 1, untyped: UNTYPED.test(file), reason: 'parse' }], output: source };
+    return { sites: [{ file, kind: 'file', line: 1, column: 1, untyped: UNTYPED.test(file), rewrite: false, reason: 'parse' }], output: source };
   }
   const parents = new Map();
   const sites = [];
