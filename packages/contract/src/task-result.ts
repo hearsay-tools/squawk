@@ -153,7 +153,7 @@ const taskResultCoreFields = {
   cleanup: cleanupPhaseSchema.optional(),
 };
 
-/** Public host-path-free wire shape for `GET /runs/:id/result`, `hsq task result`, and MCP `task_result`. */
+/** Public host-path-free wire shape for the operator task-result read (`GET /runs/:id/result` and MCP `task_result` in S3). */
 export const taskResultSchema = z.object({
   ...taskResultCoreFields,
   source: z.enum(['live', 'stored']),
