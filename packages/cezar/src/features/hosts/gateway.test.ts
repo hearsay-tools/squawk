@@ -6,6 +6,7 @@ import { claudeRunner } from '../../runners/claude/definition.ts';
 sealTestRunners(claudeRunner);
 
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { setTimeout as realDelay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   hostGatewayErrorResponseSchema,
@@ -568,46 +569,50 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       } as RequestInit);
       expect(ok.status).toBe(200);
       expect((await ok.json() as { bytes: number }).bytes).toBeGreaterThan(0);
+
+      // Early upstream 413 terminates the response and cancels the stalled upload stream without leaking a locked reader.
+      // The fake clock does not move, so the upload idle deadline cannot race the 413 headers.
+      let markUploadCancelled!: () => void;
+      const uploadCancelled = new Promise<void>((r) => { markUploadCancelled = r; });
+      const stalledUntilRejected = new ReadableStream<Uint8Array>({
+        start(c) { c.enqueue(new TextEncoder().encode('head')); },
+        cancel() { markUploadCancelled(); },
+      });
+      const earlyReject = await app.request('/api/v1/hosts/active/api/v1/reject-early', {
+        method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledUntilRejected, duplex: 'half',
+      } as RequestInit);
+      expect(earlyReject.status).toBe(413);
+      expect(await earlyReject.json()).toEqual({ error: 'too large' });
+      // bound: upstream 413 termination aborts uploadAbort and cancels reader well within 2 s.
+      await Promise.race([
+        uploadCancelled,
+        realDelay(2_000).then(() => { throw new Error('unfinished upload reader was not cancelled'); }),
+      ]);
+      expect(stalledUntilRejected.locked).toBe(false);
+
+      // Early open 200 stream keeps uploadIdleTimeoutMs armed until the upload finishes and tears down if upload stalls.
+      // The 200 headers arrive before the clock moves; then 120 ms of fake time expire the idle deadline.
+      let markOpenCancelled!: () => void;
+      const openCancelled = new Promise<void>((r) => { markOpenCancelled = r; });
+      const stalledWithOpenRes = new ReadableStream<Uint8Array>({
+        start(c) { c.enqueue(new TextEncoder().encode('head')); },
+        cancel() { markOpenCancelled(); },
+      });
+      const earlyOpen = await app.request('/api/v1/hosts/active/api/v1/early-stream', {
+        method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledWithOpenRes, duplex: 'half',
+      } as RequestInit);
+      expect(earlyOpen.status).toBe(200);
+      const truncated = expect(earlyOpen.text()).rejects.toThrow(/timed out/i);
+      vi.advanceTimersByTime(120);
+      // bound: the expired idle deadline cancels the upload and errors the truncated stream well within 2 s.
+      await Promise.race([
+        Promise.all([openCancelled, truncated]),
+        realDelay(2_000).then(() => { throw new Error('stalled upload after early headers did not time out'); }),
+      ]);
+      expect(stalledWithOpenRes.locked).toBe(false);
     } finally {
       vi.useRealTimers();
     }
-
-    // Early upstream 413 terminates the response and cancels the stalled upload stream without leaking a locked reader.
-    let markUploadCancelled!: () => void;
-    const uploadCancelled = new Promise<void>((r) => { markUploadCancelled = r; });
-    const stalledUntilRejected = new ReadableStream<Uint8Array>({
-      start(c) { c.enqueue(new TextEncoder().encode('head')); },
-      cancel() { markUploadCancelled(); },
-    });
-    const earlyReject = await app.request('/api/v1/hosts/active/api/v1/reject-early', {
-      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledUntilRejected, duplex: 'half',
-    } as RequestInit);
-    expect(earlyReject.status).toBe(413);
-    expect(await earlyReject.json()).toEqual({ error: 'too large' });
-    // bound: upstream 413 termination aborts uploadAbort and cancels reader well within 2 s.
-    await Promise.race([
-      uploadCancelled,
-      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('unfinished upload reader was not cancelled')), 2_000)),
-    ]);
-    expect(stalledUntilRejected.locked).toBe(false);
-
-    // Early open 200 stream keeps uploadIdleTimeoutMs armed until the upload finishes and tears down if upload stalls.
-    let markOpenCancelled!: () => void;
-    const openCancelled = new Promise<void>((r) => { markOpenCancelled = r; });
-    const stalledWithOpenRes = new ReadableStream<Uint8Array>({
-      start(c) { c.enqueue(new TextEncoder().encode('head')); },
-      cancel() { markOpenCancelled(); },
-    });
-    const earlyOpen = await app.request('/api/v1/hosts/active/api/v1/early-stream', {
-      method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledWithOpenRes, duplex: 'half',
-    } as RequestInit);
-    expect(earlyOpen.status).toBe(200);
-    // bound: uploadIdleTimeoutMs (120 ms) fires well within 2 s, cancels the upload, and errors the truncated stream.
-    await Promise.race([
-      Promise.all([openCancelled, expect(earlyOpen.text()).rejects.toThrow(/timed out/i)]),
-      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('stalled upload after early headers did not time out')), 2_000)),
-    ]);
-    expect(stalledWithOpenRes.locked).toBe(false);
   });
 
   it.each(['identity', 'gzip'] as const)(
