@@ -26,6 +26,7 @@ import { waitForSettledSample } from './visual-ready'
 
 const FOUR_ID = 'abababab-4584-4222-8333-000000000001'
 const STEPS_ID = 'abababab-4584-4222-8333-000000000002'
+const BARE_ID = 'abababab-4584-4222-8333-000000000003'
 // real-clock: the seeded records need a fixed createdAt; the fixture server and the browser run on the real clock, and no check reads a date or an age.
 const now = '2026-11-30T10:00:00.000Z'
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/phone-ask-card')
@@ -95,10 +96,14 @@ beforeAll(async () => {
   })
   const steps = transcript(STEPS_ID, 'a0000000-0000-4000-8000-000000004585', { questions: STEP_QUESTIONS })
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${FOUR_ID}.ndjson`), four.ndjson)
+  // A question with no context (a Codex native question has none): the header shows the origin control.
+  const bare = transcript(BARE_ID, 'a0000000-0000-4000-8000-000000004586', { context: undefined, questions: [STEP_QUESTIONS[0]] })
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${STEPS_ID}.ndjson`), steps.ndjson)
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${BARE_ID}.ndjson`), bare.ndjson)
   seedRuns(dataRoot, [
     waitingRun(FOUR_ID, 'Name the empty model choice', 'a0000000-0000-4000-8000-000000004584', four.askSeq),
     waitingRun(STEPS_ID, 'Answer three steps', 'a0000000-0000-4000-8000-000000004585', steps.askSeq),
+    waitingRun(BARE_ID, 'Answer without context', 'a0000000-0000-4000-8000-000000004586', bare.askSeq),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot, { CEZ_AUTONAME: '0' }),
@@ -381,6 +386,18 @@ describe('the phone pending question', () => {
       expectRoomForTranscript(open)
       browser.screenshot(join(artifacts, `open-${width}-live.png`), { viewport: true })
     }
+  })
+
+  it('keeps the header one row for a question without context at 320 px, with the origin control as an icon', async () => {
+    openTask(BARE_ID, 320, 640)
+    const open = sample((value) => value.folded === 'false')
+    expect(open.headerRows).toBe(1)
+    expect(open.rowsFit).toBe(true)
+    expectTouchSized(open.controls)
+    expect(browser.count(`${PINNED} [data-slot="ask-show-context"]`)).toBe(0)
+    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-show-origin"]').getAttribute('aria-label')`)).toBe('Show where it was asked')
+    await touchTap(`${PINNED} [data-slot="ask-fold"]`)
+    sample((value) => value.folded === 'true')
   })
 
   it.each([

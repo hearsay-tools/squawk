@@ -832,6 +832,17 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('shows the origin control as a named icon in the phone header when there is no context', () => {
+    const onShowOrigin = vi.fn()
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...singleAsk, placement: 'pinned' }} run={activeRun} surface="decision-zone" onShowOrigin={onShowOrigin} fold={{ folded: false, onFoldChange: () => {} }} />
+    </MemoryRouter>))
+    const origin = screen.getByRole('button', { name: 'Show where it was asked' })
+    expect(origin.textContent).toBe('')
+    fireEvent.click(origin)
+    expect(onShowOrigin).toHaveBeenCalledOnce()
+  })
+
   it('has no fold control without the fold prop', () => {
     renderAsk({ ...singleAsk, placement: 'pinned' })
     expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()

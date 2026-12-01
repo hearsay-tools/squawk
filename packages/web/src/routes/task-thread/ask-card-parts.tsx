@@ -1,5 +1,5 @@
 import { useId, useRef, type ReactNode, type RefObject } from 'react'
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, MessageSquareTextIcon } from 'lucide-react'
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from '@/components/design-icons'
 
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
@@ -81,8 +81,22 @@ export function PendingAskHeader({
       <FileTextIcon aria-hidden="true" className="size-3.5" />
       {compact ? 'Context' : 'Show context'}
     </Button>
+  ) : onShowOrigin && compact ? (
+    // The long label does not fit the one-row phone header at 320 px: an icon keeps its name.
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      data-slot="ask-show-origin"
+      aria-label="Show where it was asked"
+      title="Show where it was asked"
+      className="ms-auto shrink-0 text-link-foreground"
+      onClick={onShowOrigin}
+    >
+      <LocateFixedIcon aria-hidden="true" className="size-4" />
+    </Button>
   ) : onShowOrigin ? (
-    <ShowOriginLink onShowOrigin={onShowOrigin} className={compact ? 'ms-auto' : undefined} />
+    <ShowOriginLink onShowOrigin={onShowOrigin} />
   ) : null
   const modeSwitch = showModeSwitch ? <AskModeSwitch mode={mode} onModeChange={onModeChange} /> : null
 
