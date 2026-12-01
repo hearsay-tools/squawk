@@ -49,8 +49,8 @@ export interface HostsRouteDeps {
   supervisorManager?: HostRoutesSupervisor | undefined;
   /** Invoke the main cockpit HTTP app in-process (for local & gateway project reads). */
   fetchApp?: ((request: Request) => Promise<Response>) | undefined;
-  /** Per-host deadline for `GET /api/v1/hosts/projects` gateway reads. */
-  hostProjectsTimeoutMs?: number | undefined;
+  /** Per-host deadline signal for `GET /api/v1/hosts/projects` gateway reads; defaults to `HOST_PROJECTS_FETCH_TIMEOUT_MS`. */
+  hostProjectsDeadline?: ((hostId: string) => AbortSignal) | undefined;
   /** Optional `~/.ssh/config` path override for tests. */
   sshConfigPath?: string | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -182,7 +182,7 @@ async function readRemoteHostProjects(
   deps: {
     supervisorManager?: HostRoutesSupervisor | undefined;
     fetchApp?: ((request: Request) => Promise<Response>) | undefined;
-    timeoutMs: number;
+    deadline: (hostId: string) => AbortSignal;
     requestSignal: AbortSignal;
   },
 ): Promise<HostProjectsEntry> {
@@ -191,7 +191,7 @@ async function readRemoteHostProjects(
   if (state !== 'connected' || tunnelPort === undefined || !deps.fetchApp) {
     return { id: entry.id, label: entry.label, state, projects: state === 'connected' ? null : [] };
   }
-  const signal = AbortSignal.any([deps.requestSignal, AbortSignal.timeout(deps.timeoutMs)]);
+  const signal = AbortSignal.any([deps.requestSignal, deps.deadline(entry.id)]);
   const projects = await fetchRemoteProjectsList(entry.id, deps.fetchApp, signal);
   if (projects !== undefined) {
     return { id: entry.id, label: entry.label, state: 'connected', projects };
@@ -202,9 +202,9 @@ async function readRemoteHostProjects(
 
 /** Build the workspace-scoped Hono sub-app mounted under `/api/v1`. */
 export function createHostsRoutes(deps: HostsRouteDeps) {
-  const { home, capabilities, supervisorManager, fetchApp, hostProjectsTimeoutMs, sshConfigPath, env } = deps;
+  const { home, capabilities, supervisorManager, fetchApp, hostProjectsDeadline, sshConfigPath, env } = deps;
   const hasSettingsAdmin = () => Boolean(capabilities().settingsAdmin);
-  const projectsTimeoutMs = hostProjectsTimeoutMs ?? HOST_PROJECTS_FETCH_TIMEOUT_MS;
+  const projectsDeadline = hostProjectsDeadline ?? (() => AbortSignal.timeout(HOST_PROJECTS_FETCH_TIMEOUT_MS));
 
   const requireSettingsAdmin = async (c: Context, next: Next) => {
     if (!hasSettingsAdmin()) return c.json(remoteHostsAdminRefusal(), 409);
@@ -238,7 +238,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
             readRemoteHostProjects(entry, {
               supervisorManager,
               fetchApp,
-              timeoutMs: projectsTimeoutMs,
+              deadline: projectsDeadline,
               requestSignal: c.req.raw.signal,
             }),
           ),
