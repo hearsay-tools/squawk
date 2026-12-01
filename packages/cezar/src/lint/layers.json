@@ -19,7 +19,7 @@
       "git-index-copy.ts",
       "git-private-index.ts",
       "git-refs.ts",
-      "git-worktree-lock-helper.ts",
+      "git-worktree-claims.ts",
       "git-worktree-lock.ts",
       "git-worktree-release.ts",
       "git-worktree.ts",

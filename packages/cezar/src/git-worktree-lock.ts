@@ -1,9 +1,12 @@
-import { spawn } from 'node:child_process';
-import { realpath } from 'node:fs/promises';
+import type { ChildProcess } from 'node:child_process';
+import type { Writable } from 'node:stream';
+import { open, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { gitEnv, runGit, type RunGitError } from './git-command.ts';
-import { MAX_QUEUED_WAIT_MS, type MutationHolder, type MutationLabel } from './git-worktree-lock-helper.ts';
+import { runGit, spawnGatedGit, type RunGitError } from './git-command.ts';
+import {
+  acquireMutationClaim, claimFiles, mayExist, MAX_QUEUED_WAIT_MS,
+  type HeldClaim, type MutationHolder, type MutationLabel,
+} from './git-worktree-claims.ts';
 
 export type { MutationHolder, MutationLabel };
 
@@ -31,9 +34,18 @@ export class WorktreeMutationLockTimeout extends Error {
  */
 export type WorktreeMutationOptions = { waitMs?: number; perClaimMs?: number; label?: MutationLabel };
 
+/** The most git output a command under the lock may leave, per stream. */
+const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+const CHILDREN_RUNNING = 'Git child processes of the timed-out command may still be running';
+
+type Command = { cwd: string; args: string[]; timeout?: number | undefined; input?: string | undefined };
+/** A command's result, and the process group it left running when its children survived. */
+type Outcome = { result: WorktreeGitResult; survivors?: number };
+
 /**
- * Serialize mutations by canonical Git common directory. The keeper retains its claim until its
- * Git children exit, including after caller IPC closes.
+ * Serialize mutations by canonical Git common directory (ADR 0003, ADR 0076). The caller holds the
+ * claim itself; each Git command runs in its own process group, recorded in the claim before git
+ * starts, so the claim outlives a caller that dies while its git still runs.
  */
 export async function withWorktreeMutation<T>(repoRoot: string, operation: (git: WorktreeGit) => Promise<T>, options: WorktreeMutationOptions = {}): Promise<T> {
   const waitMs = options.waitMs ?? 120_000;
@@ -46,60 +58,157 @@ export async function withWorktreeMutation<T>(repoRoot: string, operation: (git:
     ({ stdout }) => stdout.trim(),
     (error: RunGitError) => { throw new Error(`cannot resolve Git common directory: ${error.stderr.trim() || error.message}`); },
   );
-  const claims = join(await realpath(common), 'cezar-worktree-mutations');
-  const source = import.meta.url.endsWith('.ts');
-  const helper = fileURLToPath(new URL(source ? './git-worktree-lock-helper.ts' : './git-worktree-lock-helper.js', import.meta.url));
-  const keeper = spawn(process.execPath, [...(source ? ['--import', import.meta.resolve('tsx')] : []), helper, claims, String(Math.max(0, waitMs - (Date.now() - startedAt))), String(perClaimMs), ...(options.label ? [JSON.stringify(options.label)] : [])], {
-    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-    // Establish the process group before a claim or Git child can exist.
-    detached: process.platform !== 'win32',
-    // Do not inherit tsx loaders or the caller's Node inspector flags. The keeper's Git children
-    // inherit this env, so it carries no repository location variables either.
-    env: gitEnv(),
-  });
-  let failure: Error | undefined;
-  let stderr = '';
-  keeper.stderr!.on('data', data => { stderr = (stderr + String(data)).slice(-4000); });
-  const pending = new Map<number, { resolve: (result: WorktreeGitResult) => void; reject: (error: Error) => void }>();
-  let readyResolve!: () => void;
-  let readyReject!: (error: Error) => void;
-  const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
-  const fail = (error: Error) => {
-    failure = error;
-    readyReject(error);
-    for (const request of pending.values()) request.reject(error);
-    pending.clear();
-  };
-  keeper.on('error', fail);
-  keeper.on('message', (message: { kind: string; id: number; result: WorktreeGitResult; error: string; code?: string; holder?: MutationHolder }) => {
-    if (message.kind === 'ready') readyResolve();
-    else if (message.kind === 'error') fail(message.code === 'lock_timeout' ? new WorktreeMutationLockTimeout(message.holder) : new Error(message.error));
-    else if (message.kind === 'result') {
-      pending.get(message.id)?.resolve(message.result);
-      pending.delete(message.id);
-    }
-  });
-  const exited = new Promise<void>(resolve => {
-    keeper.once('exit', (code, signal) => {
-      fail(new Error(`worktree mutation keeper exited (${signal ?? code}): ${stderr.trim()}`));
-      resolve();
-    });
-    // A spawn failure emits error but never exit. Do not await close here:
-    // explicit IPC disconnect can suppress it on supported Node versions.
-    keeper.once('error', () => { if (keeper.pid === undefined) resolve(); });
-  });
-  let sequence = 0;
-  const git: WorktreeGit = (cwd, args, timeout, input) => new Promise((resolve, reject) => {
-    if (failure) { reject(failure); return; }
-    const id = ++sequence;
-    pending.set(id, { resolve, reject });
-    keeper.send({ kind: 'git', id, cwd, args, timeout, ...(input !== undefined ? { input } : {}) }, error => { if (error) fail(error); });
-  });
+  const directory = join(await realpath(common), 'cezar-worktree-mutations');
+  const acquired = await acquireMutationClaim(directory, {
+    waitMs: Math.max(0, waitMs - (Date.now() - startedAt)), perClaimMs, ...(options.label ? { label: options.label } : {}),
+  }).catch((error: unknown) => { throw new Error(`worktree mutation coordination failed: ${String(error)}`); });
+  if ('holder' in acquired) throw new WorktreeMutationLockTimeout(acquired.holder);
+  const session = mutationSession(acquired.claim);
   try {
-    await ready;
-    return await operation(git);
+    return await operation(session.git);
   } finally {
-    if (keeper.connected) keeper.disconnect();
-    await exited;
+    await session.close();
   }
+}
+
+/** The `git` an operation gets: one command at a time, each published in the claim while it runs. */
+function mutationSession(claim: HeldClaim) {
+  let queue: Promise<unknown> = Promise.resolve();
+  let refusal: Error | undefined;
+  let survivors: number | undefined;
+  const git: WorktreeGit = (cwd, args, timeout, input) => {
+    const run = queue.then(async () => {
+      // A command whose children may still write admits no further mutation.
+      if (refusal) throw refusal;
+      const outcome = await runClaimed(claim, { cwd, args, timeout, input }).catch((error: unknown) => {
+        refusal = new Error(`worktree mutation command failed: ${String(error)}`);
+        throw refusal;
+      });
+      if (outcome.survivors !== undefined) {
+        survivors = outcome.survivors;
+        refusal = new Error(`worktree mutation command failed: ${CHILDREN_RUNNING}`);
+      }
+      return outcome.result;
+    });
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  return {
+    git,
+    async close() {
+      await queue;
+      // The claim outlives this caller: the group probe frees it once every member is gone.
+      if (survivors !== undefined) await claim.leaveToGroup(survivors);
+      else await claim.release();
+    },
+  };
+}
+
+function runClaimed(claim: HeldClaim, command: Command): Promise<Outcome> {
+  return process.platform === 'win32' ? runWindows(claim, command) : runGrouped(claim, command);
+}
+
+/** Windows has no process groups: the claim says git runs while it does, and a caller that dies
+ * meanwhile leaves a claim no reader can prove free (`readMutationClaim`). */
+async function runWindows(claim: HeldClaim, command: Command): Promise<Outcome> {
+  await claim.write({ gitRunning: true });
+  const result = await runGit(command.args, { cwd: command.cwd, maxBuffer: MAX_OUTPUT_BYTES, timeout: command.timeout, input: command.input ?? '' }).then(
+    ({ stdout, stderr }): WorktreeGitResult => ({ ok: true, stdout, stderr }),
+    (error: RunGitError): WorktreeGitResult => ({ ok: false, stdout: error.stdout ?? '', stderr: error.stderr || error.message || '',
+      ...(error.killed && command.timeout ? { timedOut: true as const } : {}) }),
+  );
+  await claim.write({ gitRunning: false });
+  // Its children may still run, and a kept claim could never be freed here: it is released as
+  // usual, and only the caller's rollback and retry are skipped.
+  return { result: result.timedOut ? { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() } : result };
+}
+
+/**
+ * Run one Git command in its own process group. Its output goes to files beside the claim, so git
+ * finishes even when this caller dies. The claim names the group before the gate opens: no git
+ * runs that a reader of the claim cannot see.
+ */
+async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> {
+  const files = claimFiles(claim.path);
+  if (command.input !== undefined) await writeFile(files.in, command.input, { mode: 0o600 });
+  const handles = await Promise.all([
+    command.input === undefined ? undefined : open(files.in, 'r'),
+    open(files.out, 'w', 0o600),
+    open(files.err, 'w', 0o600),
+  ]);
+  let child: ChildProcess;
+  try {
+    child = spawnGatedGit(command.args, { cwd: command.cwd, stdin: handles[0]?.fd ?? 'ignore', stdout: handles[1].fd, stderr: handles[2].fd });
+  } catch (error) {
+    await Promise.all(handles.map(handle => handle?.close()));
+    throw error;
+  }
+  // Listen before the first await: a spawn failure (a missing `cwd`) emits error, never exit, on the next tick.
+  const exited = new Promise<{ code: number | null } | { error: Error }>(resolve => {
+    child.once('exit', code => resolve({ code }));
+    child.once('error', error => { if (child.pid === undefined) resolve({ error }); });
+  });
+  const gate = child.stdio[3] as Writable | null;
+  // A gate closed by a sh that already exited (a failed spawn) reports EPIPE; the exit says what happened.
+  gate?.on('error', () => undefined);
+  // The child holds its own copies from here on.
+  await Promise.all(handles.map(handle => handle?.close()));
+  const group = child.pid;
+  if (group === undefined) {
+    const end = await exited;
+    return { result: { ok: false, stdout: '', stderr: 'error' in end ? end.error.message : `Command failed: git ${command.args.join(' ')}` } };
+  }
+  try {
+    await claim.write({ gitRunning: true, group });
+  } catch (error) {
+    // The gate never opens: sh reads end of file and exits without starting git.
+    gate?.destroy();
+    await exited;
+    throw error;
+  }
+  gate?.end('\n');
+  let timedOut = false;
+  const timer = command.timeout ? setTimeout(() => {
+    timedOut = true;
+    // The group: git and every child it started, such as the checkout of `worktree add`.
+    try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
+  }, command.timeout) : undefined;
+  const end = await exited;
+  clearTimeout(timer);
+  const stopped = !timedOut || await groupExited(group);
+  // Survivors keep the group the claim already names; no write can then release it by failing.
+  if (stopped) await claim.write({ gitRunning: false });
+  const result = await commandResult(files, command, 'code' in end && end.code === 0 && !timedOut, timedOut);
+  if (stopped) return { result };
+  return { result: { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() }, survivors: group };
+}
+
+/** Whether a timed-out command's group is gone within 10 s of its SIGTERM: only ESRCH from the
+ * group probe proves every member gone (ADR 0003: no PID or `ps` snapshot). */
+async function groupExited(group: number): Promise<boolean> {
+  const probe = (pid: number) => { process.kill(pid, 0); };
+  for (let waited = 0; waited < 10_000; waited += 50) {
+    if (!mayExist(probe, -group)) return true;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return !mayExist(probe, -group);
+}
+
+async function readOutput(path: string): Promise<string | undefined> {
+  return (await stat(path)).size > MAX_OUTPUT_BYTES ? undefined : readFile(path, 'utf8');
+}
+
+async function commandResult(files: { out: string; err: string }, command: Command, ok: boolean, timedOut: boolean): Promise<WorktreeGitResult> {
+  const [stdout, stderr] = await Promise.all([readOutput(files.out), readOutput(files.err)]);
+  if (stdout === undefined || stderr === undefined) {
+    return { ok: false, stdout: '', stderr: `git ${command.args[0] ?? ''} output is over the ${MAX_OUTPUT_BYTES / 1024 / 1024} MiB limit` };
+  }
+  if (ok) return { ok, stdout, stderr };
+  return {
+    ok,
+    stdout,
+    stderr: stderr || `Command failed: git ${command.args.join(' ')}`,
+    // A git killed at its bound says so: its stderr alone reads like any other failure.
+    ...(timedOut ? { timedOut: true as const } : {}),
+  };
 }

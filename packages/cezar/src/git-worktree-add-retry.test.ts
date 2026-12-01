@@ -64,8 +64,8 @@ exec ${JSON.stringify(real)} "$@"
 const branchExists = async (repo: string) => (await exec('git', ['for-each-ref', '--format=%(refname)', 'refs/heads/cez/66666666'], { cwd: repo })).stdout
   .split('\n').includes('refs/heads/cez/66666666');
 
-// Only Linux can prove a timed-out add's children gone; elsewhere the add neither rolls back nor retries.
-const provesChildrenGone = process.platform === 'linux';
+// The group probe proves a timed-out add's children gone on POSIX; on Windows the add neither rolls back nor retries.
+const provesChildrenGone = process.platform !== 'win32';
 
 it.runIf(provesChildrenGone)('retries a worker worktree add that timed out once, after removing what it made (hearsay-tools/squawk#3817)', async () => {
   const { repo, adds } = await slowGit(['slow', 'pass']);
@@ -103,7 +103,7 @@ it('waits in the lock queue while another task holds the lock, with a claim that
   const claims = join(repo, '.git/cezar-worktree-mutations');
   const created = createWorktree(repo, WORKER, 'main', { freshOnly: true });
   try {
-    // The product's own signal that the spawn is queued: its keeper's claim beside the holder's.
+    // The product's own signal that the spawn is queued: its claim beside the holder's.
     await vi.waitFor(async () => {
       const labels = await Promise.all((await readdir(claims)).filter(entry => entry.endsWith('.json'))
         .map(async entry => (JSON.parse(await readFile(join(claims, entry), 'utf8')) as { operation?: string; owner?: string })));
@@ -127,7 +127,7 @@ it('keeps an unregistered path that something else wrote into, and does not retr
   expect(await adds()).toHaveLength(1);
 });
 
-it.runIf(process.platform === 'linux')('neither rolls back nor releases the lock while a timed-out add leaves Git children running', { timeout: 60_000 }, async () => {
+it.runIf(provesChildrenGone)('neither rolls back nor releases the lock while a timed-out add leaves Git children running', { timeout: 60_000 }, async () => {
   const { repo, adds } = await slowGit(['stuck', 'pass']);
   const claims = join(repo, '.git/cezar-worktree-mutations');
   try {
@@ -136,14 +136,25 @@ it.runIf(process.platform === 'linux')('neither rolls back nor releases the lock
     expect(await adds()).toHaveLength(1);
     // The checkout it left stays for a destroy to report, and the claim stays until its group is gone.
     expect(existsSync(worktreePathFor(repo, WORKER))).toBe(true);
-    expect((await readdir(claims)).filter(entry => entry.endsWith('.json'))).toHaveLength(1);
+    const kept = await keptGroups(claims);
+    expect(kept).toHaveLength(1);
+    expect(() => process.kill(-kept[0]!, 0)).not.toThrow();
+    // Once the group is gone, the next mutation reclaims the claim.
+    process.kill(-kept[0]!, 'SIGKILL');
+    await vi.waitFor(() => { expect(() => process.kill(-kept[0]!, 0)).toThrow(); }, { timeout: 10_000 }); // bound: a SIGKILLed group exits at once; this only guards a hang
+    await withWorktreeMutation(repo, async () => {});
+    expect((await readdir(claims)).filter(entry => entry.endsWith('.json'))).toEqual([]);
   } finally {
-    for (const entry of await readdir(claims).catch(() => [] as string[])) {
-      const pid = Number(entry.split('-')[0]);
-      if (pid > 0) try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
-    }
+    for (const group of await keptGroups(claims).catch(() => [] as number[])) try { process.kill(-group, 'SIGKILL'); } catch { /* gone */ }
   }
 });
+
+/** The process groups that kept claims name: what a caller leaves for a timed-out command's survivors. */
+async function keptGroups(claims: string): Promise<number[]> {
+  const entries = (await readdir(claims)).filter(entry => entry.endsWith('.json'));
+  const parsed = await Promise.all(entries.map(async entry => JSON.parse(await readFile(join(claims, entry), 'utf8')) as { pid?: number }));
+  return parsed.flatMap(claim => claim.pid === undefined ? [] : [claim.pid]);
+}
 
 it('refuses to add when it cannot prove the worker branch absent, and keeps a branch that already exists', async () => {
   const { repo, adds } = await slowGit([], { failLookup: true });

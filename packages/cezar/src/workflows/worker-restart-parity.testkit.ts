@@ -275,8 +275,8 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
       expect(store.eventLog.readEvents(w.id).some(e => e.type === 'lifecycle' && /execution was finalized/.test(String(e.message)))).toBe(true);
       expect(store.eventLog.readEvents(w.id).some(e => e.type === 'lifecycle' && /abandoned/.test(String(e.message)))).toBe(false);
       expect(manager.finish(p.id)).toBe(false); // earlier partial collection cannot authorize Finish
-      // A live mutation keeper must not be stolen, and the destroy must give up on it rather than
-      // wait for it: the keeper is released only after the destroy returns. The timer ends a red
+      // A live mutation claim must not be stolen, and the destroy must give up on it rather than
+      // wait for it: the claim is released only after the destroy returns. The timer ends a red
       // test instead: the old unbounded cleanup then wrongly deletes resources after the release.
       let release!: () => void; let entered!: () => void; let released = false;
       const ready = new Promise<void>(resolve => { entered = resolve; });

@@ -4,6 +4,7 @@ import {
   type SpawnOptions, type SpawnOptionsWithStdioTuple, type StdioNull, type StdioPipe,
 } from 'node:child_process';
 import type { Readable } from 'node:stream';
+import { spawnDetached } from './detached-process.ts';
 
 export interface GitResult {
   ok: boolean;
@@ -88,6 +89,24 @@ export function spawnGit(
 export function spawnGit(args: readonly string[], options?: SpawnGitOptions): ChildProcess;
 export function spawnGit(args: readonly string[], options: SpawnGitOptions = {}): ChildProcess {
   return spawn('git', args, withGitEnv(options));
+}
+
+/** sh holds git at this gate until its caller writes a line to fd 3. A caller that dies first
+ *  closes the pipe: `read` fails, sh exits 125, and git never starts. */
+const GIT_GATE = 'IFS= read -r go <&3 || exit 125; exec 3<&-; exec git "$@"';
+
+/**
+ * Start git, POSIX only, as the leader of a new process group (its PID is the group id), held at
+ * a gate: git runs only after the caller ends the pipe at `stdio[3]` with a line. The worktree
+ * mutation lock records the group before it opens the gate (ADR 0076).
+ */
+export function spawnGatedGit(
+  args: readonly string[],
+  options: { cwd: string; stdin: number | 'ignore'; stdout: number; stderr: number },
+): ChildProcess {
+  return spawnDetached('/bin/sh', ['-c', GIT_GATE, 'git', ...args], {
+    cwd: options.cwd, env: gitEnv(), stdio: [options.stdin, options.stdout, options.stderr, 'pipe'],
+  });
 }
 
 /** Run git in `cwd`, never throw — degradation is the caller's policy. */

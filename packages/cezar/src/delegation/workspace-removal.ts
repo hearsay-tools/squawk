@@ -52,7 +52,7 @@ export async function ownedWorktreePresent(repoRoot: string, value: OwnedWorkerW
  * (hearsay-tools/cezarion#879). */
 export const WORKTREE_LOCK_BUSY_PREFIX = 'Owned resources retained: worktree mutation lock is busy';
 
-/** The lock-busy answer, naming the holder when the keeper read one (hearsay-tools/squawk#3817). */
+/** The lock-busy answer, naming the holder when the wait read one (hearsay-tools/squawk#3817). */
 export function worktreeLockBusyError(holder: MutationHolder | undefined): string {
   return `${WORKTREE_LOCK_BUSY_PREFIX}${holder ? `, held by ${describeMutationHolder(holder)}` : ''}; retry destroy later`;
 }
