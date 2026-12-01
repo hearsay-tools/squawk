@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
@@ -15,6 +15,7 @@ import {
   AskDeliveryNotices,
   AskFreeTextBody,
   DesktopStepPills,
+  FoldedAskRow,
   PendingAskHeader,
   ShowOriginLink,
   SingleAskFooterControls,
@@ -27,6 +28,12 @@ import { ConversationMessage } from './thread-items'
 import type { AskClosedReason, ThreadAsk } from './thread-state'
 
 export type { FreeTextReplyRenderProps }
+
+/** The phone fold of the pinned card (hearsay-tools/squawk#4584); the host owns the state. */
+export interface AskCardFold {
+  folded: boolean
+  onFoldChange: (folded: boolean) => void
+}
 
 /** What a closed question's card says (hearsay-tools/cezarion#1260, hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2410). */
 const ASK_CLOSED_LABEL: Record<AskClosedReason, string> = {
@@ -78,6 +85,7 @@ export function AskCard({
   hideReplyBody = false,
   delivery,
   surface = 'transcript',
+  fold,
 }: {
   ask: ThreadAsk
   run: ApiRun
@@ -104,6 +112,8 @@ export function AskCard({
   delivery?: AskAnswerDelivery | undefined
   /** `decision-zone` pins the card at the viewport bottom and opens context in a sheet. */
   surface?: 'transcript' | 'decision-zone' | undefined
+  /** Given only for the pinned card on a phone: a one-row header with a fold control. */
+  fold?: AskCardFold | undefined
 }) {
   const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} /> : null
   if (ask.resolved) {
@@ -147,6 +157,7 @@ export function AskCard({
         onModeChange={onModeChange}
         hideReplyBody={hideReplyBody}
         delivery={delivery}
+        fold={fold}
       />
     </div>
   )
@@ -445,6 +456,7 @@ interface PendingAskProps {
   onModeChange: ((next: 'options' | 'reply') => void) | undefined
   hideReplyBody: boolean
   delivery: AskAnswerDelivery | undefined
+  fold: AskCardFold | undefined
 }
 
 function PendingAskSecondaryActions({
@@ -527,15 +539,16 @@ function PendingAskContent({
   onModeChange,
   hideReplyBody,
   delivery,
+  fold,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const state = usePendingAskState(ask, delivery, controlledMode, onModeChange, onAnswered)
   const [actionError, setActionError] = useState<string | undefined>(undefined)
   const contextButtonRef = useRef<HTMLButtonElement>(null)
-  const resuming = state.delivery.mode === 'resume'
   const showModeSwitch = surface === 'decision-zone' || renderFreeTextReply !== undefined
   const hasSheetContext = surface === 'decision-zone' && Boolean(ask.context)
-  const hasComment = state.additionalComment.trim() !== ''
   const replyDockedOutside = state.mode === 'reply' && hideReplyBody
+  const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
+  const folded = fold?.folded === true
   const stopControl = (
     <PendingAskSecondaryActions
       onFinish={onFinish}
@@ -554,21 +567,84 @@ function PendingAskContent({
       data-ask-mode={state.mode}
       data-pinned={ask.placement === 'pinned' ? 'true' : undefined}
       data-delivery={state.delivery.mode}
+      data-folded={fold ? String(folded) : undefined}
       className={cn(
         'rounded-xl border border-accent-strong/30 bg-accent-strong/[0.04] [html:not(.light)_&]:bg-card',
-        replyDockedOutside && 'rounded-b-none border-b-0',
+        replyDockedOutside && !folded && 'rounded-b-none border-b-0',
       )}
     >
+      {folded ? (
+        <FoldedPendingAskRow state={state} stepLabel={stepLabel} onOpen={() => fold.onFoldChange(false)} />
+      ) : (
+        <OpenPendingAsk
+          state={state}
+          stepLabel={stepLabel}
+          showModeSwitch={showModeSwitch}
+          hasSheetContext={hasSheetContext}
+          contextButtonRef={contextButtonRef}
+          onShowOrigin={onShowOrigin}
+          onFold={fold ? () => fold.onFoldChange(true) : undefined}
+          replyDockedOutside={replyDockedOutside}
+          renderFreeTextReply={renderFreeTextReply}
+          stopControl={stopControl}
+          actionError={actionError}
+        />
+      )}
+
+      {hasSheetContext && ask.context ? (
+        <AskContextSheet
+          open={state.contextOpen}
+          onOpenChange={state.setContextOpen}
+          runId={run.id}
+          context={ask.context}
+          onShowOrigin={onShowOrigin}
+          returnFocusRef={contextButtonRef}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** The open card: header, step pills, the question body and its footer. */
+function OpenPendingAsk({
+  state,
+  stepLabel,
+  showModeSwitch,
+  hasSheetContext,
+  contextButtonRef,
+  onShowOrigin,
+  onFold,
+  replyDockedOutside,
+  renderFreeTextReply,
+  stopControl,
+  actionError,
+}: {
+  state: ReturnType<typeof usePendingAskState>
+  stepLabel: string
+  showModeSwitch: boolean
+  hasSheetContext: boolean
+  contextButtonRef: RefObject<HTMLButtonElement | null>
+  onShowOrigin: (() => void) | undefined
+  onFold: (() => void) | undefined
+  replyDockedOutside: boolean
+  renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
+  stopControl: ReactNode
+  actionError: string | undefined
+}) {
+  const hasComment = state.additionalComment.trim() !== ''
+  return (
+    <>
       <PendingAskHeader
         stepped={state.stepped}
         mode={state.mode}
         onModeChange={state.setMode}
         showModeSwitch={showModeSwitch}
-        stepLabel={state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`}
+        stepLabel={stepLabel}
         hasSheetContext={hasSheetContext}
         showContextButtonRef={contextButtonRef}
         onOpenContext={() => state.setContextOpen(true)}
         onShowOrigin={!hasSheetContext ? onShowOrigin : undefined}
+        onFold={onFold}
       />
 
       {state.stepped && state.mode === 'options' ? (
@@ -595,9 +671,10 @@ function PendingAskContent({
             <PendingAskFooter
               state={state}
               hasComment={hasComment}
-              resuming={resuming}
+              resuming={state.delivery.mode === 'resume'}
               hasCustomReply={renderFreeTextReply !== undefined}
               stopControl={stopControl}
+              compact={onFold !== undefined}
             />
             <AskDeliveryNotices
               blockedBy={state.delivery.blockedBy}
@@ -607,18 +684,31 @@ function PendingAskContent({
           </div>
         </>
       ) : null}
+    </>
+  )
+}
 
-      {hasSheetContext && ask.context ? (
-        <AskContextSheet
-          open={state.contextOpen}
-          onOpenChange={state.setContextOpen}
-          runId={run.id}
-          context={ask.context}
-          onShowOrigin={onShowOrigin}
-          returnFocusRef={contextButtonRef}
-        />
-      ) : null}
-    </div>
+/** The folded card's row: the current step's question, and its position when there are several. */
+function FoldedPendingAskRow({
+  state,
+  stepLabel,
+  onOpen,
+}: {
+  state: ReturnType<typeof usePendingAskState>
+  stepLabel: string
+  onOpen: () => void
+}) {
+  const question = state.questions[Math.min(state.stepIndex, state.questions.length - 1)]
+  if (state.onCommentStep) {
+    return <FoldedAskRow tag="Comment" text="Add a comment, then send." position={undefined} onOpen={onOpen} />
+  }
+  return (
+    <FoldedAskRow
+      tag={question?.header ?? ''}
+      text={question?.question ?? ''}
+      position={state.stepped ? stepLabel : undefined}
+      onOpen={onOpen}
+    />
   )
 }
 
@@ -628,12 +718,14 @@ function PendingAskFooter({
   resuming,
   hasCustomReply,
   stopControl,
+  compact,
 }: {
   state: ReturnType<typeof usePendingAskState>
   hasComment: boolean
   resuming: boolean
   hasCustomReply: boolean
   stopControl: ReactNode
+  compact: boolean
 }) {
   if (state.mode === 'reply') {
     if (hasCustomReply) return null
@@ -670,6 +762,7 @@ function PendingAskFooter({
         selections={state.selections}
         otherAnswers={state.otherAnswers}
         stopControl={stopControl}
+        compact={compact}
       />
     )
   }
@@ -685,6 +778,7 @@ function PendingAskFooter({
       onToggleComment={() => state.setSingleCommentOpen((open) => !open)}
       onSend={state.sendAll}
       stopControl={stopControl}
+      compact={compact}
     />
   )
 }

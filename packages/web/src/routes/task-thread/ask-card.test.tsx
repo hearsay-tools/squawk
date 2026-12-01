@@ -1,7 +1,7 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -793,5 +793,59 @@ describe('AskCard — Other focus, placeholders, and selected option contrast (h
     expect(other.className).toContain('border-accent-strong')
     expect(other.className).toContain('bg-accent-strong/15')
     expect(other.className).not.toContain('[html:not(.light)_&]:bg-card')
+  })
+})
+
+describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
+  function FoldHost({ ask }: { ask: ThreadAsk }) {
+    const [folded, setFolded] = useState(false)
+    return <AskCard ask={{ ...ask, placement: 'pinned' }} run={activeRun} surface="decision-zone" fold={{ folded, onFoldChange: setFolded }} />
+  }
+  const renderFoldable = (ask: ThreadAsk) => render(withRunners(<MemoryRouter><FoldHost ask={ask} /></MemoryRouter>))
+
+  it('folds to one expandable row and keeps a typed comment when it opens again', () => {
+    renderFoldable({ ...singleAsk, context: 'Why it matters.' })
+    // The compact header: the context button reads "Context" and keeps its spoken name.
+    expect(screen.getByRole('button', { name: 'Show context' }).textContent).toBe('Context')
+    expect(document.querySelector('[data-slot="ask-hint"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
+    const fold = screen.getByRole('button', { name: 'Fold the question' })
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(fold)
+    const row = screen.getByRole('button', { name: /Which date library should I standardize on\?/ })
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    expect(row.textContent).toContain('Library')
+    expect(screen.queryByRole('button', { name: /date-fns/ })).toBeNull()
+    fireEvent.click(row)
+    expect(screen.getByRole('textbox', { name: 'Additional comments (optional)' })).toHaveProperty('value', 'Keep UTC.')
+  })
+
+  it('shows the current step and keeps the chosen answers of a stepped question', () => {
+    renderFoldable(twoQuestionAsk)
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Fold the question' }))
+    expect(document.querySelector('[data-slot="ask-folded-position"]')?.textContent).toBe('2 of 2')
+    fireEvent.click(screen.getByRole('button', { name: /Which style\?/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('shows the origin control as a named icon in the phone header when there is no context', () => {
+    const onShowOrigin = vi.fn()
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...singleAsk, placement: 'pinned' }} run={activeRun} surface="decision-zone" onShowOrigin={onShowOrigin} fold={{ folded: false, onFoldChange: () => {} }} />
+    </MemoryRouter>))
+    const origin = screen.getByRole('button', { name: 'Show where it was asked' })
+    expect(origin.textContent).toBe('')
+    fireEvent.click(origin)
+    expect(onShowOrigin).toHaveBeenCalledOnce()
+  })
+
+  it('has no fold control without the fold prop', () => {
+    renderAsk({ ...singleAsk, placement: 'pinned' })
+    expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
   })
 })

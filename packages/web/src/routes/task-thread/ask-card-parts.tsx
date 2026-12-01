@@ -1,6 +1,6 @@
 import { useId, useRef, type ReactNode, type RefObject } from 'react'
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, MessageSquareTextIcon } from 'lucide-react'
-import { XIcon } from '@/components/design-icons'
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
+import { ChevronDownIcon, ChevronUpIcon, XIcon } from '@/components/design-icons'
 
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
@@ -49,6 +49,7 @@ export function PendingAskHeader({
   showContextButtonRef,
   onOpenContext,
   onShowOrigin,
+  onFold,
 }: {
   stepped: boolean
   mode: 'options' | 'reply'
@@ -59,7 +60,76 @@ export function PendingAskHeader({
   showContextButtonRef?: RefObject<HTMLButtonElement | null> | undefined
   onOpenContext: () => void
   onShowOrigin: (() => void) | undefined
+  /** The phone's pinned card (hearsay-tools/squawk#4584): one row of mode switch, Context and fold. */
+  onFold?: (() => void) | undefined
 }) {
+  const compact = onFold !== undefined
+  const contextControl = hasSheetContext ? (
+    <Button
+      ref={showContextButtonRef}
+      type="button"
+      variant="ghost"
+      size="sm"
+      data-slot="ask-show-context"
+      aria-label={compact ? 'Show context' : undefined}
+      className={cn(
+        'px-2 text-xs font-medium text-link-foreground underline underline-offset-4',
+        compact && 'ms-auto',
+      )}
+      onClick={onOpenContext}
+    >
+      <FileTextIcon aria-hidden="true" className="size-3.5" />
+      {compact ? 'Context' : 'Show context'}
+    </Button>
+  ) : onShowOrigin && compact ? (
+    // The long label does not fit the one-row phone header at 320 px: an icon keeps its name.
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      data-slot="ask-show-origin"
+      aria-label="Show where it was asked"
+      title="Show where it was asked"
+      className="ms-auto shrink-0 text-link-foreground"
+      onClick={onShowOrigin}
+    >
+      <LocateFixedIcon aria-hidden="true" className="size-4" />
+    </Button>
+  ) : onShowOrigin ? (
+    <ShowOriginLink onShowOrigin={onShowOrigin} />
+  ) : null
+  const modeSwitch = showModeSwitch ? <AskModeSwitch mode={mode} onModeChange={onModeChange} /> : null
+
+  if (compact) {
+    return (
+      <div
+        data-slot="ask-header"
+        data-compact="true"
+        className="flex shrink-0 items-center gap-1.5 border-b border-border/70 py-1 ps-1.5 pe-1"
+      >
+        {/* Visually hidden: the top bar says "Needs you"; the card keeps its spoken name. */}
+        <span className="sr-only">Needs your answer</span>
+        {stepped && mode === 'options' ? (
+          <span data-slot="ask-step-indicator" className="sr-only">{stepLabel}</span>
+        ) : null}
+        {modeSwitch}
+        {contextControl}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          data-slot="ask-fold"
+          aria-label="Fold the question"
+          aria-expanded="true"
+          className={cn('shrink-0 text-muted-foreground', !contextControl && 'ms-auto')}
+          onClick={onFold}
+        >
+          <ChevronDownIcon aria-hidden="true" className="size-4" />
+        </Button>
+      </div>
+    )
+  }
+
   return (
     <div
       data-slot="ask-header"
@@ -76,62 +146,95 @@ export function PendingAskHeader({
       ) : null}
 
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
-        {hasSheetContext ? (
-          <Button
-            ref={showContextButtonRef}
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-slot="ask-show-context"
-            className="px-2 text-xs font-medium text-link-foreground underline underline-offset-4"
-            onClick={onOpenContext}
-          >
-            <FileTextIcon aria-hidden="true" className="size-3.5" />
-            Show context
-          </Button>
-        ) : onShowOrigin ? (
-          <ShowOriginLink onShowOrigin={onShowOrigin} />
-        ) : null}
-
-        {showModeSwitch ? (
-          <div
-            data-slot="ask-mode-switch"
-            role="group"
-            aria-label="Reply mode"
-            className="inline-flex items-center rounded-lg border border-border bg-card p-0.5"
-          >
-            <button
-              type="button"
-              data-slot="ask-mode-options"
-              aria-pressed={mode === 'options'}
-              onClick={() => onModeChange('options')}
-              className={cn(
-                'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
-                mode === 'options'
-                  ? 'bg-accent-strong text-accent-strong-foreground'
-                  : 'text-foreground hover:bg-muted/60',
-              )}
-            >
-              Options
-            </button>
-            <button
-              type="button"
-              data-slot="ask-mode-reply"
-              aria-pressed={mode === 'reply'}
-              onClick={() => onModeChange('reply')}
-              className={cn(
-                'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
-                mode === 'reply'
-                  ? 'bg-accent-strong text-accent-strong-foreground'
-                  : 'text-foreground hover:bg-muted/60',
-              )}
-            >
-              Write a reply
-            </button>
-          </div>
-        ) : null}
+        {contextControl}
+        {modeSwitch}
       </div>
     </div>
+  )
+}
+
+function AskModeSwitch({
+  mode,
+  onModeChange,
+}: {
+  mode: 'options' | 'reply'
+  onModeChange: (next: 'options' | 'reply') => void
+}) {
+  return (
+    <div
+      data-slot="ask-mode-switch"
+      role="group"
+      aria-label="Reply mode"
+      className="inline-flex shrink-0 items-center rounded-lg border border-border bg-card p-0.5"
+    >
+      <button
+        type="button"
+        data-slot="ask-mode-options"
+        aria-pressed={mode === 'options'}
+        onClick={() => onModeChange('options')}
+        className={cn(
+          'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
+          mode === 'options'
+            ? 'bg-accent-strong text-accent-strong-foreground'
+            : 'text-foreground hover:bg-muted/60',
+        )}
+      >
+        Options
+      </button>
+      <button
+        type="button"
+        data-slot="ask-mode-reply"
+        aria-pressed={mode === 'reply'}
+        onClick={() => onModeChange('reply')}
+        className={cn(
+          'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
+          mode === 'reply'
+            ? 'bg-accent-strong text-accent-strong-foreground'
+            : 'text-foreground hover:bg-muted/60',
+        )}
+      >
+        Write a reply
+      </button>
+    </div>
+  )
+}
+
+/**
+ * The folded pinned question on a phone (hearsay-tools/squawk#4584): one button row with the
+ * question's tag, its text on one line and, for a stepped question, its position. A tap opens
+ * the card again; the card's state lives above this row, so answers and drafts stay.
+ */
+export function FoldedAskRow({
+  tag,
+  text,
+  position,
+  onOpen,
+}: {
+  tag: string
+  text: string
+  position: string | undefined
+  onOpen: () => void
+}) {
+  return (
+    <button
+      type="button"
+      data-slot="ask-folded-row"
+      aria-expanded="false"
+      onClick={onOpen}
+      className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
+        {tag}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{text}</span>
+      {position !== undefined ? (
+        <span data-slot="ask-folded-position" className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {position}
+        </span>
+      ) : null}
+      <span className="sr-only">Open the question</span>
+      <ChevronUpIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    </button>
   )
 }
 
@@ -319,6 +422,7 @@ export function SteppedFooterControls({
   selections,
   otherAnswers,
   stopControl,
+  compact = false,
 }: {
   stepIndex: number
   questionCount: number
@@ -335,10 +439,33 @@ export function SteppedFooterControls({
   selections: Readonly<Record<number, string[]>>
   otherAnswers: Readonly<Record<number, string>>
   stopControl?: ReactNode | undefined
+  /** Phone pinned card: the step controls keep the first row; Finish and Stop wrap first. */
+  compact?: boolean | undefined
 }) {
   const onLastQuestion = stepIndex === questionCount - 1
   const onCommentStep = stepIndex === questionCount
   const sendLabel = resuming ? 'Send answer & reopen' : 'Send answer'
+  const resumeHint = resuming ? (
+    <span data-slot="ask-resume-hint" className="text-xs text-soft-foreground">
+      Reopens the closed session.
+    </span>
+  ) : null
+  const nextButton = !onLastQuestion && !onCommentStep ? (
+    <Button type="button" variant="outline" size="sm" className="px-3" onClick={onNext}>
+      Next
+      <ChevronRightIcon aria-hidden="true" className="size-4" />
+    </Button>
+  ) : null
+  const commentButton = onLastQuestion ? (
+    <Button type="button" variant="outline" size="sm" className="px-3" onClick={onOpenComment}>
+      {hasComment ? 'Edit comment' : '+ Comment'}
+    </Button>
+  ) : null
+  const sendButton = onLastQuestion || onCommentStep || allAnswered ? (
+    <Button type="button" size="sm" className="px-3.5" disabled={disabled || !allAnswered} onClick={onSend}>
+      {sendLabel}
+    </Button>
+  ) : null
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -390,49 +517,32 @@ export function SteppedFooterControls({
         {answeredCount} of {questionCount} answered
       </span>
 
-      {resuming ? (
-        <span data-slot="ask-resume-hint" className="text-xs text-soft-foreground">
-          Reopens the closed session.
-        </span>
-      ) : null}
-
-      <div className="ms-auto flex flex-wrap items-center gap-2">
-        {stopControl}
-        {!onLastQuestion && !onCommentStep ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="px-3"
-            onClick={onNext}
-          >
-            Next
-            <ChevronRightIcon aria-hidden="true" className="size-4" />
-          </Button>
-        ) : null}
-        {onLastQuestion ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="px-3"
-            onClick={onOpenComment}
-          >
-            {hasComment ? 'Edit comment' : '+ Comment'}
-          </Button>
-        ) : null}
-        {onLastQuestion || onCommentStep || allAnswered ? (
-          <Button
-            type="button"
-            size="sm"
-            className="px-3.5"
-            disabled={disabled || !allAnswered}
-            onClick={onSend}
-          >
-            {sendLabel}
-          </Button>
-        ) : null}
-      </div>
+      {compact ? (
+        // A phone keeps the step controls on the first row; the comment, Finish and Stop wrap first.
+        <>
+          <div data-slot="ask-step-actions" className="ms-auto flex items-center gap-2">
+            {nextButton}
+            {sendButton}
+          </div>
+          {commentButton || stopControl ? (
+            <div data-slot="ask-secondary-actions" className="ms-auto flex items-center gap-2">
+              {commentButton}
+              {stopControl}
+            </div>
+          ) : null}
+          {resumeHint}
+        </>
+      ) : (
+        <>
+          {resumeHint}
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {stopControl}
+            {nextButton}
+            {commentButton}
+            {sendButton}
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -448,6 +558,7 @@ export function SingleAskFooterControls({
   onToggleComment,
   onSend,
   stopControl,
+  compact = false,
 }: {
   oneTap: boolean
   hasOtherAnswer: boolean
@@ -459,6 +570,8 @@ export function SingleAskFooterControls({
   onToggleComment: () => void
   onSend: () => void
   stopControl?: ReactNode | undefined
+  /** Phone pinned card (hearsay-tools/squawk#4584): one row without the "Tap an option" hint. */
+  compact?: boolean | undefined
 }) {
   const sendLabel = resuming ? 'Send answer & reopen' : 'Send answer'
   const showSend = !oneTap || hasOtherAnswer || commentOpen || hasComment
@@ -470,6 +583,7 @@ export function SingleAskFooterControls({
           type="button"
           variant="ghost"
           size="sm"
+          data-slot="ask-add-comment"
           className="px-2 text-xs text-muted-foreground hover:text-foreground"
           onClick={onToggleComment}
         >
@@ -478,16 +592,18 @@ export function SingleAskFooterControls({
         </Button>
       ) : null}
 
-      <span
-        data-slot={resuming ? 'ask-resume-hint' : 'ask-hint'}
-        className="text-xs text-soft-foreground"
-      >
-        {resuming
-          ? 'Reopens the closed session.'
-          : oneTap
-            ? 'Tap an option to send.'
-            : 'Choose an answer, then send.'}
-      </span>
+      {compact && !resuming ? null : (
+        <span
+          data-slot={resuming ? 'ask-resume-hint' : 'ask-hint'}
+          className="text-xs text-soft-foreground"
+        >
+          {resuming
+            ? 'Reopens the closed session.'
+            : oneTap
+              ? 'Tap an option to send.'
+              : 'Choose an answer, then send.'}
+        </span>
+      )}
 
       <div className="ms-auto flex items-center gap-2">
         {stopControl}

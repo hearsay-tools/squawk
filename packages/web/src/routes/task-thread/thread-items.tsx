@@ -455,7 +455,8 @@ export const ReasoningItem = memo(function ReasoningItem({ text }: { text: strin
           className="size-3.5 shrink-0 transition-transform group-data-[state=open]/reasoning:rotate-90"
         />
         <span className="shrink-0">Thinking — </span>
-        <div className="min-w-0 truncate text-muted-foreground">
+        {/* Markdown's block root resets white-space; on a phone the preview stays one line (hearsay-tools/squawk#4584). */}
+        <div className="min-w-0 truncate text-muted-foreground max-md:[&_*]:inline max-md:[&_*]:whitespace-nowrap">
           <Markdown inline>{firstLine}</Markdown>
         </div>
         {truncated ? <span aria-hidden>…</span> : null}
