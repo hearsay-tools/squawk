@@ -22,6 +22,25 @@ For each commit, as it lands:
 
 Send all findings for one commit as one `hsq message request`.
 
+## Mutation review
+
+Workers who kill mutants have proposed fake kills, dead-code deletions and
+equivalent entries with reasons that sounded right. In
+hearsay-tools/squawk#3624, an independent reviewer overturned 9 deletions and
+about 14 equivalence claims. The coordinator had already approved 2 of the
+false entries. For each mutation commit:
+
+- Each new or changed stub, fixture and response matches real server, browser
+  or file system output, and the PR names its source. Reject a removed field
+  that the real response returns. Reject invented padding, size or timing.
+- An input the product can produce kills each killed mutant.
+- Each deletion and each new `.github/mutants/equivalent/` entry has the
+  brief's item 8 record: every listed input and its outcome. Check each
+  outcome against the code. A reason that names none of the inputs is
+  incomplete.
+- Reject an equivalent entry on a boundary or contract check.
+- Approve each deletion in writing, and name the inputs that were checked.
+
 ## Standard answers
 
 Workers ask about every helper and constant the issue does not name. These
