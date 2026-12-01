@@ -306,7 +306,6 @@ export function GlobalTasksRoute() {
   const health = useHealth()
   const metrics = usageMetricVisibility(health.data)
   const index = useRunsIndex(true, RUNS_INDEX_POLL_MS)
-  const remote = useRemoteHostsData(hostPrefixed)
   const taskTableColumns = useTaskTableColumns()
   const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
@@ -315,6 +314,7 @@ export function GlobalTasksRoute() {
     () => urlStateFromSearchParams(searchParams, automations),
     [searchParams, automations],
   )
+  const remote = useRemoteHostsData(hostPrefixed, rawFilters.query, rawFilters.hosts)
   // Ignore `?host=` under `/h/<id>` or after host discovery confirms no matching host exists.
   // While `/hosts/projects` is still loading or errored, keep the requested host filter so local
   // rows never flash into view or become bulk-action targets.
@@ -586,6 +586,9 @@ export function GlobalTasksRoute() {
           <HostIndexStatusStrip
             entries={remote.hostStatusEntries}
             excludedBulkHosts={bulk.excludedBulkHosts}
+            searchUnanswered={remote.searchUnanswered}
+            searchError={remote.searchError}
+            searchWarning={remote.searchWarning}
             error={remote.statusError}
             onRetry={remote.retryStatus}
           />

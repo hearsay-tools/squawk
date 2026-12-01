@@ -1,0 +1,85 @@
+// real-clock: palette debounce and Testing Library waitFor use real timers.
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { openCommandPalette } from '@/components/command-palette'
+import { resetHostContextForTests } from '@/lib/host-context'
+import {
+  jsonResponse,
+  makeHostProjectsEntry,
+  makeHostRunEntry,
+  makeHostRunSummary,
+  makeProject,
+} from '@/test/multi-host.testkit'
+import { mountPaletteWithHosts } from './command-palette-hosts.testkit'
+
+beforeEach(() => { resetHostContextForTests() })
+afterEach(() => { cleanup(); resetHostContextForTests(); localStorage.clear(); vi.unstubAllGlobals() })
+
+describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
+  it('shows local matches immediately while remote search is pending, then merges host links, unanswered hosts, and truncated notes', async () => {
+    let releaseRemote!: (response: Response) => void
+    const pendingRemote = new Promise<Response>((resolve) => { releaseRemote = resolve })
+    const { onNavigateHostHref } = mountPaletteWithHosts({
+      localRuns: [makeHostRunSummary('local-1', { title: 'Deploy pipeline local' })],
+      hosts: [
+        makeHostProjectsEntry('lab-a', 'connected', [makeProject('api', 'Remote API')], 'Lab A'),
+        makeHostProjectsEntry('lab-off', 'unreachable', null, 'Lab Off'),
+      ],
+      hostsSearch: { deploy: pendingRemote },
+    })
+
+    act(() => openCommandPalette())
+    const input = await screen.findByRole('combobox')
+    fireEvent.change(input, { target: { value: 'deploy' } })
+
+    // Local hit appears immediately even while remote search has not settled.
+    await waitFor(() => expect(document.querySelector('[data-slot="palette-task"][data-run-id="local-1"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]')).toBeNull()
+
+    releaseRemote(jsonResponse({
+      runs: [makeHostRunEntry('lab-a', 'api', 'remote-1', { title: 'Deploy pipeline remote' })],
+      truncated: [{ hostId: 'lab-a', projectId: 'api' }],
+      unanswered: [{ hostId: 'lab-off', label: 'Lab Off', state: 'unreachable', reason: 'not-connected' }],
+    }))
+
+    await waitFor(() => expect(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]')).not.toBeNull())
+    const remoteLink = document.querySelector('[data-slot="palette-host-task-link"]') as HTMLAnchorElement
+    expect(remoteLink.getAttribute('href')).toBe('/h/lab-a/p/api/tasks/remote-1')
+    expect(remoteLink.textContent).toContain('Lab A')
+    expect(remoteLink.textContent).toContain('Remote API')
+    expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Not searched: Lab Off (offline).')
+    expect(document.querySelector('[data-slot="palette-search-truncated"]')?.textContent).toContain('Remote API (Lab A)')
+
+    // Selecting the remote item via keyboard triggers host href navigation.
+    fireEvent.click(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]') as HTMLElement)
+    expect(onNavigateHostHref).toHaveBeenCalledWith('/h/lab-a/p/api/tasks/remote-1')
+  })
+
+  it('shows unanswered host notice even when nothing matches and surfaces remote search request errors', async () => {
+    mountPaletteWithHosts({
+      hosts: [makeHostProjectsEntry('lab-off', 'paused', null, 'Lab Off')],
+      hostsSearchError: true,
+    })
+    act(() => openCommandPalette())
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'zzz' } })
+    await waitFor(() => expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Could not search remote hosts.'))
+    expect(screen.getByText('Nothing matches.')).toBeTruthy()
+  })
+
+  it.each([
+    { label: 'zero saved hosts at root', hostPrefix: null },
+    { label: 'host-prefixed palette (/h/lab-a)', hostPrefix: 'lab-a' },
+  ])('$label never calls /api/v1/hosts/runs-search', async ({ hostPrefix }) => {
+    const { requests } = mountPaletteWithHosts({
+      hostPrefix,
+      localRuns: [makeHostRunSummary('r1', { title: 'Deploy local' })],
+      hosts: [],
+    })
+    act(() => openCommandPalette())
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'deploy' } })
+    await waitFor(() => expect(requests.some((url) => url.includes('/workspace/runs-search?'))).toBe(true))
+    expect(requests.some((url) => url.includes('/api/v1/hosts/runs-search'))).toBe(false)
+    expect(document.querySelector('[data-slot="host-search-unanswered"]')).toBeNull()
+  })
+})

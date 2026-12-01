@@ -4,7 +4,7 @@ import { Profiler } from 'react'
 import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 import type {
-  HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, ProjectListEntry, RunIndexEntry,
+  HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, HostsRunsSearchResponse, ProjectListEntry, RunIndexEntry,
 } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
 import { ListViewProvider } from '@/components/list-view'
@@ -27,6 +27,7 @@ export interface AllTasksFixture {
   hostProjects?: HostProjectsEntry[]
   hostStates?: HostRunsIndexState[]
   hostRuns?: HostRunIndexEntry[]
+  hostSearchResponses?: Record<string, HostsRunsSearchResponse>
   hostSliceResponder?: (hostId: string) => { hosts: HostRunsIndexState[]; runs: HostRunIndexEntry[]; eventSeq?: number } | undefined
   holdHostsProjects?: Promise<void>
   holdPaths?: Record<string, Promise<void>>
@@ -48,6 +49,17 @@ function hostSliceResponse(fixture: AllTasksFixture, hostId: string): Response {
     hosts: (fixture.hostStates ?? []).filter((h) => h.id === hostId),
     runs: (fixture.hostRuns ?? []).filter((r) => r.hostId === hostId),
   }))
+}
+
+function respondHostQuery(fixture: AllTasksFixture, url: string): Response | undefined {
+  if (url.startsWith('/api/v1/hosts/runs-index?hostId=')) {
+    return hostSliceResponse(fixture, decodeURIComponent(url.slice('/api/v1/hosts/runs-index?hostId='.length)))
+  }
+  if (url.startsWith('/api/v1/hosts/runs-search?')) {
+    const q = new URL(url, 'http://localhost').searchParams.get('q') ?? ''
+    return jsonResponse(fixture.hostSearchResponses?.[q] ?? { runs: [], truncated: [], unanswered: [] })
+  }
+  return undefined
 }
 
 export function mountAllTasks(fixture: AllTasksFixture) {
@@ -84,9 +96,8 @@ export function mountAllTasks(fixture: AllTasksFixture) {
     if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
     const exact = exactGet[url]
     if (exact) return jsonResponse(exact())
-    if (url.startsWith('/api/v1/hosts/runs-index?hostId=')) {
-      return hostSliceResponse(fixture, decodeURIComponent(url.slice('/api/v1/hosts/runs-index?hostId='.length)))
-    }
+    const hostQuery = respondHostQuery(fixture, url)
+    if (hostQuery) return hostQuery
     const suffix = suffixGet.find(([end]) => url.endsWith(end))
     if (suffix) return jsonResponse(suffix[1]())
     if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })

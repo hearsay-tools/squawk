@@ -8,11 +8,12 @@ import type {
 } from '@open-mercato/cezar-api-client'
 
 import { archiveFinished, formatApiError, markAllRunsSeen } from '@/api/client'
-import { useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
-import { queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
+import { useHostsRunsIndex, useMainHostsProjects, useMainHostsRunsSearch } from '@/api/hosts'
+import { MIN_RUNS_SEARCH_LENGTH, queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
 import { hostsRunsIndexSync } from '@/api/runs-index-sync'
 import {
+  LOCAL_HOST_FILTER,
   projectFilterValue,
   tagValuesOf,
   taskHostValue,
@@ -21,6 +22,7 @@ import {
   type GlobalTaskFilters,
   type RemoteHostsTaskInput,
 } from '@/lib/global-tasks'
+import { formatRemoteTruncatedLabels, mergeRemoteSearchRuns } from '@/lib/host-search'
 import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import { matchesOrigin, originAutomationFlag, type TaskOrigin } from '@/lib/task-origin'
 import { finishedRunCount } from '@/lib/tasks-table'
@@ -260,7 +262,72 @@ function deriveHostStatusEntries(
   return entries
 }
 
-export function useRemoteHostsData(hostPrefixed: boolean) {
+function mergeSearchHostStates(
+  indexHosts: readonly HostRunsIndexState[],
+  searchHostIds: readonly string[],
+  hostLabels: ReadonlyMap<string, string>,
+): HostRunsIndexState[] {
+  if (searchHostIds.length === 0) return indexHosts as HostRunsIndexState[]
+  const known = new Set(indexHosts.map((host) => host.id))
+  const extra: HostRunsIndexState[] = []
+  for (const hostId of searchHostIds) {
+    if (known.has(hostId)) continue
+    known.add(hostId)
+    extra.push({
+      id: hostId,
+      label: hostLabels.get(hostId) ?? hostId,
+      state: 'connected',
+      loaded: true,
+      stale: false,
+      truncated: [],
+      referenceStatuses: {},
+    })
+  }
+  return extra.length === 0 ? (indexHosts as HostRunsIndexState[]) : [...indexHosts, ...extra]
+}
+
+function collectRemoteTruncated(
+  indexHosts: readonly HostRunsIndexState[] | undefined,
+  searchTruncated: readonly { hostId: string; projectId: string }[] | undefined,
+  hostLabels: ReadonlyMap<string, string>,
+  projectsByHost: ReadonlyMap<string, readonly ProjectListEntry[]>,
+): string[] {
+  const names = new Set<string>()
+  for (const host of indexHosts ?? []) {
+    if (host.truncated.length === 0) continue
+    for (const name of truncatedProjectNames(host.truncated, projectsByHost.get(host.id) ?? [])) {
+      names.add(`${name} (${host.label})`)
+    }
+  }
+  if (searchTruncated) {
+    for (const label of formatRemoteTruncatedLabels(searchTruncated, hostLabels, projectsByHost)) {
+      names.add(label)
+    }
+  }
+  return [...names]
+}
+
+function resolveHostsStatusControls(
+  hostPrefixed: boolean,
+  mainHostsProjects: ReturnType<typeof useMainHostsProjects>,
+  hostsIndex: ReturnType<typeof useHostsRunsIndex>,
+): { statusError: string | undefined; retryStatus: (() => void) | undefined } {
+  if (hostPrefixed) return { statusError: undefined, retryStatus: undefined }
+  const warning = mainHostsProjects.data?.warning
+  const statusError = mainHostsProjects.error?.message ?? warning ?? hostsIndex.error?.message
+  const retryStatus = mainHostsProjects.isError || Boolean(warning)
+    ? () => { void mainHostsProjects.refetch() }
+    : hostsIndex.isError
+      ? () => { void hostsIndex.refetch() }
+      : undefined
+  return { statusError, retryStatus }
+}
+
+export function useRemoteHostsData(
+  hostPrefixed: boolean,
+  searchQuery = '',
+  hostFilter: readonly string[] = [],
+) {
   const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
   const savedHosts = React.useMemo(
     () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
@@ -268,6 +335,11 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
   )
   const hasHosts = savedHosts.length > 0
   const hostsIndex = useHostsRunsIndex(hasHosts)
+  const localOnly = hostFilter.length > 0 && !hostFilter.some((id) => id !== LOCAL_HOST_FILTER)
+  const trimmedQuery = searchQuery.trim()
+  const searchEnabled = !hostPrefixed && hasHosts && !localOnly && trimmedQuery.length >= MIN_RUNS_SEARCH_LENGTH
+  const hostsSearch = useMainHostsRunsSearch(trimmedQuery, searchEnabled)
+  const freshSearch = searchEnabled && !hostsSearch.isPlaceholderData ? hostsSearch.data : undefined
 
   const remoteHostStates = hostsIndex.data?.hosts
   React.useEffect(() => {
@@ -277,6 +349,10 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
     }
   }, [remoteHostStates])
 
+  const hostLabels = React.useMemo(
+    () => new Map(savedHosts.map((host) => [host.id, host.label])),
+    [savedHosts],
+  )
   const projectsByHost = React.useMemo(() => {
     const map = new Map<string, readonly ProjectListEntry[]>()
     for (const host of savedHosts) {
@@ -286,9 +362,18 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
   }, [savedHosts])
 
   const remoteInput = React.useMemo<RemoteHostsTaskInput | undefined>(() => {
-    if (!hasHosts || !hostsIndex.data) return undefined
-    return { runs: hostsIndex.data.runs, hosts: hostsIndex.data.hosts, projectsByHost }
-  }, [hasHosts, hostsIndex.data, projectsByHost])
+    if (!hasHosts) return undefined
+    const indexRuns = hostsIndex.data?.runs ?? []
+    const searchRuns = freshSearch?.runs ?? []
+    if (!hostsIndex.data && searchRuns.length === 0) return undefined
+    const runs = mergeRemoteSearchRuns(indexRuns, searchRuns)
+    const hosts = mergeSearchHostStates(
+      hostsIndex.data?.hosts ?? [],
+      searchRuns.map((run) => run.hostId),
+      hostLabels,
+    )
+    return { runs, hosts, projectsByHost }
+  }, [hasHosts, hostsIndex.data, freshSearch, hostLabels, projectsByHost])
 
   const hostStatusEntries = React.useMemo(
     () => deriveHostStatusEntries(savedHosts, hostsIndex.data?.hosts, hostsIndex.isPending),
@@ -300,33 +385,24 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
     [savedHosts],
   )
 
-  const remoteTruncated = React.useMemo(() => {
-    if (!hostsIndex.data) return []
-    const names: string[] = []
-    for (const host of hostsIndex.data.hosts) {
-      if (host.truncated.length === 0) continue
-      const projectNames = truncatedProjectNames(host.truncated, projectsByHost.get(host.id) ?? [])
-      for (const name of projectNames) names.push(`${name} (${host.label})`)
-    }
-    return names
-  }, [hostsIndex.data, projectsByHost])
+  const remoteTruncated = React.useMemo(
+    () => collectRemoteTruncated(hostsIndex.data?.hosts, freshSearch?.truncated, hostLabels, projectsByHost),
+    [hostsIndex.data?.hosts, freshSearch?.truncated, hostLabels, projectsByHost],
+  )
+
+  const searchUnanswered = React.useMemo(() => {
+    const entries = freshSearch?.unanswered ?? []
+    if (hostFilter.length === 0) return entries
+    const selected = new Set(hostFilter)
+    return entries.filter((entry) => selected.has(entry.hostId))
+  }, [freshSearch, hostFilter])
 
   const hostFilterOptions = React.useMemo(
     () => savedHosts.map((host) => ({ id: host.id, label: host.label })),
     [savedHosts],
   )
 
-  const hostsProjectsWarning = mainHostsProjects.data?.warning
-  const statusError = hostPrefixed
-    ? undefined
-    : (mainHostsProjects.error?.message ?? hostsProjectsWarning ?? hostsIndex.error?.message)
-  const retryStatus = hostPrefixed
-    ? undefined
-    : mainHostsProjects.isError || Boolean(hostsProjectsWarning)
-      ? () => { void mainHostsProjects.refetch() }
-      : hostsIndex.isError
-        ? () => { void hostsIndex.refetch() }
-        : undefined
+  const { statusError, retryStatus } = resolveHostsStatusControls(hostPrefixed, mainHostsProjects, hostsIndex)
 
   return {
     hasHosts,
@@ -340,5 +416,8 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
     hostFilterOptions,
     statusError,
     retryStatus,
+    searchUnanswered,
+    searchError: searchEnabled && hostsSearch.isError && !hostsSearch.isPlaceholderData,
+    searchWarning: freshSearch?.warning,
   }
 }

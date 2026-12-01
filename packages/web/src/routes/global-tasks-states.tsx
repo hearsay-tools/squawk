@@ -4,8 +4,9 @@ import type { GroupBy } from '@/lib/global-tasks'
 import { Link } from 'react-router'
 import { ArchiveIcon, LayersIcon, XIcon } from '@/components/design-icons'
 import { AlertCircleIcon, ListChecksIcon, SearchXIcon } from 'lucide-react'
-import type { HostState } from '@open-mercato/cezar-api-client'
+import type { HostSearchUnanswered, HostState } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostStalePill, HostStatePill } from '@/components/host-state-pill'
 import { Pill } from '@/components/pill'
 import { scopeTo } from '@/lib/project-router'
@@ -36,16 +37,24 @@ function hostStatusDescription(entry: HostIndexStatusEntry): string {
 export function HostIndexStatusStrip({
   entries,
   excludedBulkHosts = [],
+  searchUnanswered = [],
+  searchError = false,
+  searchWarning,
   error,
   onRetry,
 }: {
   entries: readonly HostIndexStatusEntry[]
   /** Remote hosts left out of bulk actions because they are not connected and live. */
   excludedBulkHosts?: readonly string[]
+  /** Saved remote hosts that did not answer the active search query. */
+  searchUnanswered?: readonly HostSearchUnanswered[]
+  searchError?: boolean | undefined
+  searchWarning?: string | undefined
   error?: string | undefined
   onRetry?: (() => void) | undefined
 }) {
-  if (entries.length === 0 && excludedBulkHosts.length === 0 && !error) return null
+  const hasSearchNotice = searchUnanswered.length > 0 || searchError || Boolean(searchWarning)
+  if (entries.length === 0 && excludedBulkHosts.length === 0 && !error && !hasSearchNotice) return null
   return (
     <div
       data-slot="global-hosts-status"
@@ -88,6 +97,12 @@ export function HostIndexStatusStrip({
           <span>{hostStatusDescription(entry)}</span>
         </div>
       ))}
+      <HostSearchUnansweredNotice
+        unanswered={searchUnanswered}
+        error={searchError}
+        warning={searchWarning}
+        className="text-muted-foreground"
+      />
       {excludedBulkHosts.length > 0 ? (
         <p data-slot="global-bulk-excluded-hosts" className="text-muted-foreground">
           Bulk actions skip hosts that are not live: {excludedBulkHosts.join(', ')}.

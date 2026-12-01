@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 
 import type { HostState, HostsProjectsResponse, HostsRunsIndexResponse, HostSummary } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
@@ -7,7 +7,14 @@ import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
 import { registerHostLabels } from './client-core'
-import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
+import {
+  getMainHealth,
+  getMainHosts,
+  getMainHostsProjects,
+  getMainWorkspaceUiState,
+  searchMainHostsRuns,
+} from './client-hosts'
+import { MIN_RUNS_SEARCH_LENGTH } from './queries-runs'
 import {
   beginMainHostsFetch,
   getHostConnectionSnapshot,
@@ -32,6 +39,8 @@ export const mainQueryKeys = {
   hosts: ['main', 'hosts', 'list'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,
   hostsRunsIndex: HOSTS_RUNS_INDEX_QUERY_KEY,
+  hostsRunsSearchRoot: ['main', 'hosts', 'runs-search'] as const,
+  hostsRunsSearch: (q: string) => ['main', 'hosts', 'runs-search', q] as const,
   uiState: ['main', 'workspace', 'ui-state'] as const,
 }
 
@@ -232,6 +241,25 @@ export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
     // `runs-index-sync` owns the bounded backoff retries for failed full reads.
     retry: false,
     refetchOnWindowFocus: (query) => (active && query.state.status === 'error' ? 'always' : false),
+  })
+}
+
+/**
+ * Server-side task search across every connected remote host (`GET /api/v1/hosts/runs-search`,
+ * hearsay-tools/squawk#4541). Enabled only at the root cockpit when at least one host is saved
+ * and the trimmed query meets `MIN_RUNS_SEARCH_LENGTH`.
+ */
+export function useMainHostsRunsSearch(q: string, enabled: boolean) {
+  const query = q.trim()
+  const active = enabled && !isHostPrefixed() && query.length >= MIN_RUNS_SEARCH_LENGTH
+  return useQuery({
+    queryKey: mainQueryKeys.hostsRunsSearch(query),
+    queryFn: ({ signal }) => searchMainHostsRuns(query, { signal }),
+    enabled: active,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+    retry: false,
+    refetchOnWindowFocus: active ? true : false,
   })
 }
 

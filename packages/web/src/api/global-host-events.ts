@@ -43,6 +43,9 @@ export function reconcileMainHosts(queryClient: QueryClient, periodic: boolean):
   if (queryClient.getQueryState(mainQueryKeys.hostsProjects)) {
     work.push(refreshMainQuery(queryClient, mainQueryKeys.hostsProjects))
   }
+  if (queryClient.getQueryCache().find({ queryKey: mainQueryKeys.hostsRunsSearchRoot })) {
+    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsRunsSearchRoot, refetchType: 'active' }))
+  }
   return work
 }
 
@@ -82,6 +85,7 @@ export function attachHostWorkspaceListeners(
         }
         if (parsed.stateChanged || parsed.indexChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)
+          void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsRunsSearchRoot, refetchType: 'active' })
         }
         if (parsed.indexChanged) {
           void hostsSync.reconcileHosts(parsed.hostIds)

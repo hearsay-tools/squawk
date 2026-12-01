@@ -164,4 +164,31 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     await act(async () => { await client.refetchQueries({ queryKey: RUNS_INDEX_QUERY_KEY, exact: true }) })
     expect(onRender).not.toHaveBeenCalled()
   })
+
+  it('merges /api/v1/hosts/runs-search hits on /tasks and names hosts that did not answer', async () => {
+    const proj = makeProject('p1', 'App')
+    const { requests } = mountAllTasks({
+      initialEntry: '/tasks?q=needle&archived=1',
+      localProjects: [proj],
+      hostProjects: [
+        makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A'),
+        makeHostProjectsEntry('lab-off', 'unreachable', null, 'Lab Off'),
+      ],
+      hostStates: [
+        makeHostRunsIndexState('lab-a', { label: 'Lab A' }),
+        makeHostRunsIndexState('lab-off', { label: 'Lab Off', state: 'unreachable', loaded: false, stale: true }),
+      ],
+      hostRuns: [],
+      hostSearchResponses: {
+        needle: {
+          runs: [makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: true })],
+          truncated: [],
+          unanswered: [{ hostId: 'lab-off', label: 'Lab Off', state: 'unreachable', reason: 'not-connected' }],
+        },
+      },
+    })
+    await waitFor(() => expect(screen.getByText('Needle beyond window')).toBeTruthy())
+    expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Not searched: Lab Off (offline).')
+    expect(requests.some((r) => r.url === '/api/v1/hosts/runs-search?q=needle')).toBe(true)
+  })
 })
