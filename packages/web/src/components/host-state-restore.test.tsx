@@ -262,13 +262,9 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
   it('triggers VersionReloadNotice from main server health under a host prefix', async () => {
     initHostContext({ pathname: '/h/remote-b/p/demo/' })
     let mainVer = '0.19.0'
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('local'), version: mainVer })
-      return jsonResponse({ code: 'host-version-mismatch', error: 'mismatch' }, 409)
-    }))
-    const client = createQueryClient()
-    const reload = vi.fn()
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === '/api/v1/health' ? jsonResponse({ ...makeHealthResponse('local'), version: mainVer }) : jsonResponse({ code: 'host-version-mismatch', error: 'mismatch' }, 409)))
+    const client = createQueryClient(); const reload = vi.fn()
     render(<QueryClientProvider client={client}><VersionReloadNotice reload={reload} /></QueryClientProvider>)
     await waitFor(() => expect(client.getQueryData(mainQueryKeys.health)).toBeTruthy())
     mainVer = '0.20.0'
@@ -276,27 +272,19 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
-  it('pauses host-scoped queries offline, keeps main-server reads and immediate mutations working, respects browser offline, and recovers once (plus LinkedFilePreview sample)', async () => {
+  it('pauses host-scoped queries offline, keeps main-server reads and immediate mutations working under a prefix, preserves root browser-offline pause, and recovers once', async () => {
     initHostContext({ pathname: '/h/remote-b/p/demo/tasks/run-1/files' })
     let remoteCalls = 0; let mainHostsCalls = 0; let hostMode: 'ok' | 'paused' = 'ok'; let remoteBody = 'cached remote body'
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url === '/api/v1/hosts') {
-        mainHostsCalls += 1
-        return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', hostMode === 'ok' ? 'connected' : 'paused', 'Build Box')]))
-      }
+      if (url === '/api/v1/hosts') { mainHostsCalls += 1; return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', hostMode === 'ok' ? 'connected' : 'paused', 'Build Box')])) }
       remoteCalls += 1
-      const res = hostMode === 'paused'
-        ? jsonResponse({ code: 'host-paused', error: 'Host is paused.' }, 409)
-        : jsonResponse({ type: 'file', path: 'README.md', content: remoteBody, size: 18, binary: false, tooLarge: false })
-      Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` })
-      return res
+      const res = hostMode === 'paused' ? jsonResponse({ code: 'host-paused', error: 'Host is paused.' }, 409) : jsonResponse({ type: 'file', path: 'README.md', content: remoteBody, size: 18, binary: false, tooLarge: false })
+      Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` }); return res
     }))
     let runMutation!: () => Promise<unknown>
     function MechanismProbe() {
-      const hosts = useMainHosts({ enabled: true })
-      const remote = useQuery({ queryKey: ['demo-remote'], queryFn: () => getHealth() })
-      const mut = useMutation({ mutationFn: () => getHealth() })
+      const hosts = useMainHosts({ enabled: true }); const remote = useQuery({ queryKey: ['demo-remote'], queryFn: () => getHealth() }); const mut = useMutation({ mutationFn: () => getHealth() })
       runMutation = () => mut.mutateAsync()
       return <div data-testid="probe">{`${remote.isError ? 'err' : remote.data ? 'ok' : 'pend'}:${remote.fetchStatus}:${hosts.data?.hosts[0]?.state ?? 'none'}`}</div>
     }
@@ -305,14 +293,10 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     expect(await screen.findByText('cached remote body')).toBeTruthy()
     await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('ok:idle:connected'))
 
-    // Transition edge: in-flight 409 flips onlineManager offline; cached queries revert & stay error-free.
     hostMode = 'paused'
     await act(async () => { await client.refetchQueries({ queryKey: ['demo-remote'] }) })
-    expect(onlineManager.isOnline()).toBe(false)
-    expect(screen.getByTestId('probe').textContent).toMatch(/^ok:/)
-    expect(screen.getByText('cached remote body')).toBeTruthy()
+    expect(onlineManager.isOnline()).toBe(false); expect(screen.getByTestId('probe').textContent).toMatch(/^ok:/); expect(screen.getByText('cached remote body')).toBeTruthy()
 
-    // While offline: host-scoped refetch pauses without hitting fetch; main-server read still fetches; mutation fails immediately.
     const callsWhileOffline = remoteCalls; const hostsBefore = mainHostsCalls
     act(() => { void client.invalidateQueries({ queryKey: ['demo-remote'] }) })
     await waitFor(() => expect(screen.getByTestId('probe').textContent).toContain(':paused:'))
@@ -321,17 +305,30 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     expect(mainHostsCalls).toBe(hostsBefore + 1)
     await expect(runMutation()).rejects.toThrow(/paused/i)
 
-    // Real browser offline is never overridden by host recovery.
     act(() => { window.dispatchEvent(new Event('offline')) })
     hostMode = 'ok'; remoteBody = 'updated remote body'
     await act(async () => { await client.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
     expect(onlineManager.isOnline()).toBe(false)
-
-    // Browser back online + host connected -> paused/active queries recover once with fresh data.
     const callsBeforeRecover = remoteCalls
     act(() => { window.dispatchEvent(new Event('online')) })
-    expect(onlineManager.isOnline()).toBe(true)
-    expect(await screen.findByText('updated remote body')).toBeTruthy()
-    expect(remoteCalls - callsBeforeRecover).toBeLessThanOrEqual(2)
+    expect(onlineManager.isOnline()).toBe(true); expect(await screen.findByText('updated remote body')).toBeTruthy(); expect(remoteCalls - callsBeforeRecover).toBeLessThanOrEqual(2); cleanup()
+
+    // Local root preserves TanStack Query's default 'online' mode for both mutations and hostsProjects.
+    resetHostConnectionForTests(); resetHostContextForTests(); initHostContext({ pathname: '/' })
+    const rootMutFn = vi.fn(async () => 'done'); let triggerRootMut!: () => void
+    function RootProbe() {
+      const hp = useMainHostsProjects(); const mut = useMutation({ mutationFn: rootMutFn })
+      triggerRootMut = () => mut.mutate()
+      return <div data-testid="root-probe">{`${hp.fetchStatus}:${mut.isPaused ? 'paused' : mut.isSuccess ? 'ok' : 'idle'}`}</div>
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(makeHostsProjectsResponse({ hosts: [] }))))
+    render(<QueryClientProvider client={createQueryClient()}><RootProbe /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByTestId('root-probe').textContent).toBe('idle:idle'))
+    act(() => { window.dispatchEvent(new Event('offline')); triggerRootMut() })
+    await waitFor(() => expect(screen.getByTestId('root-probe').textContent).toBe('idle:paused'))
+    expect(rootMutFn).not.toHaveBeenCalled()
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(screen.getByTestId('root-probe').textContent).toBe('idle:ok'))
+    expect(rootMutFn).toHaveBeenCalledTimes(1)
   })
 })

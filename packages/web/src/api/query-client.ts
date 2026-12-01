@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 
+import { isHostPrefixed } from '@/lib/host-context'
 import { ApiError } from './client'
 import {
   getHostConnectionSnapshot,
@@ -37,9 +38,10 @@ export function createQueryClient(): QueryClient {
       },
       mutations: {
         // Mutations act (cancel, delete, start). Replaying one that may have landed is worse
-        // than reporting the failure. Under an offline remote host, `networkMode: 'always'`
-        // fails at once with the host's error state instead of queueing silently for reconnect.
-        networkMode: 'always',
+        // than reporting the failure. Under a host prefix, `networkMode: 'always'` fails at
+        // once with the host's error state instead of queueing silently while the remote host
+        // is offline; at the local root TanStack Query's default `'online'` mode stays unchanged.
+        ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
         retry: false,
       },
     },

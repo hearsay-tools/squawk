@@ -31,7 +31,7 @@ export function useMainHealth(enabled: boolean) {
     queryKey: mainQueryKeys.health,
     queryFn: ({ signal }) => getMainHealth({ signal }),
     enabled,
-    networkMode: 'always',
+    ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
     refetchOnWindowFocus: enabled ? 'always' : false,
     // S5 replaces this 30 s interval with a main-server workspace event.
@@ -61,7 +61,7 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
       return data
     },
     enabled,
-    networkMode: 'always',
+    ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: 10_000,
     // S5 replaces this 30 s interval with a main-server workspace event.
     refetchInterval: liveRefetchInterval(intervalMs),
@@ -101,7 +101,7 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: ({ signal }) => getMainHostsProjects({ signal }),
     enabled,
-    networkMode: 'always',
+    ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
     retry: false,
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
@@ -120,7 +120,7 @@ export function useMainWorkspaceUiState(enabled: boolean) {
     queryKey: mainQueryKeys.uiState,
     queryFn: ({ signal }) => getMainWorkspaceUiState({ signal }),
     enabled,
-    networkMode: 'always',
+    ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
   })
 }
 
