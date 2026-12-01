@@ -1,7 +1,9 @@
 # Multi-host cockpit (remote execution on full Squawk servers)
-Status: active
+Status: done
 
 Track: remote execution of [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md#track-remote-execution).
+ADR: [ADR 0077](../../docs/adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md).
+Area doc: [docs/areas/hosts.md](../../docs/areas/hosts.md).
 Builds on [ADR 0055](../../docs/adr/0055-grant-remote-settings-administration-from-the-host.md),
 [ADR 0065](../../docs/adr/0065-define-the-core-by-a-layer-map.md),
 [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md) and the
@@ -58,10 +60,12 @@ The run engine does not change. No run state, wait, hold or cleanup proof gets a
 
 ## Done when
 
-- **Outcome:** The six slices of [the plan](2026-11-30-multi-host-cockpit-plan.md) are merged.
+- **Outcome:** The six slices of epic hearsay-tools/squawk#4536 are merged.
   A user adds a machine by SSH alias, opens its projects in the cockpit, starts a task there,
   answers its question and reads its diff. The All tasks page shows local and remote tasks in one
-  list. This spec is `Status: done`, the plan file is deleted and an ADR records the shape.
+  list. This spec is `Status: done`, the plan file is deleted and
+  [ADR 0077](../../docs/adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md)
+  records the shape.
 - **Proof:** An integration suite runs two servers and proves: a task started through the gateway
   runs on the second server; a dropped tunnel in the middle of a turn does not stop the task, the
   cockpit marks the host offline and shows the true state after the tunnel returns; the gateway
@@ -413,28 +417,27 @@ and in the storage keys (sections 4 and State restore cases); an offline host is
 (sections 4 and 5); index rows get a `hostId` (section 5); a server for a host starts with no
 boot project (section 2).
 
-### Live runs on pve2 lab machines (S3b, 2026-11-30)
+### Live runs on lab machines (S3b, 2026-11-30)
 
 Main machine: `OpenSSH_9.6p1 Ubuntu-3ubuntu13.20` (`packages/cezar/dist/hsq.js` built from the S3b
 branch, `0.19.0`, `HSQ_DRY_RUN=1`), run in an isolated home (`env -i HOME=... PATH=...`) with
-`<isolated home>/.ssh/config` (`ProxyJump pve2-ops`, disposable guest keypair,
-`UserKnownHostsFile` pre-seeded via `ssh-keyscan` through `pve2-ops`; host `~/.ssh/config` and
+`<isolated home>/.ssh/config` (`ProxyJump` through a jump host, disposable guest keypair,
+`UserKnownHostsFile` pre-seeded via `ssh-keyscan` through the jump host; host `~/.ssh/config` and
 `~/.ssh/known_hosts` untouched). Each guest had only a standalone Node.js `v24.21.0` binary at
 `/usr/local/bin/node` and zero `node_modules` directories before bootstrap. All created guests
-were destroyed immediately after verification (`bin/destroy 115 117` for the `533079f49` pass;
-`bin/destroy 115` for the `cfb26bce9` pass on fresh VM 115 `s3b-rerun`).
+were destroyed immediately after verification.
 
 | Guest / Setup (Commit) | Command(s) | Result |
 | --- | --- | --- |
-| **VM 115** (`s3b-rerun`, QEMU VM, Ubuntu 24.04.5 LTS, `OpenSSH_9.6p1 Ubuntu-3ubuntu13.20`, Node `v24.21.0`, 0 other `node_modules`, user `s3btest`, `Linger=yes`, user systemd available; built at `cfb26bce9`) | `hsq host add s3b-vm` then `hsq host test s3b-vm` | Exit 0, state `connected`. Steps: `[ok] probe: node v24.21.0 (linux)`, `[ok] install: installed runtime 0.19.0`, `[ok] ensure: managed server on 127.0.0.1:46487`, `[ok] tunnel: 127.0.0.1:34701 -> 127.0.0.1:46487`, `[ok] verify: installId=bb5fa746-b790-43b2-8ac9-0cfcb0e84d9c version=0.19.0 hosted=true (managed)`. `ensure` chose `systemd-user` (`hsq-host-server-mx3s31fn-13dafe86.service`, PID `18047`, port `46487`). |
-| **VM 115** (`s3b-rerun`, `sshd` `AcceptEnv *`, isolated SSH config with `SendEnv FOO` + `SetEnv BAR=1`, `FOO=main-secret-cfb26bce9` exported on main; built at `cfb26bce9`) | Control raw `ssh s3b-vm 'env'` vs product `runSshCommand('s3b-vm', 'env')` | Control received `FOO=main-secret-cfb26bce9` and `BAR=1`. Product `runSshCommand` (`BatchMode=yes`, `ForwardAgent=no`, `SetEnv=_=`, `ControlMaster=no`, `ControlPath=none`, `ControlPersist=no`, `ForkAfterAuthentication=no`, scrubbed local env `PATH`, `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK`, `TMPDIR`, no `SendEnv=-*`) received `leaked: []` (exit 0). The scrubbed local environment alone blocks config `SendEnv` (`ssh -G` confirmed `SendEnv=-*` on the command line does not override later config `SendEnv`, so it is omitted); a config `SendEnv` naming one of those six kept variables would still send it, which is acceptable because none is a credential (`SSH_AUTH_SOCK` is a local socket path and `ForwardAgent=no` blocks forwarding). `SetEnv=_=` clears config `SetEnv` via first-match-wins. |
-| **VM 115** (`s3b-rerun`, main server `hsq serve --no-project --no-open --port 0` in isolated home; built at `cfb26bce9`) | `GET /api/v1/hosts`; stop remote systemd unit by hand (`systemctl --user stop`, not `hsq host stop`) while local `ssh -N` tunnel stays up; poll `GET /api/v1/hosts` | Initial `GET /api/v1/hosts` showed `connected` (remote PID `18047`, port `46487`, local tunnel PID `2788545`). 1 s after manual stop, tunnel PID `2788545` remained alive (`true`). At `29.1 s` (within the 40 s poll bound), status poll detected `stopped`, closed the stale tunnel, and left `connected`; at `31.6 s`, `ensure` started a new managed server (PID `18848`, port `42673`) and state returned to `connected`. |
-| **VM 115** (`s3b-rerun`, main server running and `connected`; built at `cfb26bce9`) | `hsq host stop s3b-vm --json` from CLI; poll `GET /api/v1/hosts`; wait `35 s` (past one 30 s on-demand window); `hsq host start s3b-vm --json`; `SIGTERM` main server | CLI `stop` exited 0 (`stopped: true`, stopped PID `18848`). At `30.3 s` (within 40 s bound), main server showed `paused` (`Host is paused by hsq host stop.`). After `35 s`, main server stayed `paused` and remote `claim` remained `null`. CLI `start` exited 0 (`wasPaused: true`, `state: connected`, PID `19514`, port `36099`). Stopping the main server left zero local tunnel processes while remote PID `19514` stayed `ready`. |
-| **VM 115** (`s3b-rerun`, `Linger=yes`; built at `cfb26bce9`) | Terminate every login session of `s3btest` (`loginctl terminate-session`), wait 3 s (`0` sessions), run `hsq host test s3b-vm --json` | Remote server survived session end with identical PID `19514` and port `36099`; `hsq host test` exited 0 (`connected`), adopted `127.0.0.1:36099` on local port `42593`, and remote status confirmed PID `19514` unchanged. |
-| **VM 115** (`s3b-rerun`, remote `/home/s3btest/.bashrc` prints `S3B-RC-BANNER-LINE` on stdout; built at `cfb26bce9`) | Control `ssh s3b-vm 'true'` vs `hsq host test s3b-vm` | Control printed `S3B-RC-BANNER-LINE` on stdout. `hsq host test s3b-vm` parsed every JSON reply past the banner line and exited 0 (`connected`, adopted `127.0.0.1:36099` on local port `37065`). |
-| **VM 115** (fresh VM before Node.js installed; built at `533079f49`) | `hsq host add s3b-vm` then `hsq host test s3b-vm` | Exit 1, state `needs-node` (`Node.js >=24.21.0 is required on s3b-vm (node not found).`). |
-| **VM 115** (Node `v24.21.0`, 0 other `node_modules`, user `s3btest`, user systemd available, `KillUserProcesses=yes`, polkit denies `set-self-linger`, linger off; built at `533079f49`) | `hsq host test s3b-vm` | Unpacked runtime `0.19.0` and passed `hsq --version`; `ensure` chose no start method and exited 1 with state `cannot-persist` naming `loginctl enable-linger s3btest`; zero server processes left running. |
-| **LXC 117** (`s3b-lxc`, unprivileged LXC, Ubuntu 24.04 LTS, `OpenSSH_9.6p1 Ubuntu-3ubuntu13`, Node `v24.21.0`, 0 other `node_modules`, user `s3bdetached`, `user@1000.service` masked so user systemd unavailable, `KillUserProcesses=no` -> start method `detached`; built at `533079f49`) | `hsq host add s3b-lxc`, `hsq host test s3b-lxc`, repeat `hsq host test s3b-lxc --json` | First test unpacked runtime `0.19.0`, started via `detached`, reached `connected` (`managed`, remote port `40031`, PID 973, PPID 1, exit 0). Survived SSH session close; second test adopted port `40031` on local port `42195` (exit 0). |
+| **Lab QEMU VM** (Ubuntu 24.04.5 LTS, `OpenSSH_9.6p1 Ubuntu-3ubuntu13.20`, Node `v24.21.0`, 0 other `node_modules`, non-root user, `Linger=yes`, user systemd available; built at `cfb26bce9`) | `hsq host add test-vm` then `hsq host test test-vm` | Exit 0, state `connected`. Steps: `[ok] probe: node v24.21.0 (linux)`, `[ok] install: installed runtime 0.19.0`, `[ok] ensure: managed server on 127.0.0.1:46487`, `[ok] tunnel: 127.0.0.1:34701 -> 127.0.0.1:46487`, `[ok] verify: installId=bb5fa746-b790-43b2-8ac9-0cfcb0e84d9c version=0.19.0 hosted=true (managed)`. `ensure` chose `systemd-user` (`hsq-host-server-mx3s31fn-13dafe86.service`, PID `18047`, port `46487`). |
+| **Lab QEMU VM** (`sshd` `AcceptEnv *`, isolated SSH config with `SendEnv FOO` + `SetEnv BAR=1`, `FOO=main-secret-cfb26bce9` exported on main; built at `cfb26bce9`) | Control raw `ssh test-vm 'env'` vs product `runSshCommand('test-vm', 'env')` | Control received `FOO=main-secret-cfb26bce9` and `BAR=1`. Product `runSshCommand` (`BatchMode=yes`, `ForwardAgent=no`, `SetEnv=_=`, `ControlMaster=no`, `ControlPath=none`, `ControlPersist=no`, `ForkAfterAuthentication=no`, scrubbed local env `PATH`, `HOME`, `USER`, `LOGNAME`, `SSH_AUTH_SOCK`, `TMPDIR`, no `SendEnv=-*`) received `leaked: []` (exit 0). The scrubbed local environment alone blocks config `SendEnv` (`ssh -G` confirmed `SendEnv=-*` on the command line does not override later config `SendEnv`, so it is omitted); a config `SendEnv` naming one of those six kept variables would still send it, which is acceptable because none is a credential (`SSH_AUTH_SOCK` is a local socket path and `ForwardAgent=no` blocks forwarding). `SetEnv=_=` clears config `SetEnv` via first-match-wins. |
+| **Lab QEMU VM** (main server `hsq serve --no-project --no-open --port 0` in isolated home; built at `cfb26bce9`) | `GET /api/v1/hosts`; stop remote systemd unit by hand (`systemctl --user stop`, not `hsq host stop`) while local `ssh -N` tunnel stays up; poll `GET /api/v1/hosts` | Initial `GET /api/v1/hosts` showed `connected` (remote PID `18047`, port `46487`, local tunnel PID `2788545`). 1 s after manual stop, tunnel PID `2788545` remained alive (`true`). At `29.1 s` (within the 40 s poll bound), status poll detected `stopped`, closed the stale tunnel, and left `connected`; at `31.6 s`, `ensure` started a new managed server (PID `18848`, port `42673`) and state returned to `connected`. |
+| **Lab QEMU VM** (main server running and `connected`; built at `cfb26bce9`) | `hsq host stop test-vm --json` from CLI; poll `GET /api/v1/hosts`; wait `35 s` (past one 30 s on-demand window); `hsq host start test-vm --json`; `SIGTERM` main server | CLI `stop` exited 0 (`stopped: true`, stopped PID `18848`). At `30.3 s` (within 40 s bound), main server showed `paused` (`Host is paused by hsq host stop.`). After `35 s`, main server stayed `paused` and remote `claim` remained `null`. CLI `start` exited 0 (`wasPaused: true`, `state: connected`, PID `19514`, port `36099`). Stopping the main server left zero local tunnel processes while remote PID `19514` stayed `ready`. |
+| **Lab QEMU VM** (`Linger=yes`; built at `cfb26bce9`) | Terminate every login session of the remote user (`loginctl terminate-session`), wait 3 s (`0` sessions), run `hsq host test test-vm --json` | Remote server survived session end with identical PID `19514` and port `36099`; `hsq host test` exited 0 (`connected`), adopted `127.0.0.1:36099` on local port `42593`, and remote status confirmed PID `19514` unchanged. |
+| **Lab QEMU VM** (remote `~/.bashrc` prints `S3B-RC-BANNER-LINE` on stdout; built at `cfb26bce9`) | Control `ssh test-vm 'true'` vs `hsq host test test-vm` | Control printed `S3B-RC-BANNER-LINE` on stdout. `hsq host test test-vm` parsed every JSON reply past the banner line and exited 0 (`connected`, adopted `127.0.0.1:36099` on local port `37065`). |
+| **Lab QEMU VM** (fresh VM before Node.js installed; built at `533079f49`) | `hsq host add test-vm` then `hsq host test test-vm` | Exit 1, state `needs-node` (`Node.js >=24.21.0 is required on test-vm (node not found).`). |
+| **Lab QEMU VM** (Node `v24.21.0`, 0 other `node_modules`, user systemd available, `KillUserProcesses=yes`, polkit denies `set-self-linger`, linger off; built at `533079f49`) | `hsq host test test-vm` | Unpacked runtime `0.19.0` and passed `hsq --version`; `ensure` chose no start method and exited 1 with state `cannot-persist` naming `loginctl enable-linger <user>`; zero server processes left running. |
+| **Lab unprivileged LXC** (Ubuntu 24.04 LTS, `OpenSSH_9.6p1 Ubuntu-3ubuntu13`, Node `v24.21.0`, 0 other `node_modules`, `user@1000.service` masked so user systemd unavailable, `KillUserProcesses=no` -> start method `detached`; built at `533079f49`) | `hsq host add test-lxc`, `hsq host test test-lxc`, repeat `hsq host test test-lxc --json` | First test unpacked runtime `0.19.0`, started via `detached`, reached `connected` (`managed`, remote port `40031`, PID 973, PPID 1, exit 0). Survived SSH session close; second test adopted port `40031` on local port `42195` (exit 0). |
 
 Note from live runs: OpenSSH reads `/etc/passwd`'s `pw_dir/.ssh/config` rather than `$HOME/.ssh/config`,
 so `ssh.ts` passes `-F <HOME>/.ssh/config` when `HOME` overrides `os.userInfo().homedir` (compared
@@ -442,6 +445,32 @@ by real path) and that file exists, matching `ssh-config.ts` in isolated homes w
 `~/.ssh/config`. Known SSH-config limit: a `LocalForward` or `RemoteForward` configured for the
 alias also applies to tunnel calls, so with `ExitOnForwardFailure=yes` a busy forwarded port fails
 every tunnel (the host state reason shows `ssh`'s first stderr line).
+
+### Live acceptance with a real agent CLI (S6b, 2026-12-01)
+
+Setup: main server built from `main` at `54436f8cb` (`packages/cezar/dist/hsq.js`, `0.19.0`, no
+`HSQ_DRY_RUN`), run in an isolated home (`env -i HOME=... PATH=...`) with a local scratch Git
+repository (`local-repo`) and an isolated SSH config reaching a lab guest behind a real SSH hop
+via a disposable keypair. Host `~/.ssh/config` and `~/.ssh/known_hosts` were untouched.
+
+Guest machine: fresh Ubuntu 24.04.5 LTS `x86_64` QEMU VM (`OpenSSH_9.6p1 Ubuntu-3ubuntu13.20`,
+Node.js `v24.22.3`, `Linger=yes`, user systemd available, scratch Git repository `demo-repo`).
+Agent CLI: `pi` (`@earendil-works/pi-coding-agent` `1.7.0`), chosen because `pi` reads its
+provider base URL and token directly from `~/.pi/agent/models.json` (mode `0600`) against a model
+proxy the owner operates (`openai-responses` API, model `gpt-6.1-sol-fast`), needs no environment
+passthrough on the remote server, and supports `cezar_ask`, file edits, and diffs natively. The
+guest was destroyed immediately after the run and verified absent; the proxy config was destroyed
+with it.
+
+| Step / Proof | Action | Result |
+| --- | --- | --- |
+| Add and bootstrap host | `hsq host add lab-guest --label "Lab guest"` then `hsq host test lab-guest` | Both exited `0`, state `connected`. Steps: `[ok] probe: node v24.22.3 (linux)`, `[ok] install: installed runtime 0.19.0`, `[ok] ensure: managed server on 127.0.0.1:37293`, `[ok] tunnel`, `[ok] verify: version=0.19.0 hosted=true (managed)`. |
+| Gateway header isolation (Done when → Proof 3) | Sent `GET /api/v1/hosts/lab-guest/api/v1/workspace/identity?wireproof=1` with `Origin`, `Cookie`, and `Authorization` while capturing loopback packets on the remote server port; registered `demo-repo` via `POST /api/v1/hosts/lab-guest/api/v1/projects` with the main server's `Origin` and a test `Cookie` | Both answered `200`. Loopback capture on the guest saw `GET /api/v1/workspace/identity?wireproof=1 HTTP/1.1` with zero `Origin`, zero `Cookie`, and zero `Authorization` headers, and `Host` rewritten to the loopback authority. |
+| Cockpit rail and remote project | Opened `/h/lab-guest/p/demo-repo/` in headless Chrome (`1440×900`, light and dark) | Rail showed `This server` (`local-repo`) and `Lab guest` (`Connected`, `demo-repo`); light and dark screenshots inspected. |
+| Start real remote task (Done when → Proof 1) | `POST /api/v1/hosts/lab-guest/api/v1/p/demo-repo/runs` (`runner: "pi"`, model `gpt-6.1-sol-fast` through a model proxy the owner operates, `autonomous: false`, `worktree: true`) instructing the agent to run `sleep 35`, edit `README.md`, ask via `cezar_ask`, then finish | Answered `201` (`49669f83-08f8-43d8-b454-abc22985f062`); local server stayed at `0` runs; remote task entered `running` and executed `sleep 35` mid-turn on the guest. |
+| Drop tunnel mid-turn (Done when → Proof 2) | Made isolated `lab-guest` unreachable and terminated the main server's `ssh -N` tunnel child while the task was `running` mid-`sleep 35` | Main `GET /api/v1/hosts` switched to `unreachable`; gateway answered `502 host-unreachable`. Cockpit showed `Lab guest` `Offline` in the rail, the offline banner (`Lab guest is unreachable. Showing last known data — not live.`), and `Not live` beside `Running` (light and dark screenshots inspected). Direct checks on the guest confirmed the task stayed `running`, completed `sleep 35`, edited `README.md`, and entered `waiting` with its `cezar_ask` question while the tunnel remained down. |
+| Recover tunnel without reload | Restored the isolated SSH config without reloading the browser tab | Within `51 s` (within the `60 s` supervisor backoff cap), the host returned to `connected` and the cockpit cleared the offline banner and displayed the `Needs your answer` `cezar_ask` card live without a reload. |
+| Answer question and open diff | Clicked `Add second line` on the `cezar_ask` card in the cockpit; waited for turn 2 to settle; opened `Changes 1` (`/h/lab-guest/p/demo-repo/tasks/49669f83-08f8-43d8-b454-abc22985f062/changes`) | `pi` appended `Second line confirmed.` to `README.md` and called `cezar_done` (`status: done`, autosave commit `5033ab8` on `cez/49669f83`). Cockpit session and diff views rendered both added lines in light and dark, matching the gateway `GET .../diff` output. |
 
 ### Code facts at `cad0e7566`
 
@@ -489,8 +518,8 @@ lives only on it.
 ## Plan
 
 Six slices in order. `main` stays usable at shipped defaults after each one: with no saved
-host, nothing changes. Details and shared files are in
-[the working plan](2026-11-30-multi-host-cockpit-plan.md).
+host, nothing changes. The working plan (`.ai/specs/2026-11-30-multi-host-cockpit-plan.md`) was
+deleted after all six slices merged and remains in git history.
 
 | Slice | Scope | Proves |
 | --- | --- | --- |
