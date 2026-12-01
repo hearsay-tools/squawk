@@ -14,8 +14,8 @@ import { hostEntryFingerprint, type HostRuntimeSnapshot } from './supervisor.ts'
 
 export interface HostAdmissionSupervisor {
   getState(hostId: string): HostRuntimeSnapshot | undefined;
-  getTunnelPort?: ((hostId: string) => number | undefined) | undefined;
-  getTrackedFingerprint?: ((hostId: string) => string | undefined) | undefined;
+  getTunnelPort(hostId: string): number | undefined;
+  getTrackedFingerprint(hostId: string): string | undefined;
 }
 
 export type ConnectedHostTunnelResolution =
@@ -31,9 +31,10 @@ export type SavedHostAdmissionResult =
     };
 
 /**
- * Single admission check shared by the gateway, the host task index reader, and host task search:
- * the supervisor must track the same entry fingerprint, report `connected`, and hold a live
- * loopback tunnel port. An absent supervisor entry is never treated as connected.
+ * Single admission check shared by the gateway, `/api/v1/hosts/projects`, the host task index
+ * reader, and host task search: the supervisor must track the same entry fingerprint, report
+ * `connected`, and hold a live loopback tunnel port. An absent supervisor entry is never treated
+ * as connected, and the fingerprint check can never be skipped.
  */
 export function resolveConnectedHostTunnel(
   entry: HostEntry,
@@ -42,15 +43,13 @@ export function resolveConnectedHostTunnel(
   if (!supervisor) {
     return { ok: false, state: 'unreachable', reason: 'not-connected' };
   }
-  if (supervisor.getTrackedFingerprint) {
-    const trackedFingerprint = supervisor.getTrackedFingerprint(entry.id);
-    if (trackedFingerprint !== hostEntryFingerprint(entry)) {
-      return { ok: false, state: 'unreachable', reason: 'fingerprint-mismatch' };
-    }
+  const trackedFingerprint = supervisor.getTrackedFingerprint(entry.id);
+  if (trackedFingerprint !== hostEntryFingerprint(entry)) {
+    return { ok: false, state: 'unreachable', reason: 'fingerprint-mismatch' };
   }
   const snapshot = supervisor.getState(entry.id);
   const state: HostState = snapshot?.state ?? 'unreachable';
-  const localPort = supervisor.getTunnelPort?.(entry.id);
+  const localPort = supervisor.getTunnelPort(entry.id);
   if (state !== 'connected' || localPort === undefined) {
     return { ok: false, state, reason: 'not-connected' };
   }

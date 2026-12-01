@@ -75,7 +75,7 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
       rig.stores.push(localStore);
 
       addHost(mainHome, { id: 'remote-b', sshAlias: 'remote-b.internal', label: 'Remote B' });
-      const supervisor = new FakeReactiveSupervisor();
+      const supervisor = new FakeReactiveSupervisor(mainHome);
       const workspaceBus = new WorkspaceEventBus();
 
       const mainServer = startServer(

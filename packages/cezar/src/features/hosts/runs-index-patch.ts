@@ -14,7 +14,13 @@ import {
   type ProcessUsage,
   type RunSummary,
 } from '@open-mercato/cezar-contract/runs';
-import type { RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
+import {
+  workspaceReadyEventSchema,
+  workspaceRunDeletedEventSchema,
+  workspaceRunSummaryEventSchema,
+  workspaceUsageEventSchema,
+  type RunsIndexResponse,
+} from '@open-mercato/cezar-contract/workspace-events';
 
 /** One run frame from a host's `/api/v1/workspace/events?runs=summary` stream. */
 export type HostIndexChange =
@@ -777,4 +783,58 @@ export function mergeSortedHostStores(stores: readonly HostIndexStore[]): HostRu
   }
   merged.sort(compareCreatedAtDesc);
   return merged;
+}
+
+export function clearTimer(timer: ReturnType<typeof setTimeout> | undefined): undefined {
+  if (timer !== undefined) clearTimeout(timer);
+  return undefined;
+}
+
+export type ParsedWorkspaceSseEvent =
+  | { type: 'ready'; generation: string; seq: number }
+  | { type: 'invalid-ready' }
+  | { type: 'change'; change: HostIndexChange }
+  | { type: 'usage'; project: string; usage: Readonly<Record<string, ProcessUsage>> }
+  | { type: 'project-removed'; projectId: string }
+  | { type: 'project-refresh' }
+  | { type: 'ignore' };
+
+export function parseWorkspaceSseEvent(sse: ParsedSseEvent): ParsedWorkspaceSseEvent {
+  switch (sse.event) {
+    case 'ready': {
+      const parsed = workspaceReadyEventSchema.safeParse(parseJsonSafe(sse.data));
+      if (!parsed.success) return { type: 'invalid-ready' };
+      return { type: 'ready', generation: parsed.data.generation, seq: parsed.data.seq };
+    }
+    case 'run-summary': {
+      const parsed = workspaceRunSummaryEventSchema.safeParse(parseJsonSafe(sse.data));
+      if (!parsed.success) return { type: 'ignore' };
+      return {
+        type: 'change',
+        change: { type: 'run', project: parsed.data.project, seq: parsed.data.seq, run: parsed.data.run },
+      };
+    }
+    case 'run-deleted': {
+      const parsed = workspaceRunDeletedEventSchema.safeParse(parseJsonSafe(sse.data));
+      if (!parsed.success) return { type: 'ignore' };
+      return {
+        type: 'change',
+        change: { type: 'deleted', project: parsed.data.project, seq: parsed.data.seq, id: parsed.data.id },
+      };
+    }
+    case 'usage': {
+      const parsed = workspaceUsageEventSchema.safeParse(parseJsonSafe(sse.data));
+      if (!parsed.success) return { type: 'ignore' };
+      return { type: 'usage', project: parsed.data.project, usage: parsed.data.usage };
+    }
+    case 'project-removed': {
+      const projectId = parseProjectIdField(sse.data);
+      return projectId ? { type: 'project-removed', projectId } : { type: 'ignore' };
+    }
+    case 'project-added':
+    case 'project-ready':
+      return { type: 'project-refresh' };
+    default:
+      return { type: 'ignore' };
+  }
 }

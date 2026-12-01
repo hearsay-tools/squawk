@@ -26,7 +26,11 @@ import { runsSearchQuerySchema } from '@open-mercato/cezar-contract/runs';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../../server/validators.ts';
-import { readResponseTextBounded, type HostAdmissionSupervisor } from './admission.ts';
+import {
+  readResponseTextBounded,
+  resolveConnectedHostTunnel,
+  type HostAdmissionSupervisor,
+} from './admission.ts';
 import {
   HostsRegistryError,
   addHost,
@@ -168,9 +172,9 @@ async function readRemoteHostProjects(
     requestSignal: AbortSignal;
   },
 ): Promise<HostProjectsEntry> {
-  const state = deps.supervisorManager?.getState(entry.id)?.state ?? 'unreachable';
-  const tunnelPort = deps.supervisorManager?.getTunnelPort?.(entry.id);
-  if (state !== 'connected' || tunnelPort === undefined || !deps.fetchApp) {
+  const admitted = resolveConnectedHostTunnel(entry, deps.supervisorManager);
+  if (!admitted.ok || !deps.fetchApp) {
+    const state = admitted.ok ? 'connected' : admitted.state;
     return { id: entry.id, label: entry.label, state, projects: state === 'connected' ? null : [] };
   }
   const signal = AbortSignal.any([deps.requestSignal, deps.deadline(entry.id)]);
@@ -178,7 +182,7 @@ async function readRemoteHostProjects(
   if (projects !== undefined) {
     return { id: entry.id, label: entry.label, state: 'connected', projects };
   }
-  const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? state;
+  const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? 'connected';
   return { id: entry.id, label: entry.label, state: latestState, projects: null };
 }
 

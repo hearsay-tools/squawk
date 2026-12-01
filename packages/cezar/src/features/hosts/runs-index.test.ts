@@ -87,7 +87,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
 
   const setupIndex = (options: ConstructorParameters<typeof HostRunsIndexManager>[3] = {}) => {
     const home = Home.sandbox(storeRoot());
-    const supervisor = new FakeReactiveSupervisor();
+    const supervisor = new FakeReactiveSupervisor(home);
     const workspace = createMemoryWorkspaceEvents();
     const summaryFeed = createMemorySummaryFeed();
     const transport = new MockHostTransport();
@@ -184,12 +184,12 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     expect('hostId' in localBody.runs[0]!).toBe(false);
   });
 
-  it('never prunes tracked hosts on transient corrupt hosts.json and keeps rows when readable again', async () => {
+  it('never prunes tracked hosts on transient corrupt hosts.json and recovers automatically when stream drops during corruption', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
     const { home, supervisor, transport, manager } = setupIndex();
     addHost(home, { id: 'h1', sshAlias: 'h1', label: 'H1' });
     addHost(home, { id: 'h2', sshAlias: 'h2', label: 'H2' });
-    transport.registerHost(10005, makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p', { id: 'r1' })] }));
+    const r1 = transport.registerHost(10005, makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p', { id: 'r1' })] }));
     transport.registerHost(10006, makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p', { id: 'r2' })] }));
 
     manager.start();
@@ -207,7 +207,18 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     manager.reconcile();
     expect(manager.activeReaderCount()).toBe(2);
 
+    // Stream drops while hosts.json is corrupt: retry timer stays armed (0 requests sent while corrupt),
+    // and recovers automatically once hosts.json is readable again (round 2 D1).
+    const reqsBeforeDrop = r1.indexRequests.length;
+    r1.latestStream()!.close();
+    await flushMicrotasks();
+    vi.advanceTimersByTime(HOST_INDEX_RETRY_INITIAL_MS);
+    await flushMicrotasks();
+    expect(r1.indexRequests).toHaveLength(reqsBeforeDrop);
+
     writeFileSync(home.hosts, savedJson, 'utf8');
+    vi.advanceTimersByTime(HOST_INDEX_RETRY_INITIAL_MS * 2);
+    await flushUntil(() => manager.getSnapshot().hosts.every((h) => h.loaded && !h.stale));
     const recovered = manager.getSnapshot();
     expect(recovered.runs.map((r) => r.id).sort()).toEqual(['r1', 'r2']);
     expect(recovered.hosts.every((h) => h.loaded && !h.stale)).toBe(true);
@@ -242,7 +253,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     expect(manager.getSnapshot().hosts[0]?.stale).toBe(false);
 
     manager.stop();
-    const restartedSup = new FakeReactiveSupervisor();
+    const restartedSup = new FakeReactiveSupervisor(home);
     restartedSup.setState('box-1', 'unreachable', { silent: true });
     const restarted = new HostRunsIndexManager(home, restartedSup, workspace.bus, { fetchHost: transport.fetchHost, streamIdleTimeoutMs: 0, backstopMs: 0 });
     managers.push(restarted);
@@ -551,7 +562,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     const closeRepo = makeTempDir('hsq-close-');
     addHost(closeHome, { id: 'real-box', sshAlias: 'real-box', label: 'Real Box' });
     const remote = await startTrackedRemoteHttpServer(makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('p1', { id: 'r1' })] }));
-    const closeSup = new FakeReactiveSupervisor();
+    const closeSup = new FakeReactiveSupervisor(closeHome);
     const closeBus = createMemoryWorkspaceEvents();
     const closeMgr = new HostRunsIndexManager(closeHome, closeSup, closeBus.bus);
     managers.push(closeMgr);

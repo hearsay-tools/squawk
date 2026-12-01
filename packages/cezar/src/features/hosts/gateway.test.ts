@@ -68,7 +68,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   it('preserves zero-host behavior: 404 on gateway routes and empty host list on /api/v1/hosts/projects', async () => {
     const { home, repoRoot, store } = rig.makeHomeAndStore();
     await registerProject(repoRoot, 'local', home);
-    const app = rig.makeApp(home, repoRoot, store, new FakeHostSupervisor());
+    const app = rig.makeApp(home, repoRoot, store, new FakeHostSupervisor(home));
 
     const gwRes = await apiRequest(app, '/api/v1/hosts/any-box/api/v1/health');
     expect(gwRes.status).toBe(404);
@@ -428,7 +428,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     const slowDeadline = new AbortController();
     const slowUp = await rig.startStubHttpServer((req) => { slowSockets.add(req.socket); slowDeadline.abort(); });
 
-    const supervisor = new FakeHostSupervisor();
+    const supervisor = new FakeHostSupervisor(home);
     for (const [id, label, state, port] of [
       ['fast', 'Fast Host', 'connected', fastUp.port], ['empty', 'Empty Host', 'connected', emptyUp.port],
       ['offline', 'Offline Host', 'paused', undefined], ['slow', 'Slow Host', 'connected', slowUp.port],
@@ -661,7 +661,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         },
       });
       const hotUp = await rig.startStubHttpServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); });
-      const hotSup = new FakeHostSupervisor();
+      const hotSup = new FakeHostSupervisor(home);
       addHost(home, { id: 'online-gw', sshAlias: 'online-gw', label: 'Online GW' });
       hotSup.setHost('online-gw', { state: 'connected', localPort: hotUp.port });
       hostsReads = 0;
@@ -748,5 +748,22 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     const res = await apiRequest(app, '/api/v1/hosts/swap-box/api/v1/health');
     expect(res.status).toBe(404);
     expect(remoteHits).toBe(0);
+  });
+
+  it('sends no request from GET /api/v1/hosts/projects when a host id was removed and re-added for another machine', async () => {
+    let oldHits = 0;
+    const oldRemote = await rig.startStubHttpServer((_req, res) => {
+      oldHits += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"projects":[],"bootProject":null}');
+    });
+    const { app, home } = await rig.makeHostApp('proj-swap', { state: 'connected', localPort: oldRemote.port });
+    removeHost(home, 'proj-swap');
+    addHost(home, { id: 'proj-swap', sshAlias: 'new-machine.internal', label: 'New Proj Box' });
+    const res = await apiRequest(app, '/api/v1/hosts/projects');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { hosts: Array<{ id: string; state: string; projects: unknown }> };
+    expect(body.hosts).toEqual([{ id: 'proj-swap', label: 'New Proj Box', state: 'unreachable', projects: [] }]);
+    expect(oldHits).toBe(0);
   });
 });

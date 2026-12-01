@@ -16,6 +16,7 @@ import { createApp } from '../../server/server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import type { ConnectedHostRequestOptions } from './gateway.ts';
 import { createHostsHttpRoute, type HostsHttpRouteOptions } from './index.ts';
+import { getHostById } from './registry.ts';
 import type { HostRoutesSupervisor } from './routes.ts';
 import type { HostIndexFetcher, HostIndexSupervisor } from './runs-index.ts';
 import {
@@ -62,9 +63,14 @@ export function makeRunsIndexSnapshot(
 
 export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSupervisor {
   private readonly snapshots = new Map<string, HostRuntimeSnapshot>();
+  private readonly fingerprints = new Map<string, string>();
   private readonly listeners = new Set<HostStateChangeListener>();
+  private readonly home: Home | undefined;
   readonly ensureCalls: string[] = [];
-  getTrackedFingerprint?: ((hostId: string) => string | undefined) | undefined;
+
+  constructor(home?: Home) {
+    this.home = home;
+  }
 
   onStateChange(listener: HostStateChangeListener): () => void {
     this.listeners.add(listener);
@@ -84,8 +90,17 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
     return snap?.state === 'connected' ? snap.localPort : undefined;
   }
 
+  getTrackedFingerprint(hostId: string): string | undefined {
+    return this.fingerprints.get(hostId);
+  }
+
+  trackEntry(entry: HostEntry): void {
+    this.fingerprints.set(entry.id, hostEntryFingerprint(entry));
+  }
+
   clearHost(hostId: string): void {
     this.snapshots.delete(hostId);
+    this.fingerprints.delete(hostId);
   }
 
   setState(
@@ -93,6 +108,10 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
     state: HostState,
     options: { localPort?: number | undefined; reason?: string | undefined; silent?: boolean | undefined } = {},
   ): void {
+    if (!this.fingerprints.has(hostId) && this.home) {
+      const entry = getHostById(this.home, hostId).host;
+      if (entry) this.fingerprints.set(hostId, hostEntryFingerprint(entry));
+    }
     const prev = this.snapshots.get(hostId);
     const updatedAt = '2026-12-01T00:00:00.000Z';
     const next: HostRuntimeSnapshot = {
@@ -129,8 +148,7 @@ export function asFingerprintSupervisor(
   base: FakeReactiveSupervisor,
   trackedEntries: readonly HostEntry[],
 ): FakeReactiveSupervisor {
-  const map = new Map(trackedEntries.map((entry) => [entry.id, hostEntryFingerprint(entry)]));
-  base.getTrackedFingerprint = (hostId: string) => map.get(hostId);
+  for (const entry of trackedEntries) base.trackEntry(entry);
   return base;
 }
 

@@ -30,12 +30,6 @@ import type {
   HostsRunsIndexResponse,
 } from '@open-mercato/cezar-contract/hosts';
 import type { ProcessUsage } from '@open-mercato/cezar-contract/runs';
-import {
-  workspaceReadyEventSchema,
-  workspaceRunDeletedEventSchema,
-  workspaceRunSummaryEventSchema,
-  workspaceUsageEventSchema,
-} from '@open-mercato/cezar-contract/workspace-events';
 import type {
   ServerPluginContext,
   ServerWorkspaceEventsPort,
@@ -58,11 +52,11 @@ import {
   HostIndexStore,
   HostStreamOverlay,
   SseEventParser,
+  clearTimer,
   createTimedAbort,
   mergeSortedHostStores,
   parseHostSnapshotInSlices,
-  parseJsonSafe,
-  parseProjectIdField,
+  parseWorkspaceSseEvent,
   type HostIndexChange,
   type ParsedSseEvent,
   type PreparedHostSnapshot,
@@ -157,11 +151,6 @@ interface TrackedHostIndex {
   readonly store: HostIndexStore;
   retryAttempt: number;
   retryTimer: ReturnType<typeof setTimeout> | undefined;
-}
-
-function clearTimer(timer: ReturnType<typeof setTimeout> | undefined): undefined {
-  if (timer !== undefined) clearTimeout(timer);
-  return undefined;
 }
 
 /**
@@ -425,7 +414,10 @@ export class HostRunsIndexManager {
   private handleStateChange(event: HostStateChangeEvent): void {
     if (!this.running) return;
     const loaded = getHostById(this.home, event.hostId);
-    if (loaded.httpWarning !== undefined) return;
+    if (loaded.httpWarning !== undefined) {
+      this.handleStateChangeDuringRegistryWarning(event);
+      return;
+    }
     const entry = loaded.host;
     if (!entry) {
       const hadHost = this.hosts.has(event.hostId);
@@ -455,13 +447,31 @@ export class HostRunsIndexManager {
       tracked.state = admitted.state;
     }
 
+    this.markDisconnected(tracked, prevState, prevStale);
+  }
+
+  private handleStateChangeDuringRegistryWarning(event: HostStateChangeEvent): void {
+    const tracked = this.hosts.get(event.hostId);
+    if (!tracked) return;
+    const prevState = event.previousState ?? tracked.state;
+    const prevStale = tracked.stale;
+    tracked.state = event.state;
+    if (event.state === 'connected' && event.localPort !== undefined) {
+      tracked.stale = true;
+      if (!this.readers.has(event.hostId)) this.scheduleRetry(tracked);
+      this.emitImmediately(event.hostId, true, prevState !== event.state || !prevStale);
+      return;
+    }
+    this.markDisconnected(tracked, prevState, prevStale);
+  }
+
+  private markDisconnected(tracked: TrackedHostIndex, prevState: HostState, prevStale: boolean): void {
     // Host is not connected: abort reader, clear retry timer, keep last rows and mark stale.
-    this.stopReader(event.hostId);
+    this.stopReader(tracked.id);
     tracked.retryTimer = clearTimer(tracked.retryTimer);
     tracked.retryAttempt = 0;
     tracked.stale = true;
-    const indexChanged = !prevStale || prevState !== tracked.state;
-    this.emitImmediately(event.hostId, true, indexChanged);
+    this.emitImmediately(tracked.id, true, !prevStale || prevState !== tracked.state);
   }
 
   private ensureTrackedForStateEvent(entry: HostEntry): TrackedHostIndex {
@@ -622,13 +632,19 @@ export class HostRunsIndexManager {
       const wasFresh = !tracked.stale;
       tracked.stale = true;
       if (wasFresh) this.emitImmediately(tracked.id, false, true);
+      if (verified.reason === 'registry-warning') {
+        this.scheduleRetry(tracked);
+      }
       return;
     }
 
     const wasFresh = !tracked.stale;
     tracked.stale = true;
     if (wasFresh) this.emitImmediately(tracked.id, false, true);
+    this.scheduleRetry(tracked);
+  }
 
+  private scheduleRetry(tracked: TrackedHostIndex): void {
     const delayMs = Math.min(
       this.opts.retryMaxMs,
       this.opts.retryInitialMs * (2 ** Math.min(10, tracked.retryAttempt)),
@@ -638,9 +654,18 @@ export class HostRunsIndexManager {
     tracked.retryTimer = setTimeout(() => {
       tracked.retryTimer = undefined;
       if (!this.running || this.hosts.get(tracked.id) !== tracked) return;
-      const retryPort = this.checkAdmissionForRequest(tracked);
-      if (retryPort !== undefined) {
-        this.startReader(tracked, retryPort);
+      const verified = verifySavedHostConnected(this.home, tracked.id, tracked.fingerprint, this.supervisor);
+      if (verified.ok) {
+        this.startReader(tracked, verified.localPort);
+        return;
+      }
+      if (verified.reason === 'missing' || verified.reason === 'fingerprint-mismatch') {
+        this.dropHost(tracked.id);
+        this.emitImmediately(tracked.id, true, true);
+        return;
+      }
+      if (verified.reason === 'registry-warning') {
+        this.scheduleRetry(tracked);
       }
     }, delayMs);
     tracked.retryTimer.unref();
@@ -677,42 +702,43 @@ export class HostRunsIndexManager {
   }
 
   private handleSseEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, sse: ParsedSseEvent): void {
-    switch (sse.event) {
+    const parsed = parseWorkspaceSseEvent(sse);
+    switch (parsed.type) {
+      case 'invalid-ready':
+        reader.readyTimer = clearTimer(reader.readyTimer);
+        reader.abort.abort();
+        return;
       case 'ready':
-        this.handleReadyEvent(tracked, reader, sse.data);
+        this.handleReadyEvent(tracked, reader, parsed.generation, parsed.seq);
         return;
-      case 'run-summary':
-        this.handleRunSummaryEvent(tracked, reader, sse.data);
-        return;
-      case 'run-deleted':
-        this.handleRunDeletedEvent(tracked, reader, sse.data);
+      case 'change':
+        this.applyStreamChange(tracked, reader, parsed.change);
         return;
       case 'usage':
-        this.handleUsageEvent(tracked, reader, sse.data);
+        this.handleUsageEvent(tracked, reader, parsed.project, parsed.usage);
         return;
       case 'project-removed':
-        this.handleProjectRemovedEvent(tracked, reader, sse.data);
+        this.handleProjectRemovedEvent(tracked, reader, parsed.projectId);
         return;
-      case 'project-added':
-      case 'project-ready':
+      case 'project-refresh':
         this.triggerSnapshotRefresh(tracked, reader);
         return;
-      default:
+      case 'ignore':
         return;
     }
   }
 
-  private handleReadyEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
+  private handleReadyEvent(
+    tracked: TrackedHostIndex,
+    reader: ActiveHostReader,
+    generation: string,
+    seq: number,
+  ): void {
     reader.readyTimer = clearTimer(reader.readyTimer);
-    const parsed = workspaceReadyEventSchema.safeParse(parseJsonSafe(rawData));
-    if (!parsed.success) {
-      reader.abort.abort();
-      return;
-    }
     const firstReady = reader.overlay.generation === undefined;
-    const { generationChanged, missedFrames } = reader.overlay.onReady(parsed.data.generation, parsed.data.seq);
+    const { generationChanged, missedFrames } = reader.overlay.onReady(generation, seq);
     const snapshotDiffers = tracked.store.generation !== undefined
-      && tracked.store.generation !== parsed.data.generation;
+      && tracked.store.generation !== generation;
     if (firstReady || generationChanged || missedFrames || snapshotDiffers || !tracked.loaded) {
       this.triggerSnapshotRefresh(tracked, reader);
     } else if (tracked.stale) {
@@ -723,44 +749,23 @@ export class HostRunsIndexManager {
     }
   }
 
-  private handleRunSummaryEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
-    const parsed = workspaceRunSummaryEventSchema.safeParse(parseJsonSafe(rawData));
-    if (!parsed.success) return;
-    this.applyStreamChange(tracked, reader, {
-      type: 'run',
-      project: parsed.data.project,
-      seq: parsed.data.seq,
-      run: parsed.data.run,
-    });
-  }
-
-  private handleRunDeletedEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
-    const parsed = workspaceRunDeletedEventSchema.safeParse(parseJsonSafe(rawData));
-    if (!parsed.success) return;
-    this.applyStreamChange(tracked, reader, {
-      type: 'deleted',
-      project: parsed.data.project,
-      seq: parsed.data.seq,
-      id: parsed.data.id,
-    });
-  }
-
-  private handleUsageEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
-    const parsed = workspaceUsageEventSchema.safeParse(parseJsonSafe(rawData));
-    if (!parsed.success) return;
+  private handleUsageEvent(
+    tracked: TrackedHostIndex,
+    reader: ActiveHostReader,
+    project: string,
+    usage: Readonly<Record<string, ProcessUsage>>,
+  ): void {
     const loadedSameGen = tracked.loaded && tracked.store.generation === reader.overlay.generation;
     if (!loadedSameGen || reader.refreshInFlight) {
-      reader.pendingUsage.set(parsed.data.project, parsed.data.usage);
+      reader.pendingUsage.set(project, usage);
     }
-    if (loadedSameGen && tracked.store.applyUsage(parsed.data.project, parsed.data.usage)) {
+    if (loadedSameGen && tracked.store.applyUsage(project, usage)) {
       this.bumpVersion();
-      this.events.publishUsageDelta(tracked.id, parsed.data.project, parsed.data.usage);
+      this.events.publishUsageDelta(tracked.id, project, usage);
     }
   }
 
-  private handleProjectRemovedEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, rawData: string): void {
-    const projectId = parseProjectIdField(rawData);
-    if (!projectId) return;
+  private handleProjectRemovedEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, projectId: string): void {
     reader.overlay.dropProject(projectId);
     reader.pendingUsage.delete(projectId);
     if (reader.refreshInFlight) reader.removedProjectsDuringFetch.add(projectId);
