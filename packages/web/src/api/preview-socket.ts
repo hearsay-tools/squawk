@@ -1,4 +1,5 @@
 import { pageIsActive, subscribePageActivity } from './live-visibility'
+import { isHostPrefixed } from '@/lib/host-context'
 /**
  * Per-preview viewer socket for JPEG frames and input, separate from the shared topic bus.
  * Available locally and remotely. Two failed initial upgrades become blocked; an opened
@@ -37,6 +38,15 @@ export function connectPreview(
   scope: { projectId: string; runId: string },
   handlers: PreviewHandlers,
 ): PreviewConnection {
+  // Under a remote host prefix (`/h/<hostId>`), preview is disabled and must never open a socket
+  // against the page's own origin (spec § Out of scope & § Architecture 4, hearsay-tools/squawk#4540).
+  if (isHostPrefixed()) {
+    handlers.onTransport('blocked')
+    return {
+      send() {},
+      close() {},
+    }
+  }
   const path = `/api/v1/p/${encodeURIComponent(scope.projectId)}/runs/${encodeURIComponent(scope.runId)}/preview/ws`
   const url = (): string => `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${path}`
 

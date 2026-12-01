@@ -1,0 +1,191 @@
+import { cleanup, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { connectPreview } from '@/api/preview-socket'
+import { createTopicSocket } from '@/api/topic-socket'
+import { previewAvailable } from '@/lib/capabilities'
+import {
+  deriveHostIdFromApiBase,
+  getActiveHostId,
+  getMainApiBaseUrl,
+  getRouterBasename,
+  hostHomeHref,
+  hostProjectHref,
+  initHostContext,
+  isHostPrefixed,
+  parseHostFromPathname,
+  resetHostContextForTests,
+} from '@/lib/host-context'
+import { hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
+import {
+  LAST_LOCATION_STORAGE_KEY,
+  PROJECT_LOCATIONS_STORAGE_KEY,
+  readStoredLastLocation,
+  readStoredProjectLocation,
+  writeStoredLastLocation,
+  writeStoredProjectLocation,
+} from '@/lib/last-location'
+import { readStoredCollapsed, SIDEBAR_COLLAPSED_STORAGE_KEY, writeStoredCollapsed } from '@/lib/sidebar-collapse'
+import { alreadyReloadedFor, reloadForVersion } from '@/lib/version-reload'
+import {
+  readFollowupPrompt,
+  readFollowupSelection,
+  writeFollowupPrompt,
+  writeFollowupSelection,
+} from '@/routes/github/hand-to-agent-draft'
+import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
+import { FileEntryView } from '@/routes/task-git/file-preview'
+import { TaskLink } from '@/routes/task-thread/task-link'
+
+afterEach(() => {
+  cleanup()
+  resetDraft()
+  resetHostContextForTests()
+  localStorage.clear()
+  sessionStorage.clear()
+  vi.unstubAllGlobals()
+})
+
+describe('host-context derivation', () => {
+  it.each([
+    { label: 'local root', pathname: '/', expected: null },
+    { label: 'local project', pathname: '/p/demo/tasks/1', expected: null },
+    { label: 'lookalike prefix', pathname: '/hosts/remote-b', expected: null },
+    { label: 'host root without slash', pathname: '/h/remote-b', expected: { hostId: 'remote-b', basename: '/h/remote-b' } },
+    { label: 'host root with slash', pathname: '/h/remote-b/', expected: { hostId: 'remote-b', basename: '/h/remote-b' } },
+    { label: 'host deep route', pathname: '/h/remote-b/p/demo/tasks/1', expected: { hostId: 'remote-b', basename: '/h/remote-b' } },
+  ])('parses $label', ({ pathname, expected }) => {
+    expect(parseHostFromPathname(pathname)).toEqual(expected)
+  })
+
+  it.each([
+    { label: 'local default', pathname: '/p/demo/', mainApiBase: '', hostId: null, basename: undefined, apiBase: '', mainBase: '' },
+    { label: 'remote host', pathname: '/h/remote-b/p/demo/', mainApiBase: '', hostId: 'remote-b', basename: '/h/remote-b', apiBase: '/api/v1/hosts/remote-b', mainBase: '' },
+    { label: 'remote host with separate origin', pathname: '/h/remote-b/', mainApiBase: 'https://ops.example/sub/', hostId: 'remote-b', basename: '/h/remote-b', apiBase: 'https://ops.example/sub/api/v1/hosts/remote-b', mainBase: 'https://ops.example/sub' },
+  ])('initializes context for $label', ({ pathname, mainApiBase, hostId, basename, apiBase, mainBase }) => {
+    const result = initHostContext({ pathname, mainApiBase })
+    expect(result).toEqual({ hostId, basename, apiBase, mainApiBase: mainBase })
+    expect(getActiveHostId()).toBe(hostId)
+    expect(getRouterBasename()).toBe(basename)
+    expect(getMainApiBaseUrl()).toBe(mainBase)
+    expect(isHostPrefixed()).toBe(hostId !== null)
+    expect(deriveHostIdFromApiBase(apiBase)).toBe(hostId)
+  })
+
+  it('formats host home and project hrefs', () => {
+    expect(hostHomeHref(null)).toBe('/')
+    expect(hostHomeHref('remote-b')).toBe('/h/remote-b/')
+    expect(hostProjectHref(null, 'demo')).toBe('/p/demo/')
+    expect(hostProjectHref('remote-b', 'demo')).toBe('/h/remote-b/p/demo/')
+  })
+})
+
+describe('host-storage isolation', () => {
+  it('keeps local storage keys unchanged and prefixes remote keys from apiBase', () => {
+    expect(hostStorageKey(LAST_LOCATION_STORAGE_KEY)).toBe(LAST_LOCATION_STORAGE_KEY)
+    setApiBaseUrl('/api/v1/hosts/remote-b')
+    expect(hostStorageKey(LAST_LOCATION_STORAGE_KEY)).toBe(`cez-host:remote-b:${LAST_LOCATION_STORAGE_KEY}`)
+    expect(matchesHostStorageKey('cez-host:remote-b:cez-new-task-draft:demo', 'cez-new-task-draft', true)).toBe(true)
+    expect(matchesHostStorageKey('cez-new-task-draft:demo', 'cez-new-task-draft', true)).toBe(true)
+    expect(matchesHostStorageKey('cez-theme', 'cez-new-task-draft', true)).toBe(false)
+  })
+
+  it('isolates per-server client state across local, host a, and host b', () => {
+    // Local
+    writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/git' })
+    writeStoredProjectLocation({ projectId: 'demo', pathname: '/p/demo/skills' })
+    writeDraft({ ...readDraft('demo'), text: 'local draft', runner: 'claude', planFirst: true }, 'demo')
+    writeStoredCollapsed({ demo: true }, SIDEBAR_COLLAPSED_STORAGE_KEY)
+    writeFollowupSelection({ workflow: 'local-wf', skills: [] })
+    writeFollowupPrompt('https://github.com/o/r/issues/1', 'local prompt')
+    reloadForVersion('0.19.0', () => {})
+
+    // Host A
+    setApiBaseUrl('/api/v1/hosts/host-a')
+    expect(readStoredLastLocation()).toBeNull()
+    expect(readStoredProjectLocation('demo')).toBeNull()
+    expect(readDraft('demo').text).toBe('')
+    expect(readDraft('demo').planFirst).toBe(false)
+    expect(readStoredCollapsed(SIDEBAR_COLLAPSED_STORAGE_KEY)).toEqual({})
+    expect(readFollowupSelection().workflow).toBeNull()
+    expect(readFollowupPrompt('https://github.com/o/r/issues/1')).toBe('')
+    expect(alreadyReloadedFor('0.19.0')).toBe(false)
+
+    writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/tasks/a1' })
+    writeDraft({ ...readDraft('demo'), text: 'draft on a', runner: 'codex', model: 'gpt-5' }, 'demo')
+    writeFollowupSelection({ workflow: 'wf-a', skills: [{ id: 's-a' }] })
+
+    // Host B
+    setApiBaseUrl('/api/v1/hosts/host-b')
+    expect(readStoredLastLocation()).toBeNull()
+    expect(readDraft('demo').text).toBe('')
+    expect(readDraft('demo').runner).toBeNull()
+    writeDraft({ ...readDraft('demo'), text: 'draft on b', runner: 'pi' }, 'demo')
+
+    // Local keys remained exact bare keys
+    setApiBaseUrl('')
+    expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/demo/git')
+    expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain('/p/demo/skills')
+    expect(readDraft('demo').text).toBe('local draft')
+
+    // Host A still holds its own values
+    setApiBaseUrl('/api/v1/hosts/host-a')
+    expect(readDraft('demo').text).toBe('draft on a')
+    expect(readDraft('demo').model).toBe('gpt-5')
+    expect(readFollowupSelection().workflow).toBe('wf-a')
+  })
+})
+
+describe('sockets, preview, and router basename links under a host prefix', () => {
+  it('blocks topic WebSocket, preview socket, and preview capability under a host prefix', () => {
+    const wsCtor = vi.fn()
+    vi.stubGlobal('WebSocket', wsCtor)
+
+    expect(previewAvailable({ capabilities: { preview: true } })).toBe(true)
+
+    setApiBaseUrl('/api/v1/hosts/remote-b')
+    expect(previewAvailable({ capabilities: { preview: true } })).toBe(false)
+
+    const onRefused = vi.fn()
+    const socket = createTopicSocket(undefined, { onRefused })
+    const release = socket.subscribe('health', () => {})
+    expect(onRefused).toHaveBeenCalledTimes(1)
+    expect(wsCtor).not.toHaveBeenCalled()
+    release()
+
+    const onTransport = vi.fn()
+    const preview = connectPreview(
+      { projectId: 'demo', runId: 'run-1' },
+      { onFrame: () => {}, onMessage: () => {}, onTransport },
+    )
+    expect(onTransport).toHaveBeenCalledWith('blocked')
+    expect(wsCtor).not.toHaveBeenCalled()
+    preview.close()
+  })
+
+  it('prefixes TaskLink and ReaderLink href attributes with the router basename', () => {
+    initHostContext({ pathname: '/h/remote-b/p/demo/tasks/run-1' })
+    render(
+      <MemoryRouter basename="/h/remote-b" initialEntries={['/h/remote-b/p/demo/tasks/run-1']}>
+        <TaskLink href="/p/demo/tasks/run-1/files?path=README.md" internal>
+          README.md
+        </TaskLink>
+        <FileEntryView
+          runId="run-1"
+          displayPath="report.html"
+          documentPreview
+          readerHref="/p/demo/tasks/run-1/report?path=report.html"
+          entry={{ type: 'file', path: 'report.html', content: '<h1>hi</h1>', size: 11, binary: false, tooLarge: false }}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'README.md' }).getAttribute('href')).toBe(
+      '/h/remote-b/p/demo/tasks/run-1/files?path=README.md',
+    )
+    expect(screen.getByRole('link', { name: 'Open reader' }).getAttribute('href')).toBe(
+      '/h/remote-b/p/demo/tasks/run-1/report?path=report.html',
+    )
+  })
+})

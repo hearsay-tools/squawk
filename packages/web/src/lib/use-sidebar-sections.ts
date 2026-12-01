@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { hostStorageKey } from './host-storage'
 import { readStoredCollapsed, SIDEBAR_SECTIONS_STORAGE_KEY, writeStoredCollapsed, type SidebarCollapsed } from './sidebar-collapse'
 import type { BucketLabel } from './task-groups'
 
@@ -14,7 +15,7 @@ export function useSidebarSections(projectId: string | null) {
   const latest = useRef(collapsed)
   useEffect(() => {
     const receive = (event: Event) => {
-      if (event instanceof StorageEvent && event.key !== null && event.key !== SIDEBAR_SECTIONS_STORAGE_KEY) return
+      if (event instanceof StorageEvent && event.key !== null && event.key !== hostStorageKey(SIDEBAR_SECTIONS_STORAGE_KEY)) return
       const next = event instanceof CustomEvent
         ? event.detail as SidebarCollapsed
         : readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)

@@ -1,5 +1,7 @@
+import { hostStorageKey } from './host-storage'
+
 /**
- * The multi-project sidebar's per-project collapse map — per BROWSER, not per workspace.
+ * The multi-project sidebar's per-project collapse map — per BROWSER and per host.
  *
  * This used to live under `sidebar.collapsed` in `~/.cezar/ui-state.json`, which meant one
  * workspace-wide answer for every client at once: collapsing a group on the phone collapsed it on
@@ -28,7 +30,7 @@ export function normalizeCollapsed(raw: unknown): SidebarCollapsed {
 
 export function readStoredCollapsed(key = SIDEBAR_COLLAPSED_STORAGE_KEY): SidebarCollapsed {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(hostStorageKey(key))
     return raw === null ? {} : normalizeCollapsed(JSON.parse(raw))
   } catch {
     // Absent, private mode, or non-JSON — the defaults below still give every group an answer.
@@ -38,7 +40,7 @@ export function readStoredCollapsed(key = SIDEBAR_COLLAPSED_STORAGE_KEY): Sideba
 
 export function writeStoredCollapsed(collapsed: SidebarCollapsed, key = SIDEBAR_COLLAPSED_STORAGE_KEY): void {
   try {
-    localStorage.setItem(key, JSON.stringify(collapsed))
+    localStorage.setItem(hostStorageKey(key), JSON.stringify(collapsed))
   } catch {
     // Private mode / storage full — the collapse still applies for this page.
   }

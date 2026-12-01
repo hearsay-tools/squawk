@@ -1,3 +1,4 @@
+import { hostStorageKey } from '@/lib/host-storage'
 import type { PickedSkill } from '@/lib/skills'
 /**
  * Follow-up composer persistence (#408), localStorage-backed like `new-task-draft.ts` — the
@@ -40,7 +41,7 @@ function normalizeSelection(raw: unknown): FollowupSelection {
 
 export function readFollowupSelection(): FollowupSelection {
   try {
-    const stored = localStorage.getItem(SELECTION_KEY)
+    const stored = localStorage.getItem(hostStorageKey(SELECTION_KEY))
     return stored ? normalizeSelection(JSON.parse(stored)) : { ...EMPTY_SELECTION }
   } catch {
     return { ...EMPTY_SELECTION } // private mode / bad JSON — start clean, still works this session
@@ -49,7 +50,7 @@ export function readFollowupSelection(): FollowupSelection {
 
 export function writeFollowupSelection(next: FollowupSelection): void {
   try {
-    localStorage.setItem(SELECTION_KEY, JSON.stringify(next))
+    localStorage.setItem(hostStorageKey(SELECTION_KEY), JSON.stringify(next))
   } catch {
     // Storage disabled/full — the picker still works this session, just won't be remembered.
   }
@@ -58,7 +59,7 @@ export function writeFollowupSelection(next: FollowupSelection): void {
 /** Test isolation. */
 export function resetFollowupSelection(): void {
   try {
-    localStorage.removeItem(SELECTION_KEY)
+    localStorage.removeItem(hostStorageKey(SELECTION_KEY))
   } catch {
     // ignore
   }
@@ -69,7 +70,7 @@ const PROMPT_KEY_PREFIX = 'cez-followup-prompt:'
 /** An untouched item (never typed into, or already spent by a successful run) answers ''. */
 export function readFollowupPrompt(itemUrl: string): string {
   try {
-    return localStorage.getItem(PROMPT_KEY_PREFIX + itemUrl) ?? ''
+    return localStorage.getItem(hostStorageKey(PROMPT_KEY_PREFIX + itemUrl)) ?? ''
   } catch {
     return ''
   }
@@ -79,8 +80,9 @@ export function readFollowupPrompt(itemUrl: string): string {
  *  leaves no trace, so this store never grows unbounded with every item ever visited. */
 export function writeFollowupPrompt(itemUrl: string, prompt: string): void {
   try {
-    if (prompt === '') localStorage.removeItem(PROMPT_KEY_PREFIX + itemUrl)
-    else localStorage.setItem(PROMPT_KEY_PREFIX + itemUrl, prompt)
+    const key = hostStorageKey(PROMPT_KEY_PREFIX + itemUrl)
+    if (prompt === '') localStorage.removeItem(key)
+    else localStorage.setItem(key, prompt)
   } catch {
     // Storage disabled/full — the textarea still works this session, just won't be remembered.
   }

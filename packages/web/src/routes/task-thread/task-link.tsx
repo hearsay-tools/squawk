@@ -1,5 +1,5 @@
 import { useState, type ComponentPropsWithoutRef, type MouseEvent } from 'react'
-import { useInRouterContext, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router'
+import { useHref, useInRouterContext, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router'
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { useSplitWorkbench, type SplitWorkbench } from './preview/preview-state'
 
@@ -24,8 +24,9 @@ export function TaskLink({ href, children, internal, ...props }: Props) {
 function RoutedLink({ href, children, ...props }: ComponentPropsWithoutRef<'a'> & { href: string }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const resolvedHref = useHref(href)
   const workbench = useSplitWorkbench()
-  return <a {...props} href={href} data-streamdown="link" className={LINK} onClick={event => {
+  return <a {...props} href={resolvedHref} data-streamdown="link" className={LINK} onClick={event => {
     if (!revealInWorkbench(event, workbench, href)) followInApp(event, navigate, href, location)
   }}>{children}</a>
 }

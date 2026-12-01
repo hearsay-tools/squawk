@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
 
 import { useHealth } from '@/api/queries'
+import { isHostPrefixed } from './host-context'
 
 type HealthCapabilities = { capabilities?: Partial<HealthResponse['capabilities']> | undefined } | null | undefined
 
@@ -104,4 +105,13 @@ export function webhooksAvailable(health: HealthCapabilities): boolean {
 /** Webhooks availability from the last committed health payload. */
 export function useWebhooksAvailability(): FeatureAvailability {
   return webhooksAvailability(useLastKnownHealth())
+}
+
+/**
+ * Live preview is hidden under a remote host prefix (spec § Out of scope & § Architecture 4,
+ * hearsay-tools/squawk#4540): the preview socket targets the page's own host and the gateway
+ * forwards no WebSocket upgrades.
+ */
+export function previewAvailable(health: HealthCapabilities): boolean {
+  return !isHostPrefixed() && health?.capabilities?.preview === true
 }

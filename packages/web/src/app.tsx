@@ -6,6 +6,7 @@ import { GlobalEventsProvider } from './api/global-events'
 import { HomeRecoveryController } from './components/home-recovery-controller'
 import { createQueryClient } from './api/query-client'
 import { attachQueryIdle } from './lib/cez-idle'
+import { getRouterBasename } from './lib/host-context'
 import { ProjectRouteMatcherContext } from './lib/project-route-matcher'
 import { AppErrorBoundary } from './components/app-error-boundary'
 import { AppShellContainer } from './components/app-shell-container'
@@ -35,6 +36,7 @@ export function App() {
   // component body still yields exactly one client.
   const [queryClient] = useState(createQueryClient)
   useEffect(() => attachQueryIdle(queryClient), [queryClient])
+  const routerBasename = getRouterBasename()
 
   return (
     // Outermost, above every provider: a render error anywhere below leaves a failure surface
@@ -51,7 +53,7 @@ export function App() {
             {/* Beside ThemeProvider on purpose: appearance (accent/density) is the ui-state.json
                 half of the same boot contract — mirror pre-paints, server truth reconciles. */}
             <AppearanceProvider>
-              <BrowserRouter>
+              <BrowserRouter {...(routerBasename ? { basename: routerBasename } : {})}>
                 <LastLocationController />
                 {/* At the root for the same reason the event stream is: the sidebar, the task table
                     and an open run header all paint PR/issue chips, often the SAME ones, and each

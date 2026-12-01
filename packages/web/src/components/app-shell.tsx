@@ -15,7 +15,7 @@ import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
 import { SidebarViewTabs } from '@/components/sidebar-view-tabs'
-import { API_PREFIX } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-context'
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
@@ -588,7 +588,7 @@ function SidebarNavigationScope({ projectId, onNavigate, children }: {
   // endpoints explicitly; links and row navigation share this displayed project's identity.
   const scope = projectId === undefined ? inheritedScope : {
     projectId,
-    apiBase: `${API_PREFIX}/p/${encodeURIComponent(projectId)}`,
+    apiBase: `${getApiBaseUrl()}${API_PREFIX}/p/${encodeURIComponent(projectId)}`,
   }
   return <ProjectScopeContext.Provider value={scope}>
     <SidebarNavigateContext.Provider value={onNavigate}>{children}</SidebarNavigateContext.Provider>

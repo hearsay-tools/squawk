@@ -13,6 +13,7 @@ import {
 
 import { useHealth, useProjects, useRunsIndex, useRunsSearch } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
+import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate } from './lib/project-router'
 import { ActivityLoading } from './routes/activity/activity-loading'
@@ -283,6 +284,7 @@ function legacyBareRootRedirect(
     readStoredLastLocation(),
     projects.data,
     resolvedBoot ?? undefined,
+    { preserveRemovedProject: isHostPrefixed() },
   )
   if (restored !== null) return <Navigate to={restored} replace />
   return undefined

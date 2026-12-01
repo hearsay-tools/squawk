@@ -3,6 +3,7 @@ import type {
   WorkspaceLastLocation,
 } from '@open-mercato/cezar-api-client'
 
+import { hostStorageKey } from './host-storage'
 import { pathnameProjectId } from './project-router'
 
 export type LocationParts = Pick<Location, 'pathname' | 'search' | 'hash'>
@@ -21,7 +22,7 @@ export const LAST_LOCATION_STORAGE_KEY = 'cez-last-location'
 /** The stored value, unvalidated — `locationToRestore` is what decides whether it is usable. */
 export function readStoredLastLocation(): unknown {
   try {
-    const raw = localStorage.getItem(LAST_LOCATION_STORAGE_KEY)
+    const raw = localStorage.getItem(hostStorageKey(LAST_LOCATION_STORAGE_KEY))
     return raw === null ? null : JSON.parse(raw)
   } catch {
     // Absent, private mode, or a hand-edited non-JSON value — no remembered location.
@@ -31,7 +32,7 @@ export function readStoredLastLocation(): unknown {
 
 export function writeStoredLastLocation(location: WorkspaceLastLocation): void {
   try {
-    localStorage.setItem(LAST_LOCATION_STORAGE_KEY, JSON.stringify(location))
+    localStorage.setItem(hostStorageKey(LAST_LOCATION_STORAGE_KEY), JSON.stringify(location))
   } catch {
     // Private mode / storage full — navigation continues, the next launch just starts at boot.
   }
@@ -137,6 +138,7 @@ export function locationToRestore(
   value: unknown,
   registry: ProjectsResponse | undefined,
   bootProject: string | undefined,
+  options: { preserveRemovedProject?: boolean } = {},
 ): string | null {
   const location = parsedLastLocation(value)
   if (location === null) return null
@@ -145,7 +147,16 @@ export function locationToRestore(
     registry === undefined
       ? bootProject !== undefined && location.projectId === bootProject
       : projectIsUsable(location.projectId, registry)
-  if (!projectIsAvailable) return null
+  if (!projectIsAvailable) {
+    // Under a remote host prefix, a saved location whose project is no longer registered on that
+    // host still restores to its path so the route gate renders the host's project list with the
+    // existing "not registered here" notice (spec § State restore cases row 4).
+    const projectRemovedOnHost =
+      options.preserveRemovedProject === true &&
+      registry !== undefined &&
+      !registry.projects.some((entry) => entry.id === location.projectId)
+    if (!projectRemovedOnHost) return null
+  }
 
   return `${location.pathname}${location.search ?? ''}${location.hash ?? ''}`
 }
@@ -176,7 +187,7 @@ export const PROJECT_LOCATIONS_STORAGE_KEY = 'cez-project-locations'
 
 function readProjectLocations(): Record<string, unknown> {
   try {
-    const raw = localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)
+    const raw = localStorage.getItem(hostStorageKey(PROJECT_LOCATIONS_STORAGE_KEY))
     const value: unknown = raw === null ? null : JSON.parse(raw)
     return typeof value === 'object' && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
@@ -196,7 +207,7 @@ export function readStoredProjectLocation(projectId: string): unknown {
 export function writeStoredProjectLocation(location: WorkspaceLastLocation): void {
   try {
     localStorage.setItem(
-      PROJECT_LOCATIONS_STORAGE_KEY,
+      hostStorageKey(PROJECT_LOCATIONS_STORAGE_KEY),
       JSON.stringify({ ...readProjectLocations(), [location.projectId]: location }),
     )
   } catch {

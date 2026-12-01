@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from 'react'
 
-import { API_PREFIX, getApiScope, setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { API_PREFIX, getApiBaseUrl, getApiScope, setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 /**
  * The React face of the project scope (multi-project spec, step 3.1): components read
@@ -49,10 +49,15 @@ export function ProjectScopeProvider({
   // layout phase — before the passive effects where every request of the commit is made.
   useLayoutEffect(() => () => setApiScope(null), [])
 
+  const baseUrl = getApiBaseUrl()
   const value = useMemo<ProjectScope>(
-    // Built from the same prefix the request path uses — the version is one fact, not two.
-    () => (projectId === null ? UNSCOPED : { projectId, apiBase: `${API_PREFIX}/p/${encodeURIComponent(projectId)}` }),
-    [projectId],
+    // Built from the same prefix the request path uses — the version and host base are one fact.
+    () => (
+      projectId === null
+        ? { projectId: null, apiBase: `${baseUrl}${API_PREFIX}` }
+        : { projectId, apiBase: `${baseUrl}${API_PREFIX}/p/${encodeURIComponent(projectId)}` }
+    ),
+    [baseUrl, projectId],
   )
   return <ProjectScopeContext.Provider value={value}>{children}</ProjectScopeContext.Provider>
 }

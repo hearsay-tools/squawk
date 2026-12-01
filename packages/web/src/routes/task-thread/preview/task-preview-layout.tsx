@@ -6,6 +6,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { useHealth, useRun } from '@/api/queries'
 import { Button } from '@/components/ui/button'
+import { previewAvailable } from '@/lib/capabilities'
 
 import { worktreeRelative } from '../file-links'
 
@@ -33,7 +34,7 @@ export function TaskPreviewLayout() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
   const location = useLocation()
-  const enabled = useHealth().data?.capabilities?.preview === true
+  const enabled = previewAvailable(useHealth().data)
   // One pane per task: another task starts from its own saved pane (hearsay-tools/cezarion#2077),
   // else closed. Only the pane state resets, so moving between tasks never remounts the tab (the
   // run header keeps its per-run state across it).

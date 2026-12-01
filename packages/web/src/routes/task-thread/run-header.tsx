@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { deriveAttention } from '@/lib/attention'
+import { previewAvailable } from '@/lib/capabilities'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
 import { taskItemTabs, type TaskItemTab } from '@/lib/tasks-table'
@@ -451,7 +452,7 @@ export function RunHeader({
   const itemTabs = useMemo(() => taskItemTabs(run, repoBase), [run, repoBase])
   const activeItem = typeof tab === 'object' ? tab : null
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem)
-  const previewCapable = health.data?.capabilities?.preview === true
+  const previewCapable = previewAvailable(health.data)
   const previewToggle = headerPreviewToggle(run, previewCapable, false)
   const actionsKebab = (
     <ActionsKebab

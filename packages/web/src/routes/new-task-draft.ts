@@ -1,4 +1,5 @@
 import type { Runner } from '@open-mercato/cezar-api-client'
+import { hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
 import type { DraftTaskSource as TaskSource } from './new-task-form'
 
 /**
@@ -123,7 +124,8 @@ const STORAGE_KEY = 'cez-new-task-draft'
  * before this upgrade is still there after it. Only non-boot projects pay the suffix.
  */
 function storageKey(projectId: string | null): string {
-  return projectId === null ? STORAGE_KEY : `${STORAGE_KEY}:${projectId}`
+  const base = projectId === null ? STORAGE_KEY : `${STORAGE_KEY}:${projectId}`
+  return hostStorageKey(base)
 }
 
 /** Coerce arbitrary parsed JSON back into a NewTaskDraft, defaulting anything malformed — the
@@ -222,7 +224,7 @@ export function resetDraft(): void {
   stored.clear()
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key === STORAGE_KEY || key.startsWith(`${STORAGE_KEY}:`)) localStorage.removeItem(key)
+      if (matchesHostStorageKey(key, STORAGE_KEY, true)) localStorage.removeItem(key)
     }
   } catch {
     // ignore
