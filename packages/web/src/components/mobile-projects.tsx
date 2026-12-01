@@ -5,7 +5,7 @@ import { AddProjectMenu } from '@/components/add-project-menu'
 import { CheckIcon, FolderPlusIcon, LayersIcon, Settings2Icon, SunMoonIcon, WrenchIcon, XIcon } from '@/components/design-icons'
 import { ProjectMenu } from '@/components/sidebar-project-header'
 import { ProjectStateWords } from '@/components/project-state-words'
-import { DrawerHostsContent, type RailHostsData } from '@/components/rail-hosts'
+import { DrawerHostsContent, DrawerHostsWarning, type RailHostsData } from '@/components/rail-hosts'
 import { StatusDot } from '@/components/status-dot'
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { SignalPill, signalPillSegments } from '@/components/signal-pill'
@@ -175,6 +175,7 @@ export function DrawerProjects({ nav, currentProjectId, onNavigate }: {
       ) : (
         <div role="group" data-slot="drawer-projects-group" aria-labelledby="drawer-projects-label" className="flex flex-col gap-[2px] px-[8px] pb-[8px]">
           {activeRows}
+          <DrawerHostsWarning warning={nav.hostsData?.warning} />
         </div>
       )}
       <div data-slot="drawer-workspace" className="flex flex-col gap-[2px] border-t border-border px-[8px] py-[8px]">

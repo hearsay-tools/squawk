@@ -5,19 +5,38 @@ import type { HostState, HostSummary } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
-import { getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
-import { syncMainHostState, useHostConnection } from './host-connection'
+import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
+import { onHostStateCheckNeeded, syncMainHostState, useHostConnection } from './host-connection'
 import { invalidateLiveReads } from './live-coordinator'
 import { usePageActive } from './live-visibility'
 import { queryKeys, workspaceQueryKeys } from './query-keys'
 
 const OFFLINE_POLL_MS = 3_000
+const HOSTS_REFRESH_MS = 30_000
 
 /** Query keys for requests that always address the main server, even under `/h/<hostId>`. */
 export const mainQueryKeys = {
+  health: ['main', 'health'] as const,
   hosts: ['main', 'hosts'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,
   uiState: ['main', 'workspace', 'ui-state'] as const,
+}
+
+/**
+ * Main server health (version + update hint) when mounted under `/h/<hostId>`.
+ * At the local root, `useHealth()` already reads the main server so this stays disabled.
+ */
+export function useMainHealth(enabled: boolean) {
+  const pageActive = usePageActive()
+  return useQuery({
+    queryKey: mainQueryKeys.health,
+    queryFn: ({ signal }) => getMainHealth({ signal }),
+    enabled,
+    staleTime: HOSTS_REFRESH_MS,
+    refetchOnWindowFocus: enabled,
+    // S5 replaces this 30 s interval with a main-server workspace event.
+    refetchInterval: liveRefetchInterval(enabled && pageActive ? HOSTS_REFRESH_MS : false),
+  })
 }
 
 /** Saved hosts and their live supervisor states from the main server (`GET /api/v1/hosts`). */
@@ -26,15 +45,20 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
   const pageActive = usePageActive()
   const connection = useHostConnection()
   const activeHostId = getActiveHostId()
-  const shouldPoll = enabled && pollWhileOffline && pageActive && connection.offline
+  const intervalMs = !enabled || !pageActive
+    ? false
+    : pollWhileOffline && connection.offline
+      ? OFFLINE_POLL_MS
+      : HOSTS_REFRESH_MS
 
   const query = useQuery({
     queryKey: mainQueryKeys.hosts,
     queryFn: ({ signal }) => getMainHosts({ signal }),
     enabled,
     staleTime: 10_000,
-    refetchInterval: liveRefetchInterval(shouldPoll ? OFFLINE_POLL_MS : false),
-    refetchOnWindowFocus: enabled && isHostPrefixed(),
+    // S5 replaces this 30 s interval with a main-server workspace event.
+    refetchInterval: liveRefetchInterval(intervalMs),
+    refetchOnWindowFocus: enabled,
   })
 
   useEffect(() => {
@@ -48,16 +72,25 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
 
 /**
  * Local projects plus each saved host's state and project list from the main server
- * (`GET /api/v1/hosts/projects`). One request at the root and under every host prefix.
+ * (`GET /api/v1/hosts/projects`). Refreshes every 30 s and on window focus at the root and under
+ * every prefix ONLY when at least one host is saved; with zero hosts it performs one read at load.
  */
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
+  const pageActive = usePageActive()
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: ({ signal }) => getMainHostsProjects({ signal }),
     enabled,
-    staleTime: 30_000,
+    staleTime: HOSTS_REFRESH_MS,
     retry: false,
+    refetchOnWindowFocus: (query) => enabled && (query.state.data?.hosts.length ?? 0) > 0,
+    // S5 replaces this 30 s interval with a main-server workspace event.
+    refetchInterval: (query) => {
+      if (!enabled || !pageActive) return false
+      if ((query.state.data?.hosts.length ?? 0) === 0) return false
+      return liveRefetchInterval(HOSTS_REFRESH_MS)
+    },
   })
 }
 
@@ -71,8 +104,10 @@ export function useMainWorkspaceUiState(enabled: boolean) {
 }
 
 /**
- * When the active remote host recovers from an offline state to `connected`, invalidate active
- * remote queries and wake finite live polling so the cockpit updates without a reload.
+ * Coordinates host-state refreshes with the active host connection edges:
+ * - On any gateway host error trigger, reads `GET /api/v1/hosts` from the main server at once.
+ * - On an offline edge, refreshes `hostsProjects` once.
+ * - On an online recovery edge, invalidates active remote queries and `hostsProjects` once.
  */
 export function useHostRecoverySync(): void {
   const queryClient = useQueryClient()
@@ -80,11 +115,20 @@ export function useHostRecoverySync(): void {
   const wasOffline = useRef(false)
 
   useEffect(() => {
+    if (!isHostPrefixed()) return
+    return onHostStateCheckNeeded(() => {
+      void queryClient.refetchQueries({ queryKey: mainQueryKeys.hosts, exact: true })
+    })
+  }, [queryClient])
+
+  useEffect(() => {
     if (hostId === null) {
       wasOffline.current = false
       return
     }
-    if (wasOffline.current && !offline) {
+    if (!wasOffline.current && offline) {
+      void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
+    } else if (wasOffline.current && !offline) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.health })
       void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
@@ -104,7 +148,7 @@ export interface ActiveHostStatus {
   gatewayCode: ReturnType<typeof useHostConnection>['gatewayCode']
 }
 
-/** Resolved offline status for the active remote host, combining gateway errors and `/api/v1/hosts`. */
+/** Resolved offline status for the active remote host, combining main-server state and gateway errors. */
 export function useActiveHostStatus(): ActiveHostStatus | null {
   const activeHostId = getActiveHostId()
   const connection = useHostConnection()
@@ -124,8 +168,6 @@ export function useActiveHostStatus(): ActiveHostStatus | null {
     }
   }
 
-  // Prefer the main server's exact non-connected state (e.g. `connecting`, `needs-node`,
-  // `cannot-persist`, `paused`) when available; otherwise fall back to the gateway error code.
   const exactState =
     summary && summary.state !== 'connected'
       ? summary.state

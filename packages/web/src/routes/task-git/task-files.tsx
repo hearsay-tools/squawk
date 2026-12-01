@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '@/api/client'
+import { isHostGatewayOfflineError } from '@/api/host-connection'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
@@ -18,7 +19,7 @@ import { TaskFileScope } from '../task-thread/task-file-scope'
 import { LinkedFilePreview } from './linked-file-preview'
 import { FilesTree } from './files-tree'
 import { FolderMemoryContext, useFilesViewGeneration, useFilesViewMemory } from './files-view-memory'
-import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
+import { gitTabRunFallback } from './git-tab-loading'
 import { selectedFile, setSelectedFile } from './selected-file'
 
 /** URL selection is the source of truth: bookmarks, reload and Back select the same file. */
@@ -26,8 +27,8 @@ export function TaskFilesRoute() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
   const generation = useFilesViewGeneration()
-  if (run.isPending) return <GitTabLoading tab="files" />
-  if (run.isError) return <GitTabLoadError tab="files" error={run.error} />
+  const fallback = gitTabRunFallback('files', run)
+  if (fallback || !run.data) return fallback
   return <TaskFileScope runId={run.data.id}><FilesView key={`${run.data.id}:${generation}`} run={run.data} /></TaskFileScope>
 }
 
@@ -86,10 +87,11 @@ function FilesView({ run }: { run: ApiRun }) {
     next.delete('path'); next.delete('artifact'); next.set(key, value)
     setQuery(next)
   }
-  const refused = root.isError && root.error instanceof ApiError && root.error.status === 409
+  const rootShowError = root.isError && (!root.data || !isHostGatewayOfflineError(root.error))
+  const refused = rootShowError && root.error instanceof ApiError && root.error.status === 409 && !isHostGatewayOfflineError(root.error)
   const previewSettled = usePreviewSettled(run.id, selected, artifactId, conflict)
   const memory = useFilesViewMemory(run.id, !root.isPending && previewSettled)
-  return <ReadingPage route="task-files" density={filesDensity(root.isError)} flushPadding>
+  return <ReadingPage route="task-files" density={filesDensity(rootShowError)} flushPadding>
     <RunHeader run={run} tab="files" />
     <form className="flex min-w-0 gap-2 px-4 pt-[22px] md:px-9" onSubmit={event => { event.preventDefault(); if (filePath.trim()) select('path', filePath.trim()) }}>
       <label className="relative min-w-0 flex-1">
@@ -105,7 +107,7 @@ function FilesView({ run }: { run: ApiRun }) {
       treeClassName="rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto md:overscroll-contain"
       tree={<>
         <h2 className="sr-only">Worktree files</h2>
-        {root.isPending ? <p data-slot="files-loading" className="py-4 text-xs">Loading files…</p> : root.isError ? <CenteredState icon={refused ? <FolderTreeIcon /> : <TriangleAlertIcon size={16} />} tone={refused ? 'neutral' : 'danger'} heading="h2" title={refused ? 'No files to browse' : 'Could not load the files'} subtitle={root.error.message} /> : <FolderMemoryContext.Provider value={memory.folders}><FilesTree runId={run.id} selected={selected} onSelect={path => select('path', path)} /></FolderMemoryContext.Provider>}
+        {root.isPending ? <p data-slot="files-loading" className="py-4 text-xs">Loading files…</p> : rootShowError ? <CenteredState icon={refused ? <FolderTreeIcon /> : <TriangleAlertIcon size={16} />} tone={refused ? 'neutral' : 'danger'} heading="h2" title={refused ? 'No files to browse' : 'Could not load the files'} subtitle={root.error.message} /> : <FolderMemoryContext.Provider value={memory.folders}><FilesTree runId={run.id} selected={selected} onSelect={path => select('path', path)} /></FolderMemoryContext.Provider>}
         <PublishedArtifactsSection artifacts={artifacts} artifactId={artifactId} onSelect={id => select('artifact', id)} />
       </>}
     >

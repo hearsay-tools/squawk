@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { ChevronDownIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
+import { isHostPrefixed } from '@/lib/host-context'
 import { cn } from '@/lib/utils'
 import { productCommand } from '@/lib/product-name'
 import { cliOf, shellQuote } from '@/lib/automation-cli'
@@ -22,6 +23,7 @@ import type { AutomationDraft } from './editor-draft'
  */
 export function CopyAsCliCard({ draft, saveLabel, editing }: { draft: AutomationDraft; saveLabel: string; editing: boolean }) {
   const projectId = useActiveProjectId()
+  const hostPrefixed = isHostPrefixed()
   const origin = window.location.origin
   const line = useMemo(() => {
     const command = cliOf(draft)
@@ -37,6 +39,17 @@ export function CopyAsCliCard({ draft, saveLabel, editing }: { draft: Automation
   useEffect(() => () => clearTimeout(timer.current), [])
   // A new line is not the one that was copied.
   useEffect(() => setState('idle'), [line])
+
+  if (hostPrefixed) {
+    return (
+      <section aria-labelledby="copy-as-cli-heading" data-slot="copy-as-cli" className="min-w-0 max-w-full overflow-hidden rounded-xl border border-card-edge bg-card shadow-card px-4 py-3.5">
+        <h2 id="copy-as-cli-heading" className="text-[13px] font-medium text-muted-foreground">Copy as CLI</h2>
+        <p data-slot="copy-as-cli-remote-note" className="mbs-2 text-xs break-words text-muted-foreground">
+          Run automation CLI commands on that machine.
+        </p>
+      </section>
+    )
+  }
 
   const copy = async () => {
     clearTimeout(timer.current)

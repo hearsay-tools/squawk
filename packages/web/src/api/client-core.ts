@@ -283,6 +283,8 @@ async function fetchOrThrow(url: string, init?: RequestInit): Promise<Response> 
       void clone.text().then((body) => {
         observeGatewayResponse(url, response, parseJson(body))
       }).catch(() => {})
+    } else if (response.status >= 400 && response.status < 500) {
+      observeGatewayResponse(url, response)
     }
     return response
   } catch (cause) {

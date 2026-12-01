@@ -5,7 +5,6 @@ import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/r
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
-import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import {
@@ -183,12 +182,6 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
       // Branch classes follow run state (issue 08): a finish, a delete or a reclaim moves them.
       queryClient.invalidateQueries({ queryKey: queryKeys.repoBranches }),
       queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.providerStatus }),
-      ...(isHostPrefixed()
-        ? [
-            queryClient.invalidateQueries({ queryKey: mainQueryKeys.hosts }),
-            queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects }),
-          ]
-        : []),
       // GitHub edits never enter this stream. Reconnect (including server restart) must
       // invalidate every project's list, leaving inactive caches stale until revisited.
       // Restrict this to list keys: comments/checks/search have separate cache policies.
@@ -784,6 +777,10 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             void indexSync.reconcile({ hold: true })
           } else if (name !== 'checkout-progress' && name !== 'automation-change') {
             void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
+            const cachedHosts = queryClient.getQueryData<{ hosts?: unknown[] }>(mainQueryKeys.hostsProjects)
+            if ((cachedHosts?.hosts?.length ?? 0) > 0) {
+              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
+            }
           }
           // A new project may hold runs no frame named; a removed one leaves the index whole,
           // with no request.

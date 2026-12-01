@@ -239,6 +239,39 @@ function RemoteHostProjectsList({
   )
 }
 
+/** Warning indicator when `<config>/hosts.json` cannot be parsed (shown with or without hosts). */
+export function RailHostsWarning({ warning, expanded }: { warning?: string | undefined; expanded: boolean }) {
+  if (!warning) return null
+  if (expanded) {
+    return (
+      <p data-slot="rail-hosts-warning" role="alert" className={cn('mt-1 px-1.5 py-1 text-xs text-muted-foreground', TEXT_IN)}>
+        {warning}
+      </p>
+    )
+  }
+  return (
+    <span
+      data-slot="rail-hosts-warning"
+      role="status"
+      aria-label={warning}
+      title={warning}
+      className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-[8px] text-muted-foreground"
+    >
+      <AlertCircleIcon className="size-4" aria-hidden="true" />
+    </span>
+  )
+}
+
+/** Warning notice for mobile drawer when `<config>/hosts.json` cannot be parsed. */
+export function DrawerHostsWarning({ warning }: { warning?: string | undefined }) {
+  if (!warning) return null
+  return (
+    <p data-slot="drawer-hosts-warning" role="alert" className="px-[10px] py-1 text-xs text-muted-foreground">
+      {warning}
+    </p>
+  )
+}
+
 /**
  * Multi-host project list for the desktop rail when at least one remote host is saved.
  * Renders "This server" first, then each saved host in alphabetical order.
@@ -302,11 +335,7 @@ export function RailHostsContent({
         )
       })}
 
-      {expanded && hostsData.warning ? (
-        <p data-slot="rail-hosts-warning" className={cn('mt-1 px-1.5 py-1 text-xs text-muted-foreground', TEXT_IN)}>
-          {hostsData.warning}
-        </p>
-      ) : null}
+      <RailHostsWarning warning={hostsData.warning} expanded={expanded} />
     </>
   )
 }
@@ -455,11 +484,7 @@ export function DrawerHostsContent({
           </div>
         )
       })}
-      {hostsData.warning ? (
-        <p data-slot="drawer-hosts-warning" className="px-[10px] py-1 text-xs text-muted-foreground">
-          {hostsData.warning}
-        </p>
-      ) : null}
+      <DrawerHostsWarning warning={hostsData.warning} />
     </div>
   )
 }

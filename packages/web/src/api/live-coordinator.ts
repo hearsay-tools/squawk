@@ -98,6 +98,8 @@ export function createLiveCoordinator() {
       void clone.text().then((text) => {
         try { observeGatewayResponse(url, response, JSON.parse(text)) } catch { /* non-JSON */ }
       }).catch(() => {})
+    } else if (response.status >= 400 && response.status < 500) {
+      observeGatewayResponse(url, response)
     }
     return response
   }

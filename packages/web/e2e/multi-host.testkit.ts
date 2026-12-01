@@ -91,36 +91,49 @@ export async function waitForHostState(mainOrigin: string, hostId: string, expec
   )
 }
 
-/** Record every WebSocket URL opened and any fetch hitting main-server task routes while under `/h/`. */
-export async function withHostIsolationSpies(browser: AgentBrowser, work: () => Promise<void>): Promise<void> {
+export interface HostNetworkLog {
+  apiPaths: string[]
+  webSockets: string[]
+  flush: () => Promise<void>
+}
+
+/**
+ * Record every browser network request (`/api/v1/*`) and every WebSocket created via Chrome CDP
+ * (`Network.enable`) while `work` runs under a host prefix. Covers fetch, EventSource, workers,
+ * and document subresources.
+ */
+export async function withHostNetworkTrace(
+  browser: AgentBrowser,
+  work: (log: HostNetworkLog) => Promise<void>,
+): Promise<void> {
   const currentUrl = browser.url()
-  await browser.withCdp(async (request) => {
+  await browser.withCdp(async (request, subscribe) => {
     const { targetInfos } = await request('Target.getTargets')
     const page =
       targetInfos.find((t: { type: string; url: string }) => t.type === 'page' && t.url === currentUrl)
       ?? targetInfos.find((t: { type: string }) => t.type === 'page')
-    if (!page) throw new Error('No page target for multi-host spies')
+    if (!page) throw new Error('No page target for multi-host network trace')
     const { sessionId } = await request('Target.attachToTarget', { targetId: page.targetId, flatten: true })
+    const log: HostNetworkLog = {
+      apiPaths: [],
+      webSockets: [],
+      // Drain buffered CDP events sent while synchronous AgentBrowser commands ran.
+      flush: async () => { await request('Runtime.evaluate', { expression: '0' }, sessionId) },
+    }
+    const unsubscribe = subscribe((event) => {
+      if (event.sessionId !== sessionId) return
+      if (event.method === 'Network.webSocketCreated' && typeof event.params?.url === 'string') {
+        log.webSockets.push(event.params.url)
+      } else if (event.method === 'Network.requestWillBeSent' && typeof event.params?.request?.url === 'string') {
+        const pathname = new URL(event.params.request.url).pathname
+        if (pathname.startsWith('/api/v1/')) log.apiPaths.push(pathname)
+      }
+    })
     try {
-      await request('Page.enable', {}, sessionId)
-      const { identifier } = await request('Page.addScriptToEvaluateOnNewDocument', {
-        source: `(() => {
-          window.__openedWebSockets = []; window.__mainTaskRequests = [];
-          const NativeWS = globalThis.WebSocket;
-          globalThis.WebSocket = class extends NativeWS {
-            constructor(url, protocols) { window.__openedWebSockets.push(String(url)); super(url, protocols); }
-          };
-          const nativeFetch = globalThis.fetch.bind(globalThis);
-          globalThis.fetch = (input, init) => {
-            const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-            const p = new URL(raw, location.origin).pathname;
-            if (location.pathname.startsWith('/h/') && (p.startsWith('/api/v1/runs') || p.startsWith('/api/v1/p/'))) window.__mainTaskRequests.push(p);
-            return nativeFetch(input, init);
-          };
-        })()`,
-      }, sessionId)
-      try { await work() } finally { await request('Page.removeScriptToEvaluateOnNewDocument', { identifier }, sessionId) }
+      await request('Network.enable', {}, sessionId)
+      await work(log)
     } finally {
+      unsubscribe()
       await request('Target.detachFromTarget', { sessionId })
     }
   })

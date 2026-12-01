@@ -100,7 +100,6 @@ const GATEWAY_CODE_TO_STATE: Partial<Record<HostGatewayErrorCode, Exclude<HostSt
   'host-identity-changed': 'identity-changed',
   'host-several-servers': 'several-servers',
   'host-paused': 'paused',
-  'host-unexpected-redirect': 'unreachable',
 }
 
 /** Map a gateway error code to its host state, or `null` for non-offline protocol errors. */
@@ -115,13 +114,9 @@ export function hostOfflineMessage(opts: {
   hostId: string
   hostLabel: string
   state: Exclude<HostState, 'connected'>
-  gatewayCode?: HostGatewayErrorCode | undefined
 }): string {
-  const { hostId, hostLabel, state, gatewayCode } = opts
+  const { hostId, hostLabel, state } = opts
   const suffix = 'Showing last known data — not live.'
-  if (gatewayCode === 'host-unexpected-redirect') {
-    return `${hostLabel} returned an unexpected redirect. ${suffix}`
-  }
   switch (state) {
     case 'connecting':
       return `Connecting to ${hostLabel}. ${suffix}`

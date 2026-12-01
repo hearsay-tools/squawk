@@ -131,20 +131,22 @@ value counts), except inside `[data-persisted-draft]` (a draft store that writes
 
 **Multi-host cockpit (`/h/<hostId>/…`, hearsay-tools/squawk#4540):** `packages/web/src/lib/host-context.ts`
 owns the active host parsed once from `window.location.pathname`, setting the API base to
-`/api/v1/hosts/<hostId>` and the router `basename` to `/h/<hostId>`. Per-server browser state uses
-`hostStorageKey` (`packages/web/src/lib/host-storage.ts`, derived from `getApiBaseUrl()`, keeping
-bare keys for the local server). Under a host prefix, topic and preview WebSockets stay closed,
-preview chrome hides through `previewAvailable` (`packages/web/src/lib/capabilities.ts`), and
-appearance reads/writes go through the main server (`mainCez` in `packages/web/src/api/client-core.ts`).
-Cross-host UI reuses existing primitives: `HostStatePill` (`packages/web/src/components/host-state-pill.tsx`,
-built on `Pill` + `StatusDot` via `hostStatePresentation`), `HostOfflineBanner`
-(`packages/web/src/components/host-offline-banner.tsx`, same banner chrome as `ProviderBanner`, with
-a `Not live` `Pill` in `RunHeader` and pulse suppression via `data-host-live="false"`),
+`/api/v1/hosts/<hostId>` and the router `basename` to `/h/<hostId>`. Per-server browser state
+(including reference-status session caches) uses `hostStorageKey` (`packages/web/src/lib/host-storage.ts`,
+derived from `getApiBaseUrl()`, keeping bare keys for the local server). Under a host prefix, topic
+and preview WebSockets stay closed, preview chrome hides through `previewAvailable`
+(`packages/web/src/lib/capabilities.ts`), `CopyAsCliCard` shows a remote note instead of copying a
+main-server command, and appearance plus version/update notices read the main server (`mainCez` in
+`packages/web/src/api/client-core.ts`). Cross-host UI reuses existing primitives: `HostStatePill`
+(`packages/web/src/components/host-state-pill.tsx`, built on `Pill` + `StatusDot` via
+`hostStatePresentation`), `HostOfflineBanner` (`packages/web/src/components/host-offline-banner.tsx`,
+same banner chrome as `ProviderBanner`, with a `Not live` `Pill` in `RunHeader`, shared pulse
+suppression in `StatusDot` under an offline host, and `data-host-live="false"` on the shell),
 `UnknownHostRoute` (`packages/web/src/routes/unknown-host.tsx`, `ReadingPage` + `CenteredState`),
 and `RailHostsContent` / `DrawerHostsContent` (`packages/web/src/components/rail-hosts.tsx`, showing
 `"This server"` first and saved hosts alphabetically with plain `<a>` links across hosts; zero saved
-hosts keeps the local rail unchanged). Non-admin surfaces never show `sshAlias`, `reason`, `port`,
-or `installId`.
+hosts keeps the local rail unchanged while still surfacing a corrupt `hosts.json` warning).
+Non-admin surfaces never show `sshAlias`, `reason`, `port`, or `installId`.
 
 ## Activity view
 

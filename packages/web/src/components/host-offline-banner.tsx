@@ -9,10 +9,14 @@ import { Button } from '@/components/ui/button'
 import { hostOfflineMessage, hostStatePresentation } from '@/lib/host-state'
 import { cn } from '@/lib/utils'
 
+function formatCheckTime(date: Date): string {
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
 /**
- * Shown in the shell's banner row while viewing a remote host (`/h/<hostId>/…`) whose gateway
- * answers `host-unreachable` or a `409` host state (spec § Architecture 4,
- * hearsay-tools/squawk#4540).
+ * Shown in the shell's banner row while viewing a remote host (`/h/<hostId>/…`) whose main-server
+ * state is non-connected (or after two consecutive `host-unreachable` gateway errors; spec §
+ * Architecture 4, hearsay-tools/squawk#4540).
  *
  * Keeps the last data the cockpit holds visible below and marks it as not live. Leaves
  * automatically when the host connects again, without a reload.
@@ -21,7 +25,7 @@ export function HostOfflineBanner() {
   const status = useActiveHostStatus()
   const queryClient = useQueryClient()
   const [checking, setChecking] = useState(false)
-  const [checkedFeedback, setCheckedFeedback] = useState<{ label: string; count: number } | null>(null)
+  const [checkedFeedback, setCheckedFeedback] = useState<{ label: string; time: string; count: number } | null>(null)
   const isOffline = Boolean(status?.offline)
 
   useEffect(() => {
@@ -36,7 +40,6 @@ export function HostOfflineBanner() {
     hostId: status.hostId,
     hostLabel: status.hostLabel,
     state,
-    gatewayCode: status.gatewayCode ?? undefined,
   })
 
   const onRetry = async () => {
@@ -48,7 +51,7 @@ export function HostOfflineBanner() {
       try {
         await getHealth()
       } catch {
-        // Gateway error updates the host-connection store automatically.
+        // Gateway error triggers host-state sync automatically.
       }
       await queryClient.refetchQueries({ queryKey: mainQueryKeys.hosts, exact: true })
       invalidateLiveReads()
@@ -58,7 +61,8 @@ export function HostOfflineBanner() {
       const latestState = freshHosts?.hosts.find((host) => host.id === status.hostId)?.state ?? state
       if (latestState !== 'connected') {
         const latestLabel = hostStatePresentation(latestState).label
-        setCheckedFeedback((prev) => ({ label: latestLabel, count: (prev?.count ?? 0) + 1 }))
+        const time = formatCheckTime(new Date())
+        setCheckedFeedback((prev) => ({ label: latestLabel, time, count: (prev?.count ?? 0) + 1 }))
       } else {
         setCheckedFeedback(null)
       }
@@ -73,7 +77,6 @@ export function HostOfflineBanner() {
       data-host-id={status.hostId}
       data-host-state={state}
       role={presentation.bannerTone === 'danger' ? 'alert' : 'status'}
-      aria-live="polite"
       className={cn(
         'flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-1.5 text-sm text-foreground',
         presentation.bannerTone === 'danger' ? 'bg-destructive/10' : 'bg-muted/50',
@@ -82,11 +85,19 @@ export function HostOfflineBanner() {
       <HostStatePill state={state} className="shrink-0" />
       <span className="min-w-0 flex-1 [overflow-wrap:break-word]">
         {message}
-        {checkedFeedback ? (
-          <span data-slot="host-retry-feedback" className="ml-2 text-xs text-muted-foreground">
-            Checked just now — still {checkedFeedback.label}.
-          </span>
-        ) : null}
+        <span
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-slot="host-retry-feedback"
+          className={checkedFeedback ? 'ml-2 text-xs text-muted-foreground' : 'sr-only'}
+        >
+          {checkedFeedback ? (
+            <span key={checkedFeedback.count}>
+              Still {checkedFeedback.label} ({checkedFeedback.time}).
+            </span>
+          ) : null}
+        </span>
       </span>
       <Button
         type="button"

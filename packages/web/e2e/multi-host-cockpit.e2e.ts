@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
-import { initFixtureGitRepo, waitForHostState, withHostIsolationSpies, writeFakeSshBinary } from './multi-host.testkit'
+import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
 // fixture-server starts: 2
 
 let root: string
@@ -121,7 +121,9 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     )
     expect(remoteHref).toBe(`/h/remote-b/p/${remoteProjectId}/`)
 
-    await withHostIsolationSpies(browser, async () => {
+    const ALLOWED_MAIN_API = new Set(['/api/v1/hosts', '/api/v1/hosts/projects', '/api/v1/workspace/ui-state', '/api/v1/health'])
+
+    await withHostNetworkTrace(browser, async (net) => {
       // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).
       browser.click(`[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] a`)
       browser.waitForFunction(`location.pathname.startsWith('/h/remote-b/p/${remoteProjectId}/')`)
@@ -149,40 +151,50 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-options"] button') !== null`)
       browser.click('[data-slot="ask-card"] [data-slot="ask-options"] button')
 
-      // Wait for the remote run to finish and open the Changes tab to confirm the remote diff (`notes.md`).
+      // Wait for the remote run to finish, then test offline resilience ON SESSION with unsent composer input.
       browser.waitForFunction(
         `document.body.textContent.includes('All complete') || document.querySelector('[data-slot="review-strip"]') !== null`,
       )
-      browser.click(`a[href="/h/remote-b/p/${remoteProjectId}/tasks/${runId}/changes"]`)
-      browser.waitForFunction(`document.body.textContent.includes('notes.md')`)
+      browser.click('[data-slot="composer"] textarea')
+      browser.fill('[data-slot="composer"] textarea', 'Keep this draft while offline')
 
-      // Zero WebSockets opened and zero requests hit main server's own task routes.
-      expect(browser.evaluate(`window.__openedWebSockets`)).toEqual([])
-      expect(browser.evaluate(`window.__mainTaskRequests`)).toEqual([])
-      const mainRuns = await getJson<unknown[]>(`${mainOrigin}/api/v1/p/${mainProjectId}/runs`)
-      expect(mainRuns).toEqual([])
-      const remoteRuns = await getJson<Array<{ id: string }>>(`${remoteOrigin}/api/v1/p/${remoteProjectId}/runs`)
-      expect(remoteRuns.map((run) => run.id)).toContain(runId)
-
-      // 4. Drop the tunnel -> offline banner + Not live pill while last diff data stays on screen.
+      // 4. Drop the tunnel on Session -> offline banner + Not live pill while Session & unsent draft stay mounted.
       writeFileSync(downFile, 'down', 'utf8')
       browser.waitForFunction(`document.querySelector('[data-slot="host-offline-banner"]') !== null`)
       expect(browser.text('[data-slot="host-offline-banner"]')).toContain('Remote Lab')
       expect(browser.text('[data-slot="host-offline-banner"]')).toContain('not live')
       expect(browser.count('[data-slot="host-not-live-pill"]')).toBeGreaterThanOrEqual(1)
-      expect(browser.text('main')).toContain('notes.md')
+      expect(browser.evaluate(`document.querySelector('[data-slot="composer"] textarea')?.value`)).toBe('Keep this draft while offline')
 
-      // Bring tunnel back -> banner clears automatically without a reload.
+      // Bring tunnel back -> banner clears automatically without a reload and composer text survives.
       rmSync(downFile, { force: true })
       browser.waitForFunction(`document.querySelector('[data-slot="host-offline-banner"]') === null`)
       expect(browser.count('[data-slot="host-not-live-pill"]')).toBe(0)
+      expect(browser.evaluate(`document.querySelector('[data-slot="composer"] textarea')?.value`)).toBe('Keep this draft while offline')
+
+      // Open Changes tab to confirm the remote diff (`notes.md`).
+      browser.click(`a[href="/h/remote-b/p/${remoteProjectId}/tasks/${runId}/changes"]`)
+      browser.waitForFunction(`document.body.textContent.includes('notes.md')`)
+
+      // Real CDP network proof: zero WebSockets and every /api/v1 request under /h/remote-b/
+      // either went through /api/v1/hosts/remote-b/ or hit only the 4 main-server endpoints.
+      await net.flush()
+      expect(net.webSockets).toEqual([])
+      expect(net.apiPaths.some((p) => p.startsWith('/api/v1/hosts/remote-b/api/v1/'))).toBe(true)
+      const strayMainCalls = net.apiPaths.filter(
+        (p) => !p.startsWith('/api/v1/hosts/remote-b/') && !ALLOWED_MAIN_API.has(p),
+      )
+      expect(strayMainCalls).toEqual([])
+      expect(await getJson<unknown[]>(`${mainOrigin}/api/v1/p/${mainProjectId}/runs`)).toEqual([])
+      expect((await getJson<Array<{ id: string }>>(`${remoteOrigin}/api/v1/p/${remoteProjectId}/runs`)).map((r) => r.id)).toContain(runId)
 
       // 5. Unknown host page lists saved hosts and sends nothing to another host.
       browser.goto(`${mainOrigin}/h/no-such-host/p/any/`)
       browser.waitForFunction(`document.querySelector('[data-route="unknown-host"]') !== null`)
       expect(browser.text('[data-route="unknown-host"]')).toContain('isn’t a saved host')
       expect(browser.text('[data-route="unknown-host"]')).toContain('Remote Lab')
-      expect(browser.evaluate(`window.__openedWebSockets`)).toEqual([])
+      await net.flush()
+      expect(net.webSockets).toEqual([])
     })
   }, 120_000)
 })

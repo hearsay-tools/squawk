@@ -6,13 +6,17 @@ import { deriveHostIdFromApiBase, getActiveHostId } from '@/lib/host-context'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 
 /**
- * Tracks live gateway connection state for the active remote host (spec § Architecture 4,
+ * Tracks live connection state for the active remote host (spec § Architecture 4,
  * hearsay-tools/squawk#4540).
  *
- * Updated whenever any HTTP request to `/api/v1/hosts/<hostId>/api/v1/*` answers with a gateway
- * error (`hostGatewayErrorResponseSchema`) or succeeds (`2xx`), and synchronized with the main
- * server's `GET /api/v1/hosts` status snapshot so the offline banner appears immediately on
- * tunnel drop and clears automatically on reconnect without a page reload.
+ * Single source of truth: the main server's host state (`GET /api/v1/hosts`).
+ * - A `409` host-state error from the gateway carries that state directly and marks the host
+ *   offline at once.
+ * - A `502 host-unreachable` triggers an immediate main-server state read; it marks the host
+ *   offline on its own only after two consecutive failures (so one upstream blip followed by a
+ *   `200` never flashes the banner or triggers a recovery invalidation storm).
+ * - Protocol errors (`host-unexpected-redirect`, `host-nested-gateway-unsupported`) and remote
+ *   application errors (e.g. `404`) never mark the host offline.
  */
 
 export interface HostConnectionSnapshot {
@@ -30,34 +34,42 @@ const CONNECTED_SNAPSHOT: HostConnectionSnapshot = {
 }
 
 let currentHostId: string | null = null
-let currentGatewayCode: HostGatewayErrorCode | null = null
+let currentGateway409Code: HostGatewayErrorCode | null = null
 let currentGatewayErrorAt = 0
+let consecutiveUnreachable = 0
 let currentReportedState: HostState | null = null
 let cachedSnapshot: HostConnectionSnapshot = CONNECTED_SNAPSHOT
 
 const listeners = new Set<() => void>()
+const stateCheckListeners = new Set<(hostId: string) => void>()
 
 function recompute(): void {
   const activeHostId = getActiveHostId()
   if (activeHostId === null) {
     currentHostId = null
-    currentGatewayCode = null
+    currentGateway409Code = null
+    currentGatewayErrorAt = 0
+    consecutiveUnreachable = 0
     currentReportedState = null
     cachedSnapshot = CONNECTED_SNAPSHOT
     return
   }
   if (currentHostId !== activeHostId) {
     currentHostId = activeHostId
-    currentGatewayCode = null
+    currentGateway409Code = null
+    currentGatewayErrorAt = 0
+    consecutiveUnreachable = 0
     currentReportedState = null
   }
-  const gatewayOffline = currentGatewayCode !== null && hostStateFromGatewayError(currentGatewayCode) !== null
   const stateOffline = currentReportedState !== null && currentReportedState !== 'connected'
+  const code409Offline = currentGateway409Code !== null
+  const unreachableOffline = consecutiveUnreachable >= 2
+  const gatewayCode = currentGateway409Code ?? (unreachableOffline ? 'host-unreachable' : null)
   cachedSnapshot = {
     hostId: activeHostId,
-    gatewayCode: currentGatewayCode,
+    gatewayCode,
     reportedState: currentReportedState,
-    offline: gatewayOffline || stateOffline,
+    offline: stateOffline || code409Offline || unreachableOffline,
   }
 }
 
@@ -75,10 +87,22 @@ function emit(): void {
   for (const listener of [...listeners]) listener()
 }
 
+function notifyStateCheckNeeded(hostId: string): void {
+  for (const listener of [...stateCheckListeners]) listener(hostId)
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
+  }
+}
+
+/** Subscribe to immediate main-server host-state check triggers from gateway errors. */
+export function onHostStateCheckNeeded(listener: (hostId: string) => void): () => void {
+  stateCheckListeners.add(listener)
+  return () => {
+    stateCheckListeners.delete(listener)
   }
 }
 
@@ -94,22 +118,48 @@ export function parseHostGatewayErrorCode(parsedBody: unknown): HostGatewayError
   return result.success ? result.data.code : null
 }
 
+/** True when `error` carries a host-offline gateway error code (`502 host-unreachable` or `409` host state). */
+export function isHostGatewayOfflineError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'string' && hostStateFromGatewayError(code as HostGatewayErrorCode) !== null
+}
+
+/**
+ * True when a run query failure should replace the task view with an error screen:
+ * always when no cached run exists or when the server returned `404`; never when a cached run is
+ * already on screen and a background refetch hit a transient/gateway failure.
+ */
+export function shouldShowRunLoadError(run: { isError: boolean; data?: unknown; error?: unknown }): boolean {
+  if (!run.isError) return false
+  if (!run.data) return true
+  return typeof run.error === 'object' && run.error !== null && (run.error as { status?: unknown }).status === 404
+}
+
 /** Record an offline-class gateway error observed for `hostId`. */
 export function reportHostGatewayError(hostId: string, code: HostGatewayErrorCode): void {
   if (hostId !== getActiveHostId()) return
-  if (hostStateFromGatewayError(code) === null) return
+  const mapped = hostStateFromGatewayError(code)
+  if (mapped === null) return
   currentHostId = hostId
-  currentGatewayCode = code
-  currentGatewayErrorAt = Date.now()
+  if (code === 'host-unreachable') {
+    consecutiveUnreachable += 1
+    if (consecutiveUnreachable >= 2) currentGatewayErrorAt = Date.now()
+  } else {
+    currentGateway409Code = code
+    currentGatewayErrorAt = Date.now()
+  }
   emit()
+  notifyStateCheckNeeded(hostId)
 }
 
 /** Record a successful `2xx` gateway response for `hostId`, clearing any offline mark. */
 export function reportHostConnected(hostId: string): void {
   if (hostId !== getActiveHostId()) return
   currentHostId = hostId
-  currentGatewayCode = null
+  currentGateway409Code = null
   currentGatewayErrorAt = 0
+  consecutiveUnreachable = 0
   currentReportedState = 'connected'
   emit()
 }
@@ -124,8 +174,9 @@ export function syncMainHostState(hostId: string, state: HostState, dataUpdatedA
   currentHostId = hostId
   currentReportedState = state
   if (state === 'connected' && dataUpdatedAt > currentGatewayErrorAt) {
-    currentGatewayCode = null
+    currentGateway409Code = null
     currentGatewayErrorAt = 0
+    consecutiveUnreachable = 0
   }
   emit()
 }
@@ -138,9 +189,7 @@ export function observeGatewayResponse(url: string, response: Response, parsedEr
   const activeHostId = getActiveHostId()
   if (activeHostId === null) return
   const gatewayPrefix = `/api/v1/hosts/${encodeURIComponent(activeHostId)}/api/v1/`
-  const idx = url.indexOf(gatewayPrefix)
-  if (idx === -1) {
-    // Also check normalized apiBase match (e.g. direct hostId derivation).
+  if (!url.includes(gatewayPrefix)) {
     const maybeBase = url.split('/api/v1/')[0] ?? ''
     if (deriveHostIdFromApiBase(maybeBase) !== activeHostId) return
   }
@@ -150,7 +199,15 @@ export function observeGatewayResponse(url: string, response: Response, parsedEr
   }
   if (response.status === 502 || response.status === 409) {
     const code = parseHostGatewayErrorCode(parsedErrorBody)
-    if (code !== null) reportHostGatewayError(activeHostId, code)
+    if (code !== null) {
+      reportHostGatewayError(activeHostId, code)
+      return
+    }
+  }
+  // A non-gateway error (e.g. remote 404 or 400) proves the tunnel reached the remote server.
+  if (response.status >= 400 && response.status < 500) {
+    consecutiveUnreachable = 0
+    emit()
   }
 }
 
@@ -166,8 +223,9 @@ export function useHostOffline(): boolean {
 /** Reset module state for test isolation. */
 export function resetHostConnectionForTests(): void {
   currentHostId = null
-  currentGatewayCode = null
+  currentGateway409Code = null
   currentGatewayErrorAt = 0
+  consecutiveUnreachable = 0
   currentReportedState = null
   cachedSnapshot = CONNECTED_SNAPSHOT
 }

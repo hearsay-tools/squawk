@@ -1,3 +1,5 @@
+import { getActiveHostId } from '@/lib/host-context'
+import { hostStorageKey } from '@/lib/host-storage'
 import { isReferenceStatus } from '@/lib/reference-status'
 import type { GithubRefStatusData, ReferenceStatus } from '@open-mercato/cezar-api-client'
 
@@ -60,12 +62,34 @@ export const REMEMBERED_CONFLICTS_STORAGE_KEY = 'cez.reference-conflicts.v1'
 /**
  * Remember last-known status per reference across changing batch keys. Only forge answers
  * populate it; failures retain the prior value and its stale indication.
+ * Hydrated lazily per active host so `initHostContext` runs before sessionStorage is read.
  */
 export const rememberedStatuses = new Map<string, ReferenceStatus>(restoreRememberedStatuses())
 /** Bounded like the server's own caches. Insertion-ordered, so the least recently learned goes. */
 const REMEMBERED_MAX = 1000
 
+/**
+ * Remember only known conflicts. Remove resolved conflicts on false answers; absence means
+ * unknown.
+ */
+export const rememberedConflicts = new Set<string>(restoreRememberedConflicts())
+
+let hydratedHostKey: string | null = getActiveHostId() ?? '__local__'
+
+function ensureRememberedHydrated(): void {
+  const currentHostKey = getActiveHostId() ?? '__local__'
+  if (hydratedHostKey === currentHostKey) return
+  hydratedHostKey = currentHostKey
+  clearTimeout(rememberedSave)
+  rememberedSave = undefined
+  rememberedStatuses.clear()
+  for (const [k, v] of restoreRememberedStatuses()) rememberedStatuses.set(k, v)
+  rememberedConflicts.clear()
+  for (const k of restoreRememberedConflicts()) rememberedConflicts.add(k)
+}
+
 export function rememberStatus(key: string, status: ReferenceStatus): void {
+  ensureRememberedHydrated()
   if (rememberedStatuses.get(key) === status) return
   // Re-inserted rather than overwritten, so a status still being looked at stays young in the
   // eviction order.
@@ -79,13 +103,8 @@ export function rememberStatus(key: string, status: ReferenceStatus): void {
   scheduleRememberedSave()
 }
 
-/**
- * Remember only known conflicts. Remove resolved conflicts on false answers; absence means
- * unknown.
- */
-export const rememberedConflicts = new Set<string>(restoreRememberedConflicts())
-
 export function rememberConflict(key: string, conflicting: boolean): void {
+  ensureRememberedHydrated()
   if (rememberedConflicts.has(key) === conflicting) return
   if (conflicting) {
     rememberedConflicts.add(key)
@@ -101,10 +120,10 @@ export function rememberConflict(key: string, conflicting: boolean): void {
   scheduleRememberedSave()
 }
 
-/** Exported for tests: it runs once at module load, which is not a moment a test can observe. */
+/** Exported for tests: reads the active host's persisted status slot from sessionStorage. */
 export function restoreRememberedStatuses(): [string, ReferenceStatus][] {
   try {
-    const raw = globalThis.sessionStorage?.getItem(REMEMBERED_STORAGE_KEY)
+    const raw = globalThis.sessionStorage?.getItem(hostStorageKey(REMEMBERED_STORAGE_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -126,7 +145,7 @@ export function restoreRememberedStatuses(): [string, ReferenceStatus][] {
  *  the file is best-effort in every direction. */
 export function restoreRememberedConflicts(): string[] {
   try {
-    const raw = globalThis.sessionStorage?.getItem(REMEMBERED_CONFLICTS_STORAGE_KEY)
+    const raw = globalThis.sessionStorage?.getItem(hostStorageKey(REMEMBERED_CONFLICTS_STORAGE_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -141,14 +160,16 @@ function scheduleRememberedSave(): void {
   // Coalesced: a table's worth of statuses arrives as one response and would otherwise stringify
   // the whole map once per reference.
   if (rememberedSave !== undefined) return
+  const statusesKey = hostStorageKey(REMEMBERED_STORAGE_KEY)
+  const conflictsKey = hostStorageKey(REMEMBERED_CONFLICTS_STORAGE_KEY)
   rememberedSave = setTimeout(() => {
     rememberedSave = undefined
     try {
-      globalThis.sessionStorage?.setItem(REMEMBERED_STORAGE_KEY, JSON.stringify([...rememberedStatuses]))
+      globalThis.sessionStorage?.setItem(statusesKey, JSON.stringify([...rememberedStatuses]))
       // One timer, two slots: both are written by the same responses, so a second scheduler would
       // only mean a second stringify pass over the same arrival.
       globalThis.sessionStorage?.setItem(
-        REMEMBERED_CONFLICTS_STORAGE_KEY,
+        conflictsKey,
         JSON.stringify([...rememberedConflicts]),
       )
     } catch {
@@ -160,13 +181,14 @@ function scheduleRememberedSave(): void {
 /** Test-only: the memory is module-level AND persisted, so one case's statuses would leak into
  *  the next — and, without clearing the store, into the next run of the suite. */
 export function __clearRememberedStatusesForTests(): void {
+  hydratedHostKey = null
   rememberedStatuses.clear()
   rememberedConflicts.clear()
   clearTimeout(rememberedSave)
   rememberedSave = undefined
   try {
-    globalThis.sessionStorage?.removeItem(REMEMBERED_STORAGE_KEY)
-    globalThis.sessionStorage?.removeItem(REMEMBERED_CONFLICTS_STORAGE_KEY)
+    globalThis.sessionStorage?.removeItem(hostStorageKey(REMEMBERED_STORAGE_KEY))
+    globalThis.sessionStorage?.removeItem(hostStorageKey(REMEMBERED_CONFLICTS_STORAGE_KEY))
   } catch {
     // Nothing to clear.
   }
@@ -236,6 +258,7 @@ function recordAskedReference(
   ref: ReferenceStatusRequest,
   result: ReferenceStatusResult,
 ): void {
+  ensureRememberedHydrated()
   const key = refStatusKey(ref)
   // Whatever this request says, the last thing we learned about this reference stands until
   // a NEWER answer replaces it.

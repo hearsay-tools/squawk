@@ -4,6 +4,7 @@ import {
   hostsProjectsResponseSchema,
 } from '@open-mercato/cezar-api-client/contract/hosts'
 import type {
+  HealthResponse,
   HostsListResponse,
   HostsProjectsResponse,
   SetWorkspaceUiStateInput,
@@ -15,6 +16,13 @@ import { init, mainCez, unwrap, unwrapValidated, type ReadOptions } from './clie
  * Main-server API calls that always address the cockpit's main server regardless of any active
  * `/h/<hostId>` prefix (spec § Architecture 4, hearsay-tools/squawk#4540).
  */
+
+export async function getMainHealth(opts?: ReadOptions): Promise<HealthResponse> {
+  return unwrap(
+    await mainCez.api.v1.health.$get({}, init(opts)),
+    '/health',
+  )
+}
 
 export async function getMainHosts(opts?: ReadOptions): Promise<HostsListResponse> {
   return unwrapValidated(

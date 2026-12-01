@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react'
 import { LoaderCircleIcon, SearchXIcon } from 'lucide-react'
 import { TriangleAlertIcon } from '@/components/design-icons'
 import { Link } from '@/lib/project-router'
 
 import { ApiError } from '@/api/client'
+import { shouldShowRunLoadError } from '@/api/host-connection'
 import { CenteredState } from '@/components/centered-state'
 import { ReadingPage } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
@@ -26,6 +28,17 @@ export function GitTabLoading({ tab }: { tab: GitTab }) {
       />
     </ReadingPage>
   )
+}
+
+/** Return the loading/error fallback for a git tab's run query, or `null` when cached data can render. */
+export function gitTabRunFallback(
+  tab: GitTab,
+  run: { isPending: boolean; isError: boolean; data?: unknown; error: Error | null },
+): ReactNode | null {
+  if (run.isPending) return <GitTabLoading tab={tab} />
+  if (shouldShowRunLoadError(run)) return <GitTabLoadError tab={tab} error={run.error!} />
+  if (!run.data) return <GitTabLoading tab={tab} />
+  return null
 }
 
 /** The run fetch failed — same grammar as the thread route's error state (task-thread.tsx),

@@ -17,9 +17,11 @@ import { orderHosts } from '@/lib/host-state'
 export function UnknownHostRoute({
   hostId,
   hosts,
+  warning,
 }: {
   hostId: string
   hosts: readonly HostSummary[]
+  warning?: string | undefined
 }) {
   const ordered = orderHosts(hosts)
 
@@ -32,9 +34,16 @@ export function UnknownHostRoute({
         subtitle={
           ordered.length > 0
             ? 'This Squawk doesn’t have a saved host by that id. Choose a saved host below, or open this server:'
-            : 'This Squawk doesn’t have a saved host by that id, and no remote hosts are saved yet.'
+            : warning
+              ? 'This Squawk could not load saved hosts.'
+              : 'This Squawk doesn’t have a saved host by that id, and no remote hosts are saved yet.'
         }
       >
+        {warning ? (
+          <p data-slot="unknown-host-warning" role="alert" className="mx-auto max-w-sm rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            {warning}
+          </p>
+        ) : null}
         {ordered.length > 0 ? (
           <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
             <ul data-slot="saved-hosts" className="flex w-full flex-col gap-1.5 text-left">

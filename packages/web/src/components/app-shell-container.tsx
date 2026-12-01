@@ -4,7 +4,8 @@ import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
 import { useHostOffline } from '@/api/host-connection'
-import { useMainHostsProjects } from '@/api/hosts'
+import { useMainHealth, useMainHostsProjects } from '@/api/hosts'
+import { isHostPrefixed } from '@/lib/host-context'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
 import type { RailHostsData } from '@/components/rail-hosts'
@@ -154,12 +155,20 @@ function shellBreadcrumb(
 }
 
 function toRailHostsData(response: HostsProjectsResponse | undefined): RailHostsData | undefined {
-  if (!response || response.hosts.length === 0) return undefined
+  if (!response || (response.hosts.length === 0 && !response.warning)) return undefined
   return {
     localProjects: response.local.projects,
     hosts: response.hosts,
     warning: response.warning,
   }
+}
+
+function shellBundleVersion(
+  shellHealth: HealthResponse | undefined,
+  mainHealth: HealthResponse | undefined,
+): { version: string | null; latestVersion: string | null } {
+  const source = isHostPrefixed() ? mainHealth : shellHealth
+  return { version: source?.version ?? null, latestVersion: source?.latestVersion ?? null }
 }
 
 function shellMobileProjects(
@@ -228,6 +237,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const projectId = useActiveProjectId()
   const health = useHealth()
+  const mainHealth = useMainHealth(isHostPrefixed())
   // Read here, at the shell, so the runners list is in the cache before any runner picker opens.
   const runners = useRunners()
   const lastKnownHealth = useRef<HealthResponse | undefined>(undefined)
@@ -296,7 +306,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     registry,
     health.data,
   )
-  const version = shellHealth?.version ?? null
+  const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
   const hostOffline = useHostOffline()
 
   return (
@@ -307,7 +317,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
         breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects)}
         version={version}
-        latestVersion={shellHealth?.latestVersion ?? null}
+        latestVersion={latestVersion}
         // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
         // the chips: the nav must not claim a GitHub tab it cannot back. The Tools menu's
         // forge note says why it is absent.
