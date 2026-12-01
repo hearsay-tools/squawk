@@ -31,6 +31,7 @@ import {
   ApiError,
   continueRun,
   editQueuedMessage,
+  formatApiError,
   getArchivedRuns,
   getArtifact,
   getArtifactMetadata,
@@ -433,7 +434,7 @@ export function usePinRun(address?: ProjectAddress) {
   return useMutation({
     mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
       pinRun(runAddress(id, address), pinned),
-    onError: (error: Error) => toast(`Could not update pin. ${error.message} Please retry.`, { tone: 'danger' }),
+    onError: (error: Error) => toast(`Could not update pin. ${formatApiError(error)} Please retry.`, { tone: 'danger' }),
     // Capture before the request: navigation during the round trip must not retarget invalidation.
     onMutate: () => address ?? projectAddress(),
     // Hierarchical keys: this covers the list AND the open thread's own record.

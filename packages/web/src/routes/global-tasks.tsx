@@ -33,7 +33,7 @@ import { PlusIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Link } from 'react-router'
-import { archiveRun, pinRun, setRunRead } from '@/api/client'
+import { archiveRun, formatApiError, pinRun, setRunRead } from '@/api/client'
 import {
   rememberReferenceStatuses,
   useAutomationNames,
@@ -151,7 +151,7 @@ function useIndexedRunMutation<V extends IndexedRunTarget>({
       ),
     onError: (error: Error, _variables, context) => {
       context?.rollback()
-      toast(error.message, { tone: 'danger' })
+      toast(formatApiError(error), { tone: 'danger' })
     },
     onSettled: (_data, _error, { hostId, projectId, runId }, context) => {
       if (context) context.settle()

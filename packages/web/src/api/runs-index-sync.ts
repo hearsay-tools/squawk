@@ -14,6 +14,7 @@ import {
   applyIndexBatch,
   createIndexOverlay,
   dropIndexProject,
+  dropRemovedHosts,
   mergeHostIndexSlice,
   mergeHostsIndexSnapshot,
   mergeIndexSnapshot,
@@ -436,6 +437,7 @@ export function createHostsRunsIndexSync(
   const sliceRetries = new Map<string, number>()
   const sliceRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const slicedDuringFullRead = new Set<string>()
+  const removedDuringFullRead = new Set<string>()
   let queue: QueuedHostPatch[] = []
   let unknownAsked = false
   let unknownHandler: (() => boolean) | undefined
@@ -524,14 +526,15 @@ export function createHostsRunsIndexSync(
     }
     clearRetryTimer(hostId)
     sliceRetries.delete(hostId)
+    const fullReadInFlight = indexQuery()?.state.fetchStatus === 'fetching' || reconciler.isInFlight()
     if (merged.index.hosts.some((host) => host.id === hostId)) {
       perHostEventSeq.set(hostId, slice.eventSeq)
-      if (indexQuery()?.state.fetchStatus === 'fetching' || reconciler.isInFlight()) {
-        slicedDuringFullRead.add(hostId)
-      }
+      removedDuringFullRead.delete(hostId)
+      if (fullReadInFlight) slicedDuringFullRead.add(hostId)
     } else {
       perHostEventSeq.delete(hostId)
       slicedDuringFullRead.delete(hostId)
+      if (fullReadInFlight) removedDuringFullRead.add(hostId)
     }
     // Never seed the global `seqFence` from a per-host slice: lost frames of another host below
     // `slice.eventSeq` must still raise a gap. Only full reads advance the global fence.
@@ -619,16 +622,27 @@ export function createHostsRunsIndexSync(
     queryClient.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, next)
   }
 
+  const updatePerHostFloors = (hosts: HostsRunsIndexResponse['hosts'], eventSeq: number, sameGen: boolean): void => {
+    const liveIds = new Set(hosts.map((host) => host.id))
+    for (const id of [...perHostEventSeq.keys()]) if (!liveIds.has(id)) perHostEventSeq.delete(id)
+    for (const host of hosts) {
+      const prior = sameGen ? perHostEventSeq.get(host.id) : undefined
+      perHostEventSeq.set(host.id, prior === undefined ? eventSeq : Math.max(prior, eventSeq))
+    }
+  }
+
   const syncFullFloors = (
     finalIndex: HostsRunsIndexResponse,
     previous: HostsRunsIndexResponse | undefined,
     snapshot: HostsRunsIndexResponse,
-  ): { index: HostsRunsIndexResponse; resliceHosts: string[] } => {
+  ): { index: HostsRunsIndexResponse; resliceHosts: string[]; removedHosts: Set<string> } => {
     const sameGen = previous !== undefined && previous.generation === snapshot.generation
     const newerHosts = new Set<string>()
     const resliceHosts: string[] = []
+    const removedHosts = sameGen ? new Set(removedDuringFullRead) : new Set<string>()
     if (sameGen) {
       for (const host of finalIndex.hosts) {
+        if (removedHosts.has(host.id)) continue
         const floor = perHostEventSeq.get(host.id)
         const slicedDuring = slicedDuringFullRead.has(host.id)
         if (floor !== undefined && (floor > snapshot.eventSeq || (slicedDuring && floor === snapshot.eventSeq))) {
@@ -640,20 +654,17 @@ export function createHostsRunsIndexSync(
       perHostEventSeq.clear()
     }
     slicedDuringFullRead.clear()
+    removedDuringFullRead.clear()
     clearAllRetries()
-    const preserved = sameGen && newerHosts.size > 0
+    const mergedNewer = sameGen && newerHosts.size > 0
       ? preserveNewerHostStates(finalIndex, previous, newerHosts)
       : finalIndex
-    const liveIds = new Set(preserved.hosts.map((host) => host.id))
-    for (const id of [...perHostEventSeq.keys()]) if (!liveIds.has(id)) perHostEventSeq.delete(id)
-    for (const host of preserved.hosts) {
-      const prior = sameGen ? perHostEventSeq.get(host.id) : undefined
-      perHostEventSeq.set(host.id, prior === undefined ? snapshot.eventSeq : Math.max(prior, snapshot.eventSeq))
-    }
+    const preserved = dropRemovedHosts(mergedNewer, removedHosts)
+    updatePerHostFloors(preserved.hosts, snapshot.eventSeq, sameGen)
     if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
       seqFence.seed(snapshot.eventSeq)
     }
-    return { index: reuseHostsSnapshotIdentity(previous, preserved), resliceHosts }
+    return { index: reuseHostsSnapshotIdentity(previous, preserved), resliceHosts, removedHosts }
   }
 
   return {
@@ -711,11 +722,17 @@ export function createHostsRunsIndexSync(
       const current = cached()
       const result = mergeHostsIndexSnapshot(overlay, snapshot, hostProjectsLookup(queryClient))
       const chosen = newerCached(current, snapshot, overlay.stream)
-      const synced = chosen ? { index: chosen, resliceHosts: [] } : syncFullFloors(result.index, current, snapshot)
+      const synced = chosen
+        ? { index: chosen, resliceHosts: [], removedHosts: new Set<string>() }
+        : syncFullFloors(result.index, current, snapshot)
+      if (chosen) {
+        slicedDuringFullRead.clear()
+        removedDuringFullRead.clear()
+      }
       if (result.refreshProjects) queueMicrotask(refreshHostsProjectsOnce)
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
       else {
-        const reslice = [...new Set([...result.reconcileHosts, ...synced.resliceHosts])]
+        const reslice = [...new Set([...result.reconcileHosts.filter((id) => !synced.removedHosts.has(id)), ...synced.resliceHosts])]
         if (reslice.length > 0) queueMicrotask(() => { void reconcileHosts(reslice, { hold: true }) })
       }
       return synced.index
@@ -738,6 +755,7 @@ export function createHostsRunsIndexSync(
       sliceHold = undefined
       clearAllRetries()
       slicedDuringFullRead.clear()
+      removedDuringFullRead.clear()
       pendingHosts.clear()
       queue = []
     },

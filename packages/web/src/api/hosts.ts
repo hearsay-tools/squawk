@@ -126,22 +126,34 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
 }
 
 /**
- * True when `GET /api/v1/hosts/projects` should keep refreshing on interval, focus, and local
- * workspace events: whenever at least one host is saved, when the registry returned a warning
- * (e.g. corrupt `hosts.json`), or when the last read failed. A clean empty response (`hosts: []`
- * with no `warning`) stops at one load read.
+ * True when `/hosts/projects` has an incomplete or degraded result that must keep retrying on
+ * interval even at the root on push-driven `topics` transport: a failed request, a top-level
+ * registry warning, or a connected host whose per-host project read returned `projects: null`.
  */
-export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefined, isError: boolean): boolean {
+export function hostsProjectsNeedsRetry(data: HostsProjectsResponse | undefined, isError: boolean): boolean {
   if (isError) return true
   if (!data) return false
-  return data.hosts.length > 0 || Boolean(data.warning)
+  return Boolean(data.warning) || data.hosts.some((host) => host.state === 'connected' && host.projects === null)
+}
+
+/**
+ * True when `GET /api/v1/hosts/projects` should keep refreshing on interval, focus, and local
+ * workspace events: whenever at least one host is saved or the last read needs retry (error,
+ * warning, or a connected host with `projects: null`). A clean empty response (`hosts: []` with
+ * no `warning`) stops at one load read.
+ */
+export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefined, isError: boolean): boolean {
+  if (hostsProjectsNeedsRetry(data, isError)) return true
+  if (!data) return false
+  return data.hosts.length > 0
 }
 
 /**
  * Local projects plus each saved host's state and project list from the main server
  * (`GET /api/v1/hosts/projects`). At the root with the workspace SSE feed open, `hosts-changed`
- * replaces the 30 s timer. Under `/h/<hostId>` or on finite HTTP transport, keeps 30 s reads
- * unless a clean zero-host response (`hosts: []`, no `warning`) was read.
+ * replaces the 30 s timer unless a retry is needed (error, warning, or a connected host with
+ * `projects: null`). Under `/h/<hostId>` or on finite HTTP transport, keeps 30 s reads unless a
+ * clean zero-host response (`hosts: []`, no `warning`) was read.
  */
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
@@ -162,9 +174,9 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     refetchInterval: (query) => {
       if (!enabled || !pageActive) return false
-      const needsRetry = query.state.status === 'error' || Boolean(query.state.data?.warning)
-      if (pushDriven && !needsRetry) return false
-      if (!shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')) return false
+      const isError = query.state.status === 'error'
+      if (pushDriven) return hostsProjectsNeedsRetry(query.state.data, isError) ? liveRefetchInterval(HOSTS_REFRESH_MS) : false
+      if (!shouldRefreshHostsProjects(query.state.data, isError)) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
   })

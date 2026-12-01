@@ -6,6 +6,7 @@ import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
 import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects } from './hosts'
 import { configureLiveSession, resetLiveSession, subscribeLive } from './live-coordinator'
+import { LIVE_PROTOCOL } from './live-protocol'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
 import { hostsRunsIndexSync } from './runs-index-sync'
@@ -15,7 +16,15 @@ import {
 } from '@/test/multi-host.testkit'
 
 class FakeWorker {
-  port = { postMessage: vi.fn(), start: vi.fn(), close: vi.fn(), onmessage: null as ((event: { data: unknown }) => void) | null, onmessageerror: null }
+  port = {
+    postMessage: vi.fn((msg: { type?: string; epoch?: number }) => {
+      if (typeof msg?.epoch === 'number') this.port.onmessage?.({ data: { type: 'alive', version: LIVE_PROTOCOL, epoch: msg.epoch } })
+    }),
+    start: vi.fn(),
+    close: vi.fn(),
+    onmessage: null as ((event: { data: unknown }) => void) | null,
+    onmessageerror: null,
+  }
   addEventListener = vi.fn()
 }
 let client: QueryClient
@@ -95,10 +104,11 @@ describe('hosts-changed routing, prefix isolation, and zero-host request log', (
 
 describe('hosts-changed replaces 30 s poll at root on topics transport while keeping retry and /h/<hostId> reads', () => {
   it.each([
-    { label: 'root topics healthy stops 30 s poll', hostPrefix: null, warning: undefined, expectedCallsAfter30s: 1 },
-    { label: 'root topics warning keeps 30 s retry', hostPrefix: null, warning: 'corrupt hosts.json', expectedCallsAfter30s: 2 },
-    { label: 'host prefix keeps 30 s finite read', hostPrefix: 'h1', warning: undefined, expectedCallsAfter30s: 2 },
-  ])('$label', async ({ hostPrefix, warning, expectedCallsAfter30s }) => {
+    { label: 'root topics healthy stops 30 s poll', hostPrefix: null, warning: undefined, firstProjectsNull: false, expectedCallsAfter30s: 1 },
+    { label: 'root topics warning keeps 30 s retry', hostPrefix: null, warning: 'corrupt hosts.json', firstProjectsNull: false, expectedCallsAfter30s: 2 },
+    { label: 'root topics connected host projects:null retries until recovered', hostPrefix: null, warning: undefined, firstProjectsNull: true, expectedCallsAfter30s: 2 },
+    { label: 'host prefix keeps 30 s finite read', hostPrefix: 'h1', warning: undefined, firstProjectsNull: false, expectedCallsAfter30s: 2 },
+  ])('$label', async ({ hostPrefix, warning, firstProjectsNull, expectedCallsAfter30s }) => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-30T13:00:00Z'))
     client = createQueryClient()
@@ -110,7 +120,8 @@ describe('hosts-changed replaces 30 s poll at root on topics transport while kee
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === '/api/v1/hosts/projects') {
         projectsCalls += 1
-        return jsonResponse(makeHostsProjectsResponse({ hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('p1')], 'Lab 1')], ...(warning ? { warning } : {}) }))
+        const projects = firstProjectsNull && projectsCalls === 1 ? null : [makeProject('p1')]
+        return jsonResponse(makeHostsProjectsResponse({ hosts: [makeHostProjectsEntry('h1', 'connected', projects, 'Lab 1')], ...(warning ? { warning } : {}) }))
       }
       return jsonResponse({})
     }))
@@ -118,8 +129,14 @@ describe('hosts-changed replaces 30 s poll at root on topics transport while kee
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(result.current.status).toBe('success')
     expect(projectsCalls).toBe(1)
+    if (firstProjectsNull) expect(result.current.data?.hosts[0]?.projects).toBeNull()
     await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
     expect(projectsCalls).toBe(expectedCallsAfter30s)
+    if (firstProjectsNull) {
+      expect(result.current.data?.hosts[0]?.projects).toHaveLength(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+      expect(projectsCalls).toBe(2)
+    }
     unsubscribe()
   })
 

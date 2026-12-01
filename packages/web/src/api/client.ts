@@ -2,6 +2,7 @@ export { getRunnerModels } from './model-catalog-client'
 export {
   ApiError,
   cez,
+  formatApiError,
   init,
   runPath,
   unwrap,

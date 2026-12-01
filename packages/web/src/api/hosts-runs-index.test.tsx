@@ -3,10 +3,10 @@ import { QueryClientProvider, QueryObserver, type QueryClient } from '@tanstack/
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ApiRun, HostsRunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 
-import { ApiError, errorFor, registerHostLabels } from './client-core'
+import { ApiError, errorFor, formatApiError, registerHostLabels } from './client-core'
 import { createWorkspaceSeqFence, parseHostWorkspaceEvent } from './events'
 import { mainQueryKeys } from './hosts'
 import { createQueryClient } from './query-client'
@@ -20,7 +20,7 @@ import { toGlobalTasks } from '@/lib/global-tasks'
 import { globalTaskToTaskModel } from '@/lib/task-model'
 import { groupIndexedTasks } from '@/lib/task-origin'
 import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
-import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { resumeAfterIdleTeardown, useAskAnswer } from '@/routes/task-thread/ask-answer'
 import { jsonResponse, makeHostRunEntry, makeHostRunSummary, makeHostRunsIndexState, makeHostsRunsIndexResponse, makeProject } from '@/test/multi-host.testkit'
 
 let client: QueryClient
@@ -126,6 +126,21 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
     }))
     await fullInFlight
     expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-100-resliced')
+
+    // Host removed while a full read is in flight: removal slice lands first, older full answer lands second -> host stays gone.
+    nextFull = () => new Promise<HostsRunsIndexResponse>((resolve) => { releaseFull = resolve })
+    const fullDuringRemoval = sync.reconcile()
+    slices.b = makeHostsRunsIndexResponse({ hosts: [], runs: [], generation: 'g1', eventSeq: 100 })
+    await sync.reconcileHosts(['b'])
+    expect(cachedHosts()?.hosts.map((h) => h.id)).toEqual(['a'])
+    releaseFull(makeHostsRunsIndexResponse({
+      hosts: [makeHostRunsIndexState('a'), makeHostRunsIndexState('b')],
+      runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-100-resliced' }), makeHostRunEntry('b', 'p', 'b1', { title: 'B-100-ghost' })],
+      generation: 'g1', eventSeq: 100,
+    }))
+    await fullDuringRemoval
+    expect(cachedHosts()?.hosts.map((h) => h.id)).toEqual(['a'])
+    expect(cachedHosts()?.runs.map((r) => r.hostId)).toEqual(['a'])
     unsubscribe()
     sync.stop()
   })
@@ -252,23 +267,56 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
     expect(client.getQueryData<RunSummary[]>(queryKeys.runs.list('same-proj'))?.[0]?.seenAt).toBeUndefined()
   })
 
-  it('errorFor prefixes known host label (even on id substring) and gateway 409 host-paused does not retry /continue', async () => {
+  it('keeps ApiError.message raw for logic (idle-teardown retry), formats host label on display, and blocks /continue on gateway 409', async () => {
     registerHostLabels([{ id: 'lab-1', label: 'Lab One' }])
     const err = errorFor(503, 'Service Unavailable', JSON.stringify({ code: 'host-unreachable', error: 'tunnel for lab-1 down' }), 'lab-1')
     expect(err).toBeInstanceOf(ApiError)
     expect(err.hostId).toBe('lab-1')
-    expect(err.message).toBe('Lab One: tunnel for lab-1 down')
+    expect(err.hostLabel).toBe('Lab One')
+    expect(err.message).toBe('tunnel for lab-1 down')
+    expect(formatApiError(err)).toBe('Lab One: tunnel for lab-1 down')
+
+    let attempts = 0
+    await expect(resumeAfterIdleTeardown(async () => {
+      attempts += 1
+      if (attempts === 1) throw errorFor(409, 'Conflict', JSON.stringify({ error: 'run is still active' }), 'lab-1')
+      return 'reopened'
+    }, async () => {})).resolves.toBe('reopened')
+    expect(attempts).toBe(2)
 
     const posted: string[] = []
+    let continueAttempts = 0
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === 'POST') posted.push(String(input))
+      const url = String(input)
+      if (init?.method === 'POST') posted.push(url)
+      if (url.endsWith('/continue')) {
+        continueAttempts += 1
+        return continueAttempts === 1
+          ? jsonResponse({ error: 'run is still active' }, 409)
+          : jsonResponse({ ...makeHostRunSummary('r2', { status: RUN_STATUS.running }), task: 't', steps: [] })
+      }
       return jsonResponse({ code: 'host-paused', error: 'Host is paused' }, 409)
     }))
     const run = { ...makeHostRunSummary('r1', { status: RUN_STATUS.running }), task: 't', steps: [] } as unknown as ApiRun
     const { result } = renderHook(() => useAskAnswer(run, 'p1', 'lab-1'), { wrapper })
     const failure = await act(() => result.current.send('hello'))
     expect(posted).toEqual(['/api/v1/hosts/lab-1/api/v1/p/p1/runs/r1/messages'])
-    expect(failure).toContain('Host is paused')
+    expect(failure).toBe('Lab One: Host is paused')
+
+    const closedRun = { ...makeHostRunSummary('r2', { status: RUN_STATUS.review }), task: 't', steps: [{ id: 's1', status: STEP_STATUS.done, sessionId: 'sess-1' }] } as unknown as ApiRun
+    const { result: resumeHook } = renderHook(() => useAskAnswer(closedRun, 'p1', 'lab-1'), { wrapper })
+    let resumeResult: string | undefined = 'pending'
+    await act(async () => {
+      const promise = resumeHook.current.send('resolve conflicts')
+      await vi.advanceTimersByTimeAsync(100)
+      resumeResult = await promise
+    })
+    expect(resumeResult).toBeUndefined()
+    expect(continueAttempts).toBe(2)
+    expect(posted.slice(1)).toEqual([
+      '/api/v1/hosts/lab-1/api/v1/p/p1/runs/r2/continue',
+      '/api/v1/hosts/lab-1/api/v1/p/p1/runs/r2/continue',
+    ])
   })
 
   it('preserves row identity on unchanged polls (B2), invalidates WeakMap caches on deltas, and matches full sort on pins/queued ties/unsorted (B10)', () => {

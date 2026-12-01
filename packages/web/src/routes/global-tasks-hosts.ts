@@ -8,7 +8,7 @@ import type {
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, markAllRunsSeen } from '@/api/client'
+import { archiveFinished, formatApiError, markAllRunsSeen } from '@/api/client'
 import { mainQueryKeys, useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
 import { queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
@@ -72,15 +72,7 @@ async function runAcrossHostProjects(
 function formatBulkFailureMessage(actionLabel: string, outcome: BulkSweepOutcome): string {
   const byHost = new Map<string, string>()
   for (const failure of outcome.failures) {
-    if (byHost.has(failure.hostLabel)) continue
-    let cleanMessage = failure.message
-    for (const prefix of [failure.hostLabel, failure.hostId]) {
-      if (prefix && cleanMessage.startsWith(`${prefix}: `)) {
-        cleanMessage = cleanMessage.slice(prefix.length + 2)
-        break
-      }
-    }
-    byHost.set(failure.hostLabel, cleanMessage)
+    if (!byHost.has(failure.hostLabel)) byHost.set(failure.hostLabel, failure.message)
   }
   const details = [...byHost.entries()].map(([label, message]) => `${label} (${message})`).join(', ')
   const partialNote = outcome.succeeded.length > 0 ? ' Other hosts were updated.' : ''
@@ -220,7 +212,7 @@ export function useGlobalBulkActions({
       ),
     onSuccess: (outcome, targets) => finishSweep('Mark all read', 'mark-read', targets, outcome),
     onError: (error: Error) => {
-      setBulkError(error.message)
+      setBulkError(formatApiError(error))
     },
   })
   const archiveAllFinished = useMutation({
@@ -230,7 +222,7 @@ export function useGlobalBulkActions({
       ),
     onSuccess: (outcome, targets) => finishSweep('Archive finished', 'archive-finished', targets, outcome),
     onError: (error: Error) => {
-      setBulkError(error.message)
+      setBulkError(formatApiError(error))
     },
   })
 

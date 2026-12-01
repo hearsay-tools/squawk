@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 
-import { ApiError } from '@/api/client'
+import { ApiError, formatApiError } from '@/api/client'
 import { useContinueRun, useSendMessage } from '@/api/queries'
 import { HOST_GATEWAY_ERROR_CODES } from '@open-mercato/cezar-api-client/contract/hosts'
 import type { ApiRun, MessageInput, RunRecord } from '@open-mercato/cezar-api-client'
@@ -185,7 +185,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
           try {
             await resumeAfterIdleTeardown(() => resumeWith(text, images))
           } catch (resumeError) {
-            const detail = resumeError instanceof Error ? resumeError.message : String(resumeError)
+            const detail = formatApiError(resumeError)
             throw new Error(`Session closed. Retry to reopen the session. ${detail}`)
           }
           return undefined
@@ -194,7 +194,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
       }
       return undefined
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const message = formatApiError(err)
       setError(message)
       return message
     } finally {
