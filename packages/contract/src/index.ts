@@ -82,3 +82,4 @@ export * from './runner-install.ts';
 export * from './automation-tool.ts';
 export * from './agent-tools.ts';
 export * from './hosts.ts';
+export * from './task-result.ts';

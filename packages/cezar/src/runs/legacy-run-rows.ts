@@ -138,11 +138,13 @@ export function upgradeRemovedRunnerSummary(row: Record<string, unknown>): void 
   delete row.runner;
 }
 
-/** A saved worker-result snapshot names the runner the worker ran on; a retired one is dropped. */
+/** A saved task or worker-result snapshot names the runner it ran on; a retired one is dropped. */
 export function upgradeRemovedRunnerResult(file: unknown): unknown {
   const result = file && typeof file === 'object' ? (file as Record<string, unknown>).result : undefined;
-  if (result && typeof result === 'object' && removalOf((result as Record<string, unknown>).backend) === 'retired') {
-    delete (result as Record<string, unknown>).backend;
+  if (result && typeof result === 'object') {
+    const record = result as Record<string, unknown>;
+    if (removalOf(record.backend) === 'retired') delete record.backend;
+    if (removalOf(record.runner) === 'retired') delete record.runner;
   }
   return file;
 }
