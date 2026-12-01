@@ -585,15 +585,15 @@ export interface ParsedSseEvent {
 export const DEFAULT_SSE_MAX_EVENT_BYTES = 16 * 1024 * 1024;
 
 /**
- * Incremental WHATWG Server-Sent Events parser with bounded buffering.
- * Handles `\r\n`, `\n`, and `\r` across chunk boundaries and streaming UTF-8 decoding.
+ * Incremental WHATWG Server-Sent Events parser with bounded UTF-8 wire-byte buffering (`maxEventBytes` memory guard).
+ * When a blank line ends with `\r` as the last byte of a chunk, that line ending is counted as 2 bytes (as `\r\n`) before dispatch so no frame over `maxEventBytes` is ever dispatched, CR-only delivery stays immediate, and a following `\n` adds zero bytes.
+ * As a trade-off, a CR-only frame of exactly `maxEventBytes` bytes whose final `\r` ends a chunk is refused 1 byte early.
  */
 export class SseEventParser {
   private readonly decoder = new TextDecoder('utf-8');
   private readonly maxEventBytes: number;
   private lineBuffer = '';
   private pendingCR = false;
-  private pendingCrFlushedBytes = 0;
   private eventType = '';
   private dataLines: string[] = [];
   private bufferedBytes = 0;
@@ -615,16 +615,8 @@ export class SseEventParser {
 
     if (this.pendingCR) {
       this.pendingCR = false;
-      const flushedBytes = this.pendingCrFlushedBytes;
-      this.pendingCrFlushedBytes = 0;
       if (text.length > 0 && text.charCodeAt(0) === 0x0a) {
-        if (flushedBytes > 0) {
-          if (flushedBytes + 1 > this.maxEventBytes) {
-            throw new Error(`SSE event exceeded ${this.maxEventBytes} byte limit.`);
-          }
-        } else if (this.bufferedBytes > 0) {
-          this.addWireBytes(1);
-        }
+        if (this.bufferedBytes > 0) this.addWireBytes(1);
         start = 1;
         i = 1;
       }
@@ -641,16 +633,15 @@ export class SseEventParser {
             delimiterBytes = 2;
           } else if (i + 1 === text.length) {
             this.pendingCR = true;
+            if (segment.length === 0 && this.lineBuffer.length === 0) {
+              delimiterBytes = 2;
+            }
           }
         }
         this.appendToLine(segment, delimiterBytes);
         const line = this.lineBuffer;
         this.lineBuffer = '';
-        const preProcessBytes = this.bufferedBytes;
         const emitted = this.processLine(line);
-        if (this.pendingCR && line.length === 0) {
-          this.pendingCrFlushedBytes = preProcessBytes;
-        }
         if (emitted) events.push(emitted);
         start = i + 1;
       }

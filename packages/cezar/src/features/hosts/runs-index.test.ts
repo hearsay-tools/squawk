@@ -427,13 +427,14 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     })).toEqual({ changed: false, reconcile: true });
     for (const row of [
       { cap: 12, chunks: ['data: ééé\r\n'], throws: true },
-      { cap: 9, chunks: ['data:x\r\n\r', '\n'], throws: true },
-      { cap: 10, chunks: ['data:x\r\n\r', '\ndata:y\r\n\r\n'], datas: ['x', 'y'] },
-      { cap: 9, chunks: ['data:x\r\r'], datas: ['x'] },
+      { cap: 9, chunks: ['data:x\r\n\r'], throws: true },
+      { cap: 10, chunks: ['data:x\r\n\r', '\n', 'data:y\r\n\r\n'], perChunk: [['x'], [], ['y']] },
+      { cap: 10, chunks: ['data:x\r\n\r', 'data:y\r\r'], perChunk: [['x'], ['y']] },
+      { cap: 9, chunks: ['data:x\r\n\rdata:y'], perChunk: [['x']] },
     ]) {
       const parser = new SseEventParser(row.cap);
       if (row.throws) expect(() => row.chunks.forEach((c) => { parser.pushText(c); })).toThrow(/byte limit/);
-      else expect(row.chunks.flatMap((c) => parser.pushText(c)).map((e) => e.data)).toEqual(row.datas);
+      else expect(row.chunks.map((c) => parser.pushText(c).map((e) => e.data))).toEqual(row.perChunk);
     }
 
     // Feed gap & changed generation trigger full snapshot refresh; 60 s backstop catches foreign-process runs.
