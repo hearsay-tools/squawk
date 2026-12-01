@@ -153,11 +153,12 @@ export function useRunOnHost(input: {
   draftText: string
   attachmentCount: number
   onClearMoved: () => void
-  onMoveError: (message: string | null) => void
 }) {
   const hostPrefixed = isHostPrefixed()
   const { savedHosts, mainHostsProjects } = useRootHostsDirectory(hostPrefixed)
   const [pendingConfirm, setPendingConfirm] = useState<PendingRunOnConfirm | null>(null)
+  const [moveError, setMoveError] = useState<string | null>(null)
+  const clearMoveError = useCallback(() => setMoveError(null), [])
 
   const activeProjectId = input.urlProjectId ?? input.bootProject ?? mainHostsProjects.data?.local.bootProject ?? undefined
   const localPool = input.localProjects.length > 0
@@ -172,19 +173,19 @@ export function useRunOnHost(input: {
     [hostPrefixed, currentProject, savedHosts],
   )
 
-  const { onClearMoved, onMoveError } = input
+  const { onClearMoved } = input
 
   const executeMove = useCallback(
     (target: RunOnTarget, text: string, mode: HostDraftHandoffMode, confirmedOverwrite: boolean) => {
-      onMoveError(null)
-      if (text !== '') {
+      setMoveError(null)
+      if (text.trim() !== '') {
         const persisted = writeVerifiedHostDraftHandoff(target.hostId, target.project.id, {
           text,
           mode,
           confirmedOverwrite,
         })
         if (!persisted) {
-          onMoveError(
+          setMoveError(
             `Could not move your draft to ${target.hostLabel} — browser storage is unavailable or full. Your draft was kept here.`,
           )
           return
@@ -193,24 +194,25 @@ export function useRunOnHost(input: {
       }
       navigateToHost(hostNewTaskHref(target.hostId, target.project.id))
     },
-    [onClearMoved, onMoveError],
+    [onClearMoved],
   )
 
   const selectHost = useCallback(
     (target: RunOnTarget) => {
       const text = input.draftText
+      const hasText = text.trim() !== ''
       const attachments = input.attachmentCount
-      if (text === '' && attachments === 0) {
+      if (!hasText && attachments === 0) {
         executeMove(target, '', 'replace', false)
         return
       }
-      const existingHostDraft = text !== '' ? readRemoteHostDraftText(target.hostId, target.project.id) : ''
+      const existingHostDraft = hasText ? readRemoteHostDraftText(target.hostId, target.project.id) : ''
       if (existingHostDraft.trim() !== '' || attachments > 0) {
         setPendingConfirm({
           target,
           existingHostDraft,
           attachmentCount: attachments,
-          draftText: text,
+          draftText: hasText ? text : '',
         })
         return
       }
@@ -242,6 +244,8 @@ export function useRunOnHost(input: {
     currentProject,
     targets,
     pendingConfirm,
+    moveError,
+    clearMoveError,
     selectHost,
     confirmMove,
     cancelMove,
@@ -337,7 +341,7 @@ export function RunOnConfirmDialog({
   if (!pending) return null
   const { target, existingHostDraft, attachmentCount, draftText } = pending
   const hasExisting = existingHostDraft.trim() !== ''
-  const hasText = draftText !== ''
+  const hasText = draftText.trim() !== ''
   const attachmentLabel = attachmentCount === 1 ? '1 attached file does' : `${attachmentCount} attached files do`
 
   return (

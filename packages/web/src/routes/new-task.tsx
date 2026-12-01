@@ -129,7 +129,6 @@ export function NewTaskRoute() {
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
   const [attachmentCount, setAttachmentCount] = useState(0)
-  const [moveError, setMoveError] = useState<string | null>(null)
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
@@ -142,7 +141,6 @@ export function NewTaskRoute() {
     draftText: draft.text,
     attachmentCount,
     onClearMoved: clearMoved,
-    onMoveError: setMoveError,
   })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, submissionPending, update })
   useProviderReadyFocus(engine.providersReady)
@@ -214,12 +212,12 @@ export function NewTaskRoute() {
           }
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
-          externalError={moveError}
+          externalError={runOn.moveError}
           onAttachmentsChange={setAttachmentCount}
           clearOnSuccess={mode.clearOnSuccess}
-          onPendingChange={(pending) => { submissionPending.current = pending }}
+          onPendingChange={(pending) => syncPendingSubmit(submissionPending, pending, runOn.clearMoveError)}
           value={draft.text}
-          onValueChange={(text) => { setMoveError(null); update({ text }) }}
+          onValueChange={(text) => { runOn.clearMoveError(); update({ text }) }}
           draftPersisted={persisted}
           autoFocus
           placeholder="Describe a task for the agent — / for skills…"
@@ -308,6 +306,15 @@ export function NewTaskRoute() {
       />
     </FormPage>
   )
+}
+
+function syncPendingSubmit(
+  pendingRef: { current: boolean },
+  pending: boolean,
+  clearMoveError: () => void,
+) {
+  pendingRef.current = pending
+  if (pending) clearMoveError()
 }
 
 function newTaskHeader(reviewingPlan: boolean) {

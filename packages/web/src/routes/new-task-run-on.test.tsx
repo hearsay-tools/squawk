@@ -440,7 +440,10 @@ describe('Run on in NewTaskRoute', () => {
     expect(screen.getByRole('button', { name: 'Remove notes.txt' })).not.toBeNull()
   })
 
-  it('navigates directly without touching an existing host draft when the root draft is empty', async () => {
+  it.each([
+    { label: 'empty', value: '' },
+    { label: 'whitespace-only', value: '   \n\t  ' },
+  ])('navigates directly without touching an existing host draft when the root draft is $label', async ({ value }) => {
     const navigated: string[] = []
     setHostNavigatorForTests((href) => navigated.push(href))
     const hostKey = hostScopedStorageKey('remote-b', 'cez-new-task-draft:remote-proj')
@@ -449,6 +452,10 @@ describe('Run on in NewTaskRoute', () => {
       hosts: [makeHost('remote-b', 'Remote Lab', 'connected', [makeProject('remote-proj', 'squawk-remote')])],
     })
     renderComposerAt('/p/local-app/new')
+    if (value !== '') {
+      await waitFor(() => expect(textarea().disabled).toBe(false))
+      fireEvent.change(textarea(), { target: { value } })
+    }
     await openRunOnMenu()
     const options = await screen.findAllByRole('menuitemradio')
     fireEvent.click(options.find((o) => o.textContent?.includes('Remote Lab'))!)
