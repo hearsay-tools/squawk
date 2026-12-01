@@ -272,7 +272,7 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     await act(async () => { await Promise.resolve() })
     expect(searchCalls).toBe(2)
 
-    // Burst of 10 stateChanged events while refetch is in flight triggers 1 fetch and 0 aborts.
+    // Burst of 10 stateChanged events while refetch is in flight triggers 0 aborts and 1 trailing refresh after it lands.
     hold = createDeferred()
     for (let i = 0; i < 10; i += 1) {
       emitHostEvent(source, 'hosts-changed', { hostIds: ['h1'], stateChanged: true, indexChanged: false })
@@ -280,6 +280,8 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     await waitFor(() => expect(searchCalls).toBe(3))
     expect(aborted).toBe(0)
     await act(async () => { hold!.resolve(undefined); hold = null; await Promise.resolve() })
+    await waitFor(() => expect(searchCalls).toBe(4))
+    expect(aborted).toBe(0)
     sync.stop()
   })
 })

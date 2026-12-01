@@ -83,6 +83,15 @@ describe('host-signals', () => {
     expect(snap2.byHost.get('alpha')?.get('api')).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 })
     expect(snap2.byHost.get('beta')).toBe(snap0.byHost.get('beta'))
 
+    // Deleting r1 and adding r2 for the same host in ONE batch must not drop the host map.
+    const afterSwapInOneBatch = applyHostsIndexBatch(afterAsk, [
+      { type: 'change', change: { type: 'deleted', hostId: 'alpha', project: 'api', seq: 12, id: 'r1' } },
+      { type: 'change', change: { type: 'run', hostId: 'alpha', project: 'api', seq: 13, run: makeHostRunSummary('r2', { status: RUN_STATUS.running }) } },
+    ]).index
+    expect(deriveHostSignals(afterSwapInOneBatch).byHost.get('alpha')?.get('api')).toEqual({
+      needsYou: 0, failedUnread: 0, inMotion: 1, finishedUnread: 0,
+    })
+
     // Deleting r1 clears alpha's entry cleanly.
     const afterDelete = applyHostsIndexBatch(afterAsk, [
       { type: 'change', change: { type: 'deleted', hostId: 'alpha', project: 'api', seq: 12, id: 'r1' } },

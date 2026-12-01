@@ -17,15 +17,44 @@ function refreshMainQuery(queryClient: QueryClient, queryKey: readonly unknown[]
   return queryClient.invalidateQueries({ queryKey, exact: true })
 }
 
+const trailingHostSearchRefreshes = new WeakMap<QueryClient, Set<string>>()
+
+function queueTrailingHostSearchRefresh(
+  queryClient: QueryClient,
+  query: ReturnType<ReturnType<QueryClient['getQueryCache']>['findAll']>[number],
+): void {
+  let pending = trailingHostSearchRefreshes.get(queryClient)
+  if (!pending) {
+    pending = new Set<string>()
+    trailingHostSearchRefreshes.set(queryClient, pending)
+  }
+  if (pending.has(query.queryHash)) return
+  pending.add(query.queryHash)
+  const cache = queryClient.getQueryCache()
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.query !== query) return
+    if (event.type !== 'removed' && query.state.fetchStatus !== 'idle') return
+    unsubscribe()
+    pending.delete(query.queryHash)
+    if (event.type !== 'removed' && query.getObserversCount() > 0) {
+      void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' })
+    }
+  })
+}
+
 /**
  * Invalidate cached remote-host searches by exact key without cancelling a search already in
- * flight, so a flapping host cannot abort an in-progress fan-out before its first answer lands.
+ * flight, queuing at most one trailing refresh when a host state changes mid-search so a
+ * recovered host does not remain excluded until refocus or retyping.
  */
 function refreshIdleHostSearches(queryClient: QueryClient): Promise<void>[] {
   const searches = queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostsRunsSearchRoot })
   const work: Promise<void>[] = []
   for (const query of searches) {
-    if (query.state.fetchStatus !== 'idle') continue
+    if (query.state.fetchStatus !== 'idle') {
+      if (query.getObserversCount() > 0) queueTrailingHostSearchRefresh(queryClient, query)
+      continue
+    }
     work.push(queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' }))
   }
   return work

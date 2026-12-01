@@ -129,10 +129,16 @@ export function updateHostSignalsForDeltas(
     const hostMap = mutableHostMap(delta.hostId)
     if (prevCat) addCategory(hostMap, delta.projectId, prevCat, -1)
     if (nextCat) addCategory(hostMap, delta.projectId, nextCat, 1)
-    if (hostMap.size === 0) nextRaw!.delete(delta.hostId)
   }
 
-  rawSignalsByRuns.set(nextRuns, nextRaw ?? existing)
+  const nextRawFinal = nextRaw as RawHostSignals | null
+  if (nextRawFinal) {
+    for (const hostId of clonedHosts) {
+      if (nextRawFinal.get(hostId)?.size === 0) nextRawFinal.delete(hostId)
+    }
+  }
+
+  rawSignalsByRuns.set(nextRuns, nextRawFinal ?? existing)
 }
 
 /** Replace one host's cached raw signals after a per-host slice merge, leaving other hosts untouched. */
