@@ -399,13 +399,25 @@ describe('S4b UI defect fixes (hearsay-tools/squawk#4541)', () => {
     expect(await screen.findByText('Remote internal error.')).toBeTruthy()
     act(() => { reportHostConnected('remote-b') })
     expect(screen.getByText('Remote internal error.')).toBeTruthy()
+
+    // Single transient host-unreachable cleared via supervisor syncMainHostState notifies recovery too.
+    nextError = new ApiError(502, 'Host is unreachable.', { code: 'host-unreachable' })
+    resetHostConnectionForTests()
+    act(() => { reportHostGatewayError('remote-b', 'host-unreachable') })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Host is unreachable.')).toBeTruthy()
+    act(() => { syncMainHostState('remote-b', 'connected', Date.now() + 1_000) })
+    await waitFor(() => expect(screen.queryByText('Host is unreachable.')).toBeNull())
   })
 
   it.each([
     { label: 'gateway 502 host-unreachable', prefixed: true, error: new ApiError(502, 'Host is unreachable.', { code: 'host-unreachable' }), expected: true },
     { label: 'gateway 409 host-paused', prefixed: true, error: new ApiError(409, 'Host is paused.', { code: 'host-paused' }), expected: true },
-    { label: 'network TypeError on remote host', prefixed: true, error: new TypeError('Failed to fetch'), expected: true },
-    { label: 'network TypeError at local root', prefixed: false, error: new TypeError('Failed to fetch'), expected: false },
+    { label: 'status-0 transport ApiError on remote host', prefixed: true, error: new ApiError(0, 'cannot reach'), expected: true },
+    { label: 'status-0 transport ApiError with hostId at root', prefixed: false, error: new ApiError(0, 'cannot reach', { hostId: 'remote-b' }), expected: true },
+    { label: 'wrapped Error with gateway cause', prefixed: true, error: new Error('Session closed.', { cause: new ApiError(502, 'Host is unreachable.', { code: 'host-unreachable' }) }), expected: true },
+    { label: 'status-0 ApiError at local root without hostId', prefixed: false, error: new ApiError(0, 'cannot reach'), expected: false },
+    { label: 'unrelated TypeError on remote host', prefixed: true, error: new TypeError('Cannot read properties'), expected: false },
     { label: 'remote HTTP 500 error', prefixed: true, error: new ApiError(500, 'Internal error'), expected: false },
     { label: 'remote HTTP 409 non-gateway error', prefixed: true, error: new ApiError(409, 'Conflict'), expected: false },
   ])('isHostConnectionError classifies $label as $expected', ({ prefixed, error, expected }) => {

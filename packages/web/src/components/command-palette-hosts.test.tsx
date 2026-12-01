@@ -39,18 +39,30 @@ describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
     expect(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]')).toBeNull()
 
     releaseRemote(jsonResponse({
-      runs: [makeHostRunEntry('lab-a', 'api', 'remote-1', { title: 'Deploy pipeline remote' })],
+      runs: [
+        makeHostRunEntry('lab-a', 'api', 'remote-1', { title: 'Deploy pipeline remote' }),
+        makeHostRunEntry('lab-a', 'web', 'remote-1', { title: 'Deploy pipeline remote' }),
+      ],
       truncated: [{ hostId: 'lab-a', projectId: 'api' }],
       unanswered: [{ hostId: 'lab-off', label: 'Lab Off', state: 'unreachable', reason: 'not-connected' }],
     }))
 
-    await waitFor(() => expect(document.querySelector('[data-slot="palette-task"][data-run-id="remote-1"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="palette-task"][data-run-id="remote-1"]')).toHaveLength(2))
+    const remoteValues = [...document.querySelectorAll('[data-slot="palette-task"][data-run-id="remote-1"]')].map((el) => el.getAttribute('data-value'))
+    expect(new Set(remoteValues).size).toBe(2)
     const remoteLink = document.querySelector('[data-slot="palette-host-task-link"]') as HTMLAnchorElement
     expect(remoteLink.getAttribute('href')).toBe('/h/lab-a/p/api/tasks/remote-1')
     expect(remoteLink.textContent).toContain('Lab A')
     expect(remoteLink.textContent).toContain('Remote API')
     expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Not searched: Lab Off (offline).')
     expect(document.querySelector('[data-slot="palette-search-truncated"]')?.textContent).toContain('Remote API (Lab A)')
+
+    // Editing the query immediately clears stale unanswered/truncation notices until the new debounced query settles.
+    fireEvent.change(input, { target: { value: 'destroy' } })
+    expect(document.querySelector('[data-slot="host-search-unanswered"]')).toBeNull()
+    expect(document.querySelector('[data-slot="palette-search-truncated"]')).toBeNull()
+    fireEvent.change(input, { target: { value: 'deploy' } })
+    await waitFor(() => expect(document.querySelector('[data-slot="host-search-unanswered"]')).not.toBeNull())
 
     // Real Enter key on the remote item (ArrowDown past local-1 -> Enter) invokes host navigation.
     fireEvent.keyDown(input, { key: 'ArrowDown' })

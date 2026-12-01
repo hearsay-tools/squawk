@@ -191,7 +191,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
             await resumeAfterIdleTeardown(() => resumeWith(text, images))
           } catch (resumeError) {
             const detail = formatApiError(resumeError)
-            throw new Error(`Session closed. Retry to reopen the session. ${detail}`)
+            throw new Error(`Session closed. Retry to reopen the session. ${detail}`, { cause: resumeError })
           }
           return undefined
         }

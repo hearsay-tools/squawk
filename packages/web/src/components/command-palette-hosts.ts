@@ -33,10 +33,14 @@ export function usePaletteRemoteSearch(search: string) {
     return () => clearTimeout(timer)
   }, [hasHosts, search])
 
-  const searchReady = hasHosts && search.trim().length >= MIN_RUNS_SEARCH_LENGTH
+  const trimmedSearch = search.trim()
+  const searchReady = hasHosts && trimmedSearch.length >= MIN_RUNS_SEARCH_LENGTH
   const hostsSearch = useMainHostsRunsSearch(searchReady ? debouncedSearch : '', searchReady)
 
-  const querySettled = searchReady && debouncedSearch.trim().length >= MIN_RUNS_SEARCH_LENGTH && !hostsSearch.isPlaceholderData
+  const querySettled =
+    searchReady
+    && debouncedSearch.trim() === trimmedSearch
+    && !hostsSearch.isPlaceholderData
   const freshData = querySettled ? hostsSearch.data : undefined
   const activeRuns = searchReady ? hostsSearch.data?.runs : undefined
 

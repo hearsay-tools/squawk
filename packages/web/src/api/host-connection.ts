@@ -181,13 +181,20 @@ export function onHostRecovered(listener: () => void): () => void {
 }
 
 /**
- * True when `error` is a host-connectivity failure (a host-offline gateway error code, or a
- * browser network `TypeError` while talking through a host prefix). Genuine remote HTTP errors
- * (e.g. 400, 409, 500) return `false` so recovery never silently clears them.
+ * True when `error` is a host-connectivity failure: a host-offline gateway error code, a status-0
+ * transport `ApiError` from a host-routed call, or an error wrapping one via `cause`. Genuine
+ * remote HTTP errors (e.g. 400, 409, 500) and unrelated JS errors return `false`.
  */
-export function isHostConnectionError(error: unknown): boolean {
+export function isHostConnectionError(error: unknown, depth = 0): boolean {
   if (isHostGatewayOfflineError(error)) return true
-  return getActiveHostId() !== null && error instanceof TypeError
+  if (error instanceof Error) {
+    const api = error as { name?: unknown; status?: unknown; hostId?: unknown }
+    if (api.name === 'ApiError' && api.status === 0 && (getActiveHostId() !== null || typeof api.hostId === 'string')) {
+      return true
+    }
+    if (depth < 4 && error.cause !== undefined) return isHostConnectionError(error.cause, depth + 1)
+  }
+  return false
 }
 
 /** Read the current connection snapshot for the active host. */
@@ -276,20 +283,24 @@ export function syncMainHostState(
 ): void {
   if (hostId !== getActiveHostId()) return
   const previousReportedState = currentReportedState
+  const hadTransientUnreachable = !cachedSnapshot.offline && consecutiveUnreachable > 0
   currentHostId = hostId
   currentReportedState = state
   const newerFetch =
     fetchGen !== undefined
       ? fetchGen > gatewayErrorAtHostsGen
       : dataUpdatedAt > currentGatewayErrorAt
+  let clearedTransient = false
   if (state === 'connected' && newerFetch) {
     currentGateway409Code = null
     if (previousReportedState !== 'connected') {
       currentGatewayErrorAt = 0
       consecutiveUnreachable = 0
+      clearedTransient = hadTransientUnreachable
     }
   }
   emit()
+  if (clearedTransient && !cachedSnapshot.offline) notifyHostRecovered()
 }
 
 /**

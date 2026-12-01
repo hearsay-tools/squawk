@@ -59,7 +59,6 @@ import { toast } from '@/components/ui/toaster'
 import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
 import {
   NO_FILTERS,
-  LOCAL_HOST_FILTER,
   filterGlobalTasks,
   urlStateFromSearchParams,
   urlStateToSearchParams,
@@ -315,20 +314,8 @@ export function GlobalTasksRoute() {
     () => urlStateFromSearchParams(searchParams, automations),
     [searchParams, automations],
   )
-  const remote = useRemoteHostsData(hostPrefixed, rawFilters.query, rawFilters.hosts)
-  // Ignore `?host=` under `/h/<id>` or after host discovery confirms no matching host exists.
-  // While `/hosts/projects` is still loading or errored, keep the requested host filter so local
-  // rows never flash into view or become bulk-action targets.
-  const filters = React.useMemo<GlobalTaskFilters>(() => {
-    const requestedHosts = rawFilters.hosts
-    if (!requestedHosts || requestedHosts.length === 0) return rawFilters
-    if (hostPrefixed) return { ...rawFilters, hosts: [] }
-    if (!remote.hostsResolved) return rawFilters
-    if (!remote.hasHosts) return { ...rawFilters, hosts: [] }
-    const validIds = new Set<string>([LOCAL_HOST_FILTER, ...remote.savedHosts.map((host) => host.id)])
-    const validHosts = requestedHosts.filter((id) => validIds.has(id))
-    return validHosts.length === requestedHosts.length ? rawFilters : { ...rawFilters, hosts: validHosts }
-  }, [rawFilters, hostPrefixed, remote.hostsResolved, remote.hasHosts, remote.savedHosts])
+  const remote = useRemoteHostsData(hostPrefixed, rawFilters, view)
+  const filters = remote.filters
   const now = useNow(30_000)
 
   const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>

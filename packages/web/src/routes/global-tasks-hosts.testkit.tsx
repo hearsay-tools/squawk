@@ -63,6 +63,8 @@ function respondHostQuery(fixture: AllTasksFixture, url: string): Response | und
 }
 
 export function mountAllTasks(fixture: AllTasksFixture) {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  Element.prototype.scrollIntoView ??= () => {}
   const requests: Array<{ method: string; url: string }> = []
   const failedOnce = new Set<string>()
   const localProjects = fixture.localProjects ?? [makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })]

@@ -19,12 +19,15 @@ import {
 } from '@/api/hosts'
 import { MIN_RUNS_SEARCH_LENGTH, queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
+import { hasHostIndexRow } from '@/api/runs-index-cache'
 import { hostsRunsIndexSync } from '@/api/runs-index-sync'
 import {
+  filterGlobalTasks,
   LOCAL_HOST_FILTER,
   projectFilterValue,
   tagValuesOf,
   taskHostValue,
+  toGlobalTasks,
   truncatedProjectNames,
   type GlobalTask,
   type GlobalTaskFilters,
@@ -32,12 +35,12 @@ import {
 } from '@/lib/global-tasks'
 import { formatRemoteTruncatedLabels, selectExtraHostSearchHits } from '@/lib/host-search'
 import { isUnread, unreadDoneCount } from '@/lib/read-state'
+import type { ListView } from '@/lib/task-groups'
 import { matchesOrigin, originAutomationFlag, type TaskOrigin } from '@/lib/task-origin'
 import { finishedRunCount } from '@/lib/tasks-table'
 import type { HostIndexStatusEntry } from './global-tasks-states'
 
 const ARCHIVABLE_STATUSES = new Set(['done', 'failed', 'cancelled'])
-const EMPTY_HOST_FILTER: readonly string[] = []
 
 export interface BulkGroupTarget {
   hostId?: string | undefined
@@ -307,16 +310,66 @@ function resolveHostsStatusControls(
   return { statusError, retryStatus }
 }
 
+function normalizeHostFilters(
+  rawFilters: GlobalTaskFilters,
+  hostPrefixed: boolean,
+  hostsResolved: boolean,
+  savedHosts: readonly HostProjectsEntry[],
+): GlobalTaskFilters {
+  const requestedHosts = rawFilters.hosts
+  if (!requestedHosts || requestedHosts.length === 0) return rawFilters
+  if (hostPrefixed) return { ...rawFilters, hosts: [] }
+  if (!hostsResolved) return rawFilters
+  if (savedHosts.length === 0) return { ...rawFilters, hosts: [] }
+  const validIds = new Set<string>([LOCAL_HOST_FILTER, ...savedHosts.map((host) => host.id)])
+  const validHosts = requestedHosts.filter((id) => validIds.has(id))
+  return validHosts.length === requestedHosts.length ? rawFilters : { ...rawFilters, hosts: validHosts }
+}
+
+function projectExtraSearchHits(
+  rawExtraRuns: readonly HostRunIndexEntry[],
+  currentIndexedRuns: readonly HostRunIndexEntry[],
+  hostStates: readonly HostRunsIndexState[],
+  hostLabels: ReadonlyMap<string, string>,
+  projectsByHost: ReadonlyMap<string, readonly ProjectListEntry[]>,
+  filters: GlobalTaskFilters,
+  view: ListView,
+): ExtraHostSearchHit[] {
+  if (rawExtraRuns.length === 0) return []
+  // Drop hits that have since entered the live index via O(1) lookup per extra hit (<= search limit).
+  const unindexed = currentIndexedRuns.length === 0
+    ? rawExtraRuns
+    : rawExtraRuns.filter((run) => !hasHostIndexRow(currentIndexedRuns, run.hostId, run.projectId, run.id))
+  if (unindexed.length === 0) return []
+  const projected = toGlobalTasks([], [], { runs: unindexed, hosts: hostStates, projectsByHost })
+  // Server search already matched `filters.query` (including non-rendered fields); apply every facet + view via filterGlobalTasks.
+  const filtered = filterGlobalTasks(projected, { ...filters, query: '' }, view)
+  return filtered.map((task) => {
+    const run = task.run as HostRunIndexEntry
+    return {
+      run,
+      hostLabel: hostLabels.get(run.hostId) ?? task.hostLabel ?? run.hostId,
+      projectName: task.projectName,
+    }
+  })
+}
+
 export function useRemoteHostsData(
   hostPrefixed: boolean,
-  searchQuery = '',
-  hostFilter: readonly string[] = EMPTY_HOST_FILTER,
+  rawFilters: GlobalTaskFilters,
+  view: ListView = 'active',
 ) {
   const queryClient = useQueryClient()
   const { mainHostsProjects, savedHosts, hasHosts, hostLabels, projectsByHost } = useRootHostsDirectory(hostPrefixed)
+  const hostsResolved = hostPrefixed || mainHostsProjects.isSuccess
+  const filters = React.useMemo(
+    () => normalizeHostFilters(rawFilters, hostPrefixed, hostsResolved, savedHosts),
+    [rawFilters, hostPrefixed, hostsResolved, savedHosts],
+  )
+  const effectiveHostFilter = filters.hosts ?? []
   const hostsIndex = useHostsRunsIndex(hasHosts)
-  const localOnly = hostFilter.length > 0 && !hostFilter.some((id) => id !== LOCAL_HOST_FILTER)
-  const trimmedQuery = searchQuery.trim()
+  const localOnly = effectiveHostFilter.length > 0 && !effectiveHostFilter.some((id) => id !== LOCAL_HOST_FILTER)
+  const trimmedQuery = filters.query.trim()
   const searchEnabled = !hostPrefixed && hasHosts && !localOnly && trimmedQuery.length >= MIN_RUNS_SEARCH_LENGTH
   const hostsSearch = useMainHostsRunsSearch(trimmedQuery, searchEnabled)
   const freshSearch = searchEnabled && !hostsSearch.isPlaceholderData ? hostsSearch.data : undefined
@@ -336,21 +389,27 @@ export function useRemoteHostsData(
     return { runs: hostsIndex.data.runs, hosts: hostsIndex.data.hosts, projectsByHost }
   }, [hasHosts, hostsIndex.data, projectsByHost])
 
-  // Computed once per search answer once the initial host index has settled (never on row events
-  // or usage ticks): remote hits outside the loaded index snapshot render as a read-only link list.
+  // Compute outside-index membership ONCE per search answer after the initial index settles.
+  // Never re-run when filters or host directory change so deleted indexed rows cannot reappear.
   const indexSettled = hostsIndex.data !== undefined || hostsIndex.isError
-  const hostFilterKey = hostFilter.join('\u0000')
-  const extraSearchHits = React.useMemo<ExtraHostSearchHit[]>(() => {
+  const rawExtraRuns = React.useMemo<HostRunIndexEntry[]>(() => {
     if (!freshSearch || freshSearch.runs.length === 0 || !indexSettled) return []
     const indexedSnapshot = queryClient.getQueryData<HostsRunsIndexResponse>(mainQueryKeys.hostsRunsIndex)?.runs ?? []
-    const filter = hostFilterKey === '' ? EMPTY_HOST_FILTER : hostFilterKey.split('\u0000')
-    const extra = selectExtraHostSearchHits(freshSearch.runs, indexedSnapshot, filter)
-    return extra.map((run) => ({
-      run,
-      hostLabel: hostLabels.get(run.hostId) ?? run.hostId,
-      projectName: projectsByHost.get(run.hostId)?.find((project) => project.id === run.projectId)?.name ?? run.projectId,
-    }))
-  }, [freshSearch, indexSettled, hostFilterKey, hostLabels, projectsByHost, queryClient])
+    return selectExtraHostSearchHits(freshSearch.runs, indexedSnapshot)
+  }, [freshSearch, indexSettled, queryClient])
+
+  const extraSearchHits = React.useMemo<ExtraHostSearchHit[]>(() => {
+    if (rawExtraRuns.length === 0) return []
+    return projectExtraSearchHits(
+      rawExtraRuns,
+      hostsIndex.data?.runs ?? [],
+      hostsIndex.data?.hosts ?? [],
+      hostLabels,
+      projectsByHost,
+      filters,
+      view,
+    )
+  }, [rawExtraRuns, hostsIndex.data?.runs, hostsIndex.data?.hosts, hostLabels, projectsByHost, filters, view])
 
   const hostStatusEntries = React.useMemo(
     () => deriveHostStatusEntries(savedHosts, hostsIndex.data?.hosts, hostsIndex.isPending),
@@ -374,10 +433,10 @@ export function useRemoteHostsData(
 
   const searchUnanswered = React.useMemo(() => {
     const entries = freshSearch?.unanswered ?? []
-    if (hostFilter.length === 0) return entries
-    const selected = new Set(hostFilter)
+    if (effectiveHostFilter.length === 0) return entries
+    const selected = new Set(effectiveHostFilter)
     return entries.filter((entry) => selected.has(entry.hostId))
-  }, [freshSearch, hostFilter])
+  }, [freshSearch, effectiveHostFilter])
 
   const hostFilterOptions = React.useMemo(
     () => savedHosts.map((host) => ({ id: host.id, label: host.label })),
@@ -387,8 +446,9 @@ export function useRemoteHostsData(
   const { statusError, retryStatus } = resolveHostsStatusControls(hostPrefixed, mainHostsProjects, hostsIndex)
 
   return {
+    filters,
     hasHosts,
-    hostsResolved: hostPrefixed || mainHostsProjects.isSuccess,
+    hostsResolved,
     savedHosts,
     hostsIndex,
     remoteInput,

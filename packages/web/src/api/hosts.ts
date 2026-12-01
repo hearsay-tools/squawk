@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 
 import type {
   HostState,
@@ -161,14 +161,82 @@ export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefin
  * emit a workspace push event; a clean zero-host response (`hosts: []`, no `warning`) stops at
  * one load read.
  */
+const trailingHostSearchRefreshes = new WeakMap<QueryClient, Set<string>>()
+const lastHostsProjectsStates = new WeakMap<QueryClient, Map<string, HostState>>()
+
+function queueTrailingHostSearchRefresh(
+  queryClient: QueryClient,
+  query: ReturnType<ReturnType<QueryClient['getQueryCache']>['findAll']>[number],
+): void {
+  let pending = trailingHostSearchRefreshes.get(queryClient)
+  if (!pending) {
+    pending = new Set<string>()
+    trailingHostSearchRefreshes.set(queryClient, pending)
+  }
+  if (pending.has(query.queryHash)) return
+  pending.add(query.queryHash)
+  const cache = queryClient.getQueryCache()
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.query !== query) return
+    if (event.type !== 'removed' && query.state.fetchStatus !== 'idle') return
+    unsubscribe()
+    pending.delete(query.queryHash)
+    if (event.type !== 'removed' && query.getObserversCount() > 0) {
+      void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' })
+    }
+  })
+}
+
+/**
+ * Invalidate cached remote-host searches by exact key without cancelling a search already in
+ * flight, queuing at most one trailing refresh when a host state changes mid-search so a
+ * recovered host does not remain excluded until refocus or retyping.
+ */
+export function refreshIdleHostSearches(queryClient: QueryClient): Promise<void>[] {
+  const searches = queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostsRunsSearchRoot })
+  const work: Promise<void>[] = []
+  for (const query of searches) {
+    if (query.state.fetchStatus !== 'idle') {
+      if (query.getObserversCount() > 0) queueTrailingHostSearchRefresh(queryClient, query)
+      continue
+    }
+    work.push(queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'active' }))
+  }
+  return work
+}
+
+function hostStatesChanged(
+  prev: ReadonlyMap<string, HostState>,
+  next: ReadonlyMap<string, HostState>,
+): boolean {
+  if (prev.size !== next.size) return true
+  for (const [id, state] of next) if (prev.get(id) !== state) return true
+  return false
+}
+
+function notifyFiniteHostsProjectsState(
+  queryClient: QueryClient,
+  hosts: readonly { id: string; state: HostState }[],
+): void {
+  if (isHostPrefixed()) return
+  const next = new Map<string, HostState>()
+  for (const host of hosts) next.set(host.id, host.state)
+  const prev = lastHostsProjectsStates.get(queryClient)
+  lastHostsProjectsStates.set(queryClient, next)
+  if (!prev || liveTransport() !== 'finite') return
+  if (hostStatesChanged(prev, next)) void Promise.all(refreshIdleHostSearches(queryClient))
+}
+
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
   const pageActive = usePageActive()
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: async ({ signal }) => {
       const data = await getMainHostsProjects({ signal })
       registerHostLabels(data.hosts)
+      notifyFiniteHostsProjectsState(queryClient, data.hosts)
       return data
     },
     enabled,

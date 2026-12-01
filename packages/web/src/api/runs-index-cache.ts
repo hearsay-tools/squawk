@@ -228,6 +228,18 @@ const localRowScope = (row: RunIndexEntry) => row.projectId
 const hostScopeKey = (hostId: string, project: string) => `${hostId}\u0000${project}`
 const hostRowScope = (row: HostRunIndexEntry) => hostScopeKey(row.hostId, row.projectId)
 
+/** O(1) membership check for `(hostId, projectId, id)` against the cached host-index position table. */
+export function hasHostIndexRow(
+  runs: readonly HostRunIndexEntry[],
+  hostId: string,
+  projectId: string,
+  id: string,
+): boolean {
+  if (runs.length === 0) return false
+  const positions = cachedPositions.get(runs) ?? buildIndexTables(runs, hostRowScope).positions
+  return positions.get(hostScopeKey(hostId, projectId))?.has(id) ?? false
+}
+
 /** Apply ordered frames with the same row sharing and reconciliation rules as single patches. */
 export function applyIndexBatch(index: RunsIndexResponse, patches: readonly IndexBatchPatch[], registry?: ReadonlySet<string>): IndexPatch {
   const batch = new IndexBatch(index.runs, localRowScope)

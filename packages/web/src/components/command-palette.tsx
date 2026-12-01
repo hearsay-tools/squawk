@@ -133,7 +133,7 @@ export function rankGroups<Group extends { rows: readonly PaletteMatch[] }>(grou
  */
 function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch {
   return {
-    value: `task ${runTitle(task)} ${task.hostId ? `${task.hostId} ` : ''}${task.id}`,
+    value: `task ${runTitle(task)} ${task.hostId ? `${task.hostId} ` : ''}${task.projectId ? `${task.projectId} ` : ''}${task.id}`,
     keywords: [
       ...(task.hostLabel ? [task.hostLabel] : []),
       ...(projectName ? [projectName] : []),

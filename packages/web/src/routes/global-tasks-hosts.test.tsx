@@ -167,15 +167,17 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(onRender).not.toHaveBeenCalled()
   })
 
-  it('shows extra /api/v1/hosts/runs-search hits read-only, words search caps accurately, and never revives deleted rows or re-scans on usage/row events', async () => {
-    const proj = makeProject('p1', 'App')
+  it('filters extra /api/v1/hosts/runs-search hits by facets/view, keeps answer-time exclusions across host filter changes, drops newly indexed hits, and normalizes unknown ?host=', async () => {
+    const p1 = makeProject('p1', 'App')
+    const p2 = makeProject('p2', 'Other')
     const selectSpy = vi.spyOn(hostSearchLib, 'selectExtraHostSearchHits')
     const liveRun = makeHostRunEntry('lab-a', 'p1', 'live-hit', { title: 'Needle live row' })
+    const extraRun = makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: false })
     const { client, requests } = mountAllTasks({
-      initialEntry: '/tasks?q=needle',
-      localProjects: [proj],
+      initialEntry: '/tasks?q=needle&host=removed-host&project=lab-a/p1',
+      localProjects: [p1],
       hostProjects: [
-        makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A'),
+        makeHostProjectsEntry('lab-a', 'connected', [p1, p2], 'Lab A'),
         makeHostProjectsEntry('lab-off', 'unreachable', null, 'Lab Off'),
       ],
       hostStates: [
@@ -187,7 +189,9 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
         needle: {
           runs: [
             liveRun,
-            makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: true }),
+            extraRun,
+            makeHostRunEntry('lab-a', 'p2', 'other-proj-hit', { title: 'Needle other project', archived: false }),
+            makeHostRunEntry('lab-a', 'p1', 'archived-hit', { title: 'Needle archived', archived: true }),
           ],
           truncated: [{ hostId: 'lab-a', projectId: 'p1' }],
           unanswered: [{ hostId: 'lab-off', label: 'Lab Off', state: 'unreachable', reason: 'not-connected' }],
@@ -200,12 +204,14 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(extraRow.textContent).toContain('Needle beyond window')
     expect(extraRow.textContent).toContain('Lab A')
     expect(extraRow.querySelector('button')).toBeNull()
+    expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="other-proj-hit"]')).toBeNull()
+    expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="archived-hit"]')).toBeNull()
     expect(document.querySelector('[data-slot="host-search-unanswered"]')?.textContent).toBe('Not searched: Lab Off (offline).')
     expect(document.querySelector('[data-slot="host-search-truncated"]')?.textContent).toBe('More matches in App (Lab A). Type more to narrow them.')
     expect(document.querySelector('[data-slot="global-tasks-truncated"]')).toBeNull()
     expect(requests.some((r) => r.url === '/api/v1/hosts/runs-search?q=needle')).toBe(true)
 
-    // Usage ticks and row delete events must not re-run extra-hit selection and deleted rows must not reappear.
+    // Usage ticks, row deletes, and subsequent host filter changes must not re-run extra-hit selection or revive deleted rows.
     const callsAfterSearch = selectSpy.mock.calls.length
     const curIndex = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)!
     const afterUsage = applyHostsIndexUsage(curIndex, 'lab-a', 'p1', { 'live-hit': { cpuPct: 10, rssBytes: 1024, procCount: 1 } })
@@ -215,8 +221,18 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     ]).index
     act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterDelete))
     await waitFor(() => expect(document.querySelector('[data-slot="global-task-row"][data-run-id="live-hit"]')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: /Filter by host/i }))
+    fireEvent.click(await screen.findByRole('option', { name: /Lab A/i }))
     expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="live-hit"]')).toBeNull()
     expect(selectSpy).toHaveBeenCalledTimes(callsAfterSearch)
+
+    // When an extra hit enters the live index via delta, its duplicate read-only link drops immediately.
+    const afterEnter = applyHostsIndexBatch(afterDelete, [
+      { type: 'change', change: { type: 'run', hostId: 'lab-a', project: 'p1', seq: 12, run: extraRun } },
+    ]).index
+    act(() => client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, afterEnter))
+    await waitFor(() => expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]')).toBeNull())
+    expect(document.querySelector('[data-slot="global-task-row"][data-run-id="old-hit"]')).not.toBeNull()
     selectSpy.mockRestore()
   })
 })

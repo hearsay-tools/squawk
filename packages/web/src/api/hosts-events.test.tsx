@@ -284,4 +284,37 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     expect(aborted).toBe(0)
     sync.stop()
   })
+
+  it('refreshes active search once under finite transport only when /hosts/projects reports a host state transition', async () => {
+    const session = mountLiveTestSession({ worker: undefined })
+    client = session.client
+    let projectsCalls = 0
+    let searchCalls = 0
+    stubFetchUrls((url) => {
+      if (url === '/api/v1/hosts/projects') {
+        projectsCalls += 1
+        const state = projectsCalls < 3 ? 'unreachable' : 'connected'
+        return jsonResponse(makeHostsProjectsResponse({ hosts: [makeHostProjectsEntry('h1', state, state === 'connected' ? [makeProject('p1', 'p1')] : null, 'Lab 1')] }))
+      }
+      if (url.startsWith('/api/v1/hosts/runs-search?')) {
+        searchCalls += 1
+        return jsonResponse({ runs: [], truncated: [], unanswered: projectsCalls < 3 ? [{ hostId: 'h1', label: 'Lab 1', state: 'unreachable', reason: 'not-connected' }] : [] })
+      }
+      return jsonResponse({})
+    })
+    const { result } = renderHook(() => ({ projects: useMainHostsProjects(), search: useMainHostsRunsSearch('needle', true) }), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(searchCalls).toBe(1)
+    expect(result.current.search.data?.unanswered).toHaveLength(1)
+    // Poll 2: host still unreachable -> search does not re-run.
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    expect(projectsCalls).toBe(2)
+    expect(searchCalls).toBe(1)
+    // Poll 3: host transitioned to connected -> active search refreshes once.
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    expect(projectsCalls).toBe(3)
+    expect(searchCalls).toBe(2)
+    expect(result.current.search.data?.unanswered).toEqual([])
+    session.unsubscribe()
+  })
 })

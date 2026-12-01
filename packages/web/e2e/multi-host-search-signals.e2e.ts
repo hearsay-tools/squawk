@@ -8,6 +8,7 @@ import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-brows
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { pollFor, pollJson } from './poll'
+import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 2
 
 let root: string
@@ -160,9 +161,10 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     // 4a. Unknown host page is horizontally centered at 1440px.
     browser.goto(`${mainOrigin}/h/no-such-host/p/any/`)
     browser.waitForFunction(`document.querySelector('[data-route="unknown-host"]') !== null`)
-    const centerDelta = browser.evaluate(
+    const centerDelta = waitForSettledSample<number>(
+      browser,
       `(() => { const r = document.querySelector('[data-route="unknown-host"]').getBoundingClientRect(); return Math.abs((r.left + r.width / 2) - window.innerWidth / 2); })()`,
-    ) as number
+    )
     expect(centerDelta).toBeLessThan(24)
 
     // 4b & 4c. Open host rail pill matches offline banner and composer error clears on reconnect.
