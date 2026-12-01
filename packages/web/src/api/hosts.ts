@@ -70,7 +70,8 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
         syncMainHostState(hostId, entry.state, Date.now(), fetchGen)
         // If the remote server died while its SSH tunnel stayed alive, the supervisor can still
         // report `connected`; probe gateway health so recovery clears offline without reload.
-        if (pollWhileOffline && entry.state === 'connected' && getHostConnectionSnapshot().offline) {
+        const snapshot = getHostConnectionSnapshot()
+        if (pollWhileOffline && entry.state === 'connected' && snapshot.offline && snapshot.gatewayCode === 'host-unreachable') {
           void getHealth({ signal }).catch(() => undefined)
         }
       }
@@ -78,6 +79,8 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
     },
     enabled,
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
+    // Generation is keyed by object identity in fetchGenByHostsData; structural sharing would replace the object on any field change.
+    structuralSharing: false,
     staleTime: 10_000,
     // S5 replaces the 30 s idle interval with a main-server workspace event; offline recovery keeps polling.
     refetchInterval,

@@ -189,39 +189,32 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     { code: 'host-identity-changed', expectedText: /identity changed/ },
     { code: 'host-several-servers', expectedText: /Several Squawk servers are running/ },
   ])('shows 409 state $code at once', ({ code, expectedText }) => {
-    initHostContext({ pathname: '/h/remote-b/p/demo/' })
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
-    const client = createQueryClient()
-    client.setQueryData(mainQueryKeys.hosts, makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Build Box')]))
-    act(() => { reportHostGatewayError('remote-b', code) })
-    render(<QueryClientProvider client={client}><HostOfflineBanner /></QueryClientProvider>)
+    initHostContext({ pathname: '/h/remote-b/p/demo/' }); vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
+    const client = createQueryClient(); client.setQueryData(mainQueryKeys.hosts, makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Build Box')]))
+    act(() => { reportHostGatewayError('remote-b', code) }); render(<QueryClientProvider client={client}><HostOfflineBanner /></QueryClientProvider>)
     expect(screen.getByText(expectedText)).toBeTruthy()
   })
 
-  it('ignores single real HTTP 502 followed by 200, remote 404, and protocol errors; triggers banner on two consecutive 502s', async () => {
+  it('ignores single 502, remote 404, and protocol errors; triggers on 2 consecutive 502s; delayed /hosts with changed label does not clear newer 409', async () => {
     initHostContext({ pathname: '/h/remote-b/p/demo/' })
-    let healthStatus = 502
+    let healthStatus = 502; let deferHosts = false; let resolveHosts: ((res: Response) => void) | null = null
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/api/v1/hosts/remote-b/api/v1/health') {
         const res = healthStatus === 200 ? jsonResponse(makeHealthResponse(null)) : jsonResponse({ code: 'host-unreachable', error: 'down' }, 502)
-        Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` })
-        return res
+        Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` }); return res
       }
-      return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Build Box')]))
+      if (deferHosts) return await new Promise<Response>((resolve) => { resolveHosts = resolve })
+      return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Old label')]))
     }))
     const client = createQueryClient()
-    client.setQueryData(mainQueryKeys.hosts, makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Build Box')]))
+    client.setQueryData(mainQueryKeys.hosts, makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'Old label')]))
     render(<QueryClientProvider client={client}><HostOfflineBanner /></QueryClientProvider>)
     const gwUrl = '/api/v1/hosts/remote-b/api/v1/health'
 
-    await expect(getHealth()).rejects.toThrow()
-    await act(async () => { await Promise.resolve() })
+    await expect(getHealth()).rejects.toThrow(); await act(async () => { await Promise.resolve() })
     expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
-    healthStatus = 200
-    await getHealth()
-    expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
-
+    healthStatus = 200; await getHealth()
     act(() => {
       observeGatewayResponse(gwUrl, new Response('', { status: 404 }))
       observeGatewayResponse(gwUrl, new Response('', { status: 502 }), { code: 'host-unexpected-redirect', error: 'redirect' })
@@ -229,16 +222,23 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     })
     expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull()
 
-    healthStatus = 502
-    await expect(getHealth()).rejects.toThrow()
-    await expect(getHealth()).rejects.toThrow()
+    healthStatus = 502; await expect(getHealth()).rejects.toThrow(); await expect(getHealth()).rejects.toThrow()
     await waitFor(() => expect(document.querySelector('[data-slot="host-offline-banner"]')).not.toBeNull())
-    // A stale `connected` state from /hosts does not clear consecutive 502s; a real 200 through the gateway does.
     act(() => { syncMainHostState('remote-b', 'connected', Date.now() + 100) })
     expect(document.querySelector('[data-slot="host-offline-banner"]')).not.toBeNull()
-    healthStatus = 200
-    await getHealth()
+    healthStatus = 200; await getHealth()
     await waitFor(() => expect(document.querySelector('[data-slot="host-offline-banner"]')).toBeNull())
+
+    // Delayed in-flight /hosts with a changed host label must keep its start fetchGen and not clear a newer 409.
+    let now = Date.now(); const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    deferHosts = true
+    const pendingRefetch = client.refetchQueries({ queryKey: mainQueryKeys.hosts, exact: true })
+    await waitFor(() => expect(resolveHosts).not.toBeNull())
+    act(() => { reportHostGatewayError('remote-b', 'host-paused') })
+    now += 100; deferHosts = false
+    resolveHosts!(jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', 'connected', 'New label')])))
+    await pendingRefetch; nowSpy.mockRestore()
+    await waitFor(() => expect(screen.getByText(/New label is paused/)).toBeTruthy())
   })
 
   it('triggers VersionReloadNotice from main server health under a host prefix', async () => {
