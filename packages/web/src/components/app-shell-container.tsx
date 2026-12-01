@@ -4,8 +4,10 @@ import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
 import { useHostOffline } from '@/api/host-connection'
+import { useMainHostsProjects } from '@/api/hosts'
 import { useRunners } from '@/api/runners'
-import type { HealthResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
+import type { RailHostsData } from '@/components/rail-hosts'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { ListViewProvider } from '@/components/list-view'
@@ -151,13 +153,52 @@ function shellBreadcrumb(
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
 
+function toRailHostsData(response: HostsProjectsResponse | undefined): RailHostsData | undefined {
+  if (!response || response.hosts.length === 0) return undefined
+  return {
+    localProjects: response.local.projects,
+    hosts: response.hosts,
+    warning: response.warning,
+  }
+}
+
+function shellMobileProjects(
+  workspace: ReturnType<typeof useWorkspaceSignals>,
+  hostsData: RailHostsData | undefined,
+) {
+  if (workspace) return hostsData ? { ...workspace, hostsData } : workspace
+  return hostsData ? { projects: [], signals: null, hostsData } : null
+}
+
 function shellProjectRail(
   workspace: ReturnType<typeof useWorkspaceSignals>,
   projectSwitch: ReturnType<typeof useProjectSwitch>,
   projectsPending: boolean,
   version: string | null,
+  hostsData: RailHostsData | undefined,
 ) {
-  return workspace ? <ProjectRail {...workspace} projectTarget={projectSwitch.target} onSwitchProject={(id) => void projectSwitch.go(id)} version={version} /> : projectsPending ? <ProjectRailPlaceholder /> : null
+  if (workspace) {
+    return (
+      <ProjectRail
+        {...workspace}
+        hostsData={hostsData}
+        projectTarget={projectSwitch.target}
+        onSwitchProject={(id) => void projectSwitch.go(id)}
+        version={version}
+      />
+    )
+  }
+  if (hostsData) {
+    return (
+      <ProjectRail
+        projects={[]}
+        signals={null}
+        hostsData={hostsData}
+        version={version}
+      />
+    )
+  }
+  return projectsPending ? <ProjectRailPlaceholder /> : null
 }
 
 function shellProjectSlots(sidebarProjectId: string | null, sidebarBoot: boolean, queriesEnabled: boolean) {
@@ -204,6 +245,9 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // The registry and every project's counts, read once: the rail (md+) and the phone's menu button
   // and drawer paint from this one result.
   const workspace = useWorkspaceSignals()
+  // One main-server read for the rail's saved remote hosts (zero extra UI when `hosts` is empty).
+  const hostsData = toRailHostsData(useMainHostsProjects().data)
+  const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname, { reports })
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, sidebarProject, projectQueriesEnabled } =
@@ -276,11 +320,11 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         {...projectSlots}
         banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
         sidebarList={viewSidebar}
-        mobileProjects={workspace}
+        mobileProjects={mobileProjects}
         needsYou={needsYou}
         toolsMenu={<ToolsMenu health={health.data} runners={runners.data} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version)}
+        projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData)}
       >
         {children}
       </AppShell>

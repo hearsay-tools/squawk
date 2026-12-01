@@ -5,6 +5,7 @@ import { AddProjectMenu } from '@/components/add-project-menu'
 import { CheckIcon, FolderPlusIcon, LayersIcon, Settings2Icon, SunMoonIcon, WrenchIcon, XIcon } from '@/components/design-icons'
 import { ProjectMenu } from '@/components/sidebar-project-header'
 import { ProjectStateWords } from '@/components/project-state-words'
+import { DrawerHostsContent, type RailHostsData } from '@/components/rail-hosts'
 import { StatusDot } from '@/components/status-dot'
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { SignalPill, signalPillSegments } from '@/components/signal-pill'
@@ -27,6 +28,8 @@ export type MobileProjectNav = {
   projects: readonly ProjectListEntry[]
   /** Null while the runs index has not loaded: activity is then unknown, not idle. */
   signals: ReadonlyMap<string, ProjectSignal> | null
+  /** Saved remote hosts from the main server, when any exist. */
+  hostsData?: RailHostsData | undefined
 }
 
 /** Every project but the current one, summed. Null while activity is unknown. */
@@ -149,22 +152,31 @@ export function DrawerProjects({ nav, currentProjectId, onNavigate }: {
   currentProjectId: string | null
   onNavigate: () => void
 }) {
+  const activeRows = nav.projects.map((project) => (
+    <DrawerProjectRow
+      key={project.id}
+      project={project}
+      signal={nav.signals?.get(project.id)}
+      known={nav.signals !== null}
+      current={project.id === currentProjectId}
+      onNavigate={onNavigate}
+    />
+  ))
+  const hasRemoteHosts = nav.hostsData !== undefined && nav.hostsData.hosts.length > 0
+
   return (
     <div data-slot="drawer-projects" className="shrink-0">
       <div className="px-[18px] pt-[14px] pb-[6px] text-[12px] font-medium text-soft-foreground" id="drawer-projects-label">Projects</div>
       {/* A group, not a `nav`: the drawer has no navigation landmark of its own. */}
-      <div role="group" data-slot="drawer-projects-group" aria-labelledby="drawer-projects-label" className="flex flex-col gap-[2px] px-[8px] pb-[8px]">
-        {nav.projects.map((project) => (
-          <DrawerProjectRow
-            key={project.id}
-            project={project}
-            signal={nav.signals?.get(project.id)}
-            known={nav.signals !== null}
-            current={project.id === currentProjectId}
-            onNavigate={onNavigate}
-          />
-        ))}
-      </div>
+      {hasRemoteHosts ? (
+        <div role="group" data-slot="drawer-projects-group" aria-labelledby="drawer-projects-label">
+          <DrawerHostsContent hostsData={nav.hostsData!} activeProjects={activeRows} onNavigate={onNavigate} />
+        </div>
+      ) : (
+        <div role="group" data-slot="drawer-projects-group" aria-labelledby="drawer-projects-label" className="flex flex-col gap-[2px] px-[8px] pb-[8px]">
+          {activeRows}
+        </div>
+      )}
       <div data-slot="drawer-workspace" className="flex flex-col gap-[2px] border-t border-border px-[8px] py-[8px]">
         <RouterLink to="/tasks" onClick={onNavigate} data-slot="drawer-all-projects" className={ROW_CLASS}>
           <LayersIcon aria-hidden="true" />
