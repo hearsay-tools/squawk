@@ -26,7 +26,7 @@ import { useRunCacheWriter } from './use-run-cache-writer'
 import { useLiveRead } from './live-reads'
 import { mergeRunsIndexRead, RUNS_INDEX_BACKSTOP_MS, runsIndexSync } from './runs-index-sync'
 import { destroyWorker } from './worker-destroy'
-import { queryKeys, workspaceQueryKeys } from './query-keys'
+import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from './query-keys'
 import {
   ApiError,
   continueRun,
@@ -178,7 +178,7 @@ export function useProjectRun(
     queryKey:
       hostId === undefined
         ? ([projectId ?? 'default', 'runs', 'detail', id ?? ''] as const)
-        : (['host', hostId, projectId ?? 'default', 'runs', 'detail', id ?? ''] as const),
+        : hostRunDetailKey(hostId, projectId ?? 'default', id ?? ''),
     queryFn: ({ signal }) => getRun(runAddress(id as string, { projectId: projectId as string, hostId }), { signal }),
     enabled: enabled && Boolean(projectId) && Boolean(id),
     ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
@@ -447,6 +447,7 @@ export function usePinRun(address?: ProjectAddress) {
 export function useSendMessage(id: string, projectId?: string, hostId?: string) {
   const writer = useRunCacheWriter()
   return useMutation({
+    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), id) }),
     mutationFn: (message: MessageInput) => sendMessage(runAddress(id, { projectId, hostId }), message),
     onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _message, address) => writer.invalidateAfter('send', address),
@@ -463,6 +464,7 @@ export function useSendMessage(id: string, projectId?: string, hostId?: string) 
 export function useContinueRun(id: string, projectId?: string, hostId?: string) {
   const writer = useRunCacheWriter()
   return useMutation({
+    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), id) }),
     mutationFn: (opts: ContinueOptions = {}) => continueRun(runAddress(id, { projectId, hostId }), opts),
     onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _opts, address) => writer.invalidateAfter('continue', address),

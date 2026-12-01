@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
 import { HOSTS_REFRESH_MS, mainQueryKeys, useHostsRunsIndex, useMainHosts, useMainHostsProjects } from './hosts'
@@ -9,9 +10,10 @@ import { configureLiveSession, resetLiveSession, subscribeLive } from './live-co
 import { LIVE_PROTOCOL } from './live-protocol'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
+import { hostRunDetailKey } from './query-keys'
 import { hostsRunsIndexSync } from './runs-index-sync'
 import {
-  jsonResponse, makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState,
+  jsonResponse, makeHostProjectsEntry, makeHostRunEntry, makeHostRunSummary, makeHostRunsIndexState,
   makeHostsListResponse, makeHostsProjectsResponse, makeHostsRunsIndexResponse, makeHostSummary, makeProject,
 } from '@/test/multi-host.testkit'
 
@@ -102,13 +104,12 @@ describe('hosts-changed routing, prefix isolation, and zero-host request log', (
   })
 })
 
-describe('hosts-changed replaces 30 s poll at root on topics transport while keeping retry and /h/<hostId> reads', () => {
+describe('hosts-changed replaces 30 s /hosts poll at root on topics transport while keeping /hosts/projects metadata refresh, cold bootstrap retry, and detail invalidation', () => {
   it.each([
-    { label: 'root topics healthy stops 30 s poll', hostPrefix: null, warning: undefined, firstProjectsNull: false, expectedCallsAfter30s: 1 },
-    { label: 'root topics warning keeps 30 s retry', hostPrefix: null, warning: 'corrupt hosts.json', firstProjectsNull: false, expectedCallsAfter30s: 2 },
-    { label: 'root topics connected host projects:null retries until recovered', hostPrefix: null, warning: undefined, firstProjectsNull: true, expectedCallsAfter30s: 2 },
-    { label: 'host prefix keeps 30 s finite read', hostPrefix: 'h1', warning: undefined, firstProjectsNull: false, expectedCallsAfter30s: 2 },
-  ])('$label', async ({ hostPrefix, warning, firstProjectsNull, expectedCallsAfter30s }) => {
+    { label: 'root topics healthy stops 30 s /hosts poll', hostPrefix: null, warning: undefined, expectedHostsCalls: 1, expectedProjectsCalls: 2 },
+    { label: 'root topics warning keeps 30 s /hosts retry', hostPrefix: null, warning: 'corrupt hosts.json', expectedHostsCalls: 2, expectedProjectsCalls: 2 },
+    { label: 'host prefix keeps 30 s finite reads', hostPrefix: 'h1', warning: undefined, expectedHostsCalls: 2, expectedProjectsCalls: 2 },
+  ])('$label', async ({ hostPrefix, warning, expectedHostsCalls, expectedProjectsCalls }) => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-11-30T13:00:00Z'))
     client = createQueryClient()
@@ -116,28 +117,92 @@ describe('hosts-changed replaces 30 s poll at root on topics transport while kee
     if (hostPrefix) initHostContext({ pathname: `/h/${hostPrefix}/tasks` })
     configureLiveSession({ bootProject: 'p1', apiBase: hostPrefix ? `/api/v1/hosts/${hostPrefix}` : '' })
     const unsubscribe = subscribeLive({ kind: 'workspace' }, { ready: () => {}, reset: () => {}, frame: () => {} })
+    let hostsCalls = 0
     let projectsCalls = 0
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input) === '/api/v1/hosts/projects') {
+      const url = String(input)
+      if (url === '/api/v1/hosts') {
+        hostsCalls += 1
+        return jsonResponse(makeHostsListResponse([makeHostSummary('h1', 'connected', 'Lab 1')], warning))
+      }
+      if (url === '/api/v1/hosts/projects') {
         projectsCalls += 1
-        const projects = firstProjectsNull && projectsCalls === 1 ? null : [makeProject('p1')]
+        const projects = [makeProject('p1', 'p1', { tags: projectsCalls === 1 ? ['old'] : ['new'] })]
         return jsonResponse(makeHostsProjectsResponse({ hosts: [makeHostProjectsEntry('h1', 'connected', projects, 'Lab 1')], ...(warning ? { warning } : {}) }))
       }
       return jsonResponse({})
     }))
-    const { result } = renderHook(() => useMainHostsProjects(), { wrapper })
+    const { result } = renderHook(() => ({ hosts: useMainHosts(), projects: useMainHostsProjects() }), { wrapper })
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
-    expect(result.current.status).toBe('success')
-    expect(projectsCalls).toBe(1)
-    if (firstProjectsNull) expect(result.current.data?.hosts[0]?.projects).toBeNull()
+    expect(result.current.hosts.status).toBe('success')
+    expect(result.current.projects.data?.hosts[0]?.projects?.[0]?.tags).toEqual(['old'])
     await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
-    expect(projectsCalls).toBe(expectedCallsAfter30s)
-    if (firstProjectsNull) {
-      expect(result.current.data?.hosts[0]?.projects).toHaveLength(1)
-      await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
-      expect(projectsCalls).toBe(2)
-    }
+    expect(hostsCalls).toBe(expectedHostsCalls)
+    expect(projectsCalls).toBe(expectedProjectsCalls)
+    expect(result.current.projects.data?.hosts[0]?.projects?.[0]?.tags).toEqual(['new'])
     unsubscribe()
+  })
+
+  it('retries failed cold /hosts/runs-index bootstrap on topics transport and stops polling once loaded', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-30T13:00:00Z'))
+    client = createQueryClient()
+    vi.stubGlobal('SharedWorker', FakeWorker)
+    configureLiveSession({ bootProject: 'p1', apiBase: '' })
+    const unsubscribe = subscribeLive({ kind: 'workspace' }, { ready: () => {}, reset: () => {}, frame: () => {} })
+    let indexCalls = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/v1/hosts/runs-index') {
+        indexCalls += 1
+        if (indexCalls <= 2) return jsonResponse({ error: 'temporary' }, 500)
+        return jsonResponse(makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('h1')], runs: [makeHostRunEntry('h1', 'p1', 'r1')], generation: 'g1', eventSeq: 1 }))
+      }
+      return jsonResponse({})
+    }))
+    const { result } = renderHook(() => useHostsRunsIndex(true), { wrapper })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(result.current.status).toBe('error')
+    expect(result.current.data).toBeUndefined()
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    expect(result.current.status).toBe('success')
+    expect(result.current.data?.runs.map((r) => r.id)).toEqual(['r1'])
+    const callsAfterRecovery = indexCalls
+    await act(async () => { await vi.advanceTimersByTimeAsync(HOSTS_REFRESH_MS + 1_000) })
+    expect(indexCalls).toBe(callsAfterRecovery)
+    unsubscribe()
+  })
+
+  it('invalidates or removes exact cached remote detail on host run deltas unless a mutation for that run is pending', async () => {
+    const sync = hostsRunsIndexSync(client)
+    sync.ready('g1')
+    const source = new EventTarget() as unknown as LiveWorkspaceSource
+    attachHostWorkspaceListeners(source, client, sync)
+    const key1 = hostRunDetailKey('h1', 'p1', 'r1')
+    const key2 = hostRunDetailKey('h1', 'p1', 'r2')
+    const otherKey = hostRunDetailKey('h2', 'p1', 'r1')
+    client.setQueryData(key1, { ...makeHostRunSummary('r1', { status: RUN_STATUS.review }), task: 't', steps: [] })
+    client.setQueryData(key2, { ...makeHostRunSummary('r2', { status: RUN_STATUS.review }), task: 't', steps: [] })
+    client.setQueryData(otherKey, { ...makeHostRunSummary('r1', { status: RUN_STATUS.review }), task: 't', steps: [] })
+    let releaseMutation: (() => void) | undefined
+    const pendingMutation = client.getMutationCache().build(client, {
+      mutationKey: key2,
+      mutationFn: () => new Promise<void>((resolve) => { releaseMutation = resolve }),
+    })
+    const mutationPromise = pendingMutation.execute(undefined)
+    await Promise.resolve()
+
+    source.dispatchEvent(new MessageEvent('host-run-summary', { data: JSON.stringify({ hostId: 'h1', project: 'p1', seq: 1, run: makeHostRunSummary('r1', { status: RUN_STATUS.running }) }) }))
+    source.dispatchEvent(new MessageEvent('host-run-summary', { data: JSON.stringify({ hostId: 'h1', project: 'p1', seq: 2, run: makeHostRunSummary('r2', { status: RUN_STATUS.running }) }) }))
+    expect(client.getQueryState(key1)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(key2)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false)
+
+    source.dispatchEvent(new MessageEvent('host-run-deleted', { data: JSON.stringify({ hostId: 'h1', project: 'p1', seq: 3, id: 'r1' }) }))
+    expect(client.getQueryState(key1)).toBeUndefined()
+    expect(client.getQueryState(otherKey)).toBeDefined()
+    releaseMutation?.()
+    await mutationPromise
+    sync.stop()
   })
 
   it('refreshes host rows sequentially on a 30 s timer under finite transport at the root (B1)', async () => {

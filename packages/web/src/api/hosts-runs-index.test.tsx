@@ -61,8 +61,8 @@ describe('parseHostWorkspaceEvent and seq fence', () => {
 })
 
 describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay bounds', () => {
-  const observeIndex = (sync: HostsRunsIndexSync, answer: () => HostsRunsIndexResponse | Promise<HostsRunsIndexResponse>) => {
-    const queryFn = vi.fn(async () => sync.merge(await answer()))
+  const observeIndex = (sync: HostsRunsIndexSync, answer?: () => HostsRunsIndexResponse | Promise<HostsRunsIndexResponse>) => {
+    const queryFn = vi.fn(async () => (answer ? sync.merge(await answer()) : sync.fetchFull()))
     const observer = new QueryObserver(client, { queryKey: HOSTS_RUNS_INDEX_QUERY_KEY, queryFn, staleTime: Infinity })
     return { queryFn, unsubscribe: observer.subscribe(() => {}) }
   }
@@ -86,61 +86,120 @@ describe('createHostsRunsIndexSync: deltas, slices, floors, retries, and overlay
     sync.stop()
   })
 
-  it('preserves a newer per-host slice across an older full read and drops an older slice after a newer full read', async () => {
+  it('serializes full reads and per-host slices so they never overlap (add, remove, update) and coalesces bursts', async () => {
+    const events: string[] = []
+    let releaseFull!: (value: HostsRunsIndexResponse) => void
+    let onFullStarted: (() => void) | undefined
+    let releaseSlice!: (value: HostsRunsIndexResponse) => void
+    let blockSlice = false
     const slices: Record<string, HostsRunsIndexResponse> = {
-      a: makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('a')], runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-100' })], generation: 'g1', eventSeq: 100 }),
+      a: makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('a')], runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-101' })], generation: 'g1', eventSeq: 101 }),
+      b: makeHostsRunsIndexResponse({ hosts: [], runs: [], generation: 'g1', eventSeq: 101 }),
+      c: makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('c')], runs: [makeHostRunEntry('c', 'p', 'c1', { title: 'C-101' })], generation: 'g1', eventSeq: 101 }),
     }
-    const sync = createHostsRunsIndexSync(client, vi.fn(async (hostId: string) => slices[hostId]!))
+    const fetchSlice = vi.fn(async (hostId: string) => {
+      events.push(`slice:${hostId}`)
+      if (blockSlice) {
+        blockSlice = false
+        return new Promise<HostsRunsIndexResponse>((resolve) => { releaseSlice = resolve })
+      }
+      return slices[hostId]!
+    })
+    const fetchFull = vi.fn(async () => {
+      events.push('full')
+      return new Promise<HostsRunsIndexResponse>((resolve) => {
+        releaseFull = resolve
+        onFullStarted?.()
+      })
+    })
+    const sync = createHostsRunsIndexSync(client, fetchSlice, undefined, undefined, fetchFull)
     sync.ready('g1')
     client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, makeHostsRunsIndexResponse({
       hosts: [makeHostRunsIndexState('a'), makeHostRunsIndexState('b')],
       runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-90' }), makeHostRunEntry('b', 'p', 'b1', { title: 'B-90' })],
       generation: 'g1', eventSeq: 90,
     }))
-    let nextFull: () => HostsRunsIndexResponse | Promise<HostsRunsIndexResponse> = () => cachedHosts()!
-    const { unsubscribe } = observeIndex(sync, () => nextFull())
-    await sync.reconcileHosts(['a'])
-    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-100')
-    const mergedFull = sync.merge(makeHostsRunsIndexResponse({
-      hosts: [makeHostRunsIndexState('a'), makeHostRunsIndexState('b')],
-      runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-95-stale' }), makeHostRunEntry('b', 'p', 'b1', { title: 'B-95-repaired' })],
-      generation: 'g1', eventSeq: 95,
-    }))
-    client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, mergedFull)
-    expect(mergedFull.runs.find((r) => r.hostId === 'a')?.title).toBe('A-100')
-    expect(mergedFull.runs.find((r) => r.hostId === 'b')?.title).toBe('B-95-repaired')
+    const { unsubscribe } = observeIndex(sync)
 
-    slices.a = makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('a')], runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-95-older' })], generation: 'g1', eventSeq: 95 })
-    await sync.reconcileHosts(['a'])
-    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-100')
-
-    let releaseFull!: (value: HostsRunsIndexResponse) => void
-    nextFull = () => new Promise<HostsRunsIndexResponse>((resolve) => { releaseFull = resolve })
-    const fullInFlight = sync.reconcile()
-    slices.a = makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('a')], runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-100-resliced' })], generation: 'g1', eventSeq: 100 })
-    await sync.reconcileHosts(['a'])
+    // 1. Slices requested while a full read is in flight wait until the full answer is applied (removal + addition).
+    const fullPromise = sync.reconcile()
+    await Promise.resolve()
+    const slicesPromise = sync.reconcileHosts(['b', 'c'])
+    expect(fetchSlice).not.toHaveBeenCalled()
     releaseFull(makeHostsRunsIndexResponse({
       hosts: [makeHostRunsIndexState('a'), makeHostRunsIndexState('b')],
-      runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-100-stale-full' }), makeHostRunEntry('b', 'p', 'b1', { title: 'B-100' })],
+      runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-100' }), makeHostRunEntry('b', 'p', 'b1', { title: 'B-100' })],
       generation: 'g1', eventSeq: 100,
     }))
-    await fullInFlight
-    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-100-resliced')
+    await fullPromise
+    await slicesPromise
+    expect(events).toEqual(['full', 'slice:b', 'slice:c'])
+    expect(cachedHosts()?.hosts.map((h) => h.id)).toEqual(['a', 'c'])
+    expect(cachedHosts()?.runs.map((r) => r.hostId)).toEqual(['a', 'c'])
 
-    // Host removed while a full read is in flight: removal slice lands first, older full answer lands second -> host stays gone.
-    nextFull = () => new Promise<HostsRunsIndexResponse>((resolve) => { releaseFull = resolve })
-    const fullDuringRemoval = sync.reconcile()
-    slices.b = makeHostsRunsIndexResponse({ hosts: [], runs: [], generation: 'g1', eventSeq: 100 })
-    await sync.reconcileHosts(['b'])
-    expect(cachedHosts()?.hosts.map((h) => h.id)).toEqual(['a'])
+    // 2. A full read requested while a slice is in flight waits for that slice and supersedes remaining queued hosts.
+    events.length = 0
+    blockSlice = true
+    const secondFullStarted = new Promise<void>((resolve) => { onFullStarted = resolve })
+    const inFlightSlice = sync.reconcileHosts(['a', 'c'])
+    const queuedFull = sync.reconcile()
+    expect(fetchFull).toHaveBeenCalledTimes(1)
+    releaseSlice(slices.a!)
+    await inFlightSlice
+    await secondFullStarted
     releaseFull(makeHostsRunsIndexResponse({
-      hosts: [makeHostRunsIndexState('a'), makeHostRunsIndexState('b')],
-      runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-100-resliced' }), makeHostRunEntry('b', 'p', 'b1', { title: 'B-100-ghost' })],
-      generation: 'g1', eventSeq: 100,
+      hosts: [makeHostRunsIndexState('a'), makeHostRunsIndexState('c')],
+      runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-102' }), makeHostRunEntry('c', 'p', 'c1', { title: 'C-102' })],
+      generation: 'g1', eventSeq: 102,
     }))
-    await fullDuringRemoval
-    expect(cachedHosts()?.hosts.map((h) => h.id)).toEqual(['a'])
-    expect(cachedHosts()?.runs.map((r) => r.hostId)).toEqual(['a'])
+    await queuedFull
+    expect(events).toEqual(['slice:a', 'full'])
+    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-102')
+
+    // 3. A burst of ten hosts-changed calls for the same host coalesces into two sequential reads (in-flight + one trailing).
+    fetchSlice.mockClear()
+    blockSlice = true
+    let resolveTrailing!: () => void
+    const trailingDone = new Promise<void>((resolve) => { resolveTrailing = resolve })
+    fetchSlice.mockImplementation(async (hostId: string) => {
+      if (blockSlice) {
+        blockSlice = false
+        return new Promise<HostsRunsIndexResponse>((resolve) => { releaseSlice = resolve })
+      }
+      resolveTrailing()
+      return makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState(hostId)], runs: [makeHostRunEntry(hostId, 'p', 'a1', { title: 'A-104' })], generation: 'g1', eventSeq: 104 })
+    })
+    const first = sync.reconcileHosts(['a'])
+    for (let i = 0; i < 9; i += 1) void sync.reconcileHosts(['a'])
+    expect(fetchSlice).toHaveBeenCalledTimes(1)
+    releaseSlice(makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('a')], runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-103' })], generation: 'g1', eventSeq: 103 }))
+    await first
+    await trailingDone
+    expect(fetchSlice).toHaveBeenCalledTimes(2)
+
+    // 4. Interrupted two-host batch survives two rejected full reads (initial + retry): completed slice applies and untouched host recovers.
+    let resolveHostC!: () => void
+    const hostCRecovered = new Promise<void>((resolve) => { resolveHostC = resolve })
+    blockSlice = true
+    fetchSlice.mockImplementation(async (hostId: string) => {
+      if (hostId === 'a' && blockSlice) {
+        blockSlice = false
+        return new Promise<HostsRunsIndexResponse>((resolve) => { releaseSlice = resolve })
+      }
+      if (hostId === 'c') resolveHostC()
+      return makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState(hostId)], runs: [makeHostRunEntry(hostId, 'p', `${hostId}1`, { title: `${hostId.toUpperCase()}-105` })], generation: 'g1', eventSeq: 105 })
+    })
+    fetchFull.mockRejectedValue(new Error('full 503'))
+    const batch = sync.reconcileHosts(['a', 'c'])
+    const failedFull = sync.reconcile()
+    releaseSlice(makeHostsRunsIndexResponse({ hosts: [makeHostRunsIndexState('a')], runs: [makeHostRunEntry('a', 'p', 'a1', { title: 'A-105' })], generation: 'g1', eventSeq: 105 }))
+    await batch
+    await vi.advanceTimersByTimeAsync(2_000)
+    await failedFull.catch(() => undefined)
+    await hostCRecovered
+    await Promise.resolve()
+    expect(cachedHosts()?.runs.find((r) => r.hostId === 'a')?.title).toBe('A-105')
+    expect(cachedHosts()?.runs.find((r) => r.hostId === 'c')?.title).toBe('C-105')
     unsubscribe()
     sync.stop()
   })

@@ -792,41 +792,6 @@ function mergeSortedByCreatedAt(
 }
 
 /**
- * Replace specific hosts in `incoming` with their newer rows and host states from `current`
- * (when a per-host slice advanced a host past a concurrent full snapshot's `eventSeq`).
- */
-export function preserveNewerHostStates(
-  incoming: HostsRunsIndexResponse,
-  current: HostsRunsIndexResponse,
-  newerHostIds: ReadonlySet<string>,
-): HostsRunsIndexResponse {
-  if (newerHostIds.size === 0) return incoming
-  const currentHostById = new Map(current.hosts.map((host) => [host.id, host]))
-  const hosts = incoming.hosts.map((host) =>
-    newerHostIds.has(host.id) ? (currentHostById.get(host.id) ?? host) : host,
-  )
-  const keptIncoming = incoming.runs.filter((row) => !newerHostIds.has(row.hostId))
-  const keptCurrent = current.runs.filter((row) => newerHostIds.has(row.hostId))
-  return {
-    ...incoming,
-    hosts,
-    runs: mergeSortedByCreatedAt(keptIncoming, keptCurrent),
-  }
-}
-
-/** Drop hosts (and their rows) that were removed by a concurrent per-host slice while a full snapshot was in flight. */
-export function dropRemovedHosts(
-  index: HostsRunsIndexResponse,
-  removedHostIds: ReadonlySet<string>,
-): HostsRunsIndexResponse {
-  if (removedHostIds.size === 0) return index
-  const hosts = index.hosts.filter((host) => !removedHostIds.has(host.id))
-  const runs = index.runs.filter((row) => !removedHostIds.has(row.hostId))
-  if (hosts.length === index.hosts.length && runs.length === index.runs.length) return index
-  return { ...index, hosts, runs }
-}
-
-/**
  * Merge a per-host `GET /api/v1/hosts/runs-index?hostId=<id>` answer into an existing full index.
  * A generation change escalates to a full reconciliation; otherwise only `hostId`'s state, rows,
  * and overlay entries are updated, leaving `current.eventSeq` (the full-snapshot watermark) and

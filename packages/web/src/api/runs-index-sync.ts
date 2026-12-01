@@ -14,7 +14,6 @@ import {
   applyIndexBatch,
   createIndexOverlay,
   dropIndexProject,
-  dropRemovedHosts,
   mergeHostIndexSlice,
   mergeHostsIndexSnapshot,
   mergeIndexSnapshot,
@@ -22,7 +21,6 @@ import {
   overlayDropProject,
   overlayReady,
   overlayRecord,
-  preserveNewerHostStates,
   pruneOverlay,
   reuseHostsSnapshotIdentity,
   reuseSnapshotIdentity,
@@ -117,6 +115,8 @@ export interface HostsRunsIndexSync {
   /** One remote host project's live usage tick (`host-usage`). */
   usage(hostId: string, project: string, usage: Readonly<Record<string, ProcessUsage>>): void
   setUnknownGenerationHandler(handler: (() => boolean) | undefined): void
+  /** Read and fence a full `GET /api/v1/hosts/runs-index` snapshot through the single-reader lane. */
+  fetchFull(signal?: AbortSignal): Promise<HostsRunsIndexResponse>
   /** Fence a full `GET /api/v1/hosts/runs-index` snapshot before it enters the cache. */
   merge(snapshot: HostsRunsIndexResponse): HostsRunsIndexResponse
   /** Ask for a full `GET /api/v1/hosts/runs-index` snapshot (only when observed or cached). */
@@ -421,23 +421,23 @@ function markHostStaleInCache(queryClient: QueryClient, hostId: string): void {
  * Remote-host runs index sync (`GET /api/v1/hosts/runs-index`), sharing the same overlay, seq
  * fence, write cadence, and reconciliation coordinator as the local index.
  *
- * Uses per-host `?hostId=<id>` reads on `hosts-changed` with `indexChanged` (with bounded retry
- * on rejection and per-host seq floors so slices never overwrite or block full repairs), and
- * escalates to a full read only on a `seq` gap, a changed `generation`, or reconnect.
+ * Uses one serialized HTTP reader at a time so full reads and per-host `?hostId=<id>` slices
+ * never overlap: a slice asked for while a full read is in flight waits until that full answer
+ * is applied, and a full read asked for while a slice is in flight waits for the single in-flight
+ * slice call to settle (stopping the remaining batch) before sending its full request.
  */
 export function createHostsRunsIndexSync(
   queryClient: QueryClient,
   fetchHostSlice: (hostId: string) => Promise<HostsRunsIndexResponse> = (hostId) => getMainHostsRunsIndex({ hostId }),
   sliceRetryDelaysMs: readonly number[] = SLICE_RETRY_DELAYS_MS,
   sliceSlowRetryMs: number = SLICE_SLOW_RETRY_MS,
+  fetchFullIndex: (signal?: AbortSignal) => Promise<HostsRunsIndexResponse> = (signal) => getMainHostsRunsIndex({ signal }),
 ): HostsRunsIndexSync {
   const overlay: IndexOverlay<HostIndexChange> = createIndexOverlay()
   const seqFence = createWorkspaceSeqFence()
   const perHostEventSeq = new Map<string, number>()
   const sliceRetries = new Map<string, number>()
   const sliceRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  const slicedDuringFullRead = new Set<string>()
-  const removedDuringFullRead = new Set<string>()
   let queue: QueuedHostPatch[] = []
   let unknownAsked = false
   let unknownHandler: (() => boolean) | undefined
@@ -445,8 +445,12 @@ export function createHostsRunsIndexSync(
   let reconciledSinceDetach = false
   let projectsRefreshPending = false
   let sliceHold: ReturnType<typeof setTimeout> | undefined
-  let sliceInFlight: Promise<void> | undefined
-  const pendingHosts = new Set<string>()
+  let activeSlice: Promise<void> | undefined
+  let activeFull: Promise<void> | undefined
+  let fullQueued = false
+  let stopEpoch = 0
+  let hostQueueVersion = 0
+  const pendingHosts = new Map<string, number>()
 
   const cached = () => queryClient.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
   const indexQuery = () => queryClient.getQueryCache().find({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY, exact: true })
@@ -515,8 +519,8 @@ export function createHostsRunsIndexSync(
     }
     const hostFloor = perHostEventSeq.get(hostId) ?? current.eventSeq
     if (slice.eventSeq < hostFloor) {
-      // Older than the floor already merged for this host: drop it and read this host again.
-      void reconcileHosts([hostId], { hold: true })
+      // Older than the floor already merged for this host: drop it and back off before retrying.
+      scheduleSliceRetry(hostId)
       return false
     }
     const merged = mergeHostIndexSlice(current, slice, hostId, overlay, hostProjectsLookup(queryClient))
@@ -526,15 +530,10 @@ export function createHostsRunsIndexSync(
     }
     clearRetryTimer(hostId)
     sliceRetries.delete(hostId)
-    const fullReadInFlight = indexQuery()?.state.fetchStatus === 'fetching' || reconciler.isInFlight()
     if (merged.index.hosts.some((host) => host.id === hostId)) {
       perHostEventSeq.set(hostId, slice.eventSeq)
-      removedDuringFullRead.delete(hostId)
-      if (fullReadInFlight) slicedDuringFullRead.add(hostId)
     } else {
       perHostEventSeq.delete(hostId)
-      slicedDuringFullRead.delete(hostId)
-      if (fullReadInFlight) removedDuringFullRead.add(hostId)
     }
     // Never seed the global `seqFence` from a per-host slice: lost frames of another host below
     // `slice.eventSeq` must still raise a gap. Only full reads advance the global fence.
@@ -554,30 +553,68 @@ export function createHostsRunsIndexSync(
     return undefined
   }
 
+  const waitForFullCommit = (): Promise<void> => {
+    const query = indexQuery()
+    if (!query || query.state.fetchStatus !== 'fetching') return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+        if (event.query !== query) return
+        if (query.state.fetchStatus !== 'fetching') {
+          unsubscribe()
+          resolve()
+        }
+      })
+    })
+  }
+
   const fireSlices = (): Promise<void> => {
     clearTimeout(sliceHold)
     sliceHold = undefined
-    const batch = [...pendingHosts]
+    const epoch = stopEpoch
+    if (activeFull || fullQueued) {
+      return (activeFull ?? Promise.resolve()).then(() => {
+        if (stopEpoch !== epoch || pendingHosts.size === 0) return
+        return fireSlices()
+      })
+    }
+    if (activeSlice) return activeSlice
+    const batch = [...pendingHosts.entries()]
     pendingHosts.clear()
     if (batch.length === 0) return Promise.resolve()
     const blocked = readyForSlices()
     if (blocked) return blocked
     // Fetch one host slice at a time to avoid bursting the main server and SSH tunnels.
     const current: Promise<void> = (async () => {
-      for (const hostId of batch) {
+      for (let i = 0; i < batch.length; i += 1) {
+        const [hostId, queuedVer] = batch[i]!
+        if (stopEpoch !== epoch) break
+        if (fullQueued) {
+          for (let j = i; j < batch.length; j += 1) {
+            const [remId, remVer] = batch[j]!
+            if (!pendingHosts.has(remId)) pendingHosts.set(remId, remVer)
+          }
+          break
+        }
         try {
           const slice = await fetchHostSlice(hostId)
+          if (stopEpoch !== epoch) break
           if (applySliceResult(hostId, slice)) break
         } catch {
-          scheduleSliceRetry(hostId)
+          if (stopEpoch === epoch) {
+            if (fullQueued) {
+              if (!pendingHosts.has(hostId)) pendingHosts.set(hostId, queuedVer)
+            } else {
+              scheduleSliceRetry(hostId)
+            }
+          }
         }
       }
     })().finally(() => {
-      if (sliceInFlight !== current) return
-      sliceInFlight = undefined
-      if (pendingHosts.size > 0) void fireSlices()
+      if (activeSlice !== current) return
+      activeSlice = undefined
+      if (!fullQueued && !activeFull && stopEpoch === epoch && pendingHosts.size > 0) void fireSlices()
     })
-    sliceInFlight = current
+    activeSlice = current
     return current
   }
 
@@ -585,9 +622,9 @@ export function createHostsRunsIndexSync(
     if (hostIds.length === 0) return Promise.resolve()
     const blocked = readyForSlices(options)
     if (blocked) return blocked
-    for (const id of hostIds) pendingHosts.add(id)
-    if (sliceInFlight) return sliceInFlight
-    if (options.hold) {
+    for (const id of hostIds) pendingHosts.set(id, ++hostQueueVersion)
+    if (activeSlice) return activeSlice
+    if (options.hold && !activeFull && !fullQueued) {
       sliceHold ??= setTimeout(() => { void fireSlices() }, RUNS_INDEX_RECONCILE_HOLD_MS)
       return Promise.resolve()
     }
@@ -622,49 +659,58 @@ export function createHostsRunsIndexSync(
     queryClient.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, next)
   }
 
-  const updatePerHostFloors = (hosts: HostsRunsIndexResponse['hosts'], eventSeq: number, sameGen: boolean): void => {
-    const liveIds = new Set(hosts.map((host) => host.id))
-    for (const id of [...perHostEventSeq.keys()]) if (!liveIds.has(id)) perHostEventSeq.delete(id)
-    for (const host of hosts) {
-      const prior = sameGen ? perHostEventSeq.get(host.id) : undefined
-      perHostEventSeq.set(host.id, prior === undefined ? eventSeq : Math.max(prior, eventSeq))
-    }
+  const applyFullSnapshot = (snapshot: HostsRunsIndexResponse): HostsRunsIndexResponse => {
+    const current = cached()
+    const result = mergeHostsIndexSnapshot(overlay, snapshot, hostProjectsLookup(queryClient))
+    const chosen = newerCached(current, snapshot, overlay.stream)
+    const next = chosen ?? (() => {
+      // Single-reader serialization ensures this full request started after every prior slice
+      // finished, so no per-host floor can outrun `snapshot.eventSeq`.
+      perHostEventSeq.clear()
+      clearAllRetries()
+      if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
+        seqFence.seed(snapshot.eventSeq)
+      }
+      return reuseHostsSnapshotIdentity(current, result.index)
+    })()
+    if (result.refreshProjects) queueMicrotask(refreshHostsProjectsOnce)
+    if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
+    else if (result.reconcileHosts.length > 0) queueMicrotask(() => { void reconcileHosts(result.reconcileHosts, { hold: true }) })
+    return next
   }
 
-  const syncFullFloors = (
-    finalIndex: HostsRunsIndexResponse,
-    previous: HostsRunsIndexResponse | undefined,
-    snapshot: HostsRunsIndexResponse,
-  ): { index: HostsRunsIndexResponse; resliceHosts: string[]; removedHosts: Set<string> } => {
-    const sameGen = previous !== undefined && previous.generation === snapshot.generation
-    const newerHosts = new Set<string>()
-    const resliceHosts: string[] = []
-    const removedHosts = sameGen ? new Set(removedDuringFullRead) : new Set<string>()
-    if (sameGen) {
-      for (const host of finalIndex.hosts) {
-        if (removedHosts.has(host.id)) continue
-        const floor = perHostEventSeq.get(host.id)
-        const slicedDuring = slicedDuringFullRead.has(host.id)
-        if (floor !== undefined && (floor > snapshot.eventSeq || (slicedDuring && floor === snapshot.eventSeq))) {
-          newerHosts.add(host.id)
-        }
-        if (slicedDuring) resliceHosts.push(host.id)
+  const fetchFull = (signal?: AbortSignal): Promise<HostsRunsIndexResponse> => {
+    fullQueued = true
+    clearTimeout(sliceHold)
+    sliceHold = undefined
+    const epoch = stopEpoch
+    const priorFull = activeFull
+    const priorSlice = activeSlice
+    const run = (async (): Promise<HostsRunsIndexResponse> => {
+      if (priorFull) await priorFull
+      if (priorSlice) await priorSlice.catch(() => undefined)
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+      // Only retire hosts queued up to `coveredVersion` AFTER the full HTTP read succeeds, so a
+      // rejected full read never discards interrupted or pending per-host slices.
+      const coveredVersion = hostQueueVersion
+      const snapshot = await fetchFullIndex(signal)
+      for (const [id, ver] of [...pendingHosts.entries()]) {
+        if (ver <= coveredVersion) pendingHosts.delete(id)
       }
-    } else {
-      perHostEventSeq.clear()
-    }
-    slicedDuringFullRead.clear()
-    removedDuringFullRead.clear()
-    clearAllRetries()
-    const mergedNewer = sameGen && newerHosts.size > 0
-      ? preserveNewerHostStates(finalIndex, previous, newerHosts)
-      : finalIndex
-    const preserved = dropRemovedHosts(mergedNewer, removedHosts)
-    updatePerHostFloors(preserved.hosts, snapshot.eventSeq, sameGen)
-    if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
-      seqFence.seed(snapshot.eventSeq)
-    }
-    return { index: reuseHostsSnapshotIdentity(previous, preserved), resliceHosts, removedHosts }
+      return applyFullSnapshot(snapshot)
+    })()
+    let settled!: Promise<void>
+    // Wait for TanStack Query to commit the snapshot on success before clearing the full-read lock;
+    // on rejection release immediately so TanStack Query's own retry never deadlocks behind `priorFull`.
+    settled = run.then(() => waitForFullCommit(), () => undefined).then(() => {
+      if (activeFull === settled) {
+        activeFull = undefined
+        fullQueued = false
+        if (stopEpoch === epoch && pendingHosts.size > 0) void fireSlices()
+      }
+    })
+    activeFull = settled
+    return run
   }
 
   return {
@@ -718,25 +764,8 @@ export function createHostsRunsIndexSync(
     setUnknownGenerationHandler(handler) {
       unknownHandler = handler
     },
-    merge(snapshot) {
-      const current = cached()
-      const result = mergeHostsIndexSnapshot(overlay, snapshot, hostProjectsLookup(queryClient))
-      const chosen = newerCached(current, snapshot, overlay.stream)
-      const synced = chosen
-        ? { index: chosen, resliceHosts: [], removedHosts: new Set<string>() }
-        : syncFullFloors(result.index, current, snapshot)
-      if (chosen) {
-        slicedDuringFullRead.clear()
-        removedDuringFullRead.clear()
-      }
-      if (result.refreshProjects) queueMicrotask(refreshHostsProjectsOnce)
-      if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
-      else {
-        const reslice = [...new Set([...result.reconcileHosts.filter((id) => !synced.removedHosts.has(id)), ...synced.resliceHosts])]
-        if (reslice.length > 0) queueMicrotask(() => { void reconcileHosts(reslice, { hold: true }) })
-      }
-      return synced.index
-    },
+    fetchFull,
+    merge: applyFullSnapshot,
     reconcile: reconciler.reconcile,
     reconcileHosts,
     reconcileFinite() {
@@ -749,13 +778,15 @@ export function createHostsRunsIndexSync(
     },
     flush,
     stop() {
+      stopEpoch += 1
+      fullQueued = false
+      activeFull = undefined
+      activeSlice = undefined
       scheduler.cancelPending()
       reconciler.stop()
       clearTimeout(sliceHold)
       sliceHold = undefined
       clearAllRetries()
-      slicedDuringFullRead.clear()
-      removedDuringFullRead.clear()
       pendingHosts.clear()
       queue = []
     },

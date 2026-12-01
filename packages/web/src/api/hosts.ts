@@ -7,7 +7,7 @@ import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
 import { registerHostLabels } from './client-core'
-import { getMainHealth, getMainHosts, getMainHostsProjects, getMainHostsRunsIndex, getMainWorkspaceUiState } from './client-hosts'
+import { getMainHealth, getMainHosts, getMainHostsProjects, getMainWorkspaceUiState } from './client-hosts'
 import {
   beginMainHostsFetch,
   getHostConnectionSnapshot,
@@ -126,40 +126,27 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
 }
 
 /**
- * True when `/hosts/projects` has an incomplete or degraded result that must keep retrying on
- * interval even at the root on push-driven `topics` transport: a failed request, a top-level
- * registry warning, or a connected host whose per-host project read returned `projects: null`.
- */
-export function hostsProjectsNeedsRetry(data: HostsProjectsResponse | undefined, isError: boolean): boolean {
-  if (isError) return true
-  if (!data) return false
-  return Boolean(data.warning) || data.hosts.some((host) => host.state === 'connected' && host.projects === null)
-}
-
-/**
  * True when `GET /api/v1/hosts/projects` should keep refreshing on interval, focus, and local
- * workspace events: whenever at least one host is saved or the last read needs retry (error,
- * warning, or a connected host with `projects: null`). A clean empty response (`hosts: []` with
- * no `warning`) stops at one load read.
+ * workspace events: whenever at least one host is saved, when the registry returned a warning
+ * (e.g. corrupt `hosts.json`), or when the last read failed. A clean empty response (`hosts: []`
+ * with no `warning`) stops at one load read.
  */
 export function shouldRefreshHostsProjects(data: HostsProjectsResponse | undefined, isError: boolean): boolean {
-  if (hostsProjectsNeedsRetry(data, isError)) return true
+  if (isError) return true
   if (!data) return false
-  return data.hosts.length > 0
+  return data.hosts.length > 0 || Boolean(data.warning)
 }
 
 /**
  * Local projects plus each saved host's state and project list from the main server
- * (`GET /api/v1/hosts/projects`). At the root with the workspace SSE feed open, `hosts-changed`
- * replaces the 30 s timer unless a retry is needed (error, warning, or a connected host with
- * `projects: null`). Under `/h/<hostId>` or on finite HTTP transport, keeps 30 s reads unless a
- * clean zero-host response (`hosts: []`, no `warning`) was read.
+ * (`GET /api/v1/hosts/projects`). Keeps its 30 s read while at least one host is saved (or on
+ * error/warning) because remote project metadata edits (`PATCH /projects/:projectId`) do not yet
+ * emit a workspace push event; a clean zero-host response (`hosts: []`, no `warning`) stops at
+ * one load read.
  */
 export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   const { enabled = true } = options
   const pageActive = usePageActive()
-  const transport = useLiveTransport()
-  const pushDriven = hasMainWorkspaceFeed(transport)
   return useQuery({
     queryKey: mainQueryKeys.hostsProjects,
     queryFn: async ({ signal }) => {
@@ -174,9 +161,7 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     refetchInterval: (query) => {
       if (!enabled || !pageActive) return false
-      const isError = query.state.status === 'error'
-      if (pushDriven) return hostsProjectsNeedsRetry(query.state.data, isError) ? liveRefetchInterval(HOSTS_REFRESH_MS) : false
-      if (!shouldRefreshHostsProjects(query.state.data, isError)) return false
+      if (!shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
   })
@@ -187,6 +172,8 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
  * hearsay-tools/squawk#4541). Read once when at least one host is saved at the root, then patched
  * live from `host-run-summary`, `host-run-deleted`, and `host-usage`; re-read only on a `seq`
  * gap, a changed `generation`, reconnect, or `hosts-changed` with `indexChanged` (via `?hostId=`).
+ * If the initial cold bootstrap fails with no cached data yet, keeps a 30 s + focus retry until
+ * the first snapshot lands.
  */
 export function useHostsRunsIndex(enabled: boolean) {
   const queryClient = useQueryClient()
@@ -206,14 +193,18 @@ export function useHostsRunsIndex(enabled: boolean) {
 
   return useQuery({
     queryKey: mainQueryKeys.hostsRunsIndex,
-    queryFn: ({ signal }) => getMainHostsRunsIndex({ signal }).then(sync.merge),
+    queryFn: ({ signal }) => sync.fetchFull(signal),
     enabled: active,
     // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
     // structural sharing deep-walks and clones the whole array on every delta event.
     structuralSharing: false,
     staleTime: Infinity,
-    refetchInterval: false,
-    refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      active && pageActive && query.state.status === 'error' && query.state.data === undefined
+        ? liveRefetchInterval(HOSTS_REFRESH_MS)
+        : false,
+    refetchOnWindowFocus: (query) =>
+      active && query.state.status === 'error' && query.state.data === undefined ? 'always' : false,
   })
 }
 

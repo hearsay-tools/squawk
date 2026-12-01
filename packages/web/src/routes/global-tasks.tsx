@@ -358,6 +358,18 @@ export function GlobalTasksRoute() {
     () => (remote.remoteProjectsFlat.length === 0 ? registry : [...registry, ...remote.remoteProjectsFlat]),
     [registry, remote.remoteProjectsFlat],
   )
+  // Count distinct `(hostId, projectId)` pairs across local registry, live host projects, and
+  // cached/stale remote rows so identical ids on different hosts count separately and stale rows
+  // keep their project counted while a host is temporarily disconnected.
+  const projectCount = React.useMemo(() => {
+    if (remote.savedHosts.length === 0) return registry.length
+    const keys = new Set<string>(registry.map((project) => `\u0000${project.id}`))
+    for (const host of remote.savedHosts) {
+      for (const project of host.projects ?? []) keys.add(`${host.id}\u0000${project.id}`)
+    }
+    for (const run of remote.remoteInput?.runs ?? []) keys.add(`${run.hostId}\u0000${run.projectId}`)
+    return keys.size
+  }, [registry, remote.savedHosts, remote.remoteInput])
   const indexRuns = React.useMemo(() => index.data?.runs ?? [], [index.data])
   const allIndexRuns = React.useMemo(
     () => (remote.remoteInput ? [...indexRuns, ...remote.remoteInput.runs] : indexRuns),
@@ -489,7 +501,7 @@ export function GlobalTasksRoute() {
       }}
       bodyClassName="gap-3"
       header={globalTasksHeader({
-        projectCount: allProjects.length,
+        projectCount,
         hostCount: remote.savedHosts.length,
         projectsPending: awaitingFirstAnswer(projects),
         newTaskProject,

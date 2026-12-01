@@ -6,7 +6,18 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { HOST_WORKSPACE_EVENT_NAMES, parseHostWorkspaceEvent } from './events'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
 import type { LiveWorkspaceSource } from './live-workspace-source'
+import { hostRunDetailKey } from './query-keys'
 import { hostsRunsIndexSync, type HostsRunsIndexSync } from './runs-index-sync'
+
+function hasInFlightRemoteRunMutation(queryClient: QueryClient, hostId: string, projectId: string, runId: string): boolean {
+  const detailKey = hostRunDetailKey(hostId, projectId, runId)
+  if (queryClient.isMutating({ mutationKey: detailKey, exact: true }) > 0) return true
+  return queryClient.getMutationCache().getAll().some((mutation) => {
+    if (mutation.state.status !== 'pending') return false
+    const v = mutation.state.variables as { hostId?: unknown; projectId?: unknown; runId?: unknown } | undefined
+    return v?.hostId === hostId && v?.projectId === projectId && v?.runId === runId
+  })
+}
 
 /**
  * Reconcile main-server host caches on non-periodic workspace stream recovery
@@ -45,6 +56,15 @@ export function attachHostWorkspaceListeners(
       if (!parsed) return
       if (parsed.type === 'host-run-summary' || parsed.type === 'host-run-deleted') {
         hostsSync.run(parsed)
+        const runId = parsed.type === 'host-run-summary' ? parsed.summary.id : parsed.id
+        const detailKey = hostRunDetailKey(parsed.hostId, parsed.project, runId)
+        if (queryClient.getQueryState(detailKey) && !hasInFlightRemoteRunMutation(queryClient, parsed.hostId, parsed.project, runId)) {
+          if (parsed.type === 'host-run-deleted') {
+            queryClient.removeQueries({ queryKey: detailKey, exact: true })
+          } else {
+            void queryClient.invalidateQueries({ queryKey: detailKey, exact: true })
+          }
+        }
       } else if (parsed.type === 'host-usage') {
         hostsSync.usage(parsed.hostId, parsed.project, parsed.usage)
       } else {

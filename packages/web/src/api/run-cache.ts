@@ -10,6 +10,7 @@ import type {
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectAddress, RunAddress } from './run-address'
 import { liveBootProject } from './live-coordinator'
+import { hostRunDetailKey } from './query-keys'
 import { HOSTS_RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
 
 const indexKey = ['workspace', 'runs-index'] as const
@@ -17,7 +18,7 @@ const listKey = (address: ProjectAddress) => [address.cacheScope, 'runs', 'list'
 const detailKey = (address: RunAddress) =>
   address.hostId === undefined
     ? ([address.cacheScope, 'runs', 'detail', address.runId] as const)
-    : (['host', address.hostId, address.projectId, 'runs', 'detail', address.runId] as const)
+    : hostRunDetailKey(address.hostId, address.projectId, address.runId)
 export type AddressSource = RunAddress | (() => RunAddress)
 const resolve = (source: AddressSource) => typeof source === 'function' ? source() : source
 
