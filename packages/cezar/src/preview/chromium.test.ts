@@ -4,7 +4,6 @@ const testHome = (env: NodeJS.ProcessEnv = process.env) => {
   const home = resolveHome({ purpose: 'cli', env }); // test-home-read: pure resolution for read-only browser discovery
   return { ...home, cache: env.HOME ? join(env.HOME, '.cache', 'cez') : home.cache };
 };
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -40,7 +39,8 @@ import {
 } from './chromium.ts';
 import { allowLaunches } from '../test-launch-guard.testkit.ts';
 
-// This file launches fixture Chromiums and a real one on purpose (hearsay-tools/squawk#2369).
+// This file launches fixture Chromiums on purpose (hearsay-tools/squawk#2369). A real Chromium
+// runs only in the browser lane (packages/web/e2e/preview-*.e2e.ts, hearsay-tools/squawk#4404).
 allowLaunches('browser');
 
 const HOME = '/home/u';
@@ -496,6 +496,13 @@ describe('launchChromium (#781)', () => {
     expect(chromiumArgs('/p', { CEZ_PREVIEW_NO_SANDBOX: '1' })).toEqual(['--no-sandbox', ...base]);
   });
 
+  it('requests headless GPU discovery without choosing a backend or disabling software fallback', () => {
+    const args = chromiumArgs('/profile', {});
+    expect(args).toContain('--enable-gpu');
+    expect(args.some(arg => /^--(?:use-angle|use-gl|use-vulkan|ignore-gpu-blocklist|disable-software-rasterizer|disable-gpu-sandbox)(?:=|$)/.test(arg))).toBe(false);
+    expect(args).not.toContain('--no-sandbox');
+  });
+
   it('does not pass HTTP(S)_PROXY onto Chromium argv, even when the process has one', () => {
     const args = chromiumArgs('/p', {
       HTTP_PROXY: 'http://proxy.example:3128',
@@ -740,129 +747,4 @@ setInterval(()=>{},1000);`,
       proc.kill();
     }
   });
-});
-
-describe('launchChromium leak-detection Chromium regression (#972)', () => {
-  const LAUNCH_BUDGET_MS = 120_000;
-  const PAGE_STEPS_BUDGET_MS = 120_000;
-  const bin = resolveChromium(undefined, undefined, undefined, undefined, testHome());
-  const posix = process.platform !== 'win32';
-  let dir: string;
-  let server: Server | undefined;
-  const procs: ChildProcess[] = [];
-
-  beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'cez-chromium-real-'));
-  });
-  afterEach(async () => {
-    for (const proc of procs.splice(0)) await stopChromium(proc);
-    await new Promise<void>(resolve => (server ? server.close(() => resolve()) : resolve()));
-    server = undefined;
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  const listen = async (handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<string> => {
-    server = createServer(handler);
-    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve));
-    const addr = server.address();
-    if (!addr || typeof addr === 'string') throw new Error('test server has no port');
-    return `http://127.0.0.1:${addr.port}`;
-  };
-
-  it.skipIf(!posix || !bin)(
-    'keeps leak detection off after a login and a navigation to another URL',
-    async () => {
-      const origin = await listen((req, res) => {
-        const html =
-          req.url === '/app'
-            ? '<!doctype html><title>app</title><button id="go">go</button>'
-            : `<!doctype html><title>login</title>
-<form method="post" action="/app">
-<label>user <input name="user" autocomplete="username"></label>
-<label>pass <input name="pass" type="password" autocomplete="current-password"></label>
-<button type="submit">sign in</button>
-</form>`;
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        res.end(html);
-      });
-      const profile = join(dir, 'profile');
-      // bound: a cold Chrome start on a loaded CI runner took over the product's 30 s
-      // (job 119853707395, hearsay-tools/cezarion#1467). The wait still ends on the pipe's first answer.
-      const { proc, browser } = await launchChromium(bin!, profile, { CEZ_PREVIEW_NO_SANDBOX: '1' }, { timeoutMs: LAUNCH_BUDGET_MS });
-      procs.push(proc);
-      const root = browser.session(undefined);
-      const { targetInfos } = await root.send<{ targetInfos: Array<{ type: string; targetId: string }> }>('Target.getTargets');
-      const page = targetInfos.find(target => target.type === 'page');
-      if (!page) throw new Error('Chromium opened no page');
-      const { sessionId } = await root.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
-      const cdp = browser.session(sessionId);
-      try {
-        await cdp.send('Page.enable');
-        await cdp.send('Runtime.enable');
-        const loaded = new Promise<void>(resolve => {
-          const off = cdp.on('Page.loadEventFired', () => {
-            off();
-            resolve();
-          });
-        });
-        await cdp.send('Page.navigate', { url: `${origin}/login` });
-        await loaded;
-        // Wait on the load the submit causes, not on a poll of location.pathname. The poll ran
-        // under vi.waitFor's 1 s default and timed out in CI when the POST took longer on a
-        // loaded runner (run 38774681222, hearsay-tools/cezarion#1071). Subscribe before the
-        // submit so the event cannot fire first; the test's budget bounds the wait.
-        const submitted = new Promise<void>(resolve => {
-          const off = cdp.on('Page.loadEventFired', () => {
-            off();
-            resolve();
-          });
-        });
-        await cdp.send('Runtime.evaluate', {
-          expression: `(() => {
-            const user = document.querySelector('input[name="user"]');
-            const pass = document.querySelector('input[name="pass"]');
-            user.value = 'preview-user';
-            pass.value = 'preview-password-1';
-            user.dispatchEvent(new Event('input', { bubbles: true }));
-            pass.dispatchEvent(new Event('input', { bubbles: true }));
-            document.querySelector('form').requestSubmit();
-          })()`,
-        });
-        await submitted;
-        const { result: landed } = await cdp.send<{ result: { value?: string } }>('Runtime.evaluate', {
-          expression: 'location.pathname',
-          returnByValue: true,
-        });
-        expect(landed.value).toBe('/app');
-        const next = new Promise<void>(resolve => {
-          const off = cdp.on('Page.loadEventFired', () => {
-            off();
-            resolve();
-          });
-        });
-        await cdp.send('Page.navigate', { url: `${origin}/app` });
-        await next;
-        const { result } = await cdp.send<{ result: { value?: boolean } }>('Runtime.evaluate', {
-          expression: `(() => {
-            const el = document.elementFromPoint(8, 8);
-            if (!el) return false;
-            el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 8, clientY: 8 }));
-            return true;
-          })()`,
-          returnByValue: true,
-        });
-        expect(result.value).toBe(true);
-        const prefs = JSON.parse(readFileSync(join(profile, PREFERENCES), 'utf8')) as {
-          profile?: { password_manager_leak_detection?: unknown };
-        };
-        expect(prefs.profile?.password_manager_leak_detection).toBe(false);
-      } finally {
-        cdp.close();
-        proc.kill();
-      }
-    },
-    // bound: the launch budget plus PAGE_STEPS_BUDGET_MS for the three page loads. Under 48 busy
-    // loops on one CPU those took about 38 s and the old 45 s budget failed (#978, #1467).
-    LAUNCH_BUDGET_MS + PAGE_STEPS_BUDGET_MS,
-  );
 });
