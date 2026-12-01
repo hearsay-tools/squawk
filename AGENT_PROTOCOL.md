@@ -476,6 +476,35 @@ are stable.
 12. **Credentials** — the `env` part (`env.ts`) lists an allow-list prefix for every provider
     that the runner's model ids can name. `buildChildEnv` reads it through the registry. Never
     widen another runner's entry.
+13. **Live acceptance before merge** — before a new runner's PR merges, run tasks on the real
+    CLI. Mock parity checks only our reading of the wire; it cannot catch a wrong reading
+    (hearsay-tools/squawk#4011 merged green, and a live run then found 12 defects). The shipped
+    test env (`.ai/scripts/test-env-up.sh`) pins the mock, so do not use it here.
+    - **Isolate.** Build the PR head (`npm run build`). Make an empty folder and set both
+      `HSQ_HOME` and `CEZ_HOME` to it: with `HSQ_HOME` alone, a new home imports the legacy
+      `~/.cezar` and its projects. Unset every other ambient `HSQ_*` and `CEZ_*` variable, the
+      `*_DRY_RUN` pair included. Make a scratch repository (`git init`, one commit) and start the
+      built CLI there: `node <checkout>/packages/cezar/dist/hsq.js --port <free port> --no-open`.
+      `GET /api/v1/projects` must list only the scratch repository. The runner uses its normal
+      CLI login.
+    - **Run.** `hsq task --url <cockpit> start --runner <id> --model <explicit full model id>
+      --task-file <prompt file>` with a prompt that prints `pwd`, commits one file and ends with
+      `cezar_done`. Pass `--url <cockpit>` to every later `hsq task` command too: after the
+      scrub, discovery probes only ports 4321–4370.
+    - **Check.** (a) The printed `pwd` is the `worktreePath` of `hsq task status <id> --full`, not
+      `.ai/squawk/runs` or the checkout. (b) The task settles through a `cezar_done` call in
+      `hsq task log`, so the Squawk tools are reachable. (c) Start a second task whose prompt
+      runs `sh -c 'sleep 299.7; true'` as one foreground shell call, not in the background and
+      not through `hsq job`: a job outlives its task by design, and some CLIs refuse a bare
+      `sleep`. List the cockpit server's descendant processes before the task starts, and again
+      once `pgrep -a -x sleep` lists `sleep 299.7` (`pgrep -f` also matches the shell that runs
+      the check). The new ones are the task's: the runner CLI, its tool processes, the shell
+      and the `sleep`. `hsq task stop` the task; every one of them must then be gone. (d)
+      `git -C <worktree> status --porcelain` is empty, and the branch holds only the prompt's
+      commit: no runner or skill file and no autosave commit.
+    - **Record** the commands, the runner CLI version (`<bin> --version`), the model id and each
+      check's result in the PR body. A PR without this record needs owner review and does not
+      auto-merge.
 
 A wire gap needs owner review (§6). The shared exemption rows, which select runners by facts or
 span every runner but one, stay in the parity kit (§7); a new runner adds no row there. A runner
