@@ -409,4 +409,29 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       diff: { state: 'available', patch: expect.stringContaining('durable.txt') },
     });
   });
+
+  it('recovers a snapshot committed by concurrent reclaim while event reading awaits', async () => {
+    const run = store.createRun({ title: 'concurrent-reclaim', workflow: 'quick-task', task: 'ship', steps: [] });
+    const wt = await createWorktree(root, run.id, 'main');
+    setRunStatus(store, run.id, RUN_STATUS.done, { worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
+    writeFileSync(join(wt.path, 'raced.txt'), 'captured during readEventsAsync\n');
+    const snapshot = await buildTaskResult(root, store, store.getRun(run.id)!);
+
+    const racingStore = {
+      taskResults: store.taskResults,
+      claims: store.claims,
+      eventLog: {
+        readEventsAsync: async (id: string) => {
+          store.taskResults.commitTaskResult(id, snapshot.result, snapshot.diffSnapshot);
+          rmSync(wt.path, { recursive: true, force: true });
+          return store.eventLog.readEventsAsync(id);
+        },
+      },
+    };
+    const pub = await readPublicTaskResult(root, racingStore, store.getRun(run.id)!, { includeDiff: true });
+    expect(pub).toMatchObject({
+      source: 'stored',
+      diff: { state: 'available', patch: expect.stringContaining('raced.txt') },
+    });
+  });
 });

@@ -586,6 +586,20 @@ async function buildLiveOwnedWorktreeEvidence(
   };
 }
 
+function readConcurrentRemovalDiff(
+  store: TaskResultStore,
+  run: RunRecord,
+  worktreePath: string,
+  requireLiveDiff: boolean,
+): { diff: StoredTaskResult['diff']; diffSnapshot: string } | undefined {
+  if (requireLiveDiff || existsSync(worktreePath)) return undefined;
+  const stored = store.taskResults.readTaskResult(run.id);
+  if (!stored || stored.result.revision !== taskExecutionRevision(run) || stored.result.diff.state !== 'available' || stored.diffSnapshot === undefined) {
+    return undefined;
+  }
+  return { diffSnapshot: stored.diffSnapshot, diff: { ...stored.result.diff, snapshotId: randomUUID() } };
+}
+
 async function readLiveOwnedWorktreeDiff(
   store: TaskResultStore,
   run: RunRecord,
@@ -593,7 +607,11 @@ async function readLiveOwnedWorktreeDiff(
   hasGit: boolean,
   requireLiveDiff: boolean,
 ): Promise<{ diff: StoredTaskResult['diff']; diffSnapshot?: string }> {
-  if (!hasGit) return { diff: { state: 'unavailable', reason: 'unverified', detail: 'worktree has no .git entry' } };
+  if (!hasGit) {
+    const recovered = readConcurrentRemovalDiff(store, run, worktreePath, requireLiveDiff);
+    if (recovered) return recovered;
+    return { diff: { state: 'unavailable', reason: 'unverified', detail: 'worktree has no .git entry' } };
+  }
   const read = await readTaskWorktreeDiff(worktreePath, run.baseBranch ?? 'HEAD', {
     taskBranch: run.branch,
     runStartedAt: run.startedAt,
@@ -613,11 +631,9 @@ async function readLiveOwnedWorktreeDiff(
   }
   // Re-read after live Git checks only if a concurrent removal deleted the worktree while Git ran.
   // Never reuse an earlier snapshot when live Git failed on an existing directory or during pre-removal capture.
-  if (!requireLiveDiff && read.detail !== NO_PRIVATE_INDEX.detail && !existsSync(worktreePath)) {
-    const stored = store.taskResults.readTaskResult(run.id);
-    if (stored && stored.result.revision === taskExecutionRevision(run) && stored.result.diff.state === 'available' && stored.diffSnapshot !== undefined) {
-      return { diffSnapshot: stored.diffSnapshot, diff: { ...stored.result.diff, snapshotId: randomUUID() } };
-    }
+  if (read.detail !== NO_PRIVATE_INDEX.detail) {
+    const recovered = readConcurrentRemovalDiff(store, run, worktreePath, requireLiveDiff);
+    if (recovered) return recovered;
   }
   return { diff: { state: 'unavailable', reason: read.reason, ...(read.detail ? { detail: read.detail } : {}) } };
 }
@@ -728,10 +744,10 @@ async function buildNonWorkerTaskResult(
   const revision = taskExecutionRevision(run);
   const isActive = options.isActive ?? false;
   const requireLiveDiff = Boolean(options.requireLiveDiff);
-  const previous = store.taskResults.readTaskResult(run.id);
   const allEvents = await store.eventLog.readEventsAsync(run.id);
   const dataDir = store.claims.sourceDataDir(run.id);
   const hasLiveWorktree = run.worktree !== false && Boolean(run.worktreePath && existsSync(run.worktreePath));
+  const previous = store.taskResults.readTaskResult(run.id);
   if (!requireLiveDiff && previous && canUseStoredNonWorkerSnapshot(run, hasLiveWorktree, previous, revision)) {
     return buildStoredNonWorkerResult(dataDir, run, allEvents, previous, isActive);
   }
