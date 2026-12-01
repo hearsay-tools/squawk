@@ -586,8 +586,8 @@ export function GlobalTasksRoute() {
           <HostIndexStatusStrip
             entries={remote.hostStatusEntries}
             excludedBulkHosts={bulk.excludedBulkHosts}
-            error={remote.hostsIndex.error?.message}
-            onRetry={remote.hostsIndex.isError ? () => { void remote.hostsIndex.refetch() } : undefined}
+            error={remote.statusError}
+            onRetry={remote.retryStatus}
           />
 
           <TruncatedNotice projects={truncated} perProjectLimit={index.data?.perProjectLimit} />

@@ -1,68 +1,15 @@
 // real-clock: component tests use Testing Library waitFor with real timers.
-import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { Profiler } from 'react'
-import { MemoryRouter } from 'react-router'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import type { HostProjectsEntry, HostRunsIndexState, HostRunIndexEntry, ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-client'
+import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { __clearRememberedStatusesForTests } from '@/api/queries'
-import { createQueryClient } from '@/api/query-client'
-import { RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
-import { ListViewProvider } from '@/components/list-view'
-import { ReferenceStatusRegistry } from '@/components/reference-status'
-import { Toaster, resetToasts } from '@/components/ui/toaster'
-import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
+import { resetToasts } from '@/components/ui/toaster'
+import { resetHostContextForTests } from '@/lib/host-context'
 import {
-  jsonResponse, makeHealthResponse, makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState,
-  makeHostRunSummary, makeHostsProjectsResponse, makeHostsRunsIndexResponse, makeProject, makeProjectsResponse,
-} from '@/test/multi-host.testkit'
-import { GlobalTasksRoute } from './global-tasks'
-
-interface Fixture {
-  localProjects?: ProjectListEntry[]; localRuns?: RunIndexEntry[]; hostProjects?: HostProjectsEntry[]
-  hostStates?: HostRunsIndexState[]; hostRuns?: HostRunIndexEntry[]; holdHostsProjects?: Promise<void>
-  failPaths?: Record<string, { status: number; body: unknown }>; hostPrefix?: string | null; initialEntry?: string
-}
-
-function mountAllTasks(fixture: Fixture) {
-  const requests: Array<{ method: string; url: string }> = []
-  const localProjects = fixture.localProjects ?? [makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })]
-  if (fixture.hostPrefix) initHostContext({ pathname: `/h/${fixture.hostPrefix}/tasks` })
-  const exactGet: Record<string, () => unknown> = {
-    '/api/v1/hosts/projects': () => makeHostsProjectsResponse({ localProjects, hosts: fixture.hostProjects ?? [] }),
-    '/api/v1/hosts/runs-index': () => makeHostsRunsIndexResponse({ hosts: fixture.hostStates ?? [], runs: fixture.hostRuns ?? [] }),
-  }
-  const suffixGet: Array<[string, () => unknown]> = [
-    ['/api/v1/projects', () => makeProjectsResponse(localProjects)],
-    ['/api/v1/health', () => makeHealthResponse(localProjects[0]?.id ?? null)],
-    ['/api/v1/runners', () => ({ runners: [] })],
-    ['/api/v1/workspace/ui-state', () => ({ taskTable: { expandedColumns: {} } })],
-    ['/api/v1/workspace/runs-index', () => ({ runs: fixture.localRuns ?? [], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g1', eventSeq: 1 })],
-  ]
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
-    const method = init?.method ?? 'GET'
-    requests.push({ method, url })
-    const fail = fixture.failPaths?.[url]
-    if (fail) return jsonResponse(fail.body, fail.status)
-    if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
-    const exact = exactGet[url]
-    if (exact) return jsonResponse(exact())
-    const suffix = suffixGet.find(([end]) => url.endsWith(end))
-    if (suffix) return jsonResponse(suffix[1]())
-    if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })
-    return jsonResponse(method === 'POST' ? { ...makeHostRunSummary('r1', { archived: true, pinned: true }), ok: true, count: 1 } : {})
-  }))
-  const client = createQueryClient()
-  const onRender = vi.fn()
-  render(
-    <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/tasks']}><ListViewProvider>
-      <Profiler id="all-tasks" onRender={onRender}><GlobalTasksRoute /></Profiler><Toaster />
-    </ListViewProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
-  )
-  return { client, requests, onRender }
-}
+  makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeProject, mountAllTasks,
+} from './global-tasks-hosts.testkit'
 
 beforeEach(() => { resetHostContextForTests() })
 afterEach(() => { act(() => resetToasts()); cleanup(); resetHostContextForTests(); __clearRememberedStatusesForTests(); vi.unstubAllGlobals() })
@@ -150,6 +97,69 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(statusText).not.toMatch(/Offline —|Connecting —|Paused —/)
     expect(statusText).toContain('Loading Box')
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/stale-h/'))).toBe(false)
+  })
+
+  it('patches only request-time runIds and origin when a bulk sweep settles after concurrent deltas or origin switch (P2)', async () => {
+    const proj = makeProject('p1', 'App')
+    const done = { status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z' } as const
+    let releaseSlowHost!: () => void
+    const slowUrl = '/api/v1/hosts/lab-b/api/v1/p/p1/runs/archive-finished'
+    const { client, requests } = mountAllTasks({
+      initialEntry: '/tasks?origin=direct',
+      automations: true,
+      localProjects: [proj],
+      hostProjects: [
+        makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A'),
+        makeHostProjectsEntry('lab-b', 'connected', [proj], 'Lab B'),
+      ],
+      hostStates: [makeHostRunsIndexState('lab-a', { label: 'Lab A' }), makeHostRunsIndexState('lab-b', { label: 'Lab B' })],
+      hostRuns: [
+        makeHostRunEntry('lab-a', 'p1', 'a-old', { ...done, title: 'Lab A direct done' }),
+        makeHostRunEntry('lab-a', 'p1', 'a-auto', { ...done, automationId: 'nightly', title: 'Lab A auto done' }),
+        makeHostRunEntry('lab-b', 'p1', 'b-old', { ...done, title: 'Lab B direct done' }),
+      ],
+      holdPaths: { [slowUrl]: new Promise<void>((resolve) => { releaseSlowHost = resolve }) },
+    })
+    await waitFor(() => expect(screen.getByText('Lab A direct done')).toBeTruthy())
+    fireEvent.click(screen.getAllByRole('button', { name: /Archive finished/i })[0]!)
+    await waitFor(() => expect(requests.some((r) => r.url === slowUrl)).toBe(true))
+
+    // While lab-b's request is still in flight, a new terminal task arrives on fast lab-a AND the user switches origin to Automations.
+    act(() => {
+      client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, (cur) => cur && ({
+        ...cur,
+        runs: [...cur.runs, makeHostRunEntry('lab-a', 'p1', 'a-new', { ...done, title: 'Lab A late arrival' })],
+      }))
+    })
+    const originFilter = document.querySelector('[data-slot="origin-filter"]') as HTMLElement
+    fireEvent.click(within(originFilter).getByRole('button', { name: /Automations/i }))
+    await act(async () => { releaseSlowHost() })
+
+    await waitFor(() => {
+      const runs = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.runs ?? []
+      expect(runs.find((r) => r.id === 'a-old')?.archived).toBe(true)
+      expect(runs.find((r) => r.id === 'b-old')?.archived).toBe(true)
+    })
+    const finalRuns = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.runs ?? []
+    expect(finalRuns.find((r) => r.id === 'a-new')?.archived).toBe(false)
+    expect(finalRuns.find((r) => r.id === 'a-auto')?.archived).toBe(false)
+  })
+
+  it('surfaces failed host discovery with a Retry action in the status strip and recovers on retry (P5)', async () => {
+    const proj = makeProject('p1', 'App')
+    mountAllTasks({
+      localProjects: [proj],
+      localRuns: [{ projectId: 'p1', ...makeHostRunSummary('local-1', { title: 'Local task' }) }],
+      hostProjects: [makeHostProjectsEntry('lab-a', 'connected', [proj], 'Lab A')],
+      hostStates: [makeHostRunsIndexState('lab-a', { label: 'Lab A' })],
+      hostRuns: [makeHostRunEntry('lab-a', 'p1', 'remote-1', { title: 'Recovered remote task' })],
+      failOncePaths: { '/api/v1/hosts/projects': { status: 503, body: { error: 'host registry unavailable' } } },
+    })
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('host registry unavailable'))
+    expect(screen.getByText('Local task')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Retry$/i }))
+    await waitFor(() => expect(screen.getByText('Recovered remote task')).toBeTruthy())
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it.each([

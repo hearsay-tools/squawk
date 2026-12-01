@@ -203,8 +203,8 @@ function orderIndexedTasks<T extends { run: RunIndexEntry }>(tasks: readonly T[]
     prevCreatedAt = task.run.createdAt
     filtered.push(task)
   }
-  if (!descSorted) return filtered.sort((a, b) => compareRuns(a.run, b.run, view))
-  return wantArchived ? filtered : orderPreSortedActive(filtered)
+  if (wantArchived || !descSorted) return filtered.sort((a, b) => compareRuns(a.run, b.run, view))
+  return orderPreSortedActive(filtered)
 }
 
 /**

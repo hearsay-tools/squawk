@@ -1,13 +1,21 @@
 /** Main-server multi-host SSE listener and reconciliation helpers (hearsay-tools/squawk#4541). */
 import type { QueryClient } from '@tanstack/react-query'
-import type { HostsProjectsResponse } from '@open-mercato/cezar-api-client'
 
 import { isHostPrefixed } from '@/lib/host-context'
 import { HOST_WORKSPACE_EVENT_NAMES, parseHostWorkspaceEvent } from './events'
-import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
+import { mainQueryKeys } from './hosts'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { hostRunDetailKey } from './query-keys'
 import { hostsRunsIndexSync, type HostsRunsIndexSync } from './runs-index-sync'
+
+function refreshMainQuery(queryClient: QueryClient, queryKey: readonly unknown[]): Promise<void> {
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true })
+  if (query && query.state.fetchStatus !== 'idle') {
+    return queryClient.cancelQueries({ queryKey, exact: true })
+      .then(() => queryClient.invalidateQueries({ queryKey, exact: true }))
+  }
+  return queryClient.invalidateQueries({ queryKey, exact: true })
+}
 
 function hasInFlightRemoteRunMutation(queryClient: QueryClient, hostId: string, projectId: string, runId: string): boolean {
   const detailKey = hostRunDetailKey(hostId, projectId, runId)
@@ -28,14 +36,12 @@ export function reconcileMainHosts(queryClient: QueryClient, periodic: boolean):
   if (isHostPrefixed() || periodic) return []
   const work: Promise<void>[] = [hostsRunsIndexSync(queryClient).reconcile()]
   if (queryClient.getQueryState(mainQueryKeys.hosts)) {
-    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hosts, exact: true }))
+    work.push(refreshMainQuery(queryClient, mainQueryKeys.hosts))
   }
-  const hostsProjectsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
-  if (
-    hostsProjectsState
-    && shouldRefreshHostsProjects(hostsProjectsState.data, hostsProjectsState.status === 'error')
-  ) {
-    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true }))
+  // Always refresh `/hosts/projects` on reconnect (not periodic cycles), even when the cached
+  // list was empty, so a first host added during a disconnect appears without reload.
+  if (queryClient.getQueryState(mainQueryKeys.hostsProjects)) {
+    work.push(refreshMainQuery(queryClient, mainQueryKeys.hostsProjects))
   }
   return work
 }
@@ -69,10 +75,10 @@ export function attachHostWorkspaceListeners(
         hostsSync.usage(parsed.hostId, parsed.project, parsed.usage)
       } else {
         if (parsed.stateChanged) {
-          void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hosts, exact: true })
+          void refreshMainQuery(queryClient, mainQueryKeys.hosts)
         }
         if (parsed.stateChanged || parsed.indexChanged) {
-          void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+          void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)
         }
         if (parsed.indexChanged) {
           void hostsSync.reconcileHosts(parsed.hostIds)

@@ -281,13 +281,15 @@ function createReconcileCoordinator(runOnce: () => Promise<void>) {
   }
 }
 
+/**
+ * Invalidate an exact query key, cancelling any in-flight cold read first so a trigger that arrived
+ * during the first load never reuses a pre-trigger response.
+ */
 function invalidateIndexQuery(queryClient: QueryClient, queryKey: readonly unknown[]): Promise<void> {
   const query = queryClient.getQueryCache().find({ queryKey, exact: true })
-  // Invalidation reuses a running cold request, which may predate the trigger. Cancel it first.
   const cold = query !== undefined && query.state.data === undefined && query.state.fetchStatus !== 'idle'
   return cold
-    ? queryClient.cancelQueries({ queryKey, exact: true })
-      .then(() => queryClient.invalidateQueries({ queryKey }))
+    ? queryClient.cancelQueries({ queryKey, exact: true }).then(() => queryClient.invalidateQueries({ queryKey }))
     : queryClient.invalidateQueries({ queryKey })
 }
 
@@ -450,6 +452,7 @@ export function createHostsRunsIndexSync(
   let fullQueued = false
   let stopEpoch = 0
   let hostQueueVersion = 0
+  let pendingImmediate = false
   const pendingHosts = new Map<string, number>()
 
   const cached = () => queryClient.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
@@ -494,8 +497,7 @@ export function createHostsRunsIndexSync(
     void reconciler.reconcile({ hold: true })
   }
 
-  const scheduleSliceRetry = (hostId: string): void => {
-    markHostStaleInCache(queryClient, hostId)
+  const armSliceRetry = (hostId: string): void => {
     if ((indexQuery()?.getObserversCount() ?? 0) === 0) return
     const attempt = sliceRetries.get(hostId) ?? 0
     const delayMs = sliceRetryDelaysMs[attempt] ?? sliceSlowRetryMs
@@ -508,6 +510,11 @@ export function createHostsRunsIndexSync(
         void reconcileHosts([hostId])
       }, delayMs),
     )
+  }
+
+  const scheduleSliceRetry = (hostId: string): void => {
+    markHostStaleInCache(queryClient, hostId)
+    armSliceRetry(hostId)
   }
 
   const applySliceResult = (hostId: string, slice: HostsRunsIndexResponse): boolean => {
@@ -528,17 +535,27 @@ export function createHostsRunsIndexSync(
       void reconciler.reconcile()
       return true
     }
-    clearRetryTimer(hostId)
-    sliceRetries.delete(hostId)
-    if (merged.index.hosts.some((host) => host.id === hostId)) {
+    const mergedHost = merged.index.hosts.find((host) => host.id === hostId)
+    if (mergedHost) {
       perHostEventSeq.set(hostId, slice.eventSeq)
+      if (mergedHost.state === 'connected' && mergedHost.stale) {
+        armSliceRetry(hostId)
+      } else {
+        clearRetryTimer(hostId)
+        sliceRetries.delete(hostId)
+      }
     } else {
+      clearRetryTimer(hostId)
+      sliceRetries.delete(hostId)
       perHostEventSeq.delete(hostId)
     }
     // Never seed the global `seqFence` from a per-host slice: lost frames of another host below
     // `slice.eventSeq` must still raise a gap. Only full reads advance the global fence.
     const nextIndex = reuseHostsSnapshotIdentity(current, merged.index)
     if (nextIndex !== current) write(nextIndex)
+    if (merged.reconcileHosts.length > 0) {
+      void reconcileHosts(merged.reconcileHosts, { hold: true })
+    }
     return false
   }
 
@@ -580,6 +597,7 @@ export function createHostsRunsIndexSync(
     if (activeSlice) return activeSlice
     const batch = [...pendingHosts.entries()]
     pendingHosts.clear()
+    pendingImmediate = false
     if (batch.length === 0) return Promise.resolve()
     const blocked = readyForSlices()
     if (blocked) return blocked
@@ -612,7 +630,13 @@ export function createHostsRunsIndexSync(
     })().finally(() => {
       if (activeSlice !== current) return
       activeSlice = undefined
-      if (!fullQueued && !activeFull && stopEpoch === epoch && pendingHosts.size > 0) void fireSlices()
+      if (!fullQueued && !activeFull && stopEpoch === epoch && pendingHosts.size > 0) {
+        if (pendingImmediate) {
+          void fireSlices()
+        } else {
+          sliceHold ??= setTimeout(() => { void fireSlices() }, RUNS_INDEX_RECONCILE_HOLD_MS)
+        }
+      }
     })
     activeSlice = current
     return current
@@ -623,8 +647,9 @@ export function createHostsRunsIndexSync(
     const blocked = readyForSlices(options)
     if (blocked) return blocked
     for (const id of hostIds) pendingHosts.set(id, ++hostQueueVersion)
+    if (!options.hold) pendingImmediate = true
     if (activeSlice) return activeSlice
-    if (options.hold && !activeFull && !fullQueued) {
+    if (options.hold && !pendingImmediate && !activeFull && !fullQueued) {
       sliceHold ??= setTimeout(() => { void fireSlices() }, RUNS_INDEX_RECONCILE_HOLD_MS)
       return Promise.resolve()
     }
@@ -659,6 +684,24 @@ export function createHostsRunsIndexSync(
     queryClient.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, next)
   }
 
+  const syncFullRetries = (hosts: HostsRunsIndexResponse['hosts']): void => {
+    const staleConnected = new Set(
+      hosts.filter((host) => host.state === 'connected' && host.stale).map((host) => host.id),
+    )
+    for (const id of [...sliceRetryTimers.keys()]) {
+      if (!staleConnected.has(id)) {
+        clearRetryTimer(id)
+        sliceRetries.delete(id)
+      }
+    }
+    for (const id of [...sliceRetries.keys()]) {
+      if (!staleConnected.has(id)) sliceRetries.delete(id)
+    }
+    for (const id of staleConnected) {
+      if (!sliceRetryTimers.has(id)) armSliceRetry(id)
+    }
+  }
+
   const applyFullSnapshot = (snapshot: HostsRunsIndexResponse): HostsRunsIndexResponse => {
     const current = cached()
     const result = mergeHostsIndexSnapshot(overlay, snapshot, hostProjectsLookup(queryClient))
@@ -667,7 +710,7 @@ export function createHostsRunsIndexSync(
       // Single-reader serialization ensures this full request started after every prior slice
       // finished, so no per-host floor can outrun `snapshot.eventSeq`.
       perHostEventSeq.clear()
-      clearAllRetries()
+      syncFullRetries(result.index.hosts)
       if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
         seqFence.seed(snapshot.eventSeq)
       }
@@ -787,6 +830,7 @@ export function createHostsRunsIndexSync(
       clearTimeout(sliceHold)
       sliceHold = undefined
       clearAllRetries()
+      pendingImmediate = false
       pendingHosts.clear()
       queue = []
     },

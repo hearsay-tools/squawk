@@ -1,0 +1,86 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render } from '@testing-library/react'
+import { Profiler } from 'react'
+import { MemoryRouter } from 'react-router'
+import { vi } from 'vitest'
+import type {
+  HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, ProjectListEntry, RunIndexEntry,
+} from '@open-mercato/cezar-api-client'
+import { createQueryClient } from '@/api/query-client'
+import { ListViewProvider } from '@/components/list-view'
+import { ReferenceStatusRegistry } from '@/components/reference-status'
+import { Toaster } from '@/components/ui/toaster'
+import { initHostContext } from '@/lib/host-context'
+import {
+  jsonResponse, makeHealthResponse, makeHostRunSummary, makeHostsProjectsResponse,
+  makeHostsRunsIndexResponse, makeProject, makeProjectsResponse,
+} from '@/test/multi-host.testkit'
+import { GlobalTasksRoute } from './global-tasks'
+
+export {
+  makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeProject,
+} from '@/test/multi-host.testkit'
+
+export interface AllTasksFixture {
+  localProjects?: ProjectListEntry[]
+  localRuns?: RunIndexEntry[]
+  hostProjects?: HostProjectsEntry[]
+  hostStates?: HostRunsIndexState[]
+  hostRuns?: HostRunIndexEntry[]
+  holdHostsProjects?: Promise<void>
+  holdPaths?: Record<string, Promise<void>>
+  failPaths?: Record<string, { status: number; body: unknown }>
+  failOncePaths?: Record<string, { status: number; body: unknown }>
+  automations?: boolean
+  hostPrefix?: string | null
+  initialEntry?: string
+}
+
+export function mountAllTasks(fixture: AllTasksFixture) {
+  const requests: Array<{ method: string; url: string }> = []
+  const failedOnce = new Set<string>()
+  const localProjects = fixture.localProjects ?? [makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })]
+  if (fixture.hostPrefix) initHostContext({ pathname: `/h/${fixture.hostPrefix}/tasks` })
+  const exactGet: Record<string, () => unknown> = {
+    '/api/v1/hosts/projects': () => makeHostsProjectsResponse({ localProjects, hosts: fixture.hostProjects ?? [] }),
+    '/api/v1/hosts/runs-index': () => makeHostsRunsIndexResponse({ hosts: fixture.hostStates ?? [], runs: fixture.hostRuns ?? [] }),
+  }
+  const suffixGet: Array<[string, () => unknown]> = [
+    ['/api/v1/projects', () => makeProjectsResponse(localProjects)],
+    ['/api/v1/health', () => {
+      const health = makeHealthResponse(localProjects[0]?.id ?? null)
+      return fixture.automations ? { ...health, capabilities: { ...health.capabilities, automations: true } } : health
+    }],
+    ['/api/v1/runners', () => ({ runners: [] })],
+    ['/api/v1/workspace/ui-state', () => ({ taskTable: { expandedColumns: {} } })],
+    ['/api/v1/workspace/runs-index', () => ({ runs: fixture.localRuns ?? [], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g1', eventSeq: 1 })],
+  ]
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const method = init?.method ?? 'GET'
+    requests.push({ method, url })
+    const holdPath = fixture.holdPaths?.[url]
+    if (holdPath) await holdPath
+    if (fixture.failOncePaths?.[url] && !failedOnce.has(url)) {
+      failedOnce.add(url)
+      return jsonResponse(fixture.failOncePaths[url].body, fixture.failOncePaths[url].status)
+    }
+    const fail = fixture.failPaths?.[url]
+    if (fail) return jsonResponse(fail.body, fail.status)
+    if (url === '/api/v1/hosts/projects' && fixture.holdHostsProjects) await fixture.holdHostsProjects
+    const exact = exactGet[url]
+    if (exact) return jsonResponse(exact())
+    const suffix = suffixGet.find(([end]) => url.endsWith(end))
+    if (suffix) return jsonResponse(suffix[1]())
+    if (url.includes('/github/ref-status')) return jsonResponse({ available: true, prs: {}, issues: {}, recheckAfterMs: null })
+    return jsonResponse(method === 'POST' ? { ...makeHostRunSummary('r1', { archived: true, pinned: true }), ok: true, count: 1 } : {})
+  }))
+  const client = createQueryClient()
+  const onRender = vi.fn()
+  render(
+    <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/tasks']}><ListViewProvider>
+      <Profiler id="all-tasks" onRender={onRender}><GlobalTasksRoute /></Profiler><Toaster />
+    </ListViewProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
+  )
+  return { client, requests, onRender }
+}

@@ -32,6 +32,8 @@ export interface BulkGroupTarget {
   hostId?: string | undefined
   hostLabel: string
   projectId: string
+  /** Exact run ids eligible in this `(hostId, projectId)` group when the user triggered the sweep. */
+  runIds: string[]
 }
 
 interface BulkGroupFailure {
@@ -79,25 +81,27 @@ function formatBulkFailureMessage(actionLabel: string, outcome: BulkSweepOutcome
   return `${actionLabel} failed on ${details}.${partialNote}`
 }
 
-/** Patch remote host rows after a successful bulk sweep without triggering an extra runs-index read. */
+/** Patch only the request-time targeted remote host rows after a successful bulk sweep. */
 function patchSucceededRemoteBulk(
   queryClient: QueryClient,
   succeeded: readonly BulkGroupTarget[],
   kind: 'mark-read' | 'archive-finished',
   origin: TaskOrigin,
 ): void {
-  const remotePairs = new Set(
-    succeeded
-      .filter((target): target is BulkGroupTarget & { hostId: string } => target.hostId !== undefined)
-      .map((target) => `${target.hostId}\u0000${target.projectId}`),
-  )
-  if (remotePairs.size === 0) return
+  const targetedRuns = new Set<string>()
+  for (const target of succeeded) {
+    if (target.hostId === undefined) continue
+    for (const runId of target.runIds) {
+      targetedRuns.add(`${target.hostId}\u0000${target.projectId}\u0000${runId}`)
+    }
+  }
+  if (targetedRuns.size === 0) return
   const now = new Date().toISOString()
   queryClient.setQueryData<HostsRunsIndexResponse>(mainQueryKeys.hostsRunsIndex, (current) => {
     if (!current) return current
     let changed = false
     const runs = current.runs.map((run) => {
-      if (!remotePairs.has(`${run.hostId}\u0000${run.projectId}`) || !matchesOrigin(run, origin)) return run
+      if (!targetedRuns.has(`${run.hostId}\u0000${run.projectId}\u0000${run.id}`) || !matchesOrigin(run, origin)) return run
       if (kind === 'mark-read') {
         if (!isUnread(run)) return run
         changed = true
@@ -140,11 +144,15 @@ function uniqueBulkTargets(tasks: readonly GlobalTask[]): BulkGroupTarget[] {
   const map = new Map<string, BulkGroupTarget>()
   for (const task of tasks) {
     const key = `${task.hostId ?? ''}\u0000${task.run.projectId}`
-    if (!map.has(key)) {
+    const existing = map.get(key)
+    if (existing) {
+      existing.runIds.push(task.run.id)
+    } else {
       map.set(key, {
         ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
         hostLabel: task.hostLabel ?? 'This server',
         projectId: task.run.projectId,
+        runIds: [task.run.id],
       })
     }
   }
@@ -190,37 +198,45 @@ export function useGlobalBulkActions({
   const finished = React.useMemo(() => finishedRunCount(bulkRuns), [bulkRuns])
 
   const finishSweep = React.useCallback(
-    (actionLabel: string, kind: 'mark-read' | 'archive-finished', targets: readonly BulkGroupTarget[], outcome: BulkSweepOutcome) => {
+    (
+      actionLabel: string,
+      kind: 'mark-read' | 'archive-finished',
+      targets: readonly BulkGroupTarget[],
+      outcome: BulkSweepOutcome,
+      requestOrigin: TaskOrigin,
+    ) => {
       if (targets.some((target) => target.hostId === undefined)) {
         void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex })
         void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       }
-      patchSucceededRemoteBulk(queryClient, outcome.succeeded, kind, origin)
+      patchSucceededRemoteBulk(queryClient, outcome.succeeded, kind, requestOrigin)
       if (outcome.failures.length > 0) {
         setBulkError(formatBulkFailureMessage(actionLabel, outcome))
       } else {
         setBulkError(null)
       }
     },
-    [queryClient, origin],
+    [queryClient],
   )
 
   const markAllRead = useMutation({
-    mutationFn: (targets: readonly BulkGroupTarget[]) =>
+    mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
-        markAllRunsSeen(originAutomationFlag(origin), projectAddress({ projectId, hostId })),
+        markAllRunsSeen(originAutomationFlag(requestOrigin), projectAddress({ projectId, hostId })),
       ),
-    onSuccess: (outcome, targets) => finishSweep('Mark all read', 'mark-read', targets, outcome),
+    onSuccess: (outcome, { targets, origin: requestOrigin }) =>
+      finishSweep('Mark all read', 'mark-read', targets, outcome, requestOrigin),
     onError: (error: Error) => {
       setBulkError(formatApiError(error))
     },
   })
   const archiveAllFinished = useMutation({
-    mutationFn: (targets: readonly BulkGroupTarget[]) =>
+    mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
-        archiveFinished(projectAddress({ projectId, hostId }), undefined, originAutomationFlag(origin)),
+        archiveFinished(projectAddress({ projectId, hostId }), undefined, originAutomationFlag(requestOrigin)),
       ),
-    onSuccess: (outcome, targets) => finishSweep('Archive finished', 'archive-finished', targets, outcome),
+    onSuccess: (outcome, { targets, origin: requestOrigin }) =>
+      finishSweep('Archive finished', 'archive-finished', targets, outcome, requestOrigin),
     onError: (error: Error) => {
       setBulkError(formatApiError(error))
     },
@@ -229,16 +245,16 @@ export function useGlobalBulkActions({
   const onMarkAllRead = React.useCallback(() => {
     if (markAllRead.isPending) return
     const targets = uniqueBulkTargets(bulkScopeTasks.filter((task) => isUnread(task.run)))
-    if (targets.length > 0) markAllRead.mutate(targets)
-  }, [bulkScopeTasks, markAllRead])
+    if (targets.length > 0) markAllRead.mutate({ targets, origin })
+  }, [bulkScopeTasks, markAllRead, origin])
 
   const onArchiveFinished = React.useCallback(() => {
     if (archiveAllFinished.isPending) return
     const targets = uniqueBulkTargets(
       bulkScopeTasks.filter((task) => !task.run.archived && ARCHIVABLE_STATUSES.has(task.run.status)),
     )
-    if (targets.length > 0) archiveAllFinished.mutate(targets)
-  }, [bulkScopeTasks, archiveAllFinished])
+    if (targets.length > 0) archiveAllFinished.mutate({ targets, origin })
+  }, [bulkScopeTasks, archiveAllFinished, origin])
 
   return {
     unread,
@@ -341,6 +357,18 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
     [savedHosts],
   )
 
+  const hostsProjectsWarning = mainHostsProjects.data?.warning
+  const statusError = hostPrefixed
+    ? undefined
+    : (mainHostsProjects.error?.message ?? hostsProjectsWarning ?? hostsIndex.error?.message)
+  const retryStatus = hostPrefixed
+    ? undefined
+    : mainHostsProjects.isError || Boolean(hostsProjectsWarning)
+      ? () => { void mainHostsProjects.refetch() }
+      : hostsIndex.isError
+        ? () => { void hostsIndex.refetch() }
+        : undefined
+
   return {
     hasHosts,
     hostsResolved: hostPrefixed || mainHostsProjects.isSuccess,
@@ -351,5 +379,7 @@ export function useRemoteHostsData(hostPrefixed: boolean) {
     remoteProjectsFlat,
     remoteTruncated,
     hostFilterOptions,
+    statusError,
+    retryStatus,
   }
 }

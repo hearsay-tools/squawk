@@ -254,11 +254,16 @@ interface CachedGlobalTaskModel {
   autoLabel: string | undefined
   showTokens: boolean
   showCost: boolean
-  nowKey: number
+  dayKey: string
   model: TaskRowModel
 }
 
 const globalTaskModelCache = new WeakMap<GlobalTask, CachedGlobalTaskModel>()
+
+function localDayKey(ms: number): string {
+  const date = new Date(ms)
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+}
 
 function cachedGlobalModelMatches(
   cached: CachedGlobalTaskModel | undefined,
@@ -271,7 +276,7 @@ function cachedGlobalModelMatches(
     cached.autoLabel === inputs.autoLabel &&
     cached.showTokens === inputs.showTokens &&
     cached.showCost === inputs.showCost &&
-    cached.nowKey === inputs.nowKey,
+    cached.dayKey === inputs.dayKey,
   )
 }
 
@@ -297,8 +302,9 @@ export function globalTaskToTaskModel({
 }: GlobalTaskModelOptions): TaskRowModel {
   const run: RunIndexEntry = task.run
   const autoLabel = run.automationId === undefined ? undefined : automationName?.(task)
-  const nowKey = isUsageLimitHold(run) ? (now ?? 0) : 0
-  const inputs = { queuePosition, runners, autoLabel, showTokens, showCost, nowKey }
+  const effectiveNow = isUsageLimitHold(run) ? (now ?? Date.now()) : undefined
+  const dayKey = effectiveNow === undefined ? '' : localDayKey(effectiveNow)
+  const inputs = { queuePosition, runners, autoLabel, showTokens, showCost, dayKey }
   const cached = globalTaskModelCache.get(task)
   if (cachedGlobalModelMatches(cached, inputs)) return cached.model
 
@@ -308,7 +314,7 @@ export function globalTaskToTaskModel({
     runners,
     automationName: autoLabel === undefined ? undefined : () => autoLabel,
     repoBase: task.project?.repoUrl,
-    now,
+    now: effectiveNow,
     showTokens,
     showCost,
   })
