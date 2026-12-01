@@ -10,6 +10,8 @@ import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { hasUnsentInput } from '@/lib/version-reload'
 
 import { MAX_ATTACHMENT_BYTES } from './composer-attachments'
+import { PickerPill } from '@/components/picker-pill'
+
 import { Composer, type ComposerProps } from './composer'
 
 beforeAll(() => {
@@ -880,55 +882,131 @@ describe('host seams (R4: the /new hero)', () => {
   })
 })
 
-describe('phone composer disclosure', () => {
-  it('keeps the draft, selection and document attachments mounted across disclosure', async () => {
-    const { textarea } = renderComposer({ mobileCollapsible: true, footerEnd: <button>Model and effort</button> })
-    type(textarea, 'first line\nsecond line')
-    textarea.setSelectionRange(2, 8)
-    paste(textarea, [textFile('notes.md', 'text/markdown'), textFile('notes.txt', 'text/plain'), textFile('notes.pdf', 'application/pdf')])
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove notes.pdf' })).not.toBeNull())
-    const toggle = screen.getByRole('button', { name: 'Expand composer' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(toggle.getAttribute('aria-controls')?.split(' ')).toContain(textarea.id)
-    fireEvent.click(toggle)
-    expect(screen.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse composer' }))
-    expect(screen.getByLabelText('Reply to the agent')).toBe(textarea)
-    expect(textarea.value).toBe('first line\nsecond line')
-    expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([2, 8])
-    for (const name of ['notes.md', 'notes.txt', 'notes.pdf']) expect(screen.getByRole('button', { name: `Remove ${name}` })).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Send' }).closest('[hidden]')).toBeNull()
-    expect(textarea.getAttribute('autocomplete')).toBe('off')
-    expect(document.querySelector(`label[for="${textarea.id}"]`)?.textContent).toBe('Reply to the agent')
-  })
-
-  it('keeps disclosure separate for project/run identities without remounting the draft', () => {
-    stubSkillsFetch({})
-    const client = createQueryClient()
-    const view = (project: string, run: string) => (
-      <QueryClientProvider client={client}>
-        <Composer onSubmit={vi.fn()} mobileCollapsible mobileDisclosureKey={JSON.stringify([project, run])} />
-      </QueryClientProvider>
-    )
-    const { rerender } = render(view('p1', 'a'))
-    const textarea = screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement
-    type(textarea, 'retained draft')
-    textarea.setSelectionRange(2, 8)
-    fireEvent.click(screen.getByRole('button', { name: 'Expand composer' }))
-    for (const [project, run] of [['p1', 'b'], ['p2', 'a']] as const) {
-      rerender(view(project, run))
-      expect(screen.getByRole('button', { name: 'Expand composer' }).getAttribute('aria-expanded')).toBe('false')
-      expect(screen.getByLabelText('Reply to the agent')).toBe(textarea)
-      expect(textarea.value).toBe('retained draft')
-      expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([2, 8])
-    }
-    rerender(view('p1', 'a'))
-    expect(screen.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
-  })
+describe('phone composer rest state', () => {
+  const root = () => document.querySelector('[data-slot="composer"]')!
+  const atRest = () => root().hasAttribute('data-rest')
 
   it('leaves the shared new-task composer fully available by default', () => {
     renderComposer()
     expect(screen.queryByRole('button', { name: 'Expand composer' })).toBeNull()
+  })
+
+  it('never marks a composer at rest unless the host asks for it', () => {
+    const { textarea } = renderComposer()
+    expect(atRest()).toBe(false)
+    act(() => textarea.focus())
+    act(() => textarea.blur())
+    expect(atRest()).toBe(false)
+  })
+
+  it('leaves rest on focus in the field and returns when the field loses focus to nothing', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    expect(atRest()).toBe(true)
+    act(() => textarea.focus())
+    expect(atRest()).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+    act(() => textarea.blur())
+    expect(atRest()).toBe(true)
+  })
+
+  it('keeps the active state while focus moves from the field to the attach button', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    act(() => screen.getByRole('button', { name: 'Attach files' }).focus())
+    expect(atRest()).toBe(false)
+  })
+
+  it('keeps the active state with text or an attachment after the field loses focus', async () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    type(textarea, 'draft')
+    act(() => textarea.blur())
+    expect(atRest()).toBe(false)
+    type(textarea, '')
+    expect(atRest()).toBe(true)
+    paste(textarea, [textFile('notes.txt', 'text/plain')])
+    await screen.findByRole('button', { name: 'Remove notes.txt' })
+    expect(atRest()).toBe(false)
+  })
+
+  it('stays at rest when a press focuses Stop, so the first tap stops the run', () => {
+    const onStop = vi.fn(() => Promise.resolve())
+    renderComposer({ phoneRest: true, onStop, stopOnEmpty: true })
+    const stop = screen.getByRole('button', { name: 'Stop' })
+    fireEvent.pointerDown(stop)
+    act(() => stop.focus())
+    expect(atRest()).toBe(true)
+    fireEvent.click(stop)
+    expect(onStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds the active state through a press whose blur comes before its click, as on an iPhone', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    const attach = screen.getByRole('button', { name: 'Attach files' })
+    fireEvent.pointerDown(attach)
+    act(() => textarea.blur())
+    expect(atRest()).toBe(false)
+    fireEvent.click(attach)
+    expect(atRest()).toBe(false)
+  })
+
+  it('keeps the active state while a picker menu in a portal holds the focus', async () => {
+    const { textarea } = renderComposer({
+      phoneRest: true,
+      sessionControls: (
+        <PickerPill slot="model-pill" ariaLabel="Model" label="opus" value="opus" onPick={() => {}}
+          options={[{ value: 'opus', label: 'opus' }, { value: 'haiku', label: 'haiku' }]} />
+      ),
+    })
+    act(() => textarea.focus())
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Model/ }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const menu = await screen.findByRole('menu')
+    await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true))
+    expect(atRest()).toBe(false)
+  })
+
+  it('starts the use on a press in a field that kept its focus through a press outside', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    fireEvent.pointerDown(document.body)
+    expect(atRest()).toBe(true)
+    expect(document.activeElement).toBe(textarea)
+    fireEvent.pointerDown(textarea)
+    fireEvent.click(textarea)
+    expect(atRest()).toBe(false)
+  })
+
+  it('keeps the active state for a draft of only newlines, which still grows the field', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    type(textarea, '\n\n\n')
+    act(() => textarea.blur())
+    expect(atRest()).toBe(false)
+  })
+
+  it('starts in use when phone mode begins while the field holds the focus', () => {
+    stubSkillsFetch({})
+    const client = createQueryClient()
+    const view = (phoneRest: boolean) => (
+      <QueryClientProvider client={client}>
+        <Composer onSubmit={vi.fn()} phoneRest={phoneRest} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view(false))
+    const textarea = screen.getByLabelText('Reply to the agent') as HTMLTextAreaElement
+    act(() => textarea.focus())
+    rerender(view(true))
+    expect(atRest()).toBe(false)
+    rerender(view(false))
+    expect(atRest()).toBe(false)
+  })
+
+  it('returns to rest on a press outside the composer', () => {
+    const { textarea } = renderComposer({ phoneRest: true })
+    act(() => textarea.focus())
+    fireEvent.pointerDown(document.body)
+    expect(atRest()).toBe(true)
   })
 })
 

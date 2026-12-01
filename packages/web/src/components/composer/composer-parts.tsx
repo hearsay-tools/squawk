@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { PlayIcon } from 'lucide-react'
 
-import { ArrowUpIcon, CheckIcon, ChevronDownIcon, MicIcon, PaperclipIcon, SquareIcon, TerminalIcon, XIcon } from '@/components/design-icons'
+import { ArrowUpIcon, CheckIcon, MicIcon, PaperclipIcon, SquareIcon, TerminalIcon, XIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { Command, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
@@ -11,11 +11,8 @@ import { useNow } from '@/lib/use-now'
 import { formatElapsed } from './dictation'
 import {
   composerAriaBusy,
-  composerAriaControls,
-  composerChevronClass,
   composerDescribedBy,
   COMPOSER_TOOL_SQUARE,
-  composerDictationButtonClass,
   composerDictationInTools,
   composerEditorClass,
   composerEmptyMenuCopy,
@@ -59,7 +56,8 @@ export function ComposerDictationButton({
       disabled={mode.disabled || mode.readOnly}
       aria-label="Start dictation"
       title="Dictation"
-      className={composerDictationButtonClass(mode.mobileCompact)}
+      // One icon-only square on every composer: New task, a waiting thread and a review thread.
+      className={COMPOSER_TOOL_SQUARE}
       onClick={onStart}
     >
       <MicIcon aria-hidden="true" className="size-4" />
@@ -117,7 +115,7 @@ export function ComposerStopButton({
       onClick={onStop}
     >
       <SquareIcon aria-hidden="true" className="size-3 fill-current" />
-      {mode.labelledStop ? (mode.stopPending ? 'Stopping…' : 'Stop') : null}
+      {mode.labelledStop ? <span data-slot="composer-stop-label">{mode.stopPending ? 'Stopping…' : 'Stop'}</span> : null}
     </Button>
   )
 }
@@ -147,7 +145,7 @@ export function ComposerFeedback({
 }) {
   if (!shown) return null
   return (
-    <div className={composerFeedbackClass(compactFeedback, hasCompactFeedback)}>
+    <div data-slot="composer-status" className={composerFeedbackClass(compactFeedback, hasCompactFeedback)}>
       <div
         id={`${textareaId}-submission`}
         role={submissionError === null ? 'status' : 'alert'}
@@ -395,31 +393,6 @@ export function ComposerDictationBar({
   )
 }
 
-export function ComposerExpandButton({
-  mobileOpen,
-  controls,
-  onToggle,
-}: {
-  mobileOpen: boolean
-  controls: string
-  onToggle: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      className="md:hidden"
-      aria-label={mobileOpen ? 'Collapse composer' : 'Expand composer'}
-      aria-expanded={mobileOpen}
-      aria-controls={controls}
-      onClick={onToggle}
-    >
-      <ChevronDownIcon aria-hidden="true" className={composerChevronClass(mobileOpen)} />
-    </Button>
-  )
-}
-
 export function ComposerSkillHint() {
   return (
     <p data-slot="composer-skill-hint" className="flex items-center gap-2 px-5 pbs-3 pbe-2 text-xs text-muted-foreground">
@@ -495,11 +468,6 @@ export function ComposerEditor({
   onInsertTranscript,
   onInsertAndSend,
   stopControl,
-  mobileCollapsible,
-  mobileOpen,
-  optionsId,
-  footerEnd,
-  onToggleMobile,
   footerStart,
   attachInputRef,
   addFiles,
@@ -530,11 +498,6 @@ export function ComposerEditor({
   onInsertTranscript: () => void
   onInsertAndSend: () => void
   stopControl: ReactNode
-  mobileCollapsible: boolean
-  mobileOpen: boolean
-  optionsId: string
-  footerEnd: ReactNode
-  onToggleMobile: () => void
   footerStart: ReactNode
   attachInputRef: React.RefObject<HTMLInputElement | null>
   addFiles: (files: readonly File[]) => void
@@ -560,7 +523,7 @@ export function ComposerEditor({
           aria-describedby={composerDescribedBy(retainDraftUntilSuccess, textareaId)}
           aria-label={ariaLabel}
           placeholder={composerPlaceholder(disabled, disabledReason, placeholder)}
-          className={composerTextareaClass(mode.mobileCompact, executionOptions)}
+          className={composerTextareaClass(executionOptions)}
           onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={onKeyDown}
           onSelect={onSelect}
@@ -575,12 +538,6 @@ export function ComposerEditor({
             mode={mode}
             sessionControls={sessionControls}
             executionOptions={executionOptions}
-            mobileCollapsible={mobileCollapsible}
-            mobileOpen={mobileOpen}
-            optionsId={optionsId}
-            textareaId={textareaId}
-            footerEnd={footerEnd}
-            onToggleMobile={onToggleMobile}
             footerStart={footerStart}
             attachInputRef={attachInputRef}
             addFiles={addFiles}
@@ -631,12 +588,6 @@ function ComposerToolbar(input: {
   mode: ComposerSubmitMode
   sessionControls: ReactNode
   executionOptions: ReactNode
-  mobileCollapsible: boolean
-  mobileOpen: boolean
-  optionsId: string
-  textareaId: string
-  footerEnd: ReactNode
-  onToggleMobile: () => void
   footerStart: ReactNode
   attachInputRef: React.RefObject<HTMLInputElement | null>
   addFiles: (files: readonly File[]) => void
@@ -651,15 +602,8 @@ function ComposerToolbar(input: {
           section; thread composers retain their compact, wrapping footer. */}
       <div data-slot="composer-footer-start" className={composerFooterStartClass(input.executionOptions)}>
         <ComposerAttachButton disabled={input.disabled || input.mode.readOnly} onFiles={input.addFiles} inputRef={input.attachInputRef} />
-        {input.mobileCollapsible ? (
-          <ComposerExpandButton
-            mobileOpen={input.mobileOpen}
-            controls={composerAriaControls(Boolean(input.footerEnd), input.textareaId, input.optionsId)}
-            onToggle={input.onToggleMobile}
-          />
-        ) : null}
         <div className="contents" inert={composerInert(input.mode.readOnly)}>{input.footerStart}</div>
-        {composerDictationInTools(input.executionOptions, input.sessionControls) ? <div>{input.dictationButton}</div> : null}
+        {composerDictationInTools(input.executionOptions, input.sessionControls) ? <div data-slot="composer-dictation">{input.dictationButton}</div> : null}
       </div>
       {input.executionOptions ? null : input.submissionControls}
     </div>
@@ -691,6 +635,7 @@ export function ComposerFrame({
   onClose,
   rootRef,
   disabled,
+  atRest,
   onDrop,
   className,
   children,
@@ -700,6 +645,7 @@ export function ComposerFrame({
   onClose: () => void
   rootRef: React.RefObject<HTMLDivElement | null>
   disabled: boolean
+  atRest: boolean
   onDrop: (event: React.DragEvent) => void
   className: string
   children: ReactNode
@@ -712,6 +658,7 @@ export function ComposerFrame({
           ref={rootRef}
           data-slot="composer"
           data-disabled={disabled || undefined}
+          data-rest={atRest || undefined}
           onDrop={onDrop}
           onDragOver={(event) => event.preventDefault()}
           className={className}

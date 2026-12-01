@@ -4,6 +4,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Composer } from '@/components/composer/composer'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -324,7 +325,7 @@ type ThreadComposerProps = Pick<
   onComposerPendingChange: (pending: boolean) => void
 }
 
-function resolveComposerDelivery(props: ThreadComposerProps) {
+function resolveComposerDelivery(props: ThreadComposerProps, phone: boolean) {
   const { run, hasPendingAsk, optionDeliveryPending, continuable, continueAction, queued, sendMessage, reply, providerBlocked, providerReason, sessionOpen } = props
   const sendViaAskReply = async (text: string, images: Parameters<typeof reply.send>[1]) => {
     // Share the ask card's idle-close recovery. The composer clears its draft
@@ -342,7 +343,7 @@ function resolveComposerDelivery(props: ThreadComposerProps) {
         : optionDeliveryPending
           ? 'Sending your answer…'
           : reply.reason,
-      placeholder: 'Reply — / for skills, @ for files…',
+      placeholder: phone ? 'Reply' : 'Reply — / for skills, @ for files…',
     }
   }
   return {
@@ -354,7 +355,7 @@ function resolveComposerDelivery(props: ThreadComposerProps) {
     pendingLabel: continuable ? 'Continuing…' : 'Sending…',
     disabled: providerBlocked || (!sessionOpen && !queued && !continuable),
     disabledReason: providerBlocked ? providerReason : 'Session closed — no session to resume.',
-    placeholder: threadComposerPlaceholder(run, queued, continuable),
+    placeholder: (phone ? phoneComposerPlaceholder : threadComposerPlaceholder)(run, queued, continuable),
   }
 }
 
@@ -363,7 +364,8 @@ function ThreadComposer(props: ThreadComposerProps) {
     run, thread, canStop, hasPendingAsk, composerHidden, onComposerPendingChange, stopAction, finishAction, attention,
     needsAnswer, continuable, continueAction, providerBlocked,
   } = props
-  const delivery = resolveComposerDelivery(props)
+  const phone = !useIsDesktop()
+  const delivery = resolveComposerDelivery(props, phone)
   const allowEmpty = !hasPendingAsk && continuable && !needsAnswer
 
   return (
@@ -402,6 +404,7 @@ function ThreadComposer(props: ThreadComposerProps) {
       emptySubmitLabel={allowEmpty ? 'Continue' : undefined}
       placeholder={delivery.placeholder}
       autocompleteSkills
+      phoneRest={phone}
       quickReplies={!composerHidden}
       getMentionCandidates={() => threadFilePaths(thread)}
     />
@@ -411,6 +414,14 @@ function ThreadComposer(props: ThreadComposerProps) {
 function composerStopsOnEmpty(run: ApiRun, attention: ReturnType<typeof deriveAttention>, needsAnswer: boolean) {
   // oxlint-disable-next-line cez/attention-bucket-compare-outside-owner -- empty submit stops a wait that asks no person
   return run.status === 'queued' || run.status === 'running' || (run.status === 'waiting' && attention.bucket === 'none' && !needsAnswer)
+}
+
+/** Phone placeholders fit one line at 320 px (hearsay-tools/squawk#4583); `/` and `@` still work. */
+function phoneComposerPlaceholder(run: ApiRun, queued: boolean, continuable: boolean) {
+  return queued ? 'Add to the prompt'
+    : continuable ? 'Add a prompt…'
+    : run.status === 'waiting' ? 'Reply'
+    : 'Message the agent'
 }
 
 function threadComposerPlaceholder(run: ApiRun, queued: boolean, continuable: boolean) {

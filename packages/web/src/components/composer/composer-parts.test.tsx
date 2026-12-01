@@ -35,8 +35,6 @@ function mode(overrides: Partial<ComposerSubmitMode> = {}): ComposerSubmitMode {
     disabled: false,
     allowEmptySubmit: false,
     readOnly: false,
-    mobileCompact: false,
-    mobileCollapsible: false,
     executionOptions: false,
     sessionControls: false,
     showStop: false,
