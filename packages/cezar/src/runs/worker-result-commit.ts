@@ -11,7 +11,7 @@ import type { DelegationState, RunRecord, TaskResultReference, WorkerCollectedRe
 import { delegationStateSchema, workerCollectedResultSchema, workerResultFileSchema } from '@open-mercato/cezar-contract/delegation';
 import { workerAcknowledgementSchema } from '@open-mercato/cezar-contract/task-result';
 import type { CommitSource } from './run-persistence.ts';
-import { removeStaleTaskResultSnapshots, writeAtomicResultSnapshot } from './task-result-commit.ts';
+import { buildTaskResultReference, removeStaleTaskResultSnapshots, writeAtomicResultSnapshot } from './task-result-commit.ts';
 
 type WorkerResultFile = ReturnType<typeof workerResultFileSchema.parse>;
 type WorkerResultReference = NonNullable<Extract<DelegationState, { role: 'root' }>['results']>[number];
@@ -78,24 +78,6 @@ function withParentResultReference(parent: RootRun, reference: WorkerResultRefer
   return { ...parent, delegation };
 }
 
-function toTaskReference(
-  result: WorkerCollectedResult,
-  snapshotId: string,
-  old: Pick<TaskResultReference, 'revision' | 'observedAt' | 'lastExecutionOutcome' | 'previous'> | undefined,
-): TaskResultReference {
-  return {
-    revision: result.revision,
-    observedAt: result.observedAt,
-    snapshotId,
-    lastExecutionOutcome: result.lastExecutionOutcome,
-    ...(old ? {
-      previous: old.revision === result.revision
-        ? old.previous
-        : { revision: old.revision, observedAt: old.observedAt, lastExecutionOutcome: old.lastExecutionOutcome },
-    } : {}),
-  };
-}
-
 function commitMatchedMetadata(
   state: WorkerResultCommitState,
   parentId: string,
@@ -149,7 +131,7 @@ export function commitStoreWorkerResult(
   const dir = state.workerResultsDir(result.workerId);
   const path = join(dir, `${snapshotId}.json`);
   if (existsSync(path)) throw new Error('worker result snapshot identity already exists');
-  const taskReference = toTaskReference(result, snapshotId, oldPointer);
+  const taskReference = buildTaskResultReference(result, snapshotId, oldPointer);
   writeAtomicResultSnapshot(path, file, oldPointer?.snapshotId === snapshotId, () => {
     const staged = new Map<string, RunRecord>();
     if (worker) staged.set(worker.id, { ...worker, result: taskReference });

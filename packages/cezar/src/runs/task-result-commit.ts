@@ -66,10 +66,10 @@ function currentTaskRevision(run: RunRecord): number {
   return run.delegation?.role === 'worker' ? run.delegation.executionRevision ?? 0 : run.executionRevision ?? 0;
 }
 
-function buildTaskResultReference(
+export function buildTaskResultReference(
   result: Pick<StoredTaskResult, 'revision' | 'observedAt' | 'lastExecutionOutcome'>,
   snapshotId: string,
-  old: TaskResultReference | undefined,
+  old: Pick<TaskResultReference, 'revision' | 'observedAt' | 'lastExecutionOutcome' | 'previous'> | undefined,
 ): TaskResultReference {
   return {
     revision: result.revision,

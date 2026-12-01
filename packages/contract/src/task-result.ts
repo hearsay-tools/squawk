@@ -78,18 +78,25 @@ export const taskResultWorkspaceSchema = z.object({
 }).strict();
 export type TaskResultWorkspace = z.infer<typeof taskResultWorkspaceSchema>;
 
-export const taskResultSummarySchema = z.discriminatedUnion('state', [
-  z.object({
-    state: z.literal('available'),
-    text: z.string().min(1).max(4000),
-    source: z.enum(['assistant', 'failure']),
-    seq: z.number().int().nonnegative(),
-    truncated: z.boolean(),
-    totalLines: z.number().int().positive(),
-  }).strict(),
-  unavailableEvidenceSchema,
-  deletedEvidenceSchema,
-]);
+function evidenceUnion<T extends z.ZodRawShape>(available: T) {
+  return z.discriminatedUnion('state', [
+    z.object({ state: z.literal('available'), ...available }).strict(),
+    unavailableEvidenceSchema,
+    deletedEvidenceSchema,
+  ]);
+}
+
+const summaryAvailableBase = {
+  text: z.string().min(1).max(4000),
+  source: z.enum(['assistant', 'failure']),
+  seq: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+};
+
+export const taskResultSummarySchema = evidenceUnion({
+  ...summaryAvailableBase,
+  totalLines: z.number().int().positive(),
+});
 export type TaskResultSummary = z.infer<typeof taskResultSummarySchema>;
 
 export const taskResultHeadSchema = z.discriminatedUnion('state', [
@@ -99,17 +106,12 @@ export const taskResultHeadSchema = z.discriminatedUnion('state', [
 ]);
 export type TaskResultHead = z.infer<typeof taskResultHeadSchema>;
 
-export const taskResultDiffSchema = z.discriminatedUnion('state', [
-  z.object({
-    state: z.literal('available'),
-    truncated: z.boolean(),
-    bytes: z.number().int().nonnegative(),
-    patch: z.string().max(400_000).optional(),
-    patchTruncated: z.boolean().optional(),
-  }).strict(),
-  unavailableEvidenceSchema,
-  deletedEvidenceSchema,
-]);
+export const taskResultDiffSchema = evidenceUnion({
+  truncated: z.boolean(),
+  bytes: z.number().int().nonnegative(),
+  patch: z.string().max(400_000).optional(),
+  patchTruncated: z.boolean().optional(),
+});
 export type TaskResultDiff = z.infer<typeof taskResultDiffSchema>;
 
 const publicArtifactItemBase = {
@@ -126,23 +128,16 @@ export const taskResultArtifactItemSchema = z.discriminatedUnion('state', [
 ]);
 export type TaskResultArtifactItem = z.infer<typeof taskResultArtifactItemSchema>;
 
-export const taskResultArtifactsSchema = z.discriminatedUnion('state', [
-  z.object({
-    state: z.literal('available'),
-    items: z.array(taskResultArtifactItemSchema).max(32),
-    truncated: z.boolean(),
-  }).strict(),
-  unavailableEvidenceSchema,
-  deletedEvidenceSchema,
-]);
+export const taskResultArtifactsSchema = evidenceUnion({
+  items: z.array(taskResultArtifactItemSchema).max(32),
+  truncated: z.boolean(),
+});
 export type TaskResultArtifacts = z.infer<typeof taskResultArtifactsSchema>;
 
-/** Public host-path-free wire shape for `GET /runs/:id/result`, `hsq task result`, and MCP `task_result`. */
-export const taskResultSchema = z.object({
+const taskResultCoreFields = {
   taskId: taskResultIdSchema,
   revision: z.number().int().nonnegative(),
   observedAt: z.iso.datetime(),
-  source: z.enum(['live', 'stored']),
   status: runStatusSchema,
   outcome: taskOutcomeSchema,
   lastExecutionOutcome: taskExecutionOutcomeSchema,
@@ -152,14 +147,20 @@ export const taskResultSchema = z.object({
   runner: runnerSchema.optional(),
   model: z.string().max(512).optional(),
   baselineSha: commitShaSchema.optional(),
-  workspace: taskResultWorkspaceSchema,
-  summary: taskResultSummarySchema,
   head: taskResultHeadSchema,
-  diff: taskResultDiffSchema,
   changes: workerChangeReportSchema.optional(),
-  artifacts: taskResultArtifactsSchema,
   parentRunId: z.uuid().optional(),
   cleanup: cleanupPhaseSchema.optional(),
+};
+
+/** Public host-path-free wire shape for `GET /runs/:id/result`, `hsq task result`, and MCP `task_result`. */
+export const taskResultSchema = z.object({
+  ...taskResultCoreFields,
+  source: z.enum(['live', 'stored']),
+  workspace: taskResultWorkspaceSchema,
+  summary: taskResultSummarySchema,
+  diff: taskResultDiffSchema,
+  artifacts: taskResultArtifactsSchema,
 }).strict();
 export type TaskResult = z.infer<typeof taskResultSchema>;
 
@@ -175,59 +176,32 @@ export const storedTaskResultArtifactItemSchema = z.discriminatedUnion('state', 
 ]);
 export type StoredTaskResultArtifactItem = z.infer<typeof storedTaskResultArtifactItemSchema>;
 
+const storedTaskResultSummarySchema = evidenceUnion({
+  ...summaryAvailableBase,
+  totalLines: z.number().int().positive().optional(),
+});
+
+const storedTaskResultDiffSchema = evidenceUnion({
+  snapshotId: z.uuid(),
+  path: z.string().min(1).max(8192).optional(),
+  truncated: z.boolean(),
+  bytes: z.number().int().nonnegative().optional(),
+});
+
+const storedTaskResultArtifactsSchema = evidenceUnion({
+  items: z.array(storedTaskResultArtifactItemSchema).max(32),
+  truncated: z.boolean(),
+});
+
 /** Internal stored task snapshot (may retain host paths for rebinding and project migration). */
 export const storedTaskResultSchema = z.object({
-  taskId: taskResultIdSchema,
-  revision: z.number().int().nonnegative(),
-  observedAt: z.iso.datetime(),
-  status: runStatusSchema,
-  outcome: taskOutcomeSchema,
-  lastExecutionOutcome: taskExecutionOutcomeSchema,
-  settled: z.boolean(),
-  partial: z.boolean(),
-  error: errorSchema.optional(),
-  runner: runnerSchema.optional(),
-  model: z.string().max(512).optional(),
-  baselineSha: commitShaSchema.optional(),
+  ...taskResultCoreFields,
   workspace: taskResultWorkspaceSchema.extend({
     path: z.string().min(1).max(8192).optional(),
   }).strict(),
-  summary: z.discriminatedUnion('state', [
-    z.object({
-      state: z.literal('available'),
-      text: z.string().min(1).max(4000),
-      source: z.enum(['assistant', 'failure']),
-      seq: z.number().int().nonnegative(),
-      truncated: z.boolean(),
-      totalLines: z.number().int().positive().optional(),
-    }).strict(),
-    unavailableEvidenceSchema,
-    deletedEvidenceSchema,
-  ]),
-  head: taskResultHeadSchema,
-  diff: z.discriminatedUnion('state', [
-    z.object({
-      state: z.literal('available'),
-      snapshotId: z.uuid(),
-      path: z.string().min(1).max(8192).optional(),
-      truncated: z.boolean(),
-      bytes: z.number().int().nonnegative().optional(),
-    }).strict(),
-    unavailableEvidenceSchema,
-    deletedEvidenceSchema,
-  ]),
-  changes: workerChangeReportSchema.optional(),
-  artifacts: z.discriminatedUnion('state', [
-    z.object({
-      state: z.literal('available'),
-      items: z.array(storedTaskResultArtifactItemSchema).max(32),
-      truncated: z.boolean(),
-    }).strict(),
-    unavailableEvidenceSchema,
-    deletedEvidenceSchema,
-  ]),
-  parentRunId: z.uuid().optional(),
-  cleanup: cleanupPhaseSchema.optional(),
+  summary: storedTaskResultSummarySchema,
+  diff: storedTaskResultDiffSchema,
+  artifacts: storedTaskResultArtifactsSchema,
 }).strict();
 export type StoredTaskResult = z.infer<typeof storedTaskResultSchema>;
 
