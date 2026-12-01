@@ -7,7 +7,7 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) and the
 [orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
-Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590.
+Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627.
 Baseline: `main` at `b546e98c4` (2026-11-30). The owner approved the direction on 2026-11-30
 (task `78ea27fd`). Paths are under `packages/cezar/src/` unless noted.
 
@@ -95,6 +95,9 @@ The [core layer map spec](2026-11-16-core-layer-map.md) puts `delegation/` and `
 | `delegation/scratch-cleanup.ts` | 3 | Cleanup of a worker's scratch directory |
 | `delegation/questions.ts` | 2 | Inbox and ledger limits, the format of a question message |
 | `delegation/execution-settings.ts`, `delegation/readiness.ts`, `delegation/wait.ts`, `delegation/effort.ts`, `delegation/park-notice.ts` | 1 each | Launch settings, the done gate's blocker list, the rule that matches a wait to outcomes, an effort parser, notice text |
+
+After E1 (hearsay-tools/squawk#4590), `lint/layer-import.baseline.json` holds 47 entries, 30 with a
+target in `delegation/`.
 
 17 core files exist for workers, families and their messages, in 2,583 lines. Ten of them import nothing
 from `delegation/`, so the rule does not see them. The other seven, all under `workflows/`, are
@@ -355,7 +358,7 @@ column is under `delegation/` unless it has a folder.
 | Epic | What | Baseline entries removed | Case tables its spec needs |
 | --- | --- | --- | --- |
 | E1, hearsay-tools/squawk#4590 | Done. Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
-| E2 | A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
+| E2, hearsay-tools/squawk#4627 ([spec](2026-12-01-task-results.md)) | Approved. A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
 | E3 | The execution-ended and attention facts; one wait on tasks; `task wait` and `task_wait` held by the server | `wait.ts` 1, part of `conversations.ts` | Both ends; Transitions out; Resume cases |
 | E4 | Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |
 | E5 | The supervisor on the record; pinned launch settings and the credential as core mechanisms; question routing and the done gate on the relation; the completion obligation registration | `execution-identity.ts` 10, `provision.ts` 4, `execution-settings.ts` 1, `effort.ts` 1, `readiness.ts` 1, `questions.ts` 2, `park-notice.ts` 1, the rest of `conversations.ts` | Both ends; Transitions out; Resume cases |
@@ -369,9 +372,9 @@ E5 needs the facts of E3 and the removal of E4. E6 needs all of them.
 | Epic | Waits for | Reason |
 | --- | --- | --- |
 | E1 | Nothing | Its files are `delegation/input.ts`, `policy.ts`, `retry-backoff.ts`, `worker-scope/scope.ts` and their core importers under `workflows/` and `core/`. Neither in-flight epic edits them |
-| E2 | hearsay-tools/squawk#4559 closed; not beside hearsay-tools/squawk#4572 | `delegation/results.ts` reads the artifact kind of the task file store, and the attachments follow-up edits the same file |
+| E2 | hearsay-tools/squawk#4559 closed; not beside hearsay-tools/squawk#4572 | `delegation/results.ts` reads the artifact kind of the task file store, and the attachments follow-up edits the same file. E2's cockpit slice no longer waits for hearsay-tools/squawk#4536 S4 to S6, because it edits only the task detail and diff view files (multi-host coordinator, 2026-12-01) |
 | E3 | hearsay-tools/squawk#4559 closed | `features/webhooks/webhook.ts` moves onto the attention fact |
-| E2, E6 (cockpit changes only) | The `main` that holds hearsay-tools/squawk#4536 S4 to S6 | Those slices edit `packages/web/src/main.tsx`, `app.tsx`, the task list pages and the composer. No service file of this track is in that epic's list of shared files |
+| E6 (cockpit changes only) | The `main` that holds hearsay-tools/squawk#4536 S4 to S6 | Those slices edit `packages/web/src/main.tsx`, `app.tsx`, the task list pages and the composer. No service file of this track is in that epic's list of shared files |
 | E4, E5 | Nothing outside the track | |
 
 The multi-host epic excludes a host parameter on `hsq task` and the MCP tools. When that work
