@@ -25,9 +25,7 @@ function hostStatusDescription(entry: HostIndexStatusEntry): string {
       ? 'Not live — showing last known tasks while syncing.'
       : 'Not live — showing last known tasks.'
   }
-  if (entry.state === 'connecting') return 'Connecting — no tasks loaded yet.'
-  if (entry.state === 'paused') return 'Paused — no tasks loaded yet.'
-  return 'Offline — no tasks loaded yet.'
+  return 'No tasks loaded yet.'
 }
 
 /**

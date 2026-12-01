@@ -105,6 +105,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(document.querySelector('[data-slot="global-bulk-excluded-hosts"]')?.textContent).toContain('Lab Off')
     fireEvent.click(screen.getAllByRole('button', { name: /Mark all read/i })[0]!)
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Lab B'))
+    expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(0)
     expect(requests.some((r) => r.url === '/api/v1/p/shared/runs/read-all')).toBe(true)
     expect(requests.some((r) => r.url === '/api/v1/hosts/lab-a/api/v1/p/shared/runs/read-all')).toBe(true)
     expect(requests.some((r) => r.url === '/api/v1/hosts/lab-b/api/v1/p/shared/runs/read-all')).toBe(true)
@@ -145,7 +146,8 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(within(staleRow).getByText('Stale')).toBeTruthy()
     const statusText = document.querySelector('[data-slot="global-hosts-status"]')?.textContent ?? ''
     expect(statusText).toContain('Down Box')
-    expect(statusText).toContain('Connecting — no tasks loaded yet.')
+    expect(statusText).toContain('No tasks loaded yet.')
+    expect(statusText).not.toMatch(/Offline —|Connecting —|Paused —/)
     expect(statusText).toContain('Loading Box')
     expect(requests.some((r) => r.url.includes('/api/v1/hosts/stale-h/'))).toBe(false)
   })

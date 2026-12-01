@@ -12,7 +12,6 @@ import { archiveFinished, markAllRunsSeen } from '@/api/client'
 import { mainQueryKeys, useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
 import { queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
-import { toast } from '@/components/ui/toaster'
 import {
   projectFilterValue,
   tagValuesOf,
@@ -206,9 +205,7 @@ export function useGlobalBulkActions({
       }
       patchSucceededRemoteBulk(queryClient, outcome.succeeded, kind, origin)
       if (outcome.failures.length > 0) {
-        const message = formatBulkFailureMessage(actionLabel, outcome)
-        setBulkError(message)
-        toast(message, { tone: 'danger' })
+        setBulkError(formatBulkFailureMessage(actionLabel, outcome))
       } else {
         setBulkError(null)
       }
@@ -224,7 +221,6 @@ export function useGlobalBulkActions({
     onSuccess: (outcome, targets) => finishSweep('Mark all read', 'mark-read', targets, outcome),
     onError: (error: Error) => {
       setBulkError(error.message)
-      toast(error.message, { tone: 'danger' })
     },
   })
   const archiveAllFinished = useMutation({
@@ -235,7 +231,6 @@ export function useGlobalBulkActions({
     onSuccess: (outcome, targets) => finishSweep('Archive finished', 'archive-finished', targets, outcome),
     onError: (error: Error) => {
       setBulkError(error.message)
-      toast(error.message, { tone: 'danger' })
     },
   })
 
