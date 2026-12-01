@@ -68,11 +68,11 @@ test('a bind through parentheses around the member or the bind is still a bind',
   assert.deepEqual(summary(scan(output).sites), [['.bind', false, 'this']]);
 });
 
-test('TypeScript wrappers around the member or the call keep it an explicit-this site', () => {
-  const source = 'store.writeRefusal!.bind(store);\n(store.writeRefusal as Function).call(store, id);\n(store.writeRefusal satisfies Function).apply(other, []);\n(<Function>store.writeRefusal).bind(store);\n(store.writeRefusal.bind as Bind)(store);\nstore.writeRefusal!(id);\n';
+test('TypeScript wrappers, x<T> included, around the member or the call keep it an explicit-this site', () => {
+  const source = 'store.writeRefusal!.bind(store);\n(store.writeRefusal as Function).call(store, id);\n(store.writeRefusal satisfies Function).apply(other, []);\n(<Function>store.writeRefusal).bind(store);\n(store.writeRefusal.bind as Bind)(store);\nstore.writeRefusal!(id);\n(store.writeRefusal<string>).bind(store);\n(store.writeRefusal.bind<Store>)(store);\n';
   const { sites, output } = scanSource('src/a.mts', source, OPTIONS);
-  assert.equal(output, 'store.claims.writeRefusal!.bind(store.claims);\n(store.claims.writeRefusal as Function).call(store.claims, id);\n(store.writeRefusal satisfies Function).apply(other, []);\n(<Function>store.claims.writeRefusal).bind(store.claims);\n(store.claims.writeRefusal.bind as Bind)(store.claims);\nstore.claims.writeRefusal!(id);\n');
-  assert.deepEqual(summary(sites), [['.bind', true, undefined], ['.call', true, undefined], ['.apply', false, 'this'], ['.bind', true, undefined], ['.bind', true, undefined], ['call', true, undefined]]);
+  assert.equal(output, 'store.claims.writeRefusal!.bind(store.claims);\n(store.claims.writeRefusal as Function).call(store.claims, id);\n(store.writeRefusal satisfies Function).apply(other, []);\n(<Function>store.claims.writeRefusal).bind(store.claims);\n(store.claims.writeRefusal.bind as Bind)(store.claims);\nstore.claims.writeRefusal!(id);\n(store.claims.writeRefusal<string>).bind(store.claims);\n(store.claims.writeRefusal.bind<Store>)(store.claims);\n');
+  assert.deepEqual(summary(sites), [['.bind', true, undefined], ['.call', true, undefined], ['.apply', false, 'this'], ['.bind', true, undefined], ['.bind', true, undefined], ['call', true, undefined], ['.bind', true, undefined], ['.bind', true, undefined]]);
 });
 
 test('a parenthesized receiver is never rewritten inside its parentheses', () => {
