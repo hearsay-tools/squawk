@@ -167,6 +167,7 @@ async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> 
     throw error;
   }
   gate?.end('\n');
+  const deadline = command.timeout ? Date.now() + command.timeout : undefined;
   let timedOut = false;
   const timer = command.timeout ? setTimeout(() => {
     timedOut = true;
@@ -175,31 +176,54 @@ async function runGrouped(claim: HeldClaim, command: Command): Promise<Outcome> 
   }, command.timeout) : undefined;
   const end = await exited;
   clearTimeout(timer);
-  const stopped = !timedOut || await groupExited(group);
-  // Survivors keep the group the claim already names; no write can then release it by failing.
-  if (stopped) await claim.write({ gitRunning: false });
-  const result = await commandResult(files, command, 'code' in end && end.code === 0 && !timedOut, timedOut);
-  if (stopped) return { result };
-  return { result: { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() }, survivors: group };
+  // Git's exit does not end its group: a git killed by a signal (OOM) can leave its checkout child running.
+  const settled = await settleGroup(group, deadline);
+  const overran = timedOut || settled === 'signalled';
+  if (settled === 'running') {
+    // Survivors keep the group the claim already names: nothing below may release it.
+    const result = await commandResult(files, command, false, overran);
+    return { result: { ...result, childrenRunning: true, stderr: `${result.stderr}\n${CHILDREN_RUNNING}`.trim() }, survivors: group };
+  }
+  await claim.write({ gitRunning: false });
+  return { result: await commandResult(files, command, 'code' in end && end.code === 0 && !overran, overran) };
 }
 
-/** Whether a timed-out command's group is gone within 10 s of its SIGTERM: only ESRCH from the
- * group probe proves every member gone (ADR 0003: no PID or `ps` snapshot). */
-async function groupExited(group: number): Promise<boolean> {
-  const probe = (pid: number) => { process.kill(pid, 0); };
-  for (let waited = 0; waited < 10_000; waited += 50) {
-    if (!mayExist(probe, -group)) return true;
-    await new Promise(resolve => setTimeout(resolve, 50));
+const groupProbe = (pid: number) => { process.kill(pid, 0); };
+const pause = () => new Promise(resolve => setTimeout(resolve, 50));
+
+/**
+ * Wait for every member of a command's group to exit: until the command's deadline, then SIGTERM
+ * and 10 s more. `exited` without a signal after the deadline, `signalled` when the group ended
+ * only after that SIGTERM, `running` when members remain. Only ESRCH from the group probe proves
+ * every member gone (ADR 0003: no PID or `ps` snapshot).
+ */
+async function settleGroup(group: number, deadline: number | undefined): Promise<'exited' | 'signalled' | 'running'> {
+  // Without a deadline it waits as long as git's children run, as the wait for git's output to close did before ADR 0076.
+  while (mayExist(groupProbe, -group)) {
+    if (deadline !== undefined && Date.now() >= deadline) {
+      try { process.kill(-group, 'SIGTERM'); } catch { /* already gone */ }
+      for (let waited = 0; waited < 10_000; waited += 50) {
+        if (!mayExist(groupProbe, -group)) return 'signalled';
+        await pause();
+      }
+      return mayExist(groupProbe, -group) ? 'running' : 'signalled';
+    }
+    await pause();
   }
-  return !mayExist(probe, -group);
+  return 'exited';
 }
 
 async function readOutput(path: string): Promise<string | undefined> {
   return (await stat(path)).size > MAX_OUTPUT_BYTES ? undefined : readFile(path, 'utf8');
 }
 
+/** The result of a finished command; it never rejects, so a failed read cannot drop a survivor's claim. */
 async function commandResult(files: { out: string; err: string }, command: Command, ok: boolean, timedOut: boolean): Promise<WorktreeGitResult> {
-  const [stdout, stderr] = await Promise.all([readOutput(files.out), readOutput(files.err)]);
+  let stdout: string | undefined;
+  let stderr: string | undefined;
+  try { [stdout, stderr] = await Promise.all([readOutput(files.out), readOutput(files.err)]); } catch (error) {
+    return { ok: false, stdout: '', stderr: `cannot read the output of git ${command.args[0] ?? ''}: ${String(error)}`, ...(timedOut ? { timedOut: true as const } : {}) };
+  }
   if (stdout === undefined || stderr === undefined) {
     return { ok: false, stdout: '', stderr: `git ${command.args[0] ?? ''} output is over the ${MAX_OUTPUT_BYTES / 1024 / 1024} MiB limit` };
   }
