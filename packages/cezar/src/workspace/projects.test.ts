@@ -356,6 +356,21 @@ describe('workspace projects', () => {
     expect(listed?.forge).toBeUndefined();
   });
 
+  it('clears a stored repoIdentity when the project root is missing', async () => {
+    const root = makeRepo('vanished');
+    const entry = await registerProject(root, undefined, testHome());
+    await mergeWriteWorkspaceConfig((config) => {
+      const stored = config.projects.find((p) => p.id === entry.id);
+      if (stored) (stored as Record<string, unknown>).repoIdentity = 'github.com/stale/repo';
+    }, testHome());
+    rmSync(root, { recursive: true });
+    clearProjectProbeCache();
+
+    const listed = (await listProjects(testHome())).find((p) => p.id === entry.id);
+    expect(listed?.status).toBe('missing');
+    expect(listed?.repoIdentity).toBeUndefined();
+  });
+
   /**
    * The one spelling rule for grouping tags. Case-insensitive dedupe is the load-bearing part:
    * tags exist to be a GROUPING key on the global Tasks page, and `API` beside `api` splitting
