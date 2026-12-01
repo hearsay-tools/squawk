@@ -1,5 +1,5 @@
 import type { Runner } from '@open-mercato/cezar-api-client'
-import { hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
+import { hostScopedStorageKey, hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
 import type { DraftTaskSource as TaskSource } from './new-task-form'
 
 /**
@@ -111,6 +111,119 @@ const EMPTY: NewTaskDraft = {
 }
 
 const STORAGE_KEY = 'cez-new-task-draft'
+const HANDOFF_STORAGE_KEY = 'cez-new-task-handoff'
+
+export type HostDraftHandoffMode = 'replace' | 'append'
+
+export interface HostDraftHandoff {
+  text: string
+  mode: HostDraftHandoffMode
+  confirmedOverwrite: boolean
+}
+
+function handoffStorageKey(hostId: string, projectId: string): string {
+  return hostScopedStorageKey(hostId, `${HANDOFF_STORAGE_KEY}:${projectId}`)
+}
+
+function parseHandoff(raw: string | null): HostDraftHandoff | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object') return null
+    if (typeof parsed.text !== 'string' || parsed.text === '') return null
+    if (parsed.mode !== 'replace' && parsed.mode !== 'append') return null
+    if (typeof parsed.confirmedOverwrite !== 'boolean') return null
+    return {
+      text: parsed.text,
+      mode: parsed.mode,
+      confirmedOverwrite: parsed.confirmedOverwrite,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Read an existing unsent draft's text for a remote host's project from `localStorage`. */
+export function readRemoteHostDraftText(hostId: string, projectId: string): string {
+  const key = hostScopedStorageKey(hostId, `${STORAGE_KEY}:${projectId}`)
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? normalize(JSON.parse(raw)).text : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Write a one-shot cross-host draft handoff to `sessionStorage` and read it back to confirm
+ * persistence. Returns `false` if storage throws or the read-back differs — the caller must then
+ * keep the root draft, stay on the page, and surface an error in the composer.
+ */
+export function writeVerifiedHostDraftHandoff(
+  hostId: string,
+  projectId: string,
+  handoff: HostDraftHandoff,
+): boolean {
+  const key = handoffStorageKey(hostId, projectId)
+  try {
+    sessionStorage.setItem(key, JSON.stringify(handoff))
+    const verified = parseHandoff(sessionStorage.getItem(key))
+    if (
+      verified !== null &&
+      verified.text === handoff.text &&
+      verified.mode === handoff.mode &&
+      verified.confirmedOverwrite === handoff.confirmedOverwrite
+    ) {
+      return true
+    }
+    sessionStorage.removeItem(key)
+    return false
+  } catch {
+    try {
+      sessionStorage.removeItem(key)
+    } catch {
+      // ignore cleanup failure when storage is unavailable
+    }
+    return false
+  }
+}
+
+/** Pure read of a pending cross-host handoff (StrictMode-safe; call `clearHostDraftHandoff` in an effect). */
+export function peekHostDraftHandoff(hostId: string, projectId: string): HostDraftHandoff | null {
+  try {
+    return parseHandoff(sessionStorage.getItem(handoffStorageKey(hostId, projectId)))
+  } catch {
+    return null
+  }
+}
+
+/** Remove a consumed cross-host handoff from `sessionStorage`. */
+export function clearHostDraftHandoff(hostId: string, projectId: string): void {
+  try {
+    sessionStorage.removeItem(handoffStorageKey(hostId, projectId))
+  } catch {
+    // ignore
+  }
+}
+
+/** Merge a cross-host handoff into the target host's own draft without altering host-owned settings. */
+export function mergeHandoffIntoDraft(
+  existing: NewTaskDraft,
+  handoff: HostDraftHandoff,
+): { draft: NewTaskDraft; preservedExisting: boolean } {
+  if (existing.text.trim() === '') {
+    return { draft: { ...existing, text: handoff.text }, preservedExisting: false }
+  }
+  if (handoff.mode === 'append') {
+    return { draft: { ...existing, text: `${existing.text}\n\n${handoff.text}` }, preservedExisting: false }
+  }
+  if (handoff.confirmedOverwrite) {
+    return { draft: { ...existing, text: handoff.text }, preservedExisting: false }
+  }
+  // An unmanaged host whose boot project used the bare key could hold an uninspected draft:
+  // preserve both instead of silently overwriting.
+  return { draft: { ...existing, text: `${existing.text}\n\n${handoff.text}` }, preservedExisting: true }
+}
 
 /**
  * The per-project storage key (multi-project spec, "New task": `cez-new-task-draft:<projectId>`).
@@ -216,6 +329,11 @@ export function clearStartedDraft(projectId: string | null = null, expectedRevis
   writeDraft({ ...readDraft(projectId), text: '', source: null }, projectId)
 }
 
+/** After moving a draft to another host: clear the moved text and task source, keeping sticky local settings. */
+export function clearMovedDraft(projectId: string | null = null): void {
+  writeDraft({ ...readDraft(projectId), text: '', source: null }, projectId)
+}
+
 /** Test isolation — drop EVERY project's cache and stored draft, so the next read re-consults
  *  storage (a fresh page). */
 export function resetDraft(): void {
@@ -225,6 +343,13 @@ export function resetDraft(): void {
   try {
     for (const key of Object.keys(localStorage)) {
       if (matchesHostStorageKey(key, STORAGE_KEY, true)) localStorage.removeItem(key)
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (matchesHostStorageKey(key, HANDOFF_STORAGE_KEY, true)) sessionStorage.removeItem(key)
     }
   } catch {
     // ignore

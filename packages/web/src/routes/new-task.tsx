@@ -62,6 +62,7 @@ import {
   ExecutionSettings,
   NewTaskQuickPrompts,
 } from './new-task-sections'
+import { RunOnConfirmDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
 import './new-task.css'
 
@@ -124,14 +125,25 @@ export function NewTaskRoute() {
   const config = useConfig()
   const workspaceConfig = useWorkspaceConfig()
 
-  const { draft, update, clearStarted, submissionPending, mounted } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner)
+  const { draft, update, clearStarted, clearMoved, submissionPending, mounted } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
+  const [attachmentCount, setAttachmentCount] = useState(0)
+  const [moveError, setMoveError] = useState<string | null>(null)
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
   const webhook = useNotifyWebhook(urlProjectId)
+  const runOn = useRunOnHost({
+    urlProjectId,
+    localProjects: webhook.projectList,
+    bootProject: webhook.bootProject,
+    draftText: draft.text,
+    attachmentCount,
+    onClearMoved: clearMoved,
+    onMoveError: setMoveError,
+  })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, submissionPending, update })
   useProviderReadyFocus(engine.providersReady)
 
@@ -160,6 +172,7 @@ export function NewTaskRoute() {
 
   const isSparseDraft = plan === null && draft.text.trim() === ''
   const showStartHint = providersReady && !starting && draft.text.trim() === ''
+  const submitting = starting || planning
 
   return (
     <FormPage
@@ -201,10 +214,12 @@ export function NewTaskRoute() {
           }
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
+          externalError={moveError}
+          onAttachmentsChange={setAttachmentCount}
           clearOnSuccess={mode.clearOnSuccess}
           onPendingChange={(pending) => { submissionPending.current = pending }}
           value={draft.text}
-          onValueChange={(text) => update({ text })}
+          onValueChange={(text) => { setMoveError(null); update({ text }) }}
           draftPersisted={persisted}
           autoFocus
           placeholder="Describe a task for the agent — / for skills…"
@@ -229,6 +244,15 @@ export function NewTaskRoute() {
             <AgentOptions
               groupRef={agentOptionsRef}
               compact={compactAgentOptions}
+              runOn={
+                <RunOnPill
+                  key="run-on"
+                  targets={runOn.targets}
+                  currentProject={runOn.currentProject}
+                  disabled={submitting}
+                  onSelectHost={runOn.selectHost}
+                />
+              }
               engine={engine}
               accounts={accounts}
               draftEffort={draft.effort}
@@ -244,7 +268,7 @@ export function NewTaskRoute() {
               hasGit={hasGit}
               runMode={runMode}
               webhook={{ targets: webhook.webhookTargets, on: webhook.notifyOn, onChange: webhook.setNotifyChoice }}
-              completionDisabled={starting || planning}
+              completionDisabled={submitting}
             />
           }
           footerEnd={
@@ -277,6 +301,11 @@ export function NewTaskRoute() {
           }}
         />
       ) : null}
+      <RunOnConfirmDialog
+        pending={runOn.pendingConfirm}
+        onCancel={runOn.cancelMove}
+        onConfirm={runOn.confirmMove}
+      />
     </FormPage>
   )
 }

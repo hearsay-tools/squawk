@@ -25,14 +25,19 @@ import {
   resolveAutoApply,
 } from '@/lib/prompt-templates'
 import { useWebhooksAvailability } from '@/lib/capabilities'
+import { getActiveHostId } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import { taskWebhooks } from '@/lib/webhook'
 import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
 import {
+  clearHostDraftHandoff,
+  clearMovedDraft,
   clearStartedDraft,
   draftRevision,
+  mergeHandoffIntoDraft,
+  peekHostDraftHandoff,
   readDraft,
   resolveComposerRunMode,
   writeDraft,
@@ -74,15 +79,28 @@ function linkedRunnerPatch(runner: Runner, account: string | undefined, stored: 
   return { runner, agentProfile: account || null, ...(runner !== stored ? { model: null, effort: null } : {}) }
 }
 
-function initialDraft(draftProjectId: string | null, deepLink: NewTaskParams): NewTaskDraft {
+function initialDraft(
+  draftProjectId: string | null,
+  urlProjectId: string | undefined,
+  deepLink: NewTaskParams,
+): { draft: NewTaskDraft; handoffConsumed: boolean; preservedExisting: boolean } {
   const stored = readDraft(draftProjectId)
+  const activeHostId = getActiveHostId()
+  const handoff = activeHostId !== null && urlProjectId !== undefined
+    ? peekHostDraftHandoff(activeHostId, urlProjectId)
+    : null
+  const merged = handoff ? mergeHandoffIntoDraft(stored, handoff) : { draft: stored, preservedExisting: false }
   return {
-    ...stored,
-    ...(deepLink.runner !== undefined ? linkedRunnerPatch(deepLink.runner, deepLink.account, stored.runner) : {}),
-    ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
-    ...(deepLink.skill !== ''
-      ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
-      : {}),
+    draft: {
+      ...merged.draft,
+      ...(deepLink.runner !== undefined ? linkedRunnerPatch(deepLink.runner, deepLink.account, merged.draft.runner) : {}),
+      ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
+      ...(deepLink.skill !== ''
+        ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
+        : {}),
+    },
+    handoffConsumed: handoff !== null,
+    preservedExisting: merged.preservedExisting,
   }
 }
 
@@ -90,13 +108,32 @@ function initialDraft(draftProjectId: string | null, deepLink: NewTaskParams): N
  *  pasted `/new?skill=&ref=` link states intent, a leftover draft only remembers it.
  *  `linkedRunner` is the link's runner once the runners list names it: when the list answers
  *  after mount, the runner applies then. The runner pickers stay disabled until that answer. */
-export function useNewTaskDraft(draftProjectId: string | null, deepLink: NewTaskParams, linkedRunner?: Runner) {
-  const [draft, setDraft] = useState<NewTaskDraft>(() => initialDraft(draftProjectId, deepLink))
+export function useNewTaskDraft(
+  draftProjectId: string | null,
+  deepLink: NewTaskParams,
+  linkedRunner?: Runner,
+  urlProjectId?: string,
+) {
+  const [{ draft: initial, handoffConsumed, preservedExisting }] = useState(() =>
+    initialDraft(draftProjectId, urlProjectId, deepLink),
+  )
+  const [draft, setDraft] = useState<NewTaskDraft>(initial)
   const currentDraft = useRef(draft)
+  const handoffCleaned = useRef(false)
   useEffect(() => {
     // Claim this mounted draft even when its text matches the previous visit.
     writeDraft(currentDraft.current, draftProjectId)
-  }, [draftProjectId])
+    if (handoffConsumed && !handoffCleaned.current) {
+      handoffCleaned.current = true
+      const activeHostId = getActiveHostId()
+      if (activeHostId !== null && urlProjectId !== undefined) {
+        clearHostDraftHandoff(activeHostId, urlProjectId)
+      }
+      if (preservedExisting) {
+        toast('Added moved draft to the existing draft on this host.')
+      }
+    }
+  }, [draftProjectId, handoffConsumed, preservedExisting, urlProjectId])
   const submissionPending = useRef(false)
   const mounted = useRef(true)
   useEffect(() => {
@@ -127,7 +164,13 @@ export function useNewTaskDraft(draftProjectId: string | null, deepLink: NewTask
     currentDraft.current = next
     if (mounted.current) setDraft(next)
   }
-  return { draft, update, clearStarted, submissionPending, mounted }
+  const clearMoved = () => {
+    clearMovedDraft(draftProjectId)
+    const next = readDraft(draftProjectId)
+    currentDraft.current = next
+    if (mounted.current) setDraft(next)
+  }
+  return { draft, update, clearStarted, clearMoved, submissionPending, mounted }
 }
 
 /** The skill/workflow picker's catalog and the draft's resolved pick. */
@@ -327,7 +370,13 @@ export function useNotifyWebhook(urlProjectId: string | undefined) {
     ? []
     : taskWebhooks(projectList.find((entry) => entry.id === webhookProjectId))
   const [notifyChoice, setNotifyChoice] = useState(false)
-  return { projectList, webhookTargets, notifyOn: webhookTargets.length > 0 && notifyChoice, setNotifyChoice }
+  return {
+    projectList,
+    bootProject: projects.data?.bootProject,
+    webhookTargets,
+    notifyOn: webhookTargets.length > 0 && notifyChoice,
+    setNotifyChoice,
+  }
 }
 
 /**

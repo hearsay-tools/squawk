@@ -77,12 +77,23 @@
   [data-route='new'] .new-task-agent-options { grid-template-columns: max-content minmax(0, 1fr) max-content; }
   [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) { grid-template-columns: minmax(0, 1fr) max-content; }
   [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: auto; grid-row: auto; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='run-on-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='run-on-pill'])) { grid-column: 1 / -1; grid-row: 1; }
+}
+@container new-task-agent-options (min-width: 680px) {
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) { grid-template-columns: max-content max-content minmax(0, 1fr) max-content; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']):not(:has([data-slot='runner-pill'])) { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='run-on-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='run-on-pill'])) { grid-column: auto; grid-row: auto; }
 }
 @container new-task-agent-options (max-width: 549.99px) {
   [data-route='new'] .new-task-agent-options { grid-template-columns: max-content minmax(0, 1fr); }
   [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 2; }
   [data-route='new'] .new-task-agent-options [data-slot='effort-pill'] { grid-column: 2; grid-row: 1; }
   [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) [data-slot='effort-pill'] { grid-column: 1 / -1; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='run-on-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='run-on-pill'])) { grid-column: 1 / -1; grid-row: 1; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='runner-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='runner-pill'])) { grid-row: 2; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) [data-slot='effort-pill'] { grid-column: 2; grid-row: 2; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']):not(:has([data-slot='runner-pill'])) [data-slot='effort-pill'] { grid-column: 1 / -1; grid-row: 2; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 3; }
 }
 [data-route='new'] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 36px; }
 [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: 36px; min-height: 36px; padding-block: 0; padding-inline: 12px; }
@@ -124,6 +135,11 @@
   [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 2; }
   [data-route='new'] .new-task-agent-options [data-slot='effort-pill'] { grid-column: 2; grid-row: 1; }
   [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) [data-slot='effort-pill'] { grid-column: 1 / -1; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='run-on-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='run-on-pill'])) { grid-column: 1 / -1; grid-row: 1; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='runner-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='runner-pill'])) { grid-row: 2; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) [data-slot='effort-pill'] { grid-column: 2; grid-row: 2; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']):not(:has([data-slot='runner-pill'])) [data-slot='effort-pill'] { grid-column: 1 / -1; grid-row: 2; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) [data-slot='model-pill'] { grid-column: 1 / -1; grid-row: 3; }
 }
 
 [data-route='new'] [data-slot='composer-feedback'] > div { padding-inline: 0; }

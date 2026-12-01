@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
-import { useState, type RefObject } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { Link } from '@/lib/project-router'
@@ -86,6 +86,7 @@ export function NewTaskQuickPrompts({
 export function AgentOptions({
   groupRef,
   compact,
+  runOn,
   engine,
   accounts,
   draftEffort,
@@ -93,6 +94,7 @@ export function AgentOptions({
 }: {
   groupRef: RefObject<HTMLDivElement | null>
   compact: boolean
+  runOn?: ReactNode
   engine: Engine
   accounts: Accounts
   draftEffort: string | null
@@ -112,7 +114,7 @@ export function AgentOptions({
   return (
     <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" className="new-task-agent-options">
       <PickerPillGroup>
-        {compact ? [runnerPill, effortPill, modelPill] : [runnerPill, modelPill, effortPill]}
+        {compact ? [runOn, runnerPill, effortPill, modelPill] : [runOn, runnerPill, modelPill, effortPill]}
       </PickerPillGroup>
     </div>
   )
