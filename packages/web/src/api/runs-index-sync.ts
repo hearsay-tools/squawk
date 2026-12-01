@@ -21,6 +21,8 @@ import {
   overlayDropProject,
   overlayReady,
   overlayRecord,
+  preserveNewerHostStates,
+  pruneOverlay,
   type HostIndexChange,
   type HostProjectKnown,
   type IndexChange,
@@ -252,6 +254,9 @@ function createReconcileCoordinator(runOnce: () => Promise<void>) {
   }
 
   return {
+    isInFlight(): boolean {
+      return inFlight !== undefined
+    },
     reconcile(options: { hold?: boolean } = {}): Promise<void> {
       if (inFlight) {
         trailing = true
@@ -390,24 +395,44 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
   }
 }
 
+/** Bounded backoff schedule (ms) when a targeted `?hostId=` slice read rejects. */
+export const SLICE_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
+
+function markHostStaleInCache(queryClient: QueryClient, hostId: string): void {
+  queryClient.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, (current) => {
+    if (!current) return current
+    const target = current.hosts.find((host) => host.id === hostId)
+    if (!target || target.stale) return current
+    return {
+      ...current,
+      hosts: current.hosts.map((host) => (host.id === hostId ? { ...host, stale: true } : host)),
+    }
+  })
+}
+
 /**
  * Remote-host runs index sync (`GET /api/v1/hosts/runs-index`), sharing the same overlay, seq
  * fence, write cadence, and reconciliation coordinator as the local index.
  *
- * Uses per-host `?hostId=<id>` reads on `hosts-changed` with `indexChanged`, and escalates to a
- * full read only on a `seq` gap, a changed `generation`, or reconnect.
+ * Uses per-host `?hostId=<id>` reads on `hosts-changed` with `indexChanged` (with bounded retry
+ * on rejection and per-host seq floors so slices never overwrite or block full repairs), and
+ * escalates to a full read only on a `seq` gap, a changed `generation`, or reconnect.
  */
 export function createHostsRunsIndexSync(
   queryClient: QueryClient,
   fetchHostSlice: (hostId: string) => Promise<HostsRunsIndexResponse> = (hostId) => getMainHostsRunsIndex({ hostId }),
+  sliceRetryDelaysMs: readonly number[] = SLICE_RETRY_DELAYS_MS,
 ): HostsRunsIndexSync {
   const overlay: IndexOverlay<HostIndexChange> = createIndexOverlay()
   const seqFence = createWorkspaceSeqFence()
   const perHostEventSeq = new Map<string, number>()
+  const sliceRetries = new Map<string, number>()
+  const sliceRetryTimers = new Map<string, ReturnType<typeof setTimeout>>()
   let queue: QueuedHostPatch[] = []
   let unknownAsked = false
   let unknownHandler: (() => boolean) | undefined
   let awaitingReady = false
+  let reconciledSinceDetach = false
   let sliceHold: ReturnType<typeof setTimeout> | undefined
   let sliceInFlight: Promise<void> | undefined
   const pendingHosts = new Set<string>()
@@ -415,9 +440,24 @@ export function createHostsRunsIndexSync(
   const cached = () => queryClient.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
   const indexQuery = () => queryClient.getQueryCache().find({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY, exact: true })
 
+  const clearRetryTimer = (hostId: string): void => {
+    const timer = sliceRetryTimers.get(hostId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      sliceRetryTimers.delete(hostId)
+    }
+  }
+
+  const clearAllRetries = (): void => {
+    for (const timer of sliceRetryTimers.values()) clearTimeout(timer)
+    sliceRetryTimers.clear()
+    sliceRetries.clear()
+  }
+
   const reconciler = createReconcileCoordinator(() => {
     const query = indexQuery()
     if (!query) return Promise.resolve()
+    reconciledSinceDetach = true
     return invalidateIndexQuery(queryClient, HOSTS_RUNS_INDEX_QUERY_KEY)
   })
 
@@ -431,15 +471,47 @@ export function createHostsRunsIndexSync(
     void reconciler.reconcile({ hold: true })
   }
 
+  const scheduleSliceRetry = (hostId: string): void => {
+    markHostStaleInCache(queryClient, hostId)
+    const attempt = sliceRetries.get(hostId) ?? 0
+    const delayMs = sliceRetryDelaysMs[attempt]
+    if (delayMs === undefined) return
+    sliceRetries.set(hostId, attempt + 1)
+    clearRetryTimer(hostId)
+    sliceRetryTimers.set(
+      hostId,
+      setTimeout(() => {
+        sliceRetryTimers.delete(hostId)
+        void reconcileHosts([hostId])
+      }, delayMs),
+    )
+  }
+
   const applySliceResult = (hostId: string, slice: HostsRunsIndexResponse): boolean => {
     const current = cached()
     if (!current) return false
+    if (slice.generation !== current.generation || (overlay.stream !== undefined && overlay.stream !== slice.generation)) {
+      void reconciler.reconcile()
+      return true
+    }
+    const hostFloor = perHostEventSeq.get(hostId) ?? current.eventSeq
+    if (slice.eventSeq < hostFloor) {
+      // Older than the floor already merged for this host: drop it and read this host again.
+      void reconcileHosts([hostId], { hold: true })
+      return false
+    }
     const merged = mergeHostIndexSlice(current, slice, hostId, overlay, hostProjectsLookup(queryClient))
     if (merged.fullReconcile) {
       void reconciler.reconcile()
       return true
     }
-    perHostEventSeq.set(hostId, Math.max(perHostEventSeq.get(hostId) ?? 0, slice.eventSeq))
+    clearRetryTimer(hostId)
+    sliceRetries.delete(hostId)
+    if (merged.index.hosts.some((host) => host.id === hostId)) {
+      perHostEventSeq.set(hostId, slice.eventSeq)
+    } else {
+      perHostEventSeq.delete(hostId)
+    }
     if (overlay.stream === slice.generation || overlay.lastStream === slice.generation) {
       seqFence.seed(slice.eventSeq)
     }
@@ -463,8 +535,13 @@ export function createHostsRunsIndexSync(
     const current: Promise<void> = Promise.allSettled(
       batch.map(async (hostId) => ({ hostId, slice: await fetchHostSlice(hostId) })),
     ).then((results) => {
-      for (const result of results) {
-        if (result.status !== 'fulfilled') continue
+      for (let i = 0; i < results.length; i += 1) {
+        const result = results[i]!
+        const hostId = batch[i]!
+        if (result.status !== 'fulfilled') {
+          scheduleSliceRetry(hostId)
+          continue
+        }
         if (applySliceResult(result.value.hostId, result.value.slice)) break
       }
     }).finally(() => {
@@ -521,22 +598,58 @@ export function createHostsRunsIndexSync(
     queryClient.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, next)
   }
 
+  const syncFullFloors = (
+    finalIndex: HostsRunsIndexResponse,
+    previous: HostsRunsIndexResponse | undefined,
+    snapshot: HostsRunsIndexResponse,
+  ): HostsRunsIndexResponse => {
+    const sameGen = previous !== undefined && previous.generation === snapshot.generation
+    const newerHosts = new Set<string>()
+    if (sameGen) {
+      for (const host of finalIndex.hosts) {
+        if ((perHostEventSeq.get(host.id) ?? -1) > snapshot.eventSeq) newerHosts.add(host.id)
+      }
+    } else {
+      perHostEventSeq.clear()
+    }
+    clearAllRetries()
+    const preserved = sameGen && newerHosts.size > 0
+      ? preserveNewerHostStates(finalIndex, previous, newerHosts)
+      : finalIndex
+    const liveIds = new Set(preserved.hosts.map((host) => host.id))
+    for (const id of [...perHostEventSeq.keys()]) if (!liveIds.has(id)) perHostEventSeq.delete(id)
+    for (const host of preserved.hosts) {
+      const prior = sameGen ? perHostEventSeq.get(host.id) : undefined
+      perHostEventSeq.set(host.id, prior === undefined ? snapshot.eventSeq : Math.max(prior, snapshot.eventSeq))
+    }
+    if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
+      seqFence.seed(snapshot.eventSeq)
+    }
+    return preserved
+  }
+
   return {
     ready(generation) {
       const previous = overlay.lastStream
       overlayReady(overlay, generation)
       unknownAsked = false
+      const current = cached()
       const generationChanged = (previous !== undefined && previous !== generation)
-        || (cached() !== undefined && cached()!.generation !== generation)
-      if (generationChanged || awaitingReady) {
+        || (current !== undefined && current.generation !== generation)
+      const skipDuplicate = reconciledSinceDetach && reconciler.isInFlight()
+      reconciledSinceDetach = false
+      if (generationChanged) seqFence.reset()
+      if ((generationChanged || awaitingReady) && !skipDuplicate) {
         awaitingReady = false
-        if (generationChanged) seqFence.reset()
         void reconciler.reconcile({ hold: true })
+      } else if (skipDuplicate) {
+        awaitingReady = false
       }
     },
     detach() {
       overlayDetach(overlay)
       seqFence.reset()
+      reconciledSinceDetach = false
     },
     run(event) {
       const gap = seqFence.frame(event.seq)
@@ -545,6 +658,7 @@ export function createHostsRunsIndexSync(
         unknownGeneration()
         return
       }
+      pruneOverlay(overlay)
       queue.push({ type: 'change', change, generation: overlay.stream })
       scheduler.schedule()
       if (gap) void reconciler.reconcile({ hold: true })
@@ -564,18 +678,12 @@ export function createHostsRunsIndexSync(
       const current = cached()
       const result = mergeHostsIndexSnapshot(overlay, snapshot, hostProjectsLookup(queryClient))
       const chosen = newerCached(current, snapshot, overlay.stream)
-      if (!chosen) {
-        perHostEventSeq.clear()
-        for (const host of snapshot.hosts) perHostEventSeq.set(host.id, snapshot.eventSeq)
-        if (overlay.stream === snapshot.generation || overlay.lastStream === snapshot.generation) {
-          seqFence.seed(snapshot.eventSeq)
-        }
-      }
+      const finalIndex = chosen ?? syncFullFloors(result.index, current, snapshot)
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
       else if (result.reconcileHosts.length > 0) {
         queueMicrotask(() => { void reconcileHosts(result.reconcileHosts, { hold: true }) })
       }
-      return chosen ?? result.index
+      return finalIndex
     },
     reconcile: reconciler.reconcile,
     reconcileHosts,
@@ -585,6 +693,7 @@ export function createHostsRunsIndexSync(
       reconciler.stop()
       clearTimeout(sliceHold)
       sliceHold = undefined
+      clearAllRetries()
       pendingHosts.clear()
       queue = []
     },

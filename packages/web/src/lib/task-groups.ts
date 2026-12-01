@@ -52,7 +52,7 @@ const STATUS_ORDER: Partial<Record<RunSummary['status'], number>> = {
  *  hearsay-tools/cezarion#1236), the rule the status pill reads (`lib/attention.ts`). */
 const SCHEDULED_WEIGHT = 3
 
-const statusWeight = (run: RunSummary): number =>
+export const statusWeight = (run: RunSummary): number =>
   isUsageLimitHold(run) ? SCHEDULED_WEIGHT : STATUS_ORDER[run.status] ?? 9
 
 /**
@@ -171,11 +171,45 @@ export function refPrefixMatches(title: string, reference: number | undefined): 
  * the sidebar re-sorted underneath it. Archived runs are excluded for the same reason: they are
  * not in the queue.
  */
+const compareIso = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
 export function queuePositions(runs: readonly RunSummary[]): Map<string, number> {
   const queued = runs
     .filter((run) => !run.archived && run.status === 'queued')
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .sort((a, b) => compareIso(a.createdAt, b.createdAt))
   return new Map(queued.map((run, index) => [run.id, index + 1]))
+}
+
+/**
+ * Ordering between two runs in `view`: pins first (outside Archived), then status weight, then
+ * appointment (`scheduled`), FIFO (`queued`) or recency (`createdAt` descending).
+ *
+ * ISO-8601 strings compare lexicographically because every timestamp Squawk writes is UTC
+ * (`toISOString()` → trailing `Z`), the same reason `read-state.ts` compares them directly.
+ */
+export function compareRuns(a: RunSummary, b: RunSummary, view: ListView): number {
+  // Pinned first (#935), ahead of every status weight — that IS what a pin asks for, and it
+  // orders the flat Tasks table and rows within each bucket. Within each pin partition the
+  // ordinary rules below apply unchanged.
+  //
+  // Ignored in the archived view, where `bucketOf` collapses everything into one bucket:
+  // archiving unpins, so a pin there is a hand-edit, and history has no "what happens next".
+  if (view !== 'archived') {
+    const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    if (pin !== 0) return pin
+  }
+  const weight = statusWeight(a) - statusWeight(b)
+  if (weight !== 0) return weight
+  // Equal weights, and both are holds (nothing else earns the scheduled rank): the
+  // appointment is the answer.
+  if (isUsageLimitHold(a) && isUsageLimitHold(b)) {
+    const order = compareIso(a.autoResumeAt, b.autoResumeAt)
+    if (order !== 0) return order
+  }
+  if (a.status === 'queued' && b.status === 'queued') {
+    return compareIso(a.createdAt, b.createdAt)
+  }
+  return compareIso(b.createdAt, a.createdAt)
 }
 
 /**
@@ -189,37 +223,11 @@ export function queuePositions(runs: readonly RunSummary[]): Map<string, number>
  *    at 11:40, whichever was created first.
  *  - `queued` — oldest first, which is FIFO and therefore exactly the `#1 in queue` position the
  *    row already prints beside itself. Newest-first rendered those positions backwards.
- *
- * ISO-8601 strings compare lexicographically because every timestamp Squawk writes is UTC
- * (`toISOString()` → trailing `Z`), the same reason `read-state.ts` compares them directly.
  */
 export function sortRuns(runs: readonly RunSummary[], view: ListView): RunSummary[] {
   return runs
     .filter((run) => (view === 'archived' ? run.archived : !run.archived))
-    .sort((a, b) => {
-      // Pinned first (#935), ahead of every status weight — that IS what a pin asks for, and it
-      // orders the flat Tasks table and rows within each bucket. Within each pin partition the
-      // ordinary rules below apply unchanged.
-      //
-      // Ignored in the archived view, where `bucketOf` collapses everything into one bucket:
-      // archiving unpins, so a pin there is a hand-edit, and history has no "what happens next".
-      if (view !== 'archived') {
-        const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
-        if (pin !== 0) return pin
-      }
-      const weight = statusWeight(a) - statusWeight(b)
-      if (weight !== 0) return weight
-      // Equal weights, and both are holds (nothing else earns the scheduled rank): the
-      // appointment is the answer.
-      if (isUsageLimitHold(a) && isUsageLimitHold(b)) {
-        const order = a.autoResumeAt.localeCompare(b.autoResumeAt)
-        if (order !== 0) return order
-      }
-      if (a.status === 'queued' && b.status === 'queued') {
-        return a.createdAt.localeCompare(b.createdAt)
-      }
-      return b.createdAt.localeCompare(a.createdAt)
-    })
+    .sort((a, b) => compareRuns(a, b, view))
 }
 
 /** Owned workers are not task-list rows — they live on the parent’s Session activity card (#312).

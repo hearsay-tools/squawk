@@ -87,7 +87,55 @@ export function createRunCacheWriter(client: QueryClient) {
       .then(() => undefined)
   }
 
+  async function patchRemoteRead(address: RunAddress, read: boolean) {
+    const id = address.runId
+    const now = new Date().toISOString()
+    const prevDetail = client.getQueryData<RunRecord>(detailKey(address))
+    const prevRow = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.runs.find(
+      run => run.hostId === address.hostId && run.projectId === address.projectId && run.id === id,
+    )
+    client.setQueryData<RunRecord>(detailKey(address), run => run ? patchReceipt(run, read, now) : run)
+    client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
+      ...current,
+      runs: current.runs.map(run =>
+        run.hostId === address.hostId && run.projectId === address.projectId && run.id === id
+          ? patchReceipt(run, read, now)
+          : run),
+    })
+    return {
+      id,
+      prevList: undefined as RunSummary[] | undefined,
+      prevDetail,
+      rollback() {
+        if (prevDetail) client.setQueryData<RunRecord>(detailKey(address), run => run ? restoreReceipt(run, prevDetail) : run)
+        if (prevRow) {
+          client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
+            ...current,
+            runs: current.runs.map(run =>
+              run.hostId === address.hostId && run.projectId === address.projectId && run.id === id
+                ? restoreReceipt(run, prevRow)
+                : run),
+          })
+        }
+      },
+      settle(updated: RunRecord) {
+        const stamp = <T extends { id: string; seenAt?: string | undefined }>(run: T): T =>
+          run.id === (read ? id : updated.id) ? patchReceipt(run, read, updated.seenAt) : run
+        client.setQueryData<RunRecord>(detailKey(address), current => current ? stamp(current) : updated)
+        client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
+          ...current,
+          runs: current.runs.map(run =>
+            run.hostId === address.hostId && run.projectId === address.projectId && run.id === id
+              ? stamp(run)
+              : run),
+        })
+      },
+    }
+  }
+
   async function patchRead(source: AddressSource, read: boolean) {
+    const initial = resolve(source)
+    if (initial.hostId !== undefined) return patchRemoteRead(initial, read)
     // These keys were captured synchronously by mutate/mutateAsync, before React Query
     // awaits its own callbacks or cancellation. Navigation cannot retarget any phase.
     // Unseen instead intentionally re-reads scope at every old callback boundary.
@@ -130,8 +178,12 @@ export function createRunCacheWriter(client: QueryClient) {
 
   async function patchIndex(address: RunAddress, patch: () => (run: RunIndexEntry) => RunIndexEntry) {
     if (address.hostId !== undefined) {
-      await client.cancelQueries({ queryKey: HOSTS_RUNS_INDEX_QUERY_KEY })
+      // Never cancel an in-flight full or gap host index read from a row action, and capture only
+      // this row so rolling back a failed host mutation never discards concurrent events on other rows/hosts.
       const previous = client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)
+      const previousRow = previous?.runs.find(
+        run => run.hostId === address.hostId && run.projectId === address.projectId && run.id === address.runId,
+      )
       const apply = patch()
       client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
         ...current,
@@ -142,7 +194,16 @@ export function createRunCacheWriter(client: QueryClient) {
       })
       return {
         previous,
-        rollback() { if (previous) client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, previous) },
+        rollback() {
+          if (!previousRow) return
+          client.setQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY, current => current === undefined ? current : {
+            ...current,
+            runs: current.runs.map(run =>
+              run.hostId === address.hostId && run.projectId === address.projectId && run.id === address.runId
+                ? previousRow
+                : run),
+          })
+        },
         settle() {
           // Host index rows settle through the optimistic write and the remote host's
           // `host-run-summary` delta without triggering an unrequested full index read.

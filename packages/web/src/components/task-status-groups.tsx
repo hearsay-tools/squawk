@@ -224,6 +224,7 @@ export function TaskOriginLine({
  */
 export function TaskPreview({
   projectId,
+  hostId,
   runId,
   status,
   error,
@@ -232,6 +233,8 @@ export function TaskPreview({
 }: {
   /** Another project's run (All tasks); absent reads the active project. */
   projectId?: string | undefined
+  /** Remote host owner when opened from a remote row on root All tasks. */
+  hostId?: string | undefined
   runId: string
   /** The status label the row's pill shows, repeated as the preview's first fact. */
   status: string
@@ -241,7 +244,7 @@ export function TaskPreview({
   /** Inline compact layout for `<TaskTelemetryPopover />`: omits nested card chrome and empty filler. */
   compact?: boolean
 }) {
-  const handoff = useTaskPreviewHandoff(projectId, runId, true)
+  const handoff = useTaskPreviewHandoff(projectId, runId, true, hostId)
   const lines = handoff.data === undefined ? [] : progressPreview(handoff.data)
   if (compact) {
     return (

@@ -212,7 +212,7 @@ export async function getRunHandoff({ projectId, runId: id, hostId }: RunAddress
     { init: { ...defined({ signal: opts?.signal }) }, headers: { accept: 'text/plain' } },
   )
   const body = await res.text()
-  if (!res.ok) throw errorFor(res.status, res.statusText, body)
+  if (!res.ok) throw errorFor(res.status, res.statusText, body, hostId)
   return body
 }
 

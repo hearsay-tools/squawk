@@ -100,7 +100,7 @@ function UsageMetricsGrid({ model, sample, showTokens, showCost }: {
           Task telemetry
         </span>
         <span className="text-xs text-muted-foreground">
-          {isLive ? 'Live' : 'Recorded'}
+          {model.hostStale ? 'Stale' : isLive ? 'Live' : 'Recorded'}
         </span>
       </div>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
@@ -168,6 +168,7 @@ function TelemetryPopoverBody({ model, showTokens, showCost, liveUsageSource, op
         <TaskPreview
           compact
           projectId={model.projectId}
+          hostId={model.hostId}
           runId={model.runId}
           status={model.status.label}
           error={model.run.error}

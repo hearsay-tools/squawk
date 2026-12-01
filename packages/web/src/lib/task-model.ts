@@ -1,5 +1,6 @@
 import type {
   DiffStat,
+  HostState,
   ProcessUsage,
   RunIndexEntry,
   RunStatePreview,
@@ -12,6 +13,7 @@ import { runnerDisplayName } from '@/api/runners'
 import { deriveAttention, needsYou, type Attention, type AttentionTone } from '@/lib/attention'
 import { compactTokens } from '@/lib/format'
 import type { GlobalTask } from '@/lib/global-tasks'
+import { hostProjectHref, hostTaskHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { canBeUnread, isReadDoneItem, isUnread, unreadMarkerTone } from '@/lib/read-state'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
@@ -31,10 +33,31 @@ import {
  * derivation, urgent 1-line previews, automation badges, runner/model metadata, and telemetry
  * summaries never drift between routes or breakpoints.
  */
+/**
+ * Stable row key for lists, focus restoration, and cache lookups:
+ * - remote host row: `host:<hostId>/<projectId>/<runId>`
+ * - local cross-project row: `<projectId>/<runId>`
+ * - single-project row: `<runId>`
+ */
+export function taskRowKey(projectId: string | undefined, runId: string, hostId?: string | undefined): string {
+  if (hostId !== undefined) return `host:${hostId}/${projectId ?? ''}/${runId}`
+  return projectId !== undefined ? `${projectId}/${runId}` : runId
+}
+
 export interface TaskRowModel {
-  /** Stable key across single-project (`run.id`) and cross-project (`projectId/run.id`) lists. */
+  /** Stable key across single-project, local cross-project, and multi-host lists. */
   key: string
   runId: string
+  /** Remote host id for rows fetched from a saved host; `undefined` for local rows. */
+  hostId?: string | undefined
+  /** Display label of the remote host; `undefined` for local rows. */
+  hostLabel?: string | undefined
+  /** True when the remote host is disconnected and showing cached rows. */
+  hostStale?: boolean | undefined
+  /** Supervisor state of the remote host. */
+  hostState?: HostState | undefined
+  /** True when `href`/`projectHref` navigate via a full page load (`/h/<hostId>/…`). */
+  fullPageNav?: boolean | undefined
   projectId?: string | undefined
   projectName?: string | undefined
   projectHref?: string | undefined
@@ -225,6 +248,44 @@ function toPathString(to: ReturnType<typeof scopeTo>): string {
   return typeof to === 'string' ? to : (to.pathname ?? '')
 }
 
+interface CachedGlobalTaskModel {
+  queuePosition: number | null
+  runners: RunnersResponse | undefined
+  autoLabel: string | undefined
+  showTokens: boolean
+  showCost: boolean
+  nowKey: number
+  model: TaskRowModel
+}
+
+const globalTaskModelCache = new WeakMap<GlobalTask, CachedGlobalTaskModel>()
+
+function cachedGlobalModelMatches(
+  cached: CachedGlobalTaskModel | undefined,
+  inputs: Omit<CachedGlobalTaskModel, 'model'>,
+): cached is CachedGlobalTaskModel {
+  return Boolean(
+    cached &&
+    cached.queuePosition === inputs.queuePosition &&
+    cached.runners === inputs.runners &&
+    cached.autoLabel === inputs.autoLabel &&
+    cached.showTokens === inputs.showTokens &&
+    cached.showCost === inputs.showCost &&
+    cached.nowKey === inputs.nowKey,
+  )
+}
+
+function hostModelFields(task: GlobalTask): Partial<TaskRowModel> {
+  if (task.hostId === undefined) return {}
+  return {
+    hostId: task.hostId,
+    hostLabel: task.hostLabel ?? task.hostId,
+    hostStale: Boolean(task.hostStale),
+    hostState: task.hostState,
+    fullPageNav: true,
+  }
+}
+
 export function globalTaskToTaskModel({
   task,
   queuePosition = null,
@@ -235,24 +296,36 @@ export function globalTaskToTaskModel({
   showCost = true,
 }: GlobalTaskModelOptions): TaskRowModel {
   const run: RunIndexEntry = task.run
+  const autoLabel = run.automationId === undefined ? undefined : automationName?.(task)
+  const nowKey = isUsageLimitHold(run) ? (now ?? 0) : 0
+  const inputs = { queuePosition, runners, autoLabel, showTokens, showCost, nowKey }
+  const cached = globalTaskModelCache.get(task)
+  if (cachedGlobalModelMatches(cached, inputs)) return cached.model
+
   const base = projectRunToTaskModel({
     run,
     queuePosition,
     runners,
-    automationName: automationName ? () => automationName(task) : undefined,
+    automationName: autoLabel === undefined ? undefined : () => autoLabel,
     repoBase: task.project?.repoUrl,
     now,
     showTokens,
     showCost,
   })
-  return {
+  const remoteHost = task.hostId !== undefined
+  const model: TaskRowModel = {
     ...base,
-    key: `${run.projectId}/${run.id}`,
+    key: taskRowKey(run.projectId, run.id, task.hostId),
+    ...hostModelFields(task),
     projectId: run.projectId,
     projectName: task.projectName,
-    projectHref: toPathString(scopeTo(run.projectId, '/')),
+    projectHref: remoteHost ? hostProjectHref(task.hostId!, run.projectId) : toPathString(scopeTo(run.projectId, '/')),
     tags: task.tags,
-    href: toPathString(scopeTo(run.projectId, `/tasks/${run.id}`)),
+    href: remoteHost
+      ? hostTaskHref(task.hostId!, run.projectId, run.id)
+      : toPathString(scopeTo(run.projectId, `/tasks/${run.id}`)),
     references: taskReferences(run, task.project?.repoUrl, run.projectId),
   }
+  globalTaskModelCache.set(task, { ...inputs, model })
+  return model
 }

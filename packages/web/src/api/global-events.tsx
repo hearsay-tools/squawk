@@ -8,14 +8,13 @@ import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
 import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
+import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
 import {
   applyRunDeleted,
   applyRunSummary,
   createUsageStore,
   createWorkspaceSeqFence,
   EMPTY_USAGE,
-  HOST_WORKSPACE_EVENT_NAMES,
-  parseHostWorkspaceEvent,
   parseWorkspaceEvent,
   type UsageStore,
   type WorkspaceEvent,
@@ -29,7 +28,6 @@ import {
   HOSTS_RUNS_INDEX_QUERY_KEY,
   hostsRunsIndexSync,
   runsIndexSync,
-  type HostsRunsIndexSync,
 } from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
@@ -157,49 +155,6 @@ function invalidateRepoBranchesSoon(queryClient: QueryClient): void {
   }, REPO_BRANCHES_COALESCE_MS)
 }
 
-function reconcileMainHosts(queryClient: QueryClient, periodic: boolean): Promise<void>[] {
-  if (isHostPrefixed()) return []
-  const work: Promise<void>[] = [hostsRunsIndexSync(queryClient).reconcile()]
-  if (queryClient.getQueryState(mainQueryKeys.hosts)) {
-    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hosts }))
-  }
-  const hostsProjectsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
-  if (
-    hostsProjectsState
-    && (!periodic || shouldRefreshHostsProjects(hostsProjectsState.data, hostsProjectsState.status === 'error'))
-  ) {
-    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects }))
-  }
-  return work
-}
-
-function attachHostWorkspaceListeners(
-  source: LiveWorkspaceSource,
-  queryClient: QueryClient,
-  hostsSync: HostsRunsIndexSync,
-): void {
-  if (isHostPrefixed()) return
-  for (const name of HOST_WORKSPACE_EVENT_NAMES) {
-    source.addEventListener(name, (event) => {
-      const parsed = parseHostWorkspaceEvent(name, (event as MessageEvent<string>).data)
-      if (!parsed) return
-      if (parsed.type === 'host-run-summary' || parsed.type === 'host-run-deleted') {
-        hostsSync.run(parsed)
-      } else if (parsed.type === 'host-usage') {
-        hostsSync.usage(parsed.hostId, parsed.project, parsed.usage)
-      } else {
-        if (parsed.stateChanged) {
-          void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hosts })
-          void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
-        }
-        if (parsed.indexChanged) {
-          void hostsSync.reconcileHosts(parsed.hostIds)
-        }
-      }
-    })
-  }
-}
-
 function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = false): Promise<void> {
   if (signal?.aborted) return Promise.resolve()
   // Cancel just this reconciliation's demanded families when the document hides or its
@@ -208,9 +163,14 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
     queryKeys.runs.all, workspaceQueryKeys.runsIndex, workspaceQueryKeys.projects,
     queryKeys.health, queryKeys.worktrees, queryKeys.repoBranches,
     workspaceQueryKeys.providerStatus,
-    ...(isHostPrefixed() ? [] : [mainQueryKeys.hosts, mainQueryKeys.hostsProjects, HOSTS_RUNS_INDEX_QUERY_KEY]),
   ]
-  const cancel = () => { for (const key of keys) void queryClient.cancelQueries({ queryKey: key }) }
+  const exactMainKeys = isHostPrefixed() || periodic
+    ? []
+    : [mainQueryKeys.hosts, mainQueryKeys.hostsProjects, HOSTS_RUNS_INDEX_QUERY_KEY]
+  const cancel = () => {
+    for (const key of keys) void queryClient.cancelQueries({ queryKey: key })
+    for (const key of exactMainKeys) void queryClient.cancelQueries({ queryKey: key, exact: true })
+  }
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
     // Warm invalidation already replaces a running GET. Cold invalidation reuses it, so cancel
@@ -842,7 +802,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
             const hostsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
             if (hostsState && shouldRefreshHostsProjects(hostsState.data, hostsState.status === 'error')) {
-              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
+              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
             }
           }
           // A new project may hold runs no frame named; a removed one leaves the index whole,

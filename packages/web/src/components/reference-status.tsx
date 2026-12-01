@@ -120,10 +120,14 @@ export function ReferenceStatusProvider({
   // The CONTENT is what the registry needs, and it is rebuilt every render — so the effect keys
   // off a signature rather than the array, or it would republish (and re-render the whole app)
   // on every repaint of every surface.
-  const signature = requests
-    .map((ref) => `${ref.hostId ?? ''}:${ref.projectId} ${ref.kind}#${ref.number}`)
-    .sort()
-    .join('|')
+  const signature = useMemo(
+    () =>
+      requests
+        .map((ref) => `${ref.hostId ?? ''}:${ref.projectId} ${ref.kind}#${ref.number}`)
+        .sort()
+        .join('|'),
+    [requests],
+  )
   useEffect(() => {
     if (!registry) return
     registry.publish(id, requests)

@@ -22,10 +22,13 @@ const OFFLINE_POLL_MS = 3_000
 const HOSTS_REFRESH_MS = 30_000
 const fetchGenByHostsData = new WeakMap<object, number>()
 
-/** Query keys for requests that always address the main server, even under `/h/<hostId>`. */
+/**
+ * Query keys for requests that always address the main server, even under `/h/<hostId>`.
+ * None of these keys is a prefix of another, so invalidating one can never cascade into another.
+ */
 export const mainQueryKeys = {
   health: ['main', 'health'] as const,
-  hosts: ['main', 'hosts'] as const,
+  hosts: ['main', 'hosts', 'list'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,
   hostsRunsIndex: HOSTS_RUNS_INDEX_QUERY_KEY,
   uiState: ['main', 'workspace', 'ui-state'] as const,
@@ -73,13 +76,7 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
   const connection = useHostConnection()
   const transport = useLiveTransport()
   const activeHostId = getActiveHostId()
-  const refetchInterval = !enabled || !pageActive
-    ? false
-    : pollWhileOffline && connection.offline
-      ? OFFLINE_POLL_MS
-      : hasMainWorkspaceFeed(transport)
-        ? false
-        : liveRefetchInterval(HOSTS_REFRESH_MS)
+  const pushDriven = hasMainWorkspaceFeed(transport)
 
   const query = useQuery({
     queryKey: mainQueryKeys.hosts,
@@ -105,8 +102,15 @@ export function useMainHosts(options: { enabled?: boolean; pollWhileOffline?: bo
     // Generation is keyed by object identity in fetchGenByHostsData; structural sharing would replace the object on any field change.
     structuralSharing: false,
     staleTime: 10_000,
-    // Replaced by `hosts-changed` when the main workspace SSE feed is open; finite/host-prefix tabs keep 30 s reads.
-    refetchInterval,
+    // Replaced by `hosts-changed` when the main workspace SSE feed is open (keeping retry on error/warning);
+    // finite/host-prefix tabs keep 30 s reads and offline recovery keeps 3 s reads.
+    refetchInterval: (q) => {
+      if (!enabled || !pageActive) return false
+      if (pollWhileOffline && connection.offline) return OFFLINE_POLL_MS
+      const needsRetry = q.state.status === 'error' || Boolean(q.state.data?.warning)
+      if (pushDriven && !needsRetry) return false
+      return liveRefetchInterval(HOSTS_REFRESH_MS)
+    },
     refetchOnWindowFocus: enabled ? 'always' : false,
   })
 
@@ -151,7 +155,9 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
     retry: false,
     refetchOnWindowFocus: (query) => (enabled && shouldRefreshHostsProjects(query.state.data, query.state.status === 'error') ? 'always' : false),
     refetchInterval: (query) => {
-      if (!enabled || !pageActive || pushDriven) return false
+      if (!enabled || !pageActive) return false
+      const needsRetry = query.state.status === 'error' || Boolean(query.state.data?.warning)
+      if (pushDriven && !needsRetry) return false
       if (!shouldRefreshHostsProjects(query.state.data, query.state.status === 'error')) return false
       return liveRefetchInterval(HOSTS_REFRESH_MS)
     },
@@ -171,6 +177,9 @@ export function useHostsRunsIndex(enabled: boolean) {
     queryKey: mainQueryKeys.hostsRunsIndex,
     queryFn: ({ signal }) => getMainHostsRunsIndex({ signal }).then(sync.merge),
     enabled: enabled && !isHostPrefixed(),
+    // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
+    // structural sharing deep-walks and clones the whole array on every delta event.
+    structuralSharing: false,
     staleTime: Infinity,
     refetchInterval: false,
     refetchOnWindowFocus: false,

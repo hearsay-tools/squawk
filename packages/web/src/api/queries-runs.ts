@@ -126,6 +126,9 @@ export function useRunsIndex<T = RunsIndexResponse>(enabled = true, refetchInter
     queryFn: ({ signal }) => getRunsIndex({ signal }).then(sync.merge),
     enabled,
     ...(select ? { select } : {}),
+    // `runs-index-cache` preserves unchanged row object identity and WeakMap tables keyed by `runs`;
+    // structural sharing deep-walks and clones the whole array on every delta event.
+    structuralSharing: false,
     staleTime: 30_000,
     refetchInterval: false,
   })
@@ -375,17 +378,18 @@ export function useMarkRunSeen(address?: ProjectAddress) {
   const writer = useRunCacheWriter()
   const projectId = address?.projectId
   const cacheScope = address?.cacheScope
+  const hostId = address?.hostId
   type Receipt = RunAddress & { id: string }
   type Snapshot = ReadPatch
   const mutation = useMutation<RunRecord, Error, Receipt, Snapshot>({
-    mutationFn: (address) => setRunRead(address, true),
-    onMutate: (address) => writer.patchRead(address, true),
-    onError: (_error, _address, snapshot) => snapshot?.rollback(),
-    onSuccess: (updated, _address, snapshot) => snapshot?.settle(updated),
+    mutationFn: (target) => setRunRead(target, true),
+    onMutate: (target) => writer.patchRead(target, true),
+    onError: (_error, _target, snapshot) => snapshot?.rollback(),
+    onSuccess: (updated, _target, snapshot) => snapshot?.settle(updated),
   })
   const capture = useCallback((id: string): Receipt => {
-    return { ...runAddress(id, { projectId, cacheScope }), id }
-  }, [projectId, cacheScope])
+    return { ...runAddress(id, { projectId, cacheScope, hostId }), id }
+  }, [projectId, cacheScope, hostId])
   // Preserve the existing string-variable API, including per-call callbacks and variables.
   type Options = MutateOptions<RunRecord, Error, string, Snapshot>
   const callbacks = useCallback((options?: Options): MutateOptions<RunRecord, Error, Receipt, Snapshot> => ({
@@ -407,12 +411,15 @@ export function useMarkRunSeen(address?: ProjectAddress) {
 /**
  * Put one finished run back to unread (#775): `POST /api/runs/:id/unread`.
  */
-export function useMarkRunUnseen() {
+export function useMarkRunUnseen(address?: ProjectAddress) {
   const writer = useRunCacheWriter()
+  const projectId = address?.projectId
+  const cacheScope = address?.cacheScope
+  const hostId = address?.hostId
   return useMutation({
-    mutationFn: (id: string) => setRunRead(runAddress(id), false),
-    // Preserve late scope reads: this hook historically follows navigation between callbacks.
-    onMutate: (id: string) => writer.patchRead(() => runAddress(id), false),
+    mutationFn: (id: string) => setRunRead(runAddress(id, { projectId, cacheScope, hostId }), false),
+    // Preserve late scope reads when no explicit address is supplied; keep explicit host/project intact.
+    onMutate: (id: string) => writer.patchRead(() => runAddress(id, { projectId, cacheScope, hostId }), false),
     onError: (_error, _id, context) => context?.rollback(),
     onSuccess: (updated, _id, context) => context?.settle(updated),
   })

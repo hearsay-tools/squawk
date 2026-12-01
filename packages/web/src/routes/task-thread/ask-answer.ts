@@ -2,7 +2,10 @@ import { useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
 import { useContinueRun, useSendMessage } from '@/api/queries'
+import { HOST_GATEWAY_ERROR_CODES } from '@open-mercato/cezar-api-client/contract/hosts'
 import type { ApiRun, MessageInput, RunRecord } from '@open-mercato/cezar-api-client'
+
+const GATEWAY_ERROR_CODE_SET: ReadonlySet<string> = new Set(HOST_GATEWAY_ERROR_CODES)
 
 import {
   useActiveProviderAvailability,
@@ -176,6 +179,7 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
         if (
           sendError instanceof ApiError &&
           sendError.status === 409 &&
+          (sendError.code === undefined || !GATEWAY_ERROR_CODE_SET.has(sendError.code)) &&
           lastSessionId(run) !== undefined
         ) {
           try {

@@ -190,27 +190,33 @@ export function createWorkspaceSeqFence(): {
   ready: (seq: number) => boolean
   /** True when the frame proves that frames before it were lost. */
   frame: (seq: number) => boolean
-  /** Advance the baseline from an authoritative snapshot without rewinding past newer frames. */
+  /** Advance the baseline from an authoritative snapshot without rewinding past newer frames.
+   *  Subsequent frames at or below this seeded snapshot seq are already applied and never flagged as gaps. */
   seed: (seq: number) => void
   reset: () => void
 } {
   let last: number | undefined
+  let seeded: number | undefined
   return {
     ready(seq) {
+      seeded = undefined
       const gap = last !== undefined && seq > last
       last = seq
       return gap
     },
     frame(seq) {
+      if (seeded !== undefined && seq <= seeded) return false
       const gap = last !== undefined && seq !== last + 1
       last = seq
       return gap
     },
     seed(seq) {
+      seeded = seeded === undefined ? seq : Math.max(seeded, seq)
       last = last === undefined ? seq : Math.max(last, seq)
     },
     reset() {
       last = undefined
+      seeded = undefined
     },
   }
 }
