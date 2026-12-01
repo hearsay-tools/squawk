@@ -70,7 +70,7 @@ The pane's agent mode and the agent connection state. No run state is added.
 
 ## Evidence
 
-- Real Chromium through the proxy: `preview/agent-cdp-chromium.test.ts` (navigate, frames, a
+- Real Chromium through the proxy: `packages/web/e2e/preview-agent-cdp.e2e.ts` (navigate, frames, a
   refused `Browser.close`, revoke closes with 1008).
 - agent-browser 0.36 against a cockpit-shaped server (`.ai/qa/784/agent-browser-check.ts`, kept
   out of the repo): the pane saw the agent's navigation and click, `record` saved a 9,740-byte
