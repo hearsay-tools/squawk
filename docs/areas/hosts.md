@@ -40,10 +40,10 @@ Production modules under `packages/cezar/src/features/hosts/`:
 | `runs-search.ts` | Concurrent search fan-out (`GET /api/v1/hosts/runs-search`) with a `5 s` per-host deadline (`HOST_RUNS_SEARCH_TIMEOUT_MS`) and `unanswered` classification (`not-connected`, `deadline`, `error`). |
 | `cli.ts` | Host-operator CLI (`hsq host add|list|remove|test|start|stop|update`). |
 
-Shared core modules outside `features/hosts/`:
+Shared modules outside `features/hosts/`:
 
-- `packages/cezar/src/host-server-store.ts`: `node:sqlite` store for `<state>/host-server.db` (`start_claim` and `pause_records` in `BEGIN IMMEDIATE` transactions), shared by `hsq serve --start-claim` and `features/hosts/`.
-- `packages/cezar/src/server/workspace-identity-routes.ts`: `GET /api/v1/workspace/identity` on every server (`{ installId, version }`).
+- `packages/cezar/src/host-server-store.ts` (`feature:hosts` in `layers.json`): `node:sqlite` store for `<state>/host-server.db` (`start_claim` and `pause_records` in `BEGIN IMMEDIATE` transactions), shared by `hsq serve --start-claim` and `features/hosts/`.
+- `packages/cezar/src/server/workspace-identity-routes.ts` (`shell` in `layers.json`): `GET /api/v1/workspace/identity` on every server (`{ installId, version }`).
 
 ## Routes
 
