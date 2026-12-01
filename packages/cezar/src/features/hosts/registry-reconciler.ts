@@ -51,6 +51,7 @@ export class HostRegistryReconciler {
   private readonly enableWatch: boolean;
 
   private running = false;
+  private signatureCaptured = false;
   private lastSignature = 'absent';
   private pollTimer: ReturnType<typeof setInterval> | undefined;
   private debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,11 +71,20 @@ export class HostRegistryReconciler {
     this.enableWatch = options.enableWatch ?? true;
   }
 
+  /** Capture `<config>/hosts.json` metadata before startup reads so mid-startup writes trigger a sync. */
+  captureSignature(): void {
+    this.lastSignature = hostsFileSignature(this.home.hosts);
+    this.signatureCaptured = true;
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
-    this.lastSignature = hostsFileSignature(this.home.hosts);
+    if (!this.signatureCaptured) {
+      this.captureSignature();
+    }
     this.tryAttachWatcher();
+    this.syncIfChanged();
     if (this.intervalMs > 0) {
       this.pollTimer = setInterval(() => {
         this.checkForExternalChange();
@@ -85,6 +95,7 @@ export class HostRegistryReconciler {
 
   stop(): void {
     this.running = false;
+    this.signatureCaptured = false;
     if (this.pollTimer !== undefined) {
       clearInterval(this.pollTimer);
       this.pollTimer = undefined;

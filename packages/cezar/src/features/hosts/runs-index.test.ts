@@ -25,6 +25,7 @@ import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { startServer } from '../../server/start-server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { registerProject } from '../../workspace/projects.ts';
+import { forwardToConnectedHost } from './gateway.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { HOST_REGISTRY_SYNC_INTERVAL_MS } from './registry-reconciler.ts';
 import { addHost, removeHost } from './registry.ts';
@@ -414,7 +415,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     })));
     await flushUntil(() => refreshCalls === 2 && manager.getSnapshot().runs[0]?.title === 'Restored');
 
-    // Archived window-edge tie requests refresh; SseEventParser counts UTF-8 wire bytes including delimiters.
+    // Archived window-edge tie requests refresh; SseEventParser enforces UTF-8 wire-byte cap (incl. delimiters & split CRLF) and preserves CR-only delivery.
     const edgeStore = new HostIndexStore('h1');
     edgeStore.replaceFromSnapshot(makeRunsIndexSnapshot({
       truncated: ['p'], perProjectLimit: 1,
@@ -424,7 +425,16 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       type: 'run', project: 'p', seq: 2,
       run: makeRunSummary({ id: 'e2', archived: true, createdAt: '2026-12-01T01:00:00.000Z' }),
     })).toEqual({ changed: false, reconcile: true });
-    expect(() => new SseEventParser(10).pushText('data: ééé\r\n')).toThrow(/byte limit/);
+    for (const row of [
+      { cap: 12, chunks: ['data: ééé\r\n'], throws: true },
+      { cap: 9, chunks: ['data:x\r\n\r', '\n'], throws: true },
+      { cap: 10, chunks: ['data:x\r\n\r', '\ndata:y\r\n\r\n'], datas: ['x', 'y'] },
+      { cap: 9, chunks: ['data:x\r\r'], datas: ['x'] },
+    ]) {
+      const parser = new SseEventParser(row.cap);
+      if (row.throws) expect(() => row.chunks.forEach((c) => { parser.pushText(c); })).toThrow(/byte limit/);
+      else expect(row.chunks.flatMap((c) => parser.pushText(c)).map((e) => e.data)).toEqual(row.datas);
+    }
 
     // Feed gap & changed generation trigger full snapshot refresh; 60 s backstop catches foreign-process runs.
     remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({
@@ -581,12 +591,16 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       const stallEntry = addHost(realHome, { id: 'stall', sshAlias: 'stall', label: 'Stall' });
       const realSup = asFingerprintSupervisor(new FakeReactiveSupervisor(), [stallEntry]);
       realSup.setState('stall', 'connected', { localPort: stallRemote.port, silent: true });
-      let bodyStarted = false;
-      void stallRemote.waitSearchBodyStarted().then(() => { bodyStarted = true; });
+      let headersArrivedBeforeAbort = false;
       const res = await searchConnectedHosts({ q: 'needle' }, {
         home: realHome, supervisorManager: realSup, requestSignal: new AbortController().signal, timeoutMs: 250,
+        fetchHost: async (port, path, opts) => {
+          const response = await forwardToConnectedHost(port, path, opts);
+          headersArrivedBeforeAbort = response.status === 200 && !opts.signal?.aborted;
+          return response;
+        },
       });
-      expect(bodyStarted).toBe(true);
+      expect(headersArrivedBeforeAbort).toBe(true);
       expect(res.unanswered).toEqual([{ hostId: 'stall', label: 'Stall', state: 'connected', reason: 'deadline' }]);
     } finally {
       await stallRemote.close();
@@ -608,18 +622,27 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     // External CLI host add (zero HTTP calls) creates supervisor, starts index reader, and emits hosts-changed within bound.
     const ext = createExternalReconcileFixture(Home.sandbox(storeRoot()));
     managers.push(ext.manager);
+    ext.reconciler.captureSignature();
     ext.manager.start();
     ext.reconciler.start();
     vi.advanceTimersByTime(HOST_REGISTRY_SYNC_INTERVAL_MS);
-    expect(ext.workspace.events).toEqual([]);
-    expect(ext.manager.activeReaderCount()).toBe(0);
+    expect([ext.workspace.events, ext.manager.activeReaderCount()]).toEqual([[], 0]);
     ext.addExternalHost('cli-box', 'cli.lan');
     vi.advanceTimersByTime(HOST_REGISTRY_SYNC_INTERVAL_MS);
     await flushUntil(() => ext.manager.getSnapshot().runs[0]?.id === 'cli-run-1');
-    expect(ext.reconciledHostIds).toEqual(['cli-box']);
-    expect(ext.manager.activeReaderCount()).toBe(1);
-    expect(ext.workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)).toBe(true);
+    expect([ext.reconciledHostIds, ext.manager.activeReaderCount(), ext.workspace.events.some((e) => e.event === HOSTS_CHANGED_EVENT)]).toEqual([['cli-box'], 1, true]);
     ext.reconciler.stop();
+
+    // Startup window: write landing between initial reads and reconciler.start() triggers immediate sync (zero timer advance).
+    const bootExt = createExternalReconcileFixture(Home.sandbox(storeRoot()));
+    managers.push(bootExt.manager);
+    bootExt.reconciler.captureSignature();
+    bootExt.manager.start();
+    bootExt.addExternalHost('startup-box', 'startup.lan');
+    bootExt.reconciler.start();
+    await flushUntil(() => bootExt.manager.getSnapshot().runs[0]?.id === 'cli-run-1');
+    expect([bootExt.reconciledHostIds, bootExt.manager.activeReaderCount()]).toEqual([['startup-box'], 1]);
+    bootExt.reconciler.stop();
 
     vi.useRealTimers();
     const closeHome = Home.sandbox(storeRoot());

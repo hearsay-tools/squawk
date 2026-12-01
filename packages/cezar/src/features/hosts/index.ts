@@ -108,9 +108,11 @@ export const hostsServerHook: ServerHookDefinition = {
     getHostRegistryReconciler(context);
   },
   onServerStart: (context) => {
+    const reconciler = getHostRegistryReconciler(context);
+    reconciler.captureSignature();
     getHostSupervisorManager(context).start();
     getHostRunsIndexManager(context).start();
-    getHostRegistryReconciler(context).start();
+    reconciler.start();
   },
   onServerStop: (context) => {
     getHostRegistryReconciler(context).stop();

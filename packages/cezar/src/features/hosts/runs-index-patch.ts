@@ -593,6 +593,7 @@ export class SseEventParser {
   private readonly maxEventBytes: number;
   private lineBuffer = '';
   private pendingCR = false;
+  private pendingCrFlushedBytes = 0;
   private eventType = '';
   private dataLines: string[] = [];
   private bufferedBytes = 0;
@@ -614,8 +615,16 @@ export class SseEventParser {
 
     if (this.pendingCR) {
       this.pendingCR = false;
+      const flushedBytes = this.pendingCrFlushedBytes;
+      this.pendingCrFlushedBytes = 0;
       if (text.length > 0 && text.charCodeAt(0) === 0x0a) {
-        if (this.bufferedBytes > 0) this.addWireBytes(1);
+        if (flushedBytes > 0) {
+          if (flushedBytes + 1 > this.maxEventBytes) {
+            throw new Error(`SSE event exceeded ${this.maxEventBytes} byte limit.`);
+          }
+        } else if (this.bufferedBytes > 0) {
+          this.addWireBytes(1);
+        }
         start = 1;
         i = 1;
       }
@@ -637,7 +646,11 @@ export class SseEventParser {
         this.appendToLine(segment, delimiterBytes);
         const line = this.lineBuffer;
         this.lineBuffer = '';
+        const preProcessBytes = this.bufferedBytes;
         const emitted = this.processLine(line);
+        if (this.pendingCR && line.length === 0) {
+          this.pendingCrFlushedBytes = preProcessBytes;
+        }
         if (emitted) events.push(emitted);
         start = i + 1;
       }

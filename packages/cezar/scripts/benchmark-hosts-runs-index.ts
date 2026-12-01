@@ -97,7 +97,6 @@ interface RemoteStubHost {
   readonly port: number;
   readonly server: Server;
   firstReadStartedAt: number | undefined;
-  onLegacyFenceRequest: ((receivedAt: number, res: ServerResponse) => boolean) | undefined;
   releasePayload(): void;
   sendSse(event: string, data: unknown): void;
   close(): Promise<void>;
@@ -133,25 +132,17 @@ function makeRealisticSummary(hostIdx: number, rowIdx: number, baseMs: number): 
 function buildSnapshotJson(hostIdx: number, rowsPerHost: number): string {
   const baseMs = Date.parse('2026-12-01T00:00:00.000Z') - hostIdx * 1_000;
   const runs: RunIndexEntry[] = [];
-  const archivedPerProject = new Map<string, number>();
   for (let i = 0; i < rowsPerHost; i += 1) {
     const projectId = projectIdForRow(i, rowsPerHost);
-    const summary = makeRealisticSummary(hostIdx, i, baseMs);
-    if (summary.archived) {
-      archivedPerProject.set(projectId, (archivedPerProject.get(projectId) ?? 0) + 1);
-    }
-    runs.push({ projectId, ...summary });
+    runs.push({ projectId, ...makeRealisticSummary(hostIdx, i, baseMs) });
   }
-  // Every project respects the 200-archived-row window; mark projects at the limit as truncated.
-  const truncated: string[] = [];
-  for (const [projectId, count] of archivedPerProject) {
-    if (count >= ARCHIVED_PER_PROJECT_LIMIT) truncated.push(projectId);
-  }
+  // Every project fits within the 200-archived-row window with no omitted archived history, so
+  // `truncated` stays empty per the runs-index contract.
   const snapshot: RunsIndexResponse = {
     runs,
     referenceStatuses: {},
     perProjectLimit: ARCHIVED_PER_PROJECT_LIMIT,
-    truncated,
+    truncated: [],
     generation: `gen-host-${hostIdx}`,
     eventSeq: 0,
   };
@@ -170,7 +161,6 @@ async function startRemoteStubHost(hostIdx: number, rowsPerHost: number): Promis
     port: 0,
     server: undefined as unknown as Server,
     firstReadStartedAt: undefined,
-    onLegacyFenceRequest: undefined,
     releasePayload() {
       snapshotPayload = undefined;
     },
@@ -215,9 +205,7 @@ async function startRemoteStubHost(hostIdx: number, rowsPerHost: number): Promis
       return;
     }
     if (url === '/api/v1/workspace/runs-index') {
-      const now = performance.now();
-      if (stub.firstReadStartedAt === undefined) stub.firstReadStartedAt = now;
-      if (stub.onLegacyFenceRequest?.(now, res)) return;
+      if (stub.firstReadStartedAt === undefined) stub.firstReadStartedAt = performance.now();
       // Rebuild on demand if released for heap measurement so a backstop/reconnect never wipes rows.
       const body = snapshotPayload ?? Buffer.from(buildSnapshotJson(hostIdx, rowsPerHost), 'utf8');
       res.writeHead(200, {
@@ -439,39 +427,18 @@ async function sendAndAwaitAppliedBatch(
   mainOrigin: string,
   rowsPerHost: number,
   eventsCount: number,
-  legacyMode: boolean,
-  options: { verifyLegacyAfterHeap?: boolean } = {},
-): Promise<{ elapsedMs: number; finishLegacyVerify: () => Promise<void> }> {
+): Promise<number> {
   const baseMs = Date.parse('2026-12-01T00:00:00.000Z');
   const sentinelRow = (eventsCount - 1) % rowsPerHost;
   const sentinelId = makeRealisticSummary(0, sentinelRow, baseMs).id;
   const sentinelTokens = 900_000_000 + eventsCount;
-  const sseClient = legacyMode ? undefined : await openSummarySseClient(mainOrigin);
+  const sseClient = await openSummarySseClient(mainOrigin);
   try {
-    const sentinelPromise = sseClient
-      ? sseClient.waitForMatch(
-          HOST_RUN_SUMMARY_EVENT,
-          (data) => data.includes(sentinelId) && data.includes(String(sentinelTokens)),
-          20_000,
-        )
-      : undefined;
-    let legacyHeldRes: ServerResponse | undefined;
-    const legacyFencePromise = legacyMode
-      ? new Promise<number>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            stub.onLegacyFenceRequest = undefined;
-            reject(new Error('Timed out waiting for legacy batch fence'));
-          }, 20_000);
-          timer.unref();
-          stub.onLegacyFenceRequest = (receivedAt, res) => {
-            clearTimeout(timer);
-            stub.onLegacyFenceRequest = undefined;
-            legacyHeldRes = res;
-            resolve(receivedAt);
-            return true;
-          };
-        })
-      : undefined;
+    const sentinelPromise = sseClient.waitForMatch(
+      HOST_RUN_SUMMARY_EVENT,
+      (data) => data.includes(sentinelId) && data.includes(String(sentinelTokens)),
+      20_000,
+    );
     const t0 = performance.now();
     for (let i = 1; i <= eventsCount; i += 1) {
       const targetRow = (i - 1) % rowsPerHost;
@@ -484,37 +451,10 @@ async function sendAndAwaitAppliedBatch(
         relationships: `rel-${i}`,
       });
     }
-    if (sentinelPromise) {
-      const t1 = await sentinelPromise;
-      return { elapsedMs: Math.max(0.001, t1 - t0), finishLegacyVerify: async () => {} };
-    }
-    // Legacy commit 34923c5c emits no per-row SSE; queue a trailing `project-added` fence after
-    // the sentinel so the reader processes events 1..N in FIFO order, then verify the sentinel
-    // row in GET /api/v1/hosts/runs-index outside the timed window.
-    stub.sendSse('project-added', { project: 'bench-fence-sentinel' });
-    const t1 = await legacyFencePromise!;
-    const finishLegacyVerify = async () => {
-      try {
-        const snap = await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index`)).json() as {
-          runs: Array<{ id: string; tokensUsed?: number }>;
-        };
-        if (!snap.runs.some((r) => r.id === sentinelId && r.tokensUsed === sentinelTokens)) {
-          throw new Error(`Legacy fence fired before sentinel ${sentinelId}=${sentinelTokens} was applied.`);
-        }
-      } finally {
-        if (legacyHeldRes && !legacyHeldRes.writableEnded) {
-          legacyHeldRes.writeHead(500, { 'content-type': 'application/json' });
-          legacyHeldRes.end('{"error":"fence-complete"}');
-        }
-      }
-    };
-    if (!options.verifyLegacyAfterHeap) await finishLegacyVerify();
-    return {
-      elapsedMs: Math.max(0.001, t1 - t0),
-      finishLegacyVerify: options.verifyLegacyAfterHeap ? finishLegacyVerify : async () => {},
-    };
+    const t1 = await sentinelPromise;
+    return Math.max(0.001, t1 - t0);
   } finally {
-    sseClient?.close();
+    sseClient.close();
   }
 }
 
@@ -523,7 +463,6 @@ async function runCell(
   rowsPerHost: number,
   eventSamples: number,
   httpClient: IsolatedHttpClient,
-  legacyMode: boolean,
 ): Promise<BenchRowResult> {
   const harness = await createBenchHarness('hsq-bench-hosts-', hostsCount, rowsPerHost);
   const { workspaceEvents, stubs, server, mainOrigin } = harness;
@@ -574,29 +513,16 @@ async function runCell(
     })();
 
     // Measure GET /api/v1/hosts/runs-index right after a single live `usage` tick on host-0.
-    // Wait on either the `?runs=summary` `host-usage` delta event (current) or `hosts-changed`
-    // (baseline commit 34923c5c) so this exact script runs unmodified on both commits.
     const stub0 = stubs[0]!;
     const sseClient = await openSummarySseClient(mainOrigin);
     try {
-      let offLegacy: (() => void) | undefined;
-      const legacyUsage = new Promise<number>((resolve) => {
-        offLegacy = workspaceEvents.on((event, data) => {
-          if (event !== HOSTS_CHANGED_EVENT) return;
-          const payload = data as { hostIds?: string[]; indexChanged?: boolean } | null;
-          if (!payload?.hostIds?.includes(stub0.hostId) || !payload.indexChanged) return;
-          offLegacy?.();
-          resolve(performance.now());
-        });
-      });
       const usageRelayed = sseClient.waitForEvent(HOST_USAGE_EVENT, 1, 10_000);
       const firstRowId = makeRealisticSummary(0, 0, Date.parse('2026-12-01T00:00:00.000Z')).id;
       stub0.sendSse('usage', {
         project: 'project-0',
         usage: { [firstRowId]: { cpuPct: 12.5, rssBytes: 128 * 1024 * 1024, procCount: 2 } },
       });
-      await Promise.race([usageRelayed, legacyUsage]);
-      offLegacy?.();
+      await usageRelayed;
     } finally {
       sseClient.close();
     }
@@ -611,9 +537,7 @@ async function runCell(
     const getIndexAfterUsageBlockMs = await usageGetProbe.stopMs();
 
     // Measure one SSE `run-summary` event applied via a batch fenced on the final sentinel event.
-    const { elapsedMs: batchElapsedMs } = await sendAndAwaitAppliedBatch(
-      stub0, mainOrigin, rowsPerHost, eventSamples, legacyMode,
-    );
+    const batchElapsedMs = await sendAndAwaitAppliedBatch(stub0, mainOrigin, rowsPerHost, eventSamples);
     const eventAppliedUs = (batchElapsedMs * 1_000) / eventSamples;
 
     // Delete every saved host and read runs-index once to flush any stale merged-cache reference,
@@ -651,7 +575,6 @@ async function runCell(
 async function runTenKEventsMemoryBench(
   rowsPerHost: number,
   eventsCount: number,
-  legacyMode: boolean,
 ): Promise<TenKEventsBenchResult> {
   const harness = await createBenchHarness('hsq-bench-10k-', 1, rowsPerHost);
   const { workspaceEvents, server, mainOrigin } = harness;
@@ -664,12 +587,9 @@ async function runTenKEventsMemoryBench(
     stub.releasePayload();
 
     const heapLoaded = await measureHeapUsed();
-    const { finishLegacyVerify } = await sendAndAwaitAppliedBatch(
-      stub, mainOrigin, rowsPerHost, eventsCount, legacyMode, { verifyLegacyAfterHeap: true },
-    );
+    await sendAndAwaitAppliedBatch(stub, mainOrigin, rowsPerHost, eventsCount);
 
     const heapAfterEvents = await measureHeapUsed();
-    await finishLegacyVerify();
     await fetch(`${mainOrigin}/api/v1/hosts/${stub.hostId}`, { method: 'DELETE' });
     await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index`)).text();
     const heapAfterDelete = await measureHeapUsed();
@@ -788,7 +708,6 @@ async function main(): Promise<void> {
     options: {
       json: { type: 'boolean', default: false },
       events: { type: 'string', default: '200' },
-      'skip-relay': { type: 'boolean', default: false },
     },
   });
   const eventSamples = Number(values.events);
@@ -807,9 +726,8 @@ async function main(): Promise<void> {
   installWindowsIdentityStore();
   try {
     await bootRuntime({ pluginsDir: emptyPlugins });
-    const legacyMode = Boolean(values['skip-relay']);
     // Brief warmup cell to settle JIT, plugin paths, and the child HTTP client before timed cells.
-    await runCell(1, 200, 20, httpClient, legacyMode);
+    await runCell(1, 200, 20, httpClient);
 
     const hostCounts = [1, 3, 8] as const;
     const rowCounts = [1_000, 5_000, 20_000] as const;
@@ -818,15 +736,13 @@ async function main(): Promise<void> {
     // heapUsed deltas of 1,000-row cells, then sort output by (hosts, rowsPerHost).
     for (const rowsPerHost of rowCounts) {
       for (const hosts of hostCounts) {
-        results.push(await runCell(hosts, rowsPerHost, eventSamples, httpClient, legacyMode));
+        results.push(await runCell(hosts, rowsPerHost, eventSamples, httpClient));
       }
     }
     results.sort((a, b) => a.hosts - b.hosts || a.rowsPerHost - b.rowsPerHost);
 
-    const tenKEvents = await runTenKEventsMemoryBench(20_000, 10_000, legacyMode);
-    const relayAndPerHost = legacyMode
-      ? null
-      : await runRelayAndPerHostBench(20_000, httpClient, 5, 100);
+    const tenKEvents = await runTenKEventsMemoryBench(20_000, 10_000);
+    const relayAndPerHost = await runRelayAndPerHostBench(20_000, httpClient, 5, 100);
 
     if (values.json) {
       console.log(JSON.stringify({ node: process.version, results, tenKEvents, relayAndPerHost }, null, 2));
@@ -840,17 +756,15 @@ async function main(): Promise<void> {
         `\n10,000 applied events (1 host x ${tenKEvents.rowsPerHost.toLocaleString('en-US')} rows): `
         + `before=${beforeText}, after=${afterText}, delta=${deltaText}`,
       );
-      if (relayAndPerHost) {
-        console.log(
-          `Per-host GET ?hostId=host-0 (${relayAndPerHost.rowsPerHost.toLocaleString('en-US')} rows): `
-          + `${relayAndPerHost.perHostGetMs.toFixed(1)} ms (block ${relayAndPerHost.perHostGetBlockMs.toFixed(1)} ms), `
-          + `${(relayAndPerHost.perHostGetBytes / (1024 * 1024)).toFixed(2)} MiB (${relayAndPerHost.perHostGetBytes.toLocaleString('en-US')} B)`,
-        );
-        console.log(
-          `Relayed delta events (1 host, ${relayAndPerHost.runningTasks} running tasks, ${relayAndPerHost.relayedEvents} events): `
-          + `${relayAndPerHost.relayEventsPerSec.toFixed(0)} events/s, ${relayAndPerHost.relayPerEventUs.toFixed(1)} µs/event`,
-        );
-      }
+      console.log(
+        `Per-host GET ?hostId=host-0 (${relayAndPerHost.rowsPerHost.toLocaleString('en-US')} rows): `
+        + `${relayAndPerHost.perHostGetMs.toFixed(1)} ms (block ${relayAndPerHost.perHostGetBlockMs.toFixed(1)} ms), `
+        + `${(relayAndPerHost.perHostGetBytes / (1024 * 1024)).toFixed(2)} MiB (${relayAndPerHost.perHostGetBytes.toLocaleString('en-US')} B)`,
+      );
+      console.log(
+        `Relayed delta events (1 host, ${relayAndPerHost.runningTasks} running tasks, ${relayAndPerHost.relayedEvents} events): `
+        + `${relayAndPerHost.relayEventsPerSec.toFixed(0)} events/s, ${relayAndPerHost.relayPerEventUs.toFixed(1)} µs/event`,
+      );
     }
   } finally {
     httpClient.close();

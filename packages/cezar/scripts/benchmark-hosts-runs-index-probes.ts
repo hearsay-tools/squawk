@@ -156,14 +156,17 @@ export function createIsolatedHttpClient(): IsolatedHttpClient {
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   let buf = '';
+  let terminalError: Error | undefined;
   const pending: Array<{ resolve: (result: IsolatedHttpResult) => void; reject: (err: Error) => void }> = [];
   const failAllPending = (reason: string) => {
+    if (!terminalError) terminalError = new Error(reason);
     while (pending.length > 0) {
-      pending.shift()!.reject(new Error(reason));
+      pending.shift()!.reject(terminalError);
     }
   };
   child.on('error', (err) => failAllPending(`Isolated HTTP client error: ${err.message}`));
   child.on('exit', (code, signal) => failAllPending(`Isolated HTTP client exited (code=${code}, signal=${signal})`));
+  child.stdin.on('error', (err) => failAllPending(`Isolated HTTP client stdin error: ${err.message}`));
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk: string) => {
     buf += chunk;
@@ -182,15 +185,21 @@ export function createIsolatedHttpClient(): IsolatedHttpClient {
   return {
     get(url: string, options?: { countRuns?: boolean }) {
       return new Promise((resolve, reject) => {
-        if (child.exitCode !== null) {
-          reject(new Error(`Isolated HTTP client exited early with code ${child.exitCode}`));
+        if (terminalError || child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed) {
+          reject(
+            terminalError
+            ?? new Error(`Isolated HTTP client exited early (code=${child.exitCode}, signal=${child.signalCode})`),
+          );
           return;
         }
         pending.push({ resolve, reject });
-        child.stdin.write(`${JSON.stringify({ url, countRuns: Boolean(options?.countRuns) })}\n`);
+        child.stdin.write(`${JSON.stringify({ url, countRuns: Boolean(options?.countRuns) })}\n`, (err) => {
+          if (err) failAllPending(`Isolated HTTP client stdin write failed: ${err.message}`);
+        });
       });
     },
     close() {
+      failAllPending('Isolated HTTP client closed');
       child.stdin.end();
       child.kill();
     },
