@@ -26,13 +26,14 @@ Read queue membership separately with GraphQL (the `gh pr view --json` field lis
 does not include it):
 
 ```bash
-gh api graphql -f owner='<owner>' -f repo='<repo>' -F number=<n> -f query='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){id headRefOid isInMergeQueue mergeQueueEntry{state headCommit{oid}} autoMergeRequest{enabledAt}}}}' --jq '.data.repository.pullRequest'
+gh api graphql -f owner='<owner>' -f repo='<repo>' -F number=<n> -f query='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){id headRefOid isInMergeQueue mergeQueueEntry{state} autoMergeRequest{enabledAt}}}}' --jq '.data.repository.pullRequest'
 ```
 
 This query also confirms a merge command. After `gh pr merge`, run it before
-you register a merge wait. The command took effect when `isInMergeQueue` is
-true and `mergeQueueEntry.headCommit.oid` is the head you merged, or when
-`autoMergeRequest` is set and `headRefOid` is that head. Then register the
+you register a merge wait. The command took effect when `headRefOid` is
+the head you merged and either `isInMergeQueue` is true or `autoMergeRequest`
+is set. `mergeQueueEntry` has its own head commit: the queue's merge-group
+commit, not the PR head, so do not compare it. Then register the
 wait. `gh` output alone does not decide it: a warning line, or `already
 queued to merge`, can come with a queued PR. When neither holds, read the
 command's error and act on it.
