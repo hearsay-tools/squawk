@@ -122,6 +122,17 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     browser.fill('[data-slot="composer"] textarea', draftText)
     browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Start task"]'); return b !== null && !b.hasAttribute('disabled'); })()`)
 
+    // Verify every agent-option pill keeps its field label at 1440px (no duplicate bare labels).
+    const pillLabels = browser.waitForValue(`(() => {
+      const slots = ['run-on-pill', 'runner-pill', 'model-pill', 'effort-pill'];
+      const found = slots.map((s) => document.querySelector('[data-slot="' + s + '"]')?.textContent?.trim() ?? null);
+      return found.every(Boolean) ? found : null;
+    })()`) as string[]
+    expect(pillLabels[0]).toContain('Run on · This server')
+    expect(pillLabels[1]).toContain('Runner ·')
+    expect(pillLabels[2]).toContain('Model ·')
+    expect(pillLabels[3]).toContain('Effort ·')
+
     // Open Run on and verify connected + disabled offline host with HostStatePill.
     browser.click('[data-slot="run-on-pill"]')
     const menuState = browser.waitForValue(`(() => {
@@ -151,10 +162,12 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     expect(arrivedDraft).toBe(draftText)
     expect(browser.count('[data-slot="run-on-pill"]')).toBe(0)
 
-    // Wait for composer readiness and start the task on the host.
+    // Wait for workflows/skills and composer readiness before starting the task on the host.
     browser.waitForFunction(`(() => {
+      const s = document.querySelector('[aria-label="Choose a skill or workflow"]');
       const b = document.querySelector('[aria-label="Start task"]');
-      return b !== null && !b.hasAttribute('disabled');
+      return s !== null && !s.hasAttribute('disabled') && !s.textContent?.includes('…')
+        && b !== null && !b.hasAttribute('disabled');
     })()`)
     browser.click('[aria-label="Start task"]')
     browser.waitForFunction(`location.pathname.startsWith('/h/remote-b/p/${remoteProjectId}/tasks/')`)
@@ -173,5 +186,71 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
       return t && !t.disabled ? t.value : null;
     })()`)
     expect(rootValue).toBe('')
+  }, 120_000)
+
+  it('shows the arrival dialog on the host when a host draft exists, returns to root on Cancel, and merges on Append', async () => {
+    const existingHostDraft = 'Existing unsent draft on remote'
+    const movedRootDraft = 'New draft typed on root'
+
+    // Seed an unsent draft on the remote host via its own composer.
+    browser.goto(`${mainOrigin}/h/remote-b/p/${remoteProjectId}/new`)
+    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Choose a skill or workflow"]'); return b !== null && !b.hasAttribute('disabled') && !b.textContent?.includes('…'); })()`)
+    browser.click('[data-slot="composer"] textarea')
+    browser.fill('[data-slot="composer"] textarea', existingHostDraft)
+    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Start task"]'); return b !== null && !b.hasAttribute('disabled'); })()`)
+
+    // Type a draft at the root and pick Remote Lab.
+    browser.goto(`${mainOrigin}/p/${mainProjectId}/new`)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-on-pill"]') !== null`)
+    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Choose a skill or workflow"]'); return b !== null && !b.hasAttribute('disabled') && !b.textContent?.includes('…'); })()`)
+    browser.click('[data-slot="composer"] textarea')
+    browser.fill('[data-slot="composer"] textarea', movedRootDraft)
+    browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Start task"]'); return b !== null && !b.hasAttribute('disabled'); })()`)
+
+    browser.click('[data-slot="run-on-pill"]')
+    browser.waitForFunction(`document.querySelector('[data-testid="run-on-pill-menu"]') !== null`)
+    browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
+    browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/new'`)
+
+    // Arrival dialog opens with focus on Cancel.
+    const dialogCheck = browser.waitForValue(`(() => {
+      const d = document.querySelector('[data-slot="run-on-arrival-dialog"]');
+      if (!d) return null;
+      const cancel = d.querySelector('[data-slot="run-on-cancel"]');
+      return { text: d.textContent ?? '', cancelFocused: document.activeElement === cancel };
+    })()`) as { text: string; cancelFocused: boolean }
+    expect(dialogCheck.text).toContain(existingHostDraft)
+    expect(dialogCheck.cancelFocused).toBe(true)
+
+    // Cancel discards handoff and returns to root with root draft intact.
+    browser.click('[data-slot="run-on-cancel"]')
+    browser.waitForFunction(`location.pathname === '/p/${mainProjectId}/new'`)
+    const keptRoot = browser.waitForValue(`(() => {
+      const t = document.querySelector('[data-slot="composer"] textarea');
+      return t && !t.disabled ? t.value : null;
+    })()`)
+    expect(keptRoot).toBe(movedRootDraft)
+
+    // Pick Remote Lab again and choose Append.
+    browser.waitForFunction(`document.querySelector('[data-slot="run-on-pill"]') !== null`)
+    browser.click('[data-slot="run-on-pill"]')
+    browser.waitForFunction(`document.querySelector('[data-testid="run-on-pill-menu"]') !== null`)
+    browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
+    browser.waitForFunction(`document.querySelector('[data-slot="run-on-arrival-dialog"]') !== null`)
+    browser.click('[data-slot="run-on-append"]')
+
+    const appended = browser.waitForValue(`(() => {
+      if (document.querySelector('[data-slot="run-on-arrival-dialog"]')) return null;
+      return document.querySelector('[data-slot="composer"] textarea')?.value || null;
+    })()`)
+    expect(appended).toBe(`${existingHostDraft}\n\n${movedRootDraft}`)
+
+    // Root draft is now cleared.
+    browser.goto(`${mainOrigin}/p/${mainProjectId}/new`)
+    const clearedRoot = browser.waitForValue(`(() => {
+      const t = document.querySelector('[data-slot="composer"] textarea');
+      return t && !t.disabled ? t.value : null;
+    })()`)
+    expect(clearedRoot).toBe('')
   }, 120_000)
 })

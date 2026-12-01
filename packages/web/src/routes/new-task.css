@@ -77,12 +77,11 @@
   [data-route='new'] .new-task-agent-options { grid-template-columns: max-content minmax(0, 1fr) max-content; }
   [data-route='new'] .new-task-agent-options:not(:has([data-slot='runner-pill'])) { grid-template-columns: minmax(0, 1fr) max-content; }
   [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { grid-column: auto; grid-row: auto; }
-  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='run-on-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='run-on-pill'])) { grid-column: 1 / -1; grid-row: 1; }
-}
-@container new-task-agent-options (min-width: 680px) {
-  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) { grid-template-columns: max-content max-content minmax(0, 1fr) max-content; }
-  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']):not(:has([data-slot='runner-pill'])) { grid-template-columns: max-content minmax(0, 1fr) max-content; }
-  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='run-on-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='run-on-pill'])) { grid-column: auto; grid-row: auto; }
+  /* When Run on is present, wrap onto a second row instead of forcing four pills onto one narrow
+     line (which caused PickerPillGroup to drop field labels and leave duplicate "Runner default" text). */
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) { display: flex; flex-wrap: wrap; align-items: center; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > * { flex: 0 0 auto; width: auto; max-width: 100%; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='model-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='model-pill'])) { flex: 1 0 auto; }
 }
 @container new-task-agent-options (max-width: 549.99px) {
   [data-route='new'] .new-task-agent-options { grid-template-columns: max-content minmax(0, 1fr); }

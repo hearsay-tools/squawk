@@ -117,8 +117,10 @@ export type HostDraftHandoffMode = 'replace' | 'append'
 
 export interface HostDraftHandoff {
   text: string
-  mode: HostDraftHandoffMode
-  confirmedOverwrite: boolean
+  /** Root composer's draft storage scope (`null` for the boot project, else project id). */
+  rootProjectId: string | null
+  /** Root composer's URL project id so Cancel on the host can fall back when history is empty. */
+  rootUrlProjectId: string | null
 }
 
 function handoffStorageKey(hostId: string, projectId: string): string {
@@ -130,27 +132,39 @@ function parseHandoff(raw: string | null): HostDraftHandoff | null {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>
     if (!parsed || typeof parsed !== 'object') return null
-    if (typeof parsed.text !== 'string' || parsed.text === '') return null
-    if (parsed.mode !== 'replace' && parsed.mode !== 'append') return null
-    if (typeof parsed.confirmedOverwrite !== 'boolean') return null
+    if (typeof parsed.text !== 'string' || parsed.text.trim() === '') return null
+    if (parsed.rootProjectId !== null && typeof parsed.rootProjectId !== 'string') return null
+    if (parsed.rootUrlProjectId !== null && typeof parsed.rootUrlProjectId !== 'string') return null
     return {
       text: parsed.text,
-      mode: parsed.mode,
-      confirmedOverwrite: parsed.confirmedOverwrite,
+      rootProjectId: parsed.rootProjectId,
+      rootUrlProjectId: parsed.rootUrlProjectId,
     }
   } catch {
     return null
   }
 }
 
-/** Read an existing unsent draft's text for a remote host's project from `localStorage`. */
-export function readRemoteHostDraftText(hostId: string, projectId: string): string {
-  const key = hostScopedStorageKey(hostId, `${STORAGE_KEY}:${projectId}`)
+/**
+ * Remove every cross-host handoff in `sessionStorage` that is not targeted at
+ * `(activeHostId, urlProjectId)`. Called on every composer mount so an unconsumed handoff
+ * (e.g. after a dead host, unknown project, or Back) never applies later.
+ */
+export function clearForeignHostDraftHandoffs(
+  activeHostId: string | null,
+  urlProjectId: string | undefined,
+): void {
+  const keepKey = activeHostId !== null && urlProjectId !== undefined
+    ? handoffStorageKey(activeHostId, urlProjectId)
+    : null
   try {
-    const raw = localStorage.getItem(key)
-    return raw ? normalize(JSON.parse(raw)).text : ''
+    for (const key of Object.keys(sessionStorage)) {
+      if (key !== keepKey && matchesHostStorageKey(key, HANDOFF_STORAGE_KEY, true)) {
+        sessionStorage.removeItem(key)
+      }
+    }
   } catch {
-    return ''
+    // ignore when sessionStorage is unavailable
   }
 }
 
@@ -164,6 +178,7 @@ export function writeVerifiedHostDraftHandoff(
   projectId: string,
   handoff: HostDraftHandoff,
 ): boolean {
+  clearForeignHostDraftHandoffs(hostId, projectId)
   const key = handoffStorageKey(hostId, projectId)
   try {
     sessionStorage.setItem(key, JSON.stringify(handoff))
@@ -171,8 +186,8 @@ export function writeVerifiedHostDraftHandoff(
     if (
       verified !== null &&
       verified.text === handoff.text &&
-      verified.mode === handoff.mode &&
-      verified.confirmedOverwrite === handoff.confirmedOverwrite
+      verified.rootProjectId === handoff.rootProjectId &&
+      verified.rootUrlProjectId === handoff.rootUrlProjectId
     ) {
       return true
     }
@@ -188,7 +203,7 @@ export function writeVerifiedHostDraftHandoff(
   }
 }
 
-/** Pure read of a pending cross-host handoff (StrictMode-safe; call `clearHostDraftHandoff` in an effect). */
+/** Pure read of a pending cross-host handoff (StrictMode-safe; call `clearHostDraftHandoff` after durable save). */
 export function peekHostDraftHandoff(hostId: string, projectId: string): HostDraftHandoff | null {
   try {
     return parseHandoff(sessionStorage.getItem(handoffStorageKey(hostId, projectId)))
@@ -197,7 +212,7 @@ export function peekHostDraftHandoff(hostId: string, projectId: string): HostDra
   }
 }
 
-/** Remove a consumed cross-host handoff from `sessionStorage`. */
+/** Remove a consumed or cancelled cross-host handoff from `sessionStorage`. */
 export function clearHostDraftHandoff(hostId: string, projectId: string): void {
   try {
     sessionStorage.removeItem(handoffStorageKey(hostId, projectId))
@@ -206,23 +221,25 @@ export function clearHostDraftHandoff(hostId: string, projectId: string): void {
   }
 }
 
-/** Merge a cross-host handoff into the target host's own draft without altering host-owned settings. */
-export function mergeHandoffIntoDraft(
-  existing: NewTaskDraft,
-  handoff: HostDraftHandoff,
-): { draft: NewTaskDraft; preservedExisting: boolean } {
-  if (existing.text.trim() === '') {
-    return { draft: { ...existing, text: handoff.text }, preservedExisting: false }
+/**
+ * Clear the root composer's draft text after the target host has durably stored it, and ONLY if
+ * the root draft text still matches `movedText` (preserving concurrent edits and root's chosen
+ * skill/workflow).
+ */
+export function clearRootDraftIfUnchanged(rootProjectId: string | null, movedText: string): void {
+  const base = rootProjectId === null ? STORAGE_KEY : `${STORAGE_KEY}:${rootProjectId}`
+  const key = hostScopedStorageKey(null, base)
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return
+    const parsed = normalize(JSON.parse(raw))
+    if (parsed.text !== movedText) return
+    const cleared: NewTaskDraft = { ...parsed, text: '' }
+    localStorage.setItem(key, JSON.stringify(cleared))
+    if (cache.has(key)) cache.set(key, cleared)
+  } catch {
+    // ignore storage failure; root draft stays intact rather than throwing on arrival
   }
-  if (handoff.mode === 'append') {
-    return { draft: { ...existing, text: `${existing.text}\n\n${handoff.text}` }, preservedExisting: false }
-  }
-  if (handoff.confirmedOverwrite) {
-    return { draft: { ...existing, text: handoff.text }, preservedExisting: false }
-  }
-  // An unmanaged host whose boot project used the bare key could hold an uninspected draft:
-  // preserve both instead of silently overwriting.
-  return { draft: { ...existing, text: `${existing.text}\n\n${handoff.text}` }, preservedExisting: true }
 }
 
 /**
@@ -283,17 +300,28 @@ export function draftRevision(projectId: string | null = null): number {
   return revisions.get(storageKey(projectId)) ?? 0
 }
 
+function readDraftFromStorage(key: string): NewTaskDraft {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? normalize(JSON.parse(raw)) : { ...EMPTY }
+  } catch {
+    return { ...EMPTY } // private mode / bad JSON — start clean, still works this session
+  }
+}
+
 export function readDraft(projectId: string | null = null): NewTaskDraft {
   const key = storageKey(projectId)
   const cached = cache.get(key)
   if (cached) return { ...cached }
-  let draft: NewTaskDraft
-  try {
-    const stored = localStorage.getItem(key)
-    draft = stored ? normalize(JSON.parse(stored)) : { ...EMPTY }
-  } catch {
-    draft = { ...EMPTY } // private mode / bad JSON — start clean, still works this session
-  }
+  const draft = readDraftFromStorage(key)
+  cache.set(key, draft)
+  return { ...draft }
+}
+
+/** Read the live draft directly from `localStorage`, refreshing the in-memory cache so cross-tab edits are seen. */
+export function readFreshDraft(projectId: string | null = null): NewTaskDraft {
+  const key = storageKey(projectId)
+  const draft = readDraftFromStorage(key)
   cache.set(key, draft)
   return { ...draft }
 }
@@ -311,6 +339,24 @@ export function writeDraft(next: NewTaskDraft, projectId: string | null = null):
   }
 }
 
+/**
+ * Attempt to persist `next` to `localStorage` without overwriting the in-memory cache on failure.
+ * Returns `true` only when `localStorage.setItem` succeeded.
+ */
+export function persistDraft(next: NewTaskDraft, projectId: string | null = null): boolean {
+  const key = storageKey(projectId)
+  try {
+    localStorage.setItem(key, JSON.stringify(next))
+  } catch {
+    stored.set(key, false)
+    return false
+  }
+  revisions.set(key, draftRevision(projectId) + 1)
+  cache.set(key, { ...next })
+  stored.set(key, true)
+  return true
+}
+
 /** True when the last write of this draft reached localStorage, so a reload restores it. The
  *  reload-on-upgrade guard trusts the draft's text only then. */
 export function draftStored(projectId: string | null = null): boolean {
@@ -326,11 +372,6 @@ export function draftStored(projectId: string | null = null): boolean {
  *  skill; picking one again is one click. */
 export function clearStartedDraft(projectId: string | null = null, expectedRevision?: number): void {
   if (expectedRevision !== undefined && draftRevision(projectId) !== expectedRevision) return
-  writeDraft({ ...readDraft(projectId), text: '', source: null }, projectId)
-}
-
-/** After moving a draft to another host: clear the moved text and task source, keeping sticky local settings. */
-export function clearMovedDraft(projectId: string | null = null): void {
   writeDraft({ ...readDraft(projectId), text: '', source: null }, projectId)
 }
 

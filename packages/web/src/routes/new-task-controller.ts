@@ -1,6 +1,6 @@
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 
 import { createRun, postPlan, putUiState } from '@/api/client'
 import { useRunnerAvailability } from '@/api/agent-accounts'
@@ -25,24 +25,30 @@ import {
   resolveAutoApply,
 } from '@/lib/prompt-templates'
 import { useWebhooksAvailability } from '@/lib/capabilities'
-import { getActiveHostId } from '@/lib/host-context'
+import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import { taskWebhooks } from '@/lib/webhook'
 import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
 import {
+  clearForeignHostDraftHandoffs,
   clearHostDraftHandoff,
-  clearMovedDraft,
+  clearRootDraftIfUnchanged,
   clearStartedDraft,
   draftRevision,
-  mergeHandoffIntoDraft,
+  draftStored,
   peekHostDraftHandoff,
+  persistDraft,
   readDraft,
+  readFreshDraft,
   resolveComposerRunMode,
   writeDraft,
+  type HostDraftHandoff,
+  type HostDraftHandoffMode,
   type NewTaskDraft,
 } from './new-task-draft'
+import { navigateBackToRoot } from './new-task-run-on'
 import {
   buildCreateRunBody,
   withNotify,
@@ -79,28 +85,59 @@ function linkedRunnerPatch(runner: Runner, account: string | undefined, stored: 
   return { runner, agentProfile: account || null, ...(runner !== stored ? { model: null, effort: null } : {}) }
 }
 
+export interface PendingHostArrival {
+  hostId: string
+  projectId: string
+  handoff: HostDraftHandoff
+}
+
+const ARRIVAL_STORAGE_ERROR =
+  'Could not save the moved draft in browser storage. Your draft is still kept on the main server.'
+
+function applyArrivalMode(existing: NewTaskDraft, handoff: HostDraftHandoff, mode: HostDraftHandoffMode): NewTaskDraft {
+  if (mode === 'append') {
+    const text = existing.text.trim() === '' ? handoff.text : `${existing.text}\n\n${handoff.text}`
+    return { ...existing, text }
+  }
+  return { ...existing, text: handoff.text, source: null }
+}
+
+function finalizeHandoff(arrival: PendingHostArrival): void {
+  clearHostDraftHandoff(arrival.hostId, arrival.projectId)
+  clearRootDraftIfUnchanged(arrival.handoff.rootProjectId, arrival.handoff.text)
+}
+
 function initialDraft(
   draftProjectId: string | null,
   urlProjectId: string | undefined,
   deepLink: NewTaskParams,
-): { draft: NewTaskDraft; handoffConsumed: boolean; preservedExisting: boolean } {
-  const stored = readDraft(draftProjectId)
+): {
+  draft: NewTaskDraft
+  autoTake: PendingHostArrival | null
+  pendingArrival: PendingHostArrival | null
+} {
   const activeHostId = getActiveHostId()
   const handoff = activeHostId !== null && urlProjectId !== undefined
     ? peekHostDraftHandoff(activeHostId, urlProjectId)
     : null
-  const merged = handoff ? mergeHandoffIntoDraft(stored, handoff) : { draft: stored, preservedExisting: false }
+  const stored = handoff ? readFreshDraft(draftProjectId) : readDraft(draftProjectId)
+  const arrival: PendingHostArrival | null = handoff && activeHostId !== null && urlProjectId !== undefined
+    ? { hostId: activeHostId, projectId: urlProjectId, handoff }
+    : null
+  const autoTake = arrival && stored.text.trim() === '' ? arrival : null
+  const pendingArrival = arrival && stored.text.trim() !== '' ? arrival : null
+  const base = autoTake ? applyArrivalMode(stored, autoTake.handoff, 'replace') : stored
   return {
     draft: {
-      ...merged.draft,
-      ...(deepLink.runner !== undefined ? linkedRunnerPatch(deepLink.runner, deepLink.account, merged.draft.runner) : {}),
+      ...base,
+      ...(deepLink.runner !== undefined ? linkedRunnerPatch(deepLink.runner, deepLink.account, base.runner) : {}),
       ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
       ...(deepLink.skill !== ''
         ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
         : {}),
     },
-    handoffConsumed: handoff !== null,
-    preservedExisting: merged.preservedExisting,
+    autoTake,
+    pendingArrival,
   }
 }
 
@@ -114,26 +151,40 @@ export function useNewTaskDraft(
   linkedRunner?: Runner,
   urlProjectId?: string,
 ) {
-  const [{ draft: initial, handoffConsumed, preservedExisting }] = useState(() =>
+  const [{ draft: initial, autoTake, pendingArrival: initialArrival }] = useState(() =>
     initialDraft(draftProjectId, urlProjectId, deepLink),
   )
   const [draft, setDraft] = useState<NewTaskDraft>(initial)
+  const [pendingArrival, setPendingArrival] = useState<PendingHostArrival | null>(initialArrival)
+  const [arrivalError, setArrivalError] = useState<string | null>(null)
+  const [submittingDraft, setSubmittingDraft] = useState(false)
   const currentDraft = useRef(draft)
-  const handoffCleaned = useRef(false)
+  const autoTakeDone = useRef(false)
+  const unpersistedArrival = useRef<PendingHostArrival | null>(null)
+  const clearArrivalError = useCallback(() => setArrivalError(null), [])
+
   useEffect(() => {
-    // Claim this mounted draft even when its text matches the previous visit.
-    writeDraft(currentDraft.current, draftProjectId)
-    if (handoffConsumed && !handoffCleaned.current) {
-      handoffCleaned.current = true
-      const activeHostId = getActiveHostId()
-      if (activeHostId !== null && urlProjectId !== undefined) {
-        clearHostDraftHandoff(activeHostId, urlProjectId)
+    clearForeignHostDraftHandoffs(getActiveHostId(), urlProjectId)
+    if (autoTake !== null) {
+      if (autoTakeDone.current) return
+      writeDraft(currentDraft.current, draftProjectId)
+      if (draftStored(draftProjectId)) {
+        autoTakeDone.current = true
+        unpersistedArrival.current = null
+        finalizeHandoff(autoTake)
+        setArrivalError(null)
+      } else {
+        unpersistedArrival.current = autoTake
+        setArrivalError(ARRIVAL_STORAGE_ERROR)
       }
-      if (preservedExisting) {
-        toast('Added moved draft to the existing draft on this host.')
-      }
+      return
     }
-  }, [draftProjectId, handoffConsumed, preservedExisting, urlProjectId])
+    if (initialArrival === null) {
+      // Claim this mounted draft even when its text matches the previous visit.
+      writeDraft(currentDraft.current, draftProjectId)
+    }
+  }, [autoTake, draftProjectId, initialArrival, urlProjectId])
+
   const submissionPending = useRef(false)
   const mounted = useRef(true)
   useEffect(() => {
@@ -146,6 +197,12 @@ export function useNewTaskDraft(
     currentDraft.current = next
     // Dictation can edit and submit in one event. Persist before submit captures its revision.
     writeDraft(next, draftProjectId)
+    if (unpersistedArrival.current && draftStored(draftProjectId)) {
+      finalizeHandoff(unpersistedArrival.current)
+      unpersistedArrival.current = null
+      autoTakeDone.current = true
+      setArrivalError(null)
+    }
     setDraft(next)
   }
   const runnerPending = useRef(deepLink.runner === undefined)
@@ -159,18 +216,59 @@ export function useNewTaskDraft(
   // A suspended thread transition can return to this same mounted form. Clear it too.
   const clearStarted = (expectedRevision: number) => {
     if (draftRevision(draftProjectId) !== expectedRevision) return
+    if (unpersistedArrival.current) {
+      finalizeHandoff(unpersistedArrival.current)
+      unpersistedArrival.current = null
+      autoTakeDone.current = true
+    }
     clearStartedDraft(draftProjectId, expectedRevision)
     const next = readDraft(draftProjectId)
     currentDraft.current = next
     if (mounted.current) setDraft(next)
   }
-  const clearMoved = () => {
-    clearMovedDraft(draftProjectId)
-    const next = readDraft(draftProjectId)
+  const confirmArrival = useCallback((mode: HostDraftHandoffMode) => {
+    if (!pendingArrival) return
+    const fresh = readFreshDraft(draftProjectId)
+    const next = applyArrivalMode(fresh, pendingArrival.handoff, mode)
+    if (!persistDraft(next, draftProjectId)) {
+      setPendingArrival(null)
+      setArrivalError(ARRIVAL_STORAGE_ERROR)
+      return
+    }
     currentDraft.current = next
-    if (mounted.current) setDraft(next)
+    setDraft(next)
+    finalizeHandoff(pendingArrival)
+    setPendingArrival(null)
+    setArrivalError(null)
+  }, [draftProjectId, pendingArrival])
+  const cancelArrival = useCallback(() => {
+    if (!pendingArrival) return
+    const fallback = pendingArrival.handoff.rootUrlProjectId
+      ? hostNewTaskHref(null, pendingArrival.handoff.rootUrlProjectId)
+      : '/new'
+    clearHostDraftHandoff(pendingArrival.hostId, pendingArrival.projectId)
+    setPendingArrival(null)
+    navigateBackToRoot(fallback)
+  }, [pendingArrival])
+  const onPendingChange = useCallback((pending: boolean) => {
+    submissionPending.current = pending
+    setSubmittingDraft(pending)
+    if (pending) setArrivalError(null)
+  }, [])
+  return {
+    draft,
+    update,
+    clearStarted,
+    submissionPending,
+    submittingDraft,
+    onPendingChange,
+    mounted,
+    pendingArrival,
+    arrivalError,
+    clearArrivalError,
+    confirmArrival,
+    cancelArrival,
   }
-  return { draft, update, clearStarted, clearMoved, submissionPending, mounted }
 }
 
 /** The skill/workflow picker's catalog and the draft's resolved pick. */
