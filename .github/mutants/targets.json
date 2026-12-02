@@ -35,8 +35,15 @@
     "guards": [
       "pruneOrphansLocked",
       "deleteKeptOrphanBranch",
-      "branchesInUse",
-      "retainingRef"
+      "branchesInUse"
+    ]
+  },
+  "packages/cezar/src/branch-keepers.ts": {
+    "tier": "guards",
+    "guards": [
+      "retainingRef",
+      "branchKeepers",
+      "contentWitness"
     ]
   },
   "packages/web/src/routes/task-thread/preview/use-preview-pane-transport.ts": {

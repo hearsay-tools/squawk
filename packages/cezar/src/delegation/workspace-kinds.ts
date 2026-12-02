@@ -22,6 +22,10 @@ export type WorkspaceRemoval = {
   waitMs?: number;
   /** Delete the worker's uncommitted changes and unlanded commits instead of refusing (hearsay-tools/squawk#3553). */
   discardWork?: boolean;
+  /** Count a commit as landed when a candidate ref holds its changes, though no ref contains it.
+   *  Only an explicit destroy asks for it; the family-end sweep keeps the exact-commit rule
+   *  (hearsay-tools/squawk#4659). */
+  landedContent?: boolean;
 };
 
 /** A new worker's id and baseline, and the run that spawns it with the directory that run works in. */
@@ -55,8 +59,8 @@ export interface WorkspaceKind {
   changeReport(dataDir: string, run: RunRecord, target: WorkspaceReportTarget): Promise<WorkerChangeReport | undefined>;
   /** Runs `config`, the project's `worktreeTeardown` value, before a destroy. Returns why it failed, if it did. */
   teardown(repoRoot: string, config: unknown, workspace: WorkerWorkspace): Promise<string | undefined>;
-  /** The work a destroy would delete, read without changing anything; undefined when there is none
-   *  or the kind deletes no work. Throws when it cannot be read. */
+  /** The work an explicit destroy would delete, read without changing anything; undefined when
+   *  there is none or the kind deletes no work. Throws when it cannot be read. */
   work(repoRoot: string, workspace: WorkerWorkspace): Promise<WorkerDestroyWork | undefined>;
   /** Removes the workspace's resources and reports the ones that remain. Refuses, naming it, to
    *  delete work unless `removal.discardWork` allows it. */
@@ -110,9 +114,9 @@ const isolated: WorkspaceKind = {
   async work(repoRoot, workspace) {
     return (await import('./workspace-work.ts')).workspaceWork(repoRoot, ownedWorkspace(workspace));
   },
-  async remove(repoRoot, workspace, { previewHost, assertCurrent, assertUnheld, waitMs, discardWork }) {
+  async remove(repoRoot, workspace, { previewHost, assertCurrent, assertUnheld, waitMs, discardWork, landedContent }) {
     return (await import('./owned-workspace-release.ts')).releaseThenRemoveOwnedWorkspace({ previewHost }, repoRoot, ownedWorkspace(workspace), assertCurrent, assertUnheld,
-      { ...(waitMs === undefined ? {} : { waitMs }), ...(discardWork ? { discardWork } : {}) });
+      { ...(waitMs === undefined ? {} : { waitMs }), ...(discardWork ? { discardWork } : {}), ...(landedContent ? { landedContent } : {}) });
   },
 };
 

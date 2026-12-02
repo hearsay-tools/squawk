@@ -1,6 +1,7 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 // hearsay-tools/squawk#3553: an explicit destroy of a worker that holds work refuses before it
 // changes anything; `discardWork` deletes the work, and the pending destroy keeps that approval.
+import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,11 +18,35 @@ describe('explicit destroy of a worker that holds work', { timeout: 30_000 }, ()
     writeFileSync(join(workspace.path, 'notes.txt'), 'unsaved');
     const status = f.store.getRun(workerId)!.status;
     const result = await f.service.destroy(f.caller, { workerId });
-    expect(result).toMatchObject({ state: 'incomplete', remaining: ['process', 'worktree', 'branch'], work: { uncommittedFiles: 1, commits: 0 } });
+    // A settled worker has no process left: the refusal names only its worktree and branch (hearsay-tools/squawk#4659).
+    expect(result).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'], work: { uncommittedFiles: 1, commits: 0 } });
     expect(result.error).toMatch(/^Worker [0-9a-f]{8} holds work destroy would delete: 1 uncommitted file\. .*--discard-work/);
     expect(destroyOf(workerId)).toBeUndefined();
     expect(f.store.getRun(workerId)!.status).toBe(status);
     expect(existsSync(join(workspace.path, 'notes.txt'))).toBe(true);
+  });
+
+  it('keeps process in a refusal while the worker execution has not completed', async () => {
+    await cadence();
+    const { workerId, workspace } = await settled(false);
+    f.store.workerExecutions.commitWorkerExecutionStart(workerId);
+    writeFileSync(join(workspace.path, 'notes.txt'), 'unsaved');
+    expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['process', 'worktree', 'branch'],
+      work: { uncommittedFiles: 1, commits: 0 } });
+  });
+
+  it('destroys a worker whose commit another branch cherry-picked, without discardWork (hearsay-tools/squawk#4659)', async () => {
+    await cadence();
+    const { workerId, workspace } = await settled(false);
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+    writeFileSync(join(workspace.path, 'feature.txt'), 'feature');
+    git(workspace.path, 'add', 'feature.txt');
+    git(workspace.path, 'commit', '-qm', 'feature');
+    // Another branch holds the same change under a new SHA.
+    const picked = git(f.root, 'commit-tree', `${workspace.branch}^{tree}`, '-p', workspace.baselineSha, '-m', 'feature, cherry-picked');
+    git(f.root, 'branch', 'integration', picked);
+    expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(workspace.path)).toBe(false);
   });
 
   it('deletes the work with discardWork, through the human route too', async () => {

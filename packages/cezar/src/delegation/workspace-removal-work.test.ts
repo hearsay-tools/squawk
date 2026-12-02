@@ -36,9 +36,11 @@ describe('explicit destroy of a worker that holds work', { timeout: WORKSPACE_TE
   ])('refuses with %s, names it and keeps the worktree and branch', async (_name, change, expected) => {
     const { root, workspace } = await worker();
     await change(workspace.path);
-    expect(await workspaceWork(root, workspace)).toEqual(expected);
+    const work = await workspaceWork(root, workspace);
+    expect(work).toMatchObject(expected);
+    expect(work?.unreached?.length ?? 0).toBe(expected.commits);
     const result = await removeOwnedWorkspace(root, workspace);
-    expect(result).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'], work: expected, error: describeWork(workspace.ownerRunId, expected) });
+    expect(result).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'], work, error: describeWork(workspace.ownerRunId, work!) });
     expect(result.error).toContain('--discard-work');
     expect(existsSync(workspace.path)).toBe(true);
     expect(branchExists(root, workspace.branch)).toBe(true);
@@ -89,7 +91,7 @@ describe('explicit destroy of a worker that holds work', { timeout: WORKSPACE_TE
     const { root, workspace } = await worker();
     await writeFile(join(workspace.path, 'tracked.txt'), 'worker'); git(workspace.path, 'commit', '-qam', 'worker');
     git(root, 'worktree', 'remove', '--force', workspace.path);
-    const expected = { uncommittedFiles: 0, commits: 1 };
+    const expected = { uncommittedFiles: 0, commits: 1, unreached: [{ sha: git(root, 'rev-parse', workspace.branch), reflogOnly: false }] };
     expect(await workspaceWork(root, workspace)).toEqual(expected);
     expect(await removeOwnedWorkspace(root, workspace)).toMatchObject({ state: 'incomplete', remaining: ['branch'], work: expected,
       error: describeWork(workspace.ownerRunId, expected) });
@@ -132,8 +134,19 @@ describe('explicit destroy retries after a failed branch delete', { timeout: WOR
 describe('describeWork', () => {
   it('names each kind of work with its count and both ways forward', () => {
     expect(describeWork('12345678-aaaa-4bbb-8ccc-dddddddddddd', { uncommittedFiles: 1, commits: 3 })).toBe(
-      'Worker 12345678 holds work destroy would delete: 1 uncommitted file and 3 commits no other branch reaches. ' +
+      'Worker 12345678 holds work destroy would delete: 1 uncommitted file and 3 commits no other branch reaches or holds. ' +
+      'Fetch first if the commits landed upstream. ' +
       'Land or commit what you need and rerun destroy, or rerun destroy with --discard-work to delete it');
-    expect(describeWork('12345678-aaaa-4bbb-8ccc-dddddddddddd', { uncommittedFiles: 2, commits: 0 })).toContain(': 2 uncommitted files. ');
+    expect(describeWork('12345678-aaaa-4bbb-8ccc-dddddddddddd', { uncommittedFiles: 2, commits: 0 })).toBe(
+      'Worker 12345678 holds work destroy would delete: 2 uncommitted files. ' +
+      'Land or commit what you need and rerun destroy, or rerun destroy with --discard-work to delete it');
+  });
+
+  it('names the unreached commits by short SHA, marks reflog-only ones and counts the rest', () => {
+    const unreached = [{ sha: 'a'.repeat(40), reflogOnly: false }, { sha: 'b'.repeat(40), reflogOnly: true }];
+    expect(describeWork('12345678-aaaa-4bbb-8ccc-dddddddddddd', { uncommittedFiles: 0, commits: 5, unreached })).toContain(
+      ': 5 commits no other branch reaches or holds (aaaaaaaaa, bbbbbbbbb (reflog only) and 3 more). ');
+    expect(describeWork('12345678-aaaa-4bbb-8ccc-dddddddddddd', { uncommittedFiles: 0, commits: 2, unreached })).toContain(
+      '(aaaaaaaaa, bbbbbbbbb (reflog only)). ');
   });
 });

@@ -265,7 +265,10 @@ export class WorkerCleanup {
     const kind = workspaceKind(worker.delegation.workspace);
     const work = await kind.work(project.root, worker.delegation.workspace).catch(() => undefined);
     if (!work) return undefined;
-    return { workerId, state: 'incomplete', remaining: worker.delegation.destroy?.remaining ?? ['process', ...kind.destroyResources], work, error: describeWork(workerId, work) };
+    // A settled worker's processes ended with its execution: `process` is not left to destroy (hearsay-tools/squawk#4659).
+    const settled = project.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete';
+    const remaining = worker.delegation.destroy?.remaining ?? (settled ? [...kind.destroyResources] : ['process' as const, ...kind.destroyResources]);
+    return { workerId, state: 'incomplete', remaining, work, error: describeWork(workerId, work) };
   }
   /**
    * A worker's destroy first stops and destroys the workers it started, which work in its
@@ -389,7 +392,7 @@ export class WorkerCleanup {
         assertCurrent();
         // #781: release preview before the final check immediately preceding removal.
         result = await kind.remove(project.root, workspace, { previewHost: project.manager.previewHost, assertCurrent, assertUnheld: assertSafe,
-          ...(mode === 'manual' ? { waitMs: this.manualLockWait(startedAt) } : {}), ...(discardWork ? { discardWork } : {}) });
+          ...(mode === 'manual' ? { waitMs: this.manualLockWait(startedAt) } : {}), ...(discardWork ? { discardWork } : {}), landedContent: true });
       } catch (error) {
         result = { workerId, state: 'incomplete', remaining: resources,
           error: `Worker resources could not be verified: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}; cleanup will retry` };

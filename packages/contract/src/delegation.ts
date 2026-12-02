@@ -530,12 +530,18 @@ export const workerStopResultSchema = z.object({
 });
 export type WorkerStopResult = z.infer<typeof workerStopResultSchema>;
 
+/** At most this many unreached commits a destroy refusal names (hearsay-tools/squawk#4659). */
+export const WORKER_DESTROY_UNREACHED_MAX = 10;
+
 /** Work a destroy would delete (hearsay-tools/squawk#3553): files with uncommitted changes in the
  * worker directory (untracked included, ignored excluded), and commits on the worker branch, or
- * only in its reflog, that no other branch or remote-tracking ref reaches. */
+ * only in its reflog, that no other branch or remote-tracking ref reaches and whose changes no
+ * candidate ref already holds. `unreached` names the first of those commits, newest first, and
+ * marks the ones only the reflog keeps (hearsay-tools/squawk#4659). */
 export const workerDestroyWorkSchema = z.object({
   uncommittedFiles: z.number().int().nonnegative(),
   commits: z.number().int().nonnegative(),
+  unreached: z.array(z.object({ sha: commitShaSchema, reflogOnly: z.boolean() }).strict()).max(WORKER_DESTROY_UNREACHED_MAX).optional(),
 }).strict();
 export type WorkerDestroyWork = z.infer<typeof workerDestroyWorkSchema>;
 
