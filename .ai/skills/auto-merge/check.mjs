@@ -16,7 +16,7 @@
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
-import { matchesGlob } from 'node:path'
+import { isAbsolute, matchesGlob, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
@@ -241,6 +241,15 @@ export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 /** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say. */
 export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(path)?.why === 'gate or test harness'
 
+/** A planned file as a repository path, from a path relative to `cwd` or absolute. */
+export function repositoryPath(file, root, cwd = process.cwd()) {
+  const path = relative(root, resolve(cwd, file))
+  if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+    throw new Error(`${file} is outside the repository`)
+  }
+  return path.split(sep).join('/')
+}
+
 /** The --paths report for planned files. */
 export function plannedPaths(paths) {
   const lines = []
@@ -303,7 +312,8 @@ if (import.meta.main) {
     })
     if (values.paths) {
       if (positionals.length === 0) throw new Error('--paths needs at least one file')
-      const report = plannedPaths(positionals)
+      const root = git('rev-parse', '--show-toplevel').trim()
+      const report = plannedPaths(positionals.map((file) => repositoryPath(file, root)))
       console.log(report.text)
       process.exit(report.owner ? 1 : 0)
     }

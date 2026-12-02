@@ -189,7 +189,9 @@ test('editing an existing HSQ_* reference or a CEZ_MOCK_* variable still qualifi
 });
 
 // Runs check.mjs --paths on planned files, before any diff exists.
-const checkPaths = (...paths) => spawnSync(process.execPath, [script, '--paths', ...paths], { encoding: 'utf8' });
+const repoRoot = path.resolve(__dirname, '../..');
+const checkPathsIn = (cwd, ...paths) => spawnSync(process.execPath, [script, '--paths', ...paths], { cwd, encoding: 'utf8' });
+const checkPaths = (...paths) => checkPathsIn(repoRoot, ...paths);
 
 test('--paths asks for owner approval of a planned gate or AGENTS.md edit', () => {
   for (const planned of ['squeal.config.json', 'AGENTS.md']) {
@@ -210,4 +212,22 @@ test('--paths lists other never-list paths without asking for owner approval', (
 test('--paths with no path fails', () => {
   const result = checkPaths();
   assert.equal(result.status, 2, result.stdout + result.stderr);
+});
+
+test('--paths reads ./, absolute and subdirectory-relative paths as repository paths', () => {
+  for (const [cwd, planned] of [
+    [repoRoot, './AGENTS.md'],
+    [repoRoot, path.join(repoRoot, 'squeal.config.json')],
+    [path.join(repoRoot, 'packages'), '../squeal.config.json'],
+  ]) {
+    const result = checkPathsIn(cwd, planned);
+    assert.equal(result.status, 1, `${planned}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^- owner approval, .+: (AGENTS\.md|squeal\.config\.json)$/m);
+  }
+});
+
+test('--paths rejects a path outside the repository', () => {
+  const result = checkPaths('../outside.json');
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.ok(result.stdout.includes('outside the repository'), result.stdout);
 });
