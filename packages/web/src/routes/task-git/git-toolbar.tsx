@@ -41,7 +41,8 @@ export function GitToolbar({
   onAction,
 }: {
   bar: GitActionBar
-  /** The health input has reached this render, independently of action enablement. */
+  /** Health and the project registry (the forge inputs) have reached this render, independently
+   *  of action enablement. */
   healthReady?: boolean
   branch?: string | undefined
   stat?: DiffStat | undefined

@@ -1,4 +1,4 @@
-import type { ForgeInfo, RunRecord } from '@open-mercato/cezar-api-client'
+import type { ForgeInfo, ProjectListEntry, RunRecord } from '@open-mercato/cezar-api-client'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 
@@ -30,10 +30,11 @@ export interface GitActionState {
   changedFiles?: number | undefined
   /** The repo's remote from `/api/health` (`repo.remote`); undefined when none configured. */
   remote?: string | undefined
-  /** `/api/v1/health` `forge` — null means no supported forge remote (plain-git features only).
-   *  The DTO rather than a local copy: `available` is OPTIONAL there (absent until the
-   *  availability probe warms), and re-declaring it here is what hid that. */
-  forge: ForgeInfo | null
+  /** The forge of the task's OWN project, from `projectForgeInfo` — null means no supported
+   *  forge remote (plain-git features only); undefined means not known yet, and the server's
+   *  refusal on click explains it. `available` is OPTIONAL in the DTO (absent until a probe
+   *  answers), and absent is not `false`. */
+  forge: ForgeInfo | null | undefined
   /** `/api/health` `capabilities.localHandoff`. False (or unknown) = hosted mode: local-
    *  machine actions are HIDDEN entirely, never shown disabled. */
   cliHandoff?: false | undefined
@@ -91,11 +92,29 @@ function pushAction(state: GitActionState): GitAction {
   return { id: 'push', label: 'Push', enabled: true }
 }
 
-/** Why the forge cannot open a draft PR, or undefined when it can. The review strip's Draft PR
- *  reads it too, so it explains the same refusal before the click (hearsay-tools/squawk#4665). */
-export function draftPrForgeReason(forge: ForgeInfo | null): string | undefined {
+/**
+ * The forge state of one project (hearsay-tools/squawk#4684). The project list entry names the
+ * forge of every registered project; `/api/v1/health` `forge` describes only the boot project,
+ * so its availability applies to a task in the boot project alone. Undefined while the project
+ * is unknown (list not loaded, or not registered).
+ */
+export function projectForgeInfo(
+  project: Pick<ProjectListEntry, 'id' | 'forge'> | undefined,
+  bootProject: string | null | undefined,
+  healthForge: ForgeInfo | null | undefined,
+): ForgeInfo | null | undefined {
+  if (project === undefined) return undefined
+  if (project.forge === undefined) return null
+  if (project.id === bootProject && healthForge?.kind === project.forge) return healthForge
+  return { kind: project.forge }
+}
+
+/** Why the forge cannot open a draft PR, or undefined when it can or when that is not known yet
+ *  (the server's refusal then says why). The review strip's Draft PR reads it too, so both
+ *  explain the same refusal before the click (hearsay-tools/squawk#4665). */
+export function draftPrForgeReason(forge: ForgeInfo | null | undefined): string | undefined {
   if (forge === null) return 'Draft PR unavailable — no supported forge remote (GitHub) detected'
-  if (!forge.available) return `Draft PR unavailable — ${forge.reason ?? 'the forge is unreachable'}`
+  if (forge?.available === false) return `Draft PR unavailable — ${forge.reason ?? 'the forge is unreachable'}`
   return undefined
 }
 

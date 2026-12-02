@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
-import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
+import type { ApiRun, ChangesPayload, HealthResponse, ProjectsResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
+import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { makeProject } from '@/test/multi-host.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
 
@@ -60,6 +62,13 @@ const HEALTH: HealthResponse = {
   capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true, automations: false, preview: false },
 }
 
+/** The registry: the boot project (`default`) and its remote both on GitHub. */
+const PROJECTS: ProjectsResponse = {
+  projects: [makeProject('default', 'demo', { forge: 'github' })],
+  bootProject: 'default',
+  projectsDir: '/work',
+}
+
 /** The PROJECT-scoped `/repo` answer. The remote that gates Push is read from here rather than
  *  from `health.repo`, which describes the boot folder only (#791). */
 const REPO: RepoResponse = {
@@ -110,7 +119,8 @@ function stubFetch(overrides: Record<string, () => Response> = {}): SentRequest[
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const path = String(input).replace('?archived=recent', '')
+      // A scoped request (`/api/v1/p/<id>/…`) answers like the boot project's.
+      const path = String(input).replace('?archived=recent', '').replace(/^\/api\/v1\/p\/[^/]+\//, '/api/v1/')
       const method = init.method ?? 'GET'
       sent.push({ path, method, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined })
       const override = overrides[`${method} ${path}`]
@@ -119,6 +129,7 @@ function stubFetch(overrides: Record<string, () => Response> = {}): SentRequest[
       if (method === 'GET' && path === '/api/v1/runs/r1/changes') return jsonResponse(CHANGES)
       if (method === 'GET' && path === '/api/v1/health') return jsonResponse(HEALTH)
       if (method === 'GET' && path === '/api/v1/repo') return jsonResponse(REPO)
+      if (method === 'GET' && path === '/api/v1/projects') return jsonResponse(PROJECTS)
       if (method === 'GET' && path === '/api/v1/run-summaries') return jsonResponse([])
       return jsonResponse({})
     }),
@@ -157,9 +168,11 @@ describe('the Changes tab route', () => {
     await waitFor(() => expect(toolbar()).not.toBeNull())
     expect(toolbar()?.getAttribute('data-health-ready')).toBe('false')
 
-    await act(async () => answerHealth(jsonResponse({ ...HEALTH, forge: null })))
+    const signedOut = { kind: 'github', available: false, reason: 'gh is not logged in' }
+    await act(async () => answerHealth(jsonResponse({ ...HEALTH, forge: signedOut })))
     await waitFor(() => expect(toolbar()?.getAttribute('data-health-ready')).toBe('true'))
     expect(toolbarAction('create-pr')?.disabled).toBe(true)
+    expect(toolbarAction('create-pr')?.title).toContain('gh is not logged in')
   })
 
   it('renders the run header with the Changes tab active and all tabs deep-linkable', async () => {
@@ -203,6 +216,61 @@ describe('the Changes tab route', () => {
     expect(screen.getAllByRole('button', { name: 'Draft PR' })).toHaveLength(1)
     expect(document.querySelectorAll('[data-slot="review-strip"] [data-slot="review-draft-pr"]')).toHaveLength(strip)
     expect(document.querySelectorAll('[data-slot="git-toolbar"] [data-action="create-pr"]')).toHaveLength(toolbar)
+  })
+
+  // hearsay-tools/squawk#4684: Draft PR reads the task's own project forge, not health's boot
+  // one. The boot project has no forge remote; the second project (`web`) is on GitHub.
+  describe('Draft PR follows the task project forge', () => {
+    const twoProjects = (bootForge: string | undefined, webForge: string | undefined): ProjectsResponse => ({
+      ...PROJECTS,
+      projects: [
+        makeProject('default', 'demo', bootForge ? { forge: bootForge } : {}),
+        makeProject('web', 'web', webForge ? { forge: webForge } : {}),
+      ],
+    })
+    const draftPr = () =>
+      (document.querySelector('[data-slot="review-draft-pr"]') ?? toolbarAction('create-pr')) as HTMLButtonElement | null
+
+    it.each([
+      { name: 'boot project without a forge', projectId: null, boot: undefined, web: 'github', health: null, enabled: false },
+      { name: 'second project on GitHub', projectId: 'web', boot: undefined, web: 'github', health: null, enabled: true },
+      { name: 'boot project on GitHub (the reverse)', projectId: null, boot: 'github', web: undefined, health: { kind: 'github', available: true }, enabled: true },
+      { name: 'second project without a forge (the reverse)', projectId: 'web', boot: 'github', web: undefined, health: { kind: 'github', available: true }, enabled: false },
+    ])('$name: the toolbar and the review strip agree', async ({ projectId, boot, web, health, enabled }) => {
+      const states: { strip: boolean; disabled: boolean; title: string }[] = []
+      for (const [run, strip] of [[PARKED, false], [RUN, true]] as const) {
+        stubFetch({
+          'GET /api/v1/runs/r1': () => jsonResponse(run),
+          'GET /api/v1/health': () => jsonResponse({ ...HEALTH, forge: health }),
+          'GET /api/v1/projects': () => jsonResponse(twoProjects(boot, web)),
+        })
+        const { unmount } = render(
+          <QueryClientProvider client={createQueryClient()}>
+            <ProjectScopeProvider projectId={projectId}>
+              <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+                <Routes>
+                  <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+                    <Route path="changes" element={<TaskChangesRoute />} />
+                  </Route>
+                </Routes>
+              </MemoryRouter>
+            </ProjectScopeProvider>
+          </QueryClientProvider>,
+        )
+        await waitFor(() => expect(document.querySelector('[data-health-ready="true"]')).not.toBeNull())
+        if (strip) await waitFor(() => expect(document.querySelector('[data-slot="review-strip"]')).not.toBeNull())
+        const button = draftPr()
+        expect(button?.closest('[data-slot="review-strip"]') !== null).toBe(strip)
+        states.push({ strip, disabled: button?.disabled ?? true, title: button?.title ?? '' })
+        unmount()
+      }
+      for (const state of states) expect(state.disabled).toBe(!enabled)
+      const [toolbarState, stripState] = states
+      if (!enabled) {
+        expect(toolbarState?.title).toContain('no supported forge remote')
+        expect(stripState?.title).toBe(toolbarState?.title)
+      }
+    })
   })
 
   it('builds the tree (compacted folders, per-file ±) and renders the diff beside it', async () => {
