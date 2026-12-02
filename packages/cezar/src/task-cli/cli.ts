@@ -5,6 +5,11 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { controlLocation } from '@open-mercato/cezar-contract/control-locations';
 import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
+import {
+  TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
+  TASK_RESULT_DIFF_MAX_CHARS,
+  taskResultIdSchema,
+} from '@open-mercato/cezar-contract/task-result';
 import { openUrl } from '../open-url.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
@@ -16,6 +21,7 @@ import {
   finishTask,
   getRun,
   getTaskDiff,
+  getTaskResult,
   getTaskStatus,
   listTasks,
   sendTaskMessage,
@@ -164,6 +170,15 @@ export const OPERATIONS: Record<string, Operation> = {
     description: "Show a task's changes.",
     positionals: [1, 1],
     flags: { stat: { type: 'boolean', help: '               Per-file counts instead of the patch.' } },
+  },
+  result: {
+    args: '<id>',
+    description: "Show a task's result (live or stored after worktree removal).",
+    positionals: [1, 1],
+    flags: {
+      diff: { type: 'boolean', help: '               Include bounded diff patch (omitted by default).' },
+      'max-chars': { type: 'string', help: `<1-${TASK_RESULT_DIFF_MAX_CHARS}>   Max characters for diff patch (default ${TASK_RESULT_DIFF_DEFAULT_MAX_CHARS}; requires --diff).` },
+    },
   },
   open: {
     args: '<id>',
@@ -401,6 +416,17 @@ function logMaxChars(values: Values): number {
   return positiveInt(values['max-chars'], 'max-chars', 1_000_000) ?? 8_000;
 }
 
+function resultMaxChars(values: Values): number | undefined {
+  return positiveInt(values['max-chars'], 'max-chars', TASK_RESULT_DIFF_MAX_CHARS);
+}
+
+function validateResultFlags(values: Values, positionals: string[]): void {
+  const id = positionals[0];
+  if (!id || !taskResultIdSchema.safeParse(id).success) usageError(`invalid task id '${id ?? ''}'`);
+  if (values['max-chars'] !== undefined && !values.diff) usageError('--max-chars needs --diff');
+  resultMaxChars(values);
+}
+
 function statuses(value: string | boolean | undefined) {
   if (typeof value !== 'string') return undefined;
   const list = value.split(',').map((entry) => entry.trim()).filter(Boolean);
@@ -410,7 +436,7 @@ function statuses(value: string | boolean | undefined) {
 }
 
 /** Every flag check `execute` makes, run up front so a bad flag never waits on discovery. */
-function validateFlags(name: string, values: Values): void {
+function validateFlags(name: string, values: Values, positionals: string[]): void {
   if (name === 'start') {
     const issue = skillFlagIssue({
       skill: values.skill as string | undefined,
@@ -423,6 +449,7 @@ function validateFlags(name: string, values: Values): void {
     if (values.until !== undefined && !values.wait) usageError('--until needs --wait');
   }
   if (name === 'log' && values.until !== undefined && !values.follow) usageError('--until needs --follow');
+  if (name === 'result') validateResultFlags(values, positionals);
   // Strict parseArgs gives each flag only to the operations that list it.
   if (values.off && (values.message !== undefined || values['message-file'] !== undefined)) usageError('--off takes no note');
   statuses(values.status);
@@ -430,7 +457,7 @@ function validateFlags(name: string, values: Values): void {
   waitMode(values);
   waitUntil(values);
   logSince(values);
-  logMaxChars(values);
+  if (name === 'log') logMaxChars(values);
   if (name === 'wait' || name === 'log' || values.wait) timeoutMs(values);
 }
 
@@ -567,6 +594,16 @@ async function diff(cockpit: Cockpit, id: string, values: Values, print: Printer
   return EXIT.ok;
 }
 
+async function result(cockpit: Cockpit, id: string, values: Values, print: Printer): Promise<number> {
+  const includeDiff = values.diff === true;
+  print(await getTaskResult(cockpit, {
+    id,
+    includeDiff,
+    ...(includeDiff ? { maxChars: resultMaxChars(values) } : {}),
+  }));
+  return EXIT.ok;
+}
+
 async function open(cockpit: Cockpit, io: TaskIo, id: string, values: Values, print: Printer): Promise<number> {
   const run = await getRun(cockpit, id);
   const url = threadUrl(cockpit, run.id);
@@ -606,6 +643,8 @@ async function execute(
       return archiveFinished(cockpit, print);
     case 'diff':
       return diff(cockpit, id, values, print);
+    case 'result':
+      return result(cockpit, id, values, print);
     case 'open':
       return open(cockpit, io, id, values, print);
     default:
@@ -647,7 +686,7 @@ export async function runTaskCommand(argv: string[], env: NodeJS.ProcessEnv, io:
         : values.message !== undefined || values['message-file'] !== undefined
           ? await textArgument(io, 'notify', values.message as string | undefined, values['message-file'] as string | undefined, 'note')
           : undefined;
-    validateFlags(name, values);
+    validateFlags(name, values, positionals);
     const cockpit = await (io.discover ?? discoverCockpit)({
       url: (values.url as string | undefined) ?? (productEnv('URL', env)?.trim() || undefined),
       repoDir: resolve((values.repo as string | undefined) ?? process.cwd()),

@@ -13,13 +13,13 @@ describe('cez task', () => {
     const stringFlags = [
       ['start', 'task-file request-id workflow skill runner backend model effort until timeout-seconds'],
       ['list', 'status limit'], ['log', 'since max-chars until timeout-seconds'],
-      ['wait', 'mode until timeout-seconds'], ['send', 'text-file'], ['notify', 'message message-file'],
+      ['wait', 'mode until timeout-seconds'], ['send', 'text-file'], ['notify', 'message message-file'], ['result', 'max-chars'],
     ].flatMap(([operation, flags]) => flags!.split(' ').map((flag) => ({ operation: operation!, flag })));
 
     const booleanFlags = [
       ['start', 'autonomous archive-when-done auto-merge-pr no-worktree no-workers no-messaging wait notify no-notify'],
       ['list', 'all full'], ['status', 'full'], ['log', 'follow'], ['send', 'resume notify'],
-      ['notify', 'off'], ['diff', 'stat'], ['open', 'no-open'],
+      ['notify', 'off'], ['diff', 'stat'], ['result', 'diff'], ['open', 'no-open'],
     ].flatMap(([operation, flags]) => flags!.split(' ').map((flag) => ({ operation: operation!, flag })));
 
     it.each(stringFlags)('$operation --$flag needs a string value', async ({ operation, flag }) => {
@@ -41,6 +41,7 @@ describe('cez task', () => {
     it.each([
       { argv: ['start', 'x', '--until', 'settled'], error: '--until needs --wait' },
       { argv: ['log', 'x', '--until', 'settled'], error: '--until needs --follow' },
+      { argv: ['result', 'x', '--max-chars', '100'], error: '--max-chars needs --diff' },
       { argv: ['start', 'x', '--notify', '--no-notify'], error: '--notify and --no-notify cannot be used together' },
       { argv: ['notify', 'x', '--off', '--message', 'note'], error: '--off takes no note' },
       { argv: ['notify', 'x', '--off', '--message-file', '-'], error: '--off takes no note' },

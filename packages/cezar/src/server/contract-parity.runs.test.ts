@@ -28,6 +28,7 @@ import type {
   runCommitsResponseSchema,
   runRecordSchema,
   runSummarySchema,
+  taskResultSchema,
 } from '@open-mercato/cezar-contract';
 import type { AppType } from './app-type.ts';
 import type { AgentInput, DelegationState } from '@open-mercato/cezar-contract';
@@ -85,6 +86,7 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
   type GitPush200 = InferResponseType<Run['git']['push']['$post'], 200>;
   type CreatePr201 = InferResponseType<Run['pr']['$post'], 201>;
   type RemoveWorktree200 = InferResponseType<Run['remove-worktree']['$post'], 200>;
+  type RunResult200 = InferResponseType<Run['result']['$get'], 200>;
   type DeleteRun200 = InferResponseType<Run['$delete'], 200>;
 
   type _Checks = [
@@ -140,6 +142,7 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
     Assert<Exact<z.infer<typeof gitCommitResponseSchema>, GitCommit200>>,
     Assert<Exact<z.infer<typeof gitPushResponseSchema>, GitPush200>>,
     Assert<Exact<z.infer<typeof removeWorktreeResponseSchema>, RemoveWorktree200>>,
+    Assert<Exact<z.infer<typeof taskResultSchema>, RunResult200>>,
   ];
 
   it('is enforced by tsc, not at runtime', () => {

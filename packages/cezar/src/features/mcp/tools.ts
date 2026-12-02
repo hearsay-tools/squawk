@@ -1,6 +1,11 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
+import {
+  TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
+  TASK_RESULT_DIFF_MAX_CHARS,
+  taskResultIdSchema,
+} from '@open-mercato/cezar-contract/task-result';
 import { z } from 'zod';
 import { TaskCliError, type FetchFn } from '../../task-cli/http.ts';
 import {
@@ -10,6 +15,7 @@ import {
   finishTask,
   getTaskDiff,
   getTaskLog,
+  getTaskResult,
   getTaskStatus,
   listAllProjectsTasks,
   listProjects,
@@ -91,6 +97,13 @@ const taskDiffInputSchema = z.object({
   id: nonEmptyString,
   stat: z.boolean().optional(),
   maxChars: z.number().int().min(1).max(MAX_BOUNDED_CHARS).optional(),
+}).strict();
+
+const taskResultInputSchema = z.object({
+  project: nonEmptyString,
+  id: taskResultIdSchema,
+  includeDiff: z.boolean().optional(),
+  maxChars: z.number().int().min(1).max(TASK_RESULT_DIFF_MAX_CHARS).optional(),
 }).strict();
 
 const taskWaitInputSchema = z.object({
@@ -391,6 +404,35 @@ const TOOLS: readonly ToolEntry[] = [
         id: args.id,
         stat: args.stat,
         maxChars: args.stat ? undefined : (args.maxChars ?? DEFAULT_DIFF_MAX_CHARS),
+        signal: ctx.signal,
+      });
+      return { project: cockpit.projectId, ...result };
+    },
+  },
+  {
+    definition: {
+      name: 'task_result',
+      description: 'Read a task result (summary, head SHA, artifacts, and optional bounded diff patch), live or from the stored snapshot after worktree removal.',
+      inputSchema: {
+        type: 'object',
+        required: ['project', 'id'],
+        additionalProperties: false,
+        properties: {
+          project: PROJECT_PROP,
+          id: TASK_ID_PROP,
+          includeDiff: { type: 'boolean', description: 'Include bounded unified diff patch in diff.patch (default false).' },
+          maxChars: { type: 'integer', minimum: 1, maximum: TASK_RESULT_DIFF_MAX_CHARS, description: `Max characters for diff.patch when includeDiff is true (default ${TASK_RESULT_DIFF_DEFAULT_MAX_CHARS}).` },
+        },
+      },
+    },
+    invoke: async (rawArgs, ctx) => {
+      const args = taskResultInputSchema.parse(rawArgs ?? {});
+      assertAllowedProject(args.project, ctx);
+      const cockpit = await resolveProjectCockpit(ctx.origin, args.project, { fetch: ctx.fetch, signal: ctx.signal });
+      const result = await getTaskResult(cockpit, {
+        id: args.id,
+        includeDiff: args.includeDiff,
+        maxChars: args.includeDiff ? (args.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS) : undefined,
         signal: ctx.signal,
       });
       return { project: cockpit.projectId, ...result };

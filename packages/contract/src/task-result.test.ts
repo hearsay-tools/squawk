@@ -5,6 +5,8 @@ import { RUN_STATUS } from './test-factories.testkit.ts';
 import {
   storedTaskResultSchema,
   taskResultFileSchema,
+  taskResultParamsSchema,
+  taskResultQuerySchema,
   taskResultReferenceSchema,
   taskResultSchema,
   toPublicTaskResult,
@@ -177,5 +179,31 @@ describe('task-result contract schemas', () => {
     const stored = makeStoredResult({ taskId: '../escape' });
     expect(storedTaskResultSchema.safeParse(stored).success).toBe(false);
     expect(storedTaskResultSchema.safeParse(makeStoredResult({ taskId: 'legacy-run-1' })).success).toBe(true);
+  });
+
+  it('validates taskResultParamsSchema and taskResultQuerySchema', () => {
+    expect(taskResultParamsSchema.parse({ id: uuid(1) })).toEqual({ id: uuid(1) });
+    expect(taskResultParamsSchema.parse({ id: 'legacy_run-1', projectId: 'proj' })).toEqual({ id: 'legacy_run-1' });
+    expect(taskResultParamsSchema.safeParse({ id: 'a..b' }).success).toBe(false);
+    expect(taskResultParamsSchema.safeParse({ id: '.hidden' }).success).toBe(false);
+
+    expect(taskResultQuerySchema.parse({})).toEqual({});
+    expect(taskResultQuerySchema.parse({ includeDiff: '1', maxChars: '32000' })).toEqual({ includeDiff: '1', maxChars: 32_000 });
+    expect(taskResultQuerySchema.parse({ includeDiff: '1', maxChars: '1' })).toEqual({ includeDiff: '1', maxChars: 1 });
+    expect(taskResultQuerySchema.parse({ includeDiff: '1', maxChars: '200000' })).toEqual({ includeDiff: '1', maxChars: 200_000 });
+
+    for (const invalid of [
+      { includeDiff: '0' },
+      { includeDiff: 'true' },
+      { maxChars: '0' },
+      { maxChars: '-1' },
+      { maxChars: '200001' },
+      { maxChars: '1.5' },
+      { maxChars: '1e3' },
+      { maxChars: '' },
+      { extra: '1' },
+    ]) {
+      expect(taskResultQuerySchema.safeParse(invalid).success, JSON.stringify(invalid)).toBe(false);
+    }
   });
 });

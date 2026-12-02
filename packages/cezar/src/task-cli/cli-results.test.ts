@@ -37,6 +37,7 @@ describe('cez task', () => {
       { argv: ['archive-finished'], suffix: '/runs/archive-finished', what: 'archive-finished' },
       { argv: ['diff', 'target', '--stat'], suffix: '/runs/target/changes', what: 'changes' },
       { argv: ['diff', 'target'], suffix: '/runs/target/diff', what: 'diff' },
+      { argv: ['result', 'target'], suffix: '/runs/target/result', what: 'result' },
     ])('refuses a malformed $what response', async ({ argv, suffix, what }) => {
       const spy = respond(suffix, {});
       try {
@@ -51,6 +52,7 @@ describe('cez task', () => {
       { argv: ['archive-finished'], suffix: '/runs/archive-finished' },
       { argv: ['diff', 'target', '--stat'], suffix: '/runs/target/changes' },
       { argv: ['diff', 'target'], suffix: '/runs/target/diff' },
+      { argv: ['result', 'target'], suffix: '/runs/target/result' },
     ])('passes the cockpit refusal through for $argv', async ({ argv, suffix }) => {
       const spy = respond(suffix, { error: 'operation refused' }, 403);
       try {

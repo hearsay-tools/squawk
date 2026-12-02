@@ -120,8 +120,8 @@ the jobs feature, the launch prompt has no such part and `cezar_wait` names no j
 `hsq mcp [--url <origin>] [--repo <dir>]` and `hsq mcp token <create|list|revoke>` are the
 bundled MCP feature (`features/mcp/`), registered through `SquawkPluginApi.registerCliCommand`
 and `SquawkPluginApi.registerHttpRoute` (spec `2026-11-27-orchestrator-mcp-server`,
-hearsay-tools/squawk#4401 and hearsay-tools/squawk#4402). It exposes `project_list` and the 10
-`task_*` tools (`task_start`, `task_send`, `task_status`, `task_log`, `task_diff`, `task_wait`,
+hearsay-tools/squawk#4401 and hearsay-tools/squawk#4402). It exposes `project_list` and the 11
+`task_*` tools (`task_start`, `task_send`, `task_status`, `task_log`, `task_diff`, `task_result`, `task_wait`,
 `task_stop`, `task_finish`, `task_archive`, `task_list`) over MCP stdio and stateless Streamable
 HTTP (`POST /api/v1/mcp`) by reusing the shared operations in `task-cli/operations.ts`. Every
 `task_*` tool requires an explicit `project` (`task_list` also accepts `'all'` unless restricted
@@ -252,6 +252,7 @@ hsq task status "$id"                                       # slim JSON: status,
 hsq task send "$id" 'Use the retry helper instead'            # delivered live, queued before start
 hsq task send "$id" --resume 'Continue with the next step'    # resumed: reopen a settled session
 hsq task log "$id" --follow --timeout-seconds 300             # JSON lines until it needs you or ends
+hsq task result "$id" --diff                                  # live or stored result (diff omitted by default)
 ```
 
 `list --status` accepts comma-separated values: `queued`, `running`, `waiting`, `review`,
@@ -301,7 +302,7 @@ through `PATCH /api/v1/p/:projectId/runs/:id` with the matching boolean fields.
 `start` is retry-safe: it sends a request id (`--request-id <UUID>` to pick your own), and a
 retry with the same id and start options answers with the run the first one created
 (`created: false`) instead of starting a second. Changing a completion control on that
-retry is a payload conflict. Also: `list`, `stop`, `finish`, `diff [--stat]`, `open`.
+retry is a payload conflict. Also: `list`, `stop`, `finish`, `diff [--stat]`, `result <id> [--diff [--max-chars <1-200000>]]`, `open`.
 Use `archive <id>` to hide a task from `list`, `unarchive <id>` to restore it, and
 `list --all` to include archived tasks. `list` never shows owned workers, with or without
 `--all`: they are steer targets of their parent task. Id-addressed commands (`status`, `wait`,
