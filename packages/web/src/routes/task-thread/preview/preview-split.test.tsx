@@ -1,15 +1,14 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { PreviewSplit, useSplitPaneKind } from './preview-split'
-import { usePreviewPaneState } from './preview-state'
+import { PreviewSplit, useSplitPaneKind, useSplitPaneOpen, type SplitPaneKind } from './preview-split'
 
-function PendingRunSplit() {
-  const state = usePreviewPaneState()
+function Split({ kind = null, pane, sessionLayout, children }: { kind?: SplitPaneKind | null; pane?: ReactNode; sessionLayout?: boolean; children?: ReactNode }) {
+  const [percent, setPercent] = useState(58)
   return (
-    <PreviewSplit run={undefined} state={state}>
-      <button type="button" onClick={() => state.openPane({})}>Open preview</button>
-      <p>Task transcript</p>
+    <PreviewSplit kind={kind} pane={pane} percent={percent} setPercent={setPercent} sessionLayout={sessionLayout}>
+      {children ?? <p>Task transcript</p>}
     </PreviewSplit>
   )
 }
@@ -41,7 +40,7 @@ describe('PreviewSplit scrolling shell', () => {
       observe = observe
       disconnect = disconnect
     })
-    const view = render(<PendingRunSplit />, { container: main })
+    const view = render(<Split kind="changes" pane={<p>changes pane</p>} />, { container: main })
     const split = main.querySelector<HTMLElement>('[data-slot="task-split"]')!
     expect(split.style.getPropertyValue('--preview-h')).toBe('640px')
     expect(observe).toHaveBeenCalledExactlyOnceWith(main)
@@ -58,7 +57,7 @@ describe('PreviewSplit scrolling shell', () => {
   it('still measures the shell when ResizeObserver is unavailable', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     const main = scrollingShell(() => 720)
-    render(<PendingRunSplit />, { container: main })
+    render(<Split kind="changes" pane={<p>changes pane</p>} />, { container: main })
     expect(main.querySelector<HTMLElement>('[data-slot="task-split"]')?.style.getPropertyValue('--preview-h')).toBe('720px')
     expect(screen.getByText('Task transcript')).toBeTruthy()
   })
@@ -66,62 +65,63 @@ describe('PreviewSplit scrolling shell', () => {
   it('renders without a scrolling shell and does not create an observer', () => {
     const observer = vi.fn()
     vi.stubGlobal('ResizeObserver', observer)
-    const { container } = render(<PendingRunSplit />)
+    const { container } = render(<Split kind="changes" pane={<p>changes pane</p>} />)
     expect(container.querySelector<HTMLElement>('[data-slot="task-split"]')?.style.getPropertyValue('--preview-h')).toBe('')
     expect(observer).not.toHaveBeenCalled()
     expect(screen.getByText('Task transcript')).toBeTruthy()
   })
 
-  it('keeps the transcript visible when the pane opens before the run loads', () => {
-    render(<PendingRunSplit />)
-    fireEvent.click(screen.getByRole('button', { name: 'Open preview' }))
+  it('adds no pane, divider or takeover while nothing names a pane', () => {
+    render(<Split />)
     expect(screen.getByText('Task transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(false)
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('closed')
+    expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-takeover')).toBe(false)
     expect(screen.queryByRole('separator')).toBeNull()
     expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
   })
 })
 
 function Kind() {
-  return <span data-testid="kind">{String(useSplitPaneKind())}</span>
+  return <span data-testid="kind">{`${String(useSplitPaneKind())} ${String(useSplitPaneOpen())}`}</span>
 }
 
-describe('PreviewSplit with the split workbench (hearsay-tools/squawk#4375)', () => {
-  const RUN = { id: 'r1', worktreePath: '/w', previewServers: [] } as never
-
-  function Workbench({ report = false }: { report?: boolean }) {
-    const state = usePreviewPaneState()
-    return (
-      <PreviewSplit run={RUN} state={state} changes={<p>changes pane</p>} report={report ? <p>report pane</p> : undefined}>
-        <Kind />
-      </PreviewSplit>
-    )
-  }
-
+describe('PreviewSplit panes (hearsay-tools/squawk#4695)', () => {
   it('docks the Changes pane beside the task with its own resize label', () => {
-    render(<Workbench />)
-    expect(screen.getByText('changes pane')).toBeTruthy()
-    expect(screen.getByTestId('kind').textContent).toBe('changes')
-    expect(document.querySelector('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('changes')
+    render(<Split kind="changes" pane={<p>changes pane</p>}><Kind /></Split>)
+    expect(screen.getByText('changes pane').closest('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('changes')
+    expect(screen.getByTestId('kind').textContent).toBe('changes true')
+    expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('open')
     expect(screen.getByRole('separator', { name: 'Resize changes' })).toBeTruthy()
   })
 
-  it('a report replaces the Changes pane while it is open', () => {
-    render(<Workbench report />)
-    expect(screen.getByText('report pane')).toBeTruthy()
+  it.each(['preview', 'report'] as const)('names the divider Resize preview for the %s pane', kind => {
+    render(<Split kind={kind} pane={<p>{kind} pane</p>}><Kind /></Split>)
+    expect(screen.getByText(`${kind} pane`).closest('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe(kind)
+    expect(screen.getByTestId('kind').textContent).toBe(`${kind} true`)
+    expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeTruthy()
+  })
+
+  it('tells the main view no pane is open while the kind is null', () => {
+    render(<Split><Kind /></Split>)
+    expect(screen.getByTestId('kind').textContent).toBe('null false')
+  })
+
+  it('keeps the main view mounted while the pane changes', () => {
+    const view = render(<Split kind="changes" pane={<p>changes pane</p>}><Kind /></Split>)
+    const kind = screen.getByTestId('kind')
+    view.rerender(<Split kind="report" pane={<p>report pane</p>}><Kind /></Split>)
+    expect(screen.getByTestId('kind')).toBe(kind)
     expect(screen.queryByText('changes pane')).toBeNull()
-    expect(screen.getByTestId('kind').textContent).toBe('report')
+    expect(screen.getByText('report pane')).toBeTruthy()
+    view.rerender(<Split><Kind /></Split>)
+    expect(screen.getByTestId('kind')).toBe(kind)
+    expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
   })
 
   it('marks task-split with data-session-layout only when sessionLayout is set', () => {
-    function SplitWithFlag({ session }: { session: boolean }) {
-      const state = usePreviewPaneState()
-      return <PreviewSplit run={RUN} state={state} sessionLayout={session}><p>body</p></PreviewSplit>
-    }
-    const view = render(<SplitWithFlag session />)
+    const view = render(<Split kind="changes" sessionLayout />)
     expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-session-layout')).toBe(true)
-    view.rerender(<SplitWithFlag session={false} />)
+    view.rerender(<Split kind="changes" sessionLayout={false} />)
     expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-session-layout')).toBe(false)
   })
 })
-

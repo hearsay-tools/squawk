@@ -79,7 +79,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
   it('renders desktop header trigger with status, active step, subagent badge and opens popover', () => {
     const onOpenChange = vi.fn()
     const thread = reduceThread(subagentEvents)
-    render(wrap(
+    const { container } = render(wrap(
       <DesktopActivityHeaderControl
         run={makeRun()}
         thread={thread}
@@ -97,8 +97,11 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(trigger.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Running')
     expect(trigger.querySelector('[data-slot="activity-subagents-badge"]')?.textContent).toBe('0/1 agents')
     expect(trigger.querySelector('[data-slot="run-activity-step"]')?.textContent).toBe('Implement changes')
-    // The slot is the summary's room: the trigger is its only child.
-    expect(trigger.parentElement?.dataset.slot).toBe('run-status-slot')
+    // The header's status slot is the summary's room (hearsay-tools/squawk#4695): Session portals
+    // the trigger into it, so the control renders the trigger alone, with no wrapper of its own.
+    expect(trigger.parentElement).toBe(container)
+    expect(container.children).toHaveLength(1)
+    expect(document.querySelector('[data-slot="run-status-slot"]')).toBeNull()
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(true)
   })
@@ -106,7 +109,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
   it('toggles ultra-wide sidebar directly without rendering a popover wrapper', () => {
     const onOpenChange = vi.fn()
     const thread = reduceThread([])
-    render(wrap(
+    const { container } = render(wrap(
       <DesktopActivityHeaderControl
         run={makeRun({ status: RUN_STATUS.done, steps: [{ id: 'task', name: 'Done', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 }] })}
         thread={thread}
@@ -123,7 +126,8 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     // A finished step adds nothing beside "All complete"; the accessible name keeps it.
     expect(trigger.querySelector('[data-slot="run-activity-step"]')).toBeNull()
     expect(trigger.getAttribute('aria-label')).toContain('step Done')
-    expect(trigger.parentElement?.dataset.slot).toBe('run-status-slot')
+    expect(trigger.parentElement).toBe(container)
+    expect(container.children).toHaveLength(1)
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(false)

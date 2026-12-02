@@ -46,7 +46,7 @@ import { SubagentSheet } from './subagent-sheet'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { RunHeader } from './run-header'
+import { SessionHeaderPortal } from './session-header'
 import { RunActivityDock } from './run-activity-dock'
 import {
   DesktopActivityHeaderControl,
@@ -66,7 +66,6 @@ import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
 import { ThreadDecisionZone, usePendingAskFold } from './decision-zone'
 import { useSplitPaneKind, useSplitPaneOpen } from './preview/preview-split'
-import { usePreviewPane } from './preview/preview-state'
 import { useMediaQuery } from './preview/use-media-query'
 import {
   SessionTranscript,
@@ -85,10 +84,12 @@ import {
 } from './thread-state'
 
 /**
- * `/tasks/:id` — the Session tab (spec, "Task thread", viewport-locked in hearsay-tools/squawk#4374):
- * the run header (title, Activity status trigger, tabs, actions), an independently scrollable
- * transcript region, an optional ultra-wide Activity right sidebar, and a fixed bottom decision
- * zone rendering the single active human action for the current task state.
+ * Session (spec, "Task thread", viewport-locked in hearsay-tools/squawk#4374): an independently
+ * scrollable transcript region, an optional ultra-wide Activity right sidebar, and a fixed bottom
+ * decision zone rendering the single active human action for the current task state. The task
+ * layout renders it at `/tasks/:id`, and beside the side tab while the side pane shows
+ * (hearsay-tools/squawk#4695). The run header above it is the layout's; Session portals its
+ * Activity trigger into the header (`session-header.tsx`).
  */
 export function TaskThreadRoute() {
   const { id } = useParams<{ id: string }>()
@@ -167,8 +168,8 @@ const selectThreadRuns = (runs: RunSummary[]) => ({
   backends: Object.fromEntries(runs.map(run => [run.id, run.currentStepBackend ?? run.runner])),
 })
 
-/** The loaded thread. The header owns its own data hooks (mutations, the runs list); the
- *  thread body stays presentational — tests drive it with reduced fixture states directly. */
+/** The loaded thread. The thread body stays presentational — tests drive it with reduced fixture
+ *  states directly. */
 export function ThreadView({
   run,
   thread,
@@ -315,11 +316,10 @@ export function ThreadView({
       rootProps={{ 'data-run-id': run.id }}
       className="overflow-clip"
     >
-      <RunHeader
-        run={run}
+      <SessionHeaderPortal
+        desktop={<DesktopActivityHeaderControl {...activityControlProps} />}
+        mobile={<MobileActivityHeaderControl {...activityControlProps} />}
         onMarkedUnread={() => onMarkedUnread?.(run.id)}
-        desktopActivitySlot={<DesktopActivityHeaderControl {...activityControlProps} />}
-        mobileActivitySlot={<MobileActivityHeaderControl {...activityControlProps} />}
       />
 
       <div data-slot="thread-workspace">
@@ -452,8 +452,8 @@ function useThreadChromeState(runId: string) {
     setOpenAgentId(undefined)
     setActivityPopoverOpen(false)
   }
-  const previewPane = usePreviewPane()
-  const splitPaneOpen = useSplitPaneOpen() || previewPane?.open === true
+  // The sidebar leaves room for the right-hand pane (a side tab or a report) while it shows.
+  const splitPaneOpen = useSplitPaneOpen()
   const ultrawide = useMediaQuery(ULTRAWIDE_ACTIVITY_QUERY, false)
   const activityMode: 'popover' | 'sidebar' = ultrawide && !splitPaneOpen ? 'sidebar' : 'popover'
   const activityOpen = activityMode === 'sidebar' ? activitySidebarOpen : activityPopoverOpen
@@ -544,7 +544,7 @@ function ThreadTranscript({
   run, thread, history, footer, issueUrl, sections, renderAsk, renderPermission,
   messageActions, scroll, mode, taskTitles, recipientBackends,
 }: ThreadTranscriptProps) {
-  // The split workbench's Changes pane already shows the diff beside the transcript.
+  // The side pane's Changes view already shows the diff beside the transcript.
   const changesBeside = useSplitPaneKind() === 'changes'
   return (
     <div data-slot="session-conversation" className="mx-auto flex w-full max-w-[var(--measure)] flex-1 flex-col gap-2.5 px-[18px] py-3 [padding-block-end:12px] md:gap-3.5 md:px-16 md:py-5 md:[padding-block-end:24px]">
@@ -619,9 +619,9 @@ function ThreadTranscript({
         </div>
       ) : null}
 
-      {/* Review gate diff stays inside the scrollable transcript, unless the split workbench shows
-          the Changes pane beside it; the review strip the task layout pins below every tab holds
-          the gate's actions (hearsay-tools/squawk#4375). */}
+      {/* Review gate diff stays inside the scrollable transcript, unless the side pane shows
+          Changes beside it; the review strip the task layout pins below every tab holds the
+          gate's actions (hearsay-tools/squawk#4375). */}
       {run.status === 'review' && !changesBeside ? (
         <RunDiff runId={run.id} resultVersion={runResultVersion(run)} />
       ) : null}

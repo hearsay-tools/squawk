@@ -3,7 +3,6 @@ import {
   ArrowRightIcon,
   CheckIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
   CircleStopIcon,
   EllipsisIcon,
   GaugeIcon,
@@ -18,7 +17,6 @@ import {
   ServerIcon,
   SmartphoneIcon,
   TabletIcon,
-  XIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 
@@ -88,7 +86,7 @@ export interface PreviewToolbarProps {
   viewport: PreviewViewport
   /** The stream's JPEG quality (hearsay-tools/cezarion#2066). */
   quality: PreviewQuality
-  /** A phone: two rows, no viewport menu, no stats, close inside More. */
+  /** A phone: two rows, no viewport menu, no stats. */
   compact?: boolean
   /** A page is streaming, so back, forward and reload mean something. */
   navEnabled: boolean
@@ -103,8 +101,6 @@ export interface PreviewToolbarProps {
   /** Shown in the stats' place when nothing streams: `server exited`, `offline`, `not started`. */
   status?: { tone: StatusDotTone; label: string } | undefined
   urlInputRef?: RefObject<HTMLInputElement | null>
-  /** Set where the pane replaces the transcript; the control returns to it. */
-  onSession?: (() => void) | undefined
   onNavigate: (input: string) => void
   onBack: () => void
   onForward: () => void
@@ -115,7 +111,6 @@ export interface PreviewToolbarProps {
   onQuality: (quality: PreviewQuality) => void
   onCopyUrl: () => void
   onStop: (port: number) => void
-  onClose: () => void
 }
 
 const iconButton = 'shrink-0'
@@ -231,13 +226,6 @@ export function PreviewToolbar(props: PreviewToolbarProps) {
     </Button>
   )
 
-  const session = props.onSession ? (
-    <Button variant="outline" size="sm" className="shrink-0 gap-1" onClick={props.onSession}>
-      <ChevronLeftIcon aria-hidden="true" />
-      Session
-    </Button>
-  ) : null
-
   const progress = loading ? (
     <div
       role="progressbar"
@@ -253,7 +241,7 @@ export function PreviewToolbar(props: PreviewToolbarProps) {
   const switcher = props.servers.length + (agentListed ? 1 : 0) >= 2
   const crowded = switcher || props.adopted
   const more = <ToolbarMore props={props} compact={compact} />
-  const elements = { back, forward, reload, address, more, session, progress }
+  const elements = { back, forward, reload, address, more, progress }
   return compact
     ? <MobileToolbar props={props} elements={elements} />
     : <DesktopToolbar props={props} elements={elements} switcher={switcher} crowded={crowded} input={input} focusUrlAfterMenu={focusUrlAfterMenu} />
@@ -265,7 +253,6 @@ interface ToolbarElements {
   reload: ReactNode
   address: ReactNode
   more: ReactNode
-  session: ReactNode
   progress: ReactNode
 }
 
@@ -511,11 +498,6 @@ function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: 
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Stream quality</DropdownMenuLabel>
             <QualityOptions quality={props.quality} onQuality={props.onQuality} compact />
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="min-h-tap gap-2.5" onSelect={props.onClose}>
-              <XIcon aria-hidden="true" />
-              Close preview
-            </DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>
@@ -526,11 +508,10 @@ function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: 
 function MobileToolbar({ props, elements }: { props: PreviewToolbarProps; elements: ToolbarElements }) {
   const { stats, current, badge = true } = props
   const { agentShown } = agentEntry(props)
-  const { back, forward, reload, address, more, session, progress } = elements
+  const { back, forward, reload, address, more, progress } = elements
   return (
     <div data-slot="preview-toolbar" data-compact="" className="relative flex shrink-0 flex-col border-b border-border bg-background">
-      <div className="flex items-center gap-2 px-2 pt-[max(0.25rem,env(safe-area-inset-top))]">
-        {session}
+      <div className="flex items-center gap-2 px-2 pt-1">
         <div className="flex min-w-0 flex-1 flex-col items-center leading-tight">
           <span className="flex max-w-full items-center gap-1.5 text-sm font-semibold text-foreground">
             {stats ? <StatusDot tone="success" aria-hidden="true" /> : null}
@@ -558,11 +539,10 @@ function DesktopToolbar({ props, elements, switcher, crowded, input, focusUrlAft
   crowded: boolean
 } & ToolbarInput) {
   const { badge = true, stats, status } = props
-  const { back, forward, reload, address, more, session, progress } = elements
+  const { back, forward, reload, address, more, progress } = elements
 
   return (
     <div data-slot="preview-toolbar" className="@container relative flex shrink-0 items-center gap-1 border-b border-border bg-background px-2 py-2 @min-[640px]:gap-1.5 @min-[640px]:px-2.5">
-      {session}
       {back}
       {forward}
       {reload}
@@ -574,9 +554,6 @@ function DesktopToolbar({ props, elements, switcher, crowded, input, focusUrlAft
       {badge ? <ExperimentalBadge iconOnly={crowded} responsive={!crowded} /> : null}
       <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
       {more}
-      <Button variant="ghost" size="icon-sm" className={iconButton} aria-label="Close preview" onClick={props.onClose}>
-        <XIcon aria-hidden="true" />
-      </Button>
       {progress}
     </div>
   )

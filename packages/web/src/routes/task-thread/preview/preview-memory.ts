@@ -1,6 +1,7 @@
 /*
- * What each task's preview pane looked like when the owner left it (hearsay-tools/cezarion#2077):
- * open or closed, what it showed, and how wide it was. The pure half: no React, no side effects
+ * What each task's preview looked like when the owner left it (hearsay-tools/cezarion#2077): what
+ * it showed and how wide its pane was. An older entry's `open` field is not read: the route decides
+ * if Preview shows (hearsay-tools/squawk#4695). The pure half: no React, no side effects
  * beyond `localStorage`. Like the stream quality and the split width, it belongs to the browser you
  * sit at, so no config key and no `CEZ_*` flag. Storage that is absent, unreadable or hand-edited
  * reads as no memory, and the pane opens as it always did.
@@ -21,7 +22,6 @@ export const MAX_PANE_PERCENT = 75
 export type PreviewTarget = { port: number } | { agent: true } | { url: string }
 
 export interface PreviewMemory {
-  open: boolean
   target?: PreviewTarget | undefined
   /** The pane's share of the split, in percent, as the owner left it. */
   percent?: number | undefined
@@ -54,7 +54,6 @@ function readEntry(value: unknown): StoredEntry | undefined {
   const target = readTarget(value.target)
   const percent = typeof value.percent === 'number' && Number.isFinite(value.percent) ? value.percent : undefined
   return {
-    open: value.open === true,
     ...(target ? { target } : {}),
     ...(percent === undefined ? {} : { percent }),
     at: typeof value.at === 'number' ? value.at : 0,
@@ -86,7 +85,7 @@ export function readPreviewMemory(runId: string): PreviewMemory | undefined {
 export function rememberPreview(runId: string, change: Partial<PreviewMemory>, now = Date.now()): void {
   const all = readAll()
   const previous = readEntry(all[runId])
-  const next: Record<string, unknown> = { open: false, ...previous, ...change, at: now }
+  const next: Record<string, unknown> = { ...previous, ...change, at: now }
   for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
   all[runId] = next
   const ids = Object.keys(all)
@@ -125,27 +124,4 @@ export function rememberPanePercent(runId: string | undefined, percent: number):
     /* a private window keeps the width for this visit only */
   }
   if (runId !== undefined) rememberPreview(runId, { percent })
-}
-
-/**
- * Whether the split workbench is on: Session beside the Changes pane (hearsay-tools/squawk#4375).
- * One choice for every task this browser shows, so not part of a task's entry above.
- */
-export const SPLIT_WORKBENCH_STORAGE_KEY = 'cez-split-workbench'
-
-export function readSplitWorkbench(): boolean {
-  try {
-    return localStorage.getItem(SPLIT_WORKBENCH_STORAGE_KEY) === 'on'
-  } catch {
-    return false
-  }
-}
-
-export function rememberSplitWorkbench(on: boolean): void {
-  try {
-    if (on) localStorage.setItem(SPLIT_WORKBENCH_STORAGE_KEY, 'on')
-    else localStorage.removeItem(SPLIT_WORKBENCH_STORAGE_KEY)
-  } catch {
-    /* a private window keeps the choice for this visit only */
-  }
 }

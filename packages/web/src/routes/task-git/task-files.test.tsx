@@ -12,6 +12,7 @@ import { clearFilesViewMemory } from './files-view-memory'
 import { TaskReportRoute } from './report-reader'
 import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
 import { TaskFilesRoute } from './task-files'
+import { TaskPreviewLayout } from '../task-thread/preview/task-preview-layout'
 
 afterEach(() => {
   cleanup()
@@ -374,14 +375,27 @@ describe('the Files tab route', () => {
     expect(screen.getByRole('link', { name: 'Download' })).toBeTruthy()
   })
 
-  it('renders the header with Files active, the root listing, and the select-a-file prompt', async () => {
+  it("renders under the task layout's header with Files active, the root listing, and the select-a-file prompt", async () => {
     stubFetch()
-    renderFilesRoute()
+    // The task layout renders the header above every tab (hearsay-tools/squawk#4695); the route
+    // renders none of its own.
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1/files']}>
+          <Routes>
+            <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+              <Route path="files" element={<TaskFilesRoute />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
 
     await waitFor(() => expect(document.querySelector('[data-slot="files-tree"]')).not.toBeNull())
-    expect(
+    await waitFor(() => expect(
       document.querySelector('[data-slot="run-tabs"] a[aria-current="page"]')?.textContent,
-    ).toBe('Files')
+    ).toBe('Files'))
+    expect(document.querySelectorAll('[data-slot="run-header"]')).toHaveLength(1)
     // Dirs first (the server's order, rendered verbatim), then files.
     const rows = [...document.querySelectorAll('[data-slot="files-dir"], [data-slot="files-file"]')].map(
       (el) => (el as HTMLElement).dataset.path,

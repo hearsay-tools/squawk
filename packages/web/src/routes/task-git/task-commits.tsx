@@ -20,7 +20,6 @@ import { CommitDiffPanel } from '@/components/diff/commit-diff-panel'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
-import { RunHeader } from '../task-thread/run-header'
 import { CommitList } from './commit-list'
 import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
 import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selected-file'
@@ -52,7 +51,6 @@ function CommitsView({ run }: { run: ApiRun }) {
 
   return (
     <ReadingPage route="task-commits" density={pageShellDensity(commits.data?.commits.length ?? 0)} flushPadding>
-      <RunHeader run={run} tab="commits" />
       {ownPage ? (
         <CommitDiffView runId={run.id} sha={sha} />
       ) : commits.isPending ? (

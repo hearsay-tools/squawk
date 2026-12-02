@@ -1,0 +1,133 @@
+/*
+ * What the task page shows (hearsay-tools/squawk#4695): one pure function derives it from the
+ * route, the two saved side-pane values, the viewport and the run. No component masks the result.
+ * The saved values belong to the browser you sit at, like the preview's stream quality, so no
+ * config key and no `HSQ_*` flag. Storage that is absent, unreadable or hand-edited reads as off.
+ */
+
+/** `on`, or absent: the side pane shows beside Session from 1280 px. */
+export const SIDE_PANE_STORAGE_KEY = 'cez-side-pane'
+/** The side tab the side pane shows at `/tasks/:id`: a fixed tab that has a side-pane layout. */
+export const SIDE_TAB_STORAGE_KEY = 'cez-side-tab'
+
+/** The tabs with a side-pane layout. Activity, Commits, Files, a PR and an issue follow in later slices. */
+export const SIDE_TABS = ['changes', 'preview'] as const
+export type SideTab = (typeof SIDE_TABS)[number]
+/** What the side pane shows when no usable side tab is saved. */
+export const DEFAULT_SIDE_TAB: SideTab = 'changes'
+
+/** The tab a task route names. `item` is a linked PR or issue. */
+export type TaskRouteTab = 'session' | SideTab | 'commits' | 'files' | 'report' | 'item'
+
+const TASK_ROUTE = /\/tasks\/[^/]+(?:\/([^/]+))?/i
+const ROUTE_TABS: Record<string, TaskRouteTab> = {
+  changes: 'changes',
+  preview: 'preview',
+  commits: 'commits',
+  files: 'files',
+  report: 'report',
+  pr: 'item',
+  issue: 'item',
+}
+
+/** The tab of a `/tasks/:id/...` pathname, with or without the `/p/:projectId` prefix. */
+export function taskRouteTab(pathname: string): TaskRouteTab {
+  const match = TASK_ROUTE.exec(pathname)
+  const segment = match?.[1]?.toLowerCase()
+  return segment === undefined ? 'session' : (ROUTE_TABS[segment] ?? 'session')
+}
+
+export interface TaskPageInput {
+  route: TaskRouteTab
+  /** `cez-side-pane` reads `on`. */
+  sidePane: boolean
+  /** `cez-side-tab` as stored: any string, or null. */
+  savedSideTab: string | null
+  /** The viewport is 1280 px or wider. */
+  wide: boolean
+  /** Preview can show: the run has a worktree and the host can preview. `undefined` while the run
+   *  or the health payload loads. */
+  preview: boolean | undefined
+  /** A report is open (`?report=`). Until slice 6 it covers the right-hand pane. */
+  report: boolean
+}
+
+export interface TaskPage {
+  /** The route's tab, after a redirect. */
+  route: TaskRouteTab
+  /** `/tasks/:id/preview` where Preview cannot show: go to `/tasks/:id`, replacing the entry. */
+  redirect: boolean
+  /** The left pane, or the whole page: Session or the routed view. */
+  main: 'session' | 'route'
+  /** The side tab beside Session, or null when the side pane does not show. */
+  side: SideTab | null
+  /** The right-hand pane: the side tab, or the report that covers it until it closes. */
+  pane: SideTab | 'report' | null
+  /** The side-pane switch at the end of the tab row. */
+  switch: 'hidden' | 'off' | 'on'
+  /** The saved side tab becomes this tab. */
+  remember: SideTab | null
+  /** Where Preview shows, if anywhere. `cez-preview-tasks` keeps only its target and width. */
+  preview: 'main' | 'side' | null
+}
+
+const isSideTab = (tab: string | null): tab is SideTab => (SIDE_TABS as readonly (string | null)[]).includes(tab)
+
+/** The saved side tab where it can show; Changes for a tab this task cannot show or an unknown string. */
+function usableSideTab(saved: string | null, preview: boolean | undefined): SideTab {
+  if (!isSideTab(saved)) return DEFAULT_SIDE_TAB
+  return saved === 'preview' && preview === false ? DEFAULT_SIDE_TAB : saved
+}
+
+function switchState(input: TaskPageInput, sideable: boolean): TaskPage['switch'] {
+  if (!input.wide || !sideable) return 'hidden'
+  return input.sidePane ? 'on' : 'off'
+}
+
+function previewPlace(side: SideTab | null, main: TaskPage['main'], route: TaskRouteTab): TaskPage['preview'] {
+  if (side === 'preview') return 'side'
+  return main === 'route' && route === 'preview' ? 'main' : null
+}
+
+/** What the page shows. See the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
+export function deriveTaskPage(input: TaskPageInput): TaskPage {
+  const redirect = input.route === 'preview' && input.preview === false
+  const route: TaskRouteTab = redirect ? 'session' : input.route
+  const routeSide = isSideTab(route) ? route : null
+  const sideable = route === 'session' || routeSide !== null
+  const on = input.sidePane && input.wide && sideable
+  const side = on ? (routeSide ?? usableSideTab(input.savedSideTab, input.preview)) : null
+  const main = on || route === 'session' ? 'session' : 'route'
+  return {
+    route,
+    redirect,
+    main,
+    side,
+    pane: input.report ? 'report' : side,
+    switch: switchState(input, sideable),
+    remember: on ? routeSide : null,
+    preview: previewPlace(side, main, route),
+  }
+}
+
+function readItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeItem(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    /* a private window keeps the choice for this visit only */
+  }
+}
+
+export const readSidePane = (): boolean => readItem(SIDE_PANE_STORAGE_KEY) === 'on'
+export const rememberSidePane = (on: boolean): void => writeItem(SIDE_PANE_STORAGE_KEY, on ? 'on' : null)
+export const readSideTab = (): string | null => readItem(SIDE_TAB_STORAGE_KEY)
+export const rememberSideTab = (tab: SideTab): void => writeItem(SIDE_TAB_STORAGE_KEY, tab)

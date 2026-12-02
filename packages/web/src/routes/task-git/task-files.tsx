@@ -12,7 +12,6 @@ import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { ReadingPage } from '@/components/page-shell'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
-import { RunHeader } from '../task-thread/run-header'
 import { worktreeRelative } from '../task-thread/file-links'
 import { TaskFileScope } from '../task-thread/task-file-scope'
 import { LinkedFilePreview } from './linked-file-preview'
@@ -90,7 +89,6 @@ function FilesView({ run }: { run: ApiRun }) {
   const previewSettled = usePreviewSettled(run.id, selected, artifactId, conflict)
   const memory = useFilesViewMemory(run.id, !root.isPending && previewSettled)
   return <ReadingPage route="task-files" density={filesDensity(root.isError)} flushPadding>
-    <RunHeader run={run} tab="files" />
     <form className="flex min-w-0 gap-2 px-4 pt-[22px] md:px-9" onSubmit={event => { event.preventDefault(); if (filePath.trim()) select('path', filePath.trim()) }}>
       <label className="relative min-w-0 flex-1">
         <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />

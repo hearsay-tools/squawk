@@ -22,8 +22,8 @@ import type { ApiRun, RunStatus, StepState } from '@open-mercato/cezar-api-clien
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
-import { RunHeader, visibleItemTabs, type RunTab } from './run-header'
-import { PreviewPaneContext, SplitWorkbenchContext, type PreviewPane, type SplitWorkbench } from './preview/preview-state'
+import { previewTabLabel, RunHeader, visibleItemTabs, type RunTab } from './run-header'
+import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 beforeEach(() => {
@@ -1034,7 +1034,7 @@ describe('linked issue and PR tabs (#692)', () => {
   })
 })
 
-describe('Preview header toggle (#781)', () => {
+describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
   const server = (port: number) => ({
     port,
     command: 'npm run dev',
@@ -1042,117 +1042,78 @@ describe('Preview header toggle (#781)', () => {
     registeredAt: '2026-10-02T10:00:00.000Z',
     answeredAtRegistration: false,
   })
-  const health = (preview: boolean) => () =>
-    jsonResponse({
-      capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, preview },
-    })
   const withWorktree = (servers: number[] = []) =>
     run('done', { worktreePath: '/tmp/wt', previewServers: servers.map(server) })
+  const tabRow = () => within(document.querySelector('[data-slot="run-tabs"]') as HTMLElement)
+  const previewLink = () => tabRow().queryByRole('link', { name: /^Preview/ })
 
-  let client: ReturnType<typeof createQueryClient>
-  /** The flag-off cases assert absence: only meaningful once the health answer is in the cache. */
-  const healthSettled = () =>
-    waitFor(() =>
-      expect(client.getQueryCache().getAll().some(query => JSON.stringify(query.queryKey).includes('health') && query.state.status === 'success')).toBe(true),
-    )
-
-  function renderToggle(record: ApiRun, pane: Partial<PreviewPane> = {}) {
-    const openPane = vi.fn()
-    const value: PreviewPane = { open: false, live: false, openPane, ...pane }
-    client = createQueryClient()
+  /** The layout passes `previewTab` where Preview can show; the pane context carries the agent's
+   *  page and whether frames flow. */
+  function renderPreviewTab(record: ApiRun, pane: Partial<PreviewPane> = {}, tab: RunTab = 'session') {
+    stubFetch()
+    const value: PreviewPane = { open: false, live: false, openPane: vi.fn(), ...pane }
     render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={createQueryClient()}>
         <PreviewPaneContext.Provider value={value}>
           <MemoryRouter initialEntries={[`/tasks/${record.id}`]}>
             <Routes>
-              <Route path="/tasks/:id" element={<RunHeader run={record} />} />
+              <Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} previewTab />} />
             </Routes>
           </MemoryRouter>
         </PreviewPaneContext.Provider>
       </QueryClientProvider>,
     )
-    return openPane
   }
-  const toggle = () => screen.queryByRole('button', { name: /^Preview/ })
 
-  it('is hidden when the server reports capabilities.preview: false', async () => {
-    stubFetch({ '/api/v1/health': health(false) })
-    renderToggle(withWorktree([5173]))
-    await healthSettled()
-    expect(toggle()).toBeNull()
+  it('names the entries: Preview, Preview :5173, Preview :5173 +1, and Preview · agent alone (hearsay-tools/cezarion#784)', () => {
+    expect(previewTabLabel([], false)).toBe('Preview')
+    expect(previewTabLabel([server(5173)], false)).toBe('Preview :5173')
+    expect(previewTabLabel([server(5173), server(3000)], false)).toBe('Preview :5173 +1')
+    expect(previewTabLabel([], true)).toBe('Preview · agent')
+    expect(previewTabLabel([server(5173)], true)).toBe('Preview :5173 +1')
+    expect(previewTabLabel([server(5173), server(3000)], true)).toBe('Preview :5173 +2')
   })
 
-  it('is hidden when the run has no worktree', async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    renderToggle(run('done', { previewServers: [server(5173)] }))
-    await healthSettled()
-    expect(toggle()).toBeNull()
+  it.each([
+    { servers: [], agentLive: false, name: 'Preview', count: undefined },
+    { servers: [5173], agentLive: false, name: 'Preview :5173', count: ':5173' },
+    { servers: [5173, 3000], agentLive: false, name: 'Preview :5173 +1', count: ':5173 +1' },
+    { servers: [], agentLive: true, name: 'Preview · agent', count: '· agent' },
+    { servers: [5173], agentLive: true, name: 'Preview :5173 +1', count: ':5173 +1' },
+  ])('reads $name, with the detail in the quiet count slot', ({ servers, agentLive, name, count }) => {
+    renderPreviewTab(withWorktree(servers), { agentLive })
+    const link = tabRow().getByRole('link', { name })
+    expect(link.getAttribute('aria-label')).toBe(name)
+    expect(link.querySelector('[data-slot="tab-count"]')?.textContent).toBe(count)
   })
 
-  it('reads Preview with no servers, Preview :5173 with one, Preview :5173 +1 with two', async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    renderToggle(withWorktree())
-    expect((await screen.findByRole('button', { name: /^Preview/ })).textContent).toBe('Preview')
+  it('links to /tasks/:id/preview after Files, current only on the Preview tab', () => {
+    renderPreviewTab(withWorktree([5173]))
+    expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
+      'Session', 'Changes', 'Commits', 'Files', 'Preview :5173',
+    ])
+    expect(previewLink()?.getAttribute('href')).toMatch(/\/tasks\/r1\/preview$/)
+    expect(previewLink()?.getAttribute('aria-current')).toBeNull()
     cleanup()
-    renderToggle(withWorktree([5173]))
-    expect((await screen.findByRole('button', { name: /^Preview/ })).textContent).toBe('Preview :5173')
-    cleanup()
-    renderToggle(withWorktree([5173, 3000]))
-    expect((await screen.findByRole('button', { name: /^Preview/ })).textContent).toBe('Preview :5173 +1')
+    renderPreviewTab(withWorktree([5173]), {}, 'preview')
+    expect(previewLink()?.getAttribute('aria-current')).toBe('page')
+    expect(tabRow().getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('opens the pane on the one server, on the empty state otherwise, and never asks to run', async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    let openPane = renderToggle(withWorktree([5173]))
-    fireEvent.click(await screen.findByRole('button', { name: /^Preview/ }))
-    expect(openPane).toHaveBeenCalledTimes(1)
-    expect(openPane).toHaveBeenCalledWith({ port: 5173 })
+  it('shows the green dot only while the pane is live', () => {
+    renderPreviewTab(withWorktree([5173]), { open: true, live: false })
+    expect(previewLink()?.querySelector('[data-slot="preview-live-dot"]')).toBeNull()
     cleanup()
-    openPane = renderToggle(withWorktree([5173, 3000]))
-    fireEvent.click(await screen.findByRole('button', { name: /^Preview/ }))
-    expect(openPane).toHaveBeenCalledWith({})
-    for (const [request] of openPane.mock.calls) expect(request).not.toHaveProperty('run')
+    renderPreviewTab(withWorktree([5173]), { open: true, live: true })
+    expect(previewLink()?.querySelector('[data-slot="preview-live-dot"]')?.getAttribute('data-tone')).toBe('success')
   })
 
-  it("counts the agent's page as an entry: Preview · agent alone, +N beside servers (hearsay-tools/cezarion#784)", async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    renderToggle(withWorktree(), { agentLive: true })
-    expect((await screen.findByRole('button', { name: /^Preview/ })).textContent).toBe('Preview · agent')
-    cleanup()
-    renderToggle(withWorktree([5173]), { agentLive: true })
-    expect((await screen.findByRole('button', { name: /^Preview/ })).textContent).toBe('Preview :5173 +1')
-    cleanup()
-    renderToggle(withWorktree([5173, 3000]), { agentLive: true })
-    expect((await screen.findByRole('button', { name: /^Preview/ })).textContent).toBe('Preview :5173 +2')
-  })
-
-  it("opens the agent's page when it is the only entry, the empty state when it sits beside a server", async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    let openPane = renderToggle(withWorktree(), { agentLive: true })
-    fireEvent.click(await screen.findByRole('button', { name: /^Preview/ }))
-    expect(openPane).toHaveBeenCalledWith({ agent: true })
-    cleanup()
-    openPane = renderToggle(withWorktree([5173]), { agentLive: true })
-    fireEvent.click(await screen.findByRole('button', { name: /^Preview/ }))
-    expect(openPane).toHaveBeenCalledWith({})
-  })
-
-  it('shows the green dot only while the pane is live', async () => {
-    stubFetch({ '/api/v1/health': health(true) })
-    renderToggle(withWorktree([5173]), { open: true, live: false })
-    const button = await screen.findByRole('button', { name: /^Preview/ })
-    expect(button.querySelector('[data-slot="status-dot"]')).toBeNull()
-    cleanup()
-    renderToggle(withWorktree([5173]), { open: true, live: true })
-    const live = await screen.findByRole('button', { name: /^Preview/ })
-    expect(live.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe('success')
-  })
-
-  it('has no toggle outside a pane provider (the git tabs)', async () => {
-    stubFetch({ '/api/v1/health': health(true) })
+  it('is absent without previewTab, as on a run Preview cannot show', async () => {
+    stubFetch()
     renderHeader(withWorktree([5173]))
     await act(async () => {})
-    expect(toggle()).toBeNull()
+    expect(previewLink()).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Preview/ })).toBeNull()
   })
 })
 
@@ -1242,72 +1203,78 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
   })
 })
 
-describe('the Split view toggle (hearsay-tools/squawk#4375)', () => {
-  function renderSplit(tab: RunTab, workbench: Partial<SplitWorkbench> = {}) {
+describe('the side-pane switch (hearsay-tools/squawk#4695)', () => {
+  const tabs: RunTab[] = ['session', 'changes', 'commits', 'files', 'preview']
+
+  function renderSwitch(tab: RunTab, sidePane?: { on: boolean; onChange: (on: boolean) => void }, sessionBeside = false) {
     stubFetch()
-    const setOn = vi.fn()
-    const value: SplitWorkbench = { available: true, showing: false, setOn, revealChange: () => false, ...workbench }
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <SplitWorkbenchContext.Provider value={value}>
-          <MemoryRouter initialEntries={['/tasks/r1']}>
-            <Routes>
-              <Route path="/tasks/:id" element={<RunHeader run={run('review')} tab={tab} />} />
-            </Routes>
-          </MemoryRouter>
-        </SplitWorkbenchContext.Provider>
+        <MemoryRouter initialEntries={['/tasks/r1']}>
+          <Routes>
+            <Route path="/tasks/:id" element={<RunHeader run={run('review', { worktreePath: '/tmp/wt' })} tab={tab} sidePane={sidePane} sessionBeside={sessionBeside} previewTab />} />
+          </Routes>
+        </MemoryRouter>
       </QueryClientProvider>,
     )
-    return setOn
   }
-  const splitToggle = () => screen.queryByRole('button', { name: 'Split view' })
+  const sideSwitch = () => screen.queryByRole('button', { name: 'Side pane' })
 
-  it.each(['session', 'changes'] as const)('is offered on %s as a header-size pressed-state button', (tab) => {
-    const setOn = renderSplit(tab)
-    const button = splitToggle()!
+  it('renders only where the layout gives it', () => {
+    renderSwitch('session')
+    expect(sideSwitch()).toBeNull()
+    expect(document.querySelector('[data-slot="side-pane-switch"]')).toBeNull()
+    expect(document.querySelector('[data-slot="run-tab-actions"]')).toBeNull()
+  })
+
+  it.each(['session', 'changes', 'preview'] as const)('on %s it sits alone at the end of the tab row and flips the side pane', (tab) => {
+    const onChange = vi.fn()
+    renderSwitch(tab, { on: false, onChange })
+    const button = sideSwitch()!
+    expect(button.dataset.slot).toBe('side-pane-switch')
+    const actions = button.closest('[data-slot="run-tabs"] [data-slot="run-tab-actions"]') as HTMLElement
+    expect(actions).not.toBeNull()
+    expect(actions.parentElement?.lastElementChild).toBe(actions)
+    expect([...actions.querySelectorAll('button, a')]).toEqual([button])
     expect(button.getAttribute('aria-pressed')).toBe('false')
-    // The header's `default` Button size: 36px desktop, 44px touch (docs/areas/web-ui.md § Button sizes).
-    expect(button.dataset.buttonSize).toBe('default')
     fireEvent.click(button)
-    expect(setOn).toHaveBeenCalledWith(true)
+    expect(onChange).toHaveBeenCalledWith(true)
   })
 
-  it('reads pressed while the pane shows, and turns it off', () => {
-    const setOn = renderSplit('session', { showing: true })
-    expect(splitToggle()?.getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(splitToggle()!)
-    expect(setOn).toHaveBeenCalledWith(false)
+  it('reads pressed while the side pane is on, and turns it off', () => {
+    const onChange = vi.fn()
+    renderSwitch('changes', { on: true, onChange }, true)
+    expect(sideSwitch()?.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(sideSwitch()!)
+    expect(onChange).toHaveBeenCalledWith(false)
   })
 
-  it.each(['commits', 'files'] as const)('is not offered on %s', (tab) => {
-    renderSplit(tab)
-    expect(splitToggle()).toBeNull()
+  it('beside Session, the side tab is current and Session is not', () => {
+    renderSwitch('changes', { on: true, onChange: vi.fn() }, true)
+    const row = within(document.querySelector('[data-slot="run-tabs"]') as HTMLElement)
+    expect(row.getByRole('link', { name: /^Changes/ }).getAttribute('aria-current')).toBe('page')
+    expect(row.getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('is not offered below 1280 px', () => {
-    renderSplit('session', { available: false })
-    expect(splitToggle()).toBeNull()
-  })
   // hearsay-tools/squawk#4665: the title row holds the same controls on every tab, so the title
-  // keeps its width and line count; the tab-specific toggle sits at the end of the tab row.
-  it('sits in the tab row, and the title row is the same on all four tabs', () => {
-    const titleRows = (['session', 'changes', 'commits', 'files'] as const).map((tab) => {
-      renderSplit(tab)
+  // keeps its width and line count. The tab row holds no Split view or Preview button any more:
+  // Preview is a tab, and the switch is the row's one control.
+  it('leaves the title row the same on every tab, and the tab row with no Split view or Preview button', () => {
+    const rows = tabs.map((tab) => {
+      renderSwitch(tab, { on: false, onChange: vi.fn() })
       const row = document.querySelector('[data-slot="run-title-row"]')!
       const controls = [...row.querySelectorAll('button, a')].map((el) => el.getAttribute('aria-label') ?? el.textContent)
       const status = row.querySelector('[data-slot="run-status-slot"]')?.textContent
-      const toggleInTabs = splitToggle()?.closest('[data-slot="run-tabs"] [data-slot="run-tab-actions"]') != null
+      const tabButtons = [...document.querySelectorAll('[data-slot="run-tabs"] button')].map((el) => el.getAttribute('aria-label') ?? el.textContent)
       cleanup()
-      return { tab, controls, status, toggleInTabs }
+      return { controls, status, tabButtons }
     })
-    for (const { controls, status } of titleRows) {
-      expect(controls).toEqual(titleRows[0]!.controls)
+    for (const { controls, status, tabButtons } of rows) {
+      expect(controls).toEqual(rows[0]!.controls)
       expect(status).toBe('Needs review')
+      expect(tabButtons).toEqual(['Side pane'])
     }
-    expect(titleRows[0]!.controls).not.toContain('Split view')
-    expect(titleRows.map(({ tab, toggleInTabs }) => [tab, toggleInTabs])).toEqual([
-      ['session', true], ['changes', true], ['commits', false], ['files', false],
-    ])
+    expect(rows[0]!.controls).not.toContain('Side pane')
+    expect(rows[0]!.controls.some((name) => name === 'Split view' || name?.startsWith('Preview'))).toBe(false)
   })
 })
-

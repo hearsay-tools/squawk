@@ -17,7 +17,6 @@ import { taskItemTabs, taskReferences } from '@/lib/tasks-table'
 import { isHttpUrl } from '@/lib/utils'
 
 import { GitTabLoadError } from '../task-git/git-tab-loading'
-import { RunHeader } from '../task-thread/run-header'
 import { HandToAgent } from '../github/hand-to-agent'
 import { useHandToAgentState } from '../github/use-hand-to-agent-state'
 import { TaskGithubItemLoading } from './task-github-loading'
@@ -26,7 +25,7 @@ const KIND_LABEL = { issue: 'Issue', pr: 'Pull request' } as const
 
 /**
  * `/tasks/:id/issue/:n` and `/tasks/:id/pr/:n` (spec #692) — one of the task's linked issues or
- * PRs, read in place: the run header with that item's tab active, then the same detail the GitHub
+ * PRs, read in place under the run header (its tab active), then the same detail the GitHub
  * view shows, minus its list chrome (no back link, no Conversation/Changes sub-nav).
  *
  * Only a number the task is linked to is fetched. `taskItemTabs` is the same list the header's
@@ -57,7 +56,6 @@ function ItemView({ run, kind }: { run: ApiRun; kind: 'issue' | 'pr' }) {
 
   return (
     <ReadingPage route="task-github-item" density={linked ? 'full' : 'empty'} flushPadding>
-      <RunHeader run={run} tab={{ kind, number }} />
       {linked ? (
         <ItemBody run={run} kind={kind} number={number} repoBase={repoBase} item={item} />
       ) : settling ? (

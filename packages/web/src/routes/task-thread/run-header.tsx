@@ -1,6 +1,6 @@
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AppWindowIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
+import { FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
 import { CircleDotIcon, CopyIcon, EllipsisIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
@@ -9,7 +9,6 @@ import { deleteRun } from '@/api/client'
 import { useHostOffline } from '@/api/host-connection'
 import {
   queryKeys,
-  useHealth,
   useMarkRunUnseen,
   usePatchRun,
   usePinRun,
@@ -26,7 +25,8 @@ import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
-import { usePreviewPane, useSplitWorkbench } from './preview/preview-state'
+import { usePreviewPane } from './preview/preview-state'
+import type { SessionHeaderRegister } from './session-header'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,7 +49,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { deriveAttention } from '@/lib/attention'
-import { previewAvailable } from '@/lib/capabilities'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
 import { taskItemTabs, type TaskItemTab } from '@/lib/tasks-table'
@@ -86,7 +85,7 @@ import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegatio
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
  *  is one of the task's linked issue/PR tabs (#692). */
-export type RunTab = 'session' | 'changes' | 'commits' | 'files' | TaskItemTab
+export type RunTab = 'session' | 'changes' | 'commits' | 'files' | 'preview' | TaskItemTab
 
 /** How many item tabs fit inline before the rest go into the "+N" menu (spec #692). */
 const MAX_INLINE_ITEM_TABS = 3
@@ -129,79 +128,50 @@ function ItemTabLabel({ tab }: { tab: TaskItemTab }) {
 }
 
 /**
- * The preview pane's header toggle (hearsay-tools/cezarion#781): `Preview`, `Preview :5173`, `Preview :5173 +1`. The
- * entries are the registered servers and, while an agent drives the task's browser, the agent's
- * page (hearsay-tools/cezarion#784): alone it reads `Preview · agent`, beside servers it counts in
- * the `+N`. It only opens the pane, on the one entry or on the empty state when there are none or
- * several to pick from. It never asks to run a command; that approval lives on the card and in
- * the pane. The green dot means frames are flowing, not that a server is registered.
+ * The Preview tab's name (hearsay-tools/cezarion#781, hearsay-tools/squawk#4695): `Preview`,
+ * `Preview :5173`, `Preview :5173 +1`. The entries are the registered servers and, while an agent
+ * drives the task's browser, the agent's page (hearsay-tools/cezarion#784): alone it reads
+ * `Preview · agent`, beside servers it counts in the `+N`. The tab only shows the preview, on the
+ * saved target or on the chooser. It never asks to run a command; that approval lives on the card
+ * and in the pane.
  */
-export function previewToggleLabel(servers: readonly { port: number }[], agentLive: boolean): string {
+export function previewTabLabel(servers: readonly { port: number }[], agentLive: boolean): string {
   const first = servers[0]
   const entries = servers.length + (agentLive ? 1 : 0)
   if (!first) return agentLive ? 'Preview · agent' : 'Preview'
   return `Preview :${first.port}${entries > 1 ? ` +${entries - 1}` : ''}`
 }
 
-/** The phone top bar's Preview (hearsay-tools/squawk#4581) is an icon button named by the same
- *  label: quiet with no entry, in the foreground colour with one, and the dot while frames flow. */
-function PreviewToggle({ servers, icon = false }: { servers: ApiRun['previewServers'] & object; icon?: boolean }) {
+/** The Preview tab: the word, the port in the quiet count slot, and the dot while frames flow. */
+function PreviewTab({ run, active, replace }: { run: ApiRun; active: boolean; replace: boolean }) {
   const pane = usePreviewPane()
-  if (pane === null) return null // no pane to open here (the git tabs)
-  const agentLive = pane.agentLive === true
-  const first = servers[0]
-  const entries = servers.length + (agentLive ? 1 : 0)
-  const request = entries !== 1 ? {} : first ? { port: first.port } : { agent: true as const }
-  if (icon) {
-    return (
-      <Button
-        variant="ghost"
-        size="icon"
-        data-slot="preview-toggle"
-        data-entries={entries}
-        aria-pressed={pane.open}
-        aria-label={previewToggleLabel(servers, agentLive)}
-        className={cn('relative', entries > 0 ? 'text-foreground' : 'text-soft-foreground')}
-        onClick={() => pane.openPane(request)}
-      >
-        <AppWindowIcon aria-hidden="true" />
-        {pane.live ? <StatusDot tone="success" aria-hidden="true" data-slot="preview-live-dot" className="absolute top-2 right-2" /> : null}
-      </Button>
-    )
-  }
+  const label = previewTabLabel(run.previewServers ?? [], pane?.agentLive === true)
+  const detail = label.slice('Preview'.length).trim()
   return (
-    <Button
-      variant="outline"
-      data-slot="preview-toggle"
-      aria-pressed={pane.open}
-      onClick={() => pane.openPane(request)}
-    >
-      <AppWindowIcon aria-hidden="true" />
-      {previewToggleLabel(servers, agentLive)}
-      {pane.live ? <StatusDot tone="success" aria-label="Preview is live" /> : null}
-    </Button>
+    <TabLink to={`/tasks/${run.id}/preview`} active={active} replace={replace} label={label} count={detail || undefined}>
+      Preview
+      {pane?.live ? <StatusDot tone="success" aria-hidden="true" data-slot="preview-live-dot" className="ml-1.5" /> : null}
+    </TabLink>
   )
 }
 
 /**
- * The split workbench's header toggle (hearsay-tools/squawk#4375): on Session and Changes from
- * 1280 px. Pressed while the Changes pane shows beside Session; on the Changes tab, turning it on
- * moves to Session with the pane open.
+ * The side-pane switch (hearsay-tools/squawk#4695): the one control at the end of the tab row,
+ * from 1280 px, on every tab that can show in the side pane. Pressed while the side pane is on.
  */
-function SplitViewToggle({ tab }: { tab: RunTab }) {
-  const workbench = useSplitWorkbench()
-  if (!workbench?.available || (tab !== 'session' && tab !== 'changes')) return null
+function SidePaneSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <Button
-      variant="outline"
-      data-slot="split-view-toggle"
-      className={cn(workbench.showing && 'border-accent-text/40 bg-muted text-accent-text')}
-      aria-pressed={workbench.showing}
-      title={workbench.showing ? 'Show Session alone' : 'Show Changes beside Session'}
-      onClick={() => workbench.setOn(!workbench.showing)}
+      variant="ghost"
+      size="icon-sm"
+      data-slot="side-pane-switch"
+      className={cn(on && 'bg-muted text-accent-text')}
+      aria-pressed={on}
+      aria-label="Side pane"
+      title={on ? 'Show Session alone' : 'Show Session beside this tab'}
+      onClick={() => onChange(!on)}
     >
       <PanelRightIcon aria-hidden="true" />
-      Split view
     </Button>
   )
 }
@@ -223,25 +193,27 @@ function WorkerParentLink({ run, compact = false }: { run: ApiRun; compact?: boo
 /** #281: Archive out of the kebab row, into one fixed header slot on all four tabs, so switching
  *  between Session, Changes, Commits and Files never moves it. A blocker shows the same manual
  *  Archive control beside its reason instead. Phones keep it in the kebab. */
-/** Desktop header status slot: either the Session tab's interactive Activity trigger or the static
- *  status pill. Each sits in a `run-status-slot`, which takes the width the title leaves and puts
- *  its content beside the actions (`run-header.css`). */
+/** Desktop header status slot: where Session is mounted, the slot Session portals its Activity
+ *  trigger into (`session-header.tsx`); elsewhere the static status pill. Each is a
+ *  `run-status-slot`, which takes the width the title leaves and puts its content beside the
+ *  actions (`run-header.css`). */
 function DesktopHeaderStatus({
   isDesktop,
-  desktopActivitySlot,
+  activitySlot,
   attention,
   statusLine,
   hostOffline,
 }: {
   isDesktop: boolean
-  desktopActivitySlot: ReactNode | undefined
+  activitySlot: SessionHeaderRegister['desktop'] | undefined
   attention: ReturnType<typeof deriveAttention>
   statusLine: ReturnType<typeof runStatusLine>
   hostOffline: boolean
 }) {
-  if (isDesktop && desktopActivitySlot) return <>{desktopActivitySlot}</>
-  // The same chip box as the Session tab's Activity trigger (hearsay-tools/squawk#4665), so the
-  // status keeps its height and place on every tab. It opens nothing here, so it has no chevron.
+  if (isDesktop && activitySlot) return <span ref={activitySlot} data-slot="run-status-slot" className="hidden" />
+  // The same chip box as the Activity trigger (hearsay-tools/squawk#4665), so the status keeps its
+  // height and place on every tab. Session is not mounted here (another tab with the side pane
+  // off), so it opens nothing and has no chevron.
   return (
     <span data-slot="run-status-slot" className="hidden">
       <Pill
@@ -257,11 +229,6 @@ function DesktopHeaderStatus({
       </Pill>
     </span>
   )
-}
-
-/** Preview shows where the run has a worktree and the host can preview; the pane decides the rest. */
-function headerPreviewToggle(run: ApiRun, previewCapable: boolean, icon: boolean) {
-  return run.worktreePath && previewCapable ? <PreviewToggle servers={run.previewServers ?? []} icon={icon} /> : null
 }
 
 function headerArchiveButton(run: ApiRun, flags: ReturnType<typeof runActionFlags>, isDesktop: boolean) {
@@ -294,21 +261,21 @@ function AutoArchiveNote({ run }: { run: ApiRun }) {
     : null
 }
 
-/** The phone status line under the title (hearsay-tools/squawk#4581): on the Session tab the
- *  Activity trigger, elsewhere the static status pill; then the Archived pill and the notifying
- *  mark. One line that never wraps: the trigger's facts leave first. The room is the column's
- *  width, which the trigger's facts measure against (`MOBILE_STATUS_ROOM`). */
-function MobileStatusLine({ run, statusLine, activityTrigger, hostOffline }: {
+/** The phone status line under the title (hearsay-tools/squawk#4581): on the Session tab the slot
+ *  Session portals its Activity trigger into, elsewhere the static status pill; then the Archived
+ *  pill and the notifying mark. One line that never wraps: the trigger's facts leave first. The
+ *  room is the column's width, which the trigger's facts measure against (`MOBILE_STATUS_ROOM`). */
+function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
   run: ApiRun
   statusLine: ReturnType<typeof runStatusLine>
-  activityTrigger: ReactNode | undefined
+  activitySlot: SessionHeaderRegister['mobile'] | undefined
   hostOffline: boolean
 }) {
   const { attention } = statusLine
   return (
     <span data-slot="mobile-status-room" className="flex min-w-0">
       <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
-        {activityTrigger ?? (
+        {activitySlot ? <span ref={activitySlot} data-slot="mobile-activity-slot" className="contents" /> : (
           <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4"><span className="truncate">{statusLine.label}</span></Pill>
         )}
         <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
@@ -323,12 +290,15 @@ function MobileStatusLine({ run, statusLine, activityTrigger, hostOffline }: {
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
  *  which can sit past the right edge of the sideways-scrolling row. */
-function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
+function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
   run: ApiRun
-  /** Tab-specific controls (Split view, Preview) at the row's end (hearsay-tools/squawk#4665): the
-   *  title row holds the same controls on every tab, so the title never changes width. */
+  /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
   actions?: ReactNode
   tab: RunTab
+  /** Session shows on the left beside the side tab: its tab keeps a neutral underline. */
+  sessionBeside: boolean
+  /** The Preview tab shows: the run has a worktree and the host can preview. */
+  previewTab: boolean
   activeItem: TaskItemTab | null
   inlineItemTabs: TaskItemTab[]
   overflowItemTabs: TaskItemTab[]
@@ -378,7 +348,7 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
           the viewport, and a wrapped second row of tabs reads as a second tab bar. The divider
           moves into an inset shadow there, because a scroll container clips the tabs' `-mb-px`
           overlap — the underline then sits ON the divider exactly as it does on desktop. */}
-      <TabLink to={`/tasks/${run.id}`} active={tab === 'session'} replace={phoneBar}>
+      <TabLink to={`/tasks/${run.id}`} active={tab === 'session'} replace={phoneBar} className={sessionBeside ? 'border-soft-foreground text-foreground' : undefined}>
         Session
       </TabLink>
       <TabLink to={`/tasks/${run.id}/changes`} active={tab === 'changes'} replace={phoneBar} count={run.diffStat && run.diffStat.files > 0 ? run.diffStat.files : undefined}>
@@ -390,6 +360,7 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
       <TabLink to={`/tasks/${run.id}/files`} active={tab === 'files'} replace={phoneBar}>
         Files
       </TabLink>
+      {previewTab ? <PreviewTab run={run} active={tab === 'preview'} replace={phoneBar} /> : null}
       {inlineItemTabs.map((item) => (
         <TabLink
           key={`${item.kind}-${item.number}`}
@@ -432,20 +403,30 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
 export function RunHeader({
   run,
   tab = 'session',
+  sessionBeside,
+  pinned,
   onMarkedUnread,
-  desktopActivitySlot,
-  mobileActivitySlot,
+  activity,
+  sidePane,
+  previewTab,
 }: {
   run: ApiRun
   tab?: RunTab
-  /** Fired the moment "Mark unread" is invoked, BEFORE the mutation — the Session tab uses it
-   *  to suppress its auto-mark-read effect for the rest of the visit (#775). Optional because
-   *  the three `task-git` tabs render this same header and run no such effect. */
+  /** The side pane shows: Session on the left, `tab` on the right. */
+  sessionBeside?: boolean
+  /** The page below is bounded to the main's height (Session, a whole-page Preview): the header
+   *  closes it off with a border. */
+  pinned?: boolean
+  /** Fired the moment "Mark unread" is invoked, BEFORE the mutation — Session uses it to
+   *  suppress its auto-mark-read effect for the rest of the visit (#775). */
   onMarkedUnread?: (() => void) | undefined
-  /** Replaces the desktop status pill on the Session tab with the interactive Activity trigger. */
-  desktopActivitySlot?: ReactNode | undefined
-  /** The phone Activity trigger: the status line under the title in the shell's top bar. */
-  mobileActivitySlot?: ReactNode | undefined
+  /** Session is mounted: the status slots Session portals its Activity triggers into replace the
+   *  static status pill (`session-header.tsx`). */
+  activity?: SessionHeaderRegister | undefined
+  /** The side-pane switch, where it renders (from 1280 px, on a tab with a side-pane layout). */
+  sidePane?: { on: boolean; onChange: (on: boolean) => void } | undefined
+  /** The Preview tab shows: the run has a worktree and the host can preview. */
+  previewTab?: boolean
 }) {
   const attention = deriveAttention(run)
   const flags = runActionFlags(run)
@@ -461,7 +442,6 @@ export function RunHeader({
   // query — already warm from the sidebar quick-list — because position is a property of the
   // whole queue, not of this record.
   const runs = useRuns()
-  const health = useHealth()
   const queuePosition =
     run.status === 'queued' ? queuePositions(runs.data ?? []).get(run.id) : undefined
   // One status line for the pill and the Session activity card (hearsay-tools/cezarion#1333).
@@ -484,9 +464,7 @@ export function RunHeader({
   const itemTabs = useMemo(() => taskItemTabs(run, repoBase), [run, repoBase])
   const activeItem = typeof tab === 'object' ? tab : null
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem)
-  const previewCapable = previewAvailable(health.data)
   const hostOffline = useHostOffline()
-  const previewToggle = headerPreviewToggle(run, previewCapable, false)
   const actionsKebab = (
     <ActionsKebab
       run={run}
@@ -504,13 +482,13 @@ export function RunHeader({
     <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={referenceRequests}>
     <header
       data-slot="run-header"
-      data-sticky={tab === 'session' || undefined}
+      data-sticky={pinned || undefined}
       className={cn(
         // Pushed phone screen: the facet tabs sit directly under the shell's top bar (#621), so
         // the header has no top padding of its own there.
         'relative z-20 shrink-0 bg-background px-4 md:px-9 md:pt-7',
         phoneBar ? 'pt-0' : 'pt-[18px]',
-        tab === 'session' && 'border-b border-border',
+        pinned && 'border-b border-border',
       )}
     >
       <AutoArchiveNote run={run} />
@@ -518,7 +496,7 @@ export function RunHeader({
       <div className="w-full">
         <WorkerParentLink run={run} />
         {/* Pushed phone screen (#621): the shell's top bar carries back, the title with the
-            status line under it, Preview and the run actions. The header below is the tab row
+            status line under it and the run actions. The header below is the tab row
             alone (hearsay-tools/squawk#4581). The full status line, with its next check, stays
             in Session activity (hearsay-tools/cezarion#1333). */}
         {barSlot ? (
@@ -527,9 +505,8 @@ export function RunHeader({
               run={run}
               title={titleEditor}
               returnFocus={kebabRef}
-              status={<MobileStatusLine run={run} statusLine={statusLine} activityTrigger={mobileActivitySlot} hostOffline={hostOffline} />}
+              status={<MobileStatusLine run={run} statusLine={statusLine} activitySlot={activity?.mobile} hostOffline={hostOffline} />}
             />
-            {headerPreviewToggle(run, previewCapable, true)}
             <WorkerParentLink run={run} compact />
             {actionsKebab}
           </MobileRunBarPortal>
@@ -541,7 +518,7 @@ export function RunHeader({
             <EditableTitle run={run} />
             <DesktopHeaderStatus
               isDesktop={isDesktop}
-              desktopActivitySlot={desktopActivitySlot}
+              activitySlot={activity?.desktop}
               attention={attention}
               statusLine={statusLine}
               hostOffline={hostOffline}
@@ -559,12 +536,14 @@ export function RunHeader({
         <RunTabs
           run={run}
           tab={tab}
+          sessionBeside={sessionBeside === true}
+          previewTab={previewTab === true}
           activeItem={activeItem}
           inlineItemTabs={inlineItemTabs}
           overflowItemTabs={overflowItemTabs}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
-          actions={barSlot ? null : <><SplitViewToggle tab={tab} />{previewToggle}</>}
+          actions={barSlot || !sidePane ? null : <SidePaneSwitch on={sidePane.on} onChange={sidePane.onChange} />}
         />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}

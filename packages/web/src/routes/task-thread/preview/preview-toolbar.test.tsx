@@ -45,7 +45,6 @@ function props(extra: Partial<PreviewToolbarProps> = {}): PreviewToolbarProps {
     onQuality: vi.fn(),
     onCopyUrl: vi.fn(),
     onStop: vi.fn(),
-    onClose: vi.fn(),
     ...extra,
   }
 }
@@ -58,12 +57,12 @@ const currentRows = () => screen.getAllByRole('menuitem').map(row => row.getAttr
 
 describe('PreviewToolbar', () => {
   // Rule: .ai/specs/2026-10-02-live-preview-v1.md § Pane.
-  it('orders its controls: back, forward, reload, URL, viewport, quality, stats, badge, More, close', () => {
+  it('orders its controls: back, forward, reload, URL, viewport, quality, stats, badge, More', () => {
     render(<PreviewToolbar {...props()} />)
     const order = [...document.querySelectorAll<HTMLElement>('[data-slot="preview-toolbar"] button, [data-slot="preview-toolbar"] input')].map(
       el => el.getAttribute('aria-label') ?? el.textContent,
     )
-    expect(order).toEqual(['Back', 'Forward', 'Reload', 'Page address', 'Viewport size: Fit', 'Stream quality: Normal', 'More', 'Close preview'])
+    expect(order).toEqual(['Back', 'Forward', 'Reload', 'Page address', 'Viewport size: Fit', 'Stream quality: Normal', 'More'])
     expect(screen.getByText('24 fps · 180 KB/s · 38 ms')).toBeTruthy()
     expect(screen.getByText('Experimental')).toBeTruthy()
   })
@@ -240,23 +239,13 @@ describe('PreviewToolbar', () => {
     expect(onQuality).toHaveBeenCalledWith('normal')
   })
 
-  it('hides the viewport menu on phones and moves close into More', () => {
-    const onClose = vi.fn()
-    render(<PreviewToolbar {...props({ compact: true, onClose })} />)
+  it('hides the viewport menu on phones, and More holds no Close preview', () => {
+    render(<PreviewToolbar {...props({ compact: true })} />)
     expect(screen.queryByRole('button', { name: /^Viewport size/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Close preview' })).toBeNull()
     openMenu(screen.getByRole('button', { name: 'More' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Close preview' }))
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('shows the Session control only when the pane replaces the transcript', () => {
-    const onSession = vi.fn()
-    const { rerender } = render(<PreviewToolbar {...props()} />)
-    expect(screen.queryByRole('button', { name: 'Session' })).toBeNull()
-    rerender(<PreviewToolbar {...props({ onSession })} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Session' }))
-    expect(onSession).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Stream quality')).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Close preview' })).toBeNull()
   })
 
   it('submits the typed address on Enter and shows the full URL while focused', () => {
@@ -298,17 +287,16 @@ describe('PreviewToolbar', () => {
     }
   })
 
-  it('sends back, forward, normal reload and close to their own callbacks', () => {
+  it('sends back, forward and normal reload to their own callbacks', () => {
     const p = props()
     render(<PreviewToolbar {...p} />)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
     expect(p.onBack).toHaveBeenCalledTimes(1)
     expect(p.onForward).toHaveBeenCalledTimes(1)
     expect(p.onReload).toHaveBeenCalledExactlyOnceWith(false)
-    expect(p.onClose).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Close preview' })).toBeNull()
   })
 
   it('shows page loading and blocks reload until loading ends', () => {
