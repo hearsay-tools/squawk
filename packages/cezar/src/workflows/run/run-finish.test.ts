@@ -5,7 +5,7 @@ import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { makePrWait, makeTimerWait, WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { unused } from '../unused.testkit.ts';
-import { boundaryOrderFixture } from './boundary-order.testkit.ts';
+import { boundaryInputFixture } from './boundary-input-order.testkit.ts';
 import * as completion from './completion-gate.ts';
 import { InputFlight } from './input-delivery.ts';
 import { RunFinish } from './run-finish.ts';
@@ -14,17 +14,12 @@ const AGENT_SOURCE = agentInputSchema.shape.source.enum.agent;
 const LIFECYCLE_SOURCE = agentInputSchema.shape.source.enum.lifecycle;
 
 const resolved = <W extends Wait>(wait: W): W => ({ ...wait, phase: WAIT_PHASE.resolved, resolvedAt: new Date().toISOString() });
-const makeInput = (parentRunId: string, over: Partial<AgentInput> = {}): AgentInput => ({
-  id: randomUUID(),
-  source: AGENT_SOURCE,
-  parentRunId,
-  text: 'queued message',
-  createdAt: new Date().toISOString(),
-  ...over,
-});
+const makeInput = (parentRunId: string, over: Partial<AgentInput> = {}): AgentInput => (
+  { id: randomUUID(), source: AGENT_SOURCE, parentRunId, text: 'queued message', createdAt: new Date().toISOString(), ...over }
+);
 
 function createFinishFixture(opts: { automaticWakes?: number; maxAutoContinues?: number } = {}) {
-  const f = boundaryOrderFixture();
+  const f = boundaryInputFixture();
   f.state.liveSession.beginCiGeneration('generation');
   f.state.inputState.declareDelivery({ mode: 'steer', consumption: 'observable', acknowledgement: 'response', humanInputAtTurnEnd: 'never-held', via: 'steer' });
   f.state.inputState.resetEarlyConsumption();
@@ -37,24 +32,12 @@ function createFinishFixture(opts: { automaticWakes?: number; maxAutoContinues?:
     f.waitEngine.cancel(runId, waits.map(wait => wait.id));
   });
   type Args = ConstructorParameters<typeof RunFinish>;
-  const finish = new RunFinish(
-    f.context,
-    unused<Args[1]>('done gate', { active: f.active }),
-    unused<Args[2]>('settlement'),
-    f.settler,
-    unused<Args[4]>('nudges'),
-    f.line,
-    unused<Args[6]>('done host', {
-      waitEngine: f.waitEngine,
-      reconcileWorkerWaits,
-      retireEmptyWake,
-      cancelAutomaticAtCap,
-      countAutomaticWakes: () => f.store.getRun(f.run.id)?.automaticWakes ?? 0,
-      executionBlockedByRootFinish: () => false,
-      hasUnansweredHumanAsk: () => false,
-    }),
-    opts.maxAutoContinues ?? 40,
-  );
+  const finish = new RunFinish(f.context, unused<Args[1]>('done gate', { active: f.active }), unused<Args[2]>('settlement'),
+    f.settler, unused<Args[4]>('nudges'), f.line, unused<Args[6]>('done host', {
+      waitEngine: f.waitEngine, reconcileWorkerWaits, retireEmptyWake, cancelAutomaticAtCap,
+      countAutomaticWakes: () => (f.store.getRun(f.run.id)?.automaticWakes ?? 0) + (f.state.inputState.openingWake?.wakeReserved ? 1 : 0),
+      executionBlockedByRootFinish: () => false, hasUnansweredHumanAsk: () => false,
+    }), opts.maxAutoContinues ?? 40);
   vi.spyOn(completion, 'completionRefusal').mockReturnValue(undefined);
   return { ...f, finish, reconcileWorkerWaits, retireEmptyWake, cancelAutomaticAtCap };
 }
@@ -226,5 +209,40 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
     expect(failedCommit.ok === false && failedCommit.delivered).toBeUndefined();
     expect(f.store.getRun(f.run.id)?.agentInputs?.[0]?.deliveredAt).toBeUndefined();
     expect(f.store.getRun(f.run.id)?.doneAccepted).toBeUndefined();
+  });
+
+  it('excludes openingWake inputs from direct delivery and cap cancellation on the last permitted opening wake', () => {
+    const f = createFinishFixture({ automaticWakes: 4, maxAutoContinues: 5 });
+    const openingTimer = resolved(makeTimerWait({ note: 'opening-wake-timer' }));
+    const openingMsg = makeInput(f.run.id, { text: 'already on turn 1', conversation: { senderRunId: randomUUID(), recipientRunId: f.run.id, kind: 'progress' } });
+    seedWaits(f.store, f.run.id, { waits: [openingTimer] });
+    f.store.commitAgentInputs(f.run.id, [makeInput(f.run.id, { id: openingTimer.id, source: LIFECYCLE_SOURCE }), openingMsg]);
+    Object.assign(f.inputHost, { waitEngine: f.waitEngine, restoreWorkerWaitInputs: () => undefined, routedAnswer: () => undefined, countAutomaticWakes: () => f.store.getRun(f.run.id)?.automaticWakes ?? 0 });
+    const prepared = f.delivery.prepareOpeningWake(f.run.id, f.state, { id: randomUUID(), origin: 'lifecycle', text: '', waitWake: true, createdAt: new Date().toISOString() }, '');
+    expect(prepared.kind).toBe('wake');
+    expect(f.state.inputState.openingWake?.wakeReserved).toBe(true);
+    // Calling cezar_done during the last permitted opening wake (4 + 1 reserved = 5) neither cancels the timer nor blocks.
+    expect(f.finish.acceptDone(f.run.id, 'generation', {})).toMatchObject({ ok: true, finishes: 'at_turn_end' });
+    expect(f.cancelAutomaticAtCap).not.toHaveBeenCalled();
+    // If a later message arrives while openingWake is still active, only the later message is delivered.
+    const laterMsg = makeInput(f.run.id, { text: 'arrived later' });
+    f.store.commitAgentInputs(f.run.id, [...f.store.getRun(f.run.id)!.agentInputs!, laterMsg]);
+    const res = f.finish.acceptDone(f.run.id, 'generation', {});
+    expect(f.cancelAutomaticAtCap).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ ok: false, code: 'input_pending', delivered: [{ kind: 'queued', input_id: laterMsg.id, source: AGENT_SOURCE, text: 'arrived later' }] });
+    expect(res.ok === false && res.owed).toBeUndefined();
+    expect(f.store.getRun(f.run.id)?.waits).toEqual([expect.objectContaining({ id: openingTimer.id, phase: WAIT_PHASE.resolved })]);
+  });
+
+  it('still returns the committed delivered payload if post-commit bookkeeping throws', () => {
+    const f = createFinishFixture({ automaticWakes: 1, maxAutoContinues: 5 });
+    const timer = resolved(makeTimerWait({ note: 'bookkeeping-fault' }));
+    seedWaits(f.store, f.run.id, { waits: [timer] });
+    f.store.commitAgentInputs(f.run.id, [makeInput(f.run.id, { id: timer.id, source: LIFECYCLE_SOURCE })]);
+    vi.spyOn(f.store.eventLog, 'appendEvent').mockImplementation(() => { throw new Error('event log full'); });
+    f.reconcileWorkerWaits.mockImplementation(() => { throw new Error('reconcile error'); });
+    const res = f.finish.acceptDone(f.run.id, 'generation', {});
+    expect(res).toMatchObject({ ok: false, code: 'input_pending', delivered: [{ kind: 'wait_result', wait_id: timer.id, wait_kind: WAIT_KIND.timer }] });
+    expect(f.store.getRun(f.run.id)?.lastWaits).toEqual([expect.objectContaining({ id: timer.id, phase: WAIT_PHASE.delivered })]);
   });
 });

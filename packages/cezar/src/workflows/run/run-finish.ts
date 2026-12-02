@@ -20,7 +20,7 @@ import * as completionGateReads from './completion-gate.ts';
 import type { RunModuleContext, PendingContinuation } from './types.ts';
 import type { RunSettlement } from './run-settlement.ts';
 import { retireDoneAccepted, type TurnSettler } from './turn-settler.ts';
-import { factsAtDone, owedAtDone, selectDeliverableAtDone } from './done-accepted.ts';
+import { activeDeliveryIds, factsAtDone, owedAtDone, selectDeliverableAtDone } from './done-accepted.ts';
 import type { TurnNudges } from './turn-nudges.ts';
 import type { RunLine } from './run-line.ts';
 import { isFamilyRecord, receiptsOf } from '../../runs/task-rights.ts';
@@ -103,8 +103,8 @@ export class RunFinish {
   /** Cancel resolved charging waits when the automatic-wake budget is already spent, matching
    *  `cancelCappedTimersBeforeFlush` before `acceptDone` delivers ready input. */
   private cancelCappedWaitsAtDone(runId: string, state: ActiveRun, run: RunRecord): RunRecord {
-    const flight = new Set(state.inputState.agentInputFlight?.inputIds ?? []);
-    const charging = resolvedWaits(run).filter(wait => !flight.has(waitInputId(wait)) && chargesBudget(wait));
+    const active = activeDeliveryIds(state);
+    const charging = resolvedWaits(run).filter(wait => !active.has(waitInputId(wait)) && chargesBudget(wait));
     if (!charging.length || this.host.countAutomaticWakes(runId) < this.maxAutoContinues) return run;
     this.host.cancelAutomaticAtCap(runId, charging);
     return this.context.store.getRun(runId) ?? run;
@@ -142,13 +142,23 @@ export class RunFinish {
   }
 
   private finishDirectDelivery(runId: string, state: ActiveRun, batch: ReturnType<typeof selectDeliverableAtDone>, spent: number | undefined): void {
+    // Receipts are already durable in SQLite: post-commit bookkeeping errors must never hide the
+    // committed payload from the agent or turn the refusal into `unavailable`.
+    const step = (label: string, fn: () => void) => {
+      try { fn(); }
+      catch (error) { console.warn(`[hsq] cezar_done post-commit ${label} failed: ${error instanceof Error ? error.message : String(error)}`); }
+    };
     if (spent !== undefined) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${waitDeliveryLabel(batch.chargingWaits)} wake-up (${spent}/${this.maxAutoContinues})` });
+      step('wake-note', () => {
+        this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${waitDeliveryLabel(batch.chargingWaits)} wake-up (${spent}/${this.maxAutoContinues})` });
+      });
     }
-    if (this.context.store.getRun(runId)?.doneAccepted) retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at cezar_done');
-    if (batch.hasCycleResetInput) startCompletionCycle(state);
-    this.host.reconcileWorkerWaits();
-    this.host.retireEmptyWake(runId);
+    if (this.context.store.getRun(runId)?.doneAccepted) {
+      step('retire-done', () => retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at cezar_done'));
+    }
+    if (batch.hasCycleResetInput) step('completion-cycle', () => startCompletionCycle(state));
+    step('reconcile', () => this.host.reconcileWorkerWaits());
+    step('retire-wake', () => this.host.retireEmptyWake(runId));
   }
 
   completionRefusal(runId: string): CompletionRefusal | undefined { return completionGateReads.completionRefusal(this.context, this.completionGateHost, runId); }

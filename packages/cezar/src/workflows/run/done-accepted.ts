@@ -47,18 +47,27 @@ export function reconsideredBy(run: RunRecord, inputIds: readonly string[]): str
  *  A message the agent read through its inbox (an inbox claim) is its own too. A human follow-up the harness holds is not owed: harnesses report it held until the turn it
  *  opens completes, so it cannot be told from the message that opened this turn. It runs as the
  *  next turn before any done, and one sent after the done withdraws it (`acceptedDoneHolds`). */
+/** Inputs already being delivered by the active session (an in-flight submission or Turn 1's
+ *  opening wake): never re-selected, re-delivered, or cancelled at cap by `cezar_done`. */
+export function activeDeliveryIds(state: ActiveRun): Set<string> {
+  return new Set([
+    ...state.inputState.agentInputFlight?.inputIds ?? [],
+    ...state.inputState.openingWake?.inputIds ?? [],
+  ]);
+}
+
 export function owedAtDone(run: RunRecord, state: ActiveRun): DoneOwedInput[] {
   const input = state.inputState;
   const flight = new Set(input.agentInputFlight?.inputIds ?? []);
-  const openingWake = new Set(input.openingWake?.inputIds ?? []);
+  const active = activeDeliveryIds(state);
   const unread = notReadYet(state);
   const results = resolvedWaits(run);
   const owed: DoneOwedInput[] = results
-    .filter(wait => !flight.has(waitInputId(wait)) && !openingWake.has(waitInputId(wait)))
+    .filter(wait => !active.has(waitInputId(wait)))
     .map(wait => ({ kind: 'wait_result', wait_id: wait.id, wait_kind: wait.kind }));
   for (const id of flight) if (unread(id)) owed.push({ kind: 'in_flight', input_id: id });
   for (const id of awaitingReadIds(run, input)) if (!flight.has(id) && unread(id)) owed.push({ kind: 'unread', input_id: id });
-  const excluded = new Set([...results.map(waitInputId), ...flight, ...openingWake, ...(input.openingAgentInputId ? [input.openingAgentInputId] : [])]);
+  const excluded = new Set([...results.map(waitInputId), ...active, ...(input.openingAgentInputId ? [input.openingAgentInputId] : [])]);
   for (const queued of run.agentInputs ?? []) {
     if (queued.deliveredAt || queued.inboxClaim || excluded.has(queued.id)) continue;
     owed.push({ kind: 'queued', input_id: queued.id, source: queued.conversation?.relationship === 'peer' ? 'peer' : queued.source });
@@ -100,9 +109,9 @@ export function selectDeliverableAtDone(
   formatInput: (input: AgentInput) => string,
   waitResultOptions: Parameters<typeof waitResultText>[1],
 ): DeliverableAtDone {
-  const flight = new Set(state.inputState.agentInputFlight?.inputIds ?? []);
+  const active = activeDeliveryIds(state);
   const results = resolvedWaits(run);
-  const resultIds = new Set(results.map(waitInputId));
+  const excluded = new Set([...results.map(waitInputId), ...active, ...(state.inputState.openingAgentInputId ? [state.inputState.openingAgentInputId] : [])]);
   const items: DoneDeliveredInput[] = [];
   const inputIds: string[] = [];
   const resolvedIds: string[] = [];
@@ -117,7 +126,7 @@ export function selectDeliverableAtDone(
 
   for (const wait of results) {
     const id = waitInputId(wait);
-    if (flight.has(id)) continue;
+    if (active.has(id)) continue;
     const text = formatResolvedWaitForDone(run, wait, formatInput, waitResultOptions);
     if (!fits(text)) { capped = true; break; }
     items.push({ kind: 'wait_result', wait_id: wait.id, wait_kind: wait.kind, text });
@@ -130,7 +139,7 @@ export function selectDeliverableAtDone(
 
   if (!capped) {
     for (const queued of run.agentInputs ?? []) {
-      if (queued.deliveredAt || queued.inboxClaim || resultIds.has(queued.id) || queued.id === state.inputState.openingAgentInputId || flight.has(queued.id)) continue;
+      if (queued.deliveredAt || queued.inboxClaim || excluded.has(queued.id)) continue;
       if (queuedCount >= DONE_DELIVERY_QUEUED_LIMIT) break;
       const text = formatInput(queued);
       if (!fits(text)) break;
