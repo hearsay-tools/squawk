@@ -1,8 +1,8 @@
-import type { AgentInput, RunEvent } from '@open-mercato/cezar-contract';
-import type { DoneOwedInput } from '@open-mercato/cezar-contract/waits';
+import type { AgentInput, RunEvent, Wait } from '@open-mercato/cezar-contract';
+import type { DoneDeliveredInput, DoneOwedInput } from '@open-mercato/cezar-contract/waits';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
-import { resolvedWaits, waitInputId } from '../waits.ts';
+import { chargesBudget, resolvedWaits, waitInputId, waitResultText } from '../waits.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';
 import { acceptedDoneHolds } from './turn-settler.ts';
 
@@ -47,23 +47,112 @@ export function reconsideredBy(run: RunRecord, inputIds: readonly string[]): str
  *  A message the agent read through its inbox (an inbox claim) is its own too. A human follow-up the harness holds is not owed: harnesses report it held until the turn it
  *  opens completes, so it cannot be told from the message that opened this turn. It runs as the
  *  next turn before any done, and one sent after the done withdraws it (`acceptedDoneHolds`). */
+/** Inputs already being delivered by the active session (an in-flight submission or Turn 1's
+ *  opening wake): never re-selected, re-delivered, or cancelled at cap by `cezar_done`. */
+export function activeDeliveryIds(state: ActiveRun): Set<string> {
+  return new Set([
+    ...state.inputState.agentInputFlight?.inputIds ?? [],
+    ...state.inputState.openingWake?.inputIds ?? [],
+  ]);
+}
+
 export function owedAtDone(run: RunRecord, state: ActiveRun): DoneOwedInput[] {
   const input = state.inputState;
   const flight = new Set(input.agentInputFlight?.inputIds ?? []);
-  const openingWake = new Set(input.openingWake?.inputIds ?? []);
+  const active = activeDeliveryIds(state);
   const unread = notReadYet(state);
   const results = resolvedWaits(run);
   const owed: DoneOwedInput[] = results
-    .filter(wait => !flight.has(waitInputId(wait)) && !openingWake.has(waitInputId(wait)))
+    .filter(wait => !active.has(waitInputId(wait)))
     .map(wait => ({ kind: 'wait_result', wait_id: wait.id, wait_kind: wait.kind }));
   for (const id of flight) if (unread(id)) owed.push({ kind: 'in_flight', input_id: id });
   for (const id of awaitingReadIds(run, input)) if (!flight.has(id) && unread(id)) owed.push({ kind: 'unread', input_id: id });
-  const excluded = new Set([...results.map(waitInputId), ...flight, ...openingWake, ...(input.openingAgentInputId ? [input.openingAgentInputId] : [])]);
+  const excluded = new Set([...results.map(waitInputId), ...active, ...(input.openingAgentInputId ? [input.openingAgentInputId] : [])]);
   for (const queued of run.agentInputs ?? []) {
     if (queued.deliveredAt || queued.inboxClaim || excluded.has(queued.id)) continue;
     owed.push({ kind: 'queued', input_id: queued.id, source: queued.conversation?.relationship === 'peer' ? 'peer' : queued.source });
   }
   return owed.slice(0, 64);
+}
+
+const DONE_DELIVERY_CHAR_LIMIT = 100_000;
+const DONE_DELIVERY_QUEUED_LIMIT = 32;
+const DONE_DELIVERY_ITEM_LIMIT = 64;
+
+export interface DeliverableAtDone {
+  items: DoneDeliveredInput[];
+  inputIds: string[];
+  resolvedIds: string[];
+  chargingWaits: Wait[];
+  hasCycleResetInput: boolean;
+}
+
+function formatResolvedWaitForDone(
+  run: RunRecord,
+  wait: Wait,
+  formatInput: (input: AgentInput) => string,
+  waitResultOptions: Parameters<typeof waitResultText>[1],
+): string {
+  const input = run.agentInputs?.find(entry => entry.id === waitInputId(wait) && !entry.deliveredAt);
+  const result = waitResultText(wait, waitResultOptions);
+  if (!input || input.source === 'lifecycle') return result;
+  return `${formatInput(input)}\n\n${result}`;
+}
+
+/** Deliverable `wait_result` and `queued` items ready to return directly inside a `cezar_done`
+ *  `input_pending` refusal (hearsay-tools/squawk#4697). Never selects `in_flight` or `unread`
+ *  inputs, preserves wait-first FIFO order, and enforces the 100,000-char / 32-queued-item cap
+ *  without splitting a single valid entry. */
+export function selectDeliverableAtDone(
+  run: RunRecord,
+  state: ActiveRun,
+  formatInput: (input: AgentInput) => string,
+  waitResultOptions: Parameters<typeof waitResultText>[1],
+): DeliverableAtDone {
+  const active = activeDeliveryIds(state);
+  const results = resolvedWaits(run);
+  const excluded = new Set([...results.map(waitInputId), ...active, ...(state.inputState.openingAgentInputId ? [state.inputState.openingAgentInputId] : [])]);
+  const items: DoneDeliveredInput[] = [];
+  const inputIds: string[] = [];
+  const resolvedIds: string[] = [];
+  const chargingWaits: Wait[] = [];
+  let chars = 0;
+  let queuedCount = 0;
+  let hasCycleResetInput = false;
+  let capped = false;
+
+  const fits = (text: string) => items.length < DONE_DELIVERY_ITEM_LIMIT && (!items.length || chars + 2 + text.length <= DONE_DELIVERY_CHAR_LIMIT);
+  const recordChars = (text: string) => { chars += text.length + (items.length > 1 ? 2 : 0); };
+
+  for (const wait of results) {
+    const id = waitInputId(wait);
+    if (active.has(id)) continue;
+    const text = formatResolvedWaitForDone(run, wait, formatInput, waitResultOptions);
+    if (!fits(text)) { capped = true; break; }
+    items.push({ kind: 'wait_result', wait_id: wait.id, wait_kind: wait.kind, text });
+    recordChars(text);
+    inputIds.push(id);
+    resolvedIds.push(id);
+    if (chargesBudget(wait)) chargingWaits.push(wait);
+    hasCycleResetInput = true;
+  }
+
+  if (!capped) {
+    for (const queued of run.agentInputs ?? []) {
+      if (queued.deliveredAt || queued.inboxClaim || excluded.has(queued.id)) continue;
+      if (queuedCount >= DONE_DELIVERY_QUEUED_LIMIT) break;
+      const text = formatInput(queued);
+      if (!fits(text)) break;
+      const source = queued.conversation?.relationship === 'peer' ? 'peer' : queued.source;
+      items.push({ kind: 'queued', input_id: queued.id, source, text });
+      recordChars(text);
+      inputIds.push(queued.id);
+      queuedCount += 1;
+      if (queued.purpose !== 'completion-refusal') hasCycleResetInput = true;
+    }
+  }
+
+  return { items, inputIds, resolvedIds, chargingWaits, hasCycleResetInput };
 }
 
 function awaitingReadIds(run: RunRecord, input: ActiveRun['inputState']): Set<string> {

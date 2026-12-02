@@ -755,7 +755,7 @@
       "file": "workflows/waits-parity-done-cells.testkit.ts",
       "rule": "one-shot-read",
       "site": "const answer = JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\\n')[0]);",
-      "count": 2
+      "count": 1
     },
     {
       "file": "workflows/waits-parity-done-cells.testkit.ts",
@@ -773,12 +773,6 @@
       "file": "workflows/waits-parity-done-cells.testkit.ts",
       "rule": "one-shot-read",
       "site": "expect(JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\\n')[0])).toMatchObject({ ok: true, finishes: 'at_turn_end' });",
-      "count": 1
-    },
-    {
-      "file": "workflows/waits-parity-done-cells.testkit.ts",
-      "rule": "one-shot-read",
-      "site": "expect(store.eventLog.readEvents(run.id).some(event => event.type === 'lifecycle' && event.message === 'goal achieved \u2014 session closed')).toBe(false);",
       "count": 1
     },
     {

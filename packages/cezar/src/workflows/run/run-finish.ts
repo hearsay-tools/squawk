@@ -1,23 +1,26 @@
 import type { WaitEngine } from './wait-engine.ts';
-import { WAIT_KINDS } from './wait-kinds.ts';
-import { type DoneErrorCode, type DoneOwedInput } from '@open-mercato/cezar-contract/waits';
+import { WAIT_KINDS, waitDeliveryLabel } from './wait-kinds.ts';
+import { type DoneErrorCode, type DoneOwedInput, type Wait } from '@open-mercato/cezar-contract/waits';
 import { squawkDoneRequestSchema, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
 import type { RunLookup, RunWrites, TranscriptFactsPort } from '../../runs/ports.ts';
-import { doneErrorMessage } from '../../ci-wait/errors.ts';
-import { openCompletionRequests, recordRequestRefusal, type CompletionRefusal } from '../completion-policy.ts';
+import { doneErrorMessage, doneInputPendingMessage } from '../../ci-wait/errors.ts';
+import { openCompletionRequests, recordRequestRefusal, startCompletionCycle, type CompletionRefusal } from '../completion-policy.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
-import { openWaitList, openWaits } from '../waits.ts';
+import { chargesBudget, openWaitList, openWaits, resolvedWaits, waitInputId } from '../waits.ts';
+import { chargedIf } from '../outcome-batches.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
 import { clearIdleTimer, clearAutosaveTimer } from './input-timers.ts';
 import { hasPendingHumanAsk } from './pending-ask-facts.ts';
+import { formatAgentInput } from './input-batch.ts';
+import { withFailuresCleared } from './wake-ledger.ts';
 import * as completionGateReads from './completion-gate.ts';
 import type { RunModuleContext, PendingContinuation } from './types.ts';
 import type { RunSettlement } from './run-settlement.ts';
 import { retireDoneAccepted, type TurnSettler } from './turn-settler.ts';
-import { factsAtDone, owedAtDone } from './done-accepted.ts';
+import { activeDeliveryIds, factsAtDone, owedAtDone, selectDeliverableAtDone } from './done-accepted.ts';
 import type { TurnNudges } from './turn-nudges.ts';
 import type { RunLine } from './run-line.ts';
 import { isFamilyRecord, receiptsOf } from '../../runs/task-rights.ts';
@@ -29,12 +32,16 @@ interface RunFinishHost {
   reconcileWorkerWaits(id?: string): void;
   executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean;
+  countAutomaticWakes(id: string): number;
+  cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;
+  retireEmptyWake(id: string): void;
 }
 
 export class RunFinish {
   constructor(private readonly context: RunModuleContext, private readonly completionGateHost: completionGateReads.CompletionGateHost,
     private readonly runSettlement: RunSettlement, private readonly turnSettler: TurnSettler,
-    private readonly turnNudges: TurnNudges, private readonly line: RunLine, private readonly host: RunFinishHost) {}
+    private readonly turnNudges: TurnNudges, private readonly line: RunLine, private readonly host: RunFinishHost,
+    private readonly maxAutoContinues = 40) {}
 
   /**
    * `cezar_done` (hearsay-tools/cezarion#1234). Accepted, the run records the done
@@ -51,33 +58,107 @@ export class RunFinish {
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer {
     const parsed = squawkDoneRequestSchema.parse(request);
     const state = this.completionGateHost.active.get(runId);
+    const gate = this.donePreGateRefusal(runId, generation, state, signal);
+    if (gate) return gate;
+    const run = this.context.store.getRun(runId)!;
+    const liveRun = this.cancelCappedWaitsAtDone(runId, state!, run);
+    const owed = owedAtDone(liveRun, state!);
+    if (owed.length) return this.deliverPendingAtDone(runId, state!, liveRun, owed);
+    const refusal = this.completionRefusal(runId);
+    if (refusal) {
+      recordRequestRefusal(state!, refusal, true);
+      // A done accepted earlier in this run no longer holds: the gate refuses it now.
+      retireDoneAccepted(this.context.store, runId, 'reconsidered', `completion refused: ${refusal.code}`);
+      return this.refuseDone(runId, refusal.code, refusal.message, refusal.workers);
+    }
+    try { recordDoneAccepted(this.context.store, this.context.store.transcriptFacts, runId, { session: generation, at: new Date().toISOString(), summary: parsed.summary }); }
+    catch { return this.refuseDone(runId, 'unavailable', doneErrorMessage('unavailable')); }
+    const nextStep = state!.boundary.nextStep;
+    const next = nextStep && nextStep.session === state!.liveSession.session ? nextStep.label : undefined;
     const open_waits = openWaitList(this.context.store.getRun(runId)?.waits ?? []);
-    const refuse = (code: DoneErrorCode, message: string, workers: { worker_id: string; reason: 'outstanding' | 'uncollected' | 'question' }[] = [], owed: DoneOwedInput[] = []): SquawkDoneAnswer => {
-      // Fixed codes only, as for wait registration.
-      console.warn(`[hsq] cezar_done refused: ${code}`);
-      return { ok: false, code, message, ...(workers.length ? { workers: workers.slice(0, 64) } : {}), open_waits, ...(owed.length ? { owed } : {}) };
-    };
-    const session = toolSessionRefusal(this.context.store.getRun(runId), state, this.completionGateHost.active.get(runId), generation, signal, this.context.disposed());
+    return { ok: true, finishes: 'at_turn_end', ...(next === undefined ? { completes: 'task' as const } : { completes: 'step' as const, next_step: next }), open_waits };
+  }
+
+  private refuseDone(runId: string, code: DoneErrorCode, message: string, workers: { worker_id: string; reason: 'outstanding' | 'uncollected' | 'question' }[] = [], owed: DoneOwedInput[] = []): SquawkDoneAnswer {
+    // Fixed codes only, as for wait registration.
+    console.warn(`[hsq] cezar_done refused: ${code}`);
+    const open_waits = openWaitList(this.context.store.getRun(runId)?.waits ?? []);
+    return { ok: false, code, message, ...(workers.length ? { workers: workers.slice(0, 64) } : {}), open_waits, ...(owed.length ? { owed } : {}) };
+  }
+
+  private donePreGateRefusal(runId: string, generation: string, state: ActiveRun | undefined, signal?: AbortSignal): SquawkDoneAnswer | undefined {
     const run = this.context.store.getRun(runId);
-    if (session || !run || !state?.liveSession.session) return refuse(session ?? 'run_missing', doneErrorMessage(session ?? 'run_missing'));
-    if (this.host.executionBlockedByRootFinish(run)) return refuse('root_finish_pending', doneErrorMessage('root_finish_pending'));
+    const session = toolSessionRefusal(run, state, state, generation, signal, this.context.disposed());
+    if (session || !run || !state?.liveSession.session) return this.refuseDone(runId, session ?? 'run_missing', doneErrorMessage(session ?? 'run_missing'));
+    if (this.host.executionBlockedByRootFinish(run)) return this.refuseDone(runId, 'root_finish_pending', doneErrorMessage('root_finish_pending'));
     // The answer a continuation opened with is not a pending question while its turn runs.
     // A cezar_ask this turn registered is pending too, before its turn end shows it
     // (hearsay-tools/cezarion#2442).
-    if (state.boundary.pendingHumanAsk || this.host.hasUnansweredHumanAsk(runId) || askedThisTurn(run)) return refuse('human_question_pending', doneErrorMessage('human_question_pending'));
-    const owed = owedAtDone(run, state);
-    if (owed.length) return refuse('input_pending', doneErrorMessage('input_pending'), [], owed);
-    const refusal = this.completionRefusal(runId);
-    if (refusal) {
-      recordRequestRefusal(state, refusal, true);
-      // A done accepted earlier in this run no longer holds: the gate refuses it now.
-      retireDoneAccepted(this.context.store, runId, 'reconsidered', `completion refused: ${refusal.code}`);
-      return refuse(refusal.code, refusal.message, refusal.workers);
+    if (state.boundary.pendingHumanAsk || this.host.hasUnansweredHumanAsk(runId) || askedThisTurn(run)) {
+      return this.refuseDone(runId, 'human_question_pending', doneErrorMessage('human_question_pending'));
     }
-    try { recordDoneAccepted(this.context.store, this.context.store.transcriptFacts, runId, { session: generation, at: new Date().toISOString(), summary: parsed.summary }); }
-    catch { return refuse('unavailable', doneErrorMessage('unavailable')); }
-    const next = state.boundary.nextStep?.session === state.liveSession.session ? state.boundary.nextStep.label : undefined;
-    return { ok: true, finishes: 'at_turn_end', ...(next === undefined ? { completes: 'task' as const } : { completes: 'step' as const, next_step: next }), open_waits };
+    return undefined;
+  }
+
+  /** Cancel resolved charging waits when the automatic-wake budget is already spent, matching
+   *  `cancelCappedTimersBeforeFlush` before `acceptDone` delivers ready input. */
+  private cancelCappedWaitsAtDone(runId: string, state: ActiveRun, run: RunRecord): RunRecord {
+    const active = activeDeliveryIds(state);
+    const charging = resolvedWaits(run).filter(wait => !active.has(waitInputId(wait)) && chargesBudget(wait));
+    if (!charging.length || this.host.countAutomaticWakes(runId) < this.maxAutoContinues) return run;
+    this.host.cancelAutomaticAtCap(runId, charging);
+    return this.context.store.getRun(runId) ?? run;
+  }
+
+  /** Deliver ready `wait_result` and `queued` items directly inside an `input_pending` refusal
+   *  (hearsay-tools/squawk#4697), committing receipts and wait retirement atomically while keeping
+   *  `in_flight` and `unread` harness items guarded in `owed`. */
+  private deliverPendingAtDone(runId: string, state: ActiveRun, run: RunRecord, owed: DoneOwedInput[]): SquawkDoneAnswer {
+    const batch = selectDeliverableAtDone(run, state, input => formatAgentInput(input, this.context.store.conversations), { workerStatus: this.host.waitEngine.workerStatus });
+    if (!batch.items.length) return this.plainInputPendingRefusal(runId, owed);
+    const at = new Date().toISOString();
+    const spent = batch.chargingWaits.length ? (run.automaticWakes ?? 0) + 1 : undefined;
+    const outcomes = withFailuresCleared(this.context.store, runId, [
+      { kind: 'delivered', inputIds: batch.inputIds, at },
+      { kind: 'consumed', inputIds: batch.inputIds, at },
+      ...chargedIf(spent),
+    ], batch.inputIds, batch.resolvedIds.length > 0);
+    try { this.context.store.commitOutcome(runId, outcomes); }
+    catch { return this.plainInputPendingRefusal(runId, owed); }
+    this.finishDirectDelivery(runId, state, batch, spent);
+    const after = this.context.store.getRun(runId) ?? run;
+    const remainingOwed = owedAtDone(after, state);
+    console.warn('[hsq] cezar_done refused: input_pending');
+    return {
+      ok: false, code: 'input_pending', message: doneInputPendingMessage(batch.items, remainingOwed),
+      open_waits: openWaitList(after.waits ?? []), delivered: batch.items,
+      ...(remainingOwed.length ? { owed: remainingOwed } : {}),
+    };
+  }
+
+  private plainInputPendingRefusal(runId: string, owed: DoneOwedInput[]): SquawkDoneAnswer {
+    if (this.context.store.getRun(runId)?.doneAccepted) retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at cezar_done');
+    return this.refuseDone(runId, 'input_pending', doneInputPendingMessage([], owed), [], owed);
+  }
+
+  private finishDirectDelivery(runId: string, state: ActiveRun, batch: ReturnType<typeof selectDeliverableAtDone>, spent: number | undefined): void {
+    // Receipts are already durable in SQLite: post-commit bookkeeping errors must never hide the
+    // committed payload from the agent or turn the refusal into `unavailable`.
+    const step = (label: string, fn: () => void) => {
+      try { fn(); }
+      catch (error) { console.warn(`[hsq] cezar_done post-commit ${label} failed: ${error instanceof Error ? error.message : String(error)}`); }
+    };
+    if (spent !== undefined) {
+      step('wake-note', () => {
+        this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${waitDeliveryLabel(batch.chargingWaits)} wake-up (${spent}/${this.maxAutoContinues})` });
+      });
+    }
+    if (this.context.store.getRun(runId)?.doneAccepted) {
+      step('retire-done', () => retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at cezar_done'));
+    }
+    if (batch.hasCycleResetInput) step('completion-cycle', () => startCompletionCycle(state));
+    step('reconcile', () => this.host.reconcileWorkerWaits());
+    step('retire-wake', () => this.host.retireEmptyWake(runId));
   }
 
   completionRefusal(runId: string): CompletionRefusal | undefined { return completionGateReads.completionRefusal(this.context, this.completionGateHost, runId); }

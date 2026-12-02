@@ -247,6 +247,13 @@ describe('private wait routes', () => {
     finish.mockResolvedValueOnce(accepted);
     await expect(callSquawkDone({ summary: 'shipped' }, session.env)).resolves.toEqual(accepted);
     expect(finish).toHaveBeenLastCalledWith({ summary: 'shipped' }, expect.any(AbortSignal));
+    // hearsay-tools/squawk#4697: direct delivery inside input_pending can exceed 32 KiB.
+    const largeDelivery: SquawkDoneAnswer = {
+      ok: false, code: 'input_pending', message: 'Pending input was delivered in `delivered`.', open_waits: [],
+      delivered: [{ kind: 'queued', input_id: 'm-large', source: 'peer', text: 'x'.repeat(60_000) }],
+    };
+    finish.mockResolvedValueOnce(largeDelivery);
+    await expect(callSquawkDone({}, session.env)).resolves.toEqual(largeDelivery);
   });
 
   it('POST /tools/done answers 401 once the capability is revoked', async () => {

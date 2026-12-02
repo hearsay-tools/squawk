@@ -28,9 +28,10 @@ export function callSquawkCancelWait(input: unknown, env: NodeJS.ProcessEnv = pr
   return callTool(input, env, 'cezar_cancel_wait', squawkCancelWaitAnswerSchema, { cancelled: false, code: 'unavailable', message: UNAVAILABLE });
 }
 
-/** hearsay-tools/cezarion#1234: unparsed too, so the server names an unknown field. */
+/** hearsay-tools/cezarion#1234: unparsed too, so the server names an unknown field.
+ *  hearsay-tools/squawk#4697: `input_pending` can carry up to 100k chars of delivered input. */
 export function callSquawkDone(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkDoneAnswer> {
-  return callTool(input, env, 'cezar_done', squawkDoneAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
+  return callTool(input, env, 'cezar_done', squawkDoneAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE }, 4_194_304);
 }
 
 /** hearsay-tools/cezarion#1234: unparsed too, so the server names the failing question. */

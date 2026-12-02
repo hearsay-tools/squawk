@@ -552,7 +552,10 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     move: (...args) => host.move(...args), dropActive: id => host.dropActive(id),
     get waitEngine() { return modules.waitEngine; }, reconcileWorkerWaits: id => host.reconcileWorkerWaits(id),
     executionBlockedByRootFinish: run => host.executionBlockedByRootFinish(run), hasUnansweredHumanAsk: id => host.hasUnansweredHumanAsk(id),
-  });
+    countAutomaticWakes: id => modules.wakeAdmission.automaticWakes(id),
+    cancelAutomaticAtCap: (id, waits) => modules.wakeAdmission.cancelAutomaticAtCap(id, waits),
+    retireEmptyWake: id => modules.wakeAdmission.retireEmptyWake(id),
+  }, MAX_AUTO_CONTINUES);
   modules.runCancel = new RunCancel(context, modules.line, modules.workerExecutions, modules.waitEngine, modules.turnNudges, {
     active: host.active, cancel: id => host.cancel(id), isActive: id => host.isActive(id),
     cancelAutoResume: id => host.cancelAutoResume(id), rootFinishRequested: id => host.rootFinishRequested(id),

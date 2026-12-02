@@ -371,6 +371,14 @@ export const doneOwedInputSchema = z.discriminatedUnion('kind', [
 ]);
 export type DoneOwedInput = z.infer<typeof doneOwedInputSchema>;
 
+/** Deliverable wait results and queued messages returned directly inside a `cezar_done`
+ *  `input_pending` refusal (hearsay-tools/squawk#4697). */
+export const doneDeliveredInputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('wait_result'), wait_id: z.string(), wait_kind: z.string(), text: z.string() }).strict(),
+  z.object({ kind: z.literal('queued'), input_id: z.string(), source: z.string(), text: z.string() }).strict(),
+]);
+export type DoneDeliveredInput = z.infer<typeof doneDeliveredInputSchema>;
+
 
 // ---- what the run is waiting on -----------------------------------------------------------
 

@@ -1,4 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -7,9 +9,9 @@ import { onlyRunner, useRunners } from '../core/runners-under-test.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { enqueueAgentInput } from '../core/agent-input-queue.ts';
-import { blockedDone, blockingWorker, describeWaitCells, gated, github, nativeWire, parentTurn, pr, prompted } from './waits-parity-fixture.testkit.ts';
-import { manager, parent, restart, store, terminal, timeline, until } from './worker-wait-core.testkit.ts';
-import { toolCall } from './waits-parity.testkit.ts';
+import { blockedDone, blockingWorker, describeWaitCells, gated, github, nativeWire, parentTurn, pr, prompted, turnEnds } from './waits-parity-fixture.testkit.ts';
+import { manager, parent, restart, root, store, terminal, timeline, until } from './worker-wait-core.testkit.ts';
+import { gate, thenSay, toolCall } from './waits-parity.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { factsAtDone } from './run/done-accepted.ts';
 import { COMPLETION_NUDGE_NOTE, DONE_KEPT_NOTE, DONE_RECONSIDERED_NOTE } from './turn-end.ts';
@@ -126,5 +128,24 @@ describeWaitCells(() => {
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'note' && String(event.message).startsWith(COMPLETION_NUDGE_NOTE)), () => timeline(p.id));
     expect(closings(p.id)).toEqual([]);
     expect(terminal).not.toContain(store.getRun(p.id)?.status);
+  });
+
+  // hearsay-tools/squawk#4697: if the agent handles a directly delivered input_pending result
+  // and ends its turn without calling cezar_done again, nothing is redelivered and no done closes.
+  it('an input_pending direct delivery does not redeliver at turn end or close the run when cezar_done is not called again', async () => {
+    const external = github();
+    const run = await waitingOnPr();
+    const wait = prWait(run.id)!;
+    const held = join(root, `gate-direct-${randomUUID()}`);
+    const turns = turnEnds(run.id);
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('cezar_done', {})} ${thenSay('Working on it.')}` }])).toBe(true);
+    external.settle('failed');
+    await until(() => prWait(run.id)?.phase === WAIT_PHASE.resolved);
+    writeFileSync(held, '');
+    await until(() => turnEnds(run.id) > turns && store.getRun(run.id)?.status === 'waiting', () => timeline(run.id));
+    expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
+    expect(store.getRun(run.id)?.lastWaits?.find(entry => entry.id === wait.id)).toMatchObject({ phase: WAIT_PHASE.delivered });
+    expect(prompted(runner, 'CI wait observation')).toEqual([]);
+    expect(closings(run.id)).toEqual([]);
   });
 });
