@@ -295,6 +295,7 @@ export class OmpRunner implements AgentRunner {
       inputError = new Error(`omp input stream failed: ${error.message}`);
       open = false;
       outbox.length = 0;
+      rpcStartup.discardDeferredHuman();
       rpcInput.rejectAgentAck(inputError);
       onEvent?.({ type: 'error', message: inputError.message });
       emitUiEvent({ type: 'session.error', message: inputError.message, fatal: true });
@@ -378,6 +379,7 @@ export class OmpRunner implements AgentRunner {
       if (!open) return;
       open = false;
       closedByCaller = true;
+      rpcStartup.discardDeferredHuman();
       rpcInput.rejectAgentAck(new SessionEndedBeforeAcknowledgement());
       flushOutbox();
       child.stdin.end();
@@ -388,6 +390,7 @@ export class OmpRunner implements AgentRunner {
       if (sawFrame) writeNow({ type: 'abort' });
       open = false;
       closedByCaller = true;
+      rpcStartup.discardDeferredHuman();
       rpcInput.rejectAgentAck();
       terminatedBySquawk = true;
       signalSession(child, 'SIGTERM');
@@ -674,7 +677,10 @@ export class OmpRunner implements AgentRunner {
         killWatchdog?.clear();
         // A refused spawn may still be respawned: stay open so input accepted meanwhile is kept
         // for the new child instead of being refused in the gap.
-        if (!retryPossible()) open = false;
+        if (!retryPossible()) {
+          open = false;
+          rpcStartup.discardDeferredHuman();
+        }
         rpcInput.rejectAgentAck();
       }
 
@@ -696,7 +702,11 @@ export class OmpRunner implements AgentRunner {
 
     const session: AgentSession = {
       result,
-      sendMessage,
+      // Hold human input while startup awaits get_state so it never precedes the opening prompt.
+      sendMessage: (content) =>
+        rpcStartup.pending
+          ? (open && validSkillMessage(content) && !(skillOf(content) && !this.facts.skillTriggerMidTurn) && rpcStartup.deferHumanMessage(content))
+          : sendMessage(content),
       // A failed write returns no receipt. Refuse agent input while startup still awaits get_state
       // so it never precedes the opening prompt.
       sendAgentMessage: (content, inputIds = []) =>
@@ -705,9 +715,10 @@ export class OmpRunner implements AgentRunner {
       discardQueuedMessages: () => {
         for (const id of humanHeld.keys()) rpcInput.forgetSkillPrompt(id);
         humanHeld.clear();
+        rpcStartup.discardDeferredHuman();
       },
-      holdsHumanInput: () => humanHeld.size > 0,
-      heldHumanInputCount: () => humanHeld.size,
+      holdsHumanInput: () => humanHeld.size > 0 || rpcStartup.heldHumanCount > 0,
+      heldHumanInputCount: () => humanHeld.size + rpcStartup.heldHumanCount,
       end,
       interrupt,
       // The live child: a Ruling 13 respawn replaces it (`onPidChange` tells the caller who read it).

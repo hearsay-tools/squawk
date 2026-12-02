@@ -140,6 +140,7 @@ export class PiRunner implements AgentRunner {
       if (!open || terminatedBySquawk || inputError) return;
       inputError = new Error(`pi input stream failed: ${error.message}`);
       open = false;
+      startup.discardDeferredHuman();
       rpcInput.rejectAgentAck(inputError);
       onEvent?.({ type: 'error', message: inputError.message });
       opts.onUiEvent?.({ type: 'session.error', message: inputError.message, fatal: true });
@@ -187,6 +188,7 @@ export class PiRunner implements AgentRunner {
       }
       if (!open) return;
       open = false;
+      startup.discardDeferredHuman();
       rpcInput.rejectAgentAck(new SessionEndedBeforeAcknowledgement());
       child.stdin.end();
       killWatchdog = armEndWatchdog(() => child, (spec.timings?.killGraceMs ?? DEFAULT_RUNNER_TIMINGS.killGraceMs), () => { terminatedBySquawk = true; });
@@ -198,6 +200,7 @@ export class PiRunner implements AgentRunner {
       terminatedBySquawk = true;
       write({ type: 'abort' });
       open = false;
+      startup.discardDeferredHuman();
       rpcInput.rejectAgentAck();
       signalSession(child, 'SIGTERM');
       interruptKillTimer = setTimeout(() => {
@@ -407,6 +410,7 @@ export class PiRunner implements AgentRunner {
         if (deadline) clearTimeout(deadline);
         rpcInput.stopAutoEndTimer();
         open = false;
+        startup.discardDeferredHuman();
         rpcInput.rejectAgentAck();
       }
 
@@ -423,7 +427,11 @@ export class PiRunner implements AgentRunner {
 
     const session: AgentSession = {
       result,
-      sendMessage,
+      // Hold human input while startup awaits get_state so it never precedes the opening prompt.
+      sendMessage: (content) =>
+        startup.pending
+          ? (open && validSkillMessage(content) && startup.deferHumanMessage(content))
+          : sendMessage(content),
       // A synchronous transport failure already rejected the receipt, so it is still returned.
       // Refuse agent input while startup still awaits get_state so it never precedes the opening prompt.
       sendAgentMessage: (content, inputIds = []) =>
@@ -432,9 +440,10 @@ export class PiRunner implements AgentRunner {
       discardQueuedMessages: () => {
         for (const held of humanHeld) rpcInput.forgetSkillPrompt(held.id);
         humanHeld.length = 0;
+        startup.discardDeferredHuman();
       },
-      holdsHumanInput: () => humanHeld.length > 0,
-      heldHumanInputCount: () => humanHeld.length,
+      holdsHumanInput: () => humanHeld.length > 0 || startup.heldHumanCount > 0,
+      heldHumanInputCount: () => humanHeld.length + startup.heldHumanCount,
       end,
       interrupt,
       pid: child.pid,

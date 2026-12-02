@@ -94,5 +94,24 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
     expect(fallbackPrompts).toContain('<cezar-context id="handoff">');
     expect(fallbackPrompts).toContain('PI-FALLBACK');
     expect(fallbackPrompts).toContain('keep going');
+
+    for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
+    await driveSeam('pi', 'baseline', {
+      spec: {
+        cwd: dir, userPrompt: 'continue opening', resume: true, sessionId: first.result.sessionId,
+        resumeFallbackContextPrefix: contextPrefix,
+        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+      },
+      whileOpen: async (session, { v1 }) => {
+        expect(session.sendMessage([{ type: 'text', text: 'immediate human follow-up' }])).toBe(true);
+        expect(session.holdsHumanInput()).toBe(true);
+        await waitFor(() => v1.filter(event => event.type === 'turn-end').length >= 2);
+        expect(session.holdsHumanInput()).toBe(false);
+      },
+    });
+    expect(sessionWire('pi').prompts(nativeRecording(argsFile, stdinFile))).toEqual([
+      'continue opening',
+      'immediate human follow-up',
+    ]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
