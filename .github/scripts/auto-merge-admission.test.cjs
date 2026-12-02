@@ -231,3 +231,13 @@ test('--paths rejects a path outside the repository', () => {
   assert.equal(result.status, 2, result.stdout + result.stderr);
   assert.ok(result.stdout.includes('outside the repository'), result.stdout);
 });
+
+test('--paths checks the file a symlink points to, also for a new file under a linked directory', () => {
+  const linked = checkPaths('CLAUDE.md');
+  assert.equal(linked.status, 1, linked.stdout + linked.stderr);
+  assert.match(linked.stdout, /^- owner approval, .+: AGENTS\.md$/m);
+
+  const underLink = checkPaths('.claude/skills/auto-merge/planned-new-file.mjs');
+  assert.equal(underLink.status, 0, underLink.stdout + underLink.stderr);
+  assert.match(underLink.stdout, /^- never auto-merges, .+: \.ai\/skills\/auto-merge\/planned-new-file\.mjs$/m);
+});

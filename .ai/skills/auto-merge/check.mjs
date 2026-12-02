@@ -16,7 +16,8 @@
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
-import { isAbsolute, matchesGlob, relative, resolve, sep } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
@@ -241,9 +242,17 @@ export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 /** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say. */
 export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(path)?.why === 'gate or test harness'
 
-/** A planned file as a repository path, from a path relative to `cwd` or absolute. */
+// Follows symlinks in the longest existing prefix, so a planned new file under a
+// linked directory resolves too.
+function realPath(path) {
+  if (existsSync(path)) return realpathSync(path)
+  const parent = dirname(path)
+  return parent === path ? path : join(realPath(parent), basename(path))
+}
+
+/** A planned file as a repository path, from a path relative to `cwd` or absolute, after symlinks. */
 export function repositoryPath(file, root, cwd = process.cwd()) {
-  const path = relative(root, resolve(cwd, file))
+  const path = relative(realPath(root), realPath(resolve(cwd, file)))
   if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
     throw new Error(`${file} is outside the repository`)
   }
