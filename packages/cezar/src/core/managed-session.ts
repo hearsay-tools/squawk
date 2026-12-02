@@ -91,6 +91,7 @@ export function startManagedSession(
   const result = live.result.then(value => { stop(); return value; }, error => { stop(); throw error; });
   return {
     result,
+    ...(live.openingReady ? { openingReady: live.openingReady } : {}),
     get pid() { return live.pid; },
     get open() { return live.open; },
     get closingQuietly() { return live.closingQuietly === true; },

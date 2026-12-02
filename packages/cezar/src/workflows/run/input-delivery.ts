@@ -297,7 +297,7 @@ interface InputDeliveryHost {
   settleTurn(id: string, state: ActiveRun, entry: 'ack' | 'ready', turn: SettledTurn): boolean;
   boundaryTurn(id: string, state: ActiveRun, session: AgentSession, done: boolean): SettledTurn;
   canAutoContinue(id: string, state: ActiveRun): boolean; armNoWaitNudgeReplyTimer(id: string, state: ActiveRun): void;
-  awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession): void;
+  awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession, armTimer?: boolean): void;
   queueWaitWake(id: string): void; owesWake(run: RunRecord, budget?: HumanAnswerBudget): boolean; owedWakeInputIds(run: RunRecord): string[];
   pendingConversationWakes(run: RunRecord, budget?: HumanAnswerBudget): AgentInput[]; routedAnswer(id: string): AgentInput | undefined;
   spendWakeAdmission(id: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void; cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;

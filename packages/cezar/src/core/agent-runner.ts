@@ -220,6 +220,9 @@ export interface SessionOptions {
 export interface AgentSession {
   /** Resolves when the backend process exits — the session is fully over. */
   result: Promise<AgentRunResult>;
+  /** Resolves once the provider has accepted the session's opening prompt. Omitted by synchronous
+   *  stdin runners whose opening prompt is written before `startSession` returns. */
+  readonly openingReady?: Promise<void> | undefined;
   /** OS pid of the spawned backend process — the root of the run's process
    *  tree (agents spawn Bash children under it). Absent when the spawn
    *  failed before a pid existed. Feeds live resource telemetry (#348). */

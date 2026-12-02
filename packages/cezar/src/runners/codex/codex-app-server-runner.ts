@@ -155,7 +155,7 @@ class CodexSession implements AgentSession {
     this.emit({ type: 'text', text });
   });
   private tokensUsed = 0;
-  private ready!: Promise<void>;
+  readonly openingReady!: Promise<void>;
   private startupPhase = 'initialize';
   private openingAcknowledged = false;
   private firstTurnStarted = false;
@@ -243,7 +243,7 @@ class CodexSession implements AgentSession {
     }, STARTUP_TIMEOUT_MS);
     this.startupTimer.unref?.();
 
-    this.ready = this.bootstrap();
+    this.openingReady = this.bootstrap();
     const reader = this.readNativeOutput();
 
     this.result = this.finishSession(hasExited, exited, reader, deadline, () => cancelDrain?.(), stderrChunks, limitMs, spec);
@@ -259,7 +259,7 @@ class CodexSession implements AgentSession {
     let exitCode: number | null;
     try {
       try {
-        await Promise.all([this.ready, reader]);
+        await Promise.all([this.openingReady, reader]);
       } catch (err) {
         if (this.stdinOpen && !hasExited()) this.fail(err instanceof Error ? err : new Error(String(err)));
       }
@@ -395,7 +395,7 @@ class CodexSession implements AgentSession {
     const clientUserMessageId = randomUUID();
     this.humanSteerIds.add(clientUserMessageId);
     this.humanPromptsPending += 1;
-    void this.ready
+    void this.openingReady
       .then(() => this.startOrSteerTurn(text, clientUserMessageId, skillOf(content)))
       .catch((err: unknown) => {
         if (this.stdinOpen) {

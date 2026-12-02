@@ -42,7 +42,8 @@ export interface OpeningWakeHost {
   pendingConversationWakes(run: RunRecord): AgentInput[];
   routedAnswer(id: string): AgentInput | undefined;
   owesWake(run: RunRecord): boolean;
-  awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession): void;
+  awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession, armTimer?: boolean): void;
+  armNoWaitNudgeReplyTimer(id: string, state: ActiveRun): void;
   spendWakeAdmission(id: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void;
   reconcileWorkerWaits(): void;
 }
@@ -130,13 +131,25 @@ function selectOpeningWakeBatch(
   return { cappedMessage };
 }
 
-/** Record opening-turn boundary state for a sessionless wake right after its session attaches. */
+/** Record opening-turn boundary state for a sessionless wake right after its session attaches.
+ *  When a runner exposes `openingReady` (async startup before opening acceptance), arm the
+ *  silent-refusal reply bound only after that promise resolves so a stalled startup never
+ *  commits receipts before the provider accepted the prompt. */
 export function recordOpeningWakeTurn(host: OpeningWakeHost, runId: string, state: ActiveRun, session: AgentSession): void {
   const wake = state.inputState.openingWake;
   if (!wake) return;
   transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session });
-  if (wake.refusal) host.awaitCompletionNudgeReply(runId, state, session);
-  else startCompletionCycle(state);
+  if (!wake.refusal) {
+    startCompletionCycle(state);
+    return;
+  }
+  host.awaitCompletionNudgeReply(runId, state, session, !session.openingReady);
+  if (session.openingReady) {
+    void session.openingReady.then(() => {
+      if (state.liveSession.session !== session || !session.open || !state.inputState.openingWake?.refusal) return;
+      host.armNoWaitNudgeReplyTimer(runId, state);
+    }, () => {});
+  }
 }
 
 /** Commit an opening wake once its opening turn finishes (`turn-end`). Uses the same atomic

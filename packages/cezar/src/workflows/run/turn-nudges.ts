@@ -112,14 +112,14 @@ export class TurnNudges {
   /** The session just took a refusal nudge, live or queued (hearsay-tools/cezarion#1301): its turn is
    *  the nudge's, and its reply is bounded by the no-wait nudge's reply timer, so a harness that
    *  reads the refusal and says nothing parks on Squawk's human wait instead of holding the slot. */
-  awaitCompletionNudgeReply(runId: string, state: ActiveRun, session: AgentSession): void {
+  awaitCompletionNudgeReply(runId: string, state: ActiveRun, session: AgentSession, armTimer = true): void {
     transitionTurnBoundary(state, { kind: 'completion-refusal', phase: 'nudge-delivered', session });
     recordNudge(state, { cause: 'completion', state: 'submitted' });
     const refusal = completionGateReads.completionRefusal(this.context, this.completionGateHost, runId);
     if (refusal) recordRequestRefusal(state, refusal);
     transitionTurnBoundary(state, { kind: 'completion-refusal', phase: 'reset-content', session: state.liveSession.session });
     clearIdleTimer(state);
-    this.armNoWaitNudgeReplyTimer(runId, state);
+    if (armTimer) this.armNoWaitNudgeReplyTimer(runId, state);
   }
 
   /**

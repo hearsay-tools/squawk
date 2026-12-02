@@ -572,7 +572,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     parkForUser: (id, state, step) => modules.turnSettler.parkForUser(id, state, step), settleTurn: (id, state, entry, turn) => modules.turnSettler.settleTurn(id, state, entry, turn),
     boundaryTurn: (id, state, session, done) => modules.turnSettler.boundaryTurn(id, state, session, done),
     canAutoContinue: (id, state) => modules.turnNudges.canAutoContinue(id, state), armNoWaitNudgeReplyTimer: (id, state) => modules.turnNudges.armNoWaitNudgeReplyTimer(id, state),
-    awaitCompletionNudgeReply: (id, state, session) => modules.turnNudges.awaitCompletionNudgeReply(id, state, session),
+    awaitCompletionNudgeReply: (id, state, session, armTimer) => modules.turnNudges.awaitCompletionNudgeReply(id, state, session, armTimer),
     acknowledgeNudge: (id, state, session) => modules.turnNudges.acknowledgeNudge(id, state, session),
     queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id), owesWake: (run, budget) => modules.wakeAdmission.owesWake(run, budget),
     owedWakeInputIds: run => modules.wakeAdmission.owedWakeInputIds(run),

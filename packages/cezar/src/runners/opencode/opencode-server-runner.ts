@@ -177,7 +177,7 @@ class OpencodeSession implements AgentSession {
   private exitFailure: string | undefined;
   private baseUrl: string | undefined;
   private sessionId: string | undefined;
-  private ready!: Promise<void>;
+  readonly openingReady!: Promise<void>;
   private readonly sse = new AbortController();
   private readonly toolCalls: AgentToolCallRecord[] = [];
   private readonly textChunks: string[] = [];
@@ -287,7 +287,7 @@ class OpencodeSession implements AgentSession {
       deadline.unref?.();
     }
 
-    this.ready = (async () => {
+    this.openingReady = (async () => {
       this.baseUrl = await urlReady;
       await this.bootstrap();
     })();
@@ -298,7 +298,7 @@ class OpencodeSession implements AgentSession {
   /** Wait out the child, then map its exit onto the v1 result. */
   private async finishSession(deadline: NodeJS.Timeout | undefined, limitMs: number): Promise<AgentRunResult> {
     try {
-      await this.ready;
+      await this.openingReady;
       // Live for the whole session; the SSE loop runs until end()/interrupt.
       await this.serve.exited;
     } catch (err) {
@@ -474,7 +474,7 @@ class OpencodeSession implements AgentSession {
     const generation = this.queuedPromptGeneration;
     this.humanPromptWaiters += 1;
     let posting = false;
-    void this.ready.then(() => { posting = true; return this.prompt(text, 'human', undefined, generation, skill); }).then(() => {
+    void this.openingReady.then(() => { posting = true; return this.prompt(text, 'human', undefined, generation, skill); }).then(() => {
       this.pendingPromptRequests -= 1;
       this.notifyAgentInputReady();
     }, () => {
