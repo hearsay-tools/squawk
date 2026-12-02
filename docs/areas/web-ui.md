@@ -102,14 +102,20 @@ success toast. A typed field (a number, path, command, prompt or config file) re
 with `useSettingsDraft` (`routes/settings/settings-save-bar.tsx`), and the page's one sticky
 "Unsaved changes — Discard / Save" bar saves every dirty field in turn. Give a field no Save button
 of its own. An item action (rename, create, remove) stays inline in the secondary style. A list of
-editable records uses `SettingsListDetail` (`routes/settings/settings-list-detail.tsx`).
+editable records uses `SettingsListDetail` (`routes/settings/settings-list-detail.tsx`). A hint does
+not say "Saves automatically"; the cue says it. Every field renders through `SettingsField`
+(`routes/settings/settings-field.tsx`), so title and hint sit left of the control from `md` up, and
+every Settings page, Agent config included, is a `FormPage`, so all settings cards share one width.
+The desktop breadcrumb and the browser title name the section: `Settings / <section>`
+(`lib/page-title.ts`).
 
 **Runner setup lives on one page.** Global Settings → Agents (`/settings/global/agents`) has one
 card per registered runner: install state and version from health checks, managed install, accounts,
 sign-in and the defaults for new projects. Each card has the id `agent-<runner>`; link to it with
 `agentCardPath` (`packages/web/src/lib/agents-settings-path.ts`) and the plain react-router `Link`.
 The project page Settings → Agent defaults (`/p/<id>/settings/agent-defaults`) holds the repo's
-runner, models, system prompt and providers. The provider-status row describes the DEFAULT account
+runner, models, system prompt and providers. A model selector disabled because its runner is not
+installed or not connected says so beside it and links to that runner's card. The provider-status row describes the DEFAULT account
 only, so a start picker reads `useRunnerAvailability` (`packages/web/src/api/agent-accounts.ts`): a
 runner is a choice when it is enabled, installed and at least one of its accounts (default or named)
 is connected. A signed-out account is never a row, and when the account a start would use is signed

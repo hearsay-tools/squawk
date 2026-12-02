@@ -165,7 +165,7 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
 
       <SettingsField
         title="Auto-resume after a usage limit"
-        hint="Resumes eligible tasks at the reset time the provider reports. Saves automatically."
+        hint="Resumes eligible tasks at the reset time the provider reports."
         saved={autoResumeCue.saved}
       >
         <Switch
@@ -209,7 +209,7 @@ function MaxParallelField({
   return (
     <SettingsField
       title="Max parallel tasks"
-      hint="Limits how many tasks run at once. Saves automatically."
+      hint="Limits how many tasks run at once."
       saved={saved}
     >
       <OptionSelect
@@ -253,7 +253,7 @@ function MaxMonitoringField({
   return (
     <SettingsField
       title="Extra monitoring sessions"
-      hint="Extra slots reserved for monitoring sessions. Saves automatically."
+      hint="Extra slots reserved for monitoring sessions."
       saved={saved}
     >
       <OptionSelect
@@ -441,7 +441,7 @@ function ComposerDefaultsField({
         </label>
       </div>
       <p className="text-xs text-muted-foreground">
-        Interactive skills may recommend both off. Multi-step and parallel runs remain isolated. Saves automatically.
+        Interactive skills may recommend both off. Multi-step and parallel runs remain isolated.
       </p>
     </SettingsField>
   )

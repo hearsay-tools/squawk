@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BotIcon } from '@/components/design-icons'
 
 import type { ReactNode } from 'react'
+import { Link as GlobalLink } from 'react-router'
 
 import { putConfig } from '@/api/client'
 import {
@@ -38,6 +39,7 @@ import { SettingsAgentPicker } from './settings-agent-picker'
 import { SavedCue, useSavedCue } from './save-cue'
 import { useSettingsDraft } from './settings-save-bar'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
+import { agentCardPath } from '@/lib/agents-settings-path'
 import { SettingsField } from './settings-field'
 
 /**
@@ -150,17 +152,21 @@ function AgentsForm({
       configuredModel ??
       RUNNER_DEFAULT_LABEL
     return (
-      <label key={runner.id} className="settings-option-row">
-        <div>
-          <h3>{runner.displayName}</h3>
-        </div>
+      // Below `md` the row stacks: name, the full-width select, then the setup note. From `md` up the
+      // name sits left of the select and the note sits under the select.
+      <div
+        key={runner.id}
+        data-slot="agents-model-row"
+        className="flex flex-col gap-2 md:grid md:grid-cols-[minmax(0,1fr)_16rem] md:items-center md:gap-x-4 md:gap-y-1"
+      >
+        <h3 className="text-sm text-foreground">{runner.displayName}</h3>
         {config.modelsLocked ? (
           <output
             aria-label={`Default model for ${runner.pickerLabel}`}
             data-slot="agents-model"
             data-runner={runner.id}
             title="Model selection is locked to native coding-agent settings."
-            className="block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs"
+            className="block w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs"
           >
             {configuredModelLabel}
           </output>
@@ -179,7 +185,7 @@ function AgentsForm({
                 >,
               }, modelCue.flash)
             }
-            className="settings-select max-w-full bg-card"
+            className="settings-select w-full max-w-full bg-card"
             options={[
               ...modelOptions.map((model) => ({
                 value: model.id,
@@ -189,7 +195,8 @@ function AgentsForm({
             ]}
           />
         )}
-      </label>
+        {config.modelsLocked ? null : <RunnerSetupNote runner={runner.id} providerStatus={providerStatus} />}
+      </div>
     )
   }
 
@@ -217,7 +224,7 @@ function AgentsForm({
         }
         saved={config.modelsLocked ? undefined : modelCue.saved}
       >
-        <div data-slot="agents-model-rows" className="flex flex-col gap-2.5">{runnerEntries(runners).map(renderModel)}</div>
+        <div data-slot="agents-model-rows" className="flex flex-col gap-5 md:gap-2.5">{runnerEntries(runners).map(renderModel)}</div>
       </SettingsField>
 
       <SettingsField
@@ -410,12 +417,47 @@ function DefaultAgentField({
   )
 }
 
+/**
+ * Why a runner's model selector is disabled, beside it: a runner that is not installed or not
+ * signed in links to its card on Global → Agents, where it is set up; a disabled provider points
+ * at the Provider connections below. Nothing while the status is loading or connected.
+ */
+function RunnerSetupNote({ runner, providerStatus }: {
+  runner: Runner
+  providerStatus: ReturnType<typeof useProviderStatus>
+}) {
+  if (providerStatus.isPending || providerStatus.isError) return null
+  if (providerChoice(providerStatus, runner).providerConnected) return null
+  const provider = providerStatusFor(providerStatus.data, runner)
+  if (provider?.enabled === false) {
+    return (
+      <p data-slot="agents-model-setup" data-runner={runner} className="text-xs text-muted-foreground md:col-start-2">
+        Disabled. Enable it in Provider connections below.
+      </p>
+    )
+  }
+  const installed = provider !== undefined && provider.status !== 'not-installed'
+  return (
+    <p data-slot="agents-model-setup" data-runner={runner} className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground max-md:pointer-coarse:-mt-2 md:col-start-2">
+      {installed ? 'Not connected.' : 'Not installed.'}{' '}
+      {/* One line; a 44 px target for a touch pointer at any width, compact under a mouse. */}
+      <GlobalLink
+        to={agentCardPath(runner)}
+        data-slot="agents-model-setup-link"
+        className="inline-flex items-center whitespace-nowrap font-medium text-link-foreground pointer-coarse:min-h-[44px] hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        Set up in Global → Agents
+      </GlobalLink>
+    </p>
+  )
+}
+
 function OptionRow({ title, hint, saved, children }: { title: string; hint: string; saved: boolean; children: ReactNode }) {
   return (
     <section className="settings-option-row">
       <div>
         <h3>{title}</h3>
-        <p>
+        <p className="text-[13px] text-muted-foreground">
           {hint} <SavedCue saved={saved} />
         </p>
       </div>
