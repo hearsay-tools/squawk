@@ -524,7 +524,10 @@ export const taskWaitExtraSchema = z.object({
 }).strict();
 
 // Added to runRecordSchema (packages/contract/src/runs.ts):
-taskWaitExtras: z.array(taskWaitExtraSchema).max(256).optional(),
+// No count limit: `waitRegistrations` has none and keeps every receipt (registeredReceiptRecord
+// appends each new operationId), and each receipt that needs an extra keeps one. Pruning (below)
+// keeps the list no longer than the waits and receipts on the row.
+taskWaitExtras: z.array(taskWaitExtraSchema).optional(),
 ```
 
 Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker-wait'`,
@@ -926,7 +929,8 @@ and `kind: 'peer'` with no aliases (D1).
     receipt with the same `waitId` keep separate extras and both decode in full after a restart,
     including an open peer `mode: 'all'` wait with partial outcomes whose on-disk bytes equal its
     receipt's, and two receipts of one wait taken before and after an outcome (deduplicated
-    registration), each decoding to its own snapshot.
+    registration), each decoding to its own snapshot; a row with more than 256 receipts that need
+    extras round-trips with every extra kept.
   - `packages/cezar/src/runs/task-wait-codec.test.ts` and
     `packages/cezar/src/runs/run-persistence-saved-runs.test.ts`: round-trip mapping for `waits`,
     `lastWaits`, `waitRegistrations`, and `taskWaitExtras`; schema-16 downgrade proof (every row
