@@ -295,7 +295,7 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       expect(body.hosts).toEqual([{ id: 'gpu-box', state: 'unreachable', known: false, signals: {} }]);
       expect(Object.keys((rawJson.hosts as Record<string, unknown>[])[0]!).sort()).toEqual(['id', 'known', 'signals', 'state']);
 
-      // When an eligible local project read fails, local.known becomes false rather than falsely reporting idle.
+      // When an eligible open local project read fails, local.known becomes false rather than falsely reporting idle.
       const spy = vi.spyOn(store.queries, 'listRunSummaries').mockImplementationOnce(() => {
         throw new Error('transient read failure');
       });
@@ -306,6 +306,21 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
         expect(failedBody.local).toEqual({ known: false, signals: {} });
       } finally {
         spy.mockRestore();
+      }
+
+      // When an unopened registered local project has a corrupt runs.db, local.known also becomes false.
+      const corruptColdRoot = mkdtempSync(join(tmpdir(), 'hsq-hosts-corrupt-cold-'));
+      try {
+        mkdirSync(join(corruptColdRoot, '.ai/squawk'), { recursive: true });
+        writeFileSync(join(corruptColdRoot, '.ai/squawk/runs.db'), 'corrupt '.repeat(600), 'utf8');
+        await registerProject(corruptColdRoot, 'local', home);
+
+        const corruptRes = await apiRequest(app, '/api/v1/hosts/signals');
+        expect(corruptRes.status).toBe(200);
+        const corruptBody = hostsSignalsResponseSchema.parse(await corruptRes.json());
+        expect(corruptBody.local).toEqual({ known: false, signals: {} });
+      } finally {
+        rmSync(corruptColdRoot, { recursive: true, force: true });
       }
     } finally {
       coldStore?.persistence.flush();

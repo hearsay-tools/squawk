@@ -395,7 +395,7 @@ describe('cold reads of runs.db', () => {
   it('answers nothing for a database it cannot read, never the stale runs.json, and leaves it alone', () => {
     writeFileSync(join(dir, 'runs.json'), JSON.stringify([record()]));
     writeFileSync(dbPath(), 'corrupt '.repeat(600));
-    expect(readRunIndexFromDisk(dir)).toEqual({ runs: [], truncated: false });
+    expect(readRunIndexFromDisk(dir)).toEqual({ runs: [], truncated: false, unreadable: true });
     expect(readFileSync(dbPath(), 'utf8')).toBe('corrupt '.repeat(600));
   });
 
@@ -421,7 +421,7 @@ describe('cold reads of runs.db', () => {
       writeFileSync(join(dir, 'runs.json'), JSON.stringify([record({ id: 'stale' })]));
       const before = readdirSync(dir).sort();
       chmodSync(dir, 0o555);
-      expect(readRunIndexFromDisk(dir)).toEqual({ runs: [], truncated: false });
+      expect(readRunIndexFromDisk(dir)).toEqual({ runs: [], truncated: false, unreadable: true });
       expect(readdirSync(dir).sort()).toEqual(before);
     });
 

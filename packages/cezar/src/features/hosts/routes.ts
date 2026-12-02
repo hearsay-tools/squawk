@@ -246,10 +246,11 @@ function readSingleLocalProjectSignal(
     ? projects.boot
     : projects.peek(project.id);
   try {
-    const { runs } = owned
+    const result = owned
       ? owned.store.queries.listRunSummaries({ archivedWindow: 0, roots: true })
       : readRunIndexFromDisk(dataDir, { archivedWindow: 0, roots: true });
-    const signal = projectSignal(runs);
+    if ('unreadable' in result && result.unreadable) return { status: 'unreadable' };
+    const signal = projectSignal(result.runs);
     return isZeroProjectSignal(signal) ? { status: 'ok' } : { status: 'ok', signal };
   } catch {
     return { status: 'unreadable' };
