@@ -56,7 +56,19 @@ describe('branchKeepers', () => {
 
   it('refuses one ref seen at two tips', async () => {
     let n = 0;
-    const run: RefGit = async (args) => args[0] === 'for-each-ref' ? ok(line('refs/heads/k', `${++n}`)) : fail;
+    const run: RefGit = async (args) => args.includes('for-each-ref') ? ok(line('refs/heads/k', `${++n}`)) : fail;
     expect((await branchKeepers(run, ['t', 'r'], { branchRef: 'refs/heads/w', tip: 't', tipKept: false })).unkept).toEqual(['r']);
+  });
+});
+
+describe('stored objects', () => {
+  it('runs every proof command with --no-replace-objects', async () => {
+    const seen: string[][] = [];
+    const run: RefGit = async (args) => { seen.push(args); return ok(''); };
+    await branchKeepers(run, ['t'], { branchRef: 'refs/heads/w', tip: 't', tipKept: false });
+    await contentCandidates(run, 'b', 'refs/heads/w');
+    await contentWitness(run, 'b', [{ ref: 'refs/heads/a', sha: 's' }])('e');
+    expect(seen.length).toBeGreaterThan(3);
+    for (const args of seen) expect(args[0]).toBe('--no-replace-objects');
   });
 });

@@ -10,10 +10,17 @@ export type RefGit = (args: string[]) => Promise<{ ok: boolean; stdout: string }
 /** A ref and the tip it was read at. */
 export interface RefWitness { ref: string; sha: string }
 
+/** Every proof reads the objects as stored: a `refs/replace` entry could otherwise show a commit or
+ * tree as another one, and the ref transaction does not verify replacements (hearsay-tools/squawk#4659). */
+function stored(run: RefGit): RefGit {
+  return args => run(['--no-replace-objects', ...args]);
+}
+
 /** A branch or remote-tracking ref other than `excluded` that contains `sha`; null when none does.
  * Never an alias (origin/HEAD, a symbolic branch): it may point at the very branch being deleted,
  * and a `--no-deref` verify of its name protects nothing it points at. */
-export async function retainingRef(run: RefGit, sha: string, excluded: ReadonlySet<string>): Promise<RefWitness | null> {
+export async function retainingRef(raw: RefGit, sha: string, excluded: ReadonlySet<string>): Promise<RefWitness | null> {
+  const run = stored(raw);
   const res = await run(['for-each-ref', '--contains', sha, '--format=%(refname)%00%(objectname)%00%(symref)', 'refs/heads', 'refs/remotes']);
   if (!res.ok) return null;
   for (const line of res.stdout.split('\n')) {
@@ -42,7 +49,8 @@ export interface KeeperOptions {
 /** The witnesses that keep each of `shas`, and the entries nothing keeps. An entry is unkept when
  * no ref contains it and `content` finds no ref that holds its changes, or when its witness ref was
  * read at another tip for an earlier entry: no single state of that ref keeps both. */
-export async function branchKeepers(run: RefGit, shas: Iterable<string>, options: KeeperOptions): Promise<{ witnesses: RefWitness[]; kept: string[]; unkept: string[] }> {
+export async function branchKeepers(raw: RefGit, shas: Iterable<string>, options: KeeperOptions): Promise<{ witnesses: RefWitness[]; kept: string[]; unkept: string[] }> {
+  const run = stored(raw);
   const refs = new Map<string, string>();
   const kept: string[] = [];
   const unkept: string[] = [];
@@ -70,7 +78,8 @@ export const CONTENT_CALLS = 32;
 /** The refs a content proof tries, in order: each remote's default branch, the local branch of the
  * same name, then the refs that contain `baseline`, newest first (the parent's branch is one).
  * Never `branchRef` and never an alias. */
-export async function contentCandidates(run: RefGit, baseline: string, branchRef: string): Promise<RefWitness[]> {
+export async function contentCandidates(raw: RefGit, baseline: string, branchRef: string): Promise<RefWitness[]> {
+  const run = stored(raw);
   const found = new Map<string, string>();
   const add = (ref: string | undefined, sha: string | undefined) => {
     if (ref && sha && ref !== branchRef && !found.has(ref) && found.size < CONTENT_CANDIDATES) found.set(ref, sha);
@@ -95,7 +104,8 @@ export async function contentCandidates(run: RefGit, baseline: string, branchRef
  * hides one. A
  * candidate that changed one of those paths again, or a spent call budget, proves nothing, and the
  * entry stays unkept. */
-export function contentWitness(run: RefGit, baseline: string, candidates: readonly RefWitness[]): ContentWitness {
+export function contentWitness(raw: RefGit, baseline: string, candidates: readonly RefWitness[]): ContentWitness {
+  const run = stored(raw);
   let calls = 0;
   const changedPaths = async (from: string, to: string) => {
     // Plumbing with every option explicit, so no diff or submodule config hides a changed path.

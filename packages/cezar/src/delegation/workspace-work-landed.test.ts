@@ -164,4 +164,13 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
     expect(branchExists(root, workspace.branch)).toBe(true);
   });
+
+  it('refuses when a replace ref shows the stranded worker tip as the baseline', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    git(root, 'worktree', 'remove', '--force', workspace.path);
+    git(root, 'replace', git(root, 'rev-parse', workspace.branch), first);
+    expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 2 });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
 });
