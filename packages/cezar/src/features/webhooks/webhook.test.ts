@@ -7,6 +7,8 @@ import {
   STEP_STATUS,
 } from '@open-mercato/cezar-contract/test-factories.testkit';
 import {
+  makePeerWait,
+  makeWorkerWait,
   WAIT_KIND,
   WAIT_PHASE,
   WAIT_SOURCE,
@@ -345,10 +347,39 @@ describe('TaskWebhook', () => {
     // No wait kind the store writes today lacks an option, so the record a later kind would
     // produce goes straight to the subscriber, as the `run.updated` the store publishes for a write.
     const parked = { ...store.getRun(run.id)!, status: RUN_STATUS.waiting, waitingOn: { kind: 'future-wait' } };
-    store.lifecycle.publish('run.updated', { run: parked, before: snapshotRun(store.getRun(run.id)!) });
+    publishRunWrite(store.lifecycle, parked, snapshotRun(store.getRun(run.id)!));
     await webhook.idle();
     // The store's own record is still `running`; only the emitted one parked.
     expect(calls.map((call) => call.body.state).slice(0, 2)).toEqual(['running', 'waiting-other']);
+  });
+
+  it('delivers task.status and task.question solely from run.attention-changed, including waiting-workers <-> waiting-other', async () => {
+    const { calls, fetchImpl } = recorder();
+    const webhook = attach(fetchImpl, {}, ['waiting-workers', 'waiting-other', 'needs-you']);
+    const run = optedIn();
+    setRunStatus(store, run.id, RUN_STATUS.running);
+
+    // Raw run.updated without run.attention-changed delivers nothing.
+    const rawDone = { ...store.getRun(run.id)!, status: RUN_STATUS.done };
+    store.lifecycle.publish('run.updated', { run: rawDone, before: snapshotRun(store.getRun(run.id)!) });
+    await webhook.idle();
+    expect(calls).toEqual([]);
+
+    // Same-rung transitions under waiting-on-workers: waiting-workers -> waiting-other -> waiting-workers.
+    const workerWait = makeWorkerWait({ id: '00000000-0000-4000-8000-000000000101', workerIds: ['00000000-0000-4000-8000-000000000111'] });
+    const peerWait = makePeerWait({ id: '00000000-0000-4000-8000-000000000102', peerIds: ['00000000-0000-4000-8000-000000000122'] });
+    setRunStatus(store, run.id, RUN_STATUS.waiting, { waits: [workerWait] });
+    setRunStatus(store, run.id, RUN_STATUS.waiting, { waits: [peerWait] });
+    setRunStatus(store, run.id, RUN_STATUS.waiting, { waits: [workerWait] });
+    // Unrelated update while still waiting-workers emits no delivery.
+    store.updateRun(run.id, { title: 'same state' });
+    await webhook.idle();
+
+    expect(calls.map((call) => [call.body.event, call.body.state, call.body.seq])).toEqual([
+      ['task.status', 'waiting-workers', 1],
+      ['task.status', 'waiting-other', 2],
+      ['task.status', 'waiting-workers', 3],
+    ]);
   });
 
   it('sends task.subscribed with the hand-off note', async () => {

@@ -3,7 +3,7 @@ import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
 import { randomUUID } from 'node:crypto';
 import type { ApiRun, RunStatus, WebhookTrigger } from '@open-mercato/cezar-contract';
-import { DEFAULT_WEBHOOK_TRIGGERS, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import { DEFAULT_WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract/attention';
 import { pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
 import { projectStatus } from '../../task-cli/projections.ts';
@@ -171,7 +171,7 @@ export class TaskWebhook {
   ) {
     this.unsubscribe = lifecycle.subscribe({
       'run.created': ({ run }) => this.created(run),
-      'run.updated': (update) => this.updated(update),
+      'run.attention-changed': (change) => this.attentionChanged(change),
       'run.event': ({ runId, event }) => {
         if (!this.disposed && event.type === 'handoff' && event.notify === true) {
           this.subscribed(runId, typeof event.message === 'string' ? event.message : undefined);
@@ -208,13 +208,13 @@ export class TaskWebhook {
     this.enqueue({ event: 'task.subscribed', run, previousStatus: null, occurredAt: new Date().toISOString() });
   }
 
-  private updated({ run, before }: RunLifecycleEvents['run.updated']): void {
+  private attentionChanged({ run, before, previous, current }: RunLifecycleEvents['run.attention-changed']): void {
     if (!run.notify || this.disposed) return;
-    const state = deriveWebhookState(run);
-    if (state === undefined || deriveWebhookState(before) === state) return;
+    const state = current.webhookState;
+    if (state === undefined || previous.webhookState === state) return;
     // One delivery per entry: a question that parks the run is one `task.question`, not a
     // `task.status` to `waiting` beside it.
-    const event = state === 'needs-you' && asksQuestion(run) ? 'task.question' : 'task.status';
+    const event = state === 'needs-you' && current.asksQuestion ? 'task.question' : 'task.status';
     this.enqueue({ event, run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
   }
 
