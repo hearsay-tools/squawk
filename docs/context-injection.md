@@ -1,21 +1,24 @@
 # Session-start context
 
-Squawk puts context at the start of the opening message of every session it launches. The
+Squawk puts context at the start of the opening message of every fresh session it launches. The
 agent then has its handoff notes, and any project context you add, without spending a tool call
 to read them (hearsay-tools/cezarion#1584).
 
 ## When it applies
 
-Context is added when Squawk launches a session:
+Context is added when Squawk launches a fresh session:
 
 - a fresh agent step, including a later step of a workflow;
 - a step that runs again after a failed check (`onFail.retry`);
-- **Continue**, from the cockpit or `hsq task send <id> … --resume`;
-- restart recovery, the usage-limit auto-resume and other scheduler continuations;
-- an owned worker's sessions, which render the context for the worker itself.
+- a fresh-session **Continue** (`resume: false`, such as a runner switch, account switch, or sessionless retry);
+- restart recovery, usage-limit auto-resume, and other scheduler continuations when no native session is resumed;
+- a missing-session fallback, when a resumed launch cannot reopen its native session and the runner opens a fresh replacement session instead (`resumeFallbackContextPrefix`, hearsay-tools/squawk#4690);
+- an owned worker's fresh sessions, which render the context for the worker itself.
 
-Ordinary messages you send to a live session get no context. Native compaction inside a
-session does not add it again.
+Native session resumes (`resume: true`) do not re-inject session-start context into the user prompt.
+Squawk still refreshes `HSQ_HANDOFF_FILE` on disk (`refreshHandoffRecords`) before every resumed
+continuation so autosave records stay current. Ordinary messages you send to a live session get no
+context. Native compaction inside a session does not add it again.
 
 ## The handoff block
 
@@ -191,8 +194,8 @@ Errors never stop a launch:
   that rule.
 - A block over the limit is skipped.
 
-The other rules still run. Each launch writes one lifecycle line to the task log, which the
-cockpit and headless `hsq run` both show:
+The other rules still run. Each fresh-session launch writes one lifecycle line to the task log,
+which the cockpit and headless `hsq run` both show:
 
 ```text
 session context: handoff applied (2431 B, /…/runs/<run>.handoff.md); project-vision skipped (docs/vision.md) — file docs/vision.md: not found
@@ -200,13 +203,20 @@ session context: handoff applied (2431 B, /…/runs/<run>.handoff.md); project-v
 
 The line names each block, its size, the files it read and why it was skipped. It never contains
 file contents. `applied` means the block is in the launch's opening message, not that the provider
-confirmed it.
+confirmed it. Resumed launches (`resume: true`) do not append a `session context:` lifecycle line,
+including when a runner falls back from a missing native session to a fresh replacement session
+using `resumeFallbackContextPrefix`.
 
 ## Native resume
 
-A runner that resumes its own native session keeps that session's history. Context injected at
-an earlier launch stays in the history, and native compaction can summarize or drop it; Squawk
-does not add it again until the next launch. Claude keeps the system prompt of a session's first
-launch when it resumes (see `SystemPromptOnResume` in
-`packages/cezar/src/core/agent-runner.ts`), so a session that started before this feature
-can still be told to read the handoff file. Both instructions are safe: the file is the same one.
+A runner that resumes its own native session keeps that session's history, so Squawk does not
+re-inject `<cezar-context>` blocks on native resume (hearsay-tools/squawk#4690). Context injected at
+the initial fresh launch stays in the history, and native compaction can summarize or drop it.
+Before every resumed continuation, Squawk still refreshes `HSQ_HANDOFF_FILE` on disk with any new
+autosave records and passes the rendered prefix as `AgentRunSpec.resumeFallbackContextPrefix`: if a
+runner cannot reopen the stored native session and opens a fresh replacement session instead, the
+replacement session still receives the `handoff` and `context.yaml` blocks. After an actual Squawk
+server restart, `resumeNotice` continues to direct the agent to `HSQ_HANDOFF_FILE`. Claude keeps
+the system prompt of a session's first launch when it resumes (see `SystemPromptOnResume` in
+`packages/cezar/src/core/agent-runner.ts`), so a session that started before this feature can still
+be told to read the handoff file. Both instructions are safe: the file is the same one.

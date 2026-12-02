@@ -28,6 +28,7 @@ const specSupport = {
   userPrompt: { honored: true, via: 'ACP session/prompt text content block' },
   skill: { honored: false, reason: UNSUPPORTED },
   resumeFallbackSkill: { honored: false, reason: UNSUPPORTED },
+  resumeFallbackContextPrefix: { honored: false, reason: UNSUPPORTED },
   images: { honored: false, reason: UNSUPPORTED },
   cwd: { honored: true, via: 'ACP session/new cwd' },
   toolGrant: { honored: false, reason: UNSUPPORTED },

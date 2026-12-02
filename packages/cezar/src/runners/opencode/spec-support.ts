@@ -15,6 +15,7 @@ export const OPENCODE_SPEC_SUPPORT: AgentRunSpecSupport = {
   systemPrompt: { honored: true, via: 'prepended to the opening prompt_async text through prependSystemPrompt' },
   skill: { honored: true, via: 'POST session command; acknowledgement on SSE' },
   resumeFallbackSkill: { honored: true, via: 'native opening trigger only when bootstrap opens a fresh session' },
+  resumeFallbackContextPrefix: { honored: true, via: 'prepended to the opening prompt only when bootstrap opens a fresh session' },
   userPrompt: { honored: true, via: 'prompt_async text part' },
   images: { honored: false, reason: 'the adapter posts text parts only; image blocks are dropped' },
   cwd: { honored: true, via: 'opencode serve spawn cwd; the session is bound to it' },

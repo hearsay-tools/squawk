@@ -14,6 +14,7 @@ export const CLAUDE_SPEC_SUPPORT: AgentRunSpecSupport = {
   systemPrompt: { honored: true, via: '--append-system-prompt' },
   skill: { honored: true, via: 'last text block /id args; context in earlier blocks' },
   resumeFallbackSkill: { honored: true, via: 'native opening trigger only when bootstrap opens a fresh session' },
+  resumeFallbackContextPrefix: { honored: true, via: 'prepended to the opening message only when bootstrap opens a fresh session' },
   userPrompt: { honored: true, via: 'text block of the first stream-json user message on stdin' },
   images: { honored: true, via: 'image blocks ahead of the text in the first stdin message' },
   cwd: { honored: true, via: 'spawn cwd' },

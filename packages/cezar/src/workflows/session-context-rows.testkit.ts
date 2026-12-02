@@ -27,10 +27,10 @@ export type SessionContextSuite = {
 };
 
 const SESSION_CONTEXT_TITLES: Readonly<Record<keyof SessionContextCells, string>> = {
-  R120: 'R120 opens a fresh step with the whole handoff and parent rules, then refreshes them on Continue',
+  R120: 'R120 opens a fresh step with context, skips re-injection on native resume while refreshing handoff on disk, and re-injects on fresh Continue',
   R121: 'R121 never injects into a live message',
   R122: 'R122 injects into a check retry',
-  R123: 'R123 injects into restart recovery with no live session',
+  R123: 'R123 skips context on resumed restart recovery and injects into sessionless restart recovery',
   R124: "R124 renders an owned worker's own handoff and worker rules, never the parent's",
 };
 

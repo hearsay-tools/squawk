@@ -126,8 +126,10 @@ it('keeps an unmarked queued message folded into the queued Continue opening', a
   store.updateRun(id, { queuedMessages: [legacy] });
   expect(manager.continueRun(id, { text: 'Continue the amended task' }, true)).toEqual({ ok: true });
   await waitForProduct(manager, store, () => sessions.length === 2 && store.getRun(id)?.steps.at(-1)?.sessionId === 'recovery-2');
-  expect(sessions[1]!.spec.userPrompt).toContain('original task');
+  expect(sessions[1]!.spec.userPrompt).toContain('Continue the amended task');
   expect(sessions[1]!.spec.userPrompt).toContain('legacy queued amendment');
+  expect(sessions[1]!.spec.userPrompt).not.toContain('<cezar-context');
+  expect(sessions[1]!.spec.resumeFallbackContextPrefix).toContain('original task');
   expect(sessions[1]!.sent).toEqual([]);
   expect(store.getRun(id)?.queuedMessages).toEqual([legacy]);
 });

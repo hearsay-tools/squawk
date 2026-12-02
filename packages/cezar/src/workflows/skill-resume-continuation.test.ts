@@ -326,8 +326,9 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
     const spec = launches[0]!.spec;
     expect(spec.userPrompt).toBe('/compact');
     expect(spec.skill).toBeUndefined();
-    expect(spec.resumeFallbackSkill?.args).toContain('FALLBACK-COMMAND-CONTEXT');
-    expect(spec.resumeFallbackSkill?.args).toContain('<cezar-context id="handoff"');
+    expect(spec.resumeFallbackSkill).toMatchObject({ id: TEAM_SKILL, args: '' });
+    expect(spec.resumeFallbackContextPrefix).toContain('FALLBACK-COMMAND-CONTEXT');
+    expect(spec.resumeFallbackContextPrefix).toContain('<cezar-context id="handoff"');
     const input = openingInput(spec, resumed);
     if (resumed) expect(input).toEqual({ skill: undefined, userPrompt: '/compact' });
     else {

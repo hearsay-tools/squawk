@@ -61,7 +61,14 @@ export function launchParts({ repoRoot, dataDir, home }: LaunchContext, cockpit:
  * and `runContinuation` — come here; a live message never does. The prefix goes into the
  * opening message only, never the system prompt a worker inherits (#778).
  */
-export function sessionContextFor({ store, repoRoot, dataDir }: LaunchContext, runId: string, state: ActiveRun, stepId: string, openingPrompt: string): SessionContext {
+export function sessionContextFor(
+  { store, repoRoot, dataDir }: LaunchContext,
+  runId: string,
+  state: ActiveRun,
+  stepId: string,
+  openingPrompt: string,
+  options?: { recordEvent?: boolean },
+): SessionContext {
   const run = store.getRun(runId);
   const role = run?.delegation?.role === 'worker' ? 'worker' : 'parent';
   const handoff = handoffPath(dataDir, runId);
@@ -85,7 +92,9 @@ export function sessionContextFor({ store, repoRoot, dataDir }: LaunchContext, r
         'handoff.path': handoff,
       },
     });
-  store.eventLog.appendEvent(runId, { type: 'lifecycle', message: formatSessionContextReport(context.reports) });
+  if (options?.recordEvent !== false) {
+    store.eventLog.appendEvent(runId, { type: 'lifecycle', message: formatSessionContextReport(context.reports) });
+  }
   return context;
 }
 

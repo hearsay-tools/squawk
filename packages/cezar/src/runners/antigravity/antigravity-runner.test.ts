@@ -44,16 +44,44 @@ it('saves system instructions on session/new, prepends them to a resumed opening
   expect(created._meta).toEqual({ antigravity: { systemPrompt: { append: 'Follow these instructions' } } });
 });
 
-it('continues a session the CLI cannot resume in a fresh session with the full system prompt and the skill', async () => {
+it('continues a session the CLI cannot resume in a fresh session with the full system prompt, fallback context prefix, and skill', async () => {
   const cwd = await workspace(); const wire = join(cwd, 'wire'); const events: AgentEvent[] = [];
+  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nVISION-FALLBACK\n</cezar-context>\n\n---\n\n';
   const result = await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'continue the work',
     resume: true, sessionId: 'registry-session', systemPrompt: 'Shared tail', resumeFallbackSystemPrompt: 'Skill text\n\nShared tail',
+    resumeFallbackContextPrefix: contextPrefix,
     resumeFallbackSkill: { id: 'probe-alpha', args: '' }, env: { CEZ_MOCK_STDIN_FILE: wire } }, event => events.push(event));
   expect(result.sessionId).not.toBe('registry-session');
   const frames = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   expect(frames.find(frame => frame.method === 'session/new').params._meta).toEqual({ antigravity: { systemPrompt: { append: 'Skill text\n\nShared tail' } } });
-  expect(frames.find(frame => frame.method === 'session/prompt').params.prompt).toEqual([{ type: 'text', text: '/probe-alpha continue the work' }]);
+  expect(frames.find(frame => frame.method === 'session/prompt').params.prompt).toEqual([{ type: 'text', text: `/probe-alpha ${contextPrefix}continue the work` }]);
   expect(events).toContainEqual(expect.objectContaining({ type: 'note', message: expect.stringContaining('could not resume session registry-session') }));
+});
+
+it('omits resumeFallbackContextPrefix on a successful session/resume and injects it on a plain lost-session fallback', async () => {
+  const cwd = await workspace();
+  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nVISION-FALLBACK\n</cezar-context>\n\n---\n\n';
+  const resumedWire = join(cwd, 'resumed-wire');
+  await new AntigravityRunner({ bin }).run({
+    cwd, toolGrant: { kind: 'unset' }, userPrompt: 'keep going',
+    resume: true, sessionId: 'saved-session', systemPrompt: 'Follow these instructions',
+    resumeFallbackContextPrefix: contextPrefix, env: { CEZ_MOCK_STDIN_FILE: resumedWire },
+  });
+  const resumedFrames = (await readFile(resumedWire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  expect(resumedFrames.find(frame => frame.method === 'session/prompt').params.prompt).toEqual([
+    { type: 'text', text: 'Follow these instructions\n\n---\n\nkeep going' },
+  ]);
+
+  const fallbackWire = join(cwd, 'fallback-wire');
+  await new AntigravityRunner({ bin }).run({
+    cwd, toolGrant: { kind: 'unset' }, userPrompt: 'keep going',
+    resume: true, sessionId: 'registry-session', systemPrompt: 'Follow these instructions',
+    resumeFallbackContextPrefix: contextPrefix, env: { CEZ_MOCK_STDIN_FILE: fallbackWire },
+  });
+  const fallbackFrames = (await readFile(fallbackWire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  expect(fallbackFrames.find(frame => frame.method === 'session/prompt').params.prompt).toEqual([
+    { type: 'text', text: `${contextPrefix}keep going` },
+  ]);
 });
 
 it('fails the session result when a turn the agent started on its own fails', async () => {

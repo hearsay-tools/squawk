@@ -127,8 +127,13 @@ export type LaunchDelegation = DelegationSession | undefined;
 
 export type LaunchCiTools = CiToolSession | undefined;
 
-/** A launch's opening message, and whether its session-start context carries the handoff. */
-export type LaunchOpening = { userPrompt: string; handoffInjected: boolean };
+/** A launch's opening message, whether its session-start context carries the handoff, and any
+ *  deferred session-start context prefix held for a missing-session fallback on native resume. */
+export type LaunchOpening = {
+  userPrompt: string;
+  handoffInjected: boolean;
+  resumeFallbackContextPrefix?: string;
+};
 
 /** The account a step's session runs under: its profile, environment and account binding. */
 export type StepProfile = { env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined };
