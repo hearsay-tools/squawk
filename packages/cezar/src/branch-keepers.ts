@@ -64,7 +64,7 @@ export async function branchKeepers(run: RefGit, shas: Iterable<string>, options
 
 /** At most this many refs are tried as content witnesses. */
 export const CONTENT_CANDIDATES = 8;
-/** At most this many `git diff` calls in one proof; past it, entries stay unkept. */
+/** At most this many `git diff-tree` calls in one proof; past it, entries stay unkept. */
 export const CONTENT_CALLS = 32;
 
 /** The refs a content proof tries, in order: each remote's default branch, the local branch of the
@@ -90,13 +90,16 @@ export async function contentCandidates(run: RefGit, baseline: string, branchRef
 
 /** A content proof against `candidates`: a candidate keeps an entry when it holds the entry's own
  * blob and mode at every path the entry changed since `baseline` (renames count as a delete and an
- * add). Git compares trees only: no merge, so no merge driver or attribute can drop a change. A
+ * add, and a submodule pointer is a path too). Git compares trees only: no merge, so no merge driver
+ * or attribute can drop a change, and no `diff.ignoreSubmodules` or `submodule.*.ignore` setting
+ * hides one. A
  * candidate that changed one of those paths again, or a spent call budget, proves nothing, and the
  * entry stays unkept. */
 export function contentWitness(run: RefGit, baseline: string, candidates: readonly RefWitness[]): ContentWitness {
   let calls = 0;
   const changedPaths = async (from: string, to: string) => {
-    const res = await run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--name-only', '-z', from, to]);
+    // Plumbing with every option explicit, so no diff or submodule config hides a changed path.
+    const res = await run(['diff-tree', '-r', '--no-renames', '--ignore-submodules=none', '--name-only', '-z', from, to]);
     return res.ok ? res.stdout.split('\0').filter(Boolean) : null;
   };
   return async (sha) => {

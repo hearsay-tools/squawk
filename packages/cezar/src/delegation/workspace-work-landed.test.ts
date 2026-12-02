@@ -153,4 +153,15 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     await commitFiles(path, { 'one.txt': 'one, edited later' }, 'later edit');
     expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 2 });
   });
+
+  it('refuses a worker commit that only moves a submodule pointer, though Git config hides submodule changes', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    git(workspace.path, 'reset', '-q', '--hard', first);
+    git(workspace.path, 'update-index', '--add', '--cacheinfo', `160000,${first},vendored`);
+    git(workspace.path, 'commit', '-qm', 'pin vendored');
+    git(root, 'config', 'diff.ignoreSubmodules', 'all');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0 });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
 });
