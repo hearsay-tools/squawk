@@ -57,7 +57,7 @@ export function TaskPreviewLayout() {
   const wide = useMediaQuery(SIDE_PANE_QUERY, false)
   const prefs = useSidePanePrefs()
   const report = useConversationReport(id)
-  const preview = previewCapability(run.data, health.data, health.isError)
+  const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const page = deriveTaskPage({
     route: taskRouteTab(location.pathname),
     sidePane: prefs.sidePane,
@@ -66,7 +66,7 @@ export function TaskPreviewLayout() {
     preview,
     report: report.selection !== null,
   })
-  const pane = usePreviewPaneState(id, page.preview !== null)
+  const pane = usePreviewPaneState(id, page.preview)
   const sessionPath = `/tasks/${id ?? ''}`
   const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
   const locked = page.main === 'session' || page.preview === 'main'
@@ -112,12 +112,19 @@ function SessionView() {
   return <Suspense fallback={<ThreadLoading />}><TaskThreadRoute /></Suspense>
 }
 
-/** Preview can show: the run has a worktree and the host can preview. Unknown while either loads. */
-export function previewCapability(run: ApiRun | undefined, health: HealthResponse | undefined, healthFailed: boolean): boolean | undefined {
+/** Preview can show: the run has a worktree and the host can preview. Unknown while either loads.
+ *  A fetch that failed reads as no: `/tasks/:id/preview` then goes to Session, which shows the error. */
+export function previewCapability({ run, runFailed, health, healthFailed }: {
+  run: ApiRun | undefined
+  runFailed: boolean
+  health: HealthResponse | undefined
+  healthFailed: boolean
+}): boolean | undefined {
   if (run && worktreeRemoved(run)) return false
   if (health === undefined) return healthFailed ? false : undefined
   if (!previewAvailable(health)) return false
-  return run === undefined ? undefined : true
+  if (run === undefined) return runFailed ? false : undefined
+  return true
 }
 
 /** The two saved values, read once per mount and written through on each change. */

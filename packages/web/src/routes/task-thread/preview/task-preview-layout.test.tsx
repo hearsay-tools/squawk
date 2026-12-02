@@ -12,6 +12,7 @@ import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
 const state = vi.hoisted(() => ({
   preview: true,
   runLoading: false,
+  runError: false,
   agentLive: false,
   agentReads: [] as Array<string | undefined>,
   runs: {} as Record<string, Record<string, unknown>>,
@@ -22,7 +23,10 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/queries', () => ({
-  useRun: (id: string) => ({ data: state.runLoading ? undefined : state.runs[id] ?? { id, worktreePath: '/w', previewServers: [] } }),
+  useRun: (id: string) => ({
+    data: state.runLoading || state.runError ? undefined : state.runs[id] ?? { id, worktreePath: '/w', previewServers: [] },
+    isError: state.runError,
+  }),
   useHealth: () => ({ data: { capabilities: { preview: state.preview } }, isError: false }),
 }))
 
@@ -227,6 +231,7 @@ const switchButton = () => screen.queryByRole('button', { name: 'Side pane' })
 beforeEach(() => {
   state.preview = true
   state.runLoading = false
+  state.runError = false
   state.runs = {}
   state.agentLive = false
   state.agentReads = []
@@ -616,6 +621,42 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     expect(sidePane()?.dataset.tab).toBe('preview')
     expect(state.requests.at(-1)).toEqual({ port: 5173, run: true })
     expect(sessionMounts()).toBe(1)
+  })
+
+  it("a card's run is not sent again when Preview moves into the side pane", async () => {
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'run 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, run: true })
+    fireEvent.click(switchButton()!)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(state.paneMounts).toEqual(['r1', 'r1'])
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+  })
+
+  it("a card's run is not sent again when the viewport crosses 1280 px on the Preview tab", async () => {
+    rememberSidePane(true)
+    viewport(1024)
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'run 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    expect(document.querySelector('[data-slot="preview-page"]')).not.toBeNull()
+    resize(1440)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+    resize(1024)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+  })
+
+  it('a run that fails to load leaves /tasks/:id/preview for Session, which shows the error', async () => {
+    state.runError = true
+    renderAt('/tasks/r1/preview')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.queryByText('Opening the preview…')).toBeNull()
   })
 
   it("Preview's close goes back to Session, and in the side pane to Changes", async () => {

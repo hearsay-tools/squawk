@@ -157,28 +157,34 @@ export interface PreviewPaneState {
 
 const targetPort = (target: PreviewTarget | undefined): number | undefined => (target && 'port' in target ? target.port : undefined)
 
+/** Where Preview is mounted: the Preview tab on the whole page, the side pane, or nowhere. */
+export type PreviewPlace = 'main' | 'side' | null
+
 /**
- * The task's preview state. `shown` says if Preview is on screen; the route decides it, not a
+ * The task's preview state. `place` says where Preview is mounted; the route decides it, not a
  * saved `open` field. A new `scope` (another task) starts from that task's saved target and width.
- * Leaving Preview drops the card's request and the live dot, so coming back never sends `run`
- * again. Each owner action saves the task's target as it is now.
+ * Preview leaving a place unmounts it, whether it leaves the screen or moves between the whole
+ * page and the side pane. So a move drops the card's request and the live dot: the next mount
+ * shows the target as it is now and never sends `run` again. Each owner action saves the task's
+ * target as it is now.
  */
-export function usePreviewPaneState(scope: string | undefined, shown: boolean): PreviewPaneState {
+export function usePreviewPaneState(scope: string | undefined, place: PreviewPlace): PreviewPaneState {
   const [live, setLive] = useState(false)
   const [target, setTargetState] = useState<PreviewTarget | undefined>(() => savedTarget(scope))
   const [request, setRequest] = useState<PreviewOpenRequest | undefined>(() => restoredRequest(savedTarget(scope)))
   const [percent, setPercentState] = useState(() => readPanePercent(scope))
-  const [current, setCurrent] = useState({ scope, shown })
+  const [current, setCurrent] = useState({ scope, place })
   if (current.scope !== scope) {
     const saved = savedTarget(scope)
-    setCurrent({ scope, shown })
+    setCurrent({ scope, place })
     setLive(false)
     setTargetState(saved)
     setRequest(restoredRequest(saved))
     setPercentState(readPanePercent(scope))
-  } else if (current.shown !== shown) {
-    setCurrent({ scope, shown })
-    if (!shown) {
+  } else if (current.place !== place) {
+    setCurrent({ scope, place })
+    // From nowhere to a place keeps the card's request: that is how Run and open reaches Preview.
+    if (current.place !== null) {
       setLive(false)
       setRequest(restoredRequest(target))
     }
