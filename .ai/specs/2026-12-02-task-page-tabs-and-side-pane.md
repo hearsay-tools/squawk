@@ -190,9 +190,9 @@ both.
 
 Frames Q1 to Q4 show this section.
 
-- The Question tab shows while the run record holds an open human wait whose reason is
-  `question`. This is the fact that gives the Activity pages their `Needs answer` row. The
-  tab carries a `StatusDot` in the pending tone. It shows on every tab of the task, so a
+- The Question tab shows while `asksQuestion(run)` holds (`packages/contract/src/waiting-on.ts`):
+  the run record has an open human wait that an agent's question opened. The Activity pages
+  name their `Needs answer` row from the same wait. The tab carries a `StatusDot` in the pending tone. It shows on every tab of the task, so a
   question is visible from Changes or Preview too. A permission request is not a question
   and adds no tab.
 - The Question view has two parts. The context (`AskContext`) scrolls. The question and the
@@ -257,6 +257,9 @@ Frame Q4 shows this section.
   to show a tab on. It is 576 px wide, the one width for a sheet that shows a task's item.
 - For a `Needs answer` row the drawer body is the Question view: the context scrolls and the
   card stays pinned. Its other bodies (review, failure, quick reply) keep their content.
+- The drawer's card keeps today's controls. It has no `Write a reply` mode, because the
+  Activity pages do not hold the task's composer. `Open task` leads to the Question tab,
+  where the mode exists.
 - `Open task` in the drawer goes to `/tasks/:id/question` for a `Needs answer` row. For the
   other rows it goes to `/tasks/:id`, as today.
 
@@ -300,7 +303,10 @@ preview loses 100 px of height to the two header rows.
   slot. This spec adds no slot and no plugin API.
 - A full-screen control for the preview on a phone.
 - New content in any view. Activity, Preview and the git views show what they show today.
-- A change to the review strip, the composer or the decision zone.
+- A change to the review strip.
+- A change to the composer or the decision zone, other than slice 7's: on desktop the pinned
+  card is the folded row while the side pane shows the Question view, and the answer draft
+  moves from the card to one holder per question id.
 - A change to how a preview server starts, stops or is approved.
 - A second side pane, or a pane for a view without Session.
 - A migration of the saved `Split view` choice (`cez-split-workbench`). The new key starts
@@ -348,11 +354,13 @@ preview loses 100 px of height to the two header rows.
   - The card keeps its draft in component state (`usePendingAskState` in `ask-card.tsx`:
     selections, other answers, comment, step). Two mounted cards hold two drafts.
   - In Session, `Write a reply` shows the task's persistent composer under the card
-    (`hideReplyBody`, `ThreadDecisionZone`). In the triage drawer the card shows its own
-    reply field, with its own text.
-  - The Activity pages name a `Needs answer` row from the run's human wait with
-    `detail.reason === 'question'` (`activity/activity-queue-model.ts`). No event stream is
-    read for that.
+    (`hideReplyBody`, `ThreadDecisionZone`). The triage drawer's card has no `Write a reply`
+    mode: the mode switch shows only on the `decision-zone` surface or with
+    `renderFreeTextReply` (`showModeSwitch` in `ask-card.tsx`).
+  - `asksQuestion(run)` (`packages/contract/src/waiting-on.ts`) reads the run record's open
+    human wait. The Activity pages name a `Needs answer` row from the same wait: the server
+    derives `detail.reason === 'question'` (`packages/cezar/src/activity/wait.ts`,
+    `activity/activity-queue-model.ts`). No event stream is read for either.
   - A subagent row sets one id in the Session route's state, and `SubagentSheet` renders
     `SessionTranscript` over `subagentEntries` (`task-thread.tsx`, `subagent-sheet.tsx`). The
     spec `2026-07-20-grouped-subagent-display.md` chose no route for it.
