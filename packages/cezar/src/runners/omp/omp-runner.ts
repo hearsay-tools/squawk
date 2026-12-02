@@ -460,6 +460,7 @@ export class OmpRunner implements AgentRunner {
       if (fallbackOpeningPending && value.id === 'cezar-state') {
         fallbackOpeningPending = false;
         sendMessage(openingContent(spec, resumed));
+        opts.onAgentInputReady?.();
       }
       // OMP v18.6.1 still has no fresh persistent-session flag. Its autoResume
       // setting can restore history without --resume (hearsay-tools/cezarion#832).
@@ -710,9 +711,10 @@ export class OmpRunner implements AgentRunner {
     const session: AgentSession = {
       result,
       sendMessage,
-      // A failed write returns no receipt.
+      // A failed write returns no receipt. Refuse agent input while startup still awaits get_state
+      // so it never precedes the opening prompt.
       sendAgentMessage: (content, inputIds = []) =>
-        rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => false),
+        fallbackOpeningPending ? false : rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => false),
       // A written prompt cannot be unwritten; only stop reporting an acknowledged one as held.
       discardQueuedMessages: () => {
         for (const id of humanHeld.keys()) rpcInput.forgetSkillPrompt(id);

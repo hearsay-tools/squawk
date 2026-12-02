@@ -328,16 +328,20 @@ export class PiRunner implements AgentRunner {
       return true;
     };
     let sessionReported = false;
+    const adoptState = (value: Record<string, unknown>, data: Record<string, unknown>): void => {
+      const resumed = Boolean(spec.resume && spec.sessionId === data.sessionId);
+      adoptRpcSessionId(data, (id) => { sessionId = id; }, resumed, sessionReported ? undefined : onEvent);
+      sessionReported ||= typeof data.sessionId === 'string' && data.sessionId.length > 0;
+      if (fallbackOpeningPending && value.id === 'cezar-state') {
+        fallbackOpeningPending = false;
+        sendMessage(openingContent(spec, resumed));
+        opts.onAgentInputReady?.();
+      }
+    };
     const handleResponse = (value: Record<string, unknown>): void => {
       if (rejectUnknownStartup(value)) return;
       if (value.command === 'get_state' && value.success === true && isRecord(value.data)) {
-        const resumed = Boolean(spec.resume && spec.sessionId === value.data.sessionId);
-        adoptRpcSessionId(value.data, (id) => { sessionId = id; }, resumed, sessionReported ? undefined : onEvent);
-        sessionReported ||= typeof value.data.sessionId === 'string' && value.data.sessionId.length > 0;
-        if (fallbackOpeningPending && value.id === 'cezar-state') {
-          fallbackOpeningPending = false;
-          sendMessage(openingContent(spec, resumed));
-        }
+        adoptState(value, value.data);
       } else if (value.command === 'set_steering_mode') {
         if (value.success !== true) {
           onEvent?.({ type: 'note', message: `pi: set_steering_mode failed: ${rpcError(value)}` });
@@ -440,8 +444,9 @@ export class PiRunner implements AgentRunner {
       result,
       sendMessage,
       // A synchronous transport failure already rejected the receipt, so it is still returned.
+      // Refuse agent input while startup still awaits get_state so it never precedes the opening prompt.
       sendAgentMessage: (content, inputIds = []) =>
-        rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => Boolean(inputError)),
+        fallbackOpeningPending ? false : rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => Boolean(inputError)),
       // A written prompt cannot be unwritten; only stop reporting an acknowledged one as held.
       discardQueuedMessages: () => {
         for (const held of humanHeld) rpcInput.forgetSkillPrompt(held.id);
