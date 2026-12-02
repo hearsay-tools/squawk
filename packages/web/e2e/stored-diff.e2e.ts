@@ -16,7 +16,7 @@ import { settleVisual } from './visual-ready'
  *
  * Uses two real dry-run tasks against a live fixture server:
  *  - `reclaimedRunId`: settled as `done` and reclaimed via `POST /api/v1/worktrees/:id/reclaim`,
- *    proving the Changes tab and split workbench render the stored snapshot with its banner and
+ *    proving the Changes tab and the Changes side pane render the stored snapshot with its banner and
  *    keep live git actions disabled.
  *  - `reviewRunId`: parked at `review` with its worktree removed via `POST /api/v1/runs/:id/remove-worktree`,
  *    proving `RunDiff` inside the review Session thread falls back to the stored snapshot.
@@ -159,19 +159,19 @@ describe('stored diff snapshot rendering after worktree reclaim', () => {
   )
 
   it.each(['light', 'dark'] as const)(
-    'Split workbench (%s theme): renders stored diff and snapshot banner beside Session after worktree reclaim',
+    'Side pane (%s theme): renders stored diff and snapshot banner beside Session after worktree reclaim',
     (theme) => {
       const sessionUrl = `${baseUrl}${scoped(`/tasks/${reclaimedRunId}`)}`
       browser.setViewport(1440, 900)
       browser.goto(sessionUrl)
-      browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)}); localStorage.setItem('cez-split-workbench', 'on')`)
+      browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)}); localStorage.setItem('cez-side-pane', 'on'); localStorage.removeItem('cez-side-tab')`)
       browser.goto(sessionUrl)
 
       const pane = browser.waitForValue<{
         bannerText: string
         filePath: string
       }>(`(() => {
-        const split = document.querySelector('[data-slot="changes-split-pane"]')
+        const split = document.querySelector('[data-slot="side-pane"][data-tab="changes"]')
         const banner = split?.querySelector('[data-slot="stored-diff-note"]')
         const diffFile = split?.querySelector('[data-slot="diff-file"][data-path="notes.md"]')
         if (!split || !banner || !diffFile) return null
@@ -184,7 +184,7 @@ describe('stored diff snapshot rendering after worktree reclaim', () => {
       expect(pane.bannerText).toContain('Stored snapshot')
       expect(pane.filePath).toBe('notes.md')
 
-      settleVisual(browser, '[data-slot="changes-split-pane"]', { theme, idle: true })
+      settleVisual(browser, '[data-slot="side-pane"][data-tab="changes"]', { theme, idle: true })
       browser.screenshot(`${artifactsDir}/stored-diff-split-${theme}.png`)
     },
   )
@@ -195,7 +195,7 @@ describe('stored diff snapshot rendering after worktree reclaim', () => {
       const reviewUrl = `${baseUrl}${scoped(`/tasks/${reviewRunId}`)}`
       browser.setViewport(1440, 900)
       browser.goto(reviewUrl)
-      browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)}); localStorage.removeItem('cez-split-workbench')`)
+      browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)}); localStorage.removeItem('cez-side-pane')`)
       browser.goto(reviewUrl)
 
       const review = browser.waitForValue<{

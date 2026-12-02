@@ -404,6 +404,23 @@ describe('Activity header popover and ultra-wide sidebar (hearsay-tools/squawk#4
     browser.waitForFunction(`document.querySelector('[data-slot="thread-activity-sidebar"]') === null`)
     browser.click(TRIGGER)
     browser.waitForFunction(`document.querySelector('[data-slot="thread-activity-sidebar"]') !== null`)
+    // The sidebar leaves room for the side pane (hearsay-tools/squawk#4695): with the switch on,
+    // Activity moves to the header popover, and it comes back open when the switch turns off.
+    const SWITCH = '[data-slot="run-tab-actions"] [data-slot="side-pane-switch"]'
+    browser.click(SWITCH)
+    const beside = browser.waitForValue<{ sidebar: boolean; mode: string | null; expanded: string | null } | null>(`(() => {
+      if (document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') !== 'true' || !document.querySelector('[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="changes"]')) return null
+      const trigger = document.querySelector('${TRIGGER}')
+      return { sidebar: document.querySelector('[data-slot="thread-activity-sidebar"]') !== null, mode: trigger?.getAttribute('data-activity-mode') ?? null, expanded: trigger?.getAttribute('aria-expanded') ?? null }
+    })()`, value => value !== null && value.sidebar === false)
+    expect(beside).toEqual({ sidebar: false, mode: 'popover', expanded: 'false' })
+    browser.click(SWITCH)
+    const alone = browser.waitForValue<{ path: string; sidebar: boolean; mode: string | null; expanded: string | null } | null>(`(() => {
+      if (document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') !== 'false' || document.querySelector('[data-slot="preview-pane"]')) return null
+      const trigger = document.querySelector('${TRIGGER}')
+      return { path: location.pathname, sidebar: document.querySelector('[data-slot="thread-activity-sidebar"] [data-slot="run-activity-dock"]') !== null, mode: trigger?.getAttribute('data-activity-mode') ?? null, expanded: trigger?.getAttribute('aria-expanded') ?? null }
+    })()`, value => value !== null && value.sidebar)
+    expect(alone).toEqual({ path: scoped(`/tasks/${RUN_ID}`), sidebar: true, mode: 'sidebar', expanded: 'true' })
     browser.setViewport(1440, 900)
   }, 90_000)
 })

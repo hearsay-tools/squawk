@@ -123,6 +123,7 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
 
     const ALLOWED_MAIN_API = new Set(['/api/v1/hosts', '/api/v1/hosts/projects', '/api/v1/hosts/signals', '/api/v1/workspace/ui-state', '/api/v1/health'])
 
+    let remoteRunId = ''
     await withHostNetworkTrace(browser, async (net) => {
       // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).
       browser.click(`[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] a`)
@@ -144,9 +145,15 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
 
       const runId = (browser.evaluate(`location.pathname.split('/').pop()`) as string) ?? ''
       expect(runId).not.toBe('')
+      remoteRunId = runId
 
-      // Preview is hidden under /h/<hostId>/ even though Server B has HSQ_PREVIEW=1.
-      expect(browser.count('[data-slot="preview-toggle"]')).toBe(0)
+      // Preview is hidden under /h/<hostId>/ even though Server B has HSQ_PREVIEW=1: the tab row
+      // has no Preview tab (hearsay-tools/squawk#4695).
+      const tabs = browser.waitForValue<string[] | null>(
+        `(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.textContent.trim()) : null })()`,
+      )
+      expect(tabs).toEqual(['Session', expect.stringMatching(/^Changes/), 'Commits', 'Files'])
+      expect(browser.count(`[data-slot="run-tabs"] a[href$="/tasks/${runId}/preview"]`)).toBe(0)
 
       // Answer the single-question ask card from the cockpit (one-tap option sends immediately).
       browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-options"] button') !== null`)
@@ -197,5 +204,18 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       await net.flush()
       expect(net.webSockets).toEqual([])
     })
+
+    // 6. The host cannot preview under its prefix, so the Preview route goes to Session and
+    //    replaces its history entry (hearsay-tools/squawk#4695).
+    const entries = browser.waitForValue<number>('history.length')
+    const sessionPath = `/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`
+    browser.goto(`${mainOrigin}${sessionPath}/preview`)
+    const landed = browser.waitForValue<{ path: string; entries: number; current: string | null } | null>(`(() => {
+      if (location.pathname !== ${JSON.stringify(sessionPath)}) return null
+      const current = document.querySelector('[data-slot="run-tabs"] a[aria-current="page"]')
+      return current ? { path: location.pathname, entries: history.length, current: current.textContent.trim() } : null
+    })()`)
+    expect(landed).toEqual({ path: sessionPath, entries: entries + 1, current: 'Session' })
+    expect(browser.count('[data-slot="run-tabs"] a[href$="/preview"]')).toBe(0)
   }, 120_000)
 })

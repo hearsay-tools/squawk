@@ -148,31 +148,38 @@ afterAll(async () => {
   if (dataRoot) rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-/** The phone header in two rows while the pane streams, without and with a hand-off
- *  (hearsay-tools/squawk#4581). Ends with the pane open again at 1440 × 900. */
+/** The phone header in two rows while Preview streams under it, without and with a hand-off
+ *  (hearsay-tools/squawk#4581). On a phone Preview is a tab in the tab row and takes the page under
+ *  the header (hearsay-tools/squawk#4695): each width goes back to Session and opens Preview again
+ *  from the tab row. Ends on the Preview tab at 1440 × 900, beside Session. */
 async function phoneHeaderWhileLive() {
+  const sessionTab = `[data-slot="run-tabs"] > a[href$="/tasks/${runId}"]`
+  const previewTab = `[data-slot="run-tabs"] > a[href$="/tasks/${runId}/preview"]`
   // Settled on the top bar: the streaming page below it never holds still.
   // The project list loaded before the webhook was added, so the mark may name no webhook yet:
   // only its presence is checked here (task-header-phone.e2e.ts checks the name).
   const sample = (notifying: boolean) => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
     const q = s => document.querySelector(s);
     const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]'), room = q('[data-slot="mobile-status-room"]');
-    if (!bar || !header || !tabs || !room) return null;
+    const page = q('[data-slot="preview-page"]'), tab = q('${previewTab}');
+    if (!bar || !header || !tabs || !room || !page || !tab) return null;
     const h = el => el.getBoundingClientRect().height;
-    const toggle = q('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]');
     const strip = header.querySelector(':scope > [data-slot="completion-status"]');
     return { bar: h(bar), header: h(header) - (strip ? tabs.getBoundingClientRect().top - header.getBoundingClientRect().top : 0), tabs: h(tabs),
       tabsOffset: strip ? 0 : tabs.getBoundingClientRect().top - header.getBoundingClientRect().top, room: h(room),
-      dot: !!toggle?.querySelector('[data-slot="preview-live-dot"]'), toggle: toggle ? Math.min(toggle.getBoundingClientRect().width, h(toggle)) : 0,
+      dot: !!tab.querySelector('[data-slot="preview-live-dot"]'), tab: Math.min(tab.getBoundingClientRect().width, h(tab)), current: tab.getAttribute('aria-current'),
+      under: page.getBoundingClientRect().top >= tabs.getBoundingClientRect().bottom - 0.5,
       notifying: q('[data-slot="notifying-status"]')?.getAttribute('aria-label') ?? null, overflow: document.documentElement.scrollWidth > innerWidth };
-  })()`, value => value !== null && (value.notifying?.startsWith('Notifying') ?? false) === notifying, '[data-slot="mobile-top-bar"]')!
+  })()`, value => value !== null && value.dot && (value.notifying?.startsWith('Notifying') ?? false) === notifying, '[data-slot="mobile-top-bar"]')!
   const expectTwoRows = (header: PhoneHeader) => {
     expect(header.header - header.tabs).toBeLessThanOrEqual(1.5)
     expect(header.tabsOffset).toBeLessThanOrEqual(0.5)
     expect(header.room).toBeLessThanOrEqual(18.5)
     expect(header.bar).toBeLessThanOrEqual(74.5)
     expect(header.dot).toBe(true)
-    expect(header.toggle).toBeGreaterThanOrEqual(44)
+    expect(header.tab).toBeGreaterThanOrEqual(44)
+    expect(header.current).toBe('page')
+    expect(header.under).toBe(true)
     expect(header.overflow).toBe(false)
   }
   const shoot = (name: string) => {
@@ -184,15 +191,18 @@ async function phoneHeaderWhileLive() {
     }
     browser.evaluate(`document.documentElement.classList.toggle('light', ${initial})`)
   }
-  for (const width of [390, 320]) {
+  /** Session from the tab row, then Preview from the tab row: the page under the header. */
+  const reopen = (width: number) => {
     browser.setViewport(width, 844)
-    const session = `[...document.querySelectorAll('[data-slot="preview-pane"] button')].find(b => b.textContent.trim() === 'Session')`
-    browser.waitForFunction(`!!${session}`)
-    browser.evaluate(`${session}.click()`)
+    browser.click(sessionTab)
+    browser.waitForFunction(`location.pathname.endsWith('/tasks/${runId}') && document.querySelector('[data-slot="preview-page"]') === null && document.querySelector('[data-slot="thread-dock"]') !== null`)
+    browser.click(previewTab)
+    browser.waitForFunction(`location.pathname.endsWith('/tasks/${runId}/preview') && document.querySelector('[data-slot="preview-page"]') !== null`)
+  }
+  for (const width of [390, 320]) {
+    reopen(width)
     expectTwoRows(sample(false))
     if (width === 390) shoot('live')
-    browser.click('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')
-    browser.waitForFunction(`!!${session}`)
   }
   const project = await bootProjectId(baseUrl)
   const saved = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks`, {
@@ -205,19 +215,14 @@ async function phoneHeaderWhileLive() {
   })
   expect(handed.ok).toBe(true)
   for (const width of [390, 320]) {
-    browser.setViewport(width, 844)
-    const session = `[...document.querySelectorAll('[data-slot="preview-pane"] button')].find(b => b.textContent.trim() === 'Session')`
-    browser.waitForFunction(`!!${session}`)
-    browser.evaluate(`${session}.click()`)
+    reopen(width)
     expectTwoRows(sample(true))
     if (width === 390) shoot('live-notifying')
-    browser.click('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')
-    browser.waitForFunction(`!!${session}`)
   }
   browser.setViewport(1440, 900)
 }
 
-type PhoneHeader = { bar: number; header: number; tabs: number; tabsOffset: number; room: number; dot: boolean; toggle: number; notifying: string | null; overflow: boolean }
+type PhoneHeader = { bar: number; header: number; tabs: number; tabsOffset: number; room: number; dot: boolean; tab: number; current: string | null; under: boolean; notifying: string | null; overflow: boolean }
 
 describe('live preview', () => {
   it('registers, runs, streams, takes a click and stops', async () => {
@@ -228,12 +233,16 @@ describe('live preview', () => {
     ) as string
     expect(registered).toContain(`:${appPort}`)
 
-    // Open the pane from the header toggle and approve the run there (spec 5.16). The thread card
-    // offers the same Run and open, but the thread follows its tail while the agent's reply
-    // renders, so on CI (longer reply, deeper fixture paths) the card sat under the sticky
-    // breadcrumb and agent-browser refused the covered click. The toggle sits in
-    // the fixed task header and never moves with the thread.
-    browser.click('[data-slot="preview-toggle"]')
+    // Open Preview beside Session (hearsay-tools/squawk#4695): the side-pane switch, then the
+    // Preview tab, and approve the run there (spec 5.16). The thread card's Run and open also goes
+    // to the Preview tab, but the thread follows its tail while the agent's reply renders, so on
+    // CI (longer reply, deeper fixture paths) the card sat under the sticky breadcrumb and
+    // agent-browser refused the covered click. The tab row sits in the fixed task header and
+    // never moves with the thread.
+    browser.click('[data-slot="run-tab-actions"] [data-slot="side-pane-switch"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="changes"]') !== null`)
+    browser.click(`[data-slot="run-tabs"] > a[href$="/tasks/${runId}/preview"]`)
+    browser.waitForFunction(`location.pathname.endsWith('/tasks/${runId}/preview') && document.querySelector('[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="preview"]') !== null && document.querySelector('[data-slot="task-main"] [data-slot="thread-dock"]') !== null`)
     const approval = '[data-slot="preview-pane"] [data-slot="preview-state"][data-state="needs-approval"]'
     // Registration can reach the header before its default server selection.
     // The empty pane legitimately lists that server for review in this ordering.
@@ -425,10 +434,10 @@ describe('live preview', () => {
         await pollFor(async () => closed > 0 && await evaluate(firstSession, 'document.visibilityState') === 'hidden' ? true : undefined,
           () => 'hidden preview retained its socket')
         observations.push({ phase: 'hidden', closedSockets: closed, visibility: await evaluate(firstSession, 'document.visibilityState') })
-        await request('Page.navigate', { url: taskUrl }, secondSession)
-        await pollFor(async () => await evaluate(secondSession, '!!document.querySelector("[data-slot=preview-toggle]")') ? true : undefined,
+        // The second tab opens the Preview tab's route: Preview shows whatever its width.
+        await request('Page.navigate', { url: `${taskUrl}/preview` }, secondSession)
+        await pollFor(async () => await evaluate(secondSession, '!!document.querySelector("[data-slot=run-tabs] a[aria-current=page][href$=\'/preview\']")') ? true : undefined,
           () => 'second preview task did not hydrate')
-        await evaluate(secondSession, 'if(!document.querySelector("[data-slot=preview-pane]"))document.querySelector("[data-slot=preview-toggle]").click()')
         await pollFor(async () => await evaluate(secondSession, '!!document.querySelector("[data-slot=preview-surface] canvas")?.width && !document.querySelector("[data-slot=preview-state]")') ? true : undefined,
           () => 'second viewer did not claim the live preview', { timeoutMs: 30_000, tries: 120 })
         await request('Target.activateTarget', { targetId: first.targetId })
@@ -457,8 +466,8 @@ describe('live preview', () => {
       `document.visibilityState === 'visible' && !!document.querySelector('[data-slot="preview-pane"] [data-slot="preview-stats"]')`,
       { holdMs: 500 },
     )
-    // The phone header while the preview streams (hearsay-tools/squawk#4581): back on Session, the
-    // header is the top bar and the tab row, and the Preview icon carries the live dot. A hand-off
+    // The phone header while the preview streams (hearsay-tools/squawk#4581): Preview takes the
+    // page under the top bar and the tab row, and the Preview tab carries the live dot. A hand-off
     // adds the notifying mark beside the status, still in two rows.
     await phoneHeaderWhileLive()
     browser.waitForStable(

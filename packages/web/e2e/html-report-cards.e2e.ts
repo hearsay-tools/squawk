@@ -162,13 +162,14 @@ it('takes the main area at medium width and steps back with Conversation', () =>
   }>(
     browser,
     `(() => {
-      const header = document.querySelector('[data-route="task-thread"] [data-slot="run-header"]');
+      // The task layout renders the header above the split (hearsay-tools/squawk#4695).
+      const header = document.querySelector('[data-slot="task-layout"] > [data-slot="run-header"]');
       const card = document.querySelector('${CARD}');
       return {
         text: document.querySelector('${control}').textContent,
         width: document.querySelector('[data-slot="task-split"]').getBoundingClientRect().width,
         paneWidth: document.querySelector('${READER}').getBoundingClientRect().width,
-        collapsed: document.querySelector('[data-slot="task-main"]')?.hasAttribute('data-collapsed') ?? false,
+        collapsed: document.querySelector('[data-slot="task-main"]')?.hidden ?? false,
         headerVisible: header ? header.checkVisibility({ visibilityProperty: true }) : false,
         headerHeight: header ? Math.round(header.getBoundingClientRect().height) : 0,
         cardVisible: card ? card.checkVisibility({ visibilityProperty: true }) : false,

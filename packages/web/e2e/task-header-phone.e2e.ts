@@ -14,8 +14,8 @@ import { waitForSettledSample } from './visual-ready'
 
 /**
  * The phone task header in two rows (hearsay-tools/squawk#4581): the shell's top bar and the tab
- * row. The status line under the title is the Session activity trigger, Preview is an icon in the
- * top bar, and Hand off and Rename are run-actions-menu items. jsdom has no layout, so the row
+ * row. The status line under the title is the Session activity trigger, Preview is a tab in the
+ * tab row (hearsay-tools/squawk#4695), and Hand off and Rename are run-actions-menu items. jsdom has no layout, so the row
  * count, the heights, the facts that leave first and the 44px hit areas are measured here. The
  * live-preview states are measured in live-preview.e2e.ts, the one spec that streams a page.
  */
@@ -118,7 +118,7 @@ type Header = {
   controls: Array<Box & { name: string; hit: boolean }>
   triggerHits: boolean[]
   summary: Array<{ id: string; hidden: boolean }>
-  pill: boolean; chevron: boolean; preview: string | null; notifying: string | null
+  pill: boolean; chevron: boolean; preview: (Box & { name: string; hit: boolean }) | null; notifying: string | null
   status: string; line: { right: number; chevronRight: number; pillRight: number }
   overflow: boolean; strip: boolean; extras: string[]
 }
@@ -149,7 +149,12 @@ const HEADER = `(() => {
       pillRight: trigger.querySelector('[data-slot="mobile-run-status"]')?.getBoundingClientRect().right ?? Infinity,
     },
     chevron: !!trigger.querySelector(':scope > svg:last-child')?.getBoundingClientRect().width,
-    preview: q('[data-slot="mobile-top-bar"] [data-slot="preview-toggle"]')?.getAttribute('aria-label') ?? null,
+    preview: (() => {
+      const tab = tabs.querySelector(':scope > a[href$="/preview"]');
+      if (!tab) return null;
+      const b = box(tab);
+      return { ...b, name: tab.getAttribute('aria-label') ?? tab.textContent.trim(), hit: hit(tab, b.left + b.width / 2, b.top + b.height / 2) };
+    })(),
     notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
     overflow: document.documentElement.scrollWidth > innerWidth,
     // The completion strip (hearsay-tools/squawk#4582) may sit above the tabs; nothing else may.
@@ -193,6 +198,11 @@ const expectTwoRows = (h: Header, width: number) => {
 /** Each control a finger reaches is at least 44 × 44 and takes a tap at its centre; the trigger
  *  also at its top and bottom edge, which reach over the title and into the bar's padding. */
 const expectHitAreas = (h: Header) => {
+  // The tab row scrolls sideways, so the Preview tab may sit past the edge: its size, not a tap.
+  if (h.preview) {
+    expect(h.preview.width, h.preview.name).toBeGreaterThanOrEqual(44)
+    expect(h.preview.height, h.preview.name).toBeGreaterThanOrEqual(44)
+  }
   for (const control of h.controls) {
     expect(control.width, control.name).toBeGreaterThanOrEqual(44)
     expect(control.height, control.name).toBeGreaterThanOrEqual(44)
@@ -237,7 +247,9 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       const h = measure()
       expectTwoRows(h, width)
       expectHitAreas(h)
-      expect(h.preview).toBe(preview)
+      // Preview is a tab in the tab row; the top bar keeps no Preview icon (hearsay-tools/squawk#4695).
+      expect(h.preview?.name).toBe(preview)
+      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Session activity: /), 'Run actions'])
       expect(h.notifying).toBe(notifying)
       browser.screenshot(join(artifacts, `${id}-${width}.png`))
     }
@@ -248,7 +260,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       open('waiting', width)
       const h = measure()
       expect(h.status).toMatch(/^Waiting for /)
-      expect(h.preview).toBe('Preview :5173')
+      expect(h.preview?.name).toBe('Preview :5173')
       expect(h.notifying).toBe('Notifying Ops bot')
       expectTwoRows(h, width)
       expectHitAreas(h)
@@ -289,6 +301,31 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
     browser.screenshot(join(artifacts, `activity-open-${width}.png`))
     browser.click(TRIGGER)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') === null`)
+  })
+
+  it('opens Preview from the tab row under the header at 390px (hearsay-tools/squawk#4695)', () => {
+    open('served', 390)
+    const tab = `[data-slot="run-tabs"] > a[href="/p/${project}/tasks/served/preview"]`
+    browser.click(tab)
+    const page = waitForSettledSample<{ path: string; current: string | null; bar: Box; tabs: Box; preview: Box; pill: boolean; trigger: boolean } | null>(browser, `(() => {
+      const q = s => document.querySelector(s);
+      const box = el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height } };
+      const bar = q('[data-slot="mobile-top-bar"] > div'), tabs = q('[data-slot="run-tabs"]'), preview = q('[data-slot="preview-page"]');
+      if (!bar || !tabs || !preview || !preview.firstElementChild) return null;
+      return { path: location.pathname, current: q('${tab}')?.getAttribute('aria-current') ?? null, bar: box(bar), tabs: box(tabs), preview: box(preview),
+        pill: !!q('[data-slot="mobile-top-bar"] [data-slot="mobile-run-status"]'), trigger: !!q('${TRIGGER}') };
+    })()`, value => value !== null)!
+    expect(page.path).toBe(`/p/${project}/tasks/served/preview`)
+    expect(page.current).toBe('page')
+    // The header stays: the top bar and the tab row on screen, the static pill (Session is not
+    // mounted), and Preview below them.
+    expect(page.bar.top).toBeGreaterThanOrEqual(-0.5)
+    expect(page.tabs.top).toBeGreaterThanOrEqual(page.bar.bottom - 0.5)
+    expect(page.preview.top).toBeGreaterThanOrEqual(page.tabs.bottom - 0.5)
+    expect(page.preview.height).toBeGreaterThan(0)
+    expect({ pill: page.pill, trigger: page.trigger }).toEqual({ pill: true, trigger: false })
+    expect(browser.count('[data-slot="side-pane-switch"]')).toBe(0)
+    browser.screenshot(join(artifacts, 'preview-tab-390.png'))
   })
 
   it('keeps the static status pill on the other tabs', () => {
@@ -377,12 +414,16 @@ describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
   it('leaves the desktop header as it was at 1280px', () => {
     browser.setViewport(1280, 900)
     browser.goto(`${baseUrl}/p/${project}/tasks/served`)
-    const desktop = waitForSettledSample<{ preview: string; trigger: boolean; phoneTrigger: boolean } | null>(browser, `(() => {
+    // Preview is a tab in the tab row; the row's end holds the side-pane switch and nothing else
+    // (hearsay-tools/squawk#4695).
+    const desktop = waitForSettledSample<{ preview: string | null; port: string | null; actions: string[]; trigger: boolean; phoneTrigger: boolean } | null>(browser, `(() => {
       const row = document.querySelector('[data-slot="run-title-row"]');
-      const preview = document.querySelector('[data-slot="run-tabs"] [data-slot="run-tab-actions"] [data-slot="preview-toggle"]');
-      return preview ? { preview: preview.textContent.trim(), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
+      const actions = document.querySelector('[data-slot="run-tabs"] > [data-slot="run-tab-actions"]');
+      const preview = document.querySelector('[data-slot="run-tabs"] > a[href$="/tasks/served/preview"]');
+      return row && actions && preview ? { preview: preview.getAttribute('aria-label'), port: preview.querySelector('[data-slot="tab-count"]')?.textContent ?? null,
+        actions: [...actions.children].map(el => el.dataset.slot ?? el.tagName), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
-    expect(desktop).toEqual({ preview: 'Preview :5173', trigger: true, phoneTrigger: false })
+    expect(desktop).toEqual({ preview: 'Preview :5173', port: ':5173', actions: ['side-pane-switch'], trigger: true, phoneTrigger: false })
     // Hand off is a run actions menu item at every width (hearsay-tools/squawk#4694).
     expect(browser.count('[data-slot="run-title-row"] [data-action="handoff"]')).toBe(0)
     browser.screenshot(join(artifacts, 'desktop-1280.png'))

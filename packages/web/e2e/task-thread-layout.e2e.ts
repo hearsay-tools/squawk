@@ -338,7 +338,7 @@ describe('task thread', () => {
   // The title takes the width of its text first; the trigger shows the facts that fit in the
   // rest. One page, resized: a fact that left comes back without a navigation or a render.
   it('the desktop title takes its width before the Activity trigger, which drops and restores its facts', () => {
-    type Sample = { titleLines: number; shown: string[]; hidden: string[]; status: string; sameRow: boolean; overflow: number }
+    type Sample = { titleLines: number; shown: string[]; hidden: string[]; status: string; sameRow: boolean; switchInTabs: boolean; overflow: number }
     const sample = (width: number) => {
       browser.setViewport(width, 900)
       return waitForSettledSample<Sample>(browser, `(() => {
@@ -353,6 +353,7 @@ describe('task thread', () => {
           shown: facts(false), hidden: facts(true),
           status: trigger.querySelector('[data-slot="run-activity-status-label"]')?.textContent ?? '',
           sameRow: box.top < title.bottom && box.bottom > title.top,
+          switchInTabs: !row.querySelector('[data-slot="side-pane-switch"]') && !!document.querySelector('[data-slot="run-tabs"] > [data-slot="run-tab-actions"] > [data-slot="side-pane-switch"]'),
           overflow: document.documentElement.scrollWidth - innerWidth,
         }
       })()`)
@@ -363,7 +364,7 @@ describe('task thread', () => {
     // 40px steps, not fixed widths per state: the width where a fact leaves follows the font.
     const widths = Array.from({ length: 13 }, (_, index) => 1920 - index * 40)
     const samples = widths.map(sample)
-    const whole = { status: 'Needs review', sameRow: true, overflow: 0 }
+    const whole = { status: 'Needs review', sameRow: true, switchInTabs: true, overflow: 0 }
     expect(samples[0]).toEqual({ ...whole, titleLines: 1, shown: ['step', 'cost'], hidden: [] })
     for (const each of samples) {
       expect(each).toMatchObject(whole)
@@ -372,8 +373,8 @@ describe('task thread', () => {
       if (each.titleLines > 1) expect(each.shown).toEqual([])
     }
     expect(samples.some(each => each.titleLines === 1 && each.hidden.includes('step'))).toBe(true)
-    // At 1440 px every fact has left. The title keeps one line there: Split view sits in the tab
-    // row, not beside the title (hearsay-tools/squawk#4665).
+    // At 1440 px every fact has left. The title keeps one line there: the side-pane switch sits at
+    // the end of the tab row, not beside the title (hearsay-tools/squawk#4665, hearsay-tools/squawk#4695).
     expect(samples.at(-1)).toEqual({ ...whole, titleLines: 1, shown: [], hidden: ['step', 'cost'] })
     // A narrower page never shows more facts.
     const counts = samples.map(each => each.shown.length)
