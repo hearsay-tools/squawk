@@ -266,3 +266,11 @@ test('--paths follows a symlink whose target does not exist yet', t => {
   const loop = checkPathsIn(cwd, 'loop-a');
   assert.equal(loop.status, 2, loop.stdout + loop.stderr);
 });
+
+test('--paths asks for owner approval of a nested agent instructions file', () => {
+  for (const planned of ['packages/cezar/AGENTS.md', 'packages/web/CLAUDE.md']) {
+    const result = checkPaths(planned);
+    assert.equal(result.status, 1, `${planned}: ${result.stdout}${result.stderr}`);
+    assert.ok(result.stdout.includes(`- owner approval, agent instructions or contracts: ${planned}\n`), result.stdout);
+  }
+});

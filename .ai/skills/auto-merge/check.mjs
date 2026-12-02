@@ -239,8 +239,8 @@ const guards = (rule, path) => !(rule.source && TEST_FILE.test(path)) && !rule.e
 /** The first NEVER rule that guards a path, or undefined. */
 export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 
-/** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say. */
-export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(path)?.why === 'gate or test harness'
+/** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say: a gate, or an AGENTS.md (or CLAUDE.md) at any depth. */
+export const needsOwnerApproval = (path) => /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/.test(path) || neverRule(path)?.why === 'gate or test harness'
 
 // Resolves a path one part at a time, as the file system does: a symlink is followed
 // before a later '..' part, also when its target is a planned new file. A missing
