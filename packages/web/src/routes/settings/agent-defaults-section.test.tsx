@@ -343,7 +343,7 @@ describe('the agent defaults form', () => {
 
     const link = note('opencode')!.querySelector<HTMLAnchorElement>('[data-slot="agents-model-setup-link"]')!
     expect(link.getAttribute('href')).toBe('/settings/global/agents#agent-opencode')
-    expect(link.className).toContain('pointer-coarse:min-h-11')
+    expect(link.className).toContain('pointer-coarse:min-h-[44px]')
     fireEvent.click(link)
     await waitFor(() => expect(document.querySelector('[data-route="settings-global-agents"]')).not.toBeNull())
   })

@@ -444,7 +444,7 @@ function RunnerSetupNote({ runner, providerStatus }: {
       <GlobalLink
         to={agentCardPath(runner)}
         data-slot="agents-model-setup-link"
-        className="inline-flex items-center whitespace-nowrap font-medium text-link-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        className="inline-flex items-center whitespace-nowrap font-medium text-link-foreground pointer-coarse:min-h-[44px] hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       >
         Set up in Global → Agents
       </GlobalLink>
