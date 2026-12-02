@@ -176,7 +176,7 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
     <tr><th>View</th><th>Control that opens it</th><th>Where it shows</th></tr>
     <tr><td>Session, Commits, Files, a linked PR or issue</td><td>Tab</td><td>Whole page</td></tr>
     <tr><td>Changes</td><td>Tab, and also the <b>Split view</b> button</td><td>Whole page, and also beside Session (from 1280 px)</td></tr>
-    <tr><td>Preview</td><td><b>Preview</b> button</td><td>Beside Session only (from 1180 px). Never a whole page with a tab.</td></tr>
+    <tr><td>Preview</td><td><b>Preview</b> button</td><td>Beside Session from 1180 px; in place of the transcript below that. It has no tab.</td></tr>
     <tr><td>Activity</td><td>Status pill</td><td>A popover below 1600 px. A sidebar beside Session from 1600 px, but a popover again when another pane is open.</td></tr>
     <tr><td>Report</td><td>Card in the transcript</td><td>Beside Session. It covers the other panes until it closes.</td></tr>
   </table>
@@ -187,7 +187,7 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
     <li><i>2</i>36 px bordered buttons in a 44 px tab row. They sit 4 px from the divider.</li>
     <li><i>3</i>Notifying is a second chip with the weight of the status. Hand off is an action that a task needs once.</li>
     <li><i>4</i>Split view shows the same content as the Changes tab.</li>
-    <li><i>5</i>Preview is a view, but it is not a tab and it cannot take the whole page.</li>
+    <li><i>5</i>Preview is a view, but it has no tab. A button opens it.</li>
     <li><i>6</i>The status pill opens a popover or a sidebar. The screen width decides.</li>
   </ul>
 
@@ -214,7 +214,7 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
   <div class="two">
     <div><div class="cap"><b>A1</b> Side pane off, Session. The default.</div>
       <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"session","pane":false,"bodyH":448}'></div></div></div>
-    <div><div class="cap"><b>A2</b> Side pane off, Preview. Preview can take the whole page.</div>
+    <div><div class="cap"><b>A2</b> Side pane off, Preview takes the whole page.</div>
       <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"preview","pane":false,"bodyH":448}'></div></div></div>
     <div><div class="cap"><b>A3</b> Side pane on, Changes. Today's Split view.</div>
       <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"changes","pane":true,"bodyH":448,"tip":true}'></div></div></div>
@@ -249,7 +249,7 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
     <tr><td>Controls in the title row</td><td>Status, Notifying, menu</td><td>Status, menu</td><td>Status, menu</td></tr>
     <tr><td>Ways to open a view</td><td class="no">5</td><td class="yes">1 (tabs)</td><td>2 (tabs, pane switcher)</td></tr>
     <tr><td>Changes in one place</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td></tr>
-    <tr><td>Preview is a tab and can take the whole page</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td></tr>
+    <tr><td>Preview is a tab</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td></tr>
     <tr><td>Status pill has one behaviour</td><td class="no">No</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
     <tr><td>Any tab beside Session (Files, a PR)</td><td class="no">No</td><td class="yes">Yes, after step 2</td><td class="no">No</td></tr>
     <tr><td>Work</td><td></td><td>Larger: header above the split, two new routes, pane layouts</td><td>Small: one button, one switcher</td></tr>
@@ -391,7 +391,8 @@ const fit = () => frames.forEach(({ el }) => { el.style.zoom = el.parentElement.
 frames.forEach(({ el, s }) => render(el, s));
 fit(); addEventListener('resize', fit);
 
-/* The prototype: proposal A's rules, nothing else. */
+/* The prototype: proposal A's rules, nothing else. Only a fixed tab is remembered. */
+const FIXED = ['activity', 'changes', 'commits', 'files', 'preview'];
 const proto = frames.find((f) => f.el.id === 'proto');
 const say = () => {
   const s = proto.s;
@@ -407,12 +408,12 @@ proto.el.addEventListener('click', (event) => {
   if (!tab && !act) { s.pop = undefined; }
   if (tab && tab !== 'more') {
     s.pop = undefined;
-    if (s.pane && tab === 'session') { /* fixed */ } else { s.tab = tab; if (tab !== 'session') s.last = tab; }
+    if (s.pane && tab === 'session') { /* fixed */ } else { s.tab = tab; if (FIXED.includes(tab)) s.last = tab; }
   }
   if (act === 'pane') {
     s.pop = undefined;
     if (s.pane) { s.pane = false; s.tab = 'session'; }
-    else { s.pane = true; if (s.tab === 'session') s.tab = s.last ?? 'changes'; else s.last = s.tab; }
+    else { s.pane = true; if (s.tab === 'session') s.tab = s.last ?? 'changes'; else if (FIXED.includes(s.tab)) s.last = s.tab; }
   }
   if (act === 'chip') s.pop = s.pop === 'act' || (s.pane && s.tab === 'activity') ? undefined : 'act'; // the pane already shows Activity
   if (act === 'menu') s.pop = s.pop === 'menu' ? undefined : 'menu';

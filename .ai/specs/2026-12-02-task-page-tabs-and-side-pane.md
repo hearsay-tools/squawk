@@ -2,7 +2,8 @@
 Status: draft
 
 > Mockups, with a clickable prototype: [mockups.html](assets/2026-12-02-task-page-tabs-and-side-pane/mockups.html).
-> Open the file in a browser. Proposal A on that page is this spec.
+> Open the file in a browser. Proposal A on that page is this spec. Where the two differ,
+> this spec wins.
 
 ## Goal
 
@@ -13,7 +14,7 @@ rule: a tab picks the view, and one switch decides if Session stays beside it.
 | --- | --- | --- |
 | Session, Commits, Files, a linked PR or issue | Tab | Whole page |
 | Changes | Tab, and also the `Split view` button | Whole page, and also beside Session from 1280 px |
-| Preview | `Preview` button | Beside Session from 1180 px; in place of the transcript below that. It has no tab. |
+| Preview | `Preview` button | Beside Session from 1180 px; in place of the transcript below that; the whole screen on a phone. It has no tab. |
 | Activity | Status pill | A popover below 1600 px. A sidebar beside Session from 1600 px, and a popover again while another pane is open. |
 | Report | Card in the transcript | Beside Session. It covers the other panes until it closes. |
 
@@ -26,8 +27,8 @@ After this work:
    right.** The browser remembers the switch and the tab, so the next task opens the same way.
 4. **The title row holds the status and the run actions menu.** Archive keeps its slot. Hand
    off moves into the menu on every width; a task that notifies shows a mark beside the status.
-5. **The status pill opens the Activity popover at every width.** The Activity tab holds the
-   same content when the user wants it to stay.
+5. **The status pill opens the Activity popover at every desktop width**, wherever Session is
+   on screen. The Activity tab holds the same content when the user wants it to stay.
 
 The `Split view` button, the `Preview` button, the pane's `Changes ×` bar, the preview
 toolbar's `Session` button on desktop, and the 1600 px Activity sidebar go away.
@@ -77,7 +78,7 @@ It is pressed while the side pane is on.
 | Session | Session, whole page. | No change. Session is always on the left. |
 | Another tab | That tab, whole page. | That tab on the right. Session stays mounted on the left: its scroll position, composer draft and live stream do not change. |
 | The switch | The side pane turns on. From Session, it shows the saved side tab. From another tab, Session comes in on the left and that tab moves to the right. The URL does not change. | The side pane turns off and the page goes to `/tasks/:id`: Session, whole page. |
-| The status pill | The Activity popover. | The Activity popover. While the side pane shows Activity, the pill is a static chip and opens nothing. |
+| The status pill | On Session: the Activity popover. On another tab: a static chip, as today, because Session is not mounted. | The Activity popover. While the side pane shows Activity, the pill is a static chip and opens nothing. |
 
 With the side pane on:
 
@@ -110,7 +111,7 @@ beside Session when it is on; otherwise the view takes the whole page.
 | A server card's `Open`, `View`, `Run and open` or `Start again` | Opens the preview pane. Only the card sends `run`. | Goes to `/tasks/:id/preview` with the same request. Only the card sends `run`. |
 | A link to a changed file, while the side pane shows Changes | Reveals the file in the pane. | No change. |
 | Any other file link | Opens Files. | Opens Files. |
-| `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: opens the report as a tab. Until then, no change. |
+| `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: opens the report as a tab. Until then, no change; see [Report until slice 6](#report-until-slice-6). |
 
 ### Preview
 
@@ -120,15 +121,34 @@ beside Session when it is on; otherwise the view takes the whole page.
   read: the route says if Preview shows.
 - A restored target never carries `run`, as today.
 - The desktop toolbar loses `Close preview` and `Session`. The tabs and the switch do both jobs.
-- Between 768 px and 1279 px Preview takes the whole page under the header. The takeover
-  state, where the pane replaced the transcript and a `Session` button led back, is removed.
+- Between 768 px and 1279 px Preview takes the whole page under the header. Preview's
+  takeover state, where the pane replaced the transcript and a `Session` button led back, is
+  removed.
+- `/tasks/:id/preview` on a task where Preview cannot show (no worktree, or the host cannot
+  preview) goes to `/tasks/:id` and replaces the history entry. It waits until the run and
+  the health payload have loaded.
+
+### Report until slice 6
+
+Slices 2 to 5 do not change the report. `Read report` opens the report in the right-hand
+pane through `?report=`, as today:
+
+- From 1180 px (`PREVIEW_DOCK_QUERY`) the report shows beside Session. This holds with the
+  side pane off too. With the side pane on, the report covers the side tab until it closes.
+- Below 1180 px the report takes the page under the header, and `Conversation` leads back.
+  On a phone it fills the screen.
+
+`PREVIEW_DOCK_QUERY` and the report's takeover stay in the code until slice 6, which removes
+both.
 
 ### Activity
 
 - The Activity tab shows `RunActivityDock` in its `panel` presentation: as a reading column
   on the whole page, and as the side pane's content.
-- The status pill opens the same popover at every desktop width. The sidebar that showed from
-  1600 px and its rule (`ULTRAWIDE_ACTIVITY_QUERY`) are removed.
+- Where Session is on screen (the Session tab, or any tab with the side pane on), the status
+  pill opens the same popover at every desktop width. The sidebar that showed from 1600 px
+  and its rule (`ULTRAWIDE_ACTIVITY_QUERY`) are removed.
+- On another tab with the side pane off, the status is the static chip, as today.
 - The side pane keeps its own width for Activity and starts at the pane's minimum width.
 
 ### Title row
@@ -198,7 +218,8 @@ other; all need slice 2. Slices that touch `run-header.tsx` do not run in parall
 2. **Side pane and Preview tab.** The layout owns the header and renders it above the split.
    Add `/tasks/:id/preview` and the Preview tab. Add the side-pane switch and its two saved
    values. Changes and Preview show in the side pane. Remove the `Split view` button, the
-   `Preview` button, the pane's `Changes ×` bar, the takeover state and `PREVIEW_DOCK_QUERY`.
+   `Preview` button, the pane's `Changes ×` bar and Preview's takeover state. The report keeps
+   its pane, its takeover and `PREVIEW_DOCK_QUERY` ([Report until slice 6](#report-until-slice-6)).
    The phone's Preview icon goes to the route. Replace the "Split workbench" rule in
    `docs/areas/web-ui.md` with a "Side pane" rule.
 3. **Activity tab.** Add `/tasks/:id/activity` and the Activity tab, on the whole page and in
@@ -209,7 +230,8 @@ other; all need slice 2. Slices that touch `run-header.tsx` do not run in parall
    After this slice the switch renders on every tab.
 6. **Report as a tab.** `Read report` goes to the report's route. A `Report` tab shows while
    a report is open. With the side pane on it shows beside Session; with it off it takes the
-   whole page. The report no longer covers another pane.
+   whole page. The report no longer covers another pane. Remove the report's takeover and
+   `PREVIEW_DOCK_QUERY`.
 
 Each slice that changes a rule in `docs/areas/web-ui.md` edits that rule in the same pull
 request.
@@ -236,6 +258,10 @@ and the run; no component masks the result.
 | Side pane on, viewport below 1280 px | on | The route's tab on the whole page. No switch. The saved values stay. |
 | The viewport grows past 1280 px at `/tasks/:id/changes`, side pane on | on | Session and Changes, with no navigation. |
 | Side pane on, open a tab with no side-pane layout yet (before slices 4 to 6) | on | That tab on the whole page. No switch. The saved tab stays. |
+| Open `/tasks/:id/preview`; the task has no worktree | any | The page goes to `/tasks/:id` with a replaced history entry. With the side pane on and saved tab Preview: Session and Changes. |
+| Open `/tasks/:id/preview`; the host cannot preview (for example under a host prefix) | any | The same: `/tasks/:id`. No Preview tab shows. |
+| The worktree is removed while `/tasks/:id/preview` shows | any | The same: `/tasks/:id`. The saved target stays, for a Continue that restores the worktree. |
+| Open a report (`?report=`) with the side pane on, before slice 6 | on, saved tab | Session and the report. The side tab shows again when the report closes. |
 | A saved preview target names a server that is no longer registered | the target | The Preview chooser. Nothing starts: a restored target never carries `run`. |
 | An old `cez-preview-tasks` entry has `open: true` | the entry | The field is not read. The route decides if Preview shows. |
 | `cez-split-workbench` is `on` from an older version | not read | Side pane off. |
@@ -249,6 +275,8 @@ All paragraphs are in `docs/areas/web-ui.md`.
 | "Task header title row", last sentence: a control that only some tabs show (`Split view`, Preview) goes at the end of the tab row (`run-tab-actions`). | Dropped because slice 2 removes both controls. Replaced in the same paragraph: the end of the tab row holds the side-pane switch and nothing else. |
 | "Phone task header": "Rename, Hand off, Send a note and Stop notifying are run-actions-menu items on a phone." | Moved to the "Task header title row" paragraph in slice 1: Hand off, Send a note and Stop notifying are menu items at every width. Rename stays a phone-only item. |
 | "Phone task header": the notifying mark (`NotifyingStatus`) follows the status. | Moved to the "Task header title row" paragraph in slice 1: the mark shows at every width. |
+| "Task header title row": "On the other tabs the status is a static chip in the Activity trigger's box". | Moved to the same paragraph, reworded in slice 2: the static chip shows where Session is not mounted, on another tab with the side pane off. With the side pane on, every tab shows the Activity trigger. |
+| "Review strip": the strip is pinned to "every task tab except the report reader". | Moved to the same paragraph, reworded in slice 6: the strip does not show while a report takes the whole page. It shows under both panes while a report is the side tab, as it does under a report in the pane today. |
 | "Split workbench": the `Split view` toggle, `splitPaneKind` and the `cez-split-workbench` choice. | Dropped because slice 2 removes the toggle and the three-way pane choice. Slice 2 writes a "Side pane" paragraph in their place, with the [Behavior](#behavior) rules: the switch and the two saved values. |
 | "Split workbench": "the Activity sidebar moves to its popover" while the pane shows. | Dropped because slice 3 removes the sidebar. |
 | "Split workbench": Session drops its inline review diff while the pane shows Changes; a transcript link to a changed file reveals it in the pane; a pane that scrolls on its own marks itself `data-scroll-root`. | Moved to the "Side pane" paragraph in slice 2. The behavior stays. |
