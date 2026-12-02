@@ -14,6 +14,7 @@ import { tmpdirExceedsSocketBudget } from '../../../.ai/scripts/resolve-browser-
 import { readTestEnvDescriptor } from '../../../.ai/scripts/test-env-inputs.mjs'
 import { defaultWaitTimeoutMs, pause, sameSample, summarize } from './wait-support'
 import { describeError } from './describe-error'
+import { bundleSegment } from './bundle-segment'
 
 /**
  * The agent-browser provider seam. Every e2e spec drives the app through this module and
@@ -97,12 +98,6 @@ export function beginFailureTest(name: { spec: string; test: string }): void {
 
 const layoutEvidence: unknown[] = []
 const captureKey = () => `${failureCapture.spec}/${failureCapture.test}/${failureCapture.attempt}`
-
-/** A filesystem-safe segment: vitest test names carry spaces, quotes and slashes. */
-function bundleSegment(name: string): string {
-  const safe = name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
-  return (!safe || safe === '.' || safe === '..' ? 'unnamed' : safe).slice(0, 80)
-}
 
 /** The next free `<spec>/<test>-<n>` in this execution, retaining multiple captures and retries. */
 function nextBundleDir(): string {
@@ -941,6 +936,11 @@ export class AgentBrowser {
   routeJson(pattern: string, body: unknown): void {
     this.run(['network', 'unroute', pattern])
     this.run(['network', 'route', pattern, '--body', JSON.stringify(body)])
+  }
+
+  abortRoute(pattern: string): void {
+    this.run(['network', 'unroute', pattern])
+    this.run(['network', 'route', pattern, '--abort'])
   }
 
   unroute(pattern: string): void {

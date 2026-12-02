@@ -595,6 +595,9 @@ function noneMatchesFor(quickTask: WorkflowDef | undefined, search: string): boo
   return queryScore('no skill', `none plain ${QUICK_TASK} ${quickTask?.description ?? ''}`, search) > 0
 }
 
+/** The empty pill's two honest labels (hearsay-tools/squawk#263). The longer one sizes the pill while it loads too. */
+const EMPTY_SOURCE_LABELS = { workflows: 'Skill or workflow', skills: 'Skill' } as const
+
 /** The pill's trigger button: icon, honest label, token-clear keys, and the disabled ink.
  *  A plain element, not a component: `PopoverTrigger asChild` merges its props into it. */
 function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
@@ -617,6 +620,7 @@ function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
           : `Runs the ${source.source} "${source.ref}" — pick it again, or press ✕, to run without it`
       }
       disabled={!ready}
+      aria-busy={!ready || undefined}
       onKeyDown={(event) => {
         // A filled pill clears like a token in a tag field. Modifiers stay out of it: ⌘⌫ is a
         // text gesture in the composer this row belongs to, not a picker one.
@@ -636,7 +640,20 @@ function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
         aria-hidden="true"
         className={cn('size-3 shrink-0', source === null ? 'text-muted-foreground' : 'text-accent-icon')}
       />
-      <span className="max-w-44 truncate">{!ready ? '…' : (skillLabel ?? source?.ref ?? (offersWorkflows ? 'Skill or workflow' : 'Skill'))}</span>
+      {source === null ? (
+        // The empty pill keeps one width from first paint: the widest empty label sizes a
+        // hidden pseudo-element in the same grid cell, so "…" settling into either label moves
+        // nothing that wraps after it (hearsay-tools/squawk#4621). A pseudo-element, not a
+        // node: the sizer stays out of the pill's text.
+        <span
+          data-sizer={EMPTY_SOURCE_LABELS.workflows}
+          className="grid max-w-44 before:invisible before:whitespace-nowrap before:content-[attr(data-sizer)] before:[grid-area:1/1]"
+        >
+          <span className="truncate text-start [grid-area:1/1]">{!ready ? '…' : offersWorkflows ? EMPTY_SOURCE_LABELS.workflows : EMPTY_SOURCE_LABELS.skills}</span>
+        </span>
+      ) : (
+        <span className="max-w-44 truncate">{!ready ? '…' : (skillLabel ?? source.ref)}</span>
+      )}
       {chevron}
     </button>
   )

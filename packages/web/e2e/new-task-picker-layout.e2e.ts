@@ -170,6 +170,36 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
   }
 })
 
+it('keeps the composer pickers in place while the skill and workflow catalog loads at 375px', () => {
+  // hearsay-tools/squawk#4621: the empty source pill grew from "…" to "Skill" when the catalog
+  // answered, wrapped the composer's tool row, and moved every picker under the finger.
+  const WORKFLOWS_ROUTE = '**/workflows'
+  type Still = { busy: boolean; label: string; sourceWidth: number; sourceTop: number; runnerTop: number; modeTop: number }
+  const sample = (loading: boolean) => waitForSettledSample(browser, `(() => {
+    const source = document.querySelector('[data-slot="source-pill"]');
+    const runner = document.querySelector('[data-slot="runner-pill"]');
+    const mode = document.querySelector('[role="radio"]');
+    if (!source || !runner?.checkVisibility() || !mode || source.disabled !== ${loading}) return null;
+    if (!document.querySelector('[data-slot="model-pill"]')?.textContent?.includes('opencode/muse-spark-1.3-contributor-free')) return null;
+    const box = (el) => el.getBoundingClientRect();
+    return { busy: source.getAttribute('aria-busy') === 'true', label: source.textContent, sourceWidth: box(source).width, sourceTop: box(source).top, runnerTop: box(runner).top, modeTop: box(mode).top };
+  })()`) as Still
+  browser.setViewport(375, 900)
+  browser.evaluate(`localStorage.setItem('cez-sidebar-width', '0')`)
+  browser.abortRoute(WORKFLOWS_ROUTE)
+  let loading: Still
+  try {
+    browser.goto(`${baseUrl}/new`)
+    loading = sample(true)
+  } finally {
+    browser.unroute(WORKFLOWS_ROUTE)
+  }
+  browser.goto(`${baseUrl}/new`)
+  const loaded = sample(false)
+  expect(loading).toMatchObject({ busy: true, label: '…' })
+  expect(loaded).toEqual({ ...loading, busy: false, label: 'Skill' })
+})
+
 it('Tabs through picker controls in their visual reading order across compact and wide layouts', () => {
   for (const [width, sidebar, order] of [
     [360, 0, ['runner-pill', 'effort-pill', 'model-pill']],
