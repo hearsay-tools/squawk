@@ -1403,6 +1403,11 @@ dropped names and malformed archives.
 **Validation limit:** GitHub runs a `workflow_run` listener only from the default branch.
 Confirm the first real flake report after the merge; do not force a flake for this check.
 
+To reproduce a reported cockpit flake, dispatch `repeat-e2e.yml` on a branch: it repeats
+one spec in parallel jobs and uploads every failure bundle. The steps are in
+[the e2e guide](../../packages/web/e2e/README.md#diagnosing-flake-causes).
+`.github/scripts/repeat-e2e.workflow.test.cjs` pins its inputs, bounds and loop.
+
 ### Docs-only queue entries
 
 A merge group classifies its own diff, as native PR CI classifies a PR.
