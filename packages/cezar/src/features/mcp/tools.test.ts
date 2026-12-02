@@ -9,21 +9,27 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
+import { taskResultSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { makeRunRecord, RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { spawnCapacityRefusal } from '../../delegation/capacity.ts';
+import { createWorktree } from '../../git-worktree.ts';
 import { handoffPath } from '../../handoff.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 import { RunStore } from '../../runs/store.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { captureTaskResultBeforeRemoval, markTaskResultWorktreeDeleted } from '../../runs/task-result-preparation.ts';
 import { createRunManager } from '../../server/engine-run-manager.testkit.ts';
 import { createFakeRunManager } from '../../server/fake-run-manager.testkit.ts';
 import type { RunManagerFactory } from '../../server/project-context.ts';
 import { connectedProviderAuth } from '../../server/provider-auth.testkit.ts';
 import { createApp } from '../../server/server.ts';
+import { runTaskCommand } from '../../task-cli/cli.ts';
+import { cockpitForProject } from '../../task-cli/http.ts';
+import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
 import { registerProject, removeProject } from '../../workspace/projects.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { createOrchestratorMcpServer, MCP_SERVER_NAME } from './tools.ts';
@@ -120,7 +126,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
   const call = async (name: string, args: Record<string, unknown> = {}) =>
     parseToolResult(await client.callTool({ name, arguments: args }));
 
-  it('advertises server metadata, instructions, project_list, and all 10 task_* tools', async () => {
+  it('advertises server metadata, instructions, project_list, and all 11 task_* tools', async () => {
     expect(client.getServerVersion()?.name).toBe(MCP_SERVER_NAME);
     expect(client.getInstructions()).toContain('project_list');
     expect(client.getInstructions()).toContain('attention');
@@ -132,6 +138,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
       'task_status',
       'task_log',
       'task_diff',
+      'task_result',
       'task_wait',
       'task_stop',
       'task_finish',
@@ -169,6 +176,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     ['task_status', { id: 'run-1' }],
     ['task_log', { id: 'run-1' }],
     ['task_diff', { id: 'run-1' }],
+    ['task_result', { id: 'run-1' }],
     ['task_wait', { ids: ['run-1'] }],
     ['task_stop', { id: 'run-1' }],
     ['task_finish', { id: 'run-1' }],
@@ -293,6 +301,165 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     expect(patchRes.isError).toBe(false);
     expect(patchRes.data).toMatchObject({ id: run.id, project, truncated: true });
     expect((patchRes.data.diff as string).length).toBe(60);
+  });
+
+  it('task_result returns live and stored results without host paths and matches hsq task result minus project', async () => {
+    execFileSync('git', ['init', '-q', '-b', 'main', harness.repoRoot]);
+    writeFileSync(join(harness.repoRoot, 'base.txt'), 'base\n');
+    execFileSync('git', ['-C', harness.repoRoot, 'add', 'base.txt']);
+    execFileSync('git', ['-C', harness.repoRoot, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+
+    const project = harness.projectId;
+    const run = harness.store.createRun({ title: 'result-test', workflow: 'quick-task', task: 'result', steps: [] });
+    const wt = await createWorktree(harness.repoRoot, run.id, 'main');
+    writeFileSync(join(wt.path, 'feature.txt'), 'mcp result line\n'.repeat(15));
+    execFileSync('git', ['-C', wt.path, 'add', 'feature.txt']);
+    execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work']);
+    const dataDir = join(harness.repoRoot, '.ai/cezar');
+    const notePath = join(harness.repoRoot, 'summary.txt');
+    writeFileSync(notePath, 'artifact text\n');
+    await publishArtifact(artifactDirectory(dataDir, run.id), run.id, notePath);
+    harness.store.eventLog.appendEvent(run.id, { type: 'text', text: 'MCP result summary.' });
+    setRunStatus(harness.store, run.id, RUN_STATUS.done, {
+      worktreePath: wt.path,
+      branch: wt.branch,
+      baseBranch: 'main',
+    });
+
+    const assertNoHostPaths = (result: TaskResult) => {
+      expect(result.workspace).not.toHaveProperty('path');
+      expect(result.diff).not.toHaveProperty('path');
+      if (result.artifacts.state === 'available') {
+        for (const item of result.artifacts.items) expect(item).not.toHaveProperty('path');
+      }
+    };
+
+    const liveNoDiff = await call('task_result', { project, id: run.id });
+    expect(liveNoDiff.isError).toBe(false);
+    expect(liveNoDiff.data.project).toBe(project);
+    const { project: _p1, ...liveNoDiffPayload } = liveNoDiff.data;
+    const parsedLiveNoDiff = taskResultSchema.parse(liveNoDiffPayload);
+    expect(parsedLiveNoDiff).toMatchObject({
+      taskId: run.id,
+      source: 'live',
+      status: RUN_STATUS.done,
+      settled: true,
+      summary: { state: 'available', text: 'MCP result summary.' },
+    });
+    expect(parsedLiveNoDiff.diff.state === 'available' ? parsedLiveNoDiff.diff.patch : undefined).toBeUndefined();
+    assertNoHostPaths(parsedLiveNoDiff);
+
+    const liveCapped = await call('task_result', { project, id: run.id, includeDiff: true, maxChars: 45 });
+    expect(liveCapped.isError).toBe(false);
+    const { project: _p2, ...liveCappedPayload } = liveCapped.data;
+    const parsedLiveCapped = taskResultSchema.parse(liveCappedPayload);
+    expect(parsedLiveCapped.diff).toMatchObject({ state: 'available', patchTruncated: true });
+    expect(parsedLiveCapped.diff.state === 'available' ? parsedLiveCapped.diff.patch?.length : 0).toBe(45);
+    assertNoHostPaths(parsedLiveCapped);
+
+    // Shape parity with `hsq task result` on the live task (observedAt is per-request).
+    const cliLines: string[] = [];
+    const cliExit = await runTaskCommand(
+      ['result', run.id, '--diff', '--max-chars', '45'],
+      {},
+      { stdout: (line) => cliLines.push(line), discover: async () => cockpitForProject(harness.origin, project) },
+    );
+    expect(cliExit).toBe(0);
+    const cliLive = taskResultSchema.parse(JSON.parse(cliLines.at(-1)!));
+    expect({ ...parsedLiveCapped, observedAt: '<ts>' }).toEqual({ ...cliLive, observedAt: '<ts>' });
+
+    // Stored result after worktree removal: exact deep parity (including observedAt) minus `project`.
+    await captureTaskResultBeforeRemoval(harness.repoRoot, harness.store, harness.store.getRun(run.id)!);
+    rmSync(wt.path, { recursive: true, force: true });
+    harness.store.updateRun(run.id, { worktreePath: undefined, branch: undefined });
+    markTaskResultWorktreeDeleted(harness.store, harness.store.getRun(run.id)!);
+
+    const storedMcp = await call('task_result', { project, id: run.id, includeDiff: true, maxChars: 80 });
+    expect(storedMcp.isError).toBe(false);
+    expect(storedMcp.data.project).toBe(project);
+    const { project: _p3, ...storedMcpPayload } = storedMcp.data;
+    const parsedStoredMcp = taskResultSchema.parse(storedMcpPayload);
+    expect(parsedStoredMcp).toMatchObject({
+      taskId: run.id,
+      source: 'stored',
+      workspace: { kind: 'owned', state: 'deleted' },
+      diff: { state: 'available', patch: expect.stringContaining('feature.txt'), patchTruncated: true },
+    });
+    assertNoHostPaths(parsedStoredMcp);
+
+    cliLines.length = 0;
+    const storedCliExit = await runTaskCommand(
+      ['result', run.id, '--diff', '--max-chars', '80'],
+      {},
+      { stdout: (line) => cliLines.push(line), discover: async () => cockpitForProject(harness.origin, project) },
+    );
+    expect(storedCliExit).toBe(0);
+    expect(parsedStoredMcp).toEqual(taskResultSchema.parse(JSON.parse(cliLines.at(-1)!)));
+  });
+
+  it('task_result enforces allowedProject, invalid_input, and refused (404/409) errors', async () => {
+    const project = harness.projectId;
+    const missing = await call('task_result', { project, id: randomUUID() });
+    expect(missing.isError).toBe(true);
+    expect(missing.data.code).toBe('refused');
+
+    const badId = await call('task_result', { project, id: 'a..b' });
+    expect(badId.isError).toBe(true);
+    expect(badId.data.code).toBe('invalid_input');
+
+    const badMax = await call('task_result', { project, id: 'run-1', includeDiff: true, maxChars: 200_001 });
+    expect(badMax.isError).toBe(true);
+    expect(badMax.data.code).toBe('invalid_input');
+
+    const extraKey = await call('task_result', { project, id: 'run-1', bogus: true });
+    expect(extraKey.isError).toBe(true);
+    expect(extraKey.data.code).toBe('invalid_input');
+
+    // Scoped bearer token (allowedProject) refuses another project with forbidden.
+    const scopedServer = createOrchestratorMcpServer({
+      origin: harness.origin,
+      allowedProject: 'other-project',
+    });
+    const [scopedClientTransport, scopedServerTransport] = InMemoryTransport.createLinkedPair();
+    const scopedClient = new Client({ name: 'scoped-test', version: '1.0.0' });
+    await Promise.all([scopedServer.connect(scopedServerTransport), scopedClient.connect(scopedClientTransport)]);
+    try {
+      const denied = parseToolResult(await scopedClient.callTool({
+        name: 'task_result',
+        arguments: { project, id: 'run-1' },
+      }));
+      expect(denied.isError).toBe(true);
+      expect(denied.data.code).toBe('forbidden');
+    } finally {
+      await scopedClient.close();
+    }
+
+    // Unreadable runs.db row (HTTP 409) maps to MCP refused.
+    const customFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/api/v1/projects')) {
+        return Response.json({
+          projects: [{ id: project, name: 'P', root: harness.repoRoot, addedAt: '2026-01-01T00:00:00Z', lastOpenedAt: '2026-01-01T00:00:00Z', source: 'local', status: 'ok' }],
+          bootProject: project,
+          projectsDir: '/tmp',
+        });
+      }
+      return Response.json({ error: 'this run could not be read' }, { status: 409 });
+    });
+    const conflictServer = createOrchestratorMcpServer({ origin: harness.origin, fetch: customFetch });
+    const [cT, sT] = InMemoryTransport.createLinkedPair();
+    const cClient = new Client({ name: 'conflict-test', version: '1.0.0' });
+    await Promise.all([conflictServer.connect(sT), cClient.connect(cT)]);
+    try {
+      const conflict = parseToolResult(await cClient.callTool({
+        name: 'task_result',
+        arguments: { project, id: randomUUID() },
+      }));
+      expect(conflict.isError).toBe(true);
+      expect(conflict.data).toMatchObject({ code: 'refused', error: 'this run could not be read' });
+    } finally {
+      await cClient.close();
+    }
   });
 
   it('task_wait defaults to mode: any and until: attention, emits progress heartbeats, and honours AbortSignal', async () => {

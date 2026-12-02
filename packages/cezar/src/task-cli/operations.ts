@@ -18,6 +18,12 @@ import { projectsResponseSchema } from '@open-mercato/cezar-contract/projects';
 import { runnerSkillListSchema } from '@open-mercato/cezar-contract/runner-skills';
 import { runnerSchema } from '@open-mercato/cezar-contract/runner';
 import { runnersResponseSchema } from '@open-mercato/cezar-contract/runners';
+import {
+  TASK_RESULT_DIFF_MAX_CHARS,
+  taskResultIdSchema,
+  taskResultSchema,
+  type TaskResult,
+} from '@open-mercato/cezar-contract/task-result';
 import { runsIndexResponseSchema } from '@open-mercato/cezar-contract/workspace-events';
 import { commandText } from '../home/command.ts';
 import { skillFlagIssue, skillTaskSteps } from '../workflows/types.ts';
@@ -406,6 +412,32 @@ export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Pr
     diff: truncated ? result.data.slice(0, input.maxChars) : result.data,
     truncated,
   };
+}
+
+export interface GetTaskResultInput {
+  id: string;
+  includeDiff?: boolean | undefined;
+  maxChars?: number | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput): Promise<TaskResult> {
+  if (!taskResultIdSchema.safeParse(input.id).success) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${input.id}'` });
+  }
+  if (input.maxChars !== undefined && (!Number.isInteger(input.maxChars) || input.maxChars < 1 || input.maxChars > TASK_RESULT_DIFF_MAX_CHARS)) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: `maxChars must be an integer from 1 to ${TASK_RESULT_DIFF_MAX_CHARS}` });
+  }
+  const params = new URLSearchParams();
+  if (input.includeDiff) {
+    params.set('includeDiff', '1');
+    if (input.maxChars !== undefined) params.set('maxChars', String(input.maxChars));
+  }
+  const query = params.size > 0 ? `?${params.toString()}` : '';
+  const result = await request(cockpit, `/runs/${encodeURIComponent(input.id)}/result${query}`, { signal: input.signal });
+  if (result.status !== 200) refuse(result);
+  const parsed = taskResultSchema.safeParse(result.data);
+  return parsed.success ? parsed.data : invalidResponse('result');
 }
 
 export type WaitForTasksInput = WaitForRunsOptions & { ids: string[] };

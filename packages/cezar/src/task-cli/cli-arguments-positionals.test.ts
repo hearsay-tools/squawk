@@ -33,7 +33,7 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
     });
 
-    it.each(['start', 'list', 'status', 'log', 'wait', 'send', 'notify', 'stop', 'finish', 'archive', 'unarchive', 'archive-finished', 'diff', 'open'])(
+    it.each(['start', 'list', 'status', 'log', 'wait', 'send', 'notify', 'stop', 'finish', 'archive', 'unarchive', 'archive-finished', 'diff', 'result', 'open'])(
       '%s accepts help without positionals and rejects values for common flags', async (operation) => {
         expect(await run([operation, '--help'])).toBe(0);
         expect(ctx.out.at(-1)).toContain(`${productIdentity().command} task ${operation}`);
@@ -61,6 +61,7 @@ describe('cez task', () => {
       { operation: 'unarchive', args: '<id>', max: 1 },
       { operation: 'archive-finished', args: '', max: 0 },
       { operation: 'diff', args: '<id>', max: 1 },
+      { operation: 'result', args: '<id>', max: 1 },
       { operation: 'open', args: '<id>', max: 1 },
     ])('$operation documents and enforces its positional arguments', async ({ operation, args, max }) => {
       expect(await run([operation, '--help'])).toBe(0);
@@ -71,7 +72,7 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
     });
 
-    it.each(['status', 'log', 'wait', 'send', 'notify', 'stop', 'finish', 'archive', 'unarchive', 'diff', 'open'])(
+    it.each(['status', 'log', 'wait', 'send', 'notify', 'stop', 'finish', 'archive', 'unarchive', 'diff', 'result', 'open'])(
       '%s refuses a missing task id', async (operation) => {
         expect(await run([operation])).toBe(64);
         expect(last()).toMatchObject({ code: 'invalid_input', error: `${operation} is missing a positional` });

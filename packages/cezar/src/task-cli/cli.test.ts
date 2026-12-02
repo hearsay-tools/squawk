@@ -1,11 +1,19 @@
+import '../built-in-run-slots.testkit.ts';
 import '../features/webhooks/capability.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { taskResultSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { describe, expect, it, vi } from 'vitest';
+import { parentReadiness } from '../delegation/readiness.ts';
+import { createWorktree } from '../git-worktree.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { captureTaskResultBeforeRemoval, markTaskResultWorktreeDeleted } from '../runs/task-result-preparation.ts';
+import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { runTaskCommand, taskHelp, type TaskIo } from './cli.ts';
 import { discoverCockpit } from './discovery.ts';
 import { TaskCliError } from './http.ts';
@@ -277,6 +285,164 @@ describe('cez task', () => {
       const record = ctx.store.getRun(last().id as string);
       expect(record?.worktree).toBe(false);
       expect(record?.autonomous).toBe(true);
+    });
+  });
+
+  describe('result (E2 S3)', () => {
+    function initGitRepo(repoRoot: string): void {
+      execFileSync('git', ['init', '-q', '-b', 'main', repoRoot]);
+      writeFileSync(join(repoRoot, 'base.txt'), 'base\n');
+      execFileSync('git', ['-C', repoRoot, 'add', 'base.txt']);
+      execFileSync('git', ['-C', repoRoot, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+    }
+
+    function assertNoHostPaths(result: TaskResult): void {
+      expect(result.workspace).not.toHaveProperty('path');
+      expect(result.diff).not.toHaveProperty('path');
+      if (result.artifacts.state === 'available') {
+        for (const item of result.artifacts.items) expect(item).not.toHaveProperty('path');
+      }
+    }
+
+    it('prints a live task result with diff omitted by default, bounded with --diff --max-chars, and zero host paths', async () => {
+      initGitRepo(ctx.harness.repoRoot);
+      const rec = ctx.store.createRun({ title: 'cli live', workflow: 'quick-task', task: 'edit', steps: [] });
+      const wt = await createWorktree(ctx.harness.repoRoot, rec.id, 'main');
+      writeFileSync(join(wt.path, 'change.txt'), 'added line\n'.repeat(20));
+      execFileSync('git', ['-C', wt.path, 'add', 'change.txt']);
+      execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work']);
+      const dataDir = join(ctx.harness.repoRoot, '.ai/cezar');
+      const reportPath = join(ctx.harness.repoRoot, 'notes.txt');
+      writeFileSync(reportPath, 'published artifact\n');
+      await publishArtifact(artifactDirectory(dataDir, rec.id), rec.id, reportPath);
+      ctx.store.eventLog.appendEvent(rec.id, { type: 'text', text: 'CLI result summary.' });
+      setRunStatus(ctx.store, rec.id, RUN_STATUS.done, {
+        worktreePath: wt.path,
+        branch: wt.branch,
+        baseBranch: 'main',
+      });
+
+      expect(await run(['result', rec.id])).toBe(0);
+      const defaultOut = taskResultSchema.parse(last());
+      expect(defaultOut).toMatchObject({
+        taskId: rec.id,
+        source: 'live',
+        status: RUN_STATUS.done,
+        settled: true,
+        summary: { state: 'available', text: 'CLI result summary.' },
+        diff: { state: 'available', truncated: false },
+      });
+      expect(defaultOut.diff.state === 'available' ? defaultOut.diff.patch : undefined).toBeUndefined();
+      assertNoHostPaths(defaultOut);
+
+      expect(await run(['result', rec.id, '--diff'])).toBe(0);
+      const withDiff = taskResultSchema.parse(last());
+      expect(withDiff.diff).toMatchObject({
+        state: 'available',
+        patch: expect.stringContaining('+added line'),
+        patchTruncated: false,
+      });
+      assertNoHostPaths(withDiff);
+
+      expect(await run(['result', rec.id, '--diff', '--max-chars', '35'])).toBe(0);
+      const capped = taskResultSchema.parse(last());
+      expect(capped.diff).toMatchObject({ state: 'available', patchTruncated: true });
+      expect(capped.diff.state === 'available' ? capped.diff.patch?.length : 0).toBe(35);
+      assertNoHostPaths(capped);
+    });
+
+    it('reads a stored task result after worktree removal', async () => {
+      initGitRepo(ctx.harness.repoRoot);
+      const rec = ctx.store.createRun({ title: 'cli stored', workflow: 'quick-task', task: 'edit', steps: [] });
+      const wt = await createWorktree(ctx.harness.repoRoot, rec.id, 'main');
+      writeFileSync(join(wt.path, 'saved.txt'), 'stored patch line\n');
+      execFileSync('git', ['-C', wt.path, 'add', 'saved.txt']);
+      execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'saved']);
+      setRunStatus(ctx.store, rec.id, RUN_STATUS.done, {
+        worktreePath: wt.path,
+        branch: wt.branch,
+        baseBranch: 'main',
+      });
+      await captureTaskResultBeforeRemoval(ctx.harness.repoRoot, ctx.store, ctx.store.getRun(rec.id)!);
+      rmSync(wt.path, { recursive: true, force: true });
+      ctx.store.updateRun(rec.id, { worktreePath: undefined, branch: undefined });
+      markTaskResultWorktreeDeleted(ctx.store, ctx.store.getRun(rec.id)!);
+
+      expect(await run(['result', rec.id, '--diff'])).toBe(0);
+      const stored = taskResultSchema.parse(last());
+      expect(stored).toMatchObject({
+        taskId: rec.id,
+        source: 'stored',
+        workspace: { kind: 'owned', state: 'deleted' },
+        diff: { state: 'available', patch: expect.stringContaining('+stored patch line') },
+      });
+      assertNoHostPaths(stored);
+    });
+
+    it('rejects --max-chars without --diff, invalid --max-chars, and invalid ids with exit 64 before discovery', async () => {
+      expect(await run(['result', 'run-1', '--max-chars', '100'])).toBe(64);
+      expect(last()).toMatchObject({ code: 'invalid_input', error: '--max-chars needs --diff' });
+
+      for (const badMax of ['0', '-1', '200001', 'abc', '1.5', '']) {
+        expect(await run(['result', 'run-1', '--diff', `--max-chars=${badMax}`]), badMax).toBe(64);
+        expect(last()).toMatchObject({ code: 'invalid_input', error: '--max-chars must be an integer from 1 to 200000' });
+      }
+
+      for (const badId of ['a..b', '.hidden', 'bad id']) {
+        expect(await run(['result', badId]), badId).toBe(64);
+        expect(last()).toMatchObject({ code: 'invalid_input', error: expect.stringContaining('invalid task id') });
+      }
+
+      expect(await run(['result', '--help'])).toBe(0);
+      expect(ctx.out.at(-1)).toContain('--diff');
+      expect(ctx.out.at(-1)).toContain('--max-chars');
+      expect(ctx.discoveries).toBe(0);
+    });
+
+    it('returns exit 2 with { code: refused, status, error } on 404, 409, and Host 403', async () => {
+      expect(await run(['result', randomUUID()])).toBe(2);
+      expect(last()).toEqual({ code: 'refused', status: 404, error: 'not found' });
+
+      const originalFetch = globalThis.fetch;
+      const conflictSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+        String(url).endsWith('/runs/corrupt-run/result')
+          ? Promise.resolve(Response.json({ error: 'this run could not be read' }, { status: 409 }))
+          : originalFetch(url, init));
+      try {
+        expect(await run(['result', 'corrupt-run'])).toBe(2);
+        expect(last()).toEqual({ code: 'refused', status: 409, error: 'this run could not be read' });
+      } finally { conflictSpy.mockRestore(); }
+
+      const forbiddenSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+        String(url).endsWith('/runs/forbidden-run/result')
+          ? Promise.resolve(Response.json({ error: 'forbidden: unexpected Host header' }, { status: 403 }))
+          : originalFetch(url, init));
+      try {
+        expect(await run(['result', 'forbidden-run'])).toBe(2);
+        expect(last()).toEqual({ code: 'refused', status: 403, error: 'forbidden: unexpected Host header' });
+      } finally { forbiddenSpy.mockRestore(); }
+    });
+
+    it('reading a settled worker via hsq task result does not clear the supervisor done gate', async () => {
+      const parentId = await start('parent');
+      const childId = ctx.worker(parentId);
+      const gen = ctx.store.workerExecutions.commitWorkerExecutionStart(childId);
+      ctx.store.workerExecutions.commitWorkerExecutionComplete(childId, gen);
+      setRunStatus(ctx.store, childId, RUN_STATUS.done);
+
+      expect(await run(['result', childId])).toBe(0);
+      expect(taskResultSchema.parse(last())).toMatchObject({ taskId: childId, parentRunId: parentId, settled: true });
+
+      const freshParent = ctx.store.getRun(parentId)!;
+      const freshWorker = ctx.store.getRun(childId)!;
+      expect(freshParent.workerAcknowledgements).toBeUndefined();
+      expect(parentReadiness(freshParent, freshParent, [{
+        workerId: childId,
+        run: freshWorker,
+        terminated: true,
+        result: ctx.store.workerResults.readWorkerResult(parentId, childId),
+        legacyResult: ctx.store.taskResults.readLegacyWorkerResult(parentId, childId),
+      }])).toEqual([{ workerId: childId, reason: 'uncollected' }]);
     });
   });
 });

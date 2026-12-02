@@ -21,6 +21,7 @@ describe('cez task', () => {
     const integers = [
       { argv: ['list'], flag: 'limit', max: 1_000 },
       { argv: ['log', 'x'], flag: 'max-chars', max: 1_000_000 },
+      { argv: ['result', 'x', '--diff'], flag: 'max-chars', max: 200_000 },
       { argv: ['wait', 'x'], flag: 'timeout-seconds', max: 1_800 },
       { argv: ['start', 'x', '--wait'], flag: 'timeout-seconds', max: 1_800 },
       { argv: ['log', 'x', '--follow'], flag: 'timeout-seconds', max: 1_800 },
