@@ -9,7 +9,8 @@ import { createPiUiState, mapPiRpcMessage } from '../runners/pi/pi-ui-mapper.ts'
 import { createAntigravityUiState, mapAntigravityFrame } from '../runners/antigravity/antigravity-ui-mapper.ts';
 import type { UiEvent } from './ui-events.ts';
 import { matchesSkillPrompt } from './pi-rpc-wire.ts';
-import { slashSkillPrompt, validSkillMessage } from './skill-trigger.ts';
+import { openingContent, openingInput, slashSkillPrompt, validSkillMessage } from './skill-trigger.ts';
+import { UNSET_TOOL_GRANT } from './tool-grant.testkit.ts';
 
 it('ships a trigger capture for every runner whose mock serves skills, and none for another', () => {
   expect(Object.keys(captures).sort()).toEqual(skillMockRunners().sort());
@@ -28,6 +29,44 @@ describe('skill message boundaries', () => {
   it.each(['', '\nnext line', ' \nnext line'])('keeps pi arguments on the trigger line for %j', args => {
     expect(slashSkillPrompt({ id: 'probe-project', args }, 'context')).toMatch(/^\/skill:probe-project Continue\./);
     expect(slashSkillPrompt({ id: 'probe-project', args }, 'context')).toContain('\n\ncontext');
+  });
+});
+
+describe('openingInput and openingContent resumeFallbackContextPrefix', () => {
+  const prefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n---\n\n';
+  const baseSpec = {
+    cwd: '/repo',
+    toolGrant: UNSET_TOOL_GRANT,
+    userPrompt: 'Keep working.',
+    resume: true,
+    sessionId: 'sess-1',
+    resumeFallbackContextPrefix: prefix,
+  };
+
+  it('omits resumeFallbackContextPrefix when native resume succeeds', () => {
+    expect(openingInput(baseSpec, true)).toEqual({ skill: undefined, userPrompt: 'Keep working.' });
+    expect(openingContent(baseSpec, true)).toEqual([{ type: 'text', text: 'Keep working.' }]);
+  });
+
+  it('prepends resumeFallbackContextPrefix when falling back to a fresh session without a skill', () => {
+    expect(openingInput(baseSpec, false)).toEqual({ skill: undefined, userPrompt: `${prefix}Keep working.` });
+    expect(openingContent(baseSpec, false)).toEqual([{ type: 'text', text: `${prefix}Keep working.` }]);
+  });
+
+  it('combines resumeFallbackContextPrefix with resumeFallbackSkill only on fresh fallback', () => {
+    const spec = { ...baseSpec, userPrompt: '/compact', resumeFallbackSkill: { id: 'probe-project', path: '/tmp/SKILL.md', args: '' } };
+    expect(openingInput(spec, true)).toEqual({ skill: undefined, userPrompt: '/compact' });
+    expect(openingInput(spec, false)).toEqual({
+      skill: { id: 'probe-project', path: '/tmp/SKILL.md', args: `${prefix}/compact` },
+      userPrompt: '',
+    });
+  });
+
+  it('prepends resumeFallbackContextPrefix beside an explicit skill only on fresh fallback', () => {
+    const skill = { id: 'probe-project', path: '/tmp/SKILL.md', args: 'do it' };
+    const spec = { ...baseSpec, userPrompt: '', skill };
+    expect(openingInput(spec, true)).toEqual({ skill, userPrompt: '' });
+    expect(openingInput(spec, false)).toEqual({ skill, userPrompt: prefix });
   });
 });
 

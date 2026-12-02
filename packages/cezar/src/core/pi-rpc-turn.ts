@@ -1,6 +1,6 @@
-import { skillOf } from './skill-trigger.ts';
+import { openingContent, skillOf } from './skill-trigger.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { AgentEvent, AgentRunResult, AgentToolCallRecord, ContentBlock, SessionOptions } from './agent-runner.ts';
+import type { AgentEvent, AgentRunResult, AgentRunSpec, AgentToolCallRecord, ContentBlock, SessionOptions } from './agent-runner.ts';
 import { isSignalTerminationExit } from './agent-runner-values.ts';
 import { InputSubmissions } from './input-submissions.ts';
 import { contentText, emitImages, isRecord, piMessageText, matchesSkillPrompt, ompSkillPrompt, string } from './pi-rpc-wire.ts';
@@ -361,6 +361,71 @@ export function adoptRpcSessionId(
   if (discovered) {
     adopt(discovered);
     onEvent?.({ type: 'session', sessionId: discovered, resumed });
+  }
+}
+
+/** Startup `get_state` bookkeeping shared by Pi-family RPC runners: defers the opening prompt when
+ *  a resume may fall back to a fresh session, holds human messages until that opening sends,
+ *  reports the native session id once, and rejects an invalid startup `get_state` response. */
+export class PiRpcStartup {
+  private sessionReported = false;
+  private readonly deferredHuman: ContentBlock[][] = [];
+  pending: boolean;
+
+  constructor(
+    private readonly spec: AgentRunSpec,
+    private readonly adoptSessionId: (id: string) => void,
+    private readonly sendOpening: (content: ContentBlock[]) => void,
+    private readonly onEvent?: (event: AgentEvent) => void,
+    private readonly onAgentInputReady?: () => void,
+  ) {
+    this.pending = (!spec.skill && !!spec.resumeFallbackSkill)
+      || Boolean(spec.resume && spec.sessionId && spec.resumeFallbackContextPrefix);
+  }
+
+  get heldHumanCount(): number {
+    return this.deferredHuman.length;
+  }
+
+  sendImmediateOpening(): void {
+    if (!this.pending) this.sendOpening(openingContent(this.spec, false));
+  }
+
+  /** Hold human input while startup awaits `get_state` so it follows the opening prompt. */
+  deferHumanMessage(content: ContentBlock[]): boolean {
+    if (!this.pending) return false;
+    this.deferredHuman.push(content);
+    return true;
+  }
+
+  discardDeferredHuman(): void {
+    this.deferredHuman.length = 0;
+  }
+
+  private isStartupState(value: Record<string, unknown>): boolean {
+    return value.id === 'cezar-state' || (value.id === undefined && value.command === 'get_state');
+  }
+
+  rejectUnknown(value: Record<string, unknown>, fail: (error: Error) => void): boolean {
+    if (!this.pending || !this.isStartupState(value)) return false;
+    if (value.command === 'get_state' && value.success === true && isRecord(value.data) && string(value.data.sessionId)) return false;
+    this.pending = false;
+    this.deferredHuman.length = 0;
+    fail(new Error('startup session identity unavailable'));
+    return true;
+  }
+
+  adopt(value: Record<string, unknown>, data: Record<string, unknown>): void {
+    const resumed = Boolean(this.spec.resume && this.spec.sessionId === data.sessionId);
+    adoptRpcSessionId(data, this.adoptSessionId, resumed, this.sessionReported ? undefined : this.onEvent);
+    this.sessionReported ||= typeof data.sessionId === 'string' && data.sessionId.length > 0;
+    if (this.pending && this.isStartupState(value)) {
+      this.pending = false;
+      const queued = this.deferredHuman.splice(0);
+      this.sendOpening(openingContent(this.spec, resumed));
+      for (const content of queued) this.sendOpening(content);
+      this.onAgentInputReady?.();
+    }
   }
 }
 

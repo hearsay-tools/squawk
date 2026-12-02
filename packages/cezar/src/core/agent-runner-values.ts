@@ -43,6 +43,7 @@ const AGENT_RUN_SPEC_FIELD_SET: Readonly<Record<keyof AgentRunSpec, true>> = {
   userPrompt: true,
   skill: true,
   resumeFallbackSkill: true,
+  resumeFallbackContextPrefix: true,
   images: true,
   cwd: true,
   toolGrant: true,

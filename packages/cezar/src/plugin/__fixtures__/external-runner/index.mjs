@@ -30,6 +30,7 @@ export const specSupport = {
   userPrompt: { honored: true, via: 'stdin line {"type":"prompt","text":...}' },
   skill: { honored: false, reason: NOT_CARRIED },
   resumeFallbackSkill: { honored: false, reason: NOT_CARRIED },
+  resumeFallbackContextPrefix: { honored: false, reason: NOT_CARRIED },
   images: { honored: false, reason: NOT_CARRIED },
   cwd: { honored: true, via: 'spawn cwd' },
   toolGrant: { honored: false, reason: 'The external agent runs no tools of its own' },

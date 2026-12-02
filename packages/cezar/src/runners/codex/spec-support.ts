@@ -15,6 +15,7 @@ export const CODEX_SPEC_SUPPORT: AgentRunSpecSupport = {
   systemPrompt: { honored: true, via: 'prepended to the opening turn/start input through prependSystemPrompt' },
   skill: { honored: true, via: 'turn/start structured skill item with listed path and text arguments' },
   resumeFallbackSkill: { honored: true, via: 'native opening trigger only when bootstrap opens a fresh session' },
+  resumeFallbackContextPrefix: { honored: true, via: 'prepended to the opening turn input only when bootstrap opens a fresh thread' },
   userPrompt: { honored: true, via: 'turn/start input text' },
   images: { honored: false, reason: 'the adapter sends text input items only; image blocks are dropped' },
   cwd: { honored: true, via: 'spawn cwd, and the thread/start / thread/resume cwd' },

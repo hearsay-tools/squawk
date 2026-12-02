@@ -1,6 +1,6 @@
 import { piBaseArgs } from './pi-args.ts';
-import { adoptRpcSessionId, armEndWatchdog, dispatchPiTurnMessage, isRecord, number, parseRpcLine, piRpcError as rpcError, PiRpcInput, PiTextBlocks, settlePiFamilyExit, string, toPiPrompt, truncate, waitForExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
-import { boundOutputDrainAfterExit, buildChildEnv, DEFAULT_RUNNER_TIMINGS, nativeMockPath, openingContent, readNdjson, SessionEndedBeforeAcknowledgement, signalSession, spawnSessionLeader, squawkToolNames, summarizeRunnerStderr, unknownToolGrant, validSkillMessage, waitForEofExit } from '@hearsay-tools/squawk/plugin/runtime';
+import { armEndWatchdog, dispatchPiTurnMessage, isRecord, number, parseRpcLine, piRpcError as rpcError, PiRpcInput, PiRpcStartup, PiTextBlocks, settlePiFamilyExit, string, toPiPrompt, truncate, waitForExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
+import { boundOutputDrainAfterExit, buildChildEnv, DEFAULT_RUNNER_TIMINGS, nativeMockPath, readNdjson, SessionEndedBeforeAcknowledgement, signalSession, spawnSessionLeader, squawkToolNames, summarizeRunnerStderr, unknownToolGrant, validSkillMessage, waitForEofExit } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type AgentEvent, type AgentRunner, type AgentRunResult, type AgentRunSpec, type AgentSession, type AgentToolCallRecord, type ContentBlock, type InputDelivery, type PiEndWatchdog, type PiTurnMessages, type SessionOptions, type ToolGrant } from '@hearsay-tools/squawk/plugin';
 import { fileURLToPath } from 'node:url';
 import { parseEffort } from '@hearsay-tools/squawk/plugin/runtime';
@@ -140,6 +140,7 @@ export class PiRunner implements AgentRunner {
       if (!open || terminatedBySquawk || inputError) return;
       inputError = new Error(`pi input stream failed: ${error.message}`);
       open = false;
+      startup.discardDeferredHuman();
       rpcInput.rejectAgentAck(inputError);
       onEvent?.({ type: 'error', message: inputError.message });
       opts.onUiEvent?.({ type: 'session.error', message: inputError.message, fatal: true });
@@ -187,6 +188,7 @@ export class PiRunner implements AgentRunner {
       }
       if (!open) return;
       open = false;
+      startup.discardDeferredHuman();
       rpcInput.rejectAgentAck(new SessionEndedBeforeAcknowledgement());
       child.stdin.end();
       killWatchdog = armEndWatchdog(() => child, (spec.timings?.killGraceMs ?? DEFAULT_RUNNER_TIMINGS.killGraceMs), () => { terminatedBySquawk = true; });
@@ -198,6 +200,7 @@ export class PiRunner implements AgentRunner {
       terminatedBySquawk = true;
       write({ type: 'abort' });
       open = false;
+      startup.discardDeferredHuman();
       rpcInput.rejectAgentAck();
       signalSession(child, 'SIGTERM');
       interruptKillTimer = setTimeout(() => {
@@ -228,14 +231,14 @@ export class PiRunner implements AgentRunner {
       rpcInput.settleTurn();
     };
 
-    let fallbackOpeningPending = !spec.skill && !!spec.resumeFallbackSkill;
+    const startup = new PiRpcStartup(spec, (id) => { sessionId = id; }, sendMessage, onEvent, opts.onAgentInputReady);
     write({ id: 'cezar-state', type: 'get_state' });
     // #551: Pi defaults steeringMode to one-at-a-time (one steer per completed
     // assistant turn). This session is Squawk's, and sendAgentMessage requires every
     // accepted steer at the next model call. get_state cannot tell that default
     // from an explicit user setting, so we always set all rather than guess.
     write({ type: 'set_steering_mode', mode: 'all' });
-    if (!fallbackOpeningPending) sendMessage(openingContent(spec, false));
+    startup.sendImmediateOpening();
 
     const limitMs = spec.timeoutMs ?? this.timeoutMs ?? spec.timings?.runTimeoutMs ?? DEFAULT_RUNNER_TIMINGS.runTimeoutMs;
     const deadline =
@@ -323,24 +326,10 @@ export class PiRunner implements AgentRunner {
       }
       rpcInput.readyAfterAck();
     };
-    const rejectUnknownStartup = (value: Record<string, unknown>): boolean => {
-      if (!fallbackOpeningPending || value.id !== 'cezar-state') return false;
-      if (value.command === 'get_state' && value.success === true && isRecord(value.data) && string(value.data.sessionId)) return false;
-      fallbackOpeningPending = false;
-      failInput(new Error('startup session identity unavailable'));
-      return true;
-    };
-    let sessionReported = false;
     const handleResponse = (value: Record<string, unknown>): void => {
-      if (rejectUnknownStartup(value)) return;
+      if (startup.rejectUnknown(value, failInput)) return;
       if (value.command === 'get_state' && value.success === true && isRecord(value.data)) {
-        const resumed = Boolean(spec.resume && spec.sessionId === value.data.sessionId);
-        adoptRpcSessionId(value.data, (id) => { sessionId = id; }, resumed, sessionReported ? undefined : onEvent);
-        sessionReported ||= typeof value.data.sessionId === 'string' && value.data.sessionId.length > 0;
-        if (fallbackOpeningPending && value.id === 'cezar-state') {
-          fallbackOpeningPending = false;
-          sendMessage(openingContent(spec, resumed));
-        }
+        startup.adopt(value, value.data);
       } else if (value.command === 'set_steering_mode') {
         if (value.success !== true) {
           onEvent?.({ type: 'note', message: `pi: set_steering_mode failed: ${rpcError(value)}` });
@@ -425,6 +414,7 @@ export class PiRunner implements AgentRunner {
         if (deadline) clearTimeout(deadline);
         rpcInput.stopAutoEndTimer();
         open = false;
+        startup.discardDeferredHuman();
         rpcInput.rejectAgentAck();
       }
 
@@ -442,17 +432,23 @@ export class PiRunner implements AgentRunner {
     const session: AgentSession = {
       result,
       openingReady,
-      sendMessage,
+      // Hold human input while startup awaits get_state so it never precedes the opening prompt.
+      sendMessage: (content) =>
+        startup.pending
+          ? (open && validSkillMessage(content) && startup.deferHumanMessage(content))
+          : sendMessage(content),
       // A synchronous transport failure already rejected the receipt, so it is still returned.
+      // Refuse agent input while startup still awaits get_state so it never precedes the opening prompt.
       sendAgentMessage: (content, inputIds = []) =>
-        rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => Boolean(inputError)),
+        startup.pending ? false : rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => Boolean(inputError)),
       // A written prompt cannot be unwritten; only stop reporting an acknowledged one as held.
       discardQueuedMessages: () => {
         for (const held of humanHeld) rpcInput.forgetSkillPrompt(held.id);
         humanHeld.length = 0;
+        startup.discardDeferredHuman();
       },
-      holdsHumanInput: () => humanHeld.length > 0,
-      heldHumanInputCount: () => humanHeld.length,
+      holdsHumanInput: () => humanHeld.length > 0 || startup.heldHumanCount > 0,
+      heldHumanInputCount: () => humanHeld.length + startup.heldHumanCount,
       end,
       interrupt,
       pid: child.pid,

@@ -537,18 +537,23 @@ export class ContinuationSession {
     const { delegation, ciTools, opening, skills, settings, launchParts } = launch;
     let session: AgentSession | undefined;
     try {
+      const resume = launch.sessionId !== undefined;
       // The adapter selects the fallback only when it opens a fresh session.
       const resumed = sessionEvents.launchOpening(this.context, this.sharedHost, runId, state, launch.stepId, {
         body: launch.prompt +
           (launch.setupNote ? `\n\n${launch.setupNote}` : ''),
         ciTools,
         checkpoint: opening.checkpoint,
+        resume,
+        fallbackForSkill: Boolean(skills.fallback),
       });
-      // A resumed native command keeps character zero. If bootstrap opens a fresh
-      // session, the fallback trigger consumes that command and must carry its context.
-      const resumeFallbackSkill = skills.fallback && leadingSlashSkillName(resumed.userPrompt)
-        ? { ...skills.fallback, args: this.sharedHost.sessionContextFor(runId, state, launch.stepId, '').prefix }
-        : skills.fallback;
+      // A fresh-session Continue with a leading slash command skips the prefix on userPrompt to
+      // keep character zero, but a fallback skill trigger consumes that command and needs context.
+      const resumeFallbackContextPrefix = resumed.resumeFallbackContextPrefix ?? (
+        skills.fallback && leadingSlashSkillName(resumed.userPrompt)
+          ? this.sharedHost.sessionContextFor(runId, state, launch.stepId, '', { recordEvent: false }).prefix || undefined
+          : undefined
+      );
       const continuationTail = sessionEvents.launchSystemTail(this.context, this.sharedHost, {
         extraSystemPrompt: settings.extraSystemPrompt, delegation, launchParts,
         ciTools, handoffInjected: resumed.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
@@ -559,7 +564,8 @@ export class ContinuationSession {
           scope: this.context.store.workerExecutions.spawnScope(runId),
           // The system prompt holds the shared tail. Skill text stays with the runner.
           systemPrompt: composeSystemPrompt(undefined, continuationTail),
-          ...(resumeFallbackSkill ? { resumeFallbackSkill } : {}),
+          ...(skills.fallback ? { resumeFallbackSkill: skills.fallback } : {}),
+          ...(resumeFallbackContextPrefix ? { resumeFallbackContextPrefix } : {}),
           ...(skills.trigger ? { skill: skills.trigger } : {}),
           userPrompt: opening.attachments.length
             ? `${resumed.userPrompt}\n\n${pastedAttachmentsText(opening.attachments)}`
@@ -575,7 +581,7 @@ export class ContinuationSession {
           model: settings.backendModel,
           effort: settings.effort,
           sessionId: launch.sessionId,
-          resume: launch.sessionId !== undefined,
+          resume,
           timeoutMs: 0,
         },
         // Every agent event names the session that emitted it.

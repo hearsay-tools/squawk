@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task page: one rule for tabs and side panes</title>
+<style>
+/* The cockpit ships Poppins and JetBrains Mono; this copy falls back to system fonts. */
+:root { color-scheme: light; }
+:root, [data-theme='light'] {
+  --background: oklch(0.962 0.005 258); --card: oklch(1 0 0); --muted: oklch(0.942 0.008 265);
+  --border: oklch(0.885 0.012 264); --control-border: oklch(0.485 0.032 264);
+  --foreground: oklch(0.208 0.04 265.75); --muted-foreground: oklch(0.43 0.031 261); --soft-foreground: oklch(0.485 0.032 264);
+  --accent-text: oklch(0.495 0.088 186.39); --success: oklch(0.48 0.112 156.35); --danger: oklch(0.545 0.205 27.3);
+  --amber: oklch(0.47 0.099 76.3); --amber-dot: oklch(0.75 0.15 80); --merged: oklch(0.49 0.24 292.6);
+  --diff-add: oklch(0.962 0.016 160.6); --diff-del: oklch(0.637 0.208 25.3 / 0.07);
+  --user-bg: oklch(0.982 0.023 90.7); --user-border: oklch(0.835 0.104 95.9);
+  --agent-bg: oklch(0.974 0.0075 186.9); --agent-border: oklch(0.884 0.023 183.1);
+  --composer-border: oklch(0.59 0.074 185.9); --shadow: 0 1px 2px 0 oklch(0.2 0.02 264 / 0.06), 0 1px 3px 0 oklch(0.2 0.02 264 / 0.04);
+  --page: oklch(0.985 0.003 258); --page-ink: oklch(0.25 0.03 265); --note: oklch(0.96 0.03 90); --note-border: oklch(0.85 0.09 90);
+  --mark: oklch(0.56 0.21 27);
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --background: oklch(0.215 0.004 260); --card: oklch(0.25 0.005 260); --muted: oklch(0.30 0.006 260);
+  --border: oklch(0.32 0.006 260); --control-border: oklch(0.56 0.012 260);
+  --foreground: oklch(0.90 0.004 260); --muted-foreground: oklch(0.75 0.008 260); --soft-foreground: oklch(0.70 0.010 260);
+  --accent-text: oklch(0.80 0.095 182); --success: oklch(0.799 0.119 158.66); --danger: oklch(0.68 0.19 25);
+  --amber: oklch(0.843 0.151 88.3); --amber-dot: oklch(0.843 0.151 88.3); --merged: oklch(0.73 0.155 293.5);
+  --diff-add: oklch(0.27 0.035 170.7); --diff-del: oklch(0.637 0.208 25.3 / 0.1);
+  --user-bg: oklch(0.25 0.005 260); --user-border: oklch(0.32 0.006 260);
+  --agent-bg: oklch(0.25 0.005 260); --agent-border: oklch(0.32 0.006 260);
+  --composer-border: oklch(0.50 0.06 186); --shadow: none;
+  --page: oklch(0.17 0.004 260); --page-ink: oklch(0.88 0.004 260); --note: oklch(0.27 0.03 90); --note-border: oklch(0.45 0.08 90);
+  --mark: oklch(0.70 0.19 25);
+}
+* { box-sizing: border-box; }
+html { background: var(--page); }
+body { margin: 0; font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--page-ink); font-size: 15px; line-height: 1.6; }
+.doc { max-width: 1240px; margin: 0 auto; padding: 32px 28px 96px; }
+.doc h1.page { font-size: 30px; line-height: 1.2; letter-spacing: -0.6px; margin: 0 0 10px; font-weight: 600; }
+.doc h2 { font-size: 22px; letter-spacing: -0.3px; margin: 56px 0 6px; font-weight: 600; }
+.doc h3 { font-size: 15px; margin: 30px 0 8px; font-weight: 600; }
+.doc p { margin: 8px 0; max-width: 78ch; }
+.lead { font-size: 17px; max-width: 74ch; }
+.kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-text); }
+.topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.theme-btn { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid var(--border); background: var(--card); color: var(--foreground); border-radius: 10px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+table.t { border-collapse: collapse; margin: 14px 0; font-size: 14px; width: 100%; max-width: 1040px; }
+table.t th, table.t td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.t th { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft-foreground); }
+table.t td.yes { color: var(--success); font-weight: 500; } table.t td.no { color: var(--danger); font-weight: 500; }
+.rules { counter-reset: r; list-style: none; padding: 0; margin: 14px 0; max-width: 86ch; }
+.rules li { counter-increment: r; position: relative; padding: 6px 0 6px 40px; }
+.rules li::before { content: counter(r); position: absolute; left: 0; top: 7px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-text); color: var(--page); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
+.note { background: var(--note); border: 1px solid var(--note-border); border-radius: 12px; padding: 12px 16px; margin: 16px 0; max-width: 90ch; font-size: 14px; }
+.cap { font-size: 13px; color: var(--soft-foreground); margin: 26px 0 8px; display: flex; gap: 10px; align-items: baseline; }
+.cap b { color: var(--page-ink); font-weight: 600; font-size: 14px; }
+.legend { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 6px 28px; font-size: 14px; max-width: 1100px; }
+.legend li { position: relative; padding-left: 30px; }
+.legend li i, .m::after { font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 11px; font-weight: 600; display: grid; place-items: center; font-family: 'Poppins', sans-serif; }
+.legend li i { position: absolute; left: 0; top: 2px; }
+.rec { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; background: var(--accent-text); color: var(--page); padding: 2px 8px; border-radius: 999px; vertical-align: middle; margin-left: 8px; }
+img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border); display: block; }
+
+/* ---------- frame: the cockpit's main area, drawn at 1360 px and zoomed to fit ---------- */
+.frame-outer { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--background); box-shadow: var(--shadow); }
+.frame { width: 1360px; background: var(--background); color: var(--foreground); font-size: 13px; line-height: 1.5; display: flex; flex-direction: column; }
+.frame svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.hdr { padding: 22px 36px 0; position: relative; z-index: 2; }
+.title-row { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.title-row h1 { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.7px; line-height: 1.25; white-space: nowrap; }
+.status-slot { flex: 1; display: flex; justify-content: flex-end; min-width: 0; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 12px; font-weight: 500; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; position: relative; }
+.chip.open { border-color: color-mix(in oklch, var(--accent-text) 60%, transparent); }
+.chip .fact { color: var(--muted-foreground); } .chip .sep { color: var(--soft-foreground); margin: 0 -2px; }
+.chip svg { width: 14px; height: 14px; color: var(--soft-foreground); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.dot.amber { background: var(--amber-dot); } .dot.green { background: var(--success); } .dot.ring { background: none; border: 1.5px solid var(--soft-foreground); } .dot.violet { background: var(--merged); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; position: relative; }
+.btn.outline { border: 1px solid var(--border); background: var(--card); color: var(--foreground); }
+.btn.ghost { border: 0; background: none; color: var(--muted-foreground); }
+.btn.icon { width: 36px; padding: 0; } .btn.icon-sm { width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.btn.sm { height: 32px; padding: 0 10px; border-radius: 8px; }
+.btn.pressed { background: var(--muted); color: var(--accent-text); }
+.btn.outline.pressed { border-color: color-mix(in oklch, var(--accent-text) 40%, transparent); }
+.btn.ghost:hover, .tab:hover { color: var(--foreground); }
+.title-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.notify-mark { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--muted); color: var(--success); }
+.notify-mark svg { width: 12px; height: 12px; }
+.tabs { margin-top: 12px; display: flex; align-items: flex-end; gap: 24px; border-bottom: 1px solid var(--border); }
+.tab { height: 44px; padding: 0 4px; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; position: relative; user-select: none; }
+.tab svg { width: 14px; height: 14px; }
+.tab.active { color: var(--foreground); font-weight: 600; border-bottom-color: var(--accent-text); }
+.tab.fixed { color: var(--foreground); font-weight: 600; border-bottom-color: var(--soft-foreground); cursor: default; }
+.tab .count { margin-left: 2px; font-weight: 400; color: var(--soft-foreground); }
+.tab .ok { color: var(--success); } .tab .merged { color: var(--merged); }
+.tab-sep { align-self: center; width: 1px; height: 18px; background: var(--border); margin: 0 -8px; }
+.tab-actions { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 10px; }
+.tab-actions.flush { margin-right: 2px; }
+.m { position: relative; }
+.m::after { content: attr(data-m); position: absolute; top: -9px; right: -9px; z-index: 5; box-shadow: 0 0 0 2px var(--background); }
+.m.m-left::after { right: auto; left: -9px; }
+
+.body { display: flex; min-height: 0; flex: none; overflow: hidden; }
+.col { min-width: 0; display: flex; flex-direction: column; }
+.col.left { flex: 1; }
+.col.right { border-left: 1px solid var(--border); background: var(--background); position: relative; }
+.col.right::before { content: ''; position: absolute; left: -4px; top: 50%; width: 7px; height: 44px; margin-top: -22px; border-radius: 4px; background: var(--border); }
+.ghost-label { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--soft-foreground); }
+.bar { height: 8px; border-radius: 4px; background: var(--muted); margin: 7px 0; }
+.session { padding: 20px 36px 0; display: flex; flex-direction: column; gap: 12px; flex: 1; max-width: 900px; width: 100%; }
+.msg { border: 1px solid var(--agent-border); background: var(--agent-bg); border-radius: 12px; padding: 12px 14px; }
+.msg.user { border-color: var(--user-border); background: var(--user-bg); align-self: flex-end; width: 62%; }
+.msg .who { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); margin-bottom: 4px; }
+.msg.user .who { color: var(--amber); }
+.tool { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--soft-foreground); padding: 2px 4px; }
+.composer { margin-top: auto; margin-bottom: 18px; border: 1px solid var(--composer-border); border-radius: 14px; background: var(--card); padding: 12px 14px; color: var(--soft-foreground); display: flex; justify-content: space-between; align-items: center; }
+.composer .send { height: 30px; padding: 0 12px; border-radius: 8px; background: var(--muted); font-size: 12px; font-weight: 600; display: grid; place-items: center; color: var(--muted-foreground); }
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--border); min-height: 45px; }
+.pane-head h2 { font-size: 12px; font-weight: 600; margin: 0; letter-spacing: 0; flex: 1; color: var(--foreground); }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--muted); }
+.seg > span { padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.seg > span.on { background: var(--card); color: var(--foreground); font-weight: 600; box-shadow: var(--shadow); }
+.changes { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; }
+.changes .bar-row { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted-foreground); }
+.changes .bar-row b { color: var(--foreground); font-weight: 600; } .add { color: var(--success); } .del { color: var(--danger); }
+.changes .grid { display: flex; gap: 14px; min-height: 0; flex: 1; }
+.tree { width: 190px; flex: none; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--muted-foreground); display: flex; flex-direction: column; gap: 5px; }
+.tree .sel { color: var(--foreground); background: var(--muted); border-radius: 6px; padding: 2px 6px; margin: -2px -6px; }
+.diff { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; align-self: flex-start; }
+.diff .fh { padding: 7px 12px; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 500; background: var(--background); }
+.diff .ln { padding: 2px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
+.diff .ln.a { background: var(--diff-add); color: var(--foreground); } .diff .ln.d { background: var(--diff-del); color: var(--foreground); }
+.activity { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+.activity.page { padding: 22px 36px; max-width: 760px; }
+.activity h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--soft-foreground); }
+.activity .row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+.activity .row span.r { margin-left: auto; color: var(--soft-foreground); font-size: 12px; }
+.preview { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.ptool { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); }
+.ptool .addr { flex: 1; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); display: flex; align-items: center; padding: 0 10px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--foreground); min-width: 0; }
+.pstage { flex: 1; background: var(--muted); padding: 16px; display: flex; }
+.ppage { flex: 1; background: #fff; border-radius: 8px; border: 1px solid var(--border); padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.ppage .b { background: #e6e8ee; border-radius: 6px; }
+.list { padding: 20px 36px; display: flex; flex-direction: column; flex: 1; max-width: 900px; }
+.list.narrow { padding: 16px 20px; }
+.list .row { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.list .sha { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--accent-text); }
+.list .r { margin-left: auto; color: var(--soft-foreground); font-size: 12px; }
+.pop { position: absolute; z-index: 20; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px 0 oklch(0 0 0 / 0.18); color: var(--foreground); }
+.pop.menu { right: 36px; top: 62px; width: 270px; padding: 10px; font-size: 13px; }
+.pop.menu .lbl { font-size: 11.5px; color: var(--muted-foreground); padding: 8px 8px 4px; letter-spacing: 0.04em; text-transform: uppercase; }
+.pop.menu .it { padding: 7px 8px; border-radius: 8px; } .pop.menu .it.hl { background: var(--muted); } .pop.menu .it.danger { color: var(--danger); }
+.pop.menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
+.pop.act { right: 92px; top: 64px; width: 380px; }
+.tip { position: absolute; z-index: 20; right: 78px; top: 90px; background: var(--foreground); color: var(--background); font-size: 12px; font-weight: 500; padding: 5px 9px; border-radius: 7px; white-space: nowrap; }
+.proto-hint { font-size: 13px; color: var(--soft-foreground); margin: 6px 0 10px; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="topbar">
+    <div>
+      <div class="kicker">Squawk cockpit · task page · proposal</div>
+      <h1 class="page">One rule for tabs and side panes</h1>
+    </div>
+    <button class="theme-btn" id="theme">Dark mockups</button>
+  </div>
+  <p class="lead">Proposal: every view of a task is a tab. One switch decides if Session stays beside the selected tab. The <b>Split view</b> button, the <b>Preview</b> button and the wide-screen Activity sidebar stop being separate mechanisms. The title row keeps the status and the menu only.</p>
+
+  <h2>Today: five ways to open a view</h2>
+  <p>The page has one right-hand pane, but four different controls fill it, each with its own rule. Activity adds a second right-hand column with a rule that depends on the screen width.</p>
+  <table class="t">
+    <tr><th>View</th><th>Control that opens it</th><th>Where it shows</th></tr>
+    <tr><td>Session, Commits, Files, a linked PR or issue</td><td>Tab</td><td>Whole page</td></tr>
+    <tr><td>Changes</td><td>Tab, and also the <b>Split view</b> button</td><td>Whole page, and also beside Session (from 1280 px)</td></tr>
+    <tr><td>Preview</td><td><b>Preview</b> button</td><td>Beside Session from 1180 px; in place of the transcript below that. It has no tab.</td></tr>
+    <tr><td>Activity</td><td>Status pill</td><td>A popover below 1600 px. A sidebar beside Session from 1600 px, but a popover again when another pane is open.</td></tr>
+    <tr><td>Report</td><td>Card in the transcript</td><td>Beside Session. It covers the other panes until it closes.</td></tr>
+  </table>
+  <div class="cap"><b>Today's header</b> rebuilt with the cockpit's tokens, with the problems marked.</div>
+  <div class="frame-outer"><div class="frame" data-frame='{"model":"today","tab":"session","marks":true,"bodyH":0}'></div></div>
+  <ul class="legend">
+    <li><i>1</i>Two rows of bordered controls end at one right edge and do not line up. The menu sits above half of Preview.</li>
+    <li><i>2</i>36 px bordered buttons in a 44 px tab row. They sit 4 px from the divider.</li>
+    <li><i>3</i>Notifying is a second chip with the weight of the status. Hand off is an action that a task needs once.</li>
+    <li><i>4</i>Split view shows the same content as the Changes tab.</li>
+    <li><i>5</i>Preview is a view, but it has no tab. A button opens it.</li>
+    <li><i>6</i>The status pill opens a popover or a sidebar. The screen width decides.</li>
+  </ul>
+
+  <h2>Proposal A: tabs pick the view, one switch keeps Session beside it <span class="rec">Recommended</span></h2>
+  <ol class="rules">
+    <li><b>Every view is a tab.</b> Session, Activity, Changes, Commits, Files, Preview, each linked PR and issue. An open report is a tab too.</li>
+    <li><b>Side pane off: a tab takes the whole page.</b> This is how the tabs work today.</li>
+    <li><b>Side pane on (from 1280 px): Session stays on the left, and the selected tab shows on the right.</b> The browser remembers the switch and the tab, so the next task opens the same way. Today's Split view is this mode with Changes selected.</li>
+    <li><b>The title row holds the status and the menu.</b> Hand off moves into the menu, as on the phone. A task that notifies shows a small mark beside the status. The status pill opens the same popover at every width.</li>
+  </ol>
+
+  <div class="cap"><b>Try it.</b> Click the tabs, the side-pane switch at the end of the tab row, the status pill and the menu.</div>
+  <div class="frame-outer"><div class="frame" id="proto" data-frame='{"model":"A","tab":"session","pane":false,"bodyH":500,"live":true}'></div></div>
+  <p class="proto-hint" id="proto-state"></p>
+
+  <table class="t">
+    <tr><th>You click</th><th>Side pane off</th><th>Side pane on</th></tr>
+    <tr><td>Session</td><td>Session, whole page</td><td>Nothing changes. Session is always on the left.</td></tr>
+    <tr><td>Any other tab</td><td>That tab, whole page</td><td>That tab on the right, Session on the left</td></tr>
+    <tr><td>The switch</td><td>Turns the pane on. Session comes in on the left. From Session, the pane opens on the tab used there last (Changes the first time).</td><td>Turns the pane off and shows Session alone.</td></tr>
+    <tr><td>Status pill</td><td colspan="2">The Activity popover, at every width. The Activity tab holds the same content when you want it to stay; while the pane shows Activity, the pill opens nothing.</td></tr>
+  </table>
+
+  <div class="two">
+    <div><div class="cap"><b>A1</b> Side pane off, Session. The default.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"session","pane":false,"bodyH":448}'></div></div></div>
+    <div><div class="cap"><b>A2</b> Side pane off, Preview takes the whole page.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"preview","pane":false,"bodyH":448}'></div></div></div>
+    <div><div class="cap"><b>A3</b> Side pane on, Changes. Today's Split view.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"changes","pane":true,"bodyH":448,"tip":true}'></div></div></div>
+    <div><div class="cap"><b>A4</b> Side pane on, Preview. Same switch, other tab.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"preview","pane":true,"bodyH":448}'></div></div></div>
+    <div><div class="cap"><b>A5</b> Side pane on, Activity. Today's wide-screen sidebar, by the same rule.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"activity","pane":true,"bodyH":448}'></div></div></div>
+    <div><div class="cap"><b>A6</b> Hand off lives in the menu. The mark beside the status says the task notifies.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"A","tab":"session","pane":false,"bodyH":448,"pop":"menu"}'></div></div></div>
+  </div>
+
+  <h3>What goes away</h3>
+  <p>The Split view button. The Preview button. The "Changes ×" bar on the pane. The Session button in the preview toolbar below 1180 px (the Session tab does that job). The 1600 px rule for the Activity sidebar. The Hand off button and the Notifying chip in the desktop title row.</p>
+  <h3>What it costs</h3>
+  <p>The header moves above the two panes, because the tab row now controls both. Preview and Activity get a route and a whole-page layout. Commits, Files and the PR and issue pages need a layout that works in the pane. The Changes, Preview, Activity and report panes exist today.</p>
+  <div class="note"><b>Two steps.</b> Step 1: the title row, Preview and Activity as tabs, and the switch for the panes that exist (Activity, Changes, Preview, report). Until step 2, Commits, Files and the PR tabs take the whole page in both modes. Step 2: those tabs in the pane.</div>
+
+  <h2>Proposal B: one side-pane button, smaller change</h2>
+  <p>The tabs stay as they are. One icon button at the end of the tab row opens the right-hand pane. A switcher in the pane picks Activity, Changes or Preview. The title row gets the same cleanup as in A.</p>
+  <div class="two">
+    <div><div class="cap"><b>B1</b> Pane closed.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"B","tab":"session","pane":false,"bodyH":448}'></div></div></div>
+    <div><div class="cap"><b>B2</b> Pane open on Changes.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"model":"B","tab":"session","pane":true,"paneTab":"changes","bodyH":448}'></div></div></div>
+  </div>
+  <p>B removes the visual noise and gives the status pill one rule. It keeps two problems: Changes is still in two places, and Preview is still not a tab. The page then has two rows that pick a view: the tabs and the pane's switcher.</p>
+
+  <h2>Compare</h2>
+  <table class="t">
+    <tr><th></th><th>Today</th><th>A: tabs + one switch</th><th>B: one pane button</th></tr>
+    <tr><td>Controls at the end of the tab row</td><td>2 labelled buttons</td><td>1 icon</td><td>1 icon</td></tr>
+    <tr><td>Controls in the title row</td><td>Status, Notifying, menu</td><td>Status, menu</td><td>Status, menu</td></tr>
+    <tr><td>Ways to open a view</td><td class="no">5</td><td class="yes">1 (tabs)</td><td>2 (tabs, pane switcher)</td></tr>
+    <tr><td>Changes in one place</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td></tr>
+    <tr><td>Preview is a tab</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td></tr>
+    <tr><td>Status pill has one behaviour</td><td class="no">No</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+    <tr><td>Any tab beside Session (Files, a PR)</td><td class="no">No</td><td class="yes">Yes, after step 2</td><td class="no">No</td></tr>
+    <tr><td>Work</td><td></td><td>Larger: header above the split, two new routes, pane layouts</td><td>Small: one button, one switcher</td></tr>
+  </table>
+
+  <h2>Shared primitives</h2>
+  <table class="t">
+    <tr><th>Element</th><th>Drawn with</th></tr>
+    <tr><td>Preview and Activity tabs</td><td><code>TabLink</code>. The port uses the quiet <code>count</code> slot. The live mark is <code>StatusDot</code>, as in today's Preview button.</td></tr>
+    <tr><td>Side-pane switch</td><td><code>Button</code>, <code>ghost</code>, <code>icon-sm</code>, <code>aria-pressed</code>. Pressed colours as today's Split view toggle.</td></tr>
+    <tr><td>Notifying mark</td><td><code>NotifyingStatus</code>, which the phone header uses today.</td></tr>
+    <tr><td>Webhook menu group</td><td><code>HandoffMenuItems</code>, which the phone menu uses today.</td></tr>
+    <tr><td>Split and divider</td><td><code>PreviewSplit</code> and its <code>PaneDivider</code>.</td></tr>
+    <tr><td>Pane switcher (B only)</td><td><code>SegmentedControl</code> from <code>facet-filter.tsx</code>.</td></tr>
+  </table>
+
+</div>
+
+<script>
+const ICONS = {"panel-right": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M15 3v18\"/>", "app-window": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"M10 4v4\"/><path d=\"M2 8h20\"/><path d=\"M6 4v4\"/>", "ellipsis": "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>", "send": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>", "git-pull-request": "<circle cx=\"18\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M13 6h3a2 2 0 0 1 2 2v7\"/><line x1=\"6\" x2=\"6\" y1=\"9\" y2=\"21\"/>", "chevron-down": "<path d=\"m6 9 6 6 6-6\"/>", "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>", "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>", "git-merge": "<circle cx=\"18\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M6 21V9a9 9 0 0 0 9 9\"/>", "arrow-left": "<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>", "arrow-right": "<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>", "rotate-cw": "<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>", "chevron-up": "<path d=\"m18 15-6-6-6 6\"/>"};
+const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const bars = (...w) => w.map((x) => `<div class="bar" style="width:${x}%"></div>`).join('');
+
+const TABS = {
+  today: ['session', 'changes', 'commits', 'files', 'pr1', 'pr2', 'pr3', 'more'],
+  A: ['session', 'activity', 'changes', 'commits', 'files', 'preview', 'pr1', 'pr2', 'pr3', 'more'],
+  B: ['session', 'changes', 'commits', 'files', 'pr1', 'pr2', 'pr3', 'more'],
+};
+const LABEL = {
+  session: 'Session', activity: 'Activity', changes: 'Changes <span class="count">12</span>', commits: 'Commits', files: 'Files',
+  preview: 'Preview <span class="count">:5173</span> <span class="dot green" title="Preview is live"></span>',
+  pr1: `${ic('git-pull-request')}#4688 <span class="ok">${ic('circle-check')}</span>`,
+  pr2: `${ic('git-pull-request')}#4681 <span class="merged">${ic('git-merge')}</span>`,
+  pr3: `${ic('git-pull-request')}#4686 <span class="merged">${ic('git-merge')}</span>`,
+  more: '+2',
+};
+const NAME = { session: 'Session', activity: 'Activity', changes: 'Changes', commits: 'Commits', files: 'Files', preview: 'Preview', pr1: 'PR #4688', pr2: 'PR #4681', pr3: 'PR #4686' };
+
+function sessionBody() {
+  return `<div class="session">
+    <div class="msg user"><div class="who">You</div>Split the council fixes into workers. Group them by file.</div>
+    <div class="msg"><div class="who">Agent</div>Started 27 workers in 6 groups. Three pull requests are open.${bars(92, 78, 85)}</div>
+    <div class="tool">▸ worker spawn · fix(web): keep touch targets 44px</div>
+    <div class="msg"><div class="who">Agent</div>#4688 is green. #4681 and #4686 merged. Which group goes next?${bars(70)}</div>
+    <div class="composer"><span>Reply to the agent…</span><span class="send">Continue</span></div>
+  </div>`;
+}
+function changesBody(compact) {
+  return `<div class="changes" ${compact ? '' : 'style="padding:20px 36px"'}>
+    <div class="bar-row"><b>12 files changed</b><span class="add">+482</span><span class="del">−139</span><span style="margin-left:auto" class="seg"><span class="on">Unified</span><span>Split</span></span></div>
+    <div class="grid">${compact ? '' : `<div class="tree"><span>packages/web/src/</span><span class="sel">run-header.tsx</span><span>run-header.css</span><span>tab-link.tsx</span><span>preview-state.ts</span><span>preview-split.tsx</span><span>task-thread.tsx</span></div>`}
+      <div class="diff"><div class="fh">routes/task-thread/run-header.tsx</div>
+        <div class="ln">  function RunTabs({ run, tab, actions }) {</div>
+        <div class="ln d">-   &lt;SplitViewToggle tab={tab} /&gt;</div>
+        <div class="ln d">-   {previewToggle}</div>
+        <div class="ln a">+   &lt;TabLink to={\`/tasks/\${run.id}/preview\`}&gt;Preview&lt;/TabLink&gt;</div>
+        <div class="ln a">+   &lt;SidePaneSwitch /&gt;</div>
+        <div class="ln">    return (</div>
+        <div class="ln">      &lt;div data-slot="run-tabs"&gt;</div>
+        <div class="ln a">+       {tabs.map(renderTab)}</div>
+        <div class="ln">      &lt;/div&gt;</div>
+      </div></div></div>`;
+}
+function activityBody(page) {
+  return `<div class="activity ${page ? 'page' : ''}">
+    <div><h4>Status</h4><div class="row"><span class="dot amber"></span>Needs you · Continue<span class="r">$21</span></div></div>
+    <div><h4>Workers · 27</h4>
+      <div class="row"><span class="dot violet"></span>touch targets under Compact density<span class="r">running</span></div>
+      <div class="row"><span class="dot amber"></span>Draft PR state from the task's forge<span class="r">needs you</span></div>
+      <div class="row"><span class="dot green"></span>switch track on touch<span class="r">done</span></div>
+      <div class="row"><span class="dot green"></span>Settings layout cues<span class="r">done</span></div>
+      <div class="row"><span class="dot ring"></span>23 more<span class="r"></span></div></div>
+    <div><h4>Waits</h4><div class="row"><span class="dot ring"></span>CI on #4688<span class="r">next check 2 min</span></div></div>
+  </div>`;
+}
+function previewBody() {
+  return `<div class="preview"><div class="ptool">${ic('arrow-left')}${ic('arrow-right')}${ic('rotate-cw')}<div class="addr">localhost:5173/p/repo/tasks</div><span class="btn outline sm">Fit ${ic('chevron-down')}</span><span class="dot green"></span></div>
+    <div class="pstage"><div class="ppage"><div class="b" style="height:22px;width:38%"></div><div class="b" style="height:10px;width:70%"></div><div style="display:flex;gap:10px;flex:1"><div class="b" style="flex:1"></div><div class="b" style="flex:2"></div></div></div></div></div>`;
+}
+function listBody(kind, narrow) {
+  const rows = kind === 'commits'
+    ? [['72fef02a', 'fix(web): keep touch targets 44px under Compact and Ultra density', '2 h'], ['d01fef47', "fix(web): decide the Draft PR state from the task's own project forge", '3 h'], ['c17628ec', 'fix(web): keep the switch track a round-ended stadium on touch', '5 h'], ['98e89d0c', 'fix(web): polish Settings layout cues', '6 h']]
+    : kind === 'files'
+      ? [['src/', 'routes/task-thread/run-header.tsx', ''], ['src/', 'routes/task-thread/run-header.css', ''], ['src/', 'components/tab-link.tsx', ''], ['docs/', 'areas/web-ui.md', '']]
+      : [['CI', 'All checks passed', '8 min'], ['review', 'CodeRabbit: 2 threads resolved', '20 min'], ['body', 'Keeps touch targets at 44 px under every density.', '']];
+  return `<div class="list ${narrow ? 'narrow' : ''}"><div class="ghost-label" style="margin-bottom:8px">${NAME[kind] ?? kind}</div>${rows.map((r) => `<div class="row"><span class="sha">${r[0]}</span><span>${r[1]}</span><span class="r">${r[2]}</span></div>`).join('')}</div>`;
+}
+function viewBody(tab, inPane) {
+  if (tab === 'session') return sessionBody();
+  if (tab === 'changes') return changesBody(inPane);
+  if (tab === 'activity') return activityBody(!inPane);
+  if (tab === 'preview') return previewBody();
+  return listBody(tab.startsWith('pr') ? tab : tab, inPane);
+}
+function menu() {
+  return `<div class="pop menu"><div class="lbl">Task actions</div><div class="it">Notes / handoff</div><div class="it">Open in…</div><div class="it">Copy resume command</div><div class="it">Mark unread</div><div class="it">Pin task</div><hr>
+    <div class="lbl">Webhook · ops-bot</div><div class="it hl">Send a note…</div><div class="it danger">Stop notifying</div><hr><div class="lbl">After done</div><div class="it">Archive when Done</div><div class="it">Auto-merge PR</div></div>`;
+}
+function render(el, s) {
+  const marks = s.marks ? (n, left) => `m${left ? ' m-left' : ''}" data-m="${n}` : () => '';
+  const chip = `<span class="chip ${s.pop === 'act' ? 'open' : ''} ${marks(6, true)}" data-act="chip"><span class="dot amber"></span>Needs you<span class="sep">·</span><span class="fact">Continue</span><span class="sep">·</span><span class="fact">27 workers</span><span class="sep">·</span><span class="fact" style="font-family:'JetBrains Mono',monospace">$21</span>${ic(s.pop === 'act' ? 'chevron-up' : 'chevron-down')}</span>`;
+  const titleActions = s.model === 'today'
+    ? `<span class="btn outline ${marks(3)}"><span class="dot green"></span>Notifying ${ic('chevron-down')}</span><span class="btn ghost icon ${marks(1)}">${ic('ellipsis')}</span>`
+    : `<span class="notify-mark" title="Notifying ops-bot">${ic('send')}</span><span class="btn ghost icon ${s.pop === 'menu' ? 'pressed' : ''}" data-act="menu">${ic('ellipsis')}</span>`;
+  const paneOn = s.pane && s.model === 'A';
+  const sideTab = paneOn && s.tab === 'session' ? (s.last ?? 'changes') : s.tab;
+  const tabs = TABS[s.model].map((t) => {
+    let cls = 'tab';
+    if (paneOn && t === 'session') cls += ' fixed';
+    else if (t === sideTab) cls += ' active';
+    const sep = paneOn && t === 'session' ? '<span class="tab-sep"></span>' : '';
+    return `<span class="${cls}" data-tab="${t}">${LABEL[t]}</span>${sep}`;
+  }).join('');
+  let rowEnd = '';
+  if (s.model === 'today') rowEnd = `<span class="tab-actions"><span class="btn outline ${marks(4, true)}">${ic('panel-right')}Split view</span><span class="btn outline ${marks(5)}" style="margin-right:0">${ic('app-window')}Preview</span></span>`;
+  else rowEnd = `<span class="tab-actions flush"><span class="btn ghost icon-sm ${s.pane ? 'pressed' : ''}" data-act="pane" title="${s.pane ? 'Show Session alone' : 'Show tabs beside Session'}">${ic('panel-right')}</span></span>`;
+  const today2 = s.marks ? `<span class="m" data-m="2" style="position:absolute;right:226px;bottom:-1px;width:1px;height:1px"></span>` : '';
+  let body = '';
+  if (s.bodyH) {
+    if (s.model === 'A' && paneOn) {
+      const w = sideTab === 'activity' ? 400 : 660;
+      body = `<div class="col left">${sessionBody()}</div><div class="col right" style="width:${w}px">${viewBody(sideTab, true)}</div>`;
+    } else if (s.model === 'B' && s.pane) {
+      const pt = s.paneTab ?? 'changes';
+      const seg = ['activity', 'changes', 'preview'].map((t) => `<span class="${t === pt ? 'on' : ''}" data-ptab="${t}">${t === 'preview' ? 'Preview <span class="dot green"></span>' : t === 'changes' ? 'Changes 12' : 'Activity'}</span>`).join('');
+      body = `<div class="col left">${viewBody(s.tab, false)}</div><div class="col right" style="width:${pt === 'activity' ? 400 : 660}px"><div class="pane-head"><span class="seg">${seg}</span><span style="flex:1"></span><span class="btn ghost icon-sm" data-act="pane">${ic('x')}</span></div>${viewBody(pt, true)}</div>`;
+    } else {
+      body = `<div class="col left">${viewBody(sideTab, false)}</div>`;
+    }
+  }
+  const pops = (s.pop === 'menu' ? menu() : '') + (s.pop === 'act' ? `<div class="pop act">${activityBody(false)}</div>` : '') + (s.tip ? `<div class="tip">Show Session alone</div>` : '');
+  el.innerHTML = `<div class="hdr"><div class="title-row"><h1>4639: coordinating cockpit UI council fixes</h1><span class="status-slot">${chip}</span><span class="title-actions">${titleActions}</span></div>
+    <div class="tabs" style="position:relative">${tabs}${rowEnd}${today2}</div>${pops}</div>${s.bodyH ? `<div class="body" style="height:${s.bodyH}px">${body}</div>` : '<div style="height:18px"></div>'}`;
+  el.style.position = 'relative';
+}
+
+const frames = [...document.querySelectorAll('[data-frame]')].map((el) => ({ el, s: JSON.parse(el.dataset.frame) }));
+const fit = () => frames.forEach(({ el }) => { el.style.zoom = el.parentElement.clientWidth / 1360; });
+frames.forEach(({ el, s }) => render(el, s));
+fit(); addEventListener('resize', fit);
+
+/* The prototype: proposal A's rules, nothing else. Only a fixed tab is remembered. */
+const FIXED = ['activity', 'changes', 'commits', 'files', 'preview'];
+const proto = frames.find((f) => f.el.id === 'proto');
+const say = () => {
+  const s = proto.s;
+  const side = s.tab === 'session' ? (s.last ?? 'changes') : s.tab;
+  document.getElementById('proto-state').textContent = s.pane
+    ? `Side pane on: Session on the left, ${NAME[side]} on the right.`
+    : `Side pane off: ${NAME[s.tab]} takes the whole page.`;
+};
+proto.el.addEventListener('click', (event) => {
+  const s = proto.s;
+  const tab = event.target.closest('[data-tab]')?.dataset.tab;
+  const act = event.target.closest('[data-act]')?.dataset.act;
+  if (!tab && !act) { s.pop = undefined; }
+  if (tab && tab !== 'more') {
+    s.pop = undefined;
+    if (s.pane && tab === 'session') { /* fixed */ } else { s.tab = tab; if (FIXED.includes(tab)) s.last = tab; }
+  }
+  if (act === 'pane') {
+    s.pop = undefined;
+    if (s.pane) { s.pane = false; s.tab = 'session'; }
+    else { s.pane = true; if (s.tab === 'session') s.tab = s.last ?? 'changes'; else if (FIXED.includes(s.tab)) s.last = s.tab; }
+  }
+  if (act === 'chip') s.pop = s.pop === 'act' || (s.pane && s.tab === 'activity') ? undefined : 'act'; // the pane already shows Activity
+  if (act === 'menu') s.pop = s.pop === 'menu' ? undefined : 'menu';
+  render(proto.el, s); say();
+});
+say();
+
+const themeBtn = document.getElementById('theme');
+themeBtn.addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme !== 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  themeBtn.textContent = dark ? 'Light mockups' : 'Dark mockups';
+});
+</script>
+</body>
+</html>

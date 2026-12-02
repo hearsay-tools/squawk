@@ -119,7 +119,7 @@ export interface SessionHelperHost {
   workerExecutionStopped(runId: string): boolean;
   executionBlockedByRootFinish(run: RunRecord): boolean;
   agentEnvForStep(runId: string, backend: string, options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' }): Promise<StepProfile>;
-  sessionContextFor(runId: string, state: ActiveRun, stepId: string, openingPrompt: string): SessionContext;
+  sessionContextFor(runId: string, state: ActiveRun, stepId: string, openingPrompt: string, options?: { recordEvent?: boolean }): SessionContext;
   flushAgentInputs(runId: string): boolean;
   resumeParkedRun(runId: string, state: ActiveRun): void;
   noteNoWaitNudgeContent(runId: string, state: ActiveRun, emitting: AgentSession | undefined, event: { type: string; item?: { kind?: string; parentItemId?: string }; late?: true }): void;
@@ -203,15 +203,26 @@ export function launchStale(context: RunModuleContext, host: SessionHelperHost, 
 }
 
 /** A launch's opening message (hearsay-tools/cezarion#1632): the body, the open-waits footer, the
- *  resume context of a Continue's checkpoint, then the session-start context in front. */
+ *  resume context of a Continue's checkpoint, then the session-start context in front. Native
+ *  resumes (`resume: true`) refresh the handoff file on disk and hold the context prefix only as a
+ *  missing-session fallback instead of re-injecting it into the resumed session
+ *  (hearsay-tools/squawk#4690). */
 export function launchOpening(context: RunModuleContext, host: SessionHelperHost,
   runId: string,
   state: ActiveRun,
   stepId: string,
-  launch: { body: string; ciTools: LaunchCiTools; checkpoint?: RunRecord['continuationMessage'] },
+  launch: { body: string; ciTools: LaunchCiTools; checkpoint?: RunRecord['continuationMessage']; resume?: boolean; fallbackForSkill?: boolean },
 ): LaunchOpening {
   const footer = openWaitsFooter(context.store.getRun(runId)?.waits ?? []);
   const prompt = withResumeContext(footer ? `${launch.body}\n\n${footer}` : launch.body, launch.checkpoint);
+  if (launch.resume) {
+    const fallback = host.sessionContextFor(runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false });
+    return {
+      userPrompt: prompt,
+      handoffInjected: false,
+      ...(fallback.prefix ? { resumeFallbackContextPrefix: fallback.prefix } : {}),
+    };
+  }
   const sessionContext = host.sessionContextFor(runId, state, stepId, prompt);
   return { userPrompt: sessionContext.prefix + prompt, handoffInjected: sessionContext.handoffInjected };
 }

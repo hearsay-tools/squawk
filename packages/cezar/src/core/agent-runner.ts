@@ -25,6 +25,9 @@ export interface AgentRunSpec {
   skill?: SkillTrigger;
   /** Continue sends this trigger only when the adapter opens a fresh native session. */
   resumeFallbackSkill?: SkillTrigger;
+  /** Session-start context prefix (`<cezar-context>` blocks + separator) used only when a
+   *  resumed launch falls back to a fresh native session (hearsay-tools/squawk#4690). */
+  resumeFallbackContextPrefix?: string;
   /** Image blocks delivered with the first user message — screenshots pasted
    *  into the new-task form (spec 002's paste path, at task start). */
   images?: ContentBlock[] | undefined;

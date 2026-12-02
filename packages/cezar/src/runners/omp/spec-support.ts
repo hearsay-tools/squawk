@@ -17,6 +17,7 @@ export const OMP_SPEC_SUPPORT: AgentRunSpecSupport = {
   systemPrompt: { honored: true, via: '--append-system-prompt' },
   skill: { honored: true, via: 'RPC prompt /skill:id args' },
   resumeFallbackSkill: { honored: true, via: 'native opening trigger only when bootstrap opens a fresh session' },
+  resumeFallbackContextPrefix: { honored: true, via: 'prepended to the opening RPC prompt only when bootstrap opens a fresh session' },
   userPrompt: { honored: true, via: 'RPC prompt.message' },
   images: { honored: true, via: "RPC prompt.images ({type:'image', data, mimeType})" },
   cwd: { honored: true, via: 'spawn cwd' },

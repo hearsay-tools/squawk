@@ -168,6 +168,7 @@ export const SPEC_FIELD_PROBES: Readonly<Record<AgentRunSpecField, SpecFieldProb
   // Markerless on purpose, so every mock still answers with its default turn.
   skill: { kind: 'boundary', without: {}, with: { skill: { id: 'probe-project', path: '/tmp/probe-project/SKILL.md', args: 'native skill probe' } } },
   resumeFallbackSkill: { kind: 'boundary', without: {}, with: { resumeFallbackSkill: { id: 'probe-project', path: '/tmp/probe-project/SKILL.md', args: 'fallback skill probe' } } },
+  resumeFallbackContextPrefix: { kind: 'boundary', without: {}, with: { resumeFallbackContextPrefix: '<cezar-context id="handoff">\nparity probe fallback context\n</cezar-context>\n\n---\n\n' } },
   userPrompt: { kind: 'boundary', without: {}, with: { userPrompt: 'inspect the working tree, then report' } },
   images: { kind: 'boundary', without: {}, with: { images: [PROBE_IMAGE] } },
   cwd: { kind: SPEC_FIELD_PROBE_KINDS[1] },
