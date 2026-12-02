@@ -38,11 +38,10 @@ const reviewRun = (extra: Partial<ApiRun> = {}): ApiRun => ({
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
-function stubFetch(health: unknown = {}) {
+function stubFetch() {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input)
     if (path === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
-    if (path === '/api/v1/health') return json(health)
     if (path === '/api/v1/providers/status') return json({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] })
     return json({})
   }))
@@ -95,27 +94,6 @@ describe('ReviewStrip', () => {
     // A Button size reaches 44px on touch by itself (docs/areas/web-ui.md § Button sizes); the
     // row's floor only covers plain buttons.
     expect(screen.getByRole('button', { name: 'Accept' }).dataset.buttonSize).toBe('sm')
-  })
-
-  // hearsay-tools/squawk#4665: at review the strip holds the page's only Draft PR, so it gives
-  // the Changes toolbar's reason before the click when the forge cannot open one.
-  it.each([
-    { forge: null, reason: 'Draft PR unavailable — no supported forge remote (GitHub) detected' },
-    { forge: { kind: 'github', available: false, reason: 'gh is not signed in' }, reason: 'Draft PR unavailable — gh is not signed in' },
-  ])('disables Draft PR with the forge reason: $reason', async ({ forge, reason }) => {
-    stubFetch({ forge })
-    renderStrip(<ReviewStrip run={reviewRun()} />)
-    const draftPr = screen.getByRole('button', { name: 'Draft PR' }) as HTMLButtonElement
-    await waitFor(() => expect(draftPr.disabled).toBe(true))
-    expect(draftPr.title).toBe(reason)
-  })
-
-  it('keeps Draft PR enabled when the forge can open one', async () => {
-    stubFetch({ forge: { kind: 'github', available: true } })
-    renderStrip(<ReviewStrip run={reviewRun()} />)
-    const draftPr = screen.getByRole('button', { name: 'Draft PR' }) as HTMLButtonElement
-    await waitFor(() => expect(draftPr.title).toBe('Push the branch and open a draft PR'))
-    expect(draftPr.disabled).toBe(false)
   })
 
   it('hides Accept while finishing is blocked', () => {

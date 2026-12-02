@@ -6,7 +6,7 @@ import { CheckIcon, CopyIcon, GitPullRequestIcon } from '@/components/design-ico
 import { useRef, useState } from 'react'
 
 import { ApiError, continueRun, createRunPr } from '@/api/client'
-import { queryKeys, useHealth } from '@/api/queries'
+import { queryKeys } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { DiffStat } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { Link } from '@/lib/project-router'
-import { draftPrForgeReason } from '@/lib/git-actions'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
 
@@ -278,12 +277,10 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   )
 }
 
-/** Draft PR, or the open PR's link once the record has one. The Changes toolbar leaves Draft PR
- *  to this strip at review (hearsay-tools/squawk#4665), so the strip gives the toolbar's forge
- *  reason before the click. */
+/** Draft PR, or the open PR's link once the record has one. Workspace health describes only the
+ *  boot project, so this control does not read its forge: the server resolves the task's own
+ *  project and refuses with a reason. */
 function DraftPrControl({ run, pending, onDraft }: { run: ApiRun; pending: boolean; onDraft: () => void }) {
-  const health = useHealth()
-  const forgeReason = health.data?.forge === undefined ? undefined : draftPrForgeReason(health.data.forge)
   return isHttpUrl(run.pullRequestUrl) ? (
     // A PR already exists (agent-opened, spotted in the transcript) — a second Draft PR
     // click would open a duplicate. Legacy parity: the link replaces the button.
@@ -306,8 +303,8 @@ function DraftPrControl({ run, pending, onDraft }: { run: ApiRun; pending: boole
       data-slot="review-draft-pr"
       variant="outline"
       size="sm"
-      title={forgeReason ?? 'Push the branch and open a draft PR'}
-      disabled={pending || forgeReason !== undefined}
+      title="Push the branch and open a draft PR"
+      disabled={pending}
       onClick={onDraft}
     >
       <GitPullRequestIcon aria-hidden="true" />
