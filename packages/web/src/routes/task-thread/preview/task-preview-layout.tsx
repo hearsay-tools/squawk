@@ -5,7 +5,9 @@ import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { useHealth, useRun } from '@/api/queries'
+import { useSessionLayoutOwner } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
+import { isTaskSessionPathname } from '@/lib/app-shell-route'
 import { previewAvailable } from '@/lib/capabilities'
 
 import { worktreeRelative } from '../file-links'
@@ -34,7 +36,8 @@ export function TaskPreviewLayout() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
   const location = useLocation()
-  const sessionTab = SESSION_ROUTE.test(location.pathname)
+  const sessionTab = isTaskSessionPathname(location.pathname)
+  useSessionLayoutOwner(sessionTab)
   const enabled = previewAvailable(useHealth().data)
   // One pane per task: another task starts from its own saved pane (hearsay-tools/cezarion#2077),
   // else closed. Only the pane state resets, so moving between tasks never remounts the tab (the
@@ -64,7 +67,6 @@ export function TaskPreviewLayout() {
 }
 
 const REPORT_ROUTE = /\/report\/?$/
-const SESSION_ROUTE = /\/tasks\/[^/]+\/?$/
 const CHANGES_ROUTE = /\/tasks\/[^/]+\/changes\/?$/
 
 /**

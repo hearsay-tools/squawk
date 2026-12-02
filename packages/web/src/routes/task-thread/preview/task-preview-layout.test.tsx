@@ -7,6 +7,8 @@ import { useContext, useEffect, useLayoutEffect } from 'react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
+
 const state = vi.hoisted(() => ({
   preview: true,
   runLoading: false,
@@ -117,8 +119,8 @@ function Tab({ name }: { name: string }) {
   )
 }
 
-function renderAt(path: string) {
-  return render(
+function renderAt(path: string, setOwner?: (active: boolean) => void) {
+  const routes = (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
@@ -128,9 +130,17 @@ function renderAt(path: string) {
           <Route path="commits" element={<Tab name="commits" />} />
           <Route path="report" element={<Tab name="report" />} />
         </Route>
+        <Route path="/p/:projectId/tasks/:id" element={<TaskPreviewLayout />}>
+          <Route index element={<Tab name="session" />} />
+          <Route path="changes" element={<Tab name="changes" />} />
+          <Route path="files" element={<Tab name="files" />} />
+          <Route path="commits" element={<Tab name="commits" />} />
+          <Route path="report" element={<Tab name="report" />} />
+        </Route>
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   )
+  return render(setOwner ? <SessionLayoutOwnerContext.Provider value={setOwner}>{routes}</SessionLayoutOwnerContext.Provider> : routes)
 }
 
 describe('TaskPreviewLayout', () => {
@@ -231,18 +241,21 @@ describe('TaskPreviewLayout', () => {
     expect(document.querySelector('[data-slot="task-main"]')).toBeTruthy()
   })
 
-  it('toggles data-session-layout directly on task-layout and task-split across route changes', () => {
+  it('toggles data-session-layout directly on task-layout and task-split across route changes and releases shell ownership', () => {
     state.preview = false
-    renderAt('/tasks/r1')
+    const setOwner = vi.fn()
+    const view = renderAt('/tasks/r1', setOwner)
     const layout = document.querySelector('[data-slot="task-layout"]')!
     const split = document.querySelector('[data-slot="task-split"]')!
     expect(layout.hasAttribute('data-session-layout')).toBe(true)
     expect(split.hasAttribute('data-session-layout')).toBe(true)
+    expect(setOwner).toHaveBeenLastCalledWith(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'open report' }))
     expect(screen.getByTestId('tab').textContent).toBe('report')
     expect(layout.hasAttribute('data-session-layout')).toBe(false)
     expect(split.hasAttribute('data-session-layout')).toBe(false)
+    expect(setOwner).toHaveBeenLastCalledWith(false)
 
     fireEvent.click(screen.getByRole('button', { name: 'open files' }))
     expect(screen.getByTestId('tab').textContent).toBe('files')
@@ -253,6 +266,19 @@ describe('TaskPreviewLayout', () => {
     expect(screen.getByTestId('tab').textContent).toBe('changes')
     expect(layout.hasAttribute('data-session-layout')).toBe(false)
     expect(split.hasAttribute('data-session-layout')).toBe(false)
+
+    view.unmount()
+    expect(setOwner).toHaveBeenLastCalledWith(false)
+  })
+
+  it.each(['/p/demo/TASKS/r1', '/p/demo/tasks/r1//'])('sets data-session-layout on %s to match React Router', (path) => {
+    state.preview = false
+    const setOwner = vi.fn()
+    renderAt(path, setOwner)
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(setOwner).toHaveBeenLastCalledWith(true)
   })
 
   it('avoids :has([data-route="task-thread"]) in session and preview stylesheets so WebKit cannot stall scroll invalidation', () => {
