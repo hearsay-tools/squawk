@@ -352,9 +352,13 @@ export class ClaudeCliRunner implements AgentRunner {
       onEvent?.({ type: 'note', message: `Claude API retry: API Error:${status}${error}${attempt}` });
     };
 
+    let resolveOpening!: () => void;
+    const openingReady = new Promise<void>(resolve => { resolveOpening = resolve; });
+
     /** Record the reported model and session, mark attempt work, and return the identity. */
     const observeFrame = (msg: ClaudeStreamMessage): string | undefined => {
       if (msg.type === 'system' && msg.subtype === 'init') {
+        resolveOpening();
         reportedModel = typeof msg.model === 'string' && msg.model !== '' ? msg.model : undefined;
         reportedSession = typeof msg.session_id === 'string' && msg.session_id !== '' ? msg.session_id : undefined;
         if (reportedSession && !sessionReported) {
@@ -626,6 +630,7 @@ export class ClaudeCliRunner implements AgentRunner {
 
     const session: AgentSession = {
       result,
+      openingReady,
       sendMessage: content => sendMessage(content, undefined, [], true),
       sendAgentMessage: (content, inputIds = []) => {
         // #505: allowed mid-turn — the CLI steers the line into the running turn.
