@@ -146,10 +146,14 @@ export class FixtureAdapter implements AgentRunner {
       emitUi({ type: 'item.completed', item: { kind: 'tool', id: frame.call.id, name: frame.call.name, toolKind: 'other', title: frame.call.name, status: frame.call.isError ? 'failed' : 'completed', input: frame.call.input, output: frame.call.output } });
     };
 
+    let resolveOpening!: () => void;
+    const openingReady = new Promise<void>(resolve => { resolveOpening = resolve; });
+
     const onFrame = (frame: Frame): void => {
       opts.onActivity?.();
       switch (frame.type) {
         case 'ready':
+          resolveOpening();
           sessionId = frame.sessionId;
           onEvent({ type: 'session', sessionId, resumed: Boolean(spec.resume && spec.sessionId === sessionId) });
           emitUi({ type: 'session.started', sessionId, backend: 'fixture', cwd: spec.cwd });
@@ -219,6 +223,7 @@ export class FixtureAdapter implements AgentRunner {
     const blocksText = (blocks: ContentBlock[]) => blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
     const session: AgentSession = {
       result,
+      openingReady,
       get pid() { return child.pid; },
       get open() { return open; },
       sendMessage(blocks) {

@@ -477,7 +477,11 @@ export class OmpRunner implements AgentRunner {
         onEvent?.({ type: 'note', message });
       }
     };
+    let resolveOpening!: () => void;
+    const openingReady = new Promise<void>(resolve => { resolveOpening = resolve; });
+
     const settleHumanAck = (value: Record<string, unknown>, id: string): void => {
+      if (value.success === true) resolveOpening();
       // `agentInvoked: false` is a prompt OMP finished itself: no agent run follows.
       const runsAgent = !(isRecord(value.data) && value.data.agentInvoked === false);
       const held = humanHeld.get(id);
@@ -702,6 +706,7 @@ export class OmpRunner implements AgentRunner {
 
     const session: AgentSession = {
       result,
+      openingReady,
       // Hold human input while startup awaits get_state so it never precedes the opening prompt.
       sendMessage: (content) =>
         rpcStartup.pending

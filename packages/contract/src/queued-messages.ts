@@ -17,6 +17,8 @@ export const continuationMessageSchema = queuedMessageSchema.extend({
   origin: z.enum(['human', 'lifecycle']).optional(),
   /** An attributed parent message used as the opening prompt, never a human answer. */
   agentInputId: z.uuid().optional(),
+  /** Scheduler-owned wake continuation: Turn 1 delivers owed waits and messages directly (hearsay-tools/squawk#4689). */
+  waitWake: z.literal(true).optional(),
   /** The run's task when this Continue was accepted. A queued Continue repeats the task only
    *  when the human edited it while waiting (hearsay-tools/squawk#3882). */
   task: z.string().optional(),

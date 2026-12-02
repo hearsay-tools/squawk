@@ -6,7 +6,7 @@ import { chargesBudget, chargesBudgetMessage, resolvedWaits, waitInputId } from 
 /** Facts read when the harness acknowledges its current flight, before its single commit.
  *  Retired markers are cleared here in the same order as the original acknowledgement path. */
 export function analyseAcknowledgedInput(runId: string, state: ActiveRun,
-  flight: NonNullable<ActiveRun['inputState']['agentInputFlight']>, inputIds: readonly string[],
+  flight: { admittedWake?: boolean | undefined; wakeReserved?: boolean | undefined }, inputIds: readonly string[],
   store: RunLookup, admitted: ReadonlySet<string>, owesWake: (run: RunRecord) => boolean) {
   const queue = store.getRun(runId)?.agentInputs ?? [];
   if (!queue.some(input => inputIds.includes(input.id) && !input.deliveredAt)) return undefined;

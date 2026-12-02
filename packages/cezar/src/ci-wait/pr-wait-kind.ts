@@ -39,7 +39,6 @@ export const PR_WAIT_ROW: BuiltInWaitKindRow<'pr'> = {
   ...waitSelectors('pr'),
   capNote: (wait, maxAutoContinues) => `automatic ${WAIT_KINDS.timer.monitoring(wait) ? 'monitoring' : 'timer'} wake-up cap reached (${maxAutoContinues}); timer ${wait.id} cancelled`,
   deliveryLabel: () => [],
-  sessionlessPrompt: { priority: 0, text: `Resume to receive the queued CI observation. End this opening turn so Squawk can deliver it; do not poll CI.` },
   summary: wait => { const pr = wait as PrWaitEntry; return clipWaitSummary(`${PR_UNTIL_TEXT[pr.until].summary} ${pr.repository}#${pr.prNumber}`); },
   resultText: wait => { const pr = wait as PrWaitEntry; return PR_UNTIL_TEXT[pr.until].resultText(pr); },
   footerItem: wait => { const pr = wait as PrWaitEntry; return `${PR_UNTIL_TEXT[pr.until].footer} wait ${pr.id} for ${pr.repository}#${pr.prNumber}, deadline ${pr.deadline}`; },

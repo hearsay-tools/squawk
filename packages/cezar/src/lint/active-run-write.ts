@@ -40,10 +40,10 @@ const OWNER_GROUPS: Record<string, OwnerGroup> = {
     slot: "inputState",
     owner: "input-delivery.ts",
     factory: "createInputGroup",
-    types: ["InputGroup", "InputFlight", "DeliveryAttempt", "ReadonlySetView"],
+    types: ["InputGroup", "InputFlight", "DeliveryAttempt", "OpeningWake", "ReadonlySetView"],
     getters: ["inputState"],
-    bindings: ["inputState", "agentInputFlight", "inputDelivery", "unreadInputIds", "consumedBeforeAck", "bundledInputIds", "turnOpenerIds", "retiredInFlight", "unreadRetried", "inputIds"],
-    fields: ["inputState", "agentInputError", "agentInputFlight", "inputDelivery", "unreadInputIds", "consumedBeforeAck", "bundledInputIds", "turnOpenerIds", "retiredInFlight", "unreadInputTimer", "unreadRetried", "heldHumanInputTimer", "heldHumanInputSince", "heldHumanInputExpired", "openingAnswerAskSeq", "openingAgentInputId", "writingInput", "deliveryAttempt", "session", "inputIds", "outcome", "settled", "wakeReserved", "admittedWake", "mode", "consumption", "via", "length", "size"],
+    bindings: ["inputState", "agentInputFlight", "inputDelivery", "unreadInputIds", "consumedBeforeAck", "bundledInputIds", "turnOpenerIds", "retiredInFlight", "unreadRetried", "openingWake", "inputIds"],
+    fields: ["inputState", "agentInputError", "agentInputFlight", "inputDelivery", "unreadInputIds", "consumedBeforeAck", "bundledInputIds", "turnOpenerIds", "retiredInFlight", "unreadInputTimer", "unreadRetried", "heldHumanInputTimer", "heldHumanInputSince", "heldHumanInputExpired", "openingAnswerAskSeq", "openingAgentInputId", "openingWake", "writingInput", "deliveryAttempt", "session", "inputIds", "outcome", "settled", "wakeReserved", "admittedWake", "refusal", "mode", "consumption", "via", "length", "size"],
   },
   session: {
     slot: "liveSession",

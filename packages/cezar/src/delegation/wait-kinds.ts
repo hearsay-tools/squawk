@@ -228,7 +228,6 @@ export const WORKER_WAIT_ROW: BuiltInWaitKindRow<'worker'> = {
   ...waitSelectors('worker'),
   capNote: (wait, maxAutoContinues) => `automatic ${WAIT_KINDS.timer.monitoring(wait) ? 'monitoring' : 'timer'} wake-up cap reached (${maxAutoContinues}); timer ${wait.id} cancelled`,
   deliveryLabel: () => [],
-  sessionlessPrompt: { priority: 1, text: `Resume to receive the queued worker wait result. End this opening turn so Squawk can deliver it.` },
   summary: wait => { const worker = wait as WorkerWaitEntry; return clipWaitSummary(`${worker.requestIds ? 'request' : 'worker'} wait on ${workerTargetPhrase(worker)}`); },
   resultText: (wait, workerStatus) => workerWaitResultText(wait as WorkerWaitEntry, workerStatus),
   // Squawk's completion wait has no deadline (hearsay-tools/cezarion#1301).
@@ -264,7 +263,6 @@ export const PEER_WAIT_ROW: BuiltInWaitKindRow<'peer'> = {
   ...waitSelectors('peer'),
   capNote: (wait, maxAutoContinues) => `automatic ${wait.kind} wake-up cap reached (${maxAutoContinues}); ${wait.kind} wait ${wait.id} cancelled`,
   deliveryLabel: () => [{ priority: 3, text: 'peer' }],
-  sessionlessPrompt: { priority: 3, text: `Resume to receive the queued timer result. End this opening turn so Squawk can deliver it.` },
   summary: wait => clipWaitSummary(`peer wait on ${peerTargetPhrase(wait as PeerWaitEntry)}`),
   resultText: wait => peerWaitResultText(wait as PeerWaitEntry),
   footerItem: wait => { const peer = wait as PeerWaitEntry; return `peer wait ${peer.id} on ${peerTargetPhrase(peer)}, deadline ${peer.deadline}`; },

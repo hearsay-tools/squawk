@@ -297,9 +297,13 @@ export class PiRunner implements AgentRunner {
       humanPromptRead: settleHumanPromptRead,
     };
 
+    let resolveOpening!: () => void;
+    const openingReady = new Promise<void>(resolve => { resolveOpening = resolve; });
+
     // Human prompts carry no id, so acks answer them in write order. A second ack for
     // a prompt pi already answered (a late steer re-run) finds no ack outstanding.
     const settleHumanAck = (value: Record<string, unknown>): void => {
+      if (value.success === true) resolveOpening();
       const held = humanPromptAcks > 0 ? humanHeld.find(entry => !entry.acked) : undefined;
       humanPromptAcks = Math.max(0, humanPromptAcks - 1);
       if (held && value.success === false) rpcInput.forgetSkillPrompt(held.id);
@@ -427,6 +431,7 @@ export class PiRunner implements AgentRunner {
 
     const session: AgentSession = {
       result,
+      openingReady,
       // Hold human input while startup awaits get_state so it never precedes the opening prompt.
       sendMessage: (content) =>
         startup.pending

@@ -36,6 +36,8 @@ function contentBlocks(content: readonly ContentBlock[]): Record<string, unknown
 /** Owns process lifetime. AcpSession owns wire parsing and outstanding native requests. */
 export class AntigravitySession implements AgentSession {
   readonly result: Promise<AgentRunResult>;
+  private resolveOpening!: () => void;
+  readonly openingReady = new Promise<void>(resolve => { this.resolveOpening = resolve; });
   private readonly runtime;
   private readonly launch: AntigravityLaunch;
   private readonly child;
@@ -257,7 +259,7 @@ export class AntigravitySession implements AgentSession {
     const grant = this.spec.toolGrant;
     if (grant.kind !== 'unset' && !grant.tools.includes('Read')) this.emit({ type: 'note', message: 'Antigravity reads files without asking for permission; this step\'s tool grant does not include Read, but it cannot stop native file reads.' });
     this.ready = true;
-    void this.submit(this.opening()).catch(error => this.fail(error));
+    void this.submit(this.opening()).then(() => this.resolveOpening(), error => this.fail(error));
     this.options.onAgentInputReady?.();
   }
   /** A session the CLI cannot reopen (one the retired registry server saved, or a removed

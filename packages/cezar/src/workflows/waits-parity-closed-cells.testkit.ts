@@ -5,6 +5,7 @@ import { waitPartDescribers, prompted, workerWaits, parkedOn, viaOf, gated, retr
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_SESSION_CLOSED_ERROR, WAKE_DELIVERY_CAP_NOTE, COMPLETION_NUDGE_NOTE, REFUSAL_DISCARDED_NOTE, WORKER_FALLBACK_QUESTION, NO_WAIT_NUDGE_NOTE, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_REPLY_NOTE, MAX_AUTO_CONTINUES } from './run.ts';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it as registerTest, expect, onTestFinished } from 'vitest';
 import { WAIT_VIA, WAIT_SOURCE } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -15,7 +16,7 @@ import { until, timeline, store, manager, semaphore, eventCheckpoint, root, rest
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import { withHeldAck } from '../core/owned-input-delivery.testkit.ts';
-import { MESSAGE_WAKE_OPENING, toolCall, thenSay } from './waits-parity.testkit.ts';
+import { gate, toolCall, thenSay } from './waits-parity.testkit.ts';
 import { NO_WAIT_NUDGE } from './turn-end.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
@@ -35,21 +36,57 @@ function expectDeliveryCap(id: string) {
   expect(store.eventLog.readEvents(id).filter(event => event.type === 'note' && event.message === WAKE_DELIVERY_CAP_NOTE), timeline(id)).toHaveLength(1);
 }
 
-async function refusalDeliveryBound(runner: string, id: string, cell: string, closed: () => number) {
+/** Hold Turn 1 of a sessionless refusal continuation open before `turn-end` so `session.end()`
+ *  closes it cleanly without delivering the refusal, then restore `reply` for subsequent spawns
+ *  (hearsay-tools/squawk#4689). Runners whose prompt response ends the turn (`promptResponseEndsTurn`,
+ *  ACP) cannot hold open on `mock:ack-only` and instead gate the tool turn until `open()` or EOF. */
+function holdRefusalTurns(runner: string, reply?: string) {
+  const previous = process.env.CEZ_MOCK_COMPLETION_REPLY;
+  const restore = () => {
+    if (reply !== undefined) process.env.CEZ_MOCK_COMPLETION_REPLY = reply;
+    else if (previous === undefined) delete process.env.CEZ_MOCK_COMPLETION_REPLY;
+    else process.env.CEZ_MOCK_COMPLETION_REPLY = previous;
+  };
+  if (runnerDefinition(runner).mock.promptResponseEndsTurn) {
+    const path = join(root, `hold-refusal-${randomUUID()}`);
+    process.env.CEZ_MOCK_COMPLETION_REPLY = `${gate(path)} ${reply ?? refusedDoneReply()}`;
+    return {
+      releaseNext: restore,
+      open: () => { restore(); writeFileSync(path, ''); },
+    };
+  }
+  process.env.CEZ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
+  return { releaseNext: restore, open: restore };
+}
+
+async function closeHeldRefusalAttempts(
+  runner: string,
+  id: string,
+  cell: string,
+  refusal: string,
+  count = MAX_WAKE_DELIVERY_ATTEMPTS,
+  after = 0,
+  beforeLastClose?: () => void,
+) {
+  await refusalStep(runner, id, `${cell}: refusal queued`, () =>
+    store.getRun(id)?.agentInputs?.some(input => input.purpose === 'completion-refusal') === true);
+  for (let attempt = 1; attempt <= count; attempt++) {
+    await refusalStep(runner, id, `${cell}: retry ${attempt} native admission`, () =>
+      prompted(runner, refusal).length >= after + attempt && manager.isActive(id));
+    if (attempt === count) beforeLastClose?.();
+    sessionOf(id).end();
+    if (attempt < count) {
+      await refusalStep(runner, id, `${cell}: retry ${attempt} delivery checkpoint`, () =>
+        (store.getRun(id)?.waitDeliveryFailures ?? 0) >= attempt || prompted(runner, refusal).length > after + attempt);
+    }
+  }
+}
+
+async function refusalDeliveryBound(runner: string, id: string, cell: string, refusal: string) {
   const failed = () => store.getRun(id)?.status === 'failed' && !manager.isActive(id);
   // bound: each existing 15 s guard covers one durable queue write, native admission, close,
   // or retry checkpoint. Three fresh mock processes no longer share one launch budget.
-  await refusalStep(runner, id, `${cell}: refusal queued`, () =>
-    store.getRun(id)?.agentInputs?.some(input => input.purpose === 'completion-refusal') === true);
-  for (let attempt = 1; attempt <= MAX_WAKE_DELIVERY_ATTEMPTS; attempt++) {
-    await refusalStep(runner, id, `${cell}: retry ${attempt} native admission`, () => prompted(runner, MESSAGE_WAKE_OPENING).length >= attempt);
-    await refusalStep(runner, id, `${cell}: retry ${attempt} session close`, () => closed() >= attempt);
-    if (attempt < MAX_WAKE_DELIVERY_ATTEMPTS) {
-      // The counter clears at the cap. A later native admission also proves this retry was admitted.
-      await refusalStep(runner, id, `${cell}: retry ${attempt} delivery checkpoint`, () =>
-        (store.getRun(id)?.waitDeliveryFailures ?? 0) >= attempt || prompted(runner, MESSAGE_WAKE_OPENING).length > attempt || failed());
-    }
-  }
+  await closeHeldRefusalAttempts(runner, id, cell, refusal, MAX_WAKE_DELIVERY_ATTEMPTS);
   await refusalStep(runner, id, `${cell}: delivery cap and inactive`, failed);
   expectDeliveryCap(id);
 }
@@ -107,67 +144,50 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
           if (delegation.role !== 'root') throw Error('root fixture');
           store.commitDelegation([{ id: p.id, delegation: { ...delegation, finishRequestedAt: new Date().toISOString() } }]);
         }
-        let closing = true;
-        let closed = 0;
-        const closeAtTurnEnd = ({ runId, event }: { runId: string; event: { type: string } }) => {
-          if (runId === p.id && event.type === 'turn-end' && closing && refusals().some(input => !input.deliveredAt)) {
-            closed++;
-            sessionOf(p.id).end();
-          }
-        };
-        const stopCloseAtTurnEnd = store.lifecycle.subscribe({ 'run.event': closeAtTurnEnd });
-        try {
-          sessionOf(p.id).end();
-          await refusalDeliveryBound(runner, p.id, 'U22c', () => closed);
-          // Each attempt is a scheduler continuation that closed before the refusal reached it.
-          expect(prompted(runner, MESSAGE_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
-          expect(prompted(runner, refusal)).toEqual([]);
-          expect(refusals()).toEqual([expect.objectContaining({ source: 'lifecycle' })]);
-          expect(refusals()[0]!.deliveredAt).toBeUndefined();
-          expect(nudgeNotes(p.id)).toHaveLength(1);
-          expect(store.getRun(p.id)?.automaticWakes).toBe(wakes + 1);
-          expect(retryClock.pending).toBe(0);
-          expect(store.getRun(p.id)?.delegation).not.toHaveProperty('finishRequestedAt');
-          closing = false;
-          expect(manager.continueRun(p.id, { text: 'go on' })).toEqual({ ok: true });
-          await refusalStep(runner, p.id, 'U22c: Continue native refusal receipt', () => prompted(runner, refusal).length > 0);
-          await refusalStep(runner, p.id, 'U22c: Continue delivery checkpoint', () => refusals()[0]?.deliveredAt !== undefined);
-          expect(prompted(runner, refusal)).toHaveLength(1);
-          expect(refusals()).toHaveLength(1);
-          await refusalStep(runner, p.id, 'U22c: Continue final park', () => store.getRun(p.id)?.status === 'waiting');
-        } finally {
-          stopCloseAtTurnEnd();
-        }
+        const hold = holdRefusalTurns(runner);
+        sessionOf(p.id).end();
+        await refusalDeliveryBound(runner, p.id, 'U22c', refusal);
+        // Each attempt is a scheduler continuation carrying the refusal on Turn 1 that closed before Turn 1 ended.
+        expect(prompted(runner, refusal)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+        expect(prompted(runner, 'Resume to receive')).toEqual([]);
+        expect(refusals()).toEqual([expect.objectContaining({ source: 'lifecycle' })]);
+        expect(refusals()[0]!.deliveredAt).toBeUndefined();
+        expect(nudgeNotes(p.id)).toHaveLength(1);
+        expect(store.getRun(p.id)?.automaticWakes).toBe(wakes + 1);
+        expect(retryClock.pending).toBe(0);
+        expect(store.getRun(p.id)?.delegation).not.toHaveProperty('finishRequestedAt');
+        hold.open();
+        expect(manager.continueRun(p.id, { text: 'go on' })).toEqual({ ok: true });
+        await refusalStep(runner, p.id, 'U22c: Continue native refusal receipt', () => prompted(runner, refusal).length > MAX_WAKE_DELIVERY_ATTEMPTS);
+        await refusalStep(runner, p.id, 'U22c: Continue delivery checkpoint', () => refusals()[0]?.deliveredAt !== undefined);
+        expect(prompted(runner, refusal)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS + 1);
+        expect(refusals()).toHaveLength(1);
+        await refusalStep(runner, p.id, 'U22c: Continue final park', () => store.getRun(p.id)?.status === 'waiting');
       });
     }
 
     it(`${runner} U22f a refusal whose reopened session closes once counts the failure, and its delivery clears it`, async () => {
       retryAtOnce();
-      process.env.CEZ_MOCK_COMPLETION_REPLY = refusedDoneReply();
+      const hold = holdRefusalTurns(runner, refusedDoneReply());
       const { p, w } = await parentWithWorker(runner);
       const refusal = `Workers are still live: ${w.id}.`;
       const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];
-      let closes = 1;
-      const closeOnce = ({ runId, event }: { runId: string; event: { type: string } }) => {
-        if (runId !== p.id || event.type !== 'turn-end' || !closes || !refusals().some(input => !input.deliveredAt)) return;
-        closes--;
-        sessionOf(p.id).end();
-      };
       // With no backoff the retry delivers at once and clears the count, so a poll can miss it: the
       // store's own writes record that it was counted.
       let counted = false;
       const countOnce = (run: RunRecord) => { if (run.id === p.id && run.waitDeliveryFailures === 1) counted = true; };
-      const stopCloseOnce = store.lifecycle.subscribe({ 'run.event': closeOnce });
       const stopCountOnce = onRunWrite(store.lifecycle, countOnce);
       try {
         sessionOf(p.id).end();
+        await closeHeldRefusalAttempts(runner, p.id, 'U22f', refusal, 1, 0, () => hold.releaseNext());
         await until(() => counted);
-        await until(() => prompted(runner, refusal).length > 0 && parkedOnWorkersTimer(p.id) && refusals()[0]?.deliveredAt !== undefined);
+        hold.open();
+        await until(() => prompted(runner, refusal).length >= 2 && parkedOnWorkersTimer(p.id) && refusals()[0]?.deliveredAt !== undefined);
         expect(refusals()).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
-        expect(prompted(runner, MESSAGE_WAKE_OPENING)).toHaveLength(2);
+        expect(prompted(runner, refusal)).toHaveLength(2);
+        expect(prompted(runner, 'Resume to receive')).toEqual([]);
         expect(store.getRun(p.id)?.waitDeliveryFailures).toBeUndefined();
       } finally {
-        stopCloseOnce();
         stopCountOnce();
       }
     });
@@ -192,50 +212,49 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         }
         retryAtOnce();
         const silence = variant === 'silent' ? silenceRefusals() : undefined;
-        if (variant === 'closing') process.env.CEZ_MOCK_COMPLETION_REPLY = refusedDoneReply();
+        const hold = variant === 'closing' ? holdRefusalTurns(runner, refusedDoneReply()) : undefined;
         const opening = heldOpening ? closeAtOpeningPark(release) : undefined;
         const [{ p, w }] = await Promise.all([parentWithWorker(runner, 'U22k'), opening && silence!.expireReply()]);
         // The aborted nudge carried no input: the close charged nothing and failed nothing.
         if (opening) expectOpeningClosedClean(p.id, opening());
         const refusal = `Workers are still live: ${w.id}.`;
         const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];
-        let closes = MAX_WAKE_DELIVERY_ATTEMPTS;
-        const closeAtTurnEnd = ({ runId, event }: { runId: string; event: { type: string } }) => {
+        sessionOf(p.id).end();
+        await refusalDeliveryBound(runner, p.id, 'U22k', refusal);
+        expect(prompted(runner, refusal)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+        expect(prompted(runner, 'Resume to receive')).toEqual([]);
+        expect(refusals()).toHaveLength(1);
+        expect(refusals()[0]!.deliveredAt).toBeUndefined();
+        const beforeContinue = prompted(runner, refusal).length;
+        let closes = variant === 'closing' ? 1 : 0;
+        const closeContinueAtTurnEnd = ({ runId, event }: { runId: string; event: { type: string } }) => {
           if (runId !== p.id || event.type !== 'turn-end' || !closes || !refusals().some(input => !input.deliveredAt)) return;
           closes--;
           sessionOf(p.id).end();
         };
-        const stopCloseAtTurnEnd = store.lifecycle.subscribe({ 'run.event': closeAtTurnEnd });
-        onTestFinished(() => { stopCloseAtTurnEnd(); });
-        sessionOf(p.id).end();
-        await refusalDeliveryBound(runner, p.id, 'U22k', () => MAX_WAKE_DELIVERY_ATTEMPTS - closes);
-        expect(prompted(runner, MESSAGE_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
-        expect(refusals()).toHaveLength(1);
-        expect(refusals()[0]!.deliveredAt).toBeUndefined();
-        if (variant === 'closing') closes = 1;
+        const stopCloseContinue = store.lifecycle.subscribe({ 'run.event': closeContinueAtTurnEnd });
+        onTestFinished(() => { stopCloseContinue(); });
+        hold?.open();
         expect(manager.continueRun(p.id, { text: 'go on' })).toEqual({ ok: true });
         if (variant === 'closing') {
           await refusalStep(runner, p.id, 'U22k: Continue session close', () => closes === 0);
-          await refusalStep(runner, p.id, 'U22k: Continue retry native admission', () => prompted(runner, MESSAGE_WAKE_OPENING).length > MAX_WAKE_DELIVERY_ATTEMPTS);
         }
-        await refusalStep(runner, p.id, 'U22k: Continue native refusal receipt', () => prompted(runner, refusal).length > 0);
+        await refusalStep(runner, p.id, 'U22k: Continue native refusal receipt', () => prompted(runner, refusal).length > beforeContinue);
         // The prompt record and the reply bound can both precede the native ACK that writes
         // `deliveredAt` (OpenCode's HTTP reply): wait for that checkpoint before the bound fires.
         await refusalStep(runner, p.id, 'U22k: Continue delivery checkpoint', () => refusals()[0]?.deliveredAt !== undefined);
         if (variant === 'silent') {
-          await silence!(runner, refusal);
+          await silence!(runner, refusal, { after: beforeContinue });
           await refusalStep(runner, p.id, 'U22k: Continue no-reply final park', () => noReplyNotes(p.id).length === 1 && gated(p.id));
           expect(humanOpen(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] })]);
           expect(semaphore.busy()).toBe(0);
         } else {
           // The reply's done is refused by the tool, and its turn end parks on the live workers' timer.
-          await refusalStep(runner, p.id, 'U22k: Continue final park', () => prompted(runner, refusal).length > 0 && parkedOnWorkersTimer(p.id));
+          await refusalStep(runner, p.id, 'U22k: Continue final park', () => prompted(runner, refusal).length > beforeContinue && parkedOnWorkersTimer(p.id));
           expect(closes).toBe(0);
-          // The Continue's session closed first: one more scheduler continuation delivered it.
-          expect(prompted(runner, MESSAGE_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS + 1);
           expect(store.getRun(p.id)?.waitDeliveryFailures).toBeUndefined();
         }
-        expect(prompted(runner, refusal)).toHaveLength(1);
+        expect(prompted(runner, refusal)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS + 1);
         expect(refusals()).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
         expect(nudgeNotes(p.id)).toHaveLength(1);
       };
@@ -243,72 +262,52 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         heldOpening ? withHeldAck(runner, cell, NO_WAIT_NUDGE.slice(0, 40)) : cell(() => {}));
 
       it(`${runner} U22r after a restart, a refusal queued for a closed session is delivered ${how}`, async () => {
-        const exercise = async (releaseAck: () => void) => {
-          if (variant === 'silent' && exemptionFor('U22s', runner)) {
-            expect(exemptionFor('U22s', runner)?.kind).toBe('capability-absent');
-            if (runnerDefinition(runner).mock.promptResponseEndsTurn) await assertPromptResponseCompletion(runner);
-            return;
-          }
-          let silence = variant === 'silent' ? silenceRefusals() : undefined;
-          if (variant === 'closing') process.env.CEZ_MOCK_COMPLETION_REPLY = refusedDoneReply();
-          const { p, w } = await parentWithWorker(runner);
-          const refusal = `Workers are still live: ${w.id}.`;
-          const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];
-          // The disk as the refusal was queued and charged, before any session took it: a crash there.
-          let disk: ReturnType<typeof readPersistedRuns> | undefined, events: Map<string, string> | undefined;
-          const capture = ({ runId, event }: { runId: string; event: { type: string; message?: unknown } }) => {
-            if (runId !== p.id || disk || event.type !== 'note' || !String(event.message).startsWith(COMPLETION_NUDGE_NOTE)) return;
-            events = eventCheckpoint();
-            disk = readPersistedRuns(join(root, '.ai/cezar'));
-          };
-          const stopCapture = store.lifecycle.subscribe({ 'run.event': capture });
-          sessionOf(p.id).end();
-          await until(() => disk !== undefined);
-          stopCapture();
-          let closes = variant === 'closing' ? 1 : 0;
-          const closeOnce = ({ runId, event }: { runId: string; event: { type: string } }) => {
-            if (runId !== p.id || event.type !== 'turn-end' || !closes || !refusals().some(input => !input.deliveredAt)) return;
-            closes--;
-            sessionOf(p.id).end();
-          };
-          await restart(false, disk, events);
-          // The old manager may have reached a mock before it stopped: count from here.
-          const before = prompted(runner, refusal).length;
-          // Recovery reopens the run through the scheduler; its first turn end is a mock round trip away.
-          const stopCloseOnce = store.lifecycle.subscribe({ 'run.event': closeOnce });
-          onTestFinished(() => { stopCloseOnce(); });
-          if (variant === 'silent') silence = silenceRefusals();
-          else retryAtOnce();
-          expect(refusals()).toEqual([expect.objectContaining({ source: 'lifecycle' })]);
-          if (variant === 'silent') {
-            await silence!(runner, refusal, { after: before });
-            await until(() => noReplyNotes(p.id).length === 1 && gated(p.id));
-            if (httpAck) expect(refusals()[0]!.deliveredAt).toBeUndefined();
-            expect(humanOpen(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] })]);
-            expect(semaphore.busy()).toBe(0);
-            releaseAck();
-            if (httpAck) {
-              await until(() => refusals().some(input => !!input.deliveredAt));
-              await silence!(runner, refusal, { after: before });
-            }
-            // The reply bound can beat the native ACK. Its human gate alone does not prove
-            // delivery committed; the late ACK resumes wake bookkeeping and re-arms that bound.
-            checkpoint('u22r-refusal-delivered-and-reparked');
-            await until(() => refusals().some(input => !!input.deliveredAt) && gated(p.id));
-            expect(humanOpen(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] })]);
-            expect(semaphore.busy()).toBe(0);
-          } else {
-            await until(() => prompted(runner, refusal).length > before && parkedOnWorkersTimer(p.id) && refusals().some(input => !!input.deliveredAt));
-            expect(closes).toBe(0);
-            expect(store.getRun(p.id)?.waitDeliveryFailures).toBeUndefined();
-          }
-          expect(prompted(runner, refusal).length - before).toBe(1);
-          expect(refusals()).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
-          expect(nudgeNotes(p.id)).toHaveLength(1);
+        if (variant === 'silent' && exemptionFor('U22s', runner)) {
+          expect(exemptionFor('U22s', runner)?.kind).toBe('capability-absent');
+          if (runnerDefinition(runner).mock.promptResponseEndsTurn) await assertPromptResponseCompletion(runner);
+          return;
+        }
+        let silence = variant === 'silent' ? silenceRefusals() : undefined;
+        const hold = variant === 'closing' ? holdRefusalTurns(runner, refusedDoneReply()) : undefined;
+        const { p, w } = await parentWithWorker(runner);
+        const refusal = `Workers are still live: ${w.id}.`;
+        const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];
+        // The disk as the refusal was queued and charged, before any session took it: a crash there.
+        let disk: ReturnType<typeof readPersistedRuns> | undefined, events: Map<string, string> | undefined;
+        const capture = ({ runId, event }: { runId: string; event: { type: string; message?: unknown } }) => {
+          if (runId !== p.id || disk || event.type !== 'note' || !String(event.message).startsWith(COMPLETION_NUDGE_NOTE)) return;
+          events = eventCheckpoint();
+          disk = readPersistedRuns(join(root, '.ai/cezar'));
         };
-        if (httpAck && variant === 'silent') {
-          await withHeldAck(runner, exercise, 'mock:ack-only');
-        } else await exercise(() => {});
+        const stopCapture = store.lifecycle.subscribe({ 'run.event': capture });
+        sessionOf(p.id).end();
+        await until(() => disk !== undefined);
+        stopCapture();
+        // Install the post-restart silence clock before restart so it captures the Turn 1 reply timer.
+        if (variant === 'silent') silence = silenceRefusals();
+        else retryAtOnce();
+        const before = prompted(runner, refusal).length;
+        await restart(false, disk, events);
+        expect(refusals()).toEqual([expect.objectContaining({ source: 'lifecycle' })]);
+        if (variant === 'silent') {
+          await silence!(runner, refusal, { after: before });
+          await until(() => noReplyNotes(p.id).length === 1 && gated(p.id));
+          checkpoint('u22r-refusal-delivered-and-reparked');
+          await until(() => refusals().some(input => !!input.deliveredAt) && gated(p.id));
+          expect(humanOpen(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] })]);
+          expect(semaphore.busy()).toBe(0);
+          expect(prompted(runner, refusal).length - before).toBe(1);
+        } else {
+          await closeHeldRefusalAttempts(runner, p.id, 'U22r', refusal, 1, before, () => hold!.releaseNext());
+          await until(() => (store.getRun(p.id)?.waitDeliveryFailures ?? 0) >= 1 || prompted(runner, refusal).length >= before + 2);
+          hold!.open();
+          await until(() => prompted(runner, refusal).length >= before + 2 && parkedOnWorkersTimer(p.id) &&
+            refusals().some(input => !!input.deliveredAt) && store.getRun(p.id)?.waitDeliveryFailures === undefined);
+          expect(prompted(runner, refusal).length - before).toBe(2);
+        }
+        expect(prompted(runner, 'Resume to receive')).toEqual([]);
+        expect(refusals()).toEqual([expect.objectContaining({ deliveredAt: expect.any(String) })]);
+        expect(nudgeNotes(p.id)).toHaveLength(1);
       });
     }
 
@@ -316,29 +315,23 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
     // discards the run's waits, so a Continue after it never delivers a stale refusal.
     it(`${runner} U22x Stop retires a refusal a closed session still owes, and Continue does not deliver it`, async () => {
       retryAtOnce();
+      const hold = holdRefusalTurns(runner);
       const { p, w } = await parentWithWorker(runner, 'U22x');
       const refusal = `Workers are still live: ${w.id}.`;
       const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];
-      let closes = MAX_WAKE_DELIVERY_ATTEMPTS;
-      const closeAtTurnEnd = ({ runId, event }: { runId: string; event: { type: string } }) => {
-        if (runId !== p.id || event.type !== 'turn-end' || !closes || !refusals().some(input => !input.deliveredAt)) return;
-        closes--;
-        sessionOf(p.id).end();
-      };
-      const stopCloseAtTurnEnd = store.lifecycle.subscribe({ 'run.event': closeAtTurnEnd });
-      onTestFinished(() => { stopCloseAtTurnEnd(); });
       sessionOf(p.id).end();
-      await refusalDeliveryBound(runner, p.id, 'U22x', () => MAX_WAKE_DELIVERY_ATTEMPTS - closes);
+      await refusalDeliveryBound(runner, p.id, 'U22x', refusal);
       expect(refusals()).toEqual([expect.objectContaining({ purpose: 'completion-refusal' })]);
       expect(refusals()[0]!.deliveredAt).toBeUndefined();
       expect(manager.cancel(p.id)).toBe(true);
       expect(refusals()).toEqual([]);
       expect(store.getRun(p.id)?.status).toBe('failed');
       expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'note' && event.message === REFUSAL_DISCARDED_NOTE)).toHaveLength(1);
+      hold.open();
       expect(manager.continueRun(p.id, { text: 'go on' })).toEqual({ ok: true });
       await refusalStep(runner, p.id, 'U22x: Continue native receipt', () => prompted(runner, 'go on').length > 0);
       await refusalStep(runner, p.id, 'U22x: Continue final park', () => prompted(runner, 'go on').length > 0 && store.getRun(p.id)?.status === 'waiting');
-      expect(prompted(runner, refusal)).toHaveLength(0);
+      expect(prompted(runner, refusal)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
       expect(nudgeNotes(p.id)).toHaveLength(1);
     });
 

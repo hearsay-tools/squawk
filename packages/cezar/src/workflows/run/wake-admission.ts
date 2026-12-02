@@ -10,7 +10,6 @@ import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { rootsAwaitingPeer } from '../../delegation/conversations.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
-import { sessionlessWakePrompt } from '../run-scheduling.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitResultText } from '../waits.ts';
 import { runsAwaitingPeer } from '../wait-scope.ts';
@@ -274,10 +273,15 @@ export class WakeAdmission {
   }
 
   queueSessionlessWaitWake(runId: string, resolved: ReturnType<typeof resolvedWaits>): boolean {
-    // No live session: create a scheduler-owned continuation, never a direct provider call.
+    const run = this.context.store.getRun(runId);
+    // A routed parent answer with no waits or other messages reopens directly through the answer seam.
+    if (run && !resolved.length && !this.pendingConversationWakes(run).length && this.routedAnswer(runId)) {
+      this.host.answerRoutedQuestion(runId, false);
+      return true;
+    }
+    // No live session: create a scheduler-owned continuation whose opening turn delivers the wake directly.
     this.host.move(runId, 'park-for-wake');
-    const text = sessionlessWakePrompt(resolved);
-    const resumed = this.host.continueRun(runId, { text, waitWake: true }, true);
+    const resumed = this.host.continueRun(runId, { waitWake: true }, true);
     if (!resumed.ok) {
       const message = `${resolved.length ? 'Wait result' : 'Messages'} retained; continuation unavailable: ${resumed.error ?? 'unknown'}`;
       if (this.host.retries.noteRetained(runId, message)) {
@@ -370,7 +374,7 @@ export class WakeAdmission {
   retireEmptyWake(runId: string): void {
     const run = this.context.store.getRun(runId);
     const state = this.host.active.get(runId);
-    if (!run || this.owesWake(run) || state?.inputState.agentInputFlight) return;
+    if (!run || this.owesWake(run) || state?.inputState.agentInputFlight || state?.inputState.openingWake) return;
     this.host.line.removeWake(runId);
     if (this.host.line.retireAdmission(runId) && state && run.status === 'waiting' && state.boundary.atTurnBoundary === state.liveSession.session) this.host.line.park(runId);
     this.host.retries.stopRetry(runId);

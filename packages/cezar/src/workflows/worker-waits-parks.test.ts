@@ -88,7 +88,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const resumed = vi.spyOn(manager, 'continueRun');
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
     await until(() => settledOf(p.id, entry.id)?.phase === 'delivered');
-    expect(resumed).toHaveBeenCalledWith(p.id, { text: `Resume to receive the queued worker wait result. End this opening turn so Squawk can deliver it.`, waitWake: true }, true);
+    expect(resumed).toHaveBeenCalledWith(p.id, { waitWake: true }, true);
     expect(inputOf(p.id, entry.id)?.deliveredAt).toBeDefined();
   });
 

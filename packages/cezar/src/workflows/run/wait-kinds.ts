@@ -1,6 +1,6 @@
 import { waitKindRow, registeredWaitKinds, registerWaitKind, waitKindForWait, type WaitLifecycle, type WaitRegistryPort, type WaitWatchContext } from './wait-kind-registry.ts';
 import { builtInWaitInputs } from './wait-input-descriptors.ts';
-import type { WaitResult, resolvedWaits } from '../waits.ts';
+import type { WaitResult } from '../waits.ts';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract';
 import { runningSubagents } from '@open-mercato/cezar-contract/waits';
 import { SUBAGENT_WAIT_DEADLINE_SECONDS, TIMER_MIN_SECONDS, TIMER_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
@@ -48,7 +48,6 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   selectOpen: (waits: readonly Wait[]) => Extract<Wait, { kind: K }>[];
   capNote: (wait: Wait, maxAutoContinues: number) => string;
   deliveryLabel: (wait: Wait) => readonly { priority: number; text: string }[];
-  sessionlessPrompt: { priority: number; text: string };
   summary: (wait: Wait) => string;
   resultText: (wait: Wait, workerStatus: (workerId: string) => string) => string;
   footerItem: (wait: Wait) => string;
@@ -137,7 +136,6 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     ...waitSelectors('timer'),
     capNote: (wait, maxAutoContinues) => `automatic ${WAIT_KINDS.timer.monitoring(wait) ? 'monitoring' : 'timer'} wake-up cap reached (${maxAutoContinues}); timer ${wait.id} cancelled`,
     deliveryLabel: wait => [{ priority: WAIT_KINDS.timer.monitoring(wait) ? 0 : 1, text: WAIT_KINDS.timer.monitoring(wait) ? 'monitoring' : 'timer' }],
-    sessionlessPrompt: { priority: 3, text: `Resume to receive the queued timer result. End this opening turn so Squawk can deliver it.` },
     monitoring: wait => wait.kind === 'timer' && (wait.via === 'monitoring-line' || wait.via === 'schedule-wakeup'),
     monitoringNudge: MONITORING_WAKE_NUDGE,
     summary: wait => { const timer = wait as TimerWaitEntry; return clipWaitSummary(timer.note === undefined ? 'timer' : `timer: ${timer.note}`); },
@@ -172,7 +170,6 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     ...waitSelectors('process'),
     capNote: (wait, maxAutoContinues) => `automatic ${wait.kind} wake-up cap reached (${maxAutoContinues}); ${wait.kind} wait ${wait.id} cancelled`,
     deliveryLabel: () => [{ priority: 2, text: 'process' }],
-    sessionlessPrompt: { priority: 3, text: `Resume to receive the queued timer result. End this opening turn so Squawk can deliver it.` },
     summary: wait => { const process = wait as ProcessWaitEntry; return clipWaitSummary(process.note === undefined ? `process ${process.pid}` : `process ${process.pid}: ${process.note}`); },
     resultText: wait => processWaitResultText(wait as ProcessWaitEntry),
     footerItem: wait => { const process = wait as ProcessWaitEntry; return `process wait ${process.id} on PID ${process.pid}${process.note === undefined ? '' : ` (${process.note})`}, deadline ${process.deadline}`; },
@@ -198,7 +195,6 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     ...waitSelectors('subagent'),
     capNote: (wait, maxAutoContinues) => `automatic ${wait.kind} wake-up cap reached (${maxAutoContinues}); ${wait.kind} wait ${wait.id} cancelled`,
     deliveryLabel: () => [],
-    sessionlessPrompt: { priority: 2, text: `Resume to receive the queued subagent wait result: your native subagents are no longer running. End this opening turn so Squawk can deliver it.` },
     summary: wait => clipWaitSummary(`subagent wait on ${subagentPhrase(wait as SubagentWaitEntry)}`),
     resultText: wait => subagentWaitResultText(wait as SubagentWaitEntry),
     footerItem: wait => { const subagent = wait as SubagentWaitEntry; return `subagent wait ${subagent.id} on ${subagentPhrase(subagent)}, deadline ${subagent.deadline}`; },
@@ -228,7 +224,6 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     ...waitSelectors('plugin'),
     capNote: wait => `plugin wait ${wait.id} cancelled`,
     deliveryLabel: () => [],
-    sessionlessPrompt: { priority: 3, text: 'Resume to receive the queued wait result. End this opening turn so Squawk can deliver it.' },
     summary: wait => (wait as Extract<Wait, { kind: 'plugin' }>).summary,
     resultText: wait => `Plugin wait ${wait.id} ended. External data follows: ${JSON.stringify((wait as Extract<Wait, { kind: 'plugin' }>).result)}.`,
     footerItem: wait => { const plugin = wait as Extract<Wait, { kind: 'plugin' }>; return `${plugin.summary} (${plugin.id})${plugin.deadline ? `, deadline ${plugin.deadline}` : ''}`; },
@@ -250,7 +245,6 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     ...waitSelectors('human'),
     capNote: (wait, maxAutoContinues) => `automatic ${WAIT_KINDS.timer.monitoring(wait) ? 'monitoring' : 'timer'} wake-up cap reached (${maxAutoContinues}); timer ${wait.id} cancelled`,
     deliveryLabel: () => [],
-    sessionlessPrompt: { priority: 3, text: `Resume to receive the queued timer result. End this opening turn so Squawk can deliver it.` },
     summary: wait => { const first = (wait as HumanWaitEntry).questions?.[0]?.question; return first === undefined ? 'human question' : clipWaitSummary(`human: ${first}`); },
     // The user's own message is a human wait's result; this text is never its delivery.
     resultText: wait => `Human wait ${wait.id} ended.`,
@@ -451,13 +445,6 @@ export function openWaitsFooter(waits: readonly Wait[]): string | undefined {
     : cancellable ? `The user's reply answers your question; call cezar_cancel_wait for any ${kindList} you no longer need.`
     : "The user's reply answers it.";
   return `Still open: ${items.join('; ')}. ${close}`;
-}
-
-/** Fixed opening turn; the queued results themselves are delivered after its turn end. */
-export function sessionlessWakePrompt(resolved: ReturnType<typeof resolvedWaits>): string {
-  const prompts = resolved.map(wait => waitPolicyForWait(wait).sessionlessPrompt);
-  return prompts.sort((a, b) => a.priority - b.priority)[0]?.text
-    ?? `Resume to receive queued messages. End this opening turn so Squawk can deliver them.`;
 }
 
 /** The first budgeted wait label, with monitoring timers ahead of ordinary timers, processes and peers. */

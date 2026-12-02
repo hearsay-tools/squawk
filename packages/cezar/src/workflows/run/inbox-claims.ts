@@ -34,6 +34,7 @@ export class InboxClaims {
   providerOwnsInboxInput(runId: string, id: string): boolean {
     const state = this.host.activeGet(runId);
     return !!state?.inputState.agentInputFlight?.inputIds.includes(id) || state?.inputState.openingAgentInputId === id ||
+      !!state?.inputState.openingWake?.inputIds.includes(id) ||
       this.context.store.getRun(runId)?.continuationMessage?.agentInputId === id;
   }
 

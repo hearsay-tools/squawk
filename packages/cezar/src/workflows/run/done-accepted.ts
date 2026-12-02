@@ -50,26 +50,31 @@ export function reconsideredBy(run: RunRecord, inputIds: readonly string[]): str
 export function owedAtDone(run: RunRecord, state: ActiveRun): DoneOwedInput[] {
   const input = state.inputState;
   const flight = new Set(input.agentInputFlight?.inputIds ?? []);
+  const openingWake = new Set(input.openingWake?.inputIds ?? []);
   const unread = notReadYet(state);
   const results = resolvedWaits(run);
-  const resultIds = new Set(results.map(waitInputId));
-  const owed: DoneOwedInput[] = results.filter(wait => !flight.has(waitInputId(wait)))
+  const owed: DoneOwedInput[] = results
+    .filter(wait => !flight.has(waitInputId(wait)) && !openingWake.has(waitInputId(wait)))
     .map(wait => ({ kind: 'wait_result', wait_id: wait.id, wait_kind: wait.kind }));
   for (const id of flight) if (unread(id)) owed.push({ kind: 'in_flight', input_id: id });
-  const awaiting = new Set([...input.unreadInputIds ?? [], ...(run.agentInputs ?? []).filter(entry => entry.awaitingRead).map(entry => entry.id)]);
-  for (const id of awaiting) if (!flight.has(id) && unread(id)) owed.push({ kind: 'unread', input_id: id });
+  for (const id of awaitingReadIds(run, input)) if (!flight.has(id) && unread(id)) owed.push({ kind: 'unread', input_id: id });
+  const excluded = new Set([...results.map(waitInputId), ...flight, ...openingWake, ...(input.openingAgentInputId ? [input.openingAgentInputId] : [])]);
   for (const queued of run.agentInputs ?? []) {
-    if (queued.deliveredAt || queued.inboxClaim || resultIds.has(queued.id) || queued.id === input.openingAgentInputId || flight.has(queued.id)) continue;
+    if (queued.deliveredAt || queued.inboxClaim || excluded.has(queued.id)) continue;
     owed.push({ kind: 'queued', input_id: queued.id, source: queued.conversation?.relationship === 'peer' ? 'peer' : queued.source });
   }
   return owed.slice(0, 64);
+}
+
+function awaitingReadIds(run: RunRecord, input: ActiveRun['inputState']): Set<string> {
+  return new Set([...input.unreadInputIds ?? [], ...(run.agentInputs ?? []).filter(entry => entry.awaitingRead).map(entry => entry.id)]);
 }
 
 /** Whether input handed to the harness is still unread by the model (`owedAtDone`). */
 function notReadYet(state: ActiveRun): (id: string) => boolean {
   const input = state.inputState;
   if (input.inputDelivery?.consumption !== 'observable') return () => false;
-  const thisTurn = new Set([...input.turnOpenerIds ?? [], ...input.bundledInputIds ?? [], ...input.consumedBeforeAck ?? [], ...(input.openingAgentInputId ? [input.openingAgentInputId] : [])]);
+  const thisTurn = new Set([...input.turnOpenerIds ?? [], ...input.bundledInputIds ?? [], ...input.consumedBeforeAck ?? [], ...(input.openingAgentInputId ? [input.openingAgentInputId] : []), ...(input.openingWake?.inputIds ?? [])]);
   return id => !thisTurn.has(id);
 }
 

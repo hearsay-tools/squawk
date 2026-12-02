@@ -663,7 +663,7 @@ function assertProcesses({ processes, timeline }: ContractObservation): void {
 // ---- S44: provider failure in a wake turn ---------------------------------------------------------
 
 /** The opening prompt of the continuation a timer wake starts (workflows/waits-parity.testkit.ts). */
-const WAKE_OPENING = 'Resume to receive the queued timer result.';
+const WAKE_OPENING = 'Timer w1 fired: check progress.';
 const FAILURE_VARIANTS = ['wake', 'gated'] as const;
 
 async function observeProviderFailure(backend: string, variant: typeof FAILURE_VARIANTS[number]): Promise<ContractObservation> {

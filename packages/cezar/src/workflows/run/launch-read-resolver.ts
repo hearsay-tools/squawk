@@ -318,7 +318,7 @@ function foldQueuedTask(task: string, stack: QueuedMessage[]): string {
 function queuedContinuationPrompt(openingPrompt: string, editedTask: string, stack: QueuedMessage[]): string {
   const messages = joinedParts(stack.map(message => message.text));
   return [
-    openingPrompt,
+    ...(openingPrompt.trim() ? [openingPrompt] : []),
     ...(editedTask.trim() ? [`The task was edited while it waited. Current task:\n\n${editedTask.trim()}`] : []),
     ...(messages ? [`Messages sent while this task waited:\n\n${messages}`] : []),
   ].join('\n\n');

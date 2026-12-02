@@ -16,7 +16,7 @@ import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { hasPendingAsk, muteLockedDatabaseLogs, blockRunWrites } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import { withDelayedAck, withHeldAck, withRejectedInput, withTurnOpenAfterAck } from '../core/owned-input-delivery.testkit.ts';
-import { persistentWakeFailure, TIMER_WAKE_OPENING, toolCall, gatedProviderFailure } from './waits-parity.testkit.ts';
+import { persistentWakeFailure, toolCall, gatedProviderFailure } from './waits-parity.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 // The delivery part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
@@ -81,11 +81,12 @@ const expectNoWakeFor = async (runner: string, id: string) => {
 };
 /** Continue delivers every held result once, and the run parks and finishes as usual. */
 async function continueDelivers(runner: string, id: string, timer: Wait, later: Wait) {
+  const before = prompted(runner, `Timer ${timer.id} fired`).length;
   expect(manager.continueRun(id, { text: 'go on' })).toEqual({ ok: true });
   // The store marks a wake delivered before the mock records the prompt it read; wait for both.
   await until(() => settled(id, timer.id)?.phase === 'delivered' && settled(id, later.id)?.phase === 'delivered'
-    && prompted(runner, `Timer ${timer.id} fired`).length > 0 && prompted(runner, `Timer ${later.id} fired`).length > 0);
-  expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(1);
+    && prompted(runner, `Timer ${timer.id} fired`).length > before && prompted(runner, `Timer ${later.id} fired`).length > 0);
+  expect(prompted(runner, `Timer ${timer.id} fired`).length - before).toBe(1);
   expect(prompted(runner, `Timer ${later.id} fired`)).toHaveLength(1);
   expect(inputsFor(id, timer.id)).toHaveLength(1);
   await until(() => store.getRun(id)?.status === 'waiting');
@@ -278,8 +279,9 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       await until(() => !manager.isActive(run.id));
       fireTimer(timer.id);
       await until(() => store.getRun(run.id)?.status === 'failed' && !manager.isActive(run.id));
-      // Each attempt is a scheduler continuation whose opening prompt the provider fails.
-      expect(prompted(runner, TIMER_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+      // Each attempt is a scheduler continuation whose opening prompt carries the timer result directly and fails.
+      expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+      expect(prompted(runner, 'Resume to receive')).toEqual([]);
       expectHeldAtTheBound(run.id, timer.id);
       // A wait that resolves on the failed run stays resolved and wakes nothing.
       fireTimer(later.id);
@@ -296,24 +298,30 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const { timer, later } = await timerWaits(run.id);
-      // Every session closes cleanly at a turn end while the result is owed, before Squawk can
-      // submit it, as U9's clean close does at a boundary. The first is the original session: the
-      // timer resolves as its human turn ends, and that session attempted no delivery, so its close
-      // charges none (hearsay-tools/squawk#1289). The others are the continuations that retry: each
-      // opening prompt is an attempt.
+      // The first close is the original session: the timer resolves as its human turn ends, and
+      // that session attempted no delivery, so its close charges none (hearsay-tools/squawk#1289).
+      // The retries carry the timer result on Turn 1 and close cleanly on `turn.started` before
+      // Turn 1 completes (hearsay-tools/squawk#4689).
       let closing = true, resolving = true;
-      const closeAtTurnEnd = ({ runId, event }: { runId: string; event: { type: string } }) => {
-        if (runId !== run.id || event.type !== 'turn-end' || !closing) return;
-        if (resolving) { resolving = false; fireTimer(timer.id); }
-        if (store.getRun(run.id)?.waits?.find(wait => wait.id === timer.id)?.phase === 'resolved') sessionOf(run.id).end();
+      const closeBeforeDelivery = ({ runId, event }: { runId: string; event: { type: string } }) => {
+        if (runId !== run.id || !closing) return;
+        if (resolving && event.type === 'turn-end') {
+          resolving = false;
+          fireTimer(timer.id);
+          sessionOf(run.id).end();
+          return;
+        }
+        if (!resolving && event.type === 'turn.started' && store.getRun(run.id)?.waits?.find(wait => wait.id === timer.id)?.phase === 'resolved') {
+          sessionOf(run.id).end();
+        }
       };
-      const stopCloseAtTurnEnd = store.lifecycle.subscribe({ 'run.event': closeAtTurnEnd });
+      const stopCloseBeforeDelivery = store.lifecycle.subscribe({ 'run.event': closeBeforeDelivery });
       try {
         expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Check the deploy.' }])).toBe(true);
         await until(() => store.getRun(run.id)?.status === 'failed' && !manager.isActive(run.id));
-        // Three continuations, none of which received the result.
-        expect(prompted(runner, TIMER_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
-        expect(prompted(runner, `Timer ${timer.id} fired`)).toEqual([]);
+        // Three continuations, each closing cleanly before Turn 1 completed.
+        expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+        expect(prompted(runner, 'Resume to receive')).toEqual([]);
         expectHeldAtTheBound(run.id, timer.id, { error: `continue failed: ${WAKE_SESSION_CLOSED_ERROR}`, failed: 1 });
         expect(store.getRun(run.id)?.steps.at(-1)).toMatchObject({ status: STEP_STATUS.failed, error: WAKE_SESSION_CLOSED_ERROR });
         fireTimer(later.id);
@@ -322,7 +330,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         closing = false;
         await continueDelivers(runner, run.id, timer, later);
       } finally {
-        stopCloseAtTurnEnd();
+        stopCloseBeforeDelivery();
       }
     });
 
@@ -352,12 +360,13 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();
       await expectNoWakeFor(runner, run.id);
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && event.message === WAITS_DISCARDED_NOTE)).toHaveLength(1);
-      expect(prompted(runner, TIMER_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+      expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+      expect(prompted(runner, 'Resume to receive')).toEqual([]);
       // Continue is a plain continuation: nothing from the discarded waits reaches the agent.
       failure.lift();
       expect(manager.continueRun(run.id, { text: 'carry on without them' })).toEqual({ ok: true });
       await until(() => store.getRun(run.id)?.status === 'waiting' && prompted(runner, 'carry on without them').length > 0);
-      expect(prompted(runner, `Timer ${timer.id} fired`)).toEqual([]);
+      expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
       expect(prompted(runner, `Timer ${later.id} fired`)).toEqual([]);
       expect(prompted(runner, 'carry on without them').at(-1)).not.toContain('Still open');
       expect(agentWaits(run.id)).toEqual([]);

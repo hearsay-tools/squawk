@@ -74,7 +74,7 @@ describe('peer conversations', () => {
     };
     const b = parked();
     const woken = await f.service.send(f.caller, message(b.id, 'progress', { text: 'wake up' }));
-    expect(f.store.getRun(b.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: expect.objectContaining({ text: expect.stringContaining('queued messages') }) });
+    expect(f.store.getRun(b.id)).toMatchObject({ status: RUN_STATUS.queued, continuationMessage: expect.objectContaining({ origin: 'lifecycle', waitWake: true }) });
     expect(f.store.getRun(b.id)?.agentInputs?.find(input => input.id === woken.message.id)?.deliveredAt).toBeUndefined();
     const c = parked();
     f.store.updateRun(c.id, { automaticWakes: 40 });

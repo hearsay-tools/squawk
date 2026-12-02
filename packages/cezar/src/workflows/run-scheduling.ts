@@ -97,8 +97,6 @@ export function resumeInFlight(run: Pick<RunRecord, 'status' | 'autoResumeAttemp
   );
 }
 
-export { sessionlessWakePrompt } from './run/wait-kinds.ts';
-
 /** The index of the step the run's `start` cursor names (ADR 0064), else -1. */
 export function workflowStartIndex(run: Pick<RunRecord, 'workflowCursor'>, workflow: WorkflowDef): number {
   const cursor = run.workflowCursor;

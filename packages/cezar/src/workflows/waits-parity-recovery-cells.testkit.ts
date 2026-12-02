@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { waitPartDescribers, settled, inputsFor, parentWithWorker, sessionOf, prompted, workerWake, conversingParent, parentTurn, parkedOn, workerWaits, observeAdmissionRetries, retryAtOnce, delivered, retryClock, expectAdmissionRetryCleared, idleClock } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, settled, inputsFor, parentWithWorker, sessionOf, prompted, workerWake, conversingParent, parentTurn, parkedOn, workerWaits, observeAdmissionRetries, retryAtOnce, delivered, retryClock, expectAdmissionRetryCleared, idleClock, fireTimer, turnEnds, waitOfKind } from './waits-parity-fixture.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE } from './run.ts';
@@ -15,7 +15,7 @@ import { root, manager, store, until, worker, toolGenerationOf, fixtureUpdateRun
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
-import { gatedProviderFailure, persistentWakeFailure, MESSAGE_WAKE_OPENING, toolCall } from './waits-parity.testkit.ts';
+import { gatedProviderFailure, persistentWakeFailure, toolCall } from './waits-parity.testkit.ts';
 
 // The recovery part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
 // A wait parity file imports this module first, so it loads no other part's cells (hearsay-tools/cezarion#3242).
@@ -66,9 +66,9 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
 
     /** A parent parked on a worker wait whose session has closed, so a worker message wakes it
      *  through a scheduler continuation whose opening prompt the provider fails until lifted. */
-    async function messageWakeWithoutSession() {
+    async function messageWakeWithoutSession(opening = 'Worker progress u14m') {
       const f = await conversingParent(runner);
-      const failure = persistentWakeFailure(root, runner, { opening: MESSAGE_WAKE_OPENING, unread: true });
+      const failure = persistentWakeFailure(root, runner, { opening, unread: true });
       await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.worker, worker_ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       sessionOf(f.p.id).end();
       await until(() => !manager.isActive(f.p.id));
@@ -83,9 +83,10 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       // Without the bound the attempts never stop: one attempt past it is enough to fail on.
       await until(() => {
         return (store.getRun(f.p.id)?.status === 'failed' && !manager.isActive(f.p.id)) ||
-          prompted(runner, MESSAGE_WAKE_OPENING).length > MAX_WAKE_DELIVERY_ATTEMPTS;
+          prompted(runner, 'Worker progress u14m').length > MAX_WAKE_DELIVERY_ATTEMPTS;
       });
-      expect(prompted(runner, MESSAGE_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+      expect(prompted(runner, 'Worker progress u14m')).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+      expect(prompted(runner, 'Resume to receive')).toEqual([]);
       const run = store.getRun(f.p.id)!;
       expect(run.status).toBe('failed');
       expect(run.error).toMatch(/^continue failed: /);
@@ -143,6 +144,29 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       await until(() => delivered(f.p.id, id) && prompted(runner, 'Worker progress u14i').length > 0);
       expect(store.getRun(f.p.id)?.waitDeliveryFailures).toBeUndefined();
       await until(() => store.getRun(f.p.id)?.status === 'waiting');
+    });
+
+    it(`${runner} U14s a resolved wait waking a closed session delivers its payload directly on Turn 1 with no placeholder turn`, async () => {
+      const f = await conversingParent(runner);
+      const followUp = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 7200, note: 'after-u14s' });
+      const tools = manager.squawkToolHandlers(f.p.id, toolGenerationOf(f.p.id));
+      const registered = await tools.registerWait(
+        { kind: WAIT_KIND.timer, seconds: 60, note: `${followUp} u14s-direct-wake` },
+        'cezar_wait',
+        new AbortController().signal,
+      );
+      if (!('wait' in registered)) throw Error('registration refused');
+      const timer = registered.wait;
+      sessionOf(f.p.id).end();
+      await until(() => !manager.isActive(f.p.id));
+      const turnsBefore = turnEnds(f.p.id);
+      fireTimer(timer.id);
+      await until(() => settled(f.p.id, timer.id)?.phase === 'delivered' &&
+        parkedOn(f.p.id, waitOfKind(f.p.id, WAIT_KIND.timer)));
+      expect(turnEnds(f.p.id) - turnsBefore).toBe(1);
+      expect(prompted(runner, `Timer ${timer.id} fired`)).toHaveLength(1);
+      expect(prompted(runner, 'u14s-direct-wake')).toHaveLength(1);
+      expect(prompted(runner, 'Resume to receive')).toEqual([]);
     });
 
     /** A parent on `runner`'s wire parked on a worker wait, written back to disk as an older build
