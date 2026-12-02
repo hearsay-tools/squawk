@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task page, round 2: questions, agents and the phone</title>
+<style>
+
+
+:root { color-scheme: light; }
+:root, [data-theme='light'] {
+  --background: oklch(0.962 0.005 258); --card: oklch(1 0 0); --muted: oklch(0.942 0.008 265);
+  --border: oklch(0.885 0.012 264); --control-border: oklch(0.485 0.032 264);
+  --foreground: oklch(0.208 0.04 265.75); --muted-foreground: oklch(0.43 0.031 261); --soft-foreground: oklch(0.485 0.032 264);
+  --accent-text: oklch(0.495 0.088 186.39); --success: oklch(0.48 0.112 156.35); --danger: oklch(0.545 0.205 27.3);
+  --amber: oklch(0.47 0.099 76.3); --amber-dot: oklch(0.75 0.15 80); --merged: oklch(0.49 0.24 292.6);
+  --diff-add: oklch(0.962 0.016 160.6); --diff-del: oklch(0.637 0.208 25.3 / 0.07);
+  --user-bg: oklch(0.982 0.023 90.7); --user-border: oklch(0.835 0.104 95.9);
+  --agent-bg: oklch(0.974 0.0075 186.9); --agent-border: oklch(0.884 0.023 183.1);
+  --composer-border: oklch(0.59 0.074 185.9); --shadow: 0 1px 2px 0 oklch(0.2 0.02 264 / 0.06), 0 1px 3px 0 oklch(0.2 0.02 264 / 0.04);
+  --page: oklch(0.985 0.003 258); --page-ink: oklch(0.25 0.03 265); --note: oklch(0.96 0.03 90); --note-border: oklch(0.85 0.09 90);
+  --mark: oklch(0.56 0.21 27);
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --background: oklch(0.215 0.004 260); --card: oklch(0.25 0.005 260); --muted: oklch(0.30 0.006 260);
+  --border: oklch(0.32 0.006 260); --control-border: oklch(0.56 0.012 260);
+  --foreground: oklch(0.90 0.004 260); --muted-foreground: oklch(0.75 0.008 260); --soft-foreground: oklch(0.70 0.010 260);
+  --accent-text: oklch(0.80 0.095 182); --success: oklch(0.799 0.119 158.66); --danger: oklch(0.68 0.19 25);
+  --amber: oklch(0.843 0.151 88.3); --amber-dot: oklch(0.843 0.151 88.3); --merged: oklch(0.73 0.155 293.5);
+  --diff-add: oklch(0.27 0.035 170.7); --diff-del: oklch(0.637 0.208 25.3 / 0.1);
+  --user-bg: oklch(0.25 0.005 260); --user-border: oklch(0.32 0.006 260);
+  --agent-bg: oklch(0.25 0.005 260); --agent-border: oklch(0.32 0.006 260);
+  --composer-border: oklch(0.50 0.06 186); --shadow: none;
+  --page: oklch(0.17 0.004 260); --page-ink: oklch(0.88 0.004 260); --note: oklch(0.27 0.03 90); --note-border: oklch(0.45 0.08 90);
+  --mark: oklch(0.70 0.19 25);
+}
+* { box-sizing: border-box; }
+html { background: var(--page); }
+body { margin: 0; font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--page-ink); font-size: 15px; line-height: 1.6; }
+.doc { max-width: 1240px; margin: 0 auto; padding: 32px 28px 96px; }
+.doc h1.page { font-size: 30px; line-height: 1.2; letter-spacing: -0.6px; margin: 0 0 10px; font-weight: 600; }
+.doc h2 { font-size: 22px; letter-spacing: -0.3px; margin: 56px 0 6px; font-weight: 600; }
+.doc h3 { font-size: 15px; margin: 30px 0 8px; font-weight: 600; }
+.doc p { margin: 8px 0; max-width: 78ch; }
+.lead { font-size: 17px; max-width: 74ch; }
+.kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-text); }
+.topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.theme-btn { font: inherit; font-size: 13px; font-weight: 500; border: 1px solid var(--border); background: var(--card); color: var(--foreground); border-radius: 10px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+table.t { border-collapse: collapse; margin: 14px 0; font-size: 14px; width: 100%; max-width: 1040px; }
+table.t th, table.t td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.t th { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft-foreground); }
+table.t td.yes { color: var(--success); font-weight: 500; } table.t td.no { color: var(--danger); font-weight: 500; }
+.rules { counter-reset: r; list-style: none; padding: 0; margin: 14px 0; max-width: 86ch; }
+.rules li { counter-increment: r; position: relative; padding: 6px 0 6px 40px; }
+.rules li::before { content: counter(r); position: absolute; left: 0; top: 7px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-text); color: var(--page); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
+.note { background: var(--note); border: 1px solid var(--note-border); border-radius: 12px; padding: 12px 16px; margin: 16px 0; max-width: 90ch; font-size: 14px; }
+.cap { font-size: 13px; color: var(--soft-foreground); margin: 26px 0 8px; display: flex; gap: 10px; align-items: baseline; }
+.cap b { color: var(--page-ink); font-weight: 600; font-size: 14px; }
+.legend { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 6px 28px; font-size: 14px; max-width: 1100px; }
+.legend li { position: relative; padding-left: 30px; }
+.legend li i, .m::after { font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 11px; font-weight: 600; display: grid; place-items: center; font-family: 'Poppins', sans-serif; }
+.legend li i { position: absolute; left: 0; top: 2px; }
+.rec { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; background: var(--accent-text); color: var(--page); padding: 2px 8px; border-radius: 999px; vertical-align: middle; margin-left: 8px; }
+img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border); display: block; }
+
+/* ---------- frame: the cockpit's main area, drawn at 1360 px and zoomed to fit ---------- */
+.frame-outer { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--background); box-shadow: var(--shadow); }
+.frame { width: 1360px; background: var(--background); color: var(--foreground); font-size: 13px; line-height: 1.5; display: flex; flex-direction: column; }
+.frame svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.hdr { padding: 22px 36px 0; position: relative; z-index: 2; }
+.title-row { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.title-row h1 { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.7px; line-height: 1.25; white-space: nowrap; }
+.status-slot { flex: 1; display: flex; justify-content: flex-end; min-width: 0; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 12px; font-weight: 500; box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; position: relative; }
+.chip.open { border-color: color-mix(in oklch, var(--accent-text) 60%, transparent); }
+.chip .fact { color: var(--muted-foreground); } .chip .sep { color: var(--soft-foreground); margin: 0 -2px; }
+.chip svg { width: 14px; height: 14px; color: var(--soft-foreground); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.dot.amber { background: var(--amber-dot); } .dot.green { background: var(--success); } .dot.ring { background: none; border: 1.5px solid var(--soft-foreground); } .dot.violet { background: var(--merged); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; position: relative; }
+.btn.outline { border: 1px solid var(--border); background: var(--card); color: var(--foreground); }
+.btn.ghost { border: 0; background: none; color: var(--muted-foreground); }
+.btn.icon { width: 36px; padding: 0; } .btn.icon-sm { width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.btn.sm { height: 32px; padding: 0 10px; border-radius: 8px; }
+.btn.pressed { background: var(--muted); color: var(--accent-text); }
+.btn.outline.pressed { border-color: color-mix(in oklch, var(--accent-text) 40%, transparent); }
+.btn.ghost:hover, .tab:hover { color: var(--foreground); }
+.title-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.notify-mark { display: inline-flex; align-items: center; justify-content: center; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--muted); color: var(--success); }
+.notify-mark svg { width: 12px; height: 12px; }
+.tabs { margin-top: 12px; display: flex; align-items: flex-end; gap: 24px; border-bottom: 1px solid var(--border); }
+.tab { height: 44px; padding: 0 4px; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted-foreground); border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; position: relative; user-select: none; }
+.tab svg { width: 14px; height: 14px; }
+.tab.active { color: var(--foreground); font-weight: 600; border-bottom-color: var(--accent-text); }
+.tab.fixed { color: var(--foreground); font-weight: 600; border-bottom-color: var(--soft-foreground); cursor: default; }
+.tab .count { margin-left: 2px; font-weight: 400; color: var(--soft-foreground); }
+.tab .ok { color: var(--success); } .tab .merged { color: var(--merged); }
+.tab-sep { align-self: center; width: 1px; height: 18px; background: var(--border); margin: 0 -8px; }
+.tab-actions { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 10px; }
+.tab-actions.flush { margin-right: 2px; }
+.m { position: relative; }
+.m::after { content: attr(data-m); position: absolute; top: -9px; right: -9px; z-index: 5; box-shadow: 0 0 0 2px var(--background); }
+.m.m-left::after { right: auto; left: -9px; }
+
+.body { display: flex; min-height: 0; flex: none; overflow: hidden; }
+.col { min-width: 0; display: flex; flex-direction: column; }
+.col.left { flex: 1; }
+.col.right { border-left: 1px solid var(--border); background: var(--background); position: relative; }
+.col.right::before { content: ''; position: absolute; left: -4px; top: 50%; width: 7px; height: 44px; margin-top: -22px; border-radius: 4px; background: var(--border); }
+.ghost-label { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--soft-foreground); }
+.bar { height: 8px; border-radius: 4px; background: var(--muted); margin: 7px 0; }
+.session { padding: 20px 36px 0; display: flex; flex-direction: column; gap: 12px; flex: 1; max-width: 900px; width: 100%; }
+.msg { border: 1px solid var(--agent-border); background: var(--agent-bg); border-radius: 12px; padding: 12px 14px; }
+.msg.user { border-color: var(--user-border); background: var(--user-bg); align-self: flex-end; width: 62%; }
+.msg .who { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); margin-bottom: 4px; }
+.msg.user .who { color: var(--amber); }
+.tool { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--soft-foreground); padding: 2px 4px; }
+.composer { margin-top: auto; margin-bottom: 18px; border: 1px solid var(--composer-border); border-radius: 14px; background: var(--card); padding: 12px 14px; color: var(--soft-foreground); display: flex; justify-content: space-between; align-items: center; }
+.composer .send { height: 30px; padding: 0 12px; border-radius: 8px; background: var(--muted); font-size: 12px; font-weight: 600; display: grid; place-items: center; color: var(--muted-foreground); }
+.pane-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--border); min-height: 45px; }
+.pane-head h2 { font-size: 12px; font-weight: 600; margin: 0; letter-spacing: 0; flex: 1; color: var(--foreground); }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--muted); }
+.seg > span { padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.seg > span.on { background: var(--card); color: var(--foreground); font-weight: 600; box-shadow: var(--shadow); }
+.changes { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; }
+.changes .bar-row { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted-foreground); }
+.changes .bar-row b { color: var(--foreground); font-weight: 600; } .add { color: var(--success); } .del { color: var(--danger); }
+.changes .grid { display: flex; gap: 14px; min-height: 0; flex: 1; }
+.tree { width: 190px; flex: none; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--muted-foreground); display: flex; flex-direction: column; gap: 5px; }
+.tree .sel { color: var(--foreground); background: var(--muted); border-radius: 6px; padding: 2px 6px; margin: -2px -6px; }
+.diff { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--card); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; align-self: flex-start; }
+.diff .fh { padding: 7px 12px; border-bottom: 1px solid var(--border); color: var(--foreground); font-weight: 500; background: var(--background); }
+.diff .ln { padding: 2px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
+.diff .ln.a { background: var(--diff-add); color: var(--foreground); } .diff .ln.d { background: var(--diff-del); color: var(--foreground); }
+.activity { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+.activity.page { padding: 22px 36px; max-width: 760px; }
+.activity h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--soft-foreground); }
+.activity .row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 12.5px; border-bottom: 1px solid var(--border); }
+.activity .row span.r { margin-left: auto; color: var(--soft-foreground); font-size: 12px; }
+.preview { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.ptool { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); }
+.ptool .addr { flex: 1; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); display: flex; align-items: center; padding: 0 10px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--foreground); min-width: 0; }
+.pstage { flex: 1; background: var(--muted); padding: 16px; display: flex; }
+.ppage { flex: 1; background: #fff; border-radius: 8px; border: 1px solid var(--border); padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.ppage .b { background: #e6e8ee; border-radius: 6px; }
+.list { padding: 20px 36px; display: flex; flex-direction: column; flex: 1; max-width: 900px; }
+.list.narrow { padding: 16px 20px; }
+.list .row { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.list .sha { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--accent-text); }
+.list .r { margin-left: auto; color: var(--soft-foreground); font-size: 12px; }
+.pop { position: absolute; z-index: 20; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px 0 oklch(0 0 0 / 0.18); color: var(--foreground); }
+.pop.menu { right: 36px; top: 62px; width: 270px; padding: 10px; font-size: 13px; }
+.pop.menu .lbl { font-size: 11.5px; color: var(--muted-foreground); padding: 8px 8px 4px; letter-spacing: 0.04em; text-transform: uppercase; }
+.pop.menu .it { padding: 7px 8px; border-radius: 8px; } .pop.menu .it.hl { background: var(--muted); } .pop.menu .it.danger { color: var(--danger); }
+.pop.menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
+.pop.act { right: 92px; top: 64px; width: 380px; }
+.tip { position: absolute; z-index: 20; right: 78px; top: 90px; background: var(--foreground); color: var(--background); font-size: 12px; font-weight: 500; padding: 5px 9px; border-radius: 7px; white-space: nowrap; }
+[role='button']:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
+.proto-hint { font-size: 13px; color: var(--soft-foreground); margin: 6px 0 10px; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+
+/* ---------- round 2 ---------- */
+[role='button']:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
+.btn.primary { background: var(--accent-text); color: var(--page); border: 0; }
+.seg > span { white-space: nowrap; }
+.btn.primary.off { opacity: 0.45; cursor: default; }
+.tab .x { margin-left: 4px; width: 16px; height: 16px; border-radius: 4px; display: inline-grid; place-items: center; color: var(--soft-foreground); font-size: 13px; line-height: 1; }
+.tab .x:hover { background: var(--muted); color: var(--foreground); }
+.agentrow { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); padding: 7px 10px; font-size: 12px; color: var(--muted-foreground); cursor: pointer; align-self: flex-start; }
+.agentrow b { color: var(--foreground); font-weight: 600; }
+.agentrow svg { width: 14px; height: 14px; }
+.dock { margin-top: auto; margin-bottom: 16px; }
+.ask { border: 1px solid var(--composer-border); border-radius: 14px; background: var(--card); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); }
+.ask .ah { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.ask .lbl { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); white-space: nowrap; }
+.ask .q { font-size: 14px; font-weight: 600; color: var(--foreground); }
+.opts { display: grid; gap: 8px; }
+.opts.row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.opt { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; padding: 7px 12px; cursor: pointer; background: var(--background); min-width: 0; }
+.opt b { font-weight: 600; font-size: 13px; color: var(--foreground); }
+.opt span { font-size: 12px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt.sel { border-color: var(--accent-text); background: color-mix(in oklch, var(--accent-text) 9%, var(--card)); }
+.ask .af { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted-foreground); }
+.folded { display: flex; align-items: center; gap: 10px; border: 1px solid var(--composer-border); border-radius: 12px; background: var(--card); padding: 8px 12px; min-height: 44px; font-size: 13px; }
+.folded b { font-weight: 600; color: var(--foreground); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folded .where { color: var(--soft-foreground); font-size: 12px; white-space: nowrap; }
+.tag { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent-text); color: var(--page); border-radius: 6px; padding: 1px 6px; }
+.qview { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.qview.page { max-width: 820px; padding-left: 16px; }
+.ctx { padding: 18px 20px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: thin; flex: 1; min-height: 0; }
+.ctx > * { flex: none; }
+.ctx::after { content: ''; position: sticky; bottom: -10px; flex: none; height: 28px; margin-top: -28px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--background)); }
+.ctx .ghost-label { margin-bottom: 2px; }
+.ctx h5 { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--foreground); }
+.ctx p { margin: 0; font-size: 13px; color: var(--foreground); max-width: none; }
+.ctx table { border-collapse: collapse; font-size: 12px; margin: 2px 0; }
+.ctx td, .ctx th { border-bottom: 1px solid var(--border); padding: 4px 10px 4px 0; text-align: left; color: var(--foreground); }
+.ctx th { color: var(--soft-foreground); font-weight: 600; }
+.qview .dockq { padding: 6px 20px 16px; }
+.overlay { position: absolute; inset: 0; background: oklch(0 0 0 / 0.42); z-index: 10; }
+.sheet { position: absolute; top: 0; right: 0; bottom: 0; z-index: 11; background: var(--background); border-left: 1px solid var(--border); display: flex; flex-direction: column; box-shadow: -16px 0 48px oklch(0 0 0 / 0.2); }
+.sheet-head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--border); background: var(--card); }
+.sheet-head .meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted-foreground); }
+.sheet-head .meta .state { color: var(--amber); font-weight: 600; }
+.sheet-head .badge { border: 1px solid var(--border); background: var(--muted); border-radius: 6px; padding: 0 6px; font-weight: 500; }
+.sheet-head .ttl { font-size: 16px; font-weight: 600; color: var(--foreground); margin-top: 2px; }
+.apage { padding: 26px 36px; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.apage h1 { margin: 0; font-size: 25px; font-weight: 600; letter-spacing: -0.7px; }
+.arow { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 10px 14px; max-width: 760px; }
+.arow .state { font-size: 12px; font-weight: 600; color: var(--amber); width: 96px; flex: none; }
+.arow .state.red { color: var(--danger); }
+.arow .t { flex: 1; min-width: 0; } .arow .t b { display: block; font-weight: 600; } .arow .t span { color: var(--muted-foreground); font-size: 12px; }
+.arow.sel { border-color: var(--accent-text); }
+/* phones */
+.phones { display: flex; flex-wrap: wrap; gap: 26px 24px; margin: 14px 0; }
+.phones figure { margin: 0; width: 351px; }
+.phones figcaption { font-size: 13px; color: var(--soft-foreground); margin-bottom: 8px; height: 44px; }
+.phones figcaption b { color: var(--page-ink); font-weight: 600; font-size: 14px; }
+.phone { width: 390px; height: 760px; zoom: 0.9; border: 1px solid var(--border); border-radius: 26px; overflow: hidden; background: var(--background); color: var(--foreground); font-size: 13px; line-height: 1.5; display: flex; flex-direction: column; box-shadow: var(--shadow); position: relative; }
+.phone svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.pbar { height: 56px; display: flex; align-items: center; gap: 4px; padding: 0 6px; flex: none; position: relative; }
+.pbar .ib { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted-foreground); flex: none; position: relative; }
+.pbar .pt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pbar .pt b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pbar .pt > span { font-size: 12px; color: var(--muted-foreground); display: flex; align-items: center; gap: 6px; height: 18px; white-space: nowrap; }
+.pbar .pt > span svg { width: 13px; height: 13px; }
+.ptabs { height: 44px; flex: none; border-bottom: 1px solid var(--border); overflow: hidden; position: relative; }
+.ptabs .in { display: flex; gap: 22px; padding: 0 16px; height: 44px; align-items: flex-end; width: max-content; }
+.ptabs::after { content: ''; position: absolute; right: 0; top: 0; bottom: 1px; width: 32px; background: linear-gradient(to right, transparent, var(--background)); }
+.ptabs.l::before { content: ''; position: absolute; left: 0; top: 0; bottom: 1px; width: 32px; background: linear-gradient(to left, transparent, var(--background)); z-index: 1; }
+.pbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pbody .session { padding: 14px 14px 0; }
+.pbody .msg.user { width: 80%; }
+.pbody .composer, .pbody .dock { margin-bottom: 12px; }
+.pbody .activity { padding: 14px 16px; }
+.pbody .ctx { padding: 14px 16px 8px; }
+.pbody .dockq { padding: 6px 12px 12px; }
+.pbody .ptool { padding: 6px 8px; }
+.pbody .pstage { padding: 10px; }
+.pm { position: absolute; z-index: 5; font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: var(--mark); color: #fff; font-size: 11px; font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--background); }
+.choice { border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; background: var(--card); margin: 10px 0; max-width: 90ch; font-size: 14px; }
+.choice b.n { color: var(--accent-text); }
+.reset { font: inherit; font-size: 13px; border: 0; background: none; color: var(--accent-text); cursor: pointer; padding: 0; text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <div class="topbar">
+    <div>
+      <div class="kicker">Squawk cockpit · task page · round 2</div>
+      <h1 class="page">Questions, agents and the phone</h1>
+    </div>
+    <button class="theme-btn" id="theme">Dark mockups</button>
+  </div>
+  <p class="lead">Round 1 gave the task page one rule: every view is a tab, and one switch keeps Session beside it. This round applies the same rule to the three sheets that still slide in from the right. It also shows the phone.</p>
+  <ol class="rules">
+    <li><b>Inside a task, a tab.</b> A pending question becomes a tab. A subagent or a worker opens inside the Activity tab, where its row is. Both follow the side-pane switch like every other tab.</li>
+    <li><b>Outside a task, one sheet.</b> The Activity pages keep a sheet, because they have no task page under it. The sheet has one width and shows the same content as the tab.</li>
+    <li><b>A question has one layout.</b> Context scrolls on top. The question and the answer stay pinned under it. You can always decide where you read.</li>
+  </ol>
+
+  <h2>Today: one question, two layouts</h2>
+  <table class="t">
+    <tr><th>Surface</th><th>Opens from</th><th>Width</th><th>Shows</th></tr>
+    <tr><td>Question context</td><td><b>Show context</b> on the pinned question in Session</td><td>540 px</td><td>The context only. The answer controls stay behind the overlay.</td></tr>
+    <tr><td>Answer drawer</td><td><b>Answer</b> on an Activity page</td><td>512 px</td><td>Context, question and answer in one scroll.</td></tr>
+    <tr><td>Subagent sheet</td><td>A subagent row</td><td>576 px</td><td>That subagent's transcript.</td></tr>
+  </table>
+  <div class="cap"><b>Today</b> Show context in Session. You read here, then you close the sheet to answer.</div>
+  <div class="frame-outer"><div class="frame" data-frame='{"tab":"session","sheet":"today","today":true,"bodyH":570,"marks":true}'></div></div>
+  <ul class="legend">
+    <li><i>1</i>The sheet holds the context but not the answer.</li>
+    <li><i>2</i>The answer controls are behind the overlay. You cannot click them.</li>
+    <li><i>3</i>The transcript is covered too. You cannot look something up while you read.</li>
+  </ul>
+
+  <h2>The question is a tab</h2>
+  <p>While a question waits, the tab row shows a <b>Question</b> tab with an attention dot. The pinned card in Session stays for a quick answer. <b>Show context</b> goes to the Question tab. The tab goes away when you answer.</p>
+  <div class="cap"><b>Try it.</b> Click Show context, the Question tab, the side-pane switch, an option, Send answer, the explorer agent row, and the rows in Activity.</div>
+  <div class="frame-outer"><div class="frame" id="proto" data-frame='{"tab":"session","pane":false,"bodyH":640,"live":true}'></div></div>
+  <p class="proto-hint"><span id="proto-state"></span> <button class="reset" id="reset">Start again</button></p>
+
+  <table class="t">
+    <tr><th>You click</th><th>Side pane off</th><th>Side pane on (from 1280 px)</th></tr>
+    <tr><td>Show context, or the Question tab</td><td>The question takes the whole page: context on top, answer pinned under it.</td><td>The question shows beside Session. The pinned card in Session folds to one row, so one answer form shows.</td></tr>
+    <tr><td>The switch, from the Question tab</td><td>Session comes in on the left. The question moves to the right.</td><td>Session alone, with its pinned card.</td></tr>
+    <tr><td>Send answer</td><td>The Question tab goes away. The page shows Session.</td><td>The Question tab goes away. The side pane shows the saved tab again.</td></tr>
+    <tr><td>A new question arrives</td><td colspan="2">The tab appears with its dot. Nothing moves: the side pane keeps what it shows.</td></tr>
+  </table>
+
+  <div class="two">
+    <div><div class="cap"><b>Q1</b> Session, side pane off. The pinned card is as today. The Question tab says a question waits, on every tab.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"tab":"session","pane":false,"bodyH":570}'></div></div></div>
+    <div><div class="cap"><b>Q2</b> Side pane off: the question on the whole page. Context and answer together.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"tab":"question","pane":false,"bodyH":570,"sel":1}'></div></div></div>
+    <div><div class="cap"><b>Q3</b> Side pane on: read the context, search the transcript, answer.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"tab":"question","pane":true,"bodyH":660,"sel":1}'></div></div></div>
+    <div><div class="cap"><b>Q4</b> An Activity page: the one sheet. Same content, 576 px. Open task leads to the Question tab.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"page":"activity","sheet":"triage","bodyH":640,"sel":1}'></div></div></div>
+  </div>
+
+  <h3>Choice 1: what the question does when the side pane is off</h3>
+  <p>Decided on 2026-12-02: <b>1a</b>. The other two options are here for the record.</p>
+  <div class="choice"><b class="n">1a. Whole page</b> (frame Q2, chosen). One rule for every tab. The report does the same from slice 6. Cost: you leave the transcript until you click Session or the switch.</div>
+  <div class="choice"><b class="n">1b. Sheet over Session</b> (frame below). The transcript stays under the sheet, and closing the sheet returns you to the same place. Cost: the question then has three places (page never, pane, sheet), and the Question tab only works with the side pane on.</div>
+  <div class="choice"><b class="n">1c. Sheet only, no tab.</b> The smallest change: today's sheet gets the answer controls and the one width. Cost: you cannot read the transcript while you decide, at any width.</div>
+  <div class="cap"><b>1b / 1c</b> The sheet with the answer in it, over Session.</div>
+  <div class="frame-outer"><div class="frame" data-frame='{"tab":"session","sheet":"answer","today":true,"bodyH":620,"sel":1}'></div></div>
+
+  <h2>Subagents and workers: rows of Activity</h2>
+  <p>A subagent is like a worker, and neither is a tab. Both are rows of Activity today. So the row opens <b>inside Activity</b>: the list gives way to that agent's transcript, and a back row leads to the list. The tab row does not grow.</p>
+  <table class="t">
+    <tr><th>Row</th><th>Today</th><th>After</th></tr>
+    <tr><td>Subagent</td><td>A 576 px sheet over the page.</td><td>Its transcript inside Activity. With the side pane on, it shows beside Session.</td></tr>
+    <tr><td>Worker</td><td>A link that leaves this task for the worker's own page.</td><td>The worker's transcript inside Activity, read only, with <b>Open task</b> for its own page.</td></tr>
+    <tr><td>An agent row in the Session transcript</td><td>The same sheet.</td><td>Goes to the same place: Activity, on that agent.</td></tr>
+  </table>
+  <div class="two">
+    <div><div class="cap"><b>G1</b> Side pane on, Activity. Subagents and workers are rows of one view.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"tab":"activity","pane":true,"q":"answered","bodyH":480}'></div></div></div>
+    <div><div class="cap"><b>G2</b> A click on the explorer row. Activity shows the subagent beside Session. Back leads to the list.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"tab":"activity","sub":"explorer","pane":true,"q":"answered","bodyH":480}'></div></div></div>
+    <div><div class="cap"><b>G3</b> A click on a worker row. You read the worker without leaving the parent task.</div>
+      <div class="frame-outer"><div class="frame" data-frame='{"tab":"activity","sub":"worker","pane":true,"q":"answered","bodyH":480}'></div></div></div>
+  </div>
+  <h3>Choice 2: subagents and workers</h3>
+  <p>Decided on 2026-12-02: <b>2a</b>. A tab for each agent was rejected first: the tab row would grow without limit.</p>
+  <div class="choice"><b class="n">2a. Both open inside Activity</b> (chosen). One behaviour for both rows. The task page has no sheet left. Cost: the worker view needs the worker's own event stream, so it is a slice of its own and can come last.</div>
+  <div class="choice"><b class="n">2b. Subagents open inside Activity; workers keep the link.</b> Smaller: a subagent's entries are already in this task's stream. Cost: two rows in one list behave in two ways.</div>
+  <div class="choice"><b class="n">2c. Keep the subagent sheet</b>, with the one width. No change to Activity. Cost: a subagent never shows beside Session, and the task page keeps one sheet.</div>
+
+  <h2>Where a companion agent would fit</h2>
+  <p>A future idea: a plugin adds an agent that reads the main session and sends insights to it or to the user. This is not designed here. The table shows that the same primitives hold it, so the plugin plan's cockpit step needs no new kind of surface.</p>
+  <table class="t">
+    <tr><th>What the plugin adds</th><th>Primitive</th><th>What it gets for free</th></tr>
+    <tr><td>An agent with its own stream</td><td>A <b>row in Activity</b>, beside the subagents and the workers. It opens inside Activity, as they do.</td><td>The side pane beside Session, the status pill's count, and the phone's Activity tab.</td></tr>
+    <tr><td>An insight that needs you</td><td>An <b>attention dot</b> on that row, and the task's entry on the Activity pages.</td><td>The status pill shows it with no new control.</td></tr>
+    <tr><td>A small widget (a number, a state)</td><td>A <b>section in Activity</b>.</td><td>The popover, the Activity tab and the side pane.</td></tr>
+    <tr><td>A panel that is not an agent</td><td>A <b>tab</b>. The plugin plan already names "a task tab" as a slot that the server describes as data.</td><td>A route, the whole page, and the side pane.</td></tr>
+  </table>
+  <div class="cap"><b>C1</b> A sketch only: a plugin's "Reviewer" agent, opened from its Activity row. No part of this is planned.</div>
+  <div class="frame-outer"><div class="frame" data-frame='{"tab":"activity","sub":"companion","companion":true,"pane":true,"q":"answered","bodyH":500}'></div></div>
+
+  <h2>The tab row with more tabs</h2>
+  <p>The order has three groups. A fixed tab never moves when another tab appears.</p>
+  <table class="t">
+    <tr><th>Group</th><th>Tabs</th><th>Rule</th></tr>
+    <tr><td>1. Fixed</td><td>Session, Activity, Changes, Commits, Files, Preview</td><td>Always in this order.</td></tr>
+    <tr><td>2. Open now</td><td>Question, Report</td><td>Each shows only while it exists. The side pane does not remember them.</td></tr>
+    <tr><td>3. Linked</td><td>Pull requests and issues</td><td>They fold into the <b>+N</b> menu first when the row runs out of room, as today.</td></tr>
+  </table>
+
+  <h2>The phone</h2>
+  <p>The phone gets the same tabs, in the same order. The row scrolls sideways and brings the active tab into view. The phone has no side pane and no switch.</p>
+  <div class="phones" id="phones"></div>
+  <ul class="legend">
+    <li><i>1</i>The Preview icon leaves the top bar. The Preview tab carries the port and the live dot.</li>
+    <li><i>2</i>The preview shows under the two header rows. Today it covers them. On this 760 px frame the page loses 100 px.</li>
+    <li><i>3</i>The toolbar loses <b>Session</b>. The Session tab does that job.</li>
+    <li><i>4</i>The pinned card's <b>Context</b> button goes to the Question tab. No sheet opens.</li>
+  </ul>
+  <div class="note"><b>The cost on the phone.</b> The preview is smaller by the two header rows (frame P3 against P2). In exchange the phone has no hidden mode: you always see which view you are in, and one tap goes to any other. If the height matters more, the Preview toolbar can get a full-screen button later; this proposal does not add one.</div>
+
+  <h2>Shared primitives</h2>
+  <table class="t">
+    <tr><th>Element</th><th>Drawn with</th></tr>
+    <tr><td>Question tab</td><td><code>TabLink</code>. The attention dot is <code>StatusDot</code>.</td></tr>
+    <tr><td>Question view</td><td><code>AskContext</code> in a scroll area over <code>AskCard</code>. The same component in the tab, the side pane and the sheet.</td></tr>
+    <tr><td>Folded card in Session</td><td><code>FoldedAskRow</code>, which the phone uses today.</td></tr>
+    <tr><td>Agent view inside Activity</td><td><code>SessionTranscript</code>, as in today's sheet, under a back row. The rows are today's <code>AgentList</code> and <code>WorkerActivitySection</code>.</td></tr>
+    <tr><td>The one sheet</td><td><code>Sheet</code> with one width for a task's item (576 px). The Answer drawer and its header stay.</td></tr>
+  </table>
+
+  <h2>Decisions</h2>
+  <table class="t">
+    <tr><th>Point</th><th>State</th></tr>
+    <tr><td>The question with the side pane off</td><td class="yes">Decided: whole page (1a).</td></tr>
+    <tr><td>The phone</td><td class="yes">Decided: the frames above.</td></tr>
+    <tr><td>Where this goes</td><td class="yes">Decided: new slices in the same spec and epic.</td></tr>
+    <tr><td>Subagents and workers</td><td class="yes">Decided: both open inside Activity (2a).</td></tr>
+  </table>
+</div>
+
+<script>
+const ICONS = {"panel-right":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M15 3v18\"/>","app-window":"<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/><path d=\"M10 4v4\"/><path d=\"M2 8h20\"/><path d=\"M6 4v4\"/>","ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","send":"<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>","git-pull-request":"<circle cx=\"18\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M13 6h3a2 2 0 0 1 2 2v7\"/><line x1=\"6\" x2=\"6\" y1=\"9\" y2=\"21\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","chevron-up":"<path d=\"m18 15-6-6-6 6\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","circle-check":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","arrow-left":"<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","rotate-cw":"<path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/>","bot":"<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>","chevron-left":"<path d=\"m15 18-6-6 6-6\"/>","external-link":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","puzzle":"<path d=\"M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z\"/>","ellipsis-vertical":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"5\" r=\"1\"/><circle cx=\"12\" cy=\"19\" r=\"1\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","lightbulb":"<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>"};
+const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const bars = (...w) => w.map((x) => `<div class="bar" style="width:${x}%"></div>`).join('');
+const I = {
+  pr: ic('git-pull-request'), ok: ic('circle-check'), bot: ic('bot'), down: ic('chevron-down'), up: ic('chevron-up'), dots: ic('ellipsis'), send: ic('send'),
+  panel: ic('panel-right'), file: ic('file-text'), x: ic('x'), ext: ic('external-link'), plus: ic('plus'), left: ic('arrow-left'), right: ic('arrow-right'),
+  reload: ic('rotate-cw'), back: ic('chevron-left'), vdots: ic('ellipsis-vertical'), win: ic('app-window'), puzzle: ic('puzzle'), bulb: ic('lightbulb'), cright: ic('chevron-right'),
+};
+const FIXED = ['activity', 'changes', 'commits', 'files', 'preview'];
+const NAME = { session: 'Session', activity: 'Activity', changes: 'Changes', commits: 'Commits', files: 'Files', preview: 'Preview', question: 'the question', pr: 'PR #4691' };
+const SUB = { explorer: 'the explorer subagent', worker: 'the worker "Write the import tests"', companion: 'the Reviewer agent' };
+const QUESTION = 'Which rows should the import keep when two rows have the same email?';
+const OPTS = [['Keep the newest', 'Uses updated_at. 212 rows change.'], ['Keep the first', 'Stable order. 0 rows change.'], ['Ask per file', 'A prompt at each import.']];
+
+function label(t) {
+  return {
+    session: 'Session', activity: 'Activity', changes: 'Changes <span class="count">12</span>', commits: 'Commits', files: 'Files',
+    preview: 'Preview <span class="count">:5173</span> <span class="dot green"></span>',
+    question: 'Question <span class="dot amber"></span>',
+    pr: `${I.pr}#4691 <span class="ok">${I.ok}</span>`,
+  }[t];
+}
+function askCard(s, o) {
+  const opts = OPTS.map((x, i) => `<div class="opt ${s.sel === i ? 'sel' : ''}" data-act="opt" data-i="${i}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  const side = o.context
+    ? `<span class="btn ghost sm ${o.mark ? 'm" data-m="2' : ''}" data-act="context">${I.file}Show context</span>`
+    : `<span class="btn ghost sm">Show where it was asked</span>`;
+  const head = o.phone ? `<span class="seg"><span class="on">Options</span><span>Reply</span></span>` : `${o.row ? '<span class="lbl">Needs your answer</span>' : ''}<span class="seg"><span class="on">Options</span><span>Write a reply</span></span><span style="flex:1"></span>${side}`;
+  return `<div class="ask"><div class="ah">${head}</div>
+    <div class="q">${QUESTION}</div><div class="opts ${o.row ? 'row' : ''}">${opts}</div>
+    <div class="af"><span>${I.plus}</span><span>Add comment</span><span style="flex:1"></span><span class="btn outline sm">Stop</span><span class="btn primary sm ${s.sel === undefined ? 'off' : ''}" data-act="send">Send answer</span></div></div>`;
+}
+function sessionBody(s, folded) {
+  const pending = s.q !== 'answered';
+  const dock = !pending
+    ? `<div class="composer"><span>Reply to the agent…</span><span class="send">Continue</span></div>`
+    : folded
+      ? `<div class="dock"><div class="folded"><span class="tag">Import</span><b>${QUESTION}</b><span class="where">Open in the side pane</span>${I.cright}</div></div>`
+      : `<div class="dock">${askCard(s, { context: true, row: true, mark: s.marks })}</div>`;
+  const last = pending
+    ? `<div class="msg"><div class="who">Agent</div>The import finds 212 duplicate emails. I need one decision before I continue.${bars(64)}</div>`
+    : `<div class="msg"><div class="who">Agent</div>The import finds 212 duplicate emails. I need one decision before I continue.</div><div class="msg user"><div class="who">You</div>${OPTS[s.sel ?? 1][0]}</div>`;
+  return `<div class="session">
+    <div class="msg user"><div class="who">You</div>Add the CSV import for contacts.</div>
+    <div class="msg"><div class="who">Agent</div>I read the importer and the contact model.${bars(86, 72)}</div>
+    <div class="agentrow" data-act="agent">${I.bot}<b>explorer</b> reads the import module · running ${I.cright}</div>
+    ${last}${dock}</div>`;
+}
+function contextBody() {
+  return `<div class="ctx"><div class="ghost-label">Context</div>
+    <h5>What I found</h5><p>The CSV has 4,180 rows. 212 emails appear twice. The contact table has a unique index on email, so the import must drop one row of each pair.</p>
+    <table><tr><th>Option</th><th>Rows that change</th><th>Risk</th></tr><tr><td>Keep the newest</td><td>212</td><td>Older notes are lost</td></tr><tr><td>Keep the first</td><td>0</td><td>Stale phone numbers stay</td></tr><tr><td>Ask per file</td><td>depends</td><td>Blocks unattended imports</td></tr></table>
+    <h5>What I recommend</h5><p>Keep the first row. It changes nothing that is in the table today, and a later task can merge the pairs.</p>${bars(88, 76, 82, 60)}
+    <h5>What I checked</h5>${bars(90, 70, 84)}</div>`;
+}
+function questionBody(s, page, phone) {
+  return `<div class="qview ${page ? 'page' : ''}">${contextBody()}<div class="dockq">${askCard(s, { context: false, row: page, phone })}</div></div>`;
+}
+function backRow(icon, name, state, open) {
+  return `<div class="pane-head"><span class="btn ghost sm" data-act="back">${I.left}Activity</span><h2 style="display:flex;align-items:center;gap:8px">${icon}${name}<span style="font-weight:400;color:var(--soft-foreground)">${state}</span></h2>${open ? `<span class="btn ghost sm">Open task ${I.ext}</span>` : ''}</div>`;
+}
+function agentBody() {
+  return `<div class="qview">${backRow(I.bot, 'explorer', 'subagent · running', false)}<div class="session" style="padding:14px 20px 0;max-width:none">
+    <div class="msg"><div class="who">explorer</div>Reading packages/import/csv.ts.${bars(80, 66)}</div>
+    <div class="tool">▸ Read csv.ts · 214 lines</div><div class="tool">▸ Grep "unique" · 6 matches</div>
+    <div class="msg"><div class="who">explorer</div>The parser keeps the header order. Duplicates reach the insert step unchecked.${bars(74, 58)}</div>
+    <div class="tool">▸ Read contact-model.ts · 88 lines</div></div></div>`;
+}
+function workerBody() {
+  return `<div class="qview">${backRow(I.bot, 'Write the import tests', 'worker · running', true)}<div class="session" style="padding:14px 20px 0;max-width:none">
+    <div class="msg user" style="width:80%"><div class="who">Parent task</div>Write tests for the CSV import: quoted fields, duplicates, a byte-order mark.</div>
+    <div class="msg"><div class="who">Worker</div>I added 9 tests. Two fail on duplicates until the parent decides the rule.${bars(78, 60)}</div>
+    <div class="tool">▸ Edit csv.test.ts · +142</div><div class="tool">▸ squeal status · 7 passed, 2 failed</div></div></div>`;
+}
+function companionBody() {
+  return `<div class="qview">${backRow(I.puzzle, 'Reviewer', 'plugin agent · reads this session', false)}<div class="activity">
+    <div class="msg"><div class="who">${I.bulb} Insight</div>The agent chose "keep the first" before it read the merge helper in contacts/merge.ts.${bars(70)}<div style="display:flex;gap:8px;margin-top:8px"><span class="btn outline sm">Send to the session</span><span class="btn ghost sm">Dismiss</span></div></div>
+    <div class="msg"><div class="who">Note</div>No test covers a CSV with a byte-order mark.${bars(52)}</div></div></div>`;
+}
+function activityList(s, inPane) {
+  const q = s.q !== 'answered';
+  const comp = s.companion ? `<div><h4>Plugin agents · 1</h4><div class="row" data-act="companion" style="cursor:pointer">${I.puzzle}Reviewer<span class="dot amber"></span><span class="r">1 insight ›</span></div></div>` : '';
+  return `<div class="activity ${inPane ? '' : 'page'}"><div><h4>Status</h4><div class="row">${q ? '<span class="dot amber"></span>Needs answer · 1 question' : '<span class="dot violet"></span>Running'}<span class="r">$3</span></div></div>
+    <div><h4>Agents · 1</h4><div class="row" data-act="agent" style="cursor:pointer"><span class="dot violet"></span>explorer<span class="r">running ›</span></div></div>
+    <div><h4>Workers · 2</h4><div class="row" data-act="worker" style="cursor:pointer"><span class="dot violet"></span>Write the import tests<span class="r">running ›</span></div><div class="row" data-act="worker" style="cursor:pointer"><span class="dot green"></span>Add the contact fixtures<span class="r">done ›</span></div></div>${comp}
+    <div><h4>Waits</h4><div class="row"><span class="dot ring"></span>Workers: 1 of 2 done<span class="r"></span></div></div></div>`;
+}
+function simpleBody(tab, inPane) {
+  if (tab === 'preview') return `<div class="preview"><div class="ptool">${I.left}${I.right}${I.reload}<div class="addr">localhost:5173/contacts/import</div><span class="dot green"></span></div><div class="pstage"><div class="ppage"><div class="b" style="height:22px;width:38%"></div><div class="b" style="height:10px;width:70%"></div><div class="b" style="flex:1"></div></div></div></div>`;
+  if (tab === 'changes') return `<div class="changes" ${inPane ? '' : 'style="padding:20px 36px"'}><div class="bar-row"><b>12 files changed</b><span class="add">+482</span><span class="del">−139</span></div><div class="diff" style="align-self:stretch"><div class="fh">packages/import/csv.ts</div><div class="ln">  for (const row of rows) {</div><div class="ln d">-   insert(row)</div><div class="ln a">+   if (!seen.has(row.email)) insert(row)</div><div class="ln a">+   seen.add(row.email)</div><div class="ln">  }</div></div></div>`;
+  return `<div class="list ${inPane ? 'narrow' : ''}"><div class="ghost-label" style="margin-bottom:8px">${NAME[tab] ?? tab}</div><div class="row"><span class="sha">a41c9e02</span><span>feat(import): parse contact CSV files</span><span class="r">1 h</span></div><div class="row"><span class="sha">77b0d3f1</span><span>test(import): cover quoted fields</span><span class="r">2 h</span></div></div>`;
+}
+function viewBody(s, tab, inPane) {
+  if (tab === 'session') return sessionBody(s, false);
+  if (tab === 'question') return questionBody(s, !inPane);
+  if (tab === 'activity') {
+    const sub = s.sub === 'explorer' ? agentBody() : s.sub === 'worker' ? workerBody() : s.sub === 'companion' ? companionBody() : undefined;
+    return sub ? (inPane ? sub : `<div style="max-width:820px;display:flex;flex:1;min-width:0;padding-left:16px">${sub}</div>`) : activityList(s, inPane);
+  }
+  return simpleBody(tab, inPane);
+}
+function sheetHead(kind) {
+  if (kind === 'today') return `<div class="sheet-head"><div style="flex:1"><div class="ttl">Question context</div></div><span class="btn ghost icon-sm">${I.x}</span></div>`;
+  if (kind === 'answer') return `<div class="sheet-head"><div style="flex:1"><div class="meta"><span class="state">Needs answer</span><span>4 min</span></div><div class="ttl">Question</div></div><span class="btn ghost icon-sm">${I.x}</span></div>`;
+  return `<div class="sheet-head"><div style="flex:1;min-width:0"><div class="meta"><span class="state">Needs answer</span><span class="badge">crm</span><span>4 min</span></div><div class="ttl">Add the CSV import for contacts</div></div><span class="btn ghost sm">Open task ${I.ext}</span><span class="btn ghost icon-sm">${I.x}</span></div>`;
+}
+function activityPage() {
+  return `<div class="apage"><h1>Activity</h1><div class="ghost-label">Needs your decision · 3</div>
+    <div class="arow sel"><span class="state">Needs answer</span><div class="t"><b>Add the CSV import for contacts</b><span>${QUESTION}</span></div><span class="btn outline sm">Answer</span></div>
+    <div class="arow"><span class="state">Needs review</span><div class="t"><b>Fix the invoice rounding</b><span>3 files changed · checks passed</span></div><span class="btn outline sm">Review</span></div>
+    <div class="arow"><span class="state red">Failed</span><div class="t"><b>Upgrade the PDF library</b><span>The runner stopped: usage limit</span></div><span class="btn outline sm">Inspect</span></div>
+    <div class="ghost-label" style="margin-top:10px">Running · 4</div>${bars(52, 44, 48, 40)}</div>`;
+}
+function render(el, s) {
+  el.style.position = 'relative';
+  let over = '';
+  if (s.sheet === 'today') over = `<div class="overlay ${s.marks ? 'm' : ''}"></div><div class="sheet" style="width:540px">${sheetHead('today')}<div class="qview">${contextBody()}</div>${s.marks ? '<i class="pm" style="left:-10px;top:120px">1</i>' : ''}</div>${s.marks ? '<i class="pm" style="left:330px;top:300px;z-index:12">3</i><i class="pm" style="left:600px;bottom:150px;z-index:12">2</i>' : ''}`;
+  if (s.sheet === 'answer') over = `<div class="overlay"></div><div class="sheet" style="width:576px">${sheetHead('answer')}${questionBody(s, false)}</div>`;
+  if (s.sheet === 'triage') over = `<div class="overlay"></div><div class="sheet" style="width:576px">${sheetHead('triage')}${questionBody(s, false)}</div>`;
+  if (s.page === 'activity') { el.innerHTML = `<div class="body" style="height:${s.bodyH}px">${activityPage()}</div>${over}`; return; }
+  const pending = s.q !== 'answered';
+  const paneOn = Boolean(s.pane);
+  const sideTab = paneOn && s.tab === 'session' ? (s.last ?? 'changes') : s.tab;
+  const tabs = ['session', ...FIXED, ...(pending && !s.today ? ['question'] : []), 'pr'];
+  const row = tabs.map((t) => {
+    let cls = 'tab';
+    if (paneOn && t === 'session') cls += ' fixed';
+    else if (t === sideTab) cls += ' active';
+    const sep = (paneOn && t === 'session') || t === 'preview' ? '<span class="tab-sep"></span>' : '';
+    return `<span class="${cls}" data-tab="${t}">${label(t)}</span>${sep}`;
+  }).join('');
+  const chip = `<span class="chip">${pending ? '<span class="dot amber"></span>Needs answer<span class="sep">·</span><span class="fact">1 question</span>' : '<span class="dot violet"></span>Running'}<span class="sep">·</span><span class="fact">1 agent</span><span class="sep">·</span><span class="fact">2 workers</span><span class="sep">·</span><span class="fact" style="font-family:'JetBrains Mono',monospace">$3</span>${I.down}</span>`;
+  let body;
+  if (paneOn) {
+    const w = sideTab === 'activity' ? (s.sub ? 600 : 420) : sideTab === 'question' ? 600 : 660;
+    body = `<div class="col left">${sessionBody(s, sideTab === 'question')}</div><div class="col right" style="width:${w}px">${viewBody(s, sideTab, true)}</div>`;
+  } else body = `<div class="col left">${viewBody(s, sideTab, false)}</div>`;
+  el.innerHTML = `<div class="hdr"><div class="title-row"><h1>Add the CSV import for contacts</h1><span class="status-slot">${chip}</span><span class="title-actions"><span class="btn ghost icon" title="Task actions">${I.dots}</span></span></div>
+    <div class="tabs">${row}<span class="tab-actions flush"><span class="btn ghost icon-sm ${paneOn ? 'pressed' : ''}" data-act="pane" title="${paneOn ? 'Show Session alone' : 'Show tabs beside Session'}">${I.panel}</span></span></div></div>
+    <div class="body" style="height:${s.bodyH}px">${body}</div>${over}`;
+}
+const frames = [...document.querySelectorAll('[data-frame]')].map((el) => ({ el, s: JSON.parse(el.dataset.frame) }));
+const fit = () => frames.forEach(({ el }) => { el.style.zoom = el.parentElement.clientWidth / 1360; });
+frames.forEach(({ el, s }) => render(el, s));
+fit(); addEventListener('resize', fit);
+
+/* The prototype. */
+const proto = frames.find((f) => f.el.id === 'proto');
+const START = JSON.stringify(proto.s);
+const back = (s) => { s.tab = s.pane ? (s.last ?? 'changes') : 'session'; };
+const say = () => {
+  const s = proto.s;
+  const side = s.tab === 'session' ? (s.last ?? 'changes') : s.tab;
+  const what = (t) => (t === 'activity' && s.sub ? `Activity, on ${SUB[s.sub]},` : NAME[t]);
+  const where = s.pane ? `Side pane on: Session on the left, ${what(side)} on the right.` : `Side pane off: ${what(s.tab)} on the whole page.`;
+  document.getElementById('proto-state').textContent = `${where} ${s.q === 'answered' ? 'The question is answered, so its tab is gone.' : 'A question waits.'}`;
+};
+proto.el.addEventListener('click', (event) => {
+  const s = proto.s;
+  const act = event.target.closest('[data-act]')?.dataset.act;
+  const tab = act ? undefined : event.target.closest('[data-tab]')?.dataset.tab;
+  if (tab) { s.sub = undefined; if (!(s.pane && tab === 'session')) { s.tab = tab; if (FIXED.includes(tab)) s.last = tab; } }
+  if (act === 'pane') { if (s.pane) { s.pane = false; s.tab = 'session'; } else { s.pane = true; if (s.tab === 'session') s.tab = s.last ?? 'changes'; } }
+  if (act === 'context') s.tab = 'question';
+  if (act === 'opt') s.sel = Number(event.target.closest('[data-i]').dataset.i);
+  if (act === 'send' && s.sel !== undefined) { s.q = 'answered'; if (s.tab === 'question') back(s); }
+  if (act === 'agent' || act === 'worker') { s.tab = 'activity'; s.last = 'activity'; s.sub = act === 'agent' ? 'explorer' : 'worker'; }
+  if (act === 'back') s.sub = undefined;
+  render(proto.el, s); say();
+});
+/* Keyboard: every control of the prototype works as a button (Tab, then Enter or Space). */
+const KEYED = '[data-act], [data-tab]';
+const keyOf = (el) => `${el.dataset.act ?? ''}|${el.dataset.tab ?? ''}|${el.dataset.i ?? ''}`;
+const arm = () => proto.el.querySelectorAll(KEYED).forEach((el) => {
+  el.setAttribute('role', 'button'); el.tabIndex = 0;
+  if (!el.textContent.trim() && el.title) el.setAttribute('aria-label', el.title);
+});
+proto.el.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const el = event.target.closest(KEYED);
+  if (!el) return;
+  event.preventDefault();
+  const key = keyOf(el);
+  el.click();
+  arm();
+  ([...proto.el.querySelectorAll(KEYED)].find((next) => keyOf(next) === key) ?? proto.el.querySelector(KEYED))?.focus();
+});
+new MutationObserver(arm).observe(proto.el, { childList: true });
+arm();
+document.getElementById('reset').addEventListener('click', () => { proto.s = JSON.parse(START); render(proto.el, proto.s); say(); });
+say();
+
+/* Phones. */
+function phone(p) {
+  const tabs = ['session', 'activity', 'changes', 'commits', 'files', 'preview', ...(p.q ? ['question'] : []), 'pr'];
+  const row = tabs.map((t) => `<span class="tab ${t === p.tab ? 'active' : ''}">${label(t)}</span>`).join('');
+  const s = { sel: p.sel, q: p.q ? 'pending' : 'answered' };
+  let body = '';
+  if (p.tab === 'session') body = p.q
+    ? `<div class="session"><div class="msg user"><div class="who">You</div>Add the CSV import for contacts.</div><div class="msg"><div class="who">Agent</div>The import finds 212 duplicate emails. I need one decision.${bars(60)}</div><div class="dock"><div class="ask"><div class="ah"><span class="seg"><span class="on">Options</span><span>Reply</span></span><span style="flex:1"></span><span class="btn ghost sm" style="position:relative">Context${p.marks ? '<i class="pm" style="right:-6px;top:-8px">4</i>' : ''}</span>${I.down}</div><div class="q">${QUESTION}</div><div class="opts">${OPTS.map((x) => `<div class="opt"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div></div></div></div>`
+    : `<div class="session"><div class="msg user"><div class="who">You</div>Add the CSV import for contacts.</div><div class="msg"><div class="who">Agent</div>I read the importer and the contact model.${bars(86, 72)}</div><div class="agentrow">${I.bot}<b>explorer</b> running ${I.cright}</div><div class="msg"><div class="who">Agent</div>The parser is in place. Tests pass.${bars(64)}</div><div class="composer"><span>Reply to the agent…</span><span class="send">Send</span></div></div>`;
+  if (p.tab === 'preview') body = `<div class="preview"><div class="ptool" style="position:relative">${I.left}${I.right}${I.reload}<div class="addr">localhost:5173/contacts</div>${p.today ? '<span class="btn outline sm" style="position:relative">Session<i class="pm" style="right:-6px;top:-8px">3</i></span>' : ''}${I.vdots}</div><div class="pstage"><div class="ppage"><div class="b" style="height:22px;width:50%"></div><div class="b" style="height:10px;width:80%"></div><div class="b" style="height:120px"></div><div class="b" style="flex:1"></div></div></div></div>`;
+  if (p.tab === 'activity') body = activityList(s, true);
+  if (p.tab === 'question') body = questionBody(s, false, true);
+  const status = p.q ? '<span class="dot amber"></span>Needs answer · 1 question' : '<span class="dot violet"></span>Running · 1 agent · $3';
+  const bar = `<div class="pbar"><span class="ib">${I.back}</span><div class="pt"><b>Add the CSV import for contacts</b><span>${status}${p.tab === 'session' ? I.down : ''}</span></div>${p.icon ? `<span class="ib">${I.win}<i class="pm" style="right:2px;top:2px">1</i></span>` : ''}<span class="ib">${I.vdots}</span></div>`;
+  const head = p.today && p.tab === 'preview' ? '' : `${bar}<div class="ptabs ${p.shift ? 'l' : ''}"><div class="in" style="transform:translateX(-${p.shift ?? 0}px)">${row}</div></div>`;
+  const mark2 = p.mark2 ? '<i class="pm" style="left:8px;top:92px">2</i>' : '';
+  return `<figure><figcaption><b>${p.id}</b> ${p.cap}</figcaption><div class="phone">${head}<div class="pbody">${body}</div>${mark2}</div></figure>`;
+}
+document.getElementById('phones').innerHTML = [
+  { id: 'P1', cap: 'Today, Session. The top bar holds a Preview icon.', tab: 'session', icon: true, today: true },
+  { id: 'P2', cap: 'Today, Preview. It covers the header. Session leads back.', tab: 'preview', today: true },
+  { id: 'P3', cap: 'After: the Preview tab, under the two header rows.', tab: 'preview', shift: 190, mark2: true },
+  { id: 'P4', cap: 'After, Session. No Preview icon. The row scrolls to more tabs.', tab: 'session' },
+  { id: 'P5', cap: 'After: the Activity tab as a page.', tab: 'activity' },
+  { id: 'P6', cap: 'After: a question waits. The card is as today; Context goes to the tab.', tab: 'session', q: true, marks: true },
+  { id: 'P7', cap: 'After: the Question tab. Context on top, answer under it.', tab: 'question', q: true, sel: 1, shift: 250 },
+].map(phone).join('');
+
+const themeBtn = document.getElementById('theme');
+themeBtn.addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme !== 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  themeBtn.textContent = dark ? 'Light mockups' : 'Dark mockups';
+});
+</script>
+</body>
+</html>
