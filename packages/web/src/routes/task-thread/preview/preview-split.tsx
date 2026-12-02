@@ -51,13 +51,16 @@ function useScrollerHeight(element: { current: HTMLElement | null }): number | u
   return height
 }
 
+const dataFlag = (on: boolean | undefined): '' | undefined => (on ? '' : undefined)
+
 /** `changes` is the split workbench's Changes pane, given only while the workbench may show it. */
-export function PreviewSplit({ run, state, children, report, changes }: {
+export function PreviewSplit({ run, state, children, report, changes, sessionLayout }: {
   run: ApiRun | undefined
   state: PreviewPaneState
   children: ReactNode
   report?: ReactNode
   changes?: ReactNode
+  sessionLayout?: boolean | undefined
 }) {
   const docked = useMediaQuery(PREVIEW_DOCK_QUERY, true)
   const phone = useMediaQuery(PREVIEW_PHONE_QUERY, false)
@@ -85,14 +88,15 @@ export function PreviewSplit({ run, state, children, report, changes }: {
       ref={wrapper}
       data-slot="task-split"
       data-pane={showPane ? 'open' : 'closed'}
-      data-takeover={paneInFront ? '' : undefined}
+      data-session-layout={dataFlag(sessionLayout)}
+      data-takeover={dataFlag(paneInFront)}
       className="preview-split flex min-h-full w-full min-w-0"
       style={style}
     >
       <div
         data-slot="task-main"
         hidden={paneInFront && phone}
-        data-collapsed={paneInFront && !phone ? '' : undefined}
+        data-collapsed={dataFlag(paneInFront && !phone)}
         className="min-w-0 flex-1"
       >
         <SplitPaneKindContext.Provider value={kind}>
@@ -102,7 +106,7 @@ export function PreviewSplit({ run, state, children, report, changes }: {
       {showPane ? (
         <>
           {docked ? <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={kind === 'changes' ? 'Resize changes' : 'Resize preview'} /> : null}
-          <aside data-slot="preview-pane" data-kind={kind} data-phone={phone ? '' : undefined} hidden={paneHidden} className="preview-pane">
+          <aside data-slot="preview-pane" data-kind={kind} data-phone={dataFlag(phone)} hidden={paneHidden} className="preview-pane">
             {report}
             {kind === 'changes' ? changes : null}
             <div hidden={kind !== 'preview'} className="h-full">

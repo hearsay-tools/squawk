@@ -582,6 +582,40 @@ describe('AppShell', () => {
       const main = screen.getByRole('main')
       expect(main.className).toContain('overflow-y-auto')
       expect(main.className).toContain('overscroll-contain')
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+    })
+
+    it('locks main overflow only on Session and restores scrolling across report-to-files navigation', () => {
+      function RedirectButtons() {
+        const navigate = useNavigate()
+        return (
+          <>
+            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/report?artifact=a1')}>
+              open report
+            </button>
+            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/files?artifact=a1', { replace: true })}>
+              replace with files
+            </button>
+          </>
+        )
+      }
+      renderShell('/p/cezar/tasks/run-1', {}, <RedirectButtons />)
+      const main = screen.getByRole('main')
+      expect(main.hasAttribute('data-session-layout')).toBe(true)
+      expect(main.className).toContain('overflow-hidden')
+      expect(main.className).not.toContain('overflow-y-auto')
+
+      fireEvent.click(screen.getByRole('button', { name: 'open report' }))
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+      expect(main.className).toContain('overflow-y-auto')
+      expect(main.className).not.toContain('overflow-hidden')
+
+      fireEvent.click(screen.getByRole('button', { name: 'replace with files' }))
+      expect(screen.getByTestId('location').textContent).toBe('/p/cezar/tasks/run-1/files')
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+      expect(main.className).toContain('overflow-y-auto')
+      expect(main.className).toContain('overscroll-contain')
+      expect(main.className).not.toContain('overflow-hidden')
     })
 
     // Rule: docs/areas/web-ui.md § Touch and phone rules: chrome clears the safe-area insets.

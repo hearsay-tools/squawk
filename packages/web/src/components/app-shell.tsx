@@ -109,6 +109,18 @@ export function routeOwnsScrollArrival(pathname: string): boolean {
   return matchPath({ path: '/tasks/:id', end: true }, stripProjectPrefix(pathname)) !== null
 }
 
+/** Lock `<main>` directly from the matched route rather than `:has([data-route='task-thread'])`:
+ *  WebKit leaves `:has()` stale across `display: contents` wrappers when leaving Session through
+ *  the `/report` -> `/files` redirect, clipping non-session pages with no scrollbar. */
+function mainRegionProps(sessionLayout: boolean) {
+  return {
+    'data-session-layout': sessionLayout ? '' : undefined,
+    className: sessionLayout
+      ? 'row-start-3 min-h-0 min-w-0 overflow-hidden'
+      : 'row-start-3 min-h-0 overflow-y-auto overscroll-contain',
+  }
+}
+
 /**
  * What the shell's scroll reset keys on. On desktop a commit list and its selected commit share
  * one view (hearsay-tools/squawk#4378), so `/tasks/:id/commits[/:sha]` and `/git[/commits[/:sha]]`
@@ -279,7 +291,7 @@ export function AppShell({
           <main
             ref={mainRef}
             data-slot="main"
-            className="row-start-3 min-h-0 overflow-y-auto overscroll-contain"
+            {...mainRegionProps(routeOwnsArrival)}
           >
             <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
               {children}

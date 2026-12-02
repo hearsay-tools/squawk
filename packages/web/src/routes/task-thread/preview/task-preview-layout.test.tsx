@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -104,6 +106,9 @@ function Tab({ name }: { name: string }) {
       {pane ? <span data-testid="open">{String(pane.open)}</span> : null}
       {pane ? <span data-testid="agent">{String(pane.agentLive)}</span> : null}
       <button type="button" onClick={() => navigate('/tasks/r2')}>other task</button>
+      <button type="button" onClick={() => navigate('/tasks/r1/report?artifact=a1')}>open report</button>
+      <button type="button" onClick={() => navigate('/tasks/r1/files?artifact=a1', { replace: true })}>open files</button>
+      <button type="button" onClick={() => navigate('/tasks/r1/changes')}>open changes</button>
       {workbench ? <span data-testid="split">{`${String(workbench.available)}:${String(workbench.showing)}`}</span> : null}
       {workbench ? <button type="button" onClick={() => workbench.setOn(!workbench.showing)}>split toggle</button> : null}
       {workbench ? <button type="button" onClick={(event) => { event.currentTarget.dataset.revealed = String(workbench.revealChange('/w/src/a.ts')) }}>reveal a</button> : null}
@@ -224,6 +229,38 @@ describe('TaskPreviewLayout', () => {
     expect(screen.getByTestId('tab').textContent).toBe('session')
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('closed')
     expect(document.querySelector('[data-slot="task-main"]')).toBeTruthy()
+  })
+
+  it('toggles data-session-layout directly on task-layout and task-split across route changes', () => {
+    state.preview = false
+    renderAt('/tasks/r1')
+    const layout = document.querySelector('[data-slot="task-layout"]')!
+    const split = document.querySelector('[data-slot="task-split"]')!
+    expect(layout.hasAttribute('data-session-layout')).toBe(true)
+    expect(split.hasAttribute('data-session-layout')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'open report' }))
+    expect(screen.getByTestId('tab').textContent).toBe('report')
+    expect(layout.hasAttribute('data-session-layout')).toBe(false)
+    expect(split.hasAttribute('data-session-layout')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'open files' }))
+    expect(screen.getByTestId('tab').textContent).toBe('files')
+    expect(layout.hasAttribute('data-session-layout')).toBe(false)
+    expect(split.hasAttribute('data-session-layout')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'open changes' }))
+    expect(screen.getByTestId('tab').textContent).toBe('changes')
+    expect(layout.hasAttribute('data-session-layout')).toBe(false)
+    expect(split.hasAttribute('data-session-layout')).toBe(false)
+  })
+
+  it('avoids :has([data-route="task-thread"]) in session and preview stylesheets so WebKit cannot stall scroll invalidation', () => {
+    const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const previewCss = stripComments(readFileSync(resolve(import.meta.dirname, 'preview.css'), 'utf8'))
+    const sessionCss = stripComments(readFileSync(resolve(import.meta.dirname, '../session-layout.css'), 'utf8'))
+    expect(previewCss).not.toMatch(/:has\([^)]*task-thread/)
+    expect(sessionCss).not.toMatch(/:has\([^)]*task-thread/)
   })
 
   it('opens reports at shipped defaults without reading live-preview events', async () => {
