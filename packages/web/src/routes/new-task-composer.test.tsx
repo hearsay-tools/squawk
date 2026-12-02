@@ -590,8 +590,15 @@ describe('picker data flows', () => {
     // announce BOTH kinds — a label that only says "Skill" hid the workflow picker (#263).
     serve()
     renderNewTask()
+    // Loading, the pill is busy and already reserves the widest empty label (hearsay-tools/squawk#4621): settling
+    // into either label must not change its width.
+    expect(sourcePill().textContent).toBe('…')
+    expect(sourcePill().getAttribute('aria-busy')).toBe('true')
+    const sizer = () => sourcePill().querySelector('[data-sizer]')?.getAttribute('data-sizer')
+    expect(sizer()).toBe('Skill or workflow')
     await pillReady('Skill or workflow')
     expect(sourcePill().textContent).toBe('Skill or workflow')
+    expect(sourcePill().hasAttribute('aria-busy')).toBe(false)
 
     cleanup()
     resetDraft()
@@ -600,6 +607,7 @@ describe('picker data flows', () => {
     renderNewTask()
     await pillReady('Skill')
     expect(sourcePill().textContent).toBe('Skill')
+    expect(sizer()).toBe('Skill or workflow')
   })
 
   it('multi-keyword search: "fix issue" matches om-fix via hyphen-split keywords (#411)', async () => {
