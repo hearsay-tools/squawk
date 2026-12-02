@@ -112,5 +112,16 @@ describe('PreviewSplit with the split workbench (hearsay-tools/squawk#4375)', ()
     expect(screen.queryByText('changes pane')).toBeNull()
     expect(screen.getByTestId('kind').textContent).toBe('report')
   })
+
+  it('marks task-split with data-session-layout only when sessionLayout is set', () => {
+    function SplitWithFlag({ session }: { session: boolean }) {
+      const state = usePreviewPaneState()
+      return <PreviewSplit run={RUN} state={state} sessionLayout={session}><p>body</p></PreviewSplit>
+    }
+    const view = render(<SplitWithFlag session />)
+    expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-session-layout')).toBe(true)
+    view.rerender(<SplitWithFlag session={false} />)
+    expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-session-layout')).toBe(false)
+  })
 })
 

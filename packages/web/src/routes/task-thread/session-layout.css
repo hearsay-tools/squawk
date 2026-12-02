@@ -1,13 +1,9 @@
 /* Task thread viewport-locked two-region layout (hearsay-tools/squawk#4374):
  * Region 1 ([data-slot='thread-transcript']) owns scrolling above Region 2 ([data-slot='thread-dock']),
  * which pins the single active human decision surface at the bottom across desktop and mobile.
+ * `AppShell` locks `[data-slot='main']` directly on Session routes (`routeOwnsArrival`), avoiding
+ * `:has([data-route='task-thread'])` invalidation bugs in WebKit across `display: contents` wrappers.
  * The shared --measure preference remains independent of density and theme. */
-
-[data-slot='main']:has([data-route='task-thread']) {
-  min-inline-size: 0;
-  min-block-size: 0;
-  overflow: hidden;
-}
 
 [data-route='task-thread'] {
   block-size: 100%;

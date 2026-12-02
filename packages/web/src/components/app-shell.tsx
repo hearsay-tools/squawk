@@ -3,10 +3,10 @@ import { ChevronDownIcon, FolderIcon, MenuIcon, PlusIcon, SearchIcon, ShieldChec
 import { ChevronLeftIcon } from 'lucide-react'
 import * as React from 'react'
 import type { ReactNode } from 'react'
-import { matchPath, useLocation, useNavigationType } from 'react-router'
+import { useLocation, useNavigationType } from 'react-router'
 
 import { openCommandPalette } from '@/lib/command-palette-events'
-import { ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
 import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonPills, elsewhereSignal, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
@@ -21,7 +21,7 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { visibleNavItems, type NavItem } from '@/components/nav-items'
-import { shellRoute } from '@/lib/app-shell-route'
+import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
 import { SIDEBAR_SELECTED_CLASS } from '@/components/nav-row-styles'
@@ -106,7 +106,20 @@ export type AppShellProps = {
 
 /** The main transcript owns cached/tail arrival; every other routed surface uses shell-top. */
 export function routeOwnsScrollArrival(pathname: string): boolean {
-  return matchPath({ path: '/tasks/:id', end: true }, stripProjectPrefix(pathname)) !== null
+  return isTaskSessionPathname(pathname)
+}
+
+/** Lock `<main>` only while BOTH the URL matches Session AND `TaskPreviewLayout` is mounted on it,
+ *  avoiding `:has([data-route='task-thread'])` WebKit invalidation bugs across `display: contents`
+ *  while leaving recovery screens like `UnknownProjectRoute` scrollable. */
+function mainRegionProps(routeOwnsArrival: boolean, sessionLayoutOwned: boolean) {
+  const locked = routeOwnsArrival && sessionLayoutOwned
+  return {
+    'data-session-layout': locked ? '' : undefined,
+    className: locked
+      ? 'row-start-3 min-h-0 min-w-0 overflow-hidden'
+      : 'row-start-3 min-h-0 overflow-y-auto overscroll-contain',
+  }
 }
 
 /**
@@ -172,6 +185,7 @@ export function AppShell({
   const keyboardOpen = useKeyboardOpen()
   const { activeTo, current, currentProjectId, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen)
   const [menuOpen, setMenuOpen] = React.useState(false)
+  const [sessionLayoutOwned, setSessionLayoutOwned] = React.useState(false)
   // On the pushed task screen the routed `RunHeader` fills the top bar's slot through
   // `MobileRunBarSlotContext`.
   const [runBarSlot, setRunBarSlot] = React.useState<HTMLElement | null>(null)
@@ -279,11 +293,13 @@ export function AppShell({
           <main
             ref={mainRef}
             data-slot="main"
-            className="row-start-3 min-h-0 overflow-y-auto overscroll-contain"
+            {...mainRegionProps(routeOwnsArrival, sessionLayoutOwned)}
           >
-            <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
-              {children}
-            </MobileRunBarSlotContext.Provider>
+            <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
+              <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
+                {children}
+              </MobileRunBarSlotContext.Provider>
+            </SessionLayoutOwnerContext.Provider>
           </main>
 
           <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} repo={repo} />

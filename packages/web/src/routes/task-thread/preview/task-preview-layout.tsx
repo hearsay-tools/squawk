@@ -5,7 +5,9 @@ import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { useHealth, useRun } from '@/api/queries'
+import { useSessionLayoutOwner } from '@/components/shell-contexts'
 import { Button } from '@/components/ui/button'
+import { isTaskSessionPathname } from '@/lib/app-shell-route'
 import { previewAvailable } from '@/lib/capabilities'
 
 import { worktreeRelative } from '../file-links'
@@ -34,6 +36,8 @@ export function TaskPreviewLayout() {
   const { id } = useParams<{ id: string }>()
   const run = useRun(id)
   const location = useLocation()
+  const sessionTab = isTaskSessionPathname(location.pathname)
+  useSessionLayoutOwner(sessionTab)
   const enabled = previewAvailable(useHealth().data)
   // One pane per task: another task starts from its own saved pane (hearsay-tools/cezarion#2077),
   // else closed. Only the pane state resets, so moving between tasks never remounts the tab (the
@@ -46,14 +50,14 @@ export function TaskPreviewLayout() {
     <ReportReader key={`${id}:${report.selection.artifactId}`} runId={source.data ?? id ?? ''}
       selection={{ artifactId: report.selection.artifactId }} fragment={location.hash} onBack={report.close} variant="pane" sourceLookup={source} />
   </Suspense> : undefined
-  const { workbench, changes } = useSplitWorkbenchPane(run.data, pane, report, { previewOpen: enabled && pane.open, reportOpen: reader !== undefined })
-  const content = enabled ? <PreviewProvider id={id} run={run.data} pane={pane} removed={removed} report={reader} changes={changes}><Outlet /></PreviewProvider>
-    : <PreviewSplit run={run.data} state={{ ...pane, open: false }} report={reader} changes={changes}><Outlet /></PreviewSplit>
+  const { workbench, changes } = useSplitWorkbenchPane(run.data, pane, report, { previewOpen: enabled && pane.open, reportOpen: reader !== undefined, sessionTab })
+  const content = enabled ? <PreviewProvider id={id} run={run.data} pane={pane} removed={removed} report={reader} changes={changes} sessionLayout={sessionTab}><Outlet /></PreviewProvider>
+    : <PreviewSplit run={run.data} state={{ ...pane, open: false }} report={reader} changes={changes} sessionLayout={sessionTab}><Outlet /></PreviewSplit>
   // The full-screen report reader has its own Back bar and no task tabs.
   const reviewRun = run.data && showsReviewGate(run.data) && !REPORT_ROUTE.test(location.pathname) ? run.data : undefined
   return <ReportCardSourcesContext.Provider value={report.registry}>
     <SplitWorkbenchContext.Provider value={workbench}>
-      <div data-slot="task-layout">
+      <div data-slot="task-layout" data-session-layout={sessionTab ? '' : undefined}>
         {content}
         {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
       </div>
@@ -63,7 +67,6 @@ export function TaskPreviewLayout() {
 }
 
 const REPORT_ROUTE = /\/report\/?$/
-const SESSION_ROUTE = /\/tasks\/[^/]+\/?$/
 const CHANGES_ROUTE = /\/tasks\/[^/]+\/changes\/?$/
 
 /**
@@ -71,13 +74,12 @@ const CHANGES_ROUTE = /\/tasks\/[^/]+\/changes\/?$/
  * shows the task's Changes pane on the right. Below 1280 px, on another tab or while live preview
  * or a report holds the pane, the pane does not show and the saved choice stays as it is.
  */
-function useSplitWorkbenchPane(run: ApiRun | undefined, pane: PreviewPaneState, report: ReturnType<typeof useConversationReport>, open: { previewOpen: boolean; reportOpen: boolean }) {
+function useSplitWorkbenchPane(run: ApiRun | undefined, pane: PreviewPaneState, report: ReturnType<typeof useConversationReport>, open: { previewOpen: boolean; reportOpen: boolean; sessionTab: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
   const wide = useMediaQuery(SPLIT_WORKBENCH_QUERY, false)
   const revealRef = useRef<((path: string) => boolean) | null>(null)
-  const sessionTab = SESSION_ROUTE.test(location.pathname)
-  const paneRun = wide && sessionTab && pane.changes ? run : undefined
+  const paneRun = wide && open.sessionTab && pane.changes ? run : undefined
   const showing = paneRun !== undefined && splitPaneKind({ report: open.reportOpen, preview: open.previewOpen, changes: true }) === 'changes'
   const { setChanges } = pane
   const close = report.close
@@ -111,7 +113,7 @@ function useSplitWorkbenchPane(run: ApiRun | undefined, pane: PreviewPaneState, 
 
 
 /** Only with the feature on does the task view read its events for the agent's page. */
-function PreviewProvider({ id, run, pane, removed, children, report, changes }: {
+function PreviewProvider({ id, run, pane, removed, children, report, changes, sessionLayout }: {
   id: string | undefined
   run: ApiRun | undefined
   pane: PreviewPaneState
@@ -119,12 +121,13 @@ function PreviewProvider({ id, run, pane, removed, children, report, changes }: 
   children: ReactNode
   report: ReactNode
   changes: ReactNode
+  sessionLayout: boolean
 }) {
   const agentLive = useAgentPageLive(id)
   const value = useMemo(() => ({ ...pane, worktreeRemoved: removed, agentLive }), [pane, removed, agentLive])
   return (
     <PreviewPaneContext.Provider value={value}>
-      <PreviewSplit run={run} state={pane} report={report} changes={changes}>
+      <PreviewSplit run={run} state={pane} report={report} changes={changes} sessionLayout={sessionLayout}>
         {children}
       </PreviewSplit>
     </PreviewPaneContext.Provider>

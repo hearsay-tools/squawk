@@ -4,6 +4,7 @@ import { Link as RouterLink, MemoryRouter, useLocation, useNavigate, type Naviga
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AppShell, routeOwnsScrollArrival, scrollArrivalKey, type AppShellProps } from './app-shell'
+import { useSessionLayoutOwner } from './shell-contexts'
 import { ThemeProvider } from './theme-provider'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 
@@ -260,6 +261,8 @@ describe('AppShell', () => {
   it('grants scroll ownership only to exact scoped and unscoped main task routes', () => {
     expect(routeOwnsScrollArrival('/tasks/run-1')).toBe(true)
     expect(routeOwnsScrollArrival('/p/cezar/tasks/run-1')).toBe(true)
+    expect(routeOwnsScrollArrival('/p/demo/TASKS/run-1')).toBe(true)
+    expect(routeOwnsScrollArrival('/p/demo/tasks/run-1//')).toBe(true)
     expect(routeOwnsScrollArrival('/tasks/run-1/changes')).toBe(false)
     expect(routeOwnsScrollArrival('/p/cezar/tasks/run-1/files')).toBe(false)
     expect(routeOwnsScrollArrival('/tasks')).toBe(false)
@@ -582,6 +585,51 @@ describe('AppShell', () => {
       const main = screen.getByRole('main')
       expect(main.className).toContain('overflow-y-auto')
       expect(main.className).toContain('overscroll-contain')
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+    })
+
+    it('keeps main scrollable on a Session URL when no session layout owner mounts (e.g. UnknownProjectRoute)', () => {
+      renderShell('/p/missing/tasks/run-1')
+      const main = screen.getByRole('main')
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+      expect(main.className).toContain('overflow-y-auto')
+      expect(main.className).toContain('overscroll-contain')
+      expect(main.className).not.toContain('overflow-hidden')
+    })
+
+    it('locks main overflow only while a mounted session layout owns Session and restores scrolling across redirects', () => {
+      function RedirectButtons() {
+        const navigate = useNavigate()
+        const { pathname } = useLocation()
+        useSessionLayoutOwner(routeOwnsScrollArrival(pathname))
+        return (
+          <>
+            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/report?artifact=a1')}>
+              open report
+            </button>
+            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/files?artifact=a1', { replace: true })}>
+              replace with files
+            </button>
+          </>
+        )
+      }
+      renderShell('/p/cezar/tasks/run-1', {}, <RedirectButtons />)
+      const main = screen.getByRole('main')
+      expect(main.hasAttribute('data-session-layout')).toBe(true)
+      expect(main.className).toContain('overflow-hidden')
+      expect(main.className).not.toContain('overflow-y-auto')
+
+      fireEvent.click(screen.getByRole('button', { name: 'open report' }))
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+      expect(main.className).toContain('overflow-y-auto')
+      expect(main.className).not.toContain('overflow-hidden')
+
+      fireEvent.click(screen.getByRole('button', { name: 'replace with files' }))
+      expect(screen.getByTestId('location').textContent).toBe('/p/cezar/tasks/run-1/files')
+      expect(main.hasAttribute('data-session-layout')).toBe(false)
+      expect(main.className).toContain('overflow-y-auto')
+      expect(main.className).toContain('overscroll-contain')
+      expect(main.className).not.toContain('overflow-hidden')
     })
 
     // Rule: docs/areas/web-ui.md § Touch and phone rules: chrome clears the safe-area insets.

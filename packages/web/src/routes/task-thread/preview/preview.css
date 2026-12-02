@@ -10,15 +10,17 @@
 
 /* Task thread locks to the viewport height with its own transcript scroller; keep the split
  * wrapper bounded to the shell's main height when the preview/report pane is open.
+ * Driven by `[data-session-layout]` from `TaskPreviewLayout` rather than `:has([data-route='task-thread'])`
+ * so WebKit cannot leave the layout stuck after unmounting the thread inside `display: contents`.
  * Exclude collapsed tablet takeover (`data-collapsed`) so RunHeader keeps its natural height
  * and the preview/report pane receives the remaining height below it. */
-[data-slot='task-split'][data-pane='open']:has([data-route='task-thread']) {
+[data-slot='task-split'][data-pane='open'][data-session-layout] {
   block-size: 100%;
   min-block-size: 0;
   inline-size: 100%;
   min-inline-size: 0;
 }
-[data-slot='task-split'][data-pane='open']:has([data-route='task-thread']) > [data-slot='task-main']:not([data-collapsed]) {
+[data-slot='task-split'][data-pane='open'][data-session-layout] > [data-slot='task-main']:not([data-collapsed]) {
   block-size: 100%;
   min-block-size: 0;
 }
@@ -46,7 +48,7 @@
 @media (min-width: 768px) {
   .preview-split[data-takeover] { flex-direction: column; height: 100%; min-height: 0; }
   .preview-split[data-takeover] [data-slot='task-main'] { flex: 0 0 auto; }
-  .preview-split[data-takeover]:has([data-route='task-thread']) > [data-slot='task-main']:not([data-collapsed]) { flex: 1 1 0; }
+  .preview-split[data-takeover][data-session-layout] > [data-slot='task-main']:not([data-collapsed]) { flex: 1 1 0; }
   .preview-split[data-takeover] .preview-pane {
     position: static;
     flex: 1 1 0;
@@ -140,21 +142,21 @@
  * locks to the main's height with its own transcript scroller, so there the layout is a column:
  * the thread takes what the strip leaves. */
 [data-slot='task-layout'] { display: contents; }
-[data-slot='task-layout']:has([data-route='task-thread']) {
+[data-slot='task-layout'][data-session-layout] {
   display: flex;
   flex-direction: column;
   block-size: 100%;
   min-block-size: 0;
   min-inline-size: 0;
 }
-[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open']:has([data-route='task-thread']),
-[data-slot='task-layout'] > [data-slot='task-split'][data-pane='closed'] > [data-slot='task-main'] > [data-route='task-thread'] {
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open'][data-session-layout],
+[data-slot='task-layout'][data-session-layout] > [data-slot='task-split'][data-pane='closed'] > [data-slot='task-main'] > [data-route='task-thread'] {
   flex: 1 1 0;
   min-block-size: 0;
 }
 /* Session with the review strip below it: the split is bounded by the column, so its pane takes
  * the split's height, not the whole main's, and the strip never covers the pane's last rows. */
-[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open']:has([data-route='task-thread']) > .preview-pane {
+[data-slot='task-layout'] > [data-slot='task-split'][data-pane='open'][data-session-layout] > .preview-pane {
   align-self: stretch;
   height: auto;
   min-block-size: 0;
