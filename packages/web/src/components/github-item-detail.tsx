@@ -63,7 +63,7 @@ export function GithubItemBackLink({ backLink }: { backLink: { to: string } | nu
     <Link
       to={backLink.to}
       data-slot="gh-back"
-      className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+      className="mb-3 inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
     >
       <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
       Back to the list
@@ -378,12 +378,12 @@ function GithubPrChanges({ item }: { item: GithubItem }) {
       {data.truncated ? <p role="status" className="mt-3 rounded-md border border-pending-strong/40 bg-pending/10 p-3 text-xs">{data.reason ?? 'This response is incomplete.'} {fallback ? <a href={fallback} target="_blank" rel="noopener noreferrer" className="underline">Open all files on GitHub</a> : null}</p> : null}
       <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="min-w-0">
-          <input aria-label="Filter changed files" value={filter} onChange={(e) => changeFilter(e.target.value)} placeholder="Filter files…" className="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm" />
+          <input aria-label="Filter changed files" value={filter} onChange={(e) => changeFilter(e.target.value)} placeholder="Filter files…" className="min-h-tap w-full rounded-md border border-input bg-background px-3 text-sm" />
           <OptionSelect aria-label="Select changed file" value={activePath ?? ''} onValueChange={setSelected}
             options={files.map((file) => ({ value: file.path, label: file.path }))}
             className="mt-2 w-full min-w-0 bg-background lg:hidden" contentClassName="max-w-[calc(100vw-2rem)]" />
           <ul className="mt-2 hidden max-h-[60vh] overflow-auto lg:block">
-            {files.map((file) => <li key={file.path}><button type="button" onClick={() => setSelected(file.path)} className={cn('min-h-11 w-full truncate rounded px-2 text-left text-xs', activePath === file.path && 'bg-muted font-medium')} title={file.path}>{file.status} · {file.path} <ChangeCounts adds={file.additions} dels={file.deletions} /></button></li>)}
+            {files.map((file) => <li key={file.path}><button type="button" onClick={() => setSelected(file.path)} className={cn('min-h-tap w-full truncate rounded px-2 text-left text-xs', activePath === file.path && 'bg-muted font-medium')} title={file.path}>{file.status} · {file.path} <ChangeCounts adds={file.additions} dels={file.deletions} /></button></li>)}
           </ul>
         </aside>
         <div className="min-w-0">

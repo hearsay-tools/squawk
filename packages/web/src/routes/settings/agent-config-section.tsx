@@ -167,7 +167,7 @@ function AgentConfigView({
             className={cn(
               // Height comes from settings-interiors.css (44px at the mobile breakpoint, 40px on desktop);
               // the min width is what keeps a two-letter label like "Pi" a 44px-wide target.
-              'flex min-w-11 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors',
+              'flex min-w-tap items-center justify-center gap-2 rounded-md px-3 py-1.5 text-[13px] transition-colors',
               d.id === agent.id ? 'bg-background font-semibold shadow-sm' : 'hover:bg-muted/60',
             )}
           >

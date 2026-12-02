@@ -6,7 +6,7 @@ import { Link } from '@/lib/project-router'
 export function RepoBackLink() {
   return (
     <div className="px-4 pt-2 md:hidden">
-      <Link to="/git" data-slot="git-back" className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
+      <Link to="/git" data-slot="git-back" className="inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
         <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
         Back to Git
       </Link>

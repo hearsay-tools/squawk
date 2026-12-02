@@ -701,7 +701,7 @@ function SidebarContent({
 function SidebarFooter({ toolsMenu, release }: Pick<NavProps, 'toolsMenu' | 'release'>) {
   return (
     <div data-slot="sidebar-footer" className="shrink-0">
-      <div data-slot="sidebar-footer-controls" className="flex h-11 items-center justify-between gap-1 border-t border-border px-3">
+      <div data-slot="sidebar-footer-controls" className="flex h-tap items-center justify-between gap-1 border-t border-border px-3">
         <div data-slot="tools-menu" className="shrink-0">{toolsMenu}</div>
         <div className="flex min-w-0 items-center gap-1" data-slot="version-action">
           {release.version ? <VersionChip version={release.version} latestVersion={release.latestVersion} /> : null}
@@ -733,7 +733,7 @@ function CommandPaletteHint() {
       data-slot="command-palette-hint"
       title="Search — command palette (⌘K / Ctrl+K)"
       onClick={() => openCommandPalette()}
-      className="flex h-[32px] max-md:min-h-11 w-full items-center gap-2 rounded-[7px] border border-border bg-background px-2.5 text-left text-[12.5px] font-normal text-soft-foreground transition-colors hover:border-border hover:text-foreground"
+      className="flex h-[32px] max-md:min-h-tap w-full items-center gap-2 rounded-[7px] border border-border bg-background px-2.5 text-left text-[12.5px] font-normal text-soft-foreground transition-colors hover:border-border hover:text-foreground"
     >
       <SearchIcon className="size-[14px] shrink-0" aria-hidden="true" />
       <span className="truncate">Search…</span>

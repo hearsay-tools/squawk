@@ -70,7 +70,7 @@ describe('composer action availability', () => {
     const button = screen.getByRole('button', { name: 'Start dictation' })
     expect(button.textContent).toBe('')
     expect(button.getAttribute('title')).toBe('Dictation')
-    expect(button.className).toContain('size-11')
+    expect(button.className).toContain('size-tap')
   })
 
   it.each(['busy', 'stopPending', 'finishing'] as const)('blocks Finish when %s', (flag) => {

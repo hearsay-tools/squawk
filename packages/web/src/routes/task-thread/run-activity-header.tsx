@@ -234,7 +234,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
         aria-expanded={open}
         aria-label={label}
         className={cn(
-          '-mt-[18px] -mb-2 inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-md pt-[18px] pb-2 text-start md:hidden',
+          '-mt-[18px] -mb-2 inline-flex h-tap max-w-full min-w-0 items-center gap-1.5 rounded-md pt-[18px] pb-2 text-start md:hidden',
           'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring',
         )}
       >

@@ -168,7 +168,7 @@ function IncomingBar({ info, tracking }: { info: RepoInfo; tracking: RepoTrackin
         data-action="repo-pull-incoming"
         disabled={!checkout.hasRemote || checkout.pulling}
         onClick={() => void checkout.pull()}
-        className="inline-flex h-[28px] shrink-0 items-center gap-[4px] rounded-[6px] bg-muted px-[10px] text-[12px] font-medium text-foreground hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:h-11 [&>svg]:size-[12px]"
+        className="inline-flex h-[28px] shrink-0 items-center gap-[4px] rounded-[6px] bg-muted px-[10px] text-[12px] font-medium text-foreground hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:h-tap [&>svg]:size-[12px]"
       >
         {checkout.pulling ? <LoaderCircleIcon aria-hidden="true" className="motion-safe:animate-spin" /> : <ArrowDownIcon aria-hidden="true" />}
         Pull

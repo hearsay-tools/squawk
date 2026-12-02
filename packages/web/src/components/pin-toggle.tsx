@@ -48,7 +48,7 @@ export function PinToggle({
       className={cn(
         'inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-soft-foreground transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
         className,
-        'max-md:min-h-11 max-md:min-w-11 no-hover:min-h-11 no-hover:min-w-11',
+        'max-md:min-h-tap max-md:min-w-tap no-hover:min-h-tap no-hover:min-w-tap',
       )}
     >
       {/* Lucide's stroked pin rather than the exported glyph: the same outline has to exist

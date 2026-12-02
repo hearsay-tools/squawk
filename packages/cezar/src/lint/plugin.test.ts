@@ -114,6 +114,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'mock-scenario-boundary': ['packages/cezar/scripts/mock-scenario-violation.mjs', "import { play } from './mock-scenario.mjs';\nconst x = 'mock:hold';\n"],
   'native-mock-source': ['packages/cezar/test/b.test.ts', "const text = readFileSync(adapter.mockBin, 'utf8');\n"],
   'page-shell-override': ['packages/web/src/routes/shell-override.tsx', 'export function BadRoute() { return <h1>Bad</h1> }\n'],
+  'touch-target-spacing': ['packages/web/src/touch-spacing.ts', "export const ROW = 'flex min-h-11';\n"],
   'parity-runner-subset': ['packages/cezar/src/core/runner-group-parity.test.ts', "const held = new Set(['opencode', 'omp']);\n"],
   'regex-module-syntax': ['packages/cezar/src/lint/import-scan.testkit.ts', "const imports = /^import\\s+\\{/;\n"],
   'raw-query-setter': ['packages/web/src/c.tsx', "import { useSearchParams } from 'react-router';\nconst [p, setP] = useSearchParams();\n"],

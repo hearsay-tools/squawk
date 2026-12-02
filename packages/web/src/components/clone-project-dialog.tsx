@@ -222,7 +222,7 @@ export function CloneProjectDialog({
                 <p>
                   <a
                     data-slot="clone-sso-link"
-                    className="inline-flex min-h-11 items-center font-medium underline underline-offset-2"
+                    className="inline-flex min-h-tap items-center font-medium underline underline-offset-2"
                     href={ssoUrl}
                     target="_blank"
                     rel="noreferrer"
@@ -238,7 +238,7 @@ export function CloneProjectDialog({
                     : ' — return to this tab to retry, or choose Retry clone.'}
                 </p>
                 <details className="min-w-0">
-                  <summary className="min-h-11 content-center">Error details</summary>
+                  <summary className="min-h-tap content-center">Error details</summary>
                   <p className="whitespace-pre-wrap break-all">
                     {checkout.error instanceof Error ? checkout.error.message : null}
                   </p>

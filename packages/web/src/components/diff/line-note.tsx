@@ -108,7 +108,7 @@ const NOTE_BUTTON_BASE = cn(
 )
 
 /** The classes a note button adds: a full touch target on a coarse pointer, and a ring. */
-export const NOTE_BUTTON_CLASS = cn(NOTE_BUTTON_BASE, 'pointer-coarse:min-h-11 pointer-coarse:min-w-11')
+export const NOTE_BUTTON_CLASS = cn(NOTE_BUTTON_BASE, 'pointer-coarse:min-h-tap pointer-coarse:min-w-tap')
 
 /** A line-number note button (hearsay-tools/squawk#4666). On touch (a phone width or a coarse
  *  pointer) `styles/accessibility.css` makes it 44px wide and at least 24px tall, not 44px: it
@@ -151,7 +151,7 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
             notes.save(noteKey)
           }
         }}
-        className="min-h-11 text-base md:text-[13px]"
+        className="min-h-tap text-base md:text-[13px]"
       />
       <div className="flex justify-end gap-2">
         <Button

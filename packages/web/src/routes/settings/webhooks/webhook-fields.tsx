@@ -106,7 +106,7 @@ export function WebhookFields({
         </span>
       </div>
       <div className="flex flex-col gap-1">
-        <div className="flex min-h-11 items-center gap-3">
+        <div className="flex min-h-tap items-center gap-3">
           <Switch
             id={tasksId}
             aria-describedby={tasksHintId}
@@ -124,7 +124,7 @@ export function WebhookFields({
             <legend className="pbe-1 text-xs text-muted-foreground">Send a delivery when a task enters</legend>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-3">
               {WEBHOOK_TRIGGERS.map((trigger) => (
-                <label key={trigger} className="flex min-h-11 items-start gap-2.5 pbs-2 text-[13px]">
+                <label key={trigger} className="flex min-h-tap items-start gap-2.5 pbs-2 text-[13px]">
                   <input
                     type="checkbox"
                     data-trigger={trigger}
@@ -149,7 +149,7 @@ export function WebhookFields({
           </fieldset>
         ) : null}
       </div>
-      <div className="flex min-h-11 items-center gap-3">
+      <div className="flex min-h-tap items-center gap-3">
         <Switch
           id={agentId}
           aria-describedby={agentHintId}

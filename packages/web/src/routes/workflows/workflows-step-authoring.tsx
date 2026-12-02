@@ -42,7 +42,7 @@ function KindPicker({ kind, onKindChange }: { kind: AddStepKind; onKindChange: (
         <label
           key={option.value}
           className={cn(
-            'flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border border-transparent px-2 py-1.5 sm:px-3 text-[13px] font-medium transition-colors has-[:focus-visible]:outline-2',
+            'flex min-h-tap cursor-pointer items-center justify-center gap-2 rounded-md border border-transparent px-2 py-1.5 sm:px-3 text-[13px] font-medium transition-colors has-[:focus-visible]:outline-2',
             kind === option.value ? 'border-border bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
           )}
         >
@@ -123,7 +123,7 @@ export function WbAddStepDialog({
   const selectedSkill = skillPicker.selectedSkill
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-slot="wb-add-dialog" onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] overflow-y-auto sm:max-w-[660px] [&_button:not([data-button-size])]:min-h-11">
+      <DialogContent data-slot="wb-add-dialog" onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] overflow-y-auto sm:max-w-[660px] [&_button:not([data-button-size])]:min-h-tap">
         <DialogHeader>
           <DialogTitle className="text-xl font-normal">Add step</DialogTitle>
           <DialogDescription className="sr-only">Choose a skill, write a prompt or a shell command to append to this workflow.</DialogDescription>

@@ -143,7 +143,7 @@ function CommandBlock({ copy, command, label }: { copy: (text: string) => void; 
         <button
           type="button"
           aria-label="Copy command"
-          className="-m-2 inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:m-0 md:size-6"
+          className="-m-2 inline-flex size-tap items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:m-0 md:size-6"
           onClick={() => copy(command)}
         >
           <CopyIcon className="size-4" aria-hidden="true" />
@@ -509,7 +509,7 @@ function ProxyBlocked({ actions }: { actions: PreviewStateActions }) {
       <Body>The proxy in front of Squawk didn't let the preview's WebSocket through. This is a known gap behind Basic Auth. Everything else in Squawk keeps working.</Body>
       <Actions>
         <Button variant="outline" onClick={actions.close}>Close preview</Button>
-        <a className="inline-flex min-h-11 items-center text-sm font-medium text-accent-text underline-offset-2 hover:underline" href={PREVIEW_DOCS_URL} target="_blank" rel="noopener noreferrer">
+        <a className="inline-flex min-h-tap items-center text-sm font-medium text-accent-text underline-offset-2 hover:underline" href={PREVIEW_DOCS_URL} target="_blank" rel="noopener noreferrer">
           Which setups work
         </a>
       </Actions>

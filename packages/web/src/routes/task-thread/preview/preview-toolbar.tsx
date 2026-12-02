@@ -179,7 +179,7 @@ function SwitcherButton({ current, agentShown, ...rest }: { current: PreviewServ
 /** The switcher's entry for the page an agent drives (hearsay-tools/cezarion#784). */
 function AgentPageItem({ shown, live, onSelect }: { shown: boolean; live: boolean; onSelect: () => void }) {
   return (
-    <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-0" aria-current={shown || undefined} onSelect={onSelect}>
+    <DropdownMenuItem className="min-h-tap gap-2.5 md:min-h-0" aria-current={shown || undefined} onSelect={onSelect}>
       <StatusDot tone={live ? 'success' : 'neutral'} aria-hidden="true" />
       <span className="font-semibold">Agent's page</span>
       <span className="ml-auto text-xs text-muted-foreground">agent-browser</span>
@@ -296,7 +296,7 @@ function ToolbarSwitcher({ props, input, focusUrlAfterMenu }: { props: PreviewTo
         {servers.map(server => {
           const look = serverStatus(entryFor(server, props.serverStates))
           return (
-            <DropdownMenuItem key={server.port} className="min-h-11 gap-2.5 md:min-h-0" aria-current={current?.port === server.port || undefined} onSelect={() => props.onPickServer(server.port)}>
+            <DropdownMenuItem key={server.port} className="min-h-tap gap-2.5 md:min-h-0" aria-current={current?.port === server.port || undefined} onSelect={() => props.onPickServer(server.port)}>
               <StatusDot tone={look.tone} shape={look.ring ? 'ring' : 'filled'} pulse={look.pulse} aria-hidden="true" />
               <span className="font-semibold">{server.label}</span>
               <span className="font-mono text-muted-foreground">:{server.port}</span>
@@ -307,7 +307,7 @@ function ToolbarSwitcher({ props, input, focusUrlAfterMenu }: { props: PreviewTo
         })}
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          className="min-h-11 gap-2.5 md:min-h-0"
+          className="min-h-tap gap-2.5 md:min-h-0"
           onSelect={() => {
             focusUrlAfterMenu.current = true
           }}
@@ -343,7 +343,7 @@ function ToolbarAddress({ props, input, draft, setDraft, focused, setFocused }: 
         value={draft ?? (focused ? url : displayUrl(url))}
         title={url || undefined}
         className={cn(
-          'h-8 w-full min-w-0 truncate rounded-md border border-transparent bg-muted pl-8 font-mono text-[13px] text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/30 max-md:h-11',
+          'h-8 w-full min-w-0 truncate rounded-md border border-transparent bg-muted pl-8 font-mono text-[13px] text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/30 max-md:h-tap',
           adopted ? 'pr-40' : 'pr-2.5',
         )}
         onFocus={event => {
@@ -418,7 +418,7 @@ function QualityOptions({ quality, onQuality, compact }: { quality: PreviewQuali
   return (
     <DropdownMenuRadioGroup value={quality} onValueChange={value => onQuality(toPreviewQuality(value))}>
       {PREVIEW_QUALITIES.map(option => (
-        <DropdownMenuRadioItem key={option.value} value={option.value} data-quality={option.value} className={cn('items-start', compact && 'min-h-11')}>
+        <DropdownMenuRadioItem key={option.value} value={option.value} data-quality={option.value} className={cn('items-start', compact && 'min-h-tap')}>
           <span className="flex flex-col gap-0.5">
             <span>{option.label}</span>
             <span className="text-xs whitespace-normal text-muted-foreground">{option.detail}</span>
@@ -477,11 +477,11 @@ function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-64">
         {stats && !compact ? <DropdownMenuLabel className="font-mono text-xs font-normal text-muted-foreground">{statsText(stats)}</DropdownMenuLabel> : null}
-        <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-0" disabled={!navEnabled} onSelect={() => props.onReload(true)}>
+        <DropdownMenuItem className="min-h-tap gap-2.5 md:min-h-0" disabled={!navEnabled} onSelect={() => props.onReload(true)}>
           <RefreshCwIcon aria-hidden="true" />
           Reload without cache
         </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-0" disabled={url === ''} onSelect={props.onCopyUrl}>
+        <DropdownMenuItem className="min-h-tap gap-2.5 md:min-h-0" disabled={url === ''} onSelect={props.onCopyUrl}>
           <LinkIcon aria-hidden="true" />
           Copy page URL
         </DropdownMenuItem>
@@ -499,7 +499,7 @@ function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: 
                 </span>
               </DropdownMenuItem>
             ) : (
-              <DropdownMenuItem variant="destructive" className="min-h-11 gap-2.5 md:min-h-0" onSelect={() => props.onStop(current.port)}>
+              <DropdownMenuItem variant="destructive" className="min-h-tap gap-2.5 md:min-h-0" onSelect={() => props.onStop(current.port)}>
                 <CircleStopIcon aria-hidden="true" />
                 {`Stop server · ${current.label} :${current.port}`}
               </DropdownMenuItem>
@@ -512,7 +512,7 @@ function ToolbarMore({ props, compact }: { props: PreviewToolbarProps; compact: 
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Stream quality</DropdownMenuLabel>
             <QualityOptions quality={props.quality} onQuality={props.onQuality} compact />
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="min-h-11 gap-2.5" onSelect={props.onClose}>
+            <DropdownMenuItem className="min-h-tap gap-2.5" onSelect={props.onClose}>
               <XIcon aria-hidden="true" />
               Close preview
             </DropdownMenuItem>

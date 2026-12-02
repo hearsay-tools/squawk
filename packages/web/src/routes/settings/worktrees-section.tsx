@@ -125,7 +125,7 @@ function WorktreesForm({ config }: { config: ConfigResponse }) {
       <Link
         to="/git/cleanup"
         data-slot="worktrees-manage-link"
-        className="inline-flex min-h-11 items-center gap-1 self-start text-[13px] font-medium text-link-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring md:min-h-0"
+        className="inline-flex min-h-tap items-center gap-1 self-start text-[13px] font-medium text-link-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring md:min-h-0"
       >
         Manage worktrees on Git
         <ChevronRightIcon aria-hidden="true" className="size-[14px]" />

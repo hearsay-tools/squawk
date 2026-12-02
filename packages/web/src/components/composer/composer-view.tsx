@@ -233,7 +233,7 @@ export function composerEditorClass(executionOptions: ReactNode): string {
 export function composerThumbClass(isImage: boolean): string {
   return cn(
     'group relative shrink-0 overflow-hidden rounded-md border border-border',
-    isImage ? 'size-12' : 'flex h-12 min-w-11 max-w-[200px] items-center gap-1.5 bg-muted/40 px-2.5 text-xs text-muted-foreground',
+    isImage ? 'size-12' : 'flex h-12 min-w-tap max-w-[200px] items-center gap-1.5 bg-muted/40 px-2.5 text-xs text-muted-foreground',
   )
 }
 
@@ -241,7 +241,7 @@ export function composerThumbClass(isImage: boolean): string {
 // 16px on touch widths — iOS zooms any focused input below 16px (spec mobile rule).
 export function composerTextareaClass(executionOptions: ReactNode): string {
   return cn(
-    'block field-sizing-content min-h-11 max-h-[220px] w-full overflow-y-auto resize-none bg-transparent px-3 pbs-2.5 pbe-1 text-base leading-normal outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed md:min-h-[54px] md:px-4 md:pbs-3 md:text-sm',
+    'block field-sizing-content min-h-tap max-h-[220px] w-full overflow-y-auto resize-none bg-transparent px-3 pbs-2.5 pbe-1 text-base leading-normal outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed md:min-h-[54px] md:px-4 md:pbs-3 md:text-sm',
     executionOptions && 'md:text-base',
   )
 }

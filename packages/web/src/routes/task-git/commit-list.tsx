@@ -113,7 +113,7 @@ export function CommitList({
         data-virtualized={virtual}
         className={cn('flex flex-col divide-y divide-border rounded-xl border border-border bg-card px-3 py-1 md:px-4', className)}
       >
-        {heading ? <div className="flex min-h-11 flex-wrap items-center gap-2 py-2.5">{heading}</div> : null}
+        {heading ? <div className="flex min-h-tap flex-wrap items-center gap-2 py-2.5">{heading}</div> : null}
         {filtered.length === 0 ? <p role="status" className="py-5 text-sm text-muted-foreground">No loaded commits match your search.</p> : null}
         {virtual ? (
           // No `shift`: commit logs are newest-first and only ever grow at the start on a
@@ -142,7 +142,7 @@ function CommitRow({ commit, selected }: { commit: CommitListItem; selected: boo
         aria-current={selected ? 'true' : undefined}
         to={commit.href}
         className={cn(
-          'flex min-h-11 min-w-0 items-start gap-2.5 rounded-md px-2 py-2.5 transition-colors hover:bg-muted',
+          'flex min-h-tap min-w-0 items-start gap-2.5 rounded-md px-2 py-2.5 transition-colors hover:bg-muted',
           selected && 'bg-muted/70',
         )}
       >

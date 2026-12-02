@@ -173,7 +173,7 @@ function AskModeSwitch({
         aria-pressed={mode === 'options'}
         onClick={() => onModeChange('options')}
         className={cn(
-          'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
+          'min-h-tap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
           mode === 'options'
             ? 'bg-accent-strong text-accent-strong-foreground'
             : 'text-foreground hover:bg-muted/60',
@@ -187,7 +187,7 @@ function AskModeSwitch({
         aria-pressed={mode === 'reply'}
         onClick={() => onModeChange('reply')}
         className={cn(
-          'min-h-11 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
+          'min-h-tap rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring md:min-h-7',
           mode === 'reply'
             ? 'bg-accent-strong text-accent-strong-foreground'
             : 'text-foreground hover:bg-muted/60',
@@ -221,7 +221,7 @@ export function FoldedAskRow({
       data-slot="ask-folded-row"
       aria-expanded="false"
       onClick={onOpen}
-      className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring"
+      className="flex min-h-tap w-full min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring"
     >
       <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
         {tag}
@@ -338,7 +338,7 @@ export function AskCommentStep({
                 <button
                   type="button"
                   onClick={() => onJumpToQuestion(index)}
-                  className="min-h-11 text-start font-medium text-link-foreground underline-offset-4 hover:underline md:min-h-6"
+                  className="min-h-tap text-start font-medium text-link-foreground underline-offset-4 hover:underline md:min-h-6"
                 >
                   {question.header}
                 </button>

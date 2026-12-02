@@ -126,7 +126,7 @@ export function WbDetails({
           value={draft.name}
           aria-describedby={renamedFrom === undefined ? undefined : 'workflow-rename-note'}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
-          className="h-10 bg-card text-sm max-md:h-11 @xl:max-w-sm"
+          className="h-10 bg-card text-sm max-md:h-tap @xl:max-w-sm"
         />
         <p id="workflow-rename-note" aria-live="polite" className="text-xs text-muted-foreground empty:hidden @xl:col-start-2">
           {renamedFrom === undefined ? null : (
@@ -148,7 +148,7 @@ export function WbDetails({
           placeholder="What this workflow does"
           value={draft.description}
           onChange={(event) => onDraft({ ...draft, description: event.target.value })}
-          className="min-h-10 w-full bg-card px-3 py-2 text-sm max-md:min-h-11"
+          className="min-h-10 w-full bg-card px-3 py-2 text-sm max-md:min-h-tap"
         />
       </div>
     </section>
@@ -263,7 +263,7 @@ export function WbAutoPanel({
   return (
     <div
       data-slot="wb-auto-panel"
-      className="rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-11"
+      className="rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-tap"
     >
       <h2 className="text-lg font-normal">Build a chain from a prompt</h2>
       <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">
@@ -339,7 +339,7 @@ export function WbImportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false}
         data-slot="wb-import-panel"
-        className="max-md:translate-x-0 max-md:translate-y-0 sm:max-w-[660px] rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-11"
+        className="max-md:translate-x-0 max-md:translate-y-0 sm:max-w-[660px] rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-tap"
       >
         <DialogTitle className="text-xl font-normal">Import workflow YAML</DialogTitle>
         <DialogDescription className="sr-only">Paste a portable workflow definition to import.</DialogDescription>
@@ -413,7 +413,7 @@ export function WbAside({
         aria-label="Filter skills"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
-        className="h-11 pl-9 text-xs"
+        className="h-tap pl-9 text-xs"
       />
       </div>
       <Palette
@@ -877,7 +877,7 @@ function PaletteSkill({
       data-in-flow={inFlow || undefined}
       title={skill.description ?? ''}
       className={cn(
-        'flex min-h-11 cursor-grab items-center gap-2 rounded-md py-1 transition-colors hover:bg-muted',
+        'flex min-h-tap cursor-grab items-center gap-2 rounded-md py-1 transition-colors hover:bg-muted',
         isDragging && 'opacity-40',
       )}
       {...listeners}
@@ -897,7 +897,7 @@ function PaletteSkill({
         aria-label={`Add ${skill.name} to the flow`}
         title="Add to the flow"
         onClick={() => onAdd(skill.id)}
-        className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-link-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="inline-flex size-tap shrink-0 items-center justify-center rounded-md text-link-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <PlusIcon aria-hidden="true" className="size-3.5" />
       </button>

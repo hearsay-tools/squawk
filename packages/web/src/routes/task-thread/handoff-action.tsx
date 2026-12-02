@@ -143,11 +143,11 @@ export function HandoffAction({ run }: { run: ApiRun }) {
               </DropdownMenuLabel>
             ) : null}
             {reachable ? (
-              <DropdownMenuItem className="min-h-11" onSelect={() => handoff.open('note')}>
+              <DropdownMenuItem className="min-h-tap" onSelect={() => handoff.open('note')}>
                 <MessageSquareIcon aria-hidden="true" /> Send a note…
               </DropdownMenuItem>
             ) : null}
-            <DropdownMenuItem variant="destructive" className="min-h-11" disabled={handoff.pending} onSelect={handoff.stop}>
+            <DropdownMenuItem variant="destructive" className="min-h-tap" disabled={handoff.pending} onSelect={handoff.stop}>
               <BellOffIcon aria-hidden="true" /> Stop notifying
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -184,16 +184,16 @@ export function HandoffMenuItems({ handoff }: { handoff: Handoff }) {
       {notifying ? (
         <>
           {reachable ? (
-            <DropdownMenuItem data-action="handoff-note" className="min-h-11" onSelect={() => handoff.open('note')}>
+            <DropdownMenuItem data-action="handoff-note" className="min-h-tap" onSelect={() => handoff.open('note')}>
               Send a note…
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem data-action="handoff-stop" variant="destructive" className="min-h-11" disabled={handoff.pending} onSelect={handoff.stop}>
+          <DropdownMenuItem data-action="handoff-stop" variant="destructive" className="min-h-tap" disabled={handoff.pending} onSelect={handoff.stop}>
             Stop notifying
           </DropdownMenuItem>
         </>
       ) : (
-        <DropdownMenuItem data-action="handoff" className="min-h-11" onSelect={() => handoff.open('handoff')}>
+        <DropdownMenuItem data-action="handoff" className="min-h-tap" onSelect={() => handoff.open('handoff')}>
           Hand off to webhook…
         </DropdownMenuItem>
       )}

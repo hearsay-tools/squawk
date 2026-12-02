@@ -365,6 +365,17 @@
   --spacing: 0.1875rem;
 }
 
+/* Touch-target size (docs/areas/web-ui.md § Touch and phone rules, hearsay-tools/squawk#4683): the
+ * `tap` spacing key behind `min-h-tap`, `min-w-tap`, `size-tap`, `h-tap` and `w-tap`. With a fine
+ * pointer on a wide screen it is 11 spacing units, so it follows density like `min-h-11` did. On a
+ * touch screen (the `touch:` variant's query) it is a fixed 44px: density never shrinks a finger's
+ * hit area below the 44×44 floor. Declared on :root (unlayered) so it outranks the theme value. */
+@media (width < 48rem), (any-pointer: coarse) {
+  :root {
+    --spacing-tap: 44px;
+  }
+}
+
 /* Wide reading width (Settings → Appearance → Reading width): open the task-view column from the
  * default 820px to 1180px so long transcripts, diffs and command output use more of the screen.
  * One token, same `:root[…]` (unlayered) lever as density; narrow is the absence of the attribute. */
@@ -383,6 +394,9 @@
  */
 
 @theme static {
+  /* The touch-target size; the touch query above fixes it at 44px. */
+  --spacing-tap: calc(var(--spacing) * 11);
+
   --radius-*: initial;
   --radius-sm: 8px;
   --radius: 10px; /* default control radius — no namespace suffix, so it makes no utility of its own */

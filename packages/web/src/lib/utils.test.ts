@@ -34,6 +34,16 @@ describe('cn', () => {
     ])('custom shadow step: $input', ({ input, expected }) => {
       expect(cn(...input)).toBe(expected)
     })
+
+    // Regression (hearsay-tools/squawk#4683): `tap` is our touch-target spacing key. Unknown to
+    // tailwind-merge, `h-tap` would survive a call site's `h-10` and both would reach the element.
+    it.each([
+      { input: ['h-tap', 'h-10'], expected: 'h-10' },
+      { input: ['min-h-8', 'min-h-tap'], expected: 'min-h-tap' },
+      { input: ['touch:size-tap', 'touch:size-9'], expected: 'touch:size-9' },
+    ])('touch-target step: $input', ({ input, expected }) => {
+      expect(cn(...input)).toBe(expected)
+    })
   })
 
   it('lets a caller className override a component default', () => {

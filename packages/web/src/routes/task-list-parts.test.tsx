@@ -41,7 +41,7 @@ describe('TaskControlStrip search clear button', () => {
     render(<Harness initial="deploy" />)
     const input = screen.getByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement
     const clear = screen.getByRole('button', { name: 'Clear search' })
-    expect(clear.className).toContain('size-11')
+    expect(clear.className).toContain('size-tap')
     fireEvent.click(clear)
     expect(input.value).toBe('')
     expect(document.activeElement).toBe(input)

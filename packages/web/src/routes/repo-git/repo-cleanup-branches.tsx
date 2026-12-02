@@ -71,7 +71,7 @@ export function CleanupBranchesCard({ base }: { base: string }) {
           data-action="cleanup-branches-delete"
           disabled={count === 0 || remove.isPending}
           onClick={() => setConfirming(true)}
-          className="inline-flex h-[28px] shrink-0 items-center gap-[5px] self-start rounded-[6px] bg-muted px-[10px] text-[12px] font-medium text-foreground hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 disabled:hover:brightness-100 max-md:h-11 md:self-center"
+          className="inline-flex h-[28px] shrink-0 items-center gap-[5px] self-start rounded-[6px] bg-muted px-[10px] text-[12px] font-medium text-foreground hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 disabled:hover:brightness-100 max-md:h-tap md:self-center"
         >
           <Trash2Icon aria-hidden="true" className="size-[12px]" />
           {remove.isPending ? 'Deleting…' : `Delete ${count} ${noun}`}

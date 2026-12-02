@@ -448,7 +448,7 @@ function StartOption({
   return (
     <label
       className={cn(
-        'flex min-h-11 items-start gap-3 rounded-md border border-border p-3',
+        'flex min-h-tap items-start gap-3 rounded-md border border-border p-3',
         'has-[:checked]:border-accent-strong has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
         disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
       )}
@@ -514,7 +514,7 @@ function OwnerColumn({
             key={owner.login}
             data-slot="create-project-owner"
             className={cn(
-              'flex min-h-11 min-w-0 items-center gap-3 rounded-md border border-border p-2.5',
+              'flex min-h-tap min-w-0 items-center gap-3 rounded-md border border-border p-2.5',
               'has-[:checked]:border-accent-strong has-[:checked]:bg-accent',
               'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
               enabled ? 'cursor-pointer pointer-hover:hover:bg-accent' : 'cursor-not-allowed opacity-60',

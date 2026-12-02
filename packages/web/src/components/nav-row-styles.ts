@@ -11,13 +11,13 @@ import { cn } from '@/lib/utils'
 export const SIDEBAR_SELECTED_CLASS = 'bg-sidebar-row-selected text-foreground font-medium hover:bg-sidebar-row-selected'
 
 /**
- * A nav row. `h-11` is the drawer's touch target; desktop relaxes to the mockup's 30px. Below
+ * A nav row. `h-tap` is the drawer's touch target; desktop relaxes to the mockup's 30px. Below
  * 48rem the unlayered floor in `styles/index.css` holds `nav a` at 44px whatever the density.
  * Hover takes the task row's neutral hover fill; `group/nav` lets the icon follow the label.
  */
 export function navRowClass(isActive: boolean): string {
   return cn(
-    'selection-row group/nav focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground flex h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-normal text-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground md:h-[30px]',
+    'selection-row group/nav focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground flex h-tap w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-normal text-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground md:h-[30px]',
     isActive && SIDEBAR_SELECTED_CLASS,
   )
 }

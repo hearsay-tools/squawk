@@ -466,7 +466,7 @@ function GithubTabs({ view, isDesktop, gh, onSaveView }: {
   onSaveView: (next: GithubView) => void
 }) {
   return (
-    <div data-slot="gh-tabs" className="flex min-h-11 flex-wrap items-center gap-3">
+    <div data-slot="gh-tabs" className="flex min-h-tap flex-wrap items-center gap-3">
       {/* On a phone the bare `/github` is the filter screen, so the Issues tab names `all`. */}
       <TabLink to={isDesktop ? '/github' : '/github?filter=all'} active={view === 'issues'} onClick={() => onSaveView('issues')}>
         Issues · {gh.issuesTotal ?? gh.issues.length}
@@ -501,7 +501,7 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
           placeholder={view === 'issues' ? 'Filter issues…' : 'Filter pull requests…'}
           value={filters.query}
           onChange={(event) => filters.setQuery(event.target.value)}
-          className="min-h-11 w-full rounded-lg border border-card-edge bg-card shadow-card py-1 pr-2.5 pl-8 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="min-h-tap w-full rounded-lg border border-card-edge bg-card shadow-card py-1 pr-2.5 pl-8 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
       </div>
       <LabelFilter
@@ -516,7 +516,7 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
         type="button"
         disabled={!filters.filtering}
         data-slot="gh-clear-filters"
-        className="min-h-11 min-w-11 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
+        className="min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
         onClick={filters.clearFilters}
       >
         Clear filters
@@ -906,7 +906,7 @@ function LabelFilter({
           data-slot="gh-label-filter"
           disabled={options.length === 0}
           className={cn(
-            'inline-flex min-h-11 min-w-11 shrink-0 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60',
+            'inline-flex min-h-tap min-w-tap shrink-0 items-center gap-1.5 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60',
             selected.length > 0 && 'border-accent-strong/60 text-foreground',
           )}
         >
@@ -920,14 +920,14 @@ function LabelFilter({
           <CommandList className="max-h-[min(16rem,calc(var(--radix-popover-content-available-height)-3rem))]">
             <CommandEmpty>No labels.</CommandEmpty>
             {selected.length > 0 ? (
-              <CommandItem value="__clear__" onSelect={() => onChange([])} className="min-h-11 text-soft-foreground">
+              <CommandItem value="__clear__" onSelect={() => onChange([])} className="min-h-tap text-soft-foreground">
                 Clear {selected.length} filter{selected.length > 1 ? 's' : ''}
               </CommandItem>
             ) : null}
             {options.map((label) => {
               const on = selected.includes(label)
               return (
-                <CommandItem key={label} value={label} onSelect={() => toggle(label)} className="min-h-11">
+                <CommandItem key={label} value={label} onSelect={() => toggle(label)} className="min-h-tap">
                   <span
                     aria-hidden="true"
                     data-slot="gh-label-dot"

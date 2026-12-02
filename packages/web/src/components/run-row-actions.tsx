@@ -60,7 +60,7 @@ export function RunRowActions({
   return (
     <span
       data-slot="task-row-trailing"
-      className="relative flex h-[19px] w-[16px] shrink-0 items-center justify-center max-md:h-auto max-md:w-11 max-md:self-stretch no-hover:h-auto no-hover:w-11 no-hover:self-stretch"
+      className="relative flex h-[19px] w-[16px] shrink-0 items-center justify-center max-md:h-auto max-md:w-tap max-md:self-stretch no-hover:h-auto no-hover:w-tap no-hover:self-stretch"
     >
       {unread ? (
         <StatusDot

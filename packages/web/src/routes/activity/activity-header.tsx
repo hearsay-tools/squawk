@@ -20,7 +20,7 @@ import { Heartbeat } from './now-box-view'
  * changed bumps.
  */
 
-const SEGMENT = 'inline-flex min-w-0 items-center rounded-md border px-3 py-1 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:min-h-11 pointer-coarse:min-h-11'
+const SEGMENT = 'inline-flex min-w-0 items-center rounded-md border px-3 py-1 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap'
 
 /** Project links and All projects. The project segment always reads as the project's name, on the
  *  project view and the global one alike, so the label never changes under the user. The global
@@ -50,7 +50,7 @@ export function GroupByProjectToggle({ grouped, onToggle }: { grouped: boolean; 
       aria-pressed={grouped}
       onClick={onToggle}
       className={cn(
-        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 pointer-coarse:min-h-11',
+        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap',
         grouped
           ? 'border-accent-text/60 bg-accent-strong/10 text-foreground'
           : 'border-border bg-card text-muted-foreground hover:text-foreground',
@@ -72,7 +72,7 @@ export function ActivityLegendTrigger() {
           type="button"
           data-slot="activity-legend"
           aria-label="Activity legend"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 pointer-coarse:min-h-11"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap"
         >
           <InfoIcon aria-hidden="true" className="size-3.5" />
           <span>Legend</span>
@@ -214,7 +214,7 @@ export function SummaryChips({ summary, tasksTo, bumps = {} }: { summary: Activi
       <li data-slot="activity-chip" data-chip="Needs review">
         {/* The one chip that leads somewhere: review work has no card here, so it opens the task
             list. The arrow and the hover border say it is a link, not a count. */}
-        <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card transition-colors hover:border-accent-text/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11">
+        <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card transition-colors hover:border-accent-text/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
           <StatusDot tone="info" aria-hidden="true" />
           <Count value={summary.inReview} bump={bump('inReview')} /> Needs review
           <ArrowUpRightIcon aria-hidden="true" className="size-3 text-soft-foreground" />

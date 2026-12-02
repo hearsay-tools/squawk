@@ -30,6 +30,7 @@
     "cez/native-mock-source": "error",
     "cez/page-shell-override": "error",
     "cez/button-size-override": "error",
+    "cez/touch-target-spacing": "error",
     "cez/parity-runner-subset": "error",
     "cez/raw-query-setter": "error",
     "cez/regex-module-syntax": "error",
