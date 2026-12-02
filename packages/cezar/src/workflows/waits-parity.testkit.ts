@@ -66,6 +66,8 @@ export const WAIT_CRITERIA = [
   { id: 'U14m', scenario: 'provider-error', name: 'a message-only wake beside a worker wait whose sessions persistently fail stops at the delivery bound keeping the message, Continue delivers it once, and a delivered message clears the failure count' },
   // hearsay-tools/squawk#1289: an idle close charges a failed wake only after a delivery attempt.
   { id: 'U14i', scenario: 'baseline', name: 'an idle close while a message waits for admission charges no failed delivery, and the next admission delivers it' },
+  // hearsay-tools/squawk#4689: a sessionless wake delivers its payload directly on Turn 1.
+  { id: 'U14s', scenario: 'baseline', name: 'a resolved wait waking a closed session delivers its payload directly on Turn 1 with no placeholder turn' },
   { id: 'U9u', scenario: 'baseline', name: 'after an upgrade, a cancelled worker wait\'s queued wake is delivered as ordinary input, and a parent whose message stand-in a provider took before the crash resumes' },
   { id: 'U9v', scenario: 'baseline', name: 'an upgraded completion wait wakes once through the list' },
   { id: 'U19', scenario: 'turn-messages', name: 'a worker message beside a pending portable question is delivered and the question stays answerable' },
@@ -133,10 +135,8 @@ export function gatedProviderFailure(root: string, runner: string) {
   return { held, release };
 }
 
-/** The opening prompt of the scheduler continuation that delivers a timer result. */
-export const TIMER_WAKE_OPENING = 'Resume to receive the queued timer result.';
-/** The opening prompt of the scheduler continuation that delivers messages alone. */
-export const MESSAGE_WAKE_OPENING = 'Resume to receive queued messages.';
+/** Substring matching the real timer wait result delivered directly on Turn 1. */
+export const TIMER_WAKE_OPENING = 'Timer ';
 
 // Fail every timer-wake continuation's opening prompt through the runner's own provider-error
 // branch (Claude's auth-error branch, as `gatedProviderFailure` uses), or with `usageLimit`

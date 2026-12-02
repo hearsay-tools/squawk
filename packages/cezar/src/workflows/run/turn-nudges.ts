@@ -87,6 +87,8 @@ interface TurnNudgesHost {
   openTurnEndHumanWait(id: string, state: ActiveRun, step: string | undefined, via: 'no-wait' | 'budget', note: string): void;
   settledTurnOutcome(id: string, entry: 'turn-end' | 'ack' | 'ready' | 'gate' | 'reply-timer', outcome: TurnEndOutcome): TurnEndOutcome | undefined;
   queueWaitWake(id: string): void;
+  /** `InputDelivery.acknowledgeSilentOpeningWake`: commit a silent completion-refusal opening wake before parking. */
+  acknowledgeSilentOpeningWake?(id: string, state: ActiveRun, session: AgentSession): void;
 }
 
 /** Decide a closed-session refusal without reading past the first matching guard. */
@@ -313,9 +315,15 @@ export class TurnNudges {
 
   /** Heartbeats, hook items, nested subagent items and late display updates are not a reply. A `turn.started` counts only while the
    *  reply timer runs or after it expired on this session: OpenCode emits a synthetic one
-   *  inside `sendAgentMessage`, and a later send goes through `submitAgentInput`, which resumes. */
+   *  inside `sendAgentMessage`, and a later send goes through `submitAgentInput`, which resumes.
+   *  A sessionless refusal opening wake (`openingWake.refusal`) carries the refusal on Turn 1, so
+   *  the opening turn's synthetic `turn.started` (Claude init / OpenCode prompt_async) is not a
+   *  reply; real model output (`text`, `tool-call`, `item.*`) still clears the bound. */
   isNoWaitNudgeReply(state: ActiveRun, event: NudgeEvent): boolean {
-    if (event.type === 'turn.started') return state.boundary.noWaitNudgeReplyTimer !== undefined || state.boundary.noWaitNudgeParked === state.liveSession.session;
+    if (event.type === 'turn.started') {
+      if (state.inputState.openingWake?.refusal) return false;
+      return state.boundary.noWaitNudgeReplyTimer !== undefined || state.boundary.noWaitNudgeParked === state.liveSession.session;
+    }
     if (event.type === 'text' || event.type === 'tool-call' || event.type === 'tool-result') return true;
     if (event.type === 'item.delta' || !event.type.startsWith('item.')) return false;
     return event.item?.kind !== 'hook' && event.item?.parentItemId === undefined && event.late !== true;
@@ -351,6 +359,7 @@ export class TurnNudges {
       if (this.context.disposed() || this.host.active.get(runId) !== state || !session.open ||
         state.liveSession.cancelled || state.liveSession.finishRequested || this.line.isParked(runId)) return;
       transitionTurnBoundary(state, { kind: 'reply-expired', phase: 'park', session });
+      if (state.inputState.openingWake?.refusal) this.host.acknowledgeSilentOpeningWake?.(runId, state, session);
       // The note names the nudge left unanswered (hearsay-tools/cezarion#1301).
       this.host.openTurnEndHumanWait(runId, state, state.liveSession.currentStepId, 'no-wait', state.boundary.completionNudged === session ? COMPLETION_NO_REPLY_NOTE : NO_WAIT_NO_REPLY_NOTE);
       this.host.settledTurnOutcome(runId, 'reply-timer', { kind: 'park', keepsSlot: false });

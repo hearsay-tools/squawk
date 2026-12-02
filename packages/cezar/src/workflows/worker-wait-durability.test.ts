@@ -61,15 +61,20 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
         agentInputs: [...row.agentInputs ?? [], { id: replyId, source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: body, createdAt: new Date().toISOString(),
           conversation: { senderRunId: w.id, recipientRunId: p.id, kind: 'reply', requestId: randomUUID() } }] };
     });
+    const prepare = vi.spyOn(InputDelivery.prototype, 'prepareOpeningWake');
     const submit = vi.spyOn(InputDelivery.prototype, 'submitAgentInput');
     await restart(false, disk);
     await until(() => store.getRun(p.id)?.lastWaits?.some(found => found.id === wait.id && found.phase === 'delivered') === true);
-    const sent = submit.mock.calls.map(([, , content]) => (content as Array<{ text: string }>).map(part => part.text).join('\n'));
-    const carrying = sent.filter(text => text.includes(body));
+    const prepared = prepare.mock.results
+      .map(result => result.value as { kind?: string; text?: string } | undefined)
+      .filter((value): value is { kind: 'wake'; text: string } => value?.kind === 'wake')
+      .map(value => value.text);
+    const carrying = prepared.filter(text => text.includes(body));
     expect(carrying).toHaveLength(1);
     expect(carrying[0]!.split(body)).toHaveLength(2);
     expect(carrying[0]).toContain(`Worker wait ${wait.id} (terminal outcome)`);
-    expect(sent.filter(text => text.includes(`Worker wait ${wait.id}`))).toHaveLength(1);
+    expect(prepared.filter(text => text.includes(`Worker wait ${wait.id}`))).toHaveLength(1);
+    expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
     expect(store.getRun(p.id)?.agentInputs?.filter(input => input.id === replyId && input.deliveredAt)).toHaveLength(1);
   });
 

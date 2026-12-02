@@ -174,7 +174,8 @@ export function opening(message: QueuedMessage, recovered: RunRecord['continuati
   restartPrompt: string, failure: ReturnType<typeof previousFailure>) {
   const lifecycleRestart = message.text === restartPrompt
     && (recovered ? recovered.origin === 'lifecycle' : defer && !conversation && !opts.answerInputId);
-  const prompt = lifecycleRestart ? 'Continue.' : message.text || 'Continue.';
+  const waitWake = !!(opts.waitWake || recovered?.waitWake);
+  const prompt = lifecycleRestart ? 'Continue.' : waitWake ? message.text : message.text || 'Continue.';
   const resumeContext = lifecycleRestart ? { ...recovered?.resumeContext, restarted: true as const }
     : recovered?.resumeContext ?? (failure ? { failure } : undefined);
   return { prompt, resumeContext };
@@ -189,6 +190,7 @@ export function acceptedMessage(message: QueuedMessage, stepId: string, prompt: 
   return { ...message, id: stepId, text: prompt, ...(startedTask === undefined ? {} : { task: startedTask }),
     ...(resumeContext ? { resumeContext } : {}),
     ...(conversation ? { agentInputId: conversation.input.id } : opts.answerInputId ? { agentInputId: opts.answerInputId } : {}),
+    ...(opts.waitWake || recovered?.waitWake ? { waitWake: true as const } : {}),
     // A parent's answer answers the ask exactly like a human's.
     origin: recovered ? recovered.origin : defer && !opts.answerInputId ? 'lifecycle' as const : 'human' as const };
 }

@@ -7,7 +7,6 @@ import type { Wait } from '@open-mercato/cezar-contract/waits';
 import type { InputDelivery as InputDeliveryPolicy } from '../../core/agent-runner.ts';
 import { ReadonlySetView } from './readonly-collections.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
-import { SessionEndedBeforeAcknowledgement } from '../../core/agent-runner-values.ts';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
@@ -15,9 +14,8 @@ import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import { contentBlocksOf, pastedAttachmentsNote } from '../pasted-content.ts';
 import { startCompletionCycle } from '../completion-policy.ts';
-import { chargesBudget, hasPrWait, openWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
+import { hasPrWait, openWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
 import type { RunExitId } from '../../runs/run-exits.ts';
-import type { OutcomeDependencies } from '../../runs/outcome-commit.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue.ts';
 import { acknowledgedBatch } from '../outcome-batches.ts';
@@ -42,6 +40,25 @@ import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
 import { acceptedDoneDelivery } from './done-accepted.ts';
 import { DONE_KEPT_NOTE, DONE_RECONSIDERED_NOTE } from '../turn-end.ts';
+import {
+  acknowledgeOpeningWake as acknowledgeOpeningWakeHelper,
+  prepareOpeningWake as prepareOpeningWakeHelper,
+  recordOpeningWakeTurn as recordOpeningWakeTurnHelper,
+  type OpeningWake,
+  type OpeningWakeOps,
+  type PreparedOpeningWake,
+} from './opening-wake.ts';
+
+import {
+  acknowledgedExit,
+  cappedTimersBeforeFlush,
+  latchInputFault,
+  rejectedAcknowledgement,
+  type HumanAnswerBudget,
+} from './input-delivery-decisions.ts';
+
+export { acknowledgedExit, cappedTimersBeforeFlush, latchInputFault, rejectedAcknowledgement };
+export type { OpeningWake, PreparedOpeningWake };
 
 // The flight keeps its identity across asynchronous acknowledgement. Only this module can
 // change the reservation or attach the settled promise; readers receive getters only.
@@ -95,10 +112,16 @@ let attemptWrites: {
   settle(group: InputGroup, session: AgentSession, inputIds: readonly string[], outcome: NonNullable<DeliveryAttempt['outcome']>): void;
 };
 
+let openingWakeWrites: {
+  set(group: InputGroup, wake: OpeningWake): void;
+  clear(group: InputGroup): void;
+};
+
 /** Input transport, receipt and liveness state. All mutation commands live in this module. */
 export class InputGroup {
   #agentInputError: string | undefined;
   #agentInputFlight: InputFlight | undefined;
+  #openingWake: OpeningWake | undefined;
   #inputDelivery: InputDeliveryPolicy | undefined;
   #unreadInputIds: Set<string> | undefined;
   #unreadView: ReadonlySetView<string> | undefined;
@@ -121,6 +144,8 @@ export class InputGroup {
   constructor() { Object.freeze(this); }
   get agentInputError(): string | undefined { return this.#agentInputError; }
   get agentInputFlight(): InputFlight | undefined { return this.#agentInputFlight; }
+  /** Owed wake payload carried directly on this continuation's opening turn. */
+  get openingWake(): OpeningWake | undefined { return this.#openingWake; }
   get inputDelivery(): InputDeliveryPolicy | undefined { return this.#inputDelivery; }
   /** Accepted by an observable harness, awaiting its read report. */
   get unreadInputIds(): ReadonlySet<string> | undefined { return this.#unreadView; }
@@ -229,6 +254,14 @@ export class InputGroup {
         if (inputIds.length && attempt?.session === session && inputIds.every(id => attempt.inputIds.includes(id))) group.#deliveryAttempt = Object.freeze({ ...attempt, outcome });
       },
     };
+    openingWakeWrites = {
+      set(group, wake) {
+        group.#openingWake = Object.freeze({ ...wake, inputIds: Object.freeze([...wake.inputIds]) });
+      },
+      clear(group) {
+        group.#openingWake = undefined;
+      },
+    };
   }
 }
 
@@ -246,23 +279,6 @@ function handToTransport<T>(state: ActiveRun, session: AgentSession, inputIds: r
   const sent = state.inputState.writeInput(() => send(session));
   if (sent && inputIds.length) attemptWrites.record(state.inputState, { session, inputIds });
   return sent;
-}
-
-/** The budget a human answer resets, as its flush saw it before the answer. `atTurnBoundary` is
- *  the turn boundary before Squawk wrote the answer: a runner may report the answer's turn inside
- *  that write (`RunnerFacts.turnStart`), and the cap decision must not depend on it. */
-type HumanAnswerBudget = { spent: number; atTurnBoundary?: boolean };
-
-/** Charging results cancelled by this flush, before a human answer resets its budget. */
-export function cappedTimersBeforeFlush(run: RunRecord, beforeHumanReset: HumanAnswerBudget | undefined, reads: {
-  countAutomaticWakes(before?: HumanAnswerBudget): number;
-  isAdmitted(): boolean;
-  atTurnBoundary(): boolean;
-}, maxAutoContinues: number): Wait[] {
-  if (reads.countAutomaticWakes(beforeHumanReset) >= maxAutoContinues && reads.isAdmitted() && reads.atTurnBoundary()) {
-    return resolvedWaits(run).filter(chargesBudget);
-  }
-  return [];
 }
 
 type RoutedAnswer = { askSeq: number; source: QuestionAnswerSource; reply: AgentInput; text: string; state: ActiveRun | undefined; fallback: boolean };
@@ -285,6 +301,7 @@ interface InputDeliveryHost {
   queueWaitWake(id: string): void; owesWake(run: RunRecord, budget?: HumanAnswerBudget): boolean; owedWakeInputIds(run: RunRecord): string[];
   pendingConversationWakes(run: RunRecord, budget?: HumanAnswerBudget): AgentInput[]; routedAnswer(id: string): AgentInput | undefined;
   spendWakeAdmission(id: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void; cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;
+  restoreWorkerWaitInputs(id: string): void;
   reparkWithoutWaits(id: string, state: ActiveRun): void; holdPeerWakesAtCap(id: string): void;
   reconcileWorkerWaits(): void; unreadInputGraceMs(): number;
   submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[], inputs?: readonly string[], budget?: HumanAnswerBudget): boolean;
@@ -588,13 +605,50 @@ export class InputDelivery {
   }
 
   /** A session opens with its opening prompt as its only delivery attempt: the opening input a
-   *  continuation carries, and, when an admitted wake reopened it, everything that wake owes
-   *  (hearsay-tools/squawk#1289). Any other session opens with none. */
+   *  continuation carries, any sessionless opening wake payload, and, when an admitted wake
+   *  reopened it, everything that wake owes (hearsay-tools/squawk#1289, hearsay-tools/squawk#4689).
+   *  Any other session opens with none. */
   openDeliveryScope(runId: string, state: ActiveRun, session: AgentSession): void {
     const opening = state.inputState.openingAgentInputId;
+    const wakeIds = state.inputState.openingWake?.inputIds ?? [];
     const run = this.host.line.isAdmitted(runId) ? this.context.store.getRun(runId) : undefined;
     const owed = run ? this.host.owedWakeInputIds(run) : [];
-    attemptWrites.open(state.inputState, run || opening ? { session, inputIds: [...new Set([...(opening ? [opening] : []), ...owed])] } : undefined);
+    const inputIds = [...new Set([...(opening ? [opening] : []), ...wakeIds, ...owed])];
+    attemptWrites.open(state.inputState, inputIds.length ? { session, inputIds } : undefined);
+  }
+
+  private openingWakeOps(): OpeningWakeOps {
+    return {
+      maxAutoContinues: this.maxAutoContinues,
+      supersedeFallbackBeforeFlush: (id, state, run) => this.supersedeFallbackBeforeFlush(id, state, run),
+      questionPending: (id, state, run) => this.questionPending(id, state, run),
+      noteAcceptedDone: (id, ids) => this.noteAcceptedDone(id, ids),
+      latchAgentInputError: (id, state, session, message) => this.latchAgentInputError(id, state, session, message),
+      setOpeningWake: (state, wake) => openingWakeWrites.set(state.inputState, wake),
+      clearOpeningWake: state => openingWakeWrites.clear(state.inputState),
+      settleAttempt: (state, session, ids) => attemptWrites.settle(state.inputState, session, ids, 'acknowledged'),
+    };
+  }
+
+  prepareOpeningWake(runId: string, state: ActiveRun, checkpoint: RunRecord['continuationMessage'], prompt: string): PreparedOpeningWake {
+    return prepareOpeningWakeHelper(this.context, this.host, this.openingWakeOps(), runId, state, checkpoint, prompt);
+  }
+
+  recordOpeningWakeTurn(runId: string, state: ActiveRun, session: AgentSession): void {
+    recordOpeningWakeTurnHelper(this.host, runId, state, session);
+  }
+
+  acknowledgeOpeningWake(runId: string, state: ActiveRun, session: AgentSession): boolean {
+    return acknowledgeOpeningWakeHelper(this.context, this.host, this.openingWakeOps(), runId, state, session);
+  }
+
+  clearOpeningWake(state: ActiveRun): void {
+    openingWakeWrites.clear(state.inputState);
+  }
+
+  acknowledgeSilentOpeningWake(runId: string, state: ActiveRun, session: AgentSession): void {
+    if (!state.inputState.openingWake?.refusal) return;
+    this.acknowledgeOpeningWake(runId, state, session);
   }
 
   /** Reservation is synchronous; only an acknowledged transport may checkpoint delivery. */
@@ -776,7 +830,8 @@ export class InputDelivery {
     // A parent's input to a worker supersedes Squawk's fallback question, charged as its reply would
     // be (hearsay-tools/cezarion#1301); the parent's reply to it goes through the answer seam.
     const answer = this.host.routedAnswer(runId)?.id;
-    if (run.agentInputs?.some(input => !input.deliveredAt && input.source === 'agent' && input.id !== answer && input.id !== state.inputState.openingAgentInputId) &&
+    const wakeIds = new Set(state.inputState.openingWake?.inputIds ?? []);
+    if (run.agentInputs?.some(input => !input.deliveredAt && input.source === 'agent' && input.id !== answer && input.id !== state.inputState.openingAgentInputId && !wakeIds.has(input.id)) &&
       this.host.workerQuestions.supersedeWorkerFallback(runId)) {
       // The old post-flush reset erased this charge. Keep its decision and note, without writing
       // an old charge over the reset already committed with the human answer.
@@ -806,15 +861,17 @@ export class InputDelivery {
   private flushAgentInputBatch(runId: string, state: ActiveRun, run: RunRecord, askPending: boolean, beforeHumanReset?: HumanAnswerBudget): boolean {
     // The opening prompt already carries its own input; later input steers the
     // opening turn instead of waiting for it to end (#505).
-    const resolved = resolvedWaits(run);
-    const owed = new Set(resolved.map(waitInputId));
+    const wakeIds = new Set(state.inputState.openingWake?.inputIds ?? []);
+    const allResolved = resolvedWaits(run);
+    const resolved = allResolved.filter(wait => !wakeIds.has(waitInputId(wait)));
+    const owed = new Set(allResolved.map(waitInputId));
     // A resolved wait's input is delivered only by its admitted wake, never as ordinary input.
     // Beside a pending question only messages go with it (hearsay-tools/cezarion#1235).
     const beside = new Set(this.host.pendingConversationWakes(run, beforeHumanReset).map(input => input.id));
     // A refusal queued for a closed session waits for the reopened session's turn boundary: the
     // turn that answers it is the nudge's (hearsay-tools/cezarion#1301), not the opening turn.
     const boundary = state.boundary.atTurnBoundary === state.liveSession.session;
-    const queue = (run.agentInputs ?? []).filter(input => input.id !== state.inputState.openingAgentInputId && !owed.has(input.id) &&
+    const queue = (run.agentInputs ?? []).filter(input => input.id !== state.inputState.openingAgentInputId && !wakeIds.has(input.id) && !owed.has(input.id) &&
       (!askPending || beside.has(input.id)) && (boundary || input.purpose !== 'completion-refusal'));
     const admitted = this.host.line.isAdmitted(runId) && state.boundary.atTurnBoundary === state.liveSession.session;
     if (resolved.length && admitted) {
@@ -937,30 +994,4 @@ export class InputDelivery {
     if (answeringAskSeq !== undefined && !state.boundary.pendingHumanAsk) this.flushAgentInputs(runId, beforeHumanReset);
     this.resumeParkedRun(runId, state, beforeHumanReset);
   }
-}
-
-type InputFaultReads = { current(): boolean; sessionFault(): string | undefined; inputFault(): string | undefined };
-
-export function latchInputFault(reads: InputFaultReads): boolean {
-  return !(!reads.current() || reads.sessionFault() || reads.inputFault());
-}
-
-/** The exit an acknowledged batch commits with its checkpoint. A wake shows `running` while its
- *  turn runs. One acknowledged after its turn ended (`turnEnded`) checkpoints in the park the run is
- *  in: no turn runs, and the boundary settles the park next (hearsay-tools/squawk#1239). */
-export function acknowledgedExit(batch: Pick<AcknowledgedInput, 'resumes' | 'resolvedIds'>, turnEnded: boolean,
-  stepId: string | undefined): Pick<OutcomeDependencies, 'exit' | 'resumeStepId'> {
-  if (!batch.resumes || turnEnded) return {};
-  return { exit: 'resume', resumeStepId: batch.resolvedIds.length ? stepId : undefined };
-}
-
-/** What a rejected acknowledgement means (hearsay-tools/squawk#3508), read from the rejection
- *  itself. The session's own `end()` cut it off (`SessionEndedBeforeAcknowledgement`): a retryable
- *  closed-session delivery failure, which leaves the input owed and charges the close (`closed`).
- *  Any other rejection, also a provider error whose body the close cut off, fails the step
- *  (`failed`). A fault already recorded, or a session that is no longer the run's, takes nothing
- *  from it (`ignored`). */
-export function rejectedAcknowledgement(reads: InputFaultReads, error: unknown): 'closed' | 'failed' | 'ignored' {
-  if (!latchInputFault(reads)) return 'ignored';
-  return error instanceof SessionEndedBeforeAcknowledgement ? 'closed' : 'failed';
 }

@@ -349,6 +349,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     abandonNudgeFlight: (state, session) => modules.inputDelivery.abandonNudgeFlight(state, session),
     openTurnEndHumanWait: (id, state, step, via, note) => modules.turnSettler.openTurnEndHumanWait(id, state, step, via, note),
     settledTurnOutcome: (id, entry, outcome) => host.settledTurnOutcome(id, entry, outcome), queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id),
+    acknowledgeSilentOpeningWake: (id, state, session) => modules.inputDelivery.acknowledgeSilentOpeningWake(id, state, session),
   }, MAX_AUTO_CONTINUES, COMPLETION_WILL_WAIT, host.noWaitNudgeReplyMs() ?? NO_WAIT_NUDGE_REPLY_MS, modules.liveness);
   modules.worktreeAutosave = new WorktreeAutosave(context,
     { holdForMaintenance: ids => modules.claims.holdForMaintenance(ids),
@@ -505,6 +506,11 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     latchAgentInputError: (...args) => modules.inputDelivery.latchAgentInputError(...args),
     reconcileWorkerWaits: () => host.reconcileWorkerWaits(), workerWorkspaces: () => host.workerWorkspaces(),
     holdContinuationForRootFinish: (...args) => modules.runFinish.holdContinuationForRootFinish(...args),
+    prepareOpeningWake: (...args) => modules.inputDelivery.prepareOpeningWake(...args),
+    acknowledgeOpeningWake: (...args) => modules.inputDelivery.acknowledgeOpeningWake(...args),
+    recordOpeningWakeTurn: (...args) => modules.inputDelivery.recordOpeningWakeTurn(...args),
+    clearOpeningWake: state => modules.inputDelivery.clearOpeningWake(state),
+    waitOnUserWithoutSession: id => modules.wakeAdmission.waitOnUserWithoutSession(id),
   }, modules.line, modules.sessionHelperHost, modules.repoRootLease, modules.worktreeAutosave, modules.runSkills,
   sessionEventHost(), launchPreambleHost(), modules.inputReceiptHost, modules.inputReceiptSteps,
   modules.humanWaits, modules.queuedInput, modules.workerQuestions, modules.runSettlement);
@@ -571,6 +577,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     owedWakeInputIds: run => modules.wakeAdmission.owedWakeInputIds(run),
     pendingConversationWakes: (run, budget) => modules.wakeAdmission.pendingConversationWakes(run, budget), routedAnswer: id => modules.wakeAdmission.routedAnswer(id),
     spendWakeAdmission: (id, state, owed, turnRuns) => modules.wakeAdmission.spendWakeAdmission(id, state, owed, turnRuns), cancelAutomaticAtCap: (id, waits) => modules.wakeAdmission.cancelAutomaticAtCap(id, waits),
+    restoreWorkerWaitInputs: id => modules.wakeAdmission.restoreWorkerWaitInputs(id),
     reparkWithoutWaits: (id, state) => modules.wakeAdmission.reparkWithoutWaits(id, state), holdPeerWakesAtCap: id => modules.wakeAdmission.holdPeerWakesAtCap(id),
     reconcileWorkerWaits: () => host.reconcileWorkerWaits(), unreadInputGraceMs: () => host.unreadInputGraceMs(),
     submitAgentInput: (id, state, content, inputs, budget) => modules.inputDelivery.submitAgentInput(id, state, content, inputs, budget),

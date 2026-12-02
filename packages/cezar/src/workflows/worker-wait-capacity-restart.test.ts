@@ -19,8 +19,7 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
       header: 'Choice', question: 'Which option?', options: [{ label: 'One' }, { label: 'Two' }],
     }] });
     manager.enqueueMessage(p.id, [{ type: 'text', text: 'queued human answer mock:hold' }]);
-    expect(store.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'human',
-      text: `Resume to receive the queued worker wait result. End this opening turn so Squawk can deliver it.` });
+    expect(store.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'human', text: '', waitWake: true });
     await restart();
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'human-input-delivered'));
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toHaveLength(1);

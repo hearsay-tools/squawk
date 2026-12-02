@@ -51,7 +51,8 @@ export function isUnnamedLifecycleInput(run: RunRecord, input: AgentInput): bool
  * still awaiting its acknowledgement counts the unit it reserved.
  */
 export function automaticWakes(store: RunLookup, active: Pick<Map<string, ActiveRun>, 'get'>, runId: string, beforeHumanReset?: { spent: number }): number {
-  const reserved = active.get(runId)?.inputState.agentInputFlight?.wakeReserved ? 1 : 0;
+  const inputState = active.get(runId)?.inputState;
+  const reserved = inputState?.agentInputFlight?.wakeReserved || inputState?.openingWake?.wakeReserved ? 1 : 0;
   return (beforeHumanReset?.spent ?? store.getRun(runId)?.automaticWakes ?? 0) + reserved;
 }
 

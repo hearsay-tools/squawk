@@ -107,11 +107,8 @@ export function completionRepliesCells(runners: string[], it: typeof registerTes
       const refusal = `Workers are still live: ${w.id}.`;
       const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];
       sessionOf(p.id).end();
-      // The reply bound can fire before the native ACK that writes `deliveredAt` (OpenCode's HTTP
-      // reply): wait for that checkpoint before `silence` fires the bound.
-      await until(() => refusals().some(input => !!input.deliveredAt));
       await silence(runner, refusal);
-      await until(() => noReplyNotes(p.id).length === 1 && gated(p.id));
+      await until(() => noReplyNotes(p.id).length === 1 && gated(p.id) && refusals().some(input => !!input.deliveredAt));
       expect(prompted(runner, refusal)).toHaveLength(1);
       expect(refusals()).toEqual([expect.objectContaining({ source: 'lifecycle', deliveredAt: expect.any(String) })]);
       expect(humanOpen(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] })]);

@@ -248,7 +248,7 @@ export class ContinuationAcceptance {
     const continuationStep = continuation.nextStep(run, admitted.continuedStep);
     const stepId = continuationStep.id;
     if (run.delegation?.role !== 'worker') this.context.store.addStep(runId, continuationStep);
-    const recovered = deferForCapacity && !conversation && !opts.answerInputId ? atContinue.checkpoint(run) : undefined;
+    const recovered = deferForCapacity && !conversation && !opts.answerInputId && !opts.waitWake ? atContinue.checkpoint(run) : undefined;
     const message = recovered ?? this.queuedInput.toQueuedMessage(runId, continuation.content(opts));
     const opened = continuation.opening(message, recovered, deferForCapacity, conversation, opts,
       this.restartContinuationPrompt, failure);

@@ -10,7 +10,7 @@ import { observationClock } from '../core/observation-clock.testkit.ts';
 import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAITS_DISCARDED_NOTE, WAKE_DELIVERY_CAP_NOTE } from './run.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { persistentWakeFailure, TIMER_WAKE_OPENING } from './waits-parity.testkit.ts';
+import { persistentWakeFailure } from './waits-parity.testkit.ts';
 import {
   pr,
   github,
@@ -63,9 +63,10 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
 
   it('claude a failed wake delivery retries after its backoff, not at once, and Continue resets the count', async () => {
     nativeWire('claude');
-    persistentWakeFailure(root, 'claude');
+    const failure = persistentWakeFailure(root, 'claude');
     const retry = wakeRetryClock();
     const { run, timer } = await timerOwedWithoutSession();
+    const fired = `Timer ${timer.id} fired`;
     fireTimer(timer.id);
     // The backoff is armed before the failing session is dropped.
     await until(() => store.getRun(run.id)?.waitDeliveryFailures === 1 && !manager.isActive(run.id) && retry.pending === 1);
@@ -73,7 +74,8 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     expect(retry.delays).toEqual([retryDelayMs(0, WAKE_RETRY_BACKOFF, noJitter)]);
     await retry.advance(retryDelayMs(0, WAKE_RETRY_BACKOFF, noJitter) / 2);
     await Promise.all([...work.pending].filter(([, label]) => label === 'pump').map(([task]) => task));
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(1);
+    expect(prompted('claude', fired)).toHaveLength(1);
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
     expect(manager.isActive(run.id)).toBe(false);
     expect(store.getRun(run.id)?.status).toBe('waiting');
     expect(waitById(run.id, timer.id)?.phase).toBe('resolved');
@@ -81,18 +83,20 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     // The backoff owns the retry: when it fires, the second attempt starts and backs off further.
     retry.fire(0);
     await until(() => store.getRun(run.id)?.waitDeliveryFailures === 2 && !manager.isActive(run.id) && retry.captured === 2);
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(2);
+    expect(prompted('claude', fired)).toHaveLength(2);
     expect(retry.delays).toEqual([0, 1].map(attempt => retryDelayMs(attempt, WAKE_RETRY_BACKOFF, noJitter)));
     await retry.advance(retryDelayMs(1, WAKE_RETRY_BACKOFF, noJitter) / 2);
     await Promise.all([...work.pending].filter(([, label]) => label === 'pump').map(([task]) => task));
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(2);
+    expect(prompted('claude', fired)).toHaveLength(2);
     expect(store.getRun(run.id)?.waitDeliveryFailures).toBe(2);
     // Continue is a human act: it clears the count and the pending backoff, and delivers the result.
+    failure.lift();
     expect(manager.continueRun(run.id, { text: 'go on' }).ok).toBe(true);
     expect(retry.pending).toBe(0);
     expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();
-    await until(() => settled(run.id, timer.id)?.phase === 'delivered' && prompted('claude', TIMER_WAKE_OPENING).length >= 2);
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(2);
+    await until(() => settled(run.id, timer.id)?.phase === 'delivered' && prompted('claude', fired).length >= 3);
+    expect(prompted('claude', fired)).toHaveLength(3);
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
   });
 
   it('claude the delivery-failure count survives a restart', async () => {
@@ -100,6 +104,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     persistentWakeFailure(root, 'claude');
     const retry = wakeRetryClock();
     const { run, timer } = await timerOwedWithoutSession();
+    const fired = `Timer ${timer.id} fired`;
     fireTimer(timer.id);
     await until(() => store.getRun(run.id)?.waitDeliveryFailures === 1 && !manager.isActive(run.id) && retry.pending === 1);
     retry.fire(0);
@@ -109,7 +114,8 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     expect(store.getRun(run.id)?.waitDeliveryFailures).toBe(2);
     // The third failed attempt, the first after the restart, reaches the bound.
     await until(() => store.getRun(run.id)?.status === 'failed' && !manager.isActive(run.id));
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+    expect(prompted('claude', fired)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
     expect(notes(run.id, WAKE_DELIVERY_CAP_NOTE)).toHaveLength(1);
     expect(waitById(run.id, timer.id)?.phase).toBe('resolved');
     expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();
@@ -140,7 +146,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     expect(restored.captured).toBe(1);
     expect(restored.pending).toBe(1);
     expect(manager.isActive(run.id)).toBe(false);
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
+    expect(prompted('claude', `Timer ${timer.id} fired`)).toHaveLength(MAX_WAKE_DELIVERY_ATTEMPTS);
     // Stop discards what the failed run held; the run stays failed.
     expect(manager.cancel(run.id)).toBe(true);
     expect(store.getRun(run.id)?.waits ?? []).toEqual([]);
@@ -161,7 +167,8 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     // The usage-limit resume is scheduled as the failed session is dropped; the run waits for it
     // (hearsay-tools/cezarion#1236).
     await until(() => store.getRun(run.id)?.status === 'waiting' && !!store.getRun(run.id)?.autoResumeAt && !manager.isActive(run.id));
-    expect(prompted('claude', TIMER_WAKE_OPENING)).toHaveLength(1);
+    expect(prompted('claude', `Timer ${timer.id} fired`)).toHaveLength(1);
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
     expect(store.getRun(run.id)?.autoResumeAt).toBeDefined();
     expect(waitById(run.id, timer.id)?.phase).toBe('resolved');
     expect(store.getRun(run.id)?.waitDeliveryFailures).toBeUndefined();

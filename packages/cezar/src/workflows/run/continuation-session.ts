@@ -50,6 +50,7 @@ import { ownedContinuationWorkspace } from './run-workspace.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import type { RunLine } from './run-line.ts';
+import type { PreparedOpeningWake } from './input-delivery.ts';
 import type { RunModuleContext, WorkerDelegationRecord } from './types.ts';
 
 export interface ContinuationSessionHost {
@@ -69,6 +70,11 @@ export interface ContinuationSessionHost {
   reconcileWorkerWaits(): void;
   workerWorkspaces(): WorkerWorkspacePort | undefined;
   holdContinuationForRootFinish(runId: string, item: PendingContinuation, state?: ActiveRun): boolean;
+  prepareOpeningWake(runId: string, state: ActiveRun, checkpoint: RunRecord['continuationMessage'], prompt: string): PreparedOpeningWake;
+  acknowledgeOpeningWake(runId: string, state: ActiveRun, session: AgentSession): boolean;
+  recordOpeningWakeTurn(runId: string, state: ActiveRun, session: AgentSession): void;
+  clearOpeningWake(state: ActiveRun): void;
+  waitOnUserWithoutSession(runId: string): void;
 }
 
 /** Owns the Continue workspace and launch session. */
@@ -235,6 +241,9 @@ export class ContinuationSession {
   private acknowledgeOpeningTurn(runId: string, state: ActiveRun, answer: OpeningAnswer): boolean {
     if (state.liveSession.cancelled) return true;
     const session = state.liveSession.session?.open ? state.liveSession.session : undefined;
+    if (session && state.inputState.openingWake) {
+      return this.host.acknowledgeOpeningWake(runId, state, session);
+    }
     const opening = session ? state.inputState.openingAgentInputId : undefined;
     const askSeq = session ? answer.askSeq : undefined;
     // One commit (hearsay-tools/cezarion#1805): a store reopened after a crash never reads the
@@ -350,6 +359,18 @@ export class ContinuationSession {
     clearAutosaveTimer(state); this.host.dropActive(runId);
   }
 
+  /** A sessionless wake whose queued waits/messages cleared before launch: retire the unused
+   *  continuation without spawning a runner (hearsay-tools/squawk#4689). */
+  private retireEmptyOpeningWake(runId: string, stepId: string, state: ActiveRun, capped: boolean): void {
+    this.context.store.updateStep(runId, stepId, { status: 'cancelled', finishedAt: new Date().toISOString() });
+    this.host.move(runId, 'park', { continuationMessage: undefined });
+    this.line.removeWake(runId, false);
+    this.line.retireAdmission(runId);
+    clearAutosaveTimer(state);
+    this.host.dropActive(runId);
+    if (capped) this.host.waitOnUserWithoutSession(runId);
+  }
+
   /** A Continue's launch went stale while it provisioned (`launchStale`). A replaced active run
    *  needs nothing more; a Stop cancels the run; a root Finish holds the Continue in the queue. */
   private settleStaleContinuationLaunch(
@@ -408,6 +429,9 @@ export class ContinuationSession {
     prompt = opening.prompt;
     const answer = this.openingAnswer(runId, state, opening);
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'restore-question', session: state.liveSession.session, pending: answer.askSeq === undefined && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
+    const wake = this.host.prepareOpeningWake(runId, state, opening.checkpoint, prompt);
+    if (wake.kind === 'empty') { this.retireEmptyOpeningWake(runId, stepId, state, wake.capped); return; }
+    if (wake.kind === 'wake') prompt = prompt.trim() ? `${wake.text}\n\n${prompt}` : wake.text;
 
     const onEvent = createSessionEventHandler(this.context, this.sessionEventHost, {
       runId, state, turn, stepId, backend, sink, tokenBase: 0,
@@ -416,8 +440,10 @@ export class ContinuationSession {
     });
 
     const skills: ContinuationSkills = { fallback: this.continuationFallbackSkill(runId, stepId, state, settings) };
-    const native = await this.runSkills.openingInput(runId, state, [{ type: 'text', text: prompt }]);
-    if (native[0]?.type === 'skill') { skills.trigger = native[0]; prompt = ''; }
+    if (!state.inputState.openingWake) {
+      const native = await this.runSkills.openingInput(runId, state, [{ type: 'text', text: prompt }]);
+      if (native[0]?.type === 'skill') { skills.trigger = native[0]; prompt = ''; }
+    }
     state.liveSession.selectStep(stepId);
     this.host.beginUsageInvocation(runId, state, stepId);
     // The transcript retains the user's text. Only the runner receives the native trigger.
@@ -434,6 +460,7 @@ export class ContinuationSession {
     // the session-failure path: a run that holds wakes parks and retries them with the wake-delivery
     // backoff; any other run fails with the message.
     if (launch.toolsError !== undefined) {
+      this.host.clearOpeningWake(state);
       this.runSettlement.settleFailedContinuation(runId, state, stepId, sink, turn, new Error(launch.toolsError));
       await this.releaseContinuationSession(runId, state, undefined, undefined, {});
       return;
@@ -566,10 +593,12 @@ export class ContinuationSession {
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'scope-step', session, next: stepScope(session, resumedNext) });
     state.liveSession.markSessionOpened();
     state.liveSession.installInterrupt(() => session.interrupt());
+    this.host.recordOpeningWakeTurn(runId, state, session);
     let setupComplete = false;
     const close: ContinuationClose = {};
     try {
       const result = await inputReceipts.sessionResultWithReceipts(this.context, this.inputReceiptHost, this.inputReceiptSteps, runId, state, session, () => { setupComplete = true; });
+      this.host.clearOpeningWake(state);
       if (preserveRunAfterDisposal(this.context.store, this.context.disposed, runId, state)) return;
       this.humanWaits.withdrawSquawkHumanWaits(runId);
       sessionEvents.persistWorkerAssistantResult(this.context, this.sharedHost, runId, stepId, result.text);
@@ -578,6 +607,7 @@ export class ContinuationSession {
       const settled = this.runSettlement.settleClosedContinuation(runId, state, stepId, sink, resumedNext, close);
       if (settled) await settled;
     } catch (err) {
+      this.host.clearOpeningWake(state);
       if (!setupComplete) {
         try { session.interrupt(); } catch { /* Still wait for actual termination. */ }
         await sessionClosed;

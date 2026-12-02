@@ -1,0 +1,290 @@
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import '../runners/claude/claude-runner.testkit.ts';
+import { ClaudeCliRunner } from '../runners/claude/claude-cli-runner.ts';
+import { claudeRunner } from '../runners/claude/definition.ts';
+import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { WAIT_KIND, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import '../core/created-runners.testkit.ts';
+import type { ProcessWaitResult } from '@open-mercato/cezar-contract';
+import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
+import { ProcessWaitSupervisor } from '../process-wait/supervisor.ts';
+import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { InputDelivery } from './run/input-delivery.ts';
+import { MAX_AUTO_CONTINUES } from './run.ts';
+import { QUICK_TASK_WORKFLOW } from './types.ts';
+import { ciNativeMessages, thenSay, toolCall } from './waits-parity.testkit.ts';
+import {
+  answered,
+  asks,
+  fireTimer,
+  github,
+  label,
+  nativeWire,
+  openWait,
+  pr,
+  prompted,
+  pump,
+  questionBesideCi,
+  session,
+  settled,
+  turnEnds,
+  useWaitsWakeFixture,
+  waitById,
+} from './waits-wake.testkit.ts';
+import { fixtureUpdateRun, manager, root, semaphore, store, terminal, until, worker } from './worker-wait-core.testkit.ts';
+
+sealTestRunners(claudeRunner);
+
+const children: ChildProcess[] = [];
+const sleeper = () => {
+  const proc = spawn('sleep', ['30'], { stdio: 'ignore' });
+  children.push(proc);
+  return proc.pid!;
+};
+
+function watchProcesses() {
+  const watches: Array<{ settle: (result: ProcessWaitResult) => void }> = [];
+  vi.spyOn(ProcessWaitSupervisor.prototype, 'watch').mockImplementation(() =>
+    new Promise<ProcessWaitResult>(resolve => { watches.push({ settle: resolve }); }));
+  return {
+    settle: (result: Omit<ProcessWaitResult, 'observedAt'>) =>
+      watches.at(-1)!.settle({ observedAt: new Date().toISOString(), ...result }),
+  };
+}
+
+function sendPeerProgress(targetRunId: string, senderRunId: string, text: string): string {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  const run = store.getRun(targetRunId)!;
+  const delegation = run.delegation?.role === 'root'
+    ? run.delegation
+    : { role: 'root' as const, permissions: ['spawn' as const, 'wait' as const], receipts: [] };
+  if (run.delegation?.role !== 'root') store.commitDelegation([{ id: targetRunId, delegation }]);
+  const conversation = delegation.conversation ?? { messages: [], outcomes: [] };
+  store.commitConversation(targetRunId, {
+    ...conversation,
+    messages: [...conversation.messages, {
+      id, senderRunId, recipientRunId: targetRunId, kind: 'progress', text,
+      createdAt: now, requestHash: 'c'.repeat(64), state: 'accepted',
+    }],
+  }, {
+    recipientRunId: targetRunId,
+    input: {
+      id, source: agentInputSchema.shape.source.enum.agent, parentRunId: targetRunId, text, createdAt: now,
+      conversation: { senderRunId, recipientRunId: targetRunId, kind: 'progress', relationship: 'peer' },
+    },
+  });
+  manager.deliverConversationInput(targetRunId);
+  return id;
+}
+
+describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { timeout: 45_000 }, () => {
+  useWaitsWakeFixture();
+  afterEach(() => {
+    for (const proc of children.splice(0)) if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+  });
+
+  it.each(['pr', 'timer', 'worker', 'peer', 'process'] as const)(
+    'delivers a resolved %s wait directly on Turn 1 without a placeholder turn',
+    async kind => {
+      const gh = github();
+      const proc = watchProcesses();
+      nativeWire('claude');
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+      store.commitDelegation([{ id: run.id, delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] } }]);
+      await until(() => store.getRun(run.id)?.status === 'waiting');
+      const runSession = session();
+
+      let waitId = '';
+      let expected = '';
+      let resolveWait!: () => void;
+
+      if (kind === 'pr') {
+        const wait = await openWait(run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 600 });
+        waitId = wait.id;
+        expected = `CI wait observation ${wait.id}`;
+        resolveWait = () => gh.settle();
+      } else if (kind === 'timer') {
+        const wait = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'single-turn-timer' });
+        waitId = wait.id;
+        expected = `Timer ${wait.id} fired: single-turn-timer`;
+        resolveWait = () => fireTimer(wait.id);
+      } else if (kind === 'worker') {
+        const w = await worker(run.id, undefined, 'claude');
+        const wait = await openWait(run.id, { kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 });
+        waitId = wait.id;
+        expected = `Worker wait ${wait.id}`;
+        resolveWait = () => fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
+      } else if (kind === 'peer') {
+        const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+        await until(() => store.getRun(peer.id)?.status === 'waiting');
+        const wait = await openWait(run.id, { kind: WAIT_KIND.peer, peer_ids: [peer.id], timeout_seconds: 600 });
+        waitId = wait.id;
+        expected = `Peer wait ${wait.id}`;
+        resolveWait = () => {
+          expect(manager.finish(peer.id)).toBe(true);
+        };
+      } else {
+        const pid = sleeper();
+        const wait = await openWait(run.id, { kind: WAIT_KIND.process, pid, note: 'single-turn-proc', timeout_seconds: 600 });
+        waitId = wait.id;
+        expected = `Process wait ${wait.id}`;
+        resolveWait = () => proc.settle({ outcome: 'exited', exitCode: 0 });
+      }
+
+      runSession.end();
+      await until(() => !manager.isActive(run.id));
+      const promptsBefore = ciNativeMessages('claude', root).length;
+      const submit = vi.spyOn(InputDelivery.prototype, 'submitAgentInput');
+
+      resolveWait();
+      await until(() => settled(run.id, waitId)?.phase === 'delivered' && store.getRun(run.id)?.status === 'waiting');
+
+      const reopenedPrompts = ciNativeMessages('claude', root).slice(promptsBefore);
+      expect(reopenedPrompts[0]).toContain(expected);
+      expect(prompted('claude', 'Resume to receive')).toEqual([]);
+      expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
+    },
+  );
+
+  it('delivers a peer message directly on Turn 1 when waking an idle-closed session and charges one automatic wake', async () => {
+    nativeWire('claude');
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(run.id)?.status === 'waiting');
+    const runSession = session();
+    const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(peer.id)?.status === 'waiting');
+
+    runSession.end();
+    let wakesBefore = 0;
+    await until(() => {
+      if (manager.isActive(run.id)) return false;
+      wakesBefore = store.getRun(run.id)?.automaticWakes ?? 0;
+      return true;
+    });
+    const promptsBefore = ciNativeMessages('claude', root).length;
+    const submit = vi.spyOn(InputDelivery.prototype, 'submitAgentInput');
+
+    const messageId = sendPeerProgress(run.id, peer.id, 'Peer update on Turn 1');
+    await until(() => store.getRun(run.id)?.agentInputs?.some(input => input.id === messageId && !!input.deliveredAt) === true &&
+      store.getRun(run.id)?.status === 'waiting');
+
+    const reopenedPrompts = ciNativeMessages('claude', root).slice(promptsBefore);
+    expect(reopenedPrompts[0]).toContain('Peer update on Turn 1');
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
+    expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
+    expect(store.getRun(run.id)?.automaticWakes).toBeGreaterThanOrEqual(wakesBefore + 1);
+  });
+
+  it('keeps an open human ask pending and answerable after a sessionless wake delivers on Turn 1 beside it', async () => {
+    const gh = github();
+    const { run, ci, askSeq } = await questionBesideCi('claude');
+
+    session().end();
+    await until(() => !manager.isActive(run.id));
+    const promptsBefore = ciNativeMessages('claude', root).length;
+    const submit = vi.spyOn(InputDelivery.prototype, 'submitAgentInput');
+
+    gh.settle();
+    await until(() => settled(run.id, ci.id)?.phase === 'delivered' && store.getRun(run.id)?.status === 'waiting');
+
+    const reopenedPrompts = ciNativeMessages('claude', root).slice(promptsBefore);
+    expect(reopenedPrompts[0]).toContain(`CI wait observation ${ci.id}`);
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
+    expect(submit.mock.calls.filter(([, , , inputs]) => (inputs?.length ?? 0) > 0)).toEqual([]);
+    expect(hasPendingAsk(store, run.id)).toBe(true);
+    expect(label(run.id)).toBe('needs you');
+    expect(asks(run.id)[0]!.seq).toBe(askSeq);
+    expect(answered(run.id, askSeq)).toBe(false);
+
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Choice: Parser' }])).toBe(true);
+    await until(() => answered(run.id, askSeq));
+  });
+
+  async function parkedOnSingleTimer(note: string) {
+    nativeWire('claude');
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(run.id)?.status === 'waiting');
+    const turns = turnEnds(run.id);
+    expect(manager.sendMessage(run.id, [{
+      type: 'text',
+      text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note }),
+    }])).toBe(true);
+    let timer = store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
+    await until(() => {
+      if (turnEnds(run.id) <= turns || store.getRun(run.id)?.status !== 'waiting') return false;
+      timer = store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
+      return timer !== undefined;
+    });
+    return { run, timer: timer! };
+  }
+
+  it('accepts cezar_done on Turn 1 of a sessionless wake in one turn without input_pending refusal', async () => {
+    const { run, timer } = await parkedOnSingleTimer(`${toolCall('cezar_done', {})} ${thenSay('Completed on turn 1.')}`);
+
+    session().end();
+    await until(() => !manager.isActive(run.id));
+    const turnsBefore = turnEnds(run.id);
+    const acceptDone = vi.spyOn(manager, 'acceptDone');
+
+    fireTimer(timer.id);
+    await until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id));
+
+    expect(turnEnds(run.id) - turnsBefore).toBe(1);
+    expect(settled(run.id, timer.id)?.phase).toBe('delivered');
+    expect(prompted('claude', 'Resume to receive')).toEqual([]);
+    expect(acceptDone.mock.results.some(result => (result.value as { ok?: boolean } | undefined)?.ok === true)).toBe(true);
+  });
+
+  it('retires an empty sessionless wake before launch without spawning a runner', async () => {
+    const { run, timer } = await parkedOnSingleTimer('cancelled-before-launch');
+
+    session().end();
+    await until(() => !manager.isActive(run.id));
+    const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+    const startSession = vi.spyOn(ClaudeCliRunner.prototype, 'startSession');
+
+    fireTimer(timer.id);
+    await until(() => store.getRun(run.id)?.status === 'queued' && store.getRun(run.id)?.continuationMessage?.waitWake === true);
+    expect(waitById(run.id, timer.id)?.phase).toBe('resolved');
+
+    // Clear the owed wait before the continuation gets a slot.
+    store.commitOutcome(run.id, { kind: 'cancelled', waitIds: [timer.id] });
+    capacity.mockRestore();
+    await pump();
+    await until(() => store.getRun(run.id)?.status === 'waiting' && !manager.isActive(run.id));
+
+    expect(startSession).not.toHaveBeenCalled();
+    expect(store.getRun(run.id)?.continuationMessage).toBeUndefined();
+    expect(store.getRun(run.id)?.steps.at(-1)?.status).toBe('cancelled');
+    expect(store.getRun(run.id)?.waits ?? []).toEqual([]);
+  });
+
+  it('opens a budget human wait without spawning a runner when a queued sessionless timer hits the cap before launch', async () => {
+    const { run, timer } = await parkedOnSingleTimer('capped-before-launch');
+
+    session().end();
+    await until(() => !manager.isActive(run.id));
+    const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+    const startSession = vi.spyOn(ClaudeCliRunner.prototype, 'startSession');
+
+    fireTimer(timer.id);
+    await until(() => store.getRun(run.id)?.status === 'queued' && store.getRun(run.id)?.continuationMessage?.waitWake === true);
+
+    store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES });
+    capacity.mockRestore();
+    await pump();
+    await until(() => store.getRun(run.id)?.status === 'waiting' && !manager.isActive(run.id));
+
+    expect(startSession).not.toHaveBeenCalled();
+    expect(store.getRun(run.id)?.continuationMessage).toBeUndefined();
+    expect(settled(run.id, timer.id)?.phase).toBe('cancelled');
+    expect(store.getRun(run.id)?.waits).toEqual([
+      expect.objectContaining({ kind: WAIT_KIND.human, via: WAIT_VIA.budget }),
+    ]);
+  });
+});
