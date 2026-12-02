@@ -196,8 +196,8 @@ it('keeps the composer pickers in place while the skill and workflow catalog loa
   }
   browser.goto(`${baseUrl}/new`)
   const loaded = sample(false)
-  expect(loading).toMatchObject({ busy: true, label: '…' })
   expect(loaded).toEqual({ ...loading, busy: false, label: 'Skill' })
+  expect(loading).toMatchObject({ busy: true, label: '…' })
 })
 
 it('Tabs through picker controls in their visual reading order across compact and wide layouts', () => {
