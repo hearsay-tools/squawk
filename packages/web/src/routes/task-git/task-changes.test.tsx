@@ -10,6 +10,7 @@ import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse, TaskResult }
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
 
+import { TaskPreviewLayout } from '../task-thread/preview/task-preview-layout'
 import { resetReviewNotesDrafts, reviewNotesDraft } from '../task-thread/review-notes-drafts'
 import { GitToolbar } from './git-toolbar'
 import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
@@ -41,6 +42,10 @@ const RUN: ApiRun = {
     { id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: 's-1' },
   ],
 }
+
+/** Past its review gate: no review strip, so the toolbar holds Draft PR (hearsay-tools/squawk#4665). */
+const PARKED: ApiRun = { ...RUN, status: RUN_STATUS.done }
+const parkedRun = { 'GET /api/v1/runs/r1': () => jsonResponse(PARKED) }
 
 const HEALTH: HealthResponse = {
   version: '0.0.0-test',
@@ -143,7 +148,7 @@ describe('the Changes tab route', () => {
   it('marks health ready only after its answer renders, even when the forge is unavailable', async () => {
     let answerHealth!: (response: Response) => void
     const healthAnswer = new Promise<Response>((resolve) => { answerHealth = resolve })
-    stubFetch()
+    stubFetch(parkedRun)
     const fetchFixture = globalThis.fetch
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
       String(input) === '/api/v1/health' ? healthAnswer : fetchFixture(input, init))
@@ -173,6 +178,31 @@ describe('the Changes tab route', () => {
       { text: 'Commits', href: '/tasks/r1/commits', current: null },
       { text: 'Files', href: '/tasks/r1/files', current: null },
     ])
+  })
+
+  // hearsay-tools/squawk#4665: one Draft PR on the page. At review the task layout's review strip
+  // holds it, so the toolbar leaves it out; past review the toolbar holds it again.
+  it.each([
+    { name: 'at review, in the review strip', run: RUN, strip: 1, toolbar: 0 },
+    { name: 'past review, in the toolbar', run: PARKED, strip: 0, toolbar: 1 },
+  ])('shows exactly one Draft PR control $name', async ({ run, strip, toolbar }) => {
+    stubFetch({ 'GET /api/v1/runs/r1': () => jsonResponse(run) })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <Routes>
+            <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+              <Route path="changes" element={<TaskChangesRoute />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(toolbarAction('push')?.disabled).toBe(false))
+    if (strip) await waitFor(() => expect(document.querySelector('[data-slot="review-strip"]')).not.toBeNull())
+    expect(screen.getAllByRole('button', { name: 'Draft PR' })).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="review-strip"] [data-slot="review-draft-pr"]')).toHaveLength(strip)
+    expect(document.querySelectorAll('[data-slot="git-toolbar"] [data-action="create-pr"]')).toHaveLength(toolbar)
   })
 
   it('builds the tree (compacted folders, per-file ±) and renders the diff beside it', async () => {
@@ -231,6 +261,7 @@ describe('the Changes tab route', () => {
 
   it('a 409 ("no worktree") renders the server reason and disables the git actions', async () => {
     stubFetch({
+      ...parkedRun,
       'GET /api/v1/runs/r1/changes': () =>
         jsonResponse({ error: 'no worktree — this task ran directly in the repo working tree' }, 409),
     })
@@ -313,7 +344,7 @@ describe('the Changes tab route', () => {
   })
 
   it('Draft PR uses the existing /pr flow and flips to View PR once the record carries the URL', async () => {
-    let record: ApiRun = RUN
+    let record: ApiRun = PARKED
     const sent = stubFetch({
       'POST /api/v1/runs/r1/pr': () => {
         // The server completes the run with the PR badge; the invalidated refetch sees it.
@@ -561,7 +592,7 @@ describe('Changes tab action and file outcomes', () => {
     { action: 'push', path: '/api/v1/runs/r1/git/push' },
     { action: 'create-pr', path: '/api/v1/runs/r1/pr' },
   ])('reports a failed $action request', async ({ action, path }) => {
-    const sent = stubFetch({ [`POST ${path}`]: () => jsonResponse({ error: 'Remote refused this operation' }, 409) })
+    const sent = stubFetch({ ...parkedRun, [`POST ${path}`]: () => jsonResponse({ error: 'Remote refused this operation' }, 409) })
     renderChangesRoute()
     await waitFor(() => expect(toolbarAction(action)?.disabled).toBe(false))
     fireEvent.click(toolbarAction(action)!)
@@ -861,7 +892,8 @@ describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
     // Live worktree git actions stay disabled (hasWorktree: false, including Terminal).
     expect(toolbarAction('commit')?.disabled).toBe(true)
     expect(toolbarAction('push')?.disabled).toBe(true)
-    expect(toolbarAction('create-pr')?.disabled).toBe(true)
+    // At review the review strip holds Draft PR, so the toolbar has none (hearsay-tools/squawk#4665).
+    expect(toolbarAction('create-pr')).toBeNull()
     const more = await screen.findByRole('button', { name: 'More git actions' })
     fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: 'mouse' })
     const terminalItem = await screen.findByRole('menuitem', { name: 'Open in terminal' })

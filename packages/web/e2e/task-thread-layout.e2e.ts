@@ -372,7 +372,9 @@ describe('task thread', () => {
       if (each.titleLines > 1) expect(each.shown).toEqual([])
     }
     expect(samples.some(each => each.titleLines === 1 && each.hidden.includes('step'))).toBe(true)
-    expect(samples.at(-1)).toEqual({ ...whole, titleLines: 2, shown: [], hidden: ['step', 'cost'] })
+    // At 1440 px every fact has left. The title keeps one line there: Split view sits in the tab
+    // row, not beside the title (hearsay-tools/squawk#4665).
+    expect(samples.at(-1)).toEqual({ ...whole, titleLines: 1, shown: [], hidden: ['step', 'cost'] })
     // A narrower page never shows more facts.
     const counts = samples.map(each => each.shown.length)
     expect(counts).toEqual([...counts].sort((a, b) => b - a))

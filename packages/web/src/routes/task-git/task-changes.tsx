@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { addLineNote } from '../task-thread/line-notes'
 import { lastSessionId } from '../task-thread/run-actions'
+import { showsReviewGate } from '../task-thread/review-gate'
 import { RunHeader } from '../task-thread/run-header'
 import { ChangesTree } from './changes-tree'
 import { CommitDialog } from './commit-dialog'
@@ -116,6 +117,8 @@ function ChangesView({ run }: { run: ApiRun }) {
     localHandoff: health.data?.capabilities.localHandoff ?? false,
     hasSession: lastSessionId(run) !== undefined,
     prUrl: run.pullRequestUrl,
+    // The task layout pins the review strip under this tab on the same rule.
+    reviewStrip: showsReviewGate(run),
   })
 
   const onAction = (id: GitActionId) => {

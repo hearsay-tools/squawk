@@ -71,9 +71,15 @@
   }
   :is(button, select, summary, [role='button'], [role='menuitem'], [role='menuitemradio'],
     [role='menuitemcheckbox'], [role='option'], nav a, a[data-button-size], [data-slot='run-tabs'] a,
-    input:not([type='hidden'], [type='checkbox'], [type='radio'], [type='range'], [type='file'])):not([role='switch']) {
+    input:not([type='hidden'], [type='checkbox'], [type='radio'], [type='range'], [type='file'])):not([role='switch'], [data-slot='diff-gutter']) {
     min-inline-size: 44px !important;
     min-block-size: 44px !important;
+  }
+  /* The one exception (hearsay-tools/squawk#4666, docs/areas/web-ui.md § Touch and phone rules):
+     a diff line-number note button is 44px wide and as tall as its code row, at least 24px. */
+  button[data-slot='diff-gutter'] {
+    min-inline-size: 44px !important;
+    min-block-size: 24px !important;
   }
   [data-slot='switch-thumb'][data-state='checked'] { translate: 20px; }
   [data-slot='switch-thumb'][data-state='unchecked'] { translate: 2px; }

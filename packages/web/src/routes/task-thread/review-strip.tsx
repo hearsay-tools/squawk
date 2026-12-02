@@ -204,36 +204,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
           <CornerUpLeftIcon aria-hidden="true" />
           {notesOpen ? 'Send back with notes' : 'Send back'}
         </Button>
-        {isHttpUrl(run.pullRequestUrl) ? (
-          // A PR already exists (agent-opened, spotted in the transcript) — a second Draft PR
-          // click would open a duplicate. Legacy parity: the link replaces the button.
-          // href protocol guard (#431): the URL is scraped from the agent transcript, so link
-          // only for http(s) — a non-http value falls through to the Draft PR button.
-          <Button asChild variant="outline" size="sm">
-            <a
-              data-slot="pr-link"
-              href={run.pullRequestUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="The PR for this task is already open"
-            >
-              <ExternalLinkIcon aria-hidden="true" />
-              PR ↗
-            </a>
-          </Button>
-        ) : (
-          <Button
-            data-slot="review-draft-pr"
-            variant="outline"
-            size="sm"
-            title="Push the branch and open a draft PR"
-            disabled={draftPr.isPending}
-            onClick={() => draftPr.mutate()}
-          >
-            <GitPullRequestIcon aria-hidden="true" />
-            Draft PR
-          </Button>
-        )}
+        <DraftPrControl run={run} pending={draftPr.isPending} onDraft={() => draftPr.mutate()} />
         {run.finishBlocked === null ? <Button
           data-slot="review-accept"
           variant="primary"
@@ -303,6 +274,42 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       ) : null}
       {manual !== null ? <ManualMergeLine command={manual} /> : null}
     </div>
+  )
+}
+
+/** Draft PR, or the open PR's link once the record has one. Workspace health describes only the
+ *  boot project, so this control does not read its forge: the server resolves the task's own
+ *  project and refuses with a reason. */
+function DraftPrControl({ run, pending, onDraft }: { run: ApiRun; pending: boolean; onDraft: () => void }) {
+  return isHttpUrl(run.pullRequestUrl) ? (
+    // A PR already exists (agent-opened, spotted in the transcript) — a second Draft PR
+    // click would open a duplicate. Legacy parity: the link replaces the button.
+    // href protocol guard (open-mercato/cezar#431): the URL is scraped from the agent transcript, so link
+    // only for http(s) — a non-http value falls through to the Draft PR button.
+    <Button asChild variant="outline" size="sm">
+      <a
+        data-slot="pr-link"
+        href={run.pullRequestUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="The PR for this task is already open"
+      >
+        <ExternalLinkIcon aria-hidden="true" />
+        PR ↗
+      </a>
+    </Button>
+  ) : (
+    <Button
+      data-slot="review-draft-pr"
+      variant="outline"
+      size="sm"
+      title="Push the branch and open a draft PR"
+      disabled={pending}
+      onClick={onDraft}
+    >
+      <GitPullRequestIcon aria-hidden="true" />
+      Draft PR
+    </Button>
   )
 }
 
