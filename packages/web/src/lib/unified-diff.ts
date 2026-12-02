@@ -28,21 +28,63 @@ export interface DiffFile {
 }
 
 const FILE_HEADER = /^diff --git /
+const OCTAL_ESCAPE = /^[0-7]{3}/
+const C_ESCAPES: Record<string, number> = {
+  a: 0x07,
+  b: 0x08,
+  f: 0x0c,
+  n: 0x0a,
+  r: 0x0d,
+  t: 0x09,
+  v: 0x0b,
+  '"': 0x22,
+  '\\': 0x5c,
+}
+const UTF8_ENCODER = new TextEncoder()
+const UTF8_DECODER = new TextDecoder('utf-8')
 
 /** `diff --git a/old b/new` → the `b/` path. Paths with spaces make the split ambiguous —
  *  this is the last resort; `+++ b/…` and `rename to` are read first where present. */
 function pathFromHeader(header: string): string {
   const rest = header.replace(FILE_HEADER, '')
+  const quotedB = rest.lastIndexOf(' "b/')
+  if (quotedB >= 0) return unquote(`"${rest.slice(quotedB + 4)}`)
   const bIndex = rest.lastIndexOf(' b/')
   if (bIndex >= 0) return unquote(rest.slice(bIndex + 3))
   return unquote(rest)
 }
 
-/** Git quotes paths with special characters (`"a/with \"quote\".txt"`). */
+/** Decode a Git C-quoted path body (octal UTF-8 byte escapes and single-char C escapes). */
+function decodeGitQuotedBody(body: string): string {
+  const bytes: number[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] === '\\' && i + 1 < body.length) {
+      const octal = OCTAL_ESCAPE.exec(body.slice(i + 1, i + 4))
+      if (octal) {
+        bytes.push(Number.parseInt(octal[0], 8))
+        i += 3
+        continue
+      }
+      const next = body[i + 1]!
+      const mapped = C_ESCAPES[next]
+      if (mapped !== undefined) {
+        bytes.push(mapped)
+      } else {
+        bytes.push(...UTF8_ENCODER.encode(next))
+      }
+      i += 1
+      continue
+    }
+    bytes.push(...UTF8_ENCODER.encode(body[i]!))
+  }
+  return UTF8_DECODER.decode(new Uint8Array(bytes))
+}
+
+/** Git quotes paths with special characters (`"a/with \"quote\".txt"`, `"a/caf\303\251.md"`). */
 function unquote(path: string): string {
   const trimmed = path.trim()
   if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
-    return trimmed.slice(1, -1).replace(/\\(.)/g, '$1')
+    return decodeGitQuotedBody(trimmed.slice(1, -1))
   }
   return trimmed
 }

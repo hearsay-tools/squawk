@@ -230,4 +230,24 @@ describe('splitUnifiedDiff', () => {
     expect(splitUnifiedDiff('')).toEqual([])
     expect(splitUnifiedDiff('(no worktree — this task ran directly in the repo working tree)')).toEqual([])
   })
+
+  it('decodes Git C-quoted octal UTF-8 escapes in stored diff paths (including binary files)', () => {
+    const patch = [
+      'diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"',
+      '--- "a/docs/caf\\303\\251.md"',
+      '+++ "b/docs/caf\\303\\251.md"',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      'diff --git "a/art/caf\\303\\251.png" "b/art/caf\\303\\251.png"',
+      'Binary files "a/art/caf\\303\\251.png" and "b/art/caf\\303\\251.png" differ',
+      '',
+    ].join('\n')
+
+    const files = splitUnifiedDiff(patch)
+    expect(files.map((f) => ({ path: f.path, binary: f.binary }))).toEqual([
+      { path: 'docs/café.md', binary: false },
+      { path: 'art/café.png', binary: true },
+    ])
+  })
 })

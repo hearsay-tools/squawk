@@ -102,12 +102,13 @@ function ChangesView({ run }: { run: ApiRun }) {
     },
   })
   const changesRefused = isChangesRefused(changes)
-  const stored = useStoredDiffFallback(run.id, changesRefused)
+  const stored = useStoredDiffFallback(run, changesRefused)
 
   const bar = gitActionPolicy({
     run,
     cliHandoff: run.cliHandoff,
     hasWorktree: Boolean(run.worktreePath) && !changesRefused,
+    worktreeUnavailable: changesRefused,
     branch: run.branch,
     changedFiles: changes.data?.stat.files,
     remote: repo.data?.info?.remote,
@@ -194,7 +195,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   const changesRefused = isChangesRefused(changes)
-  const stored = useStoredDiffFallback(run.id, changesRefused)
+  const stored = useStoredDiffFallback(run, changesRefused)
   const files = stored.available ? stored.files : (changes.data?.files ?? [])
   const loadedFiles = stored.available ? stored.files : changes.data?.files
   const tree = useMemo(() => buildFileTree(files), [files])
@@ -270,8 +271,9 @@ interface StoredDiffState {
   stat: DiffStat | undefined
 }
 
-function useStoredDiffFallback(runId: string, enabled: boolean): StoredDiffState {
-  const result = useRunResult(runId, { includeDiff: true, enabled })
+function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
+  const version = `${run.executionRevision ?? 0}:${run.result?.snapshotId ?? ''}:${run.worktreeReclaimedAt ?? ''}`
+  const result = useRunResult(run.id, { includeDiff: true, enabled, version })
   const data = enabled ? result.data : undefined
   const patch = data?.diff.state === 'available' ? data.diff.patch : undefined
   const available = patch !== undefined

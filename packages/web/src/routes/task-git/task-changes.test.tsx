@@ -854,10 +854,15 @@ describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
     expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('+5')
     expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('−1')
 
-    // Live worktree git actions stay disabled (hasWorktree: false).
+    // Live worktree git actions stay disabled (hasWorktree: false, including Terminal).
     expect(toolbarAction('commit')?.disabled).toBe(true)
     expect(toolbarAction('push')?.disabled).toBe(true)
     expect(toolbarAction('create-pr')?.disabled).toBe(true)
+    const more = await screen.findByRole('button', { name: 'More git actions' })
+    fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const terminalItem = await screen.findByRole('menuitem', { name: 'Open in terminal' })
+    expect(terminalItem.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.keyDown(terminalItem, { key: 'Escape' })
 
     // Stored mode omits line notes even at review status and fires zero /files requests.
     expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull()
@@ -944,5 +949,39 @@ describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = realScrollIntoView
     }
+  })
+
+  it('refetches the stored diff when executionRevision or snapshotId updates on a mounted ChangesPane', async () => {
+    const rev1Patch = 'diff --git a/v1.ts b/v1.ts\n--- /dev/null\n+++ b/v1.ts\n@@ -0,0 +1 @@\n+first\n'
+    const rev2Patch = 'diff --git a/v2.ts b/v2.ts\n--- /dev/null\n+++ b/v2.ts\n@@ -0,0 +1 @@\n+second\n'
+    let activePatch = rev1Patch
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: activePatch.length, patch: activePatch, patchTruncated: false },
+        })),
+    })
+    const client = createQueryClient()
+    const runV1: ApiRun = { ...RUN, worktreePath: undefined, executionRevision: 0 }
+    const runV2: ApiRun = { ...RUN, worktreePath: undefined, executionRevision: 1 }
+    const view = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChangesPane run={runV1} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="v1.ts"]')).not.toBeNull())
+    activePatch = rev2Patch
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChangesPane run={runV2} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="v2.ts"]')).not.toBeNull())
   })
 })

@@ -220,12 +220,14 @@ export function useRunResult(
     maxChars?: number | undefined
     projectId?: string | undefined
     enabled?: boolean | undefined
+    /** Optional snapshot/revision key so external Continue + reclaim refreshes even within default staleTime. */
+    version?: string | number | undefined
   } = {},
 ) {
   const includeDiff = options.includeDiff === true
   const maxChars = includeDiff ? (options.maxChars ?? TASK_RESULT_DIFF_MAX_CHARS) : undefined
   return useQuery({
-    queryKey: queryKeys.runs.result(id ?? '', includeDiff, maxChars, options.projectId),
+    queryKey: queryKeys.runs.result(id ?? '', includeDiff, maxChars, options.projectId, options.version),
     queryFn: ({ signal }) =>
       getRunResult(id as string, {
         signal,
@@ -235,6 +237,8 @@ export function useRunResult(
       }),
     enabled: Boolean(id) && (options.enabled ?? true),
     retry: false,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
   })
 }
 
