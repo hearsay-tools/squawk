@@ -129,7 +129,7 @@ it('touch-capable tablets reserve real button boxes at every density', async () 
       for (const density of ['comfortable', 'compact', 'ultra']) {
         browser.evaluate(`document.documentElement.dataset.density = '${density}'`)
         const targets = waitForSettledSample<{ width: number; height: number }[]>(browser, `
-          [...document.querySelectorAll('[data-slot="wb-actions"] button')].filter(el => el.checkVisibility()).map(el => {
+          [...document.querySelectorAll('[data-slot="page-shell-header-actions"] button')].filter(el => el.checkVisibility()).map(el => {
             const r = el.getBoundingClientRect(); return { width: r.width, height: r.height };
           })`)
         expect(targets.length).toBeGreaterThan(0)

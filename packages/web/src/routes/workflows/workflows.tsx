@@ -71,7 +71,8 @@ import { WorkflowsLoading } from './workflows-loading'
 /**
  * `/workflows` — the workflow builder rebuilt in React (R6 Step 1.6, spec §"Skills, Workflows,
  * Inbox"): same canvas, drag, YAML import/export, and eight-step limit as spec 012.
- * The page header holds the workflow switcher and the file actions; the name and description
+ * The page header holds the workflow switcher, Save, an overflow menu for the file actions and
+ * New workflow; the name and description
  * lines sit below it, above the step editor. Step cards join by flow lines and show their retry
  * loops as cues. The YAML preview is disclosed, and narrow screens get explicit reorder buttons.
  *
@@ -355,11 +356,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       header={{
         title: 'Workflows',
         subtitle: 'Portable skill chains. Steps run from top to bottom.',
-        status: saveCue ? (
-          <span id={saveCueId} data-slot="wb-save-cue" className="whitespace-nowrap text-xs text-muted-foreground">
-            {saveCue}
-          </span>
-        ) : undefined,
+        // One bar (hearsay-tools/squawk#4663): the switcher, the save cue beside Save, the overflow
+        // menu, then New workflow as the page's one primary action.
         secondaryActions: (
           <>
             <WbWorkflowSwitcher
@@ -367,6 +365,22 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
               trimmedName={trimmedName}
               onLoadWorkflow={(workflow) => canvas.guardedReplace(draftFrom(workflow), workflow.name)}
             />
+            {saveCue ? (
+              <span id={saveCueId} data-slot="wb-save-cue" className="whitespace-nowrap text-xs text-muted-foreground">
+                {saveCue}
+              </span>
+            ) : null}
+            <PageShellActionButton
+              type="button"
+              variant="outline"
+              data-slot="wb-save"
+              disabled={save.isPending || saveCue !== undefined}
+              aria-describedby={saveCue ? saveCueId : undefined}
+              onClick={runSave}
+            >
+              <CheckIcon aria-hidden="true" className="size-4" />
+              Save workflow
+            </PageShellActionButton>
             <WbHeaderActions
               savedFile={savedFile}
               autoOpen={autoOpen}
@@ -382,28 +396,17 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
               }}
               onDeleteRequest={() => setConfirmDelete(true)}
             />
-            <PageShellActionButton
-              type="button"
-              variant="outline"
-              data-slot="wb-new"
-              onClick={() => canvas.guardedReplace(emptyDraft(), undefined)}
-            >
-              <PlusIcon aria-hidden="true" className="size-4" />
-              New workflow
-            </PageShellActionButton>
           </>
         ),
         primaryAction: (
           <PageShellActionButton
             type="button"
             variant="primary"
-            data-slot="wb-save"
-            disabled={save.isPending || saveCue !== undefined}
-            aria-describedby={saveCue ? saveCueId : undefined}
-            onClick={runSave}
+            data-slot="wb-new"
+            onClick={() => canvas.guardedReplace(emptyDraft(), undefined)}
           >
-            <CheckIcon aria-hidden="true" className="size-4" />
-            Save workflow
+            <PlusIcon aria-hidden="true" className="size-4" />
+            New workflow
           </PageShellActionButton>
         ),
       }}

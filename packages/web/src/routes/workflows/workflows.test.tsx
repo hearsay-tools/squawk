@@ -120,6 +120,24 @@ const stepCards = () => [...document.querySelectorAll<HTMLElement>('[data-slot="
 const stepIds = () => stepCards().map((card) => card.dataset.id)
 const yamlText = () => document.querySelector('[data-slot="wb-yaml"]')?.textContent ?? ''
 const nameInput = () => screen.getByLabelText('Workflow name') as HTMLInputElement
+const moreButton = () => screen.getByRole('button', { name: 'More workflow actions' })
+/** Opens the header's overflow menu and returns its items (hearsay-tools/squawk#4663). */
+async function openMoreMenu(): Promise<HTMLElement> {
+  fireEvent.pointerDown(moreButton(), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+  return screen.findByRole('menu')
+}
+async function closeMoreMenu(): Promise<void> {
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+}
+/** Chooses one overflow-menu action by its slot, the way a click does. */
+async function chooseMenuAction(slot: 'wb-import' | 'wb-export' | 'wb-auto' | 'wb-delete'): Promise<void> {
+  const menu = await openMoreMenu()
+  fireEvent.click(menu.querySelector(`[data-slot="${slot}"]`)!)
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+  // The action runs once the menu has handed focus back: to its button, or on into what it opened.
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+}
 const addButton = (skill: string) =>
   document.querySelector<HTMLButtonElement>(`[data-slot="wb-skill"][data-skill="${skill}"] [data-slot="wb-skill-add"]`)!
 
@@ -220,9 +238,10 @@ describe('workflow editor presentation', () => {
       expect(this.isConnected).toBe(true)
     })
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL')
+    const menu = await openMoreMenu()
     vi.useFakeTimers()
 
-    fireEvent.click(document.querySelector('[data-slot="wb-export"]')!)
+    fireEvent.click(menu.querySelector('[data-slot="wb-export"]')!)
 
     expect(createObjectUrl).toHaveBeenCalledOnce()
     const exported = createObjectUrl.mock.calls[0]?.[0]
@@ -317,7 +336,7 @@ describe('YAML import', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
 
-    fireEvent.click(document.querySelector('[data-slot="wb-import"]')!)
+    await chooseMenuAction('wb-import')
     fireEvent.change(screen.getByLabelText('Workflow YAML to import'), {
       target: { value: 'name: imported-flow\nskills:\n  - om-review\n' },
     })
@@ -341,7 +360,7 @@ describe('YAML import', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
 
-    fireEvent.click(document.querySelector('[data-slot="wb-import"]')!)
+    await chooseMenuAction('wb-import')
     fireEvent.change(screen.getByLabelText('Workflow YAML to import'), { target: { value: 'nope: 1' } })
     fireEvent.click(document.querySelector('[data-slot="wb-import-run"]')!)
 
@@ -375,7 +394,7 @@ describe('auto chain creator', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
 
-    fireEvent.click(document.querySelector('[data-slot="wb-auto"]')!)
+    await chooseMenuAction('wb-auto')
     fireEvent.change(screen.getByLabelText('Describe the chain to build'), {
       target: { value: 'Fix the bug and review it' },
     })
@@ -401,7 +420,7 @@ describe('auto chain creator', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
 
-    fireEvent.click(document.querySelector('[data-slot="wb-auto"]')!)
+    await chooseMenuAction('wb-auto')
     fireEvent.change(screen.getByLabelText('Describe the chain to build'), {
       target: { value: 'do something' },
     })
@@ -500,7 +519,7 @@ describe('delete and “+ new”', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
 
-    fireEvent.click(document.querySelector('[data-slot="wb-delete"]')!)
+    await chooseMenuAction('wb-delete')
     await screen.findByText('Delete workflow “ship-it”?')
     fireEvent.click(document.querySelector('[data-slot="wb-delete-confirm"]')!)
 
@@ -693,11 +712,77 @@ describe('header and retry cues', () => {
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     const header = document.querySelector<HTMLElement>('[data-slot="page-shell-header"]')!
     expect(within(header).getByRole('combobox', { name: 'Workflow' })).toBeTruthy()
-    for (const name of ['Import', 'Export', 'Auto-build', 'Delete', 'New workflow', 'Save workflow']) {
+    for (const name of ['New workflow', 'Save workflow', 'More workflow actions']) {
       expect(within(header).getByRole('button', { name })).toBeTruthy()
+    }
+    for (const name of ['Import', 'Export', 'Auto-build', 'Delete']) {
+      expect(within(header).queryByRole('button', { name })).toBeNull()
     }
     expect(within(header).queryByLabelText('Workflow name')).toBeNull()
     expect(document.querySelector('[data-slot="page-shell-body"] [data-slot="wb-details"]')).not.toBeNull()
+  })
+
+  it('makes New workflow the one primary action and keeps the save cue beside Save', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    const header = document.querySelector<HTMLElement>('[data-slot="page-shell-header"]')!
+    const primary = header.querySelector<HTMLElement>('[data-slot="page-header-primary"]')!
+    expect(within(primary).getByRole('button', { name: 'New workflow' }).dataset.variant).toBe('primary')
+    expect(header.querySelectorAll('[data-variant="primary"]')).toHaveLength(1)
+    const save = within(header).getByRole('button', { name: 'Save workflow' })
+    expect(save.dataset.variant).toBe('outline')
+    const cue = header.querySelector<HTMLElement>('[data-slot="wb-save-cue"]')!
+    expect(cue.textContent).toBe('No unsaved changes')
+    expect(cue.nextElementSibling).toBe(save)
+    expect(save.getAttribute('aria-describedby')).toBe(cue.id)
+  })
+
+  it('lists Import, Export, Auto-build and a destructive Delete in the overflow menu at a 44px row height', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    const menu = await openMoreMenu()
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['Import', 'Export', 'Auto-build', 'Delete'])
+    for (const item of items) expect(item.className).toContain('min-h-[44px]')
+    expect(within(menu).getByRole('menuitem', { name: 'Delete' }).dataset.variant).toBe('destructive')
+  })
+
+  it('opens the menu and runs Auto-build from the keyboard, then focuses the brief', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    moreButton().focus()
+    fireEvent.keyDown(moreButton(), { key: 'Enter' })
+    const menu = await screen.findByRole('menu')
+    await waitFor(() => expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Import' })))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Export'))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Auto-build'))
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+    const brief = await screen.findByLabelText('Describe the chain to build')
+    await waitFor(() => expect(document.activeElement).toBe(brief))
+    // The same item closes the panel again.
+    expect(within(await openMoreMenu()).getByRole('menuitem', { name: 'Close Auto-build' })).toBeTruthy()
+    await closeMoreMenu()
+  })
+
+  it('opens Import and the Delete confirmation from the menu with focus inside each dialog', async () => {
+    stubFetch()
+    renderAt('/workflows')
+    await waitFor(() => expect(stepCards()).toHaveLength(2))
+    await chooseMenuAction('wb-import')
+    const importDialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(importDialog.contains(document.activeElement)).toBe(true))
+    fireEvent.click(within(importDialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await chooseMenuAction('wb-delete')
+    const confirm = await screen.findByRole('alertdialog')
+    await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true))
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep the file' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   })
 
   it('shows the loop on the check step, marks its target and joins the cards by flow lines', async () => {
@@ -735,11 +820,13 @@ describe('draft editing and cancelled actions', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.change(nameInput(), { target: { value: 'unsaved' } })
-    expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
+    expect((await openMoreMenu()).querySelector('[data-slot="wb-delete"]')).toBeNull()
+    await closeMoreMenu()
     await chooseOption('Workflow', 'quick-task')
     fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }))
     expect(nameInput().value).toBe('quick-task')
-    expect(document.querySelector('[data-slot="wb-delete"]')).toBeNull()
+    expect((await openMoreMenu()).querySelector('[data-slot="wb-delete"]')).toBeNull()
+    await closeMoreMenu()
     fireEvent.click(screen.getByRole('button', { name: 'New workflow' }))
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('')
     expect(stepIds()).toEqual([])
@@ -787,15 +874,15 @@ describe('draft editing and cancelled actions', () => {
     ] })
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
-    const open = () => fireEvent.click(document.querySelector('[data-slot="wb-import"]')!)
-    open()
+    const open = () => chooseMenuAction('wb-import')
+    await open()
     expect((screen.getByLabelText('Workflow YAML to import') as HTMLTextAreaElement).value).toBe('')
     fireEvent.change(screen.getByLabelText('Workflow YAML to import'), { target: { value: 'invalid' } })
     fireEvent.click(document.querySelector('[data-slot="wb-import-run"]')!)
     await screen.findByText('Invalid workflow')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    open()
+    await open()
     expect((screen.getByLabelText('Workflow YAML to import') as HTMLTextAreaElement).value).toBe('')
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.change(screen.getByLabelText('Workflow YAML to import'), { target: { value: 'name: recovered' } })
@@ -803,7 +890,7 @@ describe('draft editing and cancelled actions', () => {
     await waitFor(() => expect(nameInput().value).toBe('recovered'))
     expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Imported description')
     expect(screen.queryByRole('dialog')).toBeNull()
-    open()
+    await open()
     expect((screen.getByLabelText('Workflow YAML to import') as HTMLTextAreaElement).value).toBe('')
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -812,20 +899,20 @@ describe('draft editing and cancelled actions', () => {
     stubFetch({ 'POST /api/v1/plan': [() => jsonResponse({ steps: [QUICK.steps[0]!], fallback: false })] })
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
-    const open = () => fireEvent.click(document.querySelector('[data-slot="wb-auto"]')!)
-    open()
+    const open = () => chooseMenuAction('wb-auto')
+    await open()
     expect((screen.getByLabelText('Describe the chain to build') as HTMLTextAreaElement).value).toBe('')
     fireEvent.change(screen.getByLabelText('Describe the chain to build'), { target: { value: 'discard this' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Describe the chain to build')).toBeNull()
     expect(stepIds()).toEqual(['om-fix', 'om-review'])
-    open()
+    await open()
     expect((screen.getByLabelText('Describe the chain to build') as HTMLTextAreaElement).value).toBe('')
     fireEvent.change(screen.getByLabelText('Describe the chain to build'), { target: { value: 'build this' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build chain' }))
     await screen.findByText('Built "ship-it" — review, tweak, then Save.')
     expect(screen.queryByLabelText('Describe the chain to build')).toBeNull()
-    open()
+    await open()
     expect((screen.getByLabelText('Describe the chain to build') as HTMLTextAreaElement).value).toBe('')
   })
 
@@ -834,7 +921,8 @@ describe('draft editing and cancelled actions', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     if (action === 'overwrite') fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Fix, then review.' } })
-    fireEvent.click(document.querySelector(`[data-slot="wb-${action === 'overwrite' ? 'save' : 'delete'}"]`)!)
+    if (action === 'overwrite') fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    else await chooseMenuAction('wb-delete')
     const dialog = await screen.findByRole('alertdialog')
     // Fake time drains mutation callbacks; the refused write cannot arrive after the assertion.
     vi.useFakeTimers()
@@ -861,7 +949,8 @@ describe('workflow failures and submission guards', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     if (action === 'save') fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Fix, then review.' } })
-    fireEvent.click(document.querySelector(`[data-slot="wb-${action}"]`)!)
+    if (action === 'save') fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    else await chooseMenuAction(`wb-${action}`)
     if (action === 'auto') {
       fireEvent.change(screen.getByLabelText('Describe the chain to build'), { target: { value: 'build chain' } })
       fireEvent.click(screen.getByRole('button', { name: 'Build chain' }))
@@ -878,7 +967,8 @@ describe('workflow failures and submission guards', () => {
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
     fireEvent.change(nameInput(), { target: { value: '  ship-it  ' } })
-    expect(document.querySelector('[data-slot="wb-delete"]')).toBeTruthy()
+    expect((await openMoreMenu()).querySelector('[data-slot="wb-delete"]')).toBeTruthy()
+    await closeMoreMenu()
     fireEvent.change(nameInput(), { target: { value: '  ' } })
     vi.useFakeTimers()
     fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
@@ -891,14 +981,16 @@ describe('workflow failures and submission guards', () => {
     const sent = stubFetch()
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
+    await chooseMenuAction('wb-import')
     vi.useFakeTimers()
-    fireEvent.click(document.querySelector('[data-slot="wb-import"]')!)
     fireEvent.change(screen.getByLabelText('Workflow YAML to import'), { target: { value: ' \n ' } })
     fireEvent.click(document.querySelector('[data-slot="wb-import-run"]')!)
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(sent.filter((r) => r.method === 'POST')).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    fireEvent.click(document.querySelector('[data-slot="wb-auto"]')!)
+    vi.useRealTimers()
+    await chooseMenuAction('wb-auto')
+    vi.useFakeTimers()
     const brief = screen.getByLabelText('Describe the chain to build')
     fireEvent.change(brief, { target: { value: ' \n ' } })
     fireEvent.keyDown(brief, { key: 'Enter', ctrlKey: true })
@@ -912,7 +1004,7 @@ describe('workflow failures and submission guards', () => {
     const sent = stubFetch({ 'POST /api/v1/plan': [() => response] })
     renderAt('/workflows')
     await waitFor(() => expect(stepCards()).toHaveLength(2))
-    fireEvent.click(document.querySelector('[data-slot="wb-auto"]')!)
+    await chooseMenuAction('wb-auto')
     const brief = screen.getByLabelText('Describe the chain to build')
     fireEvent.change(brief, { target: { value: '  test then review  ' } })
     fireEvent.keyDown(brief, { key: 'Enter', ctrlKey: true })
