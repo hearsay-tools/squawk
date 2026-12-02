@@ -64,7 +64,7 @@ export async function branchKeepers(run: RefGit, shas: Iterable<string>, options
 
 /** At most this many refs are tried as content witnesses. */
 export const CONTENT_CANDIDATES = 8;
-/** At most this many `merge-tree` calls in one proof; past it, entries stay unkept. */
+/** At most this many `git diff` calls in one proof; past it, entries stay unkept. */
 export const CONTENT_CALLS = 32;
 
 /** The refs a content proof tries, in order: each remote's default branch, the local branch of the
@@ -88,22 +88,25 @@ export async function contentCandidates(run: RefGit, baseline: string, branchRef
   return [...found].map(([ref, sha]) => ({ ref, sha }));
 }
 
-/** A content proof against `candidates`: a candidate keeps an entry when applying the entry's
- * changes since `baseline` to it changes nothing (`git merge-tree --merge-base`, Git 2.40+). A
- * conflict, an older Git or a spent call budget proves nothing, so the entry stays unkept. */
+/** A content proof against `candidates`: a candidate keeps an entry when it holds the entry's own
+ * blob and mode at every path the entry changed since `baseline` (renames count as a delete and an
+ * add). Git compares trees only: no merge, so no merge driver or attribute can drop a change. A
+ * candidate that changed one of those paths again, or a spent call budget, proves nothing, and the
+ * entry stays unkept. */
 export function contentWitness(run: RefGit, baseline: string, candidates: readonly RefWitness[]): ContentWitness {
   let calls = 0;
-  const trees = new Map<string, Promise<string | null>>();
-  const tree = (sha: string) => {
-    if (!trees.has(sha)) trees.set(sha, run(['rev-parse', '--verify', '--quiet', `${sha}^{tree}`]).then(res => res.ok ? res.stdout.trim() : null));
-    return trees.get(sha)!;
+  const changedPaths = async (from: string, to: string) => {
+    const res = await run(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--name-only', '-z', from, to]);
+    return res.ok ? res.stdout.split('\0').filter(Boolean) : null;
   };
   return async (sha) => {
+    if (++calls > CONTENT_CALLS) return null;
+    const changed = await changedPaths(baseline, sha);
+    if (!changed) return null;
     for (const candidate of candidates) {
       if (++calls > CONTENT_CALLS) return null;
-      const merged = await run(['merge-tree', '--write-tree', '--no-messages', `--merge-base=${baseline}`, candidate.sha, sha]);
-      const result = merged.ok ? merged.stdout.split('\n')[0]?.trim() : undefined;
-      if (result && result === await tree(candidate.sha)) return candidate;
+      const differs = await changedPaths(candidate.sha, sha);
+      if (differs && !differs.some(path => changed.includes(path))) return candidate;
     }
     return null;
   };

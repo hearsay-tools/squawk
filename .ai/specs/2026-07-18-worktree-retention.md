@@ -292,8 +292,9 @@ checkpoint or an attempt's own `discardWork`, the compare-and-swap proves on eve
 from an earlier checkpoint, that the branch tip and every reflog entry are the baseline or on another ref, and
 fails closed when one ref is seen at two tips; one ref transaction then verifies the tip and those
 refs. An explicit destroy alone also accepts, for an entry no ref contains, a candidate ref that
-already holds the entry's changes since the baseline (`git merge-tree --merge-base` leaves the
-candidate's tree unchanged); that candidate is verified in the same transaction
+holds the entry's own blob and mode at every path the entry changed since the baseline (a tree
+comparison, never a merge, so no merge driver can drop a change); that candidate is verified in
+the same transaction
 (hearsay-tools/squawk#4659). The family-end sweep, the orphan prune and the Git view keep the
 exact-commit rule. The Git view releases a receipt-owned branch only under the same reflog proof, and its
 delete verifies those refs too.

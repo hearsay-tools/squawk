@@ -132,4 +132,25 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     expect(await removeOwnedWorkspace(root, workspace)).toMatchObject({ state: 'incomplete', work: { uncommittedFiles: 0, commits: 2 } });
     expect(branchExists(root, workspace.branch)).toBe(true);
   });
+
+  it('refuses when a merge driver would discard the worker change: the proof compares trees and never merges', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    // A merge with this driver keeps the candidate's side of every file.
+    git(root, 'config', 'merge.ours.driver', 'true');
+    await writeFile(join(root, '.git', 'info', 'attributes'), '* merge=ours\n');
+    const path = await integration(root, 'integration', first);
+    await commitFiles(path, { 'one.txt': 'other', 'two.txt': 'two' }, 'conflicting content');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 2 });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete' });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('refuses when the candidate changed a file again after it landed', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    await commitFiles(path, { 'one.txt': 'one, edited later' }, 'later edit');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 2 });
+  });
 });

@@ -23,21 +23,26 @@ describe('contentCandidates', () => {
 });
 
 describe('contentWitness', () => {
-  it('proves nothing on a conflict or an older Git, and stops after the call budget', async () => {
-    let merges = 0;
-    const run: RefGit = async (args) => {
-      if (args[0] === 'merge-tree') { merges += 1; return fail; }
-      return ok('tree\n');
-    };
+  it('proves nothing when every candidate differs at a changed path, and stops after the call budget', async () => {
+    let diffs = 0;
+    const run: RefGit = async () => { diffs += 1; return ok('f.txt\0'); };
     const prove = contentWitness(run, 'base', Array.from({ length: CONTENT_CANDIDATES }, (_, n) => ({ ref: `refs/heads/b${n}`, sha: `s${n}` })));
     for (let n = 0; n < 10; n += 1) expect(await prove(`entry${n}`)).toBeNull();
-    expect(merges).toBe(CONTENT_CALLS);
+    expect(diffs).toBe(CONTENT_CALLS);
   });
 
-  it('keeps an entry when merging its changes leaves the candidate tree unchanged', async () => {
-    const run: RefGit = async (args) => args[0] === 'merge-tree' ? ok('T1\n') : ok(args.at(-1) === 's1^{tree}' ? 'T1\n' : 'T0\n');
+  it('keeps an entry when a candidate differs from it only at paths the entry did not change', async () => {
+    const run: RefGit = async (args) => {
+      const [from] = args.slice(-2);
+      return ok(from === 'base' ? 'f.txt\0' : from === 's0' ? 'f.txt\0g.txt\0' : 'g.txt\0');
+    };
     const prove = contentWitness(run, 'base', [{ ref: 'refs/heads/a', sha: 's0' }, { ref: 'refs/heads/b', sha: 's1' }]);
     expect(await prove('entry')).toEqual({ ref: 'refs/heads/b', sha: 's1' });
+  });
+
+  it('proves nothing when Git cannot list the changed paths', async () => {
+    const prove = contentWitness(async () => fail, 'base', [{ ref: 'refs/heads/a', sha: 's0' }]);
+    expect(await prove('entry')).toBeNull();
   });
 });
 
