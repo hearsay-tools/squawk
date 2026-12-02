@@ -17,8 +17,10 @@ import {
   makeHostRunSummary,
   makeHostsProjectsResponse,
   makeHostsRunsIndexResponse,
+  makeHostsSignalsResponse,
   makeProject,
 } from '@/test/multi-host.testkit'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { useWorkspaceSignals } from './use-workspace-signals'
 
 const project = (id: string) => ({ id, name: id, root: `/repos/${id}`, status: 'ok' })
@@ -56,7 +58,7 @@ beforeEach(() => {
   client.setQueryData(workspaceQueryKeys.runsIndex, INDEX)
 })
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
+afterEach(() => { cleanup(); resetHostContextForTests(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('useWorkspaceSignals: registry id-set changes (hearsay-tools/cezarion#2729)', () => {
   it('a new project id reconciles the index once, after the hold', async () => {
@@ -163,5 +165,74 @@ describe('useWorkspaceSignals: remote host signals (hearsay-tools/squawk#4541)',
     await act(async () => vi.advanceTimersByTimeAsync(0))
     expect(result.current?.hostSignals?.byHost.has('alpha')).toBe(false)
     expect(result.current?.hostSignals?.knownHosts.has('alpha')).toBe(false)
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).includes('/hosts/signals'))).toBe(false)
+  })
+
+  it('reads GET /api/v1/hosts/signals under /h/<hostId>/ and stays quiet when polled counts do not change', async () => {
+    const prevVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    try {
+      initHostContext({ pathname: '/h/alpha/p/a/' })
+      const initialSignals = makeHostsSignalsResponse({
+        localKnown: true,
+        localSignals: { cezar: { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 } },
+        hosts: [
+          { id: 'alpha', state: 'connected', known: true, signals: {} },
+          { id: 'beta', state: 'connected', known: true, signals: { web: { needsYou: 0, failedUnread: 0, inMotion: 1, finishedUnread: 0 } } },
+        ],
+      })
+      let responseBody = initialSignals
+      let signalsFetches = 0
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const path = String(input)
+        if (path === '/api/v1/hosts/signals') {
+          signalsFetches += 1
+          return new Response(JSON.stringify(responseBody), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        return new Response(JSON.stringify(
+          path.includes('/workspace/runs-index') ? INDEX
+            : path.includes('/workspace/projects') ? { projects: registry.map(project), bootProject: 'a' }
+              : path.endsWith('/health') ? HEALTH : {},
+        ))
+      }))
+
+      const render = vi.fn(() => useWorkspaceSignals())
+      const { result } = renderHook(render, { wrapper })
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(signalsFetches).toBe(1)
+      expect(result.current?.hostSignals?.local?.known).toBe(true)
+      expect(result.current?.hostSignals?.local?.byProject.get('cezar')?.needsYou).toBe(2)
+      expect(result.current?.hostSignals?.byHost.get('beta')?.get('web')?.inMotion).toBe(1)
+
+      // Unchanged 5 s poll keeps identical snapshot reference and triggers zero extra renders.
+      const rendersBefore = render.mock.calls.length
+      const snapBefore = result.current?.hostSignals
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(signalsFetches).toBe(2)
+      expect(render).toHaveBeenCalledTimes(rendersBefore)
+      expect(result.current?.hostSignals).toBe(snapBefore)
+
+      // Changed count on next 5 s poll updates snapshot.
+      responseBody = makeHostsSignalsResponse({
+        localKnown: true,
+        localSignals: { cezar: { needsYou: 3, failedUnread: 0, inMotion: 0, finishedUnread: 0 } },
+        hosts: [
+          { id: 'alpha', state: 'connected', known: true, signals: {} },
+          { id: 'beta', state: 'connected', known: true, signals: { web: { needsYou: 0, failedUnread: 0, inMotion: 1, finishedUnread: 0 } } },
+        ],
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(signalsFetches).toBe(3)
+      expect(result.current?.hostSignals?.local?.byProject.get('cezar')?.needsYou).toBe(3)
+    } finally {
+      if (prevVisibility) Object.defineProperty(document, 'visibilityState', prevVisibility)
+      else Reflect.deleteProperty(document, 'visibilityState')
+    }
   })
 })

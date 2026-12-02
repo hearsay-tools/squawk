@@ -23,6 +23,7 @@ export * from './github.ts';
 export * from './reference-status.ts';
 export * from './projects.ts';
 export * from './project-limits.ts';
+export * from './project-signal.ts';
 export * from './workspace.ts';
 export * from './model-choices.ts';
 export * from './workflows.ts';

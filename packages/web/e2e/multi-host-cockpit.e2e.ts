@@ -121,7 +121,7 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     )
     expect(remoteHref).toBe(`/h/remote-b/p/${remoteProjectId}/`)
 
-    const ALLOWED_MAIN_API = new Set(['/api/v1/hosts', '/api/v1/hosts/projects', '/api/v1/workspace/ui-state', '/api/v1/health'])
+    const ALLOWED_MAIN_API = new Set(['/api/v1/hosts', '/api/v1/hosts/projects', '/api/v1/hosts/signals', '/api/v1/workspace/ui-state', '/api/v1/health'])
 
     await withHostNetworkTrace(browser, async (net) => {
       // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).

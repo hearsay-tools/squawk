@@ -10,6 +10,7 @@ import {
   HOST_NOT_CONNECTED_REASON,
   hostResponseSchema,
   hostsListResponseSchema,
+  hostsSignalsResponseSchema,
   removeHostResponseSchema,
 } from '@open-mercato/cezar-contract/hosts';
 import { Home } from '../../home/home.ts';
@@ -18,6 +19,7 @@ import { disableRemoteSettings, enableRemoteSettings } from '../../remote-settin
 import { RunStore } from '../../runs/store.ts';
 import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { createApp } from '../../server/server.ts';
+import { registerProject } from '../../workspace/projects.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { runHostCommand } from './cli.ts';
 
@@ -132,6 +134,7 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
     expect((await postHost(app, { sshAlias: 'box', id: 'projects' })).status).toBe(400);
     expect((await postHost(app, { sshAlias: 'runs-index' })).status).toBe(400);
     expect((await postHost(app, { sshAlias: 'box', id: 'runs-search' })).status).toBe(400);
+    expect((await postHost(app, { sshAlias: 'box', id: 'signals' })).status).toBe(400);
 
     const longAlias = `host-${'a'.repeat(250)}`;
     const longRes = await postHost(app, { sshAlias: longAlias });
@@ -240,5 +243,60 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
     expect((await patchHost(app, 'gpu-box', { label: 'X' })).status).toBe(409);
     expect((await deleteHost(app, 'gpu-box')).status).toBe(409);
     expect(readFileSync(home.hosts, 'utf8')).toBe(raw);
+  });
+
+  it('serves GET /api/v1/hosts/signals for open and cold local projects without admin fields', async () => {
+    const bootEntry = await registerProject(repoRoot, 'local', home);
+    const coldRoot = mkdtempSync(join(tmpdir(), 'hsq-hosts-cold-'));
+    let coldStore: RunStore | undefined;
+    try {
+      mkdirSync(join(coldRoot, '.ai/squawk'), { recursive: true });
+      coldStore = RunStore.open(join(coldRoot, '.ai/squawk'));
+      const coldEntry = await registerProject(coldRoot, 'local', home);
+
+      // Boot (open) store: 1 waiting (needsYou), 1 archived waiting (ignored), 1 owned worker (ignored).
+      const bootWaiting = store.createRun({ title: 'Ask user', workflow: 'quick-task', task: 'Ask user', steps: [] });
+      store.move(bootWaiting.id, 'park');
+      const bootArchived = store.createRun({ title: 'Old archived', workflow: 'quick-task', task: 'Old archived', steps: [] });
+      store.move(bootArchived.id, 'park', { archived: true });
+      const bootWorker = store.createRun({
+        title: 'Worker',
+        workflow: 'quick-task',
+        task: 'Worker',
+        steps: [],
+      });
+      store.move(bootWorker.id, 'start', {
+        delegation: {
+          role: 'worker',
+          parentRunId: bootWaiting.id,
+          permissions: [],
+          workspace: { ownerRunId: bootWorker.id, resourceId: '00000000-0000-4000-8000-000000000001', kind: 'owned-isolated', path: '/tmp/worker', branch: 'cez/worker', baselineSha: 'a'.repeat(40) },
+        },
+      });
+
+      // Cold (disk-only) store: 1 running (inMotion) and 1 unread done (finishedUnread).
+      const coldRunning = coldStore.createRun({ title: 'Cold running', workflow: 'quick-task', task: 'Cold running', steps: [] });
+      coldStore.move(coldRunning.id, 'start');
+      const coldDone = coldStore.createRun({ title: 'Cold done', workflow: 'quick-task', task: 'Cold done', steps: [] });
+      coldStore.move(coldDone.id, 'start');
+      coldStore.move(coldDone.id, 'succeed', { finishedAt: coldDone.createdAt });
+      coldStore.persistence.flush();
+
+      expect((await postHost(app, { sshAlias: 'gpu-box', label: 'GPU Box', port: 4325 })).status).toBe(201);
+      process.env.HSQ_REMOTE = '1';
+
+      const res = await apiRequest(app, '/api/v1/hosts/signals');
+      expect(res.status).toBe(200);
+      const rawJson = await res.json() as Record<string, unknown>;
+      const body = hostsSignalsResponseSchema.parse(rawJson);
+      expect(body.local.known).toBe(true);
+      expect(body.local.signals[bootEntry.id]).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 });
+      expect(body.local.signals[coldEntry.id]).toEqual({ needsYou: 0, failedUnread: 0, inMotion: 1, finishedUnread: 1 });
+      expect(body.hosts).toEqual([{ id: 'gpu-box', state: 'unreachable', known: false, signals: {} }]);
+      expect(Object.keys((rawJson.hosts as Record<string, unknown>[])[0]!).sort()).toEqual(['id', 'known', 'signals', 'state']);
+    } finally {
+      coldStore?.persistence.flush();
+      rmSync(coldRoot, { recursive: true, force: true });
+    }
   });
 });

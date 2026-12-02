@@ -8,6 +8,13 @@
  */
 import type { HostRunIndexEntry } from '@open-mercato/cezar-contract/hosts';
 import {
+  emptyProjectSignal,
+  isZeroProjectSignal,
+  runSignalCategory,
+  type ProjectSignal,
+  type SignalCategory,
+} from '@open-mercato/cezar-contract/project-signal';
+import {
   runIndexEntrySchema,
   type ProcessUsage,
   type RunSummary,
@@ -89,6 +96,7 @@ export class HostIndexStore {
   private readonly keysByProject = new Map<string, Set<string>>();
   private readonly archivedCountByProject = new Map<string, number>();
   private readonly liveUsageKeysByProject = new Map<string, Set<string>>();
+  private readonly signalsByProject = new Map<string, ProjectSignal>();
   private readonly truncatedSet = new Set<string>();
   private referenceStatusesMap: RunsIndexResponse['referenceStatuses'] = {};
   private perProjectLimitValue: number | undefined;
@@ -124,6 +132,15 @@ export class HostIndexStore {
 
   get referenceStatuses(): RunsIndexResponse['referenceStatuses'] {
     return this.referenceStatusesMap;
+  }
+
+  /** Non-zero per-project signal counts maintained incrementally on row mutations (O(projects)). */
+  getProjectSignals(): Record<string, ProjectSignal> {
+    const result: Record<string, ProjectSignal> = {};
+    for (const [projectId, signal] of this.signalsByProject) {
+      result[projectId] = { ...signal };
+    }
+    return result;
   }
 
   /** Newest-first rows stamped with `hostId`; lazily sorted and cached until order changes. */
@@ -164,6 +181,7 @@ export class HostIndexStore {
     this.keysByProject.clear();
     this.archivedCountByProject.clear();
     this.liveUsageKeysByProject.clear();
+    this.signalsByProject.clear();
     this.truncatedSet.clear();
 
     for (const projectId of prepared.truncated) {
@@ -193,6 +211,7 @@ export class HostIndexStore {
     this.keysByProject.clear();
     this.archivedCountByProject.clear();
     this.liveUsageKeysByProject.clear();
+    this.signalsByProject.clear();
     this.truncatedSet.clear();
     this.referenceStatusesMap = {};
     this.perProjectLimitValue = undefined;
@@ -346,6 +365,7 @@ export class HostIndexStore {
     }
     this.archivedCountByProject.delete(project);
     this.liveUsageKeysByProject.delete(project);
+    this.signalsByProject.delete(project);
     const hadTruncated = this.truncatedSet.delete(project);
     const hadStatuses = Object.prototype.hasOwnProperty.call(this.referenceStatusesMap, project);
     if (hadStatuses) {
@@ -404,6 +424,8 @@ export class HostIndexStore {
       }
       liveKeys.add(key);
     }
+    const category = runSignalCategory(row);
+    if (category) this.adjustSignal(row.projectId, category, 1);
   }
 
   private replaceRowInternal(key: string, previous: HostRunIndexEntry, next: HostRunIndexEntry): void {
@@ -428,6 +450,12 @@ export class HostIndexStore {
         if (liveKeys.size === 0) this.liveUsageKeysByProject.delete(next.projectId);
       }
     }
+    const prevCategory = runSignalCategory(previous);
+    const nextCategory = runSignalCategory(next);
+    if (prevCategory !== nextCategory) {
+      if (prevCategory) this.adjustSignal(previous.projectId, prevCategory, -1);
+      if (nextCategory) this.adjustSignal(next.projectId, nextCategory, 1);
+    }
   }
 
   private removeRowInternal(key: string, previous: HostRunIndexEntry): void {
@@ -449,6 +477,16 @@ export class HostIndexStore {
         if (liveKeys.size === 0) this.liveUsageKeysByProject.delete(previous.projectId);
       }
     }
+    const category = runSignalCategory(previous);
+    if (category) this.adjustSignal(previous.projectId, category, -1);
+  }
+
+  private adjustSignal(projectId: string, category: SignalCategory, delta: 1 | -1): void {
+    const existing = this.signalsByProject.get(projectId);
+    const next = existing ?? emptyProjectSignal();
+    next[category] = Math.max(0, next[category] + delta);
+    if (isZeroProjectSignal(next)) this.signalsByProject.delete(projectId);
+    else if (!existing) this.signalsByProject.set(projectId, next);
   }
 }
 

@@ -89,6 +89,8 @@ export function createHostsHttpRoute(options: HostsHttpRouteOptions = {}): HttpB
           : undefined,
         generation: context.server.workspaceSummaryFeed.generation,
         fetchApp: context.fetchApp,
+        projects: context.server.projects,
+        ensureProjectsReady: context.server.ensureProjectsReady,
         hostProjectsDeadline: options.hostProjectsDeadline,
         hostSearchTimeoutMs: options.hostSearchTimeoutMs,
         hostSearchFetch: options.hostSearchFetch,

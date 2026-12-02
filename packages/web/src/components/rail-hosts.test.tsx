@@ -149,4 +149,83 @@ describe('ProjectRail with saved hosts', () => {
       needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0,
     })
   })
+
+  it('paints This server and other connected host signals under /h/<hostId>/ without double-counting the active host', () => {
+    initHostContext({ pathname: '/h/alpha/p/remote-api/' })
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
+    const hostSignals: HostSignalsSnapshot = {
+      local: {
+        known: true,
+        byProject: new Map([
+          ['cezar', { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
+          ['squeal', { needsYou: 0, failedUnread: 0, inMotion: 3, finishedUnread: 1 }],
+        ]),
+      },
+      knownHosts: new Set(['alpha', 'beta']),
+      byHost: new Map([
+        // Active host alpha is also in hostSignals — elsewhereSignal must not double-count it.
+        ['alpha', new Map([
+          ['remote-api', { needsYou: 5, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
+          ['alpha-other', { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 0 }],
+        ])],
+        ['beta', new Map([['beta-app', { needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 }]])],
+      ]),
+    }
+    const hostsData: RailHostsData = {
+      localProjects: [makeProject('cezar', 'cezar'), makeProject('squeal', 'squeal'), makeProject('notes', 'notes')],
+      hosts: [
+        makeHostProjectsEntry('alpha', 'connected', [makeProject('remote-api', 'Remote API'), makeProject('alpha-other', 'Alpha Other')], 'Alpha Host'),
+        makeHostProjectsEntry('beta', 'connected', [makeProject('beta-app', 'Beta App')], 'Beta Host'),
+      ],
+      hostSignals,
+    }
+    const activeSignals = new Map([
+      ['remote-api', { needsYou: 5, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
+      ['alpha-other', { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 0 }],
+    ])
+    const activeProjects = [makeProject('remote-api', 'Remote API'), makeProject('alpha-other', 'Alpha Other')]
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter basename="/h/alpha" initialEntries={['/h/alpha/p/remote-api/']}>
+        <ProjectRail projects={activeProjects} signals={activeSignals} version="0.19.0" hostsData={hostsData} />
+        <DrawerProjects nav={{ projects: activeProjects, signals: activeSignals, hostsData }} currentProjectId="remote-api" onNavigate={() => {}} />
+      </MemoryRouter></ThemeProvider></QueryClientProvider>,
+    )
+
+    // "This server" rows render both counts and idle in desktop rail and mobile drawer.
+    const railCezar = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="cezar"]') as HTMLElement
+    expect(railCezar.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(railCezar.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('2 needs you')
+    const railSqueal = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="squeal"]') as HTMLElement
+    expect(railSqueal.querySelector('[data-slot="rail-pill-bottom"] [data-segment="violet"]')?.textContent).toBe('3')
+    expect(railSqueal.querySelector('[data-slot="rail-pill-bottom"] [data-segment="green"]')?.textContent).toBe('1')
+    const railNotes = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="notes"]') as HTMLElement
+    expect(railNotes.querySelector('[data-slot="rail-project-state"]')?.textContent).toBe('idle')
+
+    const drawerCezar = document.querySelector('[data-slot="drawer-project"][data-host-id="local"][data-project-id="cezar"]') as HTMLElement
+    expect(drawerCezar.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(drawerCezar.querySelector('[data-slot="drawer-project-state"]')?.textContent).toContain('2 needs you')
+
+    // Other remote host (beta) also renders counts.
+    const railBeta = document.querySelector('[data-slot="rail-project"][data-host-id="beta"][data-project-id="beta-app"]') as HTMLElement
+    expect(railBeta.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('1')
+    expect(railBeta.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('1 needs you')
+
+    // elsewhereSignal = alpha-other (1 failed) + This server (2 needsYou, 3 inMotion, 1 finished) + beta (1 needsYou); remote-api (5) excluded.
+    expect(elsewhereSignal({ projects: activeProjects, signals: activeSignals, hostsData }, 'remote-api')).toEqual({
+      needsYou: 3, failedUnread: 1, inMotion: 3, finishedUnread: 1,
+    })
+
+    // While hostSignals is loading (null), This server marks activity unknown instead of fake idle.
+    cleanup()
+    const loadingData: RailHostsData = { ...hostsData, hostSignals: null }
+    render(
+      <QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter basename="/h/alpha" initialEntries={['/h/alpha/p/remote-api/']}>
+        <ProjectRail projects={activeProjects} signals={activeSignals} version="0.19.0" hostsData={loadingData} />
+      </MemoryRouter></ThemeProvider></QueryClientProvider>,
+    )
+    const loadingNotes = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="notes"] a') as HTMLElement
+    expect(loadingNotes.getAttribute('aria-label')).toBe('notes (This server) · activity unknown')
+  })
 })

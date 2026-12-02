@@ -1,8 +1,12 @@
 import type { RunIndexEntry } from '@open-mercato/cezar-api-client'
-
-import { deriveAttention, needsYou } from './attention'
-import { isUnread } from './read-state'
-import { isOwnedWorker } from './task-groups'
+import {
+  emptyProjectSignal,
+  projectSignal,
+  projectSignalsEqual,
+  runSignalCategory,
+  type ProjectSignal,
+  type SignalCategory,
+} from '@open-mercato/cezar-api-client/contract/project-signal'
 
 /**
  * What a project's mark on the rail says (#618): four counts, two pills.
@@ -10,65 +14,14 @@ import { isOwnedWorker } from './task-groups'
  * Top pill, "for you": `needsYou` (amber) and `failedUnread` (red). Bottom pill, "in motion and
  * new": `inMotion` (violet) and `finishedUnread` (green). Position carries the meaning, so the
  * rail needs no dots — a dot means a run's state on a task row, and no shape may mean two things.
- */
-export type ProjectSignal = {
-  /** Top-level runs that `needsYou` counts: needs permission, needs you, needs review. */
-  needsYou: number
-  /** Top-level runs that failed and have not been opened since. */
-  failedUnread: number
-  /** Top-level runs that are running, monitoring, or waiting on their own workers. */
-  inMotion: number
-  /** Top-level runs that finished and have not been opened since. */
-  finishedUnread: number
-}
-
-/** Which of the four `ProjectSignal` counters one run contributes to, if any. */
-export type SignalCategory = keyof ProjectSignal
-
-const IDLE: ProjectSignal = { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 }
-
-/** Classify a single run into the rail signal counter it increments, or `null` when ignored. */
-export function runSignalCategory(run: RunIndexEntry): SignalCategory | null {
-  if (run.archived || isOwnedWorker(run)) return null
-  if (needsYou(run)) return 'needsYou'
-  // Violet is the running family: running, monitoring, and a parent parked on its workers.
-  if (deriveAttention(run).tone === 'running') return 'inMotion'
-  if (isUnread(run)) {
-    if (run.status === 'failed') return 'failedUnread'
-    if (run.status === 'done') return 'finishedUnread'
-  }
-  return null
-}
-
-/** True when two `ProjectSignal` objects carry identical counts. */
-export function projectSignalsEqual(a: ProjectSignal | undefined, b: ProjectSignal | undefined): boolean {
-  if (a === b) return true
-  if (!a || !b) return false
-  return a.needsYou === b.needsYou
-    && a.failedUnread === b.failedUnread
-    && a.inMotion === b.inMotion
-    && a.finishedUnread === b.finishedUnread
-}
-
-/**
- * The four counts for one project's runs.
  *
- * Built only on the deciders every other surface reads (`needsYou`, `deriveAttention`, `isUnread`,
- * `isOwnedWorker`), so the rail cannot disagree with a task row.
- *  - Tasks, not processes: owned workers are skipped, so a parent waiting on two workers is ONE
- *    task in motion. Archived runs are ignored everywhere.
- *  - Queued runs and scheduled usage-limit resumes are neither for you nor in motion: their
- *    attention tone is neutral, and `isUnread` already excludes a scheduled resume.
- *  - Green and red count only unread runs, so opening a task clears its contribution.
+ * Core classification (`runSignalCategory`, `projectSignal`, `projectSignalsEqual`) lives in
+ * `@open-mercato/cezar-contract/project-signal` so the server and cockpit share one rule.
  */
-export function projectSignal(runs: readonly RunIndexEntry[]): ProjectSignal {
-  const signal = { ...IDLE }
-  for (const run of runs) {
-    const category = runSignalCategory(run)
-    if (category) signal[category] += 1
-  }
-  return signal
-}
+export { projectSignal, projectSignalsEqual, runSignalCategory }
+export type { ProjectSignal, SignalCategory }
+
+const IDLE: ProjectSignal = emptyProjectSignal()
 
 /** Every project's signal from the workspace runs index. A project with no runs has no entry. */
 export function signalsByProject(runs: readonly RunIndexEntry[]): Map<string, ProjectSignal> {
