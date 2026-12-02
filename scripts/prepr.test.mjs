@@ -98,13 +98,16 @@ const doneLint = { failing: 0, pending: 0, stale: 0, unknown: 0 };
 
 function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files } = {}) {
   const calls = [];
+  const bounds = [];
   return {
     calls,
+    bounds,
     directImporters: direct,
     load: () => ({ load: 31.5, cpus: 24 }),
     now: () => 0,
-    run: async (cmd, args) => {
+    run: async (cmd, args, options) => {
       calls.push([cmd, ...args]);
+      bounds.push(options?.timeout);
       const key = [cmd, args[0], args[1]].join(' ');
       const r = responses[key] ?? responses[cmd];
       return typeof r === 'function' ? r(args) : r ?? ok('');
@@ -158,11 +161,47 @@ test('a daemon that is starting or lapsed gets the wait, and stays unreadable if
 });
 
 test('an unreadable squeal status is an unknown result that fails, not an absent daemon', async () => {
-  const r = await squealChecks(['a.ts'], 1000, fakeIo({ responses: { squeal: { code: 143, out: 'not json', err: 'killed' } } }));
-  assert.deepEqual([r.daemon, r.state, r.exit], [true, 'unreadable', 143]);
+  const r = await squealChecks(['a.ts'], 1000, fakeIo({ responses: { squeal: { code: 2, out: 'not json', err: 'crashed' } } }));
+  assert.deepEqual([r.daemon, r.state, r.exit], [true, 'unreadable', 2]);
   const [line] = squealLines(r, 1000);
   assert.equal(line.ok, false);
-  assert.match(line.text, /exited 143 without a readable result[^]*killed/);
+  assert.match(line.text, /`squeal status --json` exited 2 without a readable result[^]*crashed/);
+});
+
+// hearsay-tools/squawk#4658: a slow first read under load is not stopped at 10 s; it may use the whole wait.
+test('the first status read gets the whole wait as its bound, and later reads the time left', async () => {
+  let now = 0;
+  const io = { ...fakeIo({ responses: { squeal: () => { now += 40_000; return ok(live([file('a.test.ts', 'current', 'pass')], doneLint)); } } }), now: () => now };
+  assert.equal((await squealChecks(['a.ts'], 120_000, io)).state, 'pass');
+  assert.deepEqual(io.bounds, [130_000, 90_000]);
+});
+
+test('a status read prepr stopped names the signal, the seconds and the command for the same paths', async () => {
+  const stopped = { code: 1, signal: 'SIGTERM', killed: true, ms: 130_400, out: '', err: '' };
+  const r = await squealChecks(['a.ts', 'b c.ts'], 120_000, fakeIo({ responses: { squeal: stopped } }));
+  assert.deepEqual([r.state, r.signal, r.killed], ['unreadable', 'SIGTERM', true]);
+  const [line] = squealLines(r, 120_000);
+  assert.equal(line.ok, false);
+  assert.match(line.text, /prepr stopped `squeal status --json` with SIGTERM after 130 s, its bound, at load 31\.5 on 24 cores/);
+  assert.match(line.text, /Inspect the same paths: `squeal status --json a\.ts 'b c\.ts'`/);
+  assert.doesNotMatch(line.text, /exited/);
+});
+
+test('a status read killed by another process names that signal, not prepr and not an exit', async () => {
+  const killed = { code: 1, signal: 'SIGKILL', killed: false, ms: 12_000, out: '', err: '' };
+  const [line] = squealLines(await squealChecks(['a.ts'], 1000, fakeIo({ responses: { squeal: killed } })), 1000);
+  assert.match(line.text, /`squeal status --json` was killed by SIGKILL after 12 s/);
+  assert.doesNotMatch(line.text, /prepr stopped|exited/);
+});
+
+test('run reports the signal, the elapsed time and its own timeout kill', async () => {
+  // bound: the 200 ms timeout is the behaviour under test; `sleep 30` never ends on its own first.
+  const r = await run('sleep', ['30'], { timeout: 200 });
+  assert.deepEqual([r.code, r.signal, r.killed], [1, 'SIGTERM', true]);
+  // libuv timers have millisecond precision and can fire just before 200 ms: check only that a duration was measured.
+  assert.ok(Number.isInteger(r.ms) && r.ms > 0, `elapsed ${r.ms} ms`);
+  const exit = await run('sh', ['-c', 'exit 3']);
+  assert.deepEqual([exit.code, exit.signal, exit.killed], [3, undefined, undefined]);
 });
 
 test('squealChecks returns a passing verdict from one wait', async () => {
@@ -696,10 +735,10 @@ test('a failing Squeal result still names the files with no result and the unmat
 });
 
 test('prepr reports an unreadable squeal status and runs npm run lint for the unknown lint result', async () => {
-  const io = fakeIo({ responses: { squeal: { code: 143, out: 'not json', err: 'killed' } } });
+  const io = fakeIo({ responses: { squeal: { code: 2, out: 'not json', err: 'crashed' } } });
   const r = await prepr({ io, waitMs: 1000 });
   assert.equal(r.failed, true);
-  assert.match(r.report, /- FAIL: Squeal: `squeal status --wait` exited 143 without a readable result/);
+  assert.match(r.report, /- FAIL: Squeal: `squeal status --json` exited 2 without a readable result/);
   assert.match(r.report, /- pass: lint: Squeal's lint is unavailable \(squeal status was unreadable\), so prepr ran `npm run lint`/);
 });
 

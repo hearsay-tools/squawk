@@ -147,6 +147,11 @@ or a committed file diff over the per-file patch limit or with a NUL byte.
   its result; any other selected test file is a `pending` line that gives the count, the host
   load and Squeal's causes, does not fail the gate, and leaves the file to CI
   (hearsay-tools/squawk#3940).
+- Every `squeal status` call in the gate stops at the time left in that wait plus 10 s; the
+  first call, which does not wait, may use the whole wait. A call with no readable result fails
+  the gate. The report names the command and its exit code. When a signal ended the call, it
+  names the signal, the seconds and whether prepr sent it, and gives the
+  `squeal status --json <paths>` command for the same paths (hearsay-tools/squawk#4658).
 - The policy and anchor guards scan the repository by path, so no import reaches them and
   Squeal's result for them can still be pending. The command runs them itself on every change,
   with `node --test`: `auto-merge-gates.test.cjs` (the auto-merge never-list),

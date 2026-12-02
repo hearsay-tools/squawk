@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { directImporters } from './direct-importers.mjs';
+import { shellWord } from './restack-after-squash.mjs';
 import { nodeTestReaders } from './test-inputs.mjs';
 
 const require = createRequire(import.meta.url);
@@ -102,13 +103,16 @@ export function killTree(pid, platform = process.platform, runSync = spawnSync, 
 
 /**
  * Run a command and collect its output. `boundMs` stops it at that bound and kills its whole process
- * tree (killTree), so test workers it started stop too and release the output pipes.
+ * tree (killTree), so test workers it started stop too and release the output pipes. A command a signal
+ * ended also returns the `signal`, the elapsed `ms`, and `killed`: true when this process sent it.
  */
 export function run(cmd, args, { boundMs, ...options } = {}) {
   return new Promise(resolve => {
     // Only npm, whose arguments are fixed here, goes through the Windows shell: never a file name.
     const npmOnWindows = process.platform === 'win32' && cmd === 'npm';
     const group = Boolean(boundMs) && process.platform !== 'win32';
+    // Before spawn, which starts a `timeout` timer, so the elapsed time includes the whole timer.
+    const started = performance.now();
     const child = spawn(npmOnWindows ? 'npm.cmd' : cmd, args, { shell: npmOnWindows, stdio: ['ignore', 'pipe', 'pipe'], detached: group, ...options });
     const kill = () => killTree(child.pid);
     // A detached group does not get the terminal's Ctrl-C: pass it on, then stop as the signal would.
@@ -126,7 +130,10 @@ export function run(cmd, args, { boundMs, ...options } = {}) {
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
     child.on('error', e => settle({ code: 127, out, err: err + String(e) }));
-    child.on('close', code => settle({ code: code ?? 1, out, err }));
+    child.on('close', (code, signal) => {
+      const killed = signal ? { signal, killed: child.killed, ms: Math.round(performance.now() - started) } : {};
+      settle({ code: code ?? 1, out, err, ...killed });
+    });
   });
 }
 
@@ -159,15 +166,22 @@ export const realIo = {
   now: () => Date.now(),
 };
 
-/** One `squeal status --json` call, waiting up to `waitMs` when it is positive. `stop` is the result when it ends the check. */
-async function squealStatus(paths, waitMs, io) {
+/**
+ * One `squeal status --json` call, waiting up to `waitMs` when it is positive, and stopped at `boundMs`.
+ * `stop` is the result when it ends the check.
+ */
+async function squealStatus(paths, waitMs, io, boundMs = waitMs + KILL_GRACE_MS) {
   const wait = waitMs > 0 ? ['--wait', String(waitMs)] : [];
-  const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { timeout: waitMs + KILL_GRACE_MS });
+  const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { timeout: boundMs });
   let status;
   try { status = JSON.parse(r.out); } catch { status = undefined; }
   if (r.code === 127 || (status && noDaemon(status))) return { stop: { daemon: false } };
   // Output that is not Squeal's JSON (a timeout kill, a crash) is an unknown result, not an absent daemon.
-  if (status === undefined) return { stop: unreadable(io, { exit: r.code, output: tail(r.out + r.err, 5) }) };
+  if (status === undefined) {
+    const command = ['squeal', 'status', ...wait, '--json'].join(' ');
+    const killed = r.signal ? { signal: r.signal, killed: r.killed, seconds: Math.round(r.ms / 1000), paths } : {};
+    return { stop: unreadable(io, { command, exit: r.code, ...killed, output: tail(r.out + r.err, 5) }) };
+  }
   if (!daemonAlive(status)) return { code: r.code, status, unanswered: unansweredCause(status) };
   return { code: r.code, status };
 }
@@ -198,7 +212,8 @@ export async function squealChecks(paths, waitMs, io = realIo) {
   const lintExpected = paths.some(p => LINTED.test(p));
   const ignore = p => p.endsWith('.e2e.ts') || isDocsPath(p);
   const deadline = io.now() + waitMs;
-  const first = await squealStatus(paths, 0, io);
+  // The first read does not wait, but under load it can be slow: it may use the whole wait.
+  const first = await squealStatus(paths, 0, io, waitMs + KILL_GRACE_MS);
   if (first.stop) return first.stop;
   // A daemon that is starting or handing over still gets the wait: Squeal's wait holds through a handoff.
   const directOf = status => {
@@ -237,6 +252,15 @@ const entry = (ok, text) => ({ ok, text: `- ${ok ? 'pass' : 'FAIL'}: ${text}` })
 // A local lint run lowers a shrink-only baseline and prints a `lowered:` line; the report keeps it so the commit is not missed.
 export const loweredNotes = out => out.split('\n').filter(line => line.startsWith('lowered: ')).map(line => `\n  - ${line}`).join('');
 
+/** Why Squeal gave prepr no result: its own cause, a signal and who sent it, or the exit code. */
+function unreadableWhy(squeal) {
+  if (squeal.cause) return `gave no result (${squeal.cause})`;
+  const command = `\`${squeal.command}\``;
+  if (squeal.killed) return `prepr stopped ${command} with ${squeal.signal} after ${squeal.seconds} s, its bound,`;
+  if (squeal.signal) return `${command} was killed by ${squeal.signal} after ${squeal.seconds} s`;
+  return `${command} exited ${squeal.exit} without a readable result`;
+}
+
 /** Report lines for a Squeal result: an array of { ok, text }. */
 export function squealLines(squeal, waitMs) {
   if (squeal.state === 'pass') {
@@ -244,8 +268,9 @@ export function squealLines(squeal, waitMs) {
     return [entry(true, `Squeal: ${squeal.count} affected test file(s) current and passing${lint}`), ...pendingLines(squeal)];
   }
   if (squeal.state === 'unreadable') {
-    const why = squeal.cause ? `gave no result (${squeal.cause})` : `\`squeal status --wait\` exited ${squeal.exit} without a readable result`;
-    return [entry(false, `Squeal: ${why} at ${loadText(squeal.load)}, so the test and lint results are unknown. Run \`squeal status\`, then prepr again.${squeal.output ? `\n${squeal.output}` : ''}`)];
+    const next = squeal.signal ? `Inspect the same paths: \`squeal status --json ${squeal.paths.map(shellWord).join(' ')}\`, then run prepr again.`
+      : 'Run `squeal status`, then prepr again.';
+    return [entry(false, `Squeal: ${unreadableWhy(squeal)} at ${loadText(squeal.load)}, so the test and lint results are unknown. ${next}${squeal.output ? `\n${squeal.output}` : ''}`)];
   }
   const lines = [];
   if (squeal.state === 'fail') {
