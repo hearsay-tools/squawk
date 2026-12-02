@@ -1057,4 +1057,31 @@ describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
     )
     expect(document.querySelector('[data-slot="changes-stat"]')).toBeNull()
   })
+
+  it('keeps Open in terminal enabled when /changes returns a 409 Git error on an existing worktree', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, status: RUN_STATUS.done }),
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'git diff exceeded 32 MiB output limit' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          source: 'live',
+          workspace: { kind: 'owned', state: 'available', branch: 'cez/abc12345' },
+          diff: { state: 'unavailable', reason: 'unreadable', detail: 'diff exceeded 32 MiB' },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes to show' })).toBeTruthy(),
+    )
+    expect(toolbarAction('commit')?.disabled).toBe(true)
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    expect(toolbarAction('create-pr')?.disabled).toBe(true)
+
+    const more = await screen.findByRole('button', { name: 'More git actions' })
+    fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const terminalItem = await screen.findByRole('menuitem', { name: 'Open in terminal' })
+    expect(terminalItem.getAttribute('aria-disabled')).toBeNull()
+    fireEvent.keyDown(terminalItem, { key: 'Escape' })
+  })
 })

@@ -108,7 +108,7 @@ function ChangesView({ run }: { run: ApiRun }) {
     run,
     cliHandoff: run.cliHandoff,
     hasWorktree: Boolean(run.worktreePath) && !changesRefused,
-    worktreeUnavailable: changesRefused,
+    worktreeUnavailable: Boolean(run.worktreeReclaimedAt) || stored.workspaceDeleted,
     branch: run.branch,
     changedFiles: changes.data?.stat.files,
     remote: repo.data?.info?.remote,
@@ -269,6 +269,7 @@ interface StoredDiffState {
   headSha: string | undefined
   truncated: boolean
   worktreeRemoved: boolean
+  workspaceDeleted: boolean
   files: ChangedFile[]
   stat: DiffStat | undefined
 }
@@ -288,6 +289,7 @@ function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
     headSha: data?.head.sha,
     truncated: data?.diff.state === 'available' ? data.diff.truncated || Boolean(data.diff.patchTruncated) : false,
     worktreeRemoved: data ? isWorktreeRemovedResult(data) : false,
+    workspaceDeleted: data?.workspace.state === 'deleted',
     files,
     stat,
   }
