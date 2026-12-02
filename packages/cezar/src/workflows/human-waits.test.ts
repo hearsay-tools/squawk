@@ -254,7 +254,9 @@ describe('the lifecycle prompt teaches the Squawk tools', { timeout: 45_000 }, (
     await until(() => !manager.isActive(run.id) && store.getRun(run.id)?.status === 'waiting');
     expect(manager.continueRun(run.id, { text: 'carry on' }).ok).toBe(true);
     await until(() => prompts().length === 2 && store.getRun(run.id)?.status === 'waiting');
-    for (const prompt of prompts()) expect(prompt).toContain(handoffInstructions({ handoffInjected: true, nativeSubagents: true }));
+    const [opening, resumed] = prompts();
+    expect(opening).toContain(handoffInstructions({ handoffInjected: true, nativeSubagents: true }));
+    expect(resumed).toContain(handoffInstructions({ handoffInjected: false, nativeSubagents: true }));
   });
 });
 
