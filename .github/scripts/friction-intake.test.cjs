@@ -251,6 +251,41 @@ test('the daily digest verifies each claim live before it gives verdicts or file
   assert.ok(/never close/i.test(prompt), 'the owner closes satisfied issues');
 });
 
+test('the daily digest surfaces active Owner actions, top obsolete/duplicated rules, and pruning summary on the decision card', () => {
+  const { prompt } = buildDigestAutomation().task;
+  const step4 = prompt.slice(prompt.indexOf('4. Give each group one verdict'), prompt.indexOf('5. Rank every act group'));
+  const step7 = prompt.slice(prompt.indexOf('7. Write an HTML report'), prompt.indexOf('8. For each tracked issue'));
+  const step9 = prompt.slice(prompt.indexOf('9. Ask through cezar_ask'), prompt.indexOf('10. After the answer'));
+
+  // Pruning guidance aligned with the live digest automation
+  for (const text of [
+    'Prune carried-forward act groups every day before ranking',
+    'Prune candidates',
+    'drops, merges, re-scopes and prune candidates',
+    'pruning drops/merges and prune candidates',
+  ]) assert.ok(prompt.includes(text), text);
+
+  // Obsolete/duplicated rules ranking in step 4
+  for (const text of [
+    'Owner actions',
+    'Rank obsolete or duplicated rules',
+    'score of their backing act group',
+    'recurrence and age for standalone rules',
+  ]) assert.ok(step4.includes(text), `step 4: ${text}`);
+
+  // Visible HTML report sections in step 7
+  assert.ok(step7.includes('Owner actions'), 'step 7 surfaces Owner actions');
+  assert.ok(step7.includes(`top ${INBOX.recommend} obsolete or duplicated rules`), 'step 7 surfaces top 5 obsolete/duplicated rules');
+
+  // Decision card context in step 9
+  for (const text of [
+    'all active Owner actions',
+    `top ${INBOX.recommend} obsolete or duplicated rules`,
+    'file or fix',
+    'carries forward',
+  ]) assert.ok(step9.includes(text), `step 9: ${text}`);
+});
+
 test('inbox labels stay out of the routing labels the intake applicator manages', () => {
   const managed = LABELS.map(label => label.name);
   for (const label of [INBOX.label, INBOX.reviewedLabel]) assert.ok(!managed.includes(label), label);
