@@ -29,6 +29,7 @@ function stubViewport(phone: boolean) {
 beforeEach(() => stubViewport(true))
 afterEach(() => {
   cleanup()
+  clients.clear()
   vi.unstubAllGlobals()
   window.history.replaceState(null, '')
 })
@@ -57,6 +58,10 @@ function Probe() {
 /** `mobileActivity` stands in for Session's phone Activity trigger: as in the task layout, the
  *  header renders the status slot and Session portals the trigger into it (hearsay-tools/squawk#4695). */
 function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivity?: ReactNode, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'sidePane'> = {}) {
+  return render(screenTree(entry, run, tab, mobileActivity, extra))
+}
+
+function screenTree(entry: string, run: ApiRun, tab: RunTab, mobileActivity: ReactNode | undefined, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'sidePane'>) {
   const header = mobileActivity === undefined
     ? <RunHeader run={run} tab={tab} {...extra} />
     : (
@@ -64,8 +69,8 @@ function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = '
           <SessionHeaderPortal desktop={null} mobile={mobileActivity} onMarkedUnread={() => {}} />
         </SessionHeaderHarness>
       )
-  return render(
-    <QueryClientProvider client={createQueryClient()}>
+  return (
+    <QueryClientProvider client={queryClientFor(entry)}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[entry]}>
           <AppShell>
@@ -77,8 +82,16 @@ function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = '
           </AppShell>
         </MemoryRouter>
       </ThemeProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+}
+
+/** One query client per rendered screen, kept across a rerender of the same entry. */
+const clients = new Map<string, ReturnType<typeof createQueryClient>>()
+function queryClientFor(entry: string) {
+  const client = clients.get(entry) ?? createQueryClient()
+  clients.set(entry, client)
+  return client
 }
 
 const topBar = () => document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
@@ -226,6 +239,24 @@ describe('RunHeader below md on a pushed task screen', () => {
       renderScreen('/tasks/r1', { ...record, issueNumber: 692 }, { kind: 'issue', number: 692 })
       const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
       const active = within(tabs).getByRole('link', { name: 'Issue #692' })
+      expect(active.getAttribute('aria-current')).toBe('page')
+      expect(scrolled).toContain(active)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('scrolls an active Preview tab into view, also when it appears late (hearsay-tools/squawk#4695)', () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
+    try {
+      const view = renderScreen('/tasks/r1', record, 'preview', undefined, { previewTab: false })
+      const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
+      expect(within(tabs).queryByRole('link', { name: /^Preview/ })).toBeNull()
+      // The host's preview capability arrives with health, after the header mounted.
+      view.rerender(screenTree('/tasks/r1', record, 'preview', undefined, { previewTab: true }))
+      const active = within(tabs).getByRole('link', { name: /^Preview/ })
       expect(active.getAttribute('aria-current')).toBe('page')
       expect(scrolled).toContain(active)
     } finally {

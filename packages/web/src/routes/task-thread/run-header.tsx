@@ -319,15 +319,17 @@ function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTa
     row.addEventListener('scroll', update, { passive: true })
     update()
     return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
-  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files])
-  // Keyed by the inline tab set too, not just the active item: a URL-only reference becomes a tab
-  // only once `repoBase` resolves, so the active link can appear after mount (review g3 #2).
-  const activeItemKey = activeItem ? `${activeItem.kind}#${activeItem.number}` : null
-  const inlineItemSignature = inlineItemTabs.map((item) => `${item.kind}#${item.number}`).join(',')
+  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab])
+  // The tabs past Files can sit beyond the phone's edge: a linked item, and Preview, which a server
+  // card or a direct URL opens. Keyed by the inline tab set and Preview's presence too: a URL-only
+  // reference becomes a tab only once `repoBase` resolves, and Preview only once health loads, so
+  // the active link can appear after mount (review g3 #2).
+  const activeTailKey = activeItem ? `${activeItem.kind}#${activeItem.number}` : tab === 'preview' ? 'preview' : null
+  const tailSignature = `${inlineItemTabs.map((item) => `${item.kind}#${item.number}`).join(',')}|${String(previewTab)}`
   useEffect(() => {
-    if (!activeItemKey || isDesktop) return
+    if (!activeTailKey || isDesktop) return
     tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [activeItemKey, inlineItemSignature, isDesktop])
+  }, [activeTailKey, tailSignature, isDesktop])
   return (
     <div
       ref={tabRowRef}
