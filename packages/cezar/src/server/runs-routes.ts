@@ -28,6 +28,12 @@ import {
   pinRunInputSchema,
   runSummariesQuerySchema,
 } from '@open-mercato/cezar-contract/runs';
+import {
+  TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
+  taskResultParamsSchema,
+  taskResultQuerySchema,
+  taskResultSchema,
+} from '@open-mercato/cezar-contract/task-result';
 import { artifactPreview, loadFileLink, rasterMime } from './file-link.ts';
 import { listArtifacts, readArtifact, readArtifactMetadata } from '../task-files/artifact-kind.ts';
 import { loadConfig } from '../config.ts';
@@ -53,6 +59,7 @@ import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import type { RunRecord } from '../runs/store.ts';
+import { readPublicTaskResult } from '../runs/task-result-builder.ts';
 import { captureTaskResultBeforeRemoval, markTaskResultWorktreeDeleted } from '../runs/task-result-preparation.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
@@ -638,6 +645,30 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         },
       });
     })
+
+    .get(
+      '/runs/:id/result',
+      paramZodValidator(taskResultParamsSchema),
+      queryZodValidator(taskResultQuerySchema),
+      async (c) => {
+        const { root: repoRoot, store, manager } = c.get('project');
+        const { id } = c.req.valid('param');
+        const run = store.getRun(id);
+        if (!run) {
+          return store.isUnreadable(id)
+            ? c.json({ error: UNREADABLE_RUN_ERROR }, 409)
+            : c.json({ error: 'not found' }, 404);
+        }
+        const query = c.req.valid('query');
+        const includeDiff = query.includeDiff === '1';
+        const result = await readPublicTaskResult(repoRoot, store, run, {
+          isActive: manager.isActive(id),
+          includeDiff,
+          ...(includeDiff ? { maxChars: query.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS } : {}),
+        });
+        return c.json(taskResultSchema.parse(result));
+      },
+    )
 
     .get('/runs/:id/diff', async (c) => {
       const checkout = runCheckout(c.get('project'), c.req.param('id'), 'read', { directory: 'existing-worktree' });

@@ -155,6 +155,8 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedInput<'/api/v1/repo/commit/:sha/file', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/runs/:id/commit/:sha/file', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/runs/:id/commit/:sha/file', '$get', 'param'>>,
+    Assert<HasTypedInput<'/api/v1/runs/:id/result', '$get', 'query'>>,
+    Assert<HasTypedInput<'/api/v1/runs/:id/result', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/workspace/activity', '$get', 'query'>>,
   ];
 

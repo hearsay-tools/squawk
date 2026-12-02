@@ -158,9 +158,11 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
   const stripTimestamps = (body: string): string => body.replace(/\d{4}-\d{2}-\d{2}T[0-9:.]+Z/g, '<ts>');
 
   /** Assert the three spellings of `path` answer byte-identically. Requests
-   *  run sequentially so per-route caches can never race the comparison. */
+   *  run sequentially so per-route caches can never race the comparison.
+   *  `/runs/:id/result` stamps a live `observedAt` per read, so timestamps normalize while
+   *  status, content-type and every other field remain byte-identical. */
   const expectParity = async (path: string, init?: () => RequestInit | undefined): Promise<void> => {
-    const normalize = path.startsWith('/github') ? stripTimestamps : (body: string): string => body;
+    const normalize = path.startsWith('/github') || path.endsWith('/result') ? stripTimestamps : (body: string): string => body;
     const [a, b, c] = spellings(bootId, path);
     const unprefixed = await answer(a, init?.());
     const scoped = await answer(b, init?.());

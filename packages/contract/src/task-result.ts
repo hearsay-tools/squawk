@@ -23,6 +23,23 @@ export const taskResultIdSchema = z.string().min(1).max(128)
   .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/)
   .refine(id => !id.includes('..'));
 
+export const TASK_RESULT_DIFF_DEFAULT_MAX_CHARS = 32_000;
+export const TASK_RESULT_DIFF_MAX_CHARS = 200_000;
+
+// Project mounts also carry projectId, validated by the outer project middleware.
+export const taskResultParamsSchema = z.object({
+  id: taskResultIdSchema,
+});
+export type TaskResultParams = z.infer<typeof taskResultParamsSchema>;
+
+export const taskResultQuerySchema = z.object({
+  includeDiff: z.literal('1').optional(),
+  maxChars: z.string().max(16).regex(/^\d+$/).transform(Number).pipe(
+    z.number().int().min(1).max(TASK_RESULT_DIFF_MAX_CHARS),
+  ).optional(),
+}).strict();
+export type TaskResultQuery = z.infer<typeof taskResultQuerySchema>;
+
 const commitShaSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const errorSchema = z.string().max(2_000);
 const unavailableReasonSchema = z.enum(['no-assistant-output', 'missing', 'unreadable', 'unverified', 'unsupported']);
@@ -366,7 +383,7 @@ function projectPublicDiff(
   if (!opts.includeDiff || opts.diffSnapshot === undefined) {
     return { state: 'available', truncated: diff.truncated, bytes };
   }
-  const limit = opts.maxChars ?? 32_000;
+  const limit = opts.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS;
   const patchTruncated = opts.diffSnapshot.length > limit;
   return {
     state: 'available',
