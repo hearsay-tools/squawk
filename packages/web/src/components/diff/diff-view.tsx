@@ -21,6 +21,7 @@ import {
   LineNoteEditor,
   lineNoteAnchor,
   NOTE_BUTTON_CLASS,
+  NOTE_GUTTER_CLASS,
   noteAnchorKey,
   noteButtonLabel,
   useLineNotes,
@@ -686,7 +687,7 @@ function Gutter({ value, className, onNote }: { value: number | undefined; class
         onClick={() => onNote.notes.open(onNote.anchor)}
         // A button centres its content; a number belongs on its line's first row, as in the
         // plain column, so the content starts at the top.
-        className={cn('flex w-10 shrink-0 items-start justify-end pr-2 text-right text-muted-foreground tabular-nums select-none max-sm:w-7 max-sm:pr-1.5', NOTE_BUTTON_CLASS, className)}
+        className={cn('flex w-10 shrink-0 items-start justify-end pr-2 text-right text-muted-foreground tabular-nums select-none max-sm:w-7 max-sm:pr-1.5', NOTE_GUTTER_CLASS, className)}
       >
         {value}
       </button>
