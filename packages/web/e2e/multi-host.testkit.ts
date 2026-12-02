@@ -24,6 +24,7 @@ export function initFixtureGitRepo(dir: string, title: string): void {
 /**
  * Write an executable fake `ssh` binary that speaks the S3b probe/ensure/status/tunnel contracts
  * against a live local Server B, and drops the tunnel immediately when `downFile` exists.
+ * `ensure` answers `paused` for every alias in `pausedAliases`, as a host stopped by `hsq host stop`.
  */
 export function writeFakeSshBinary(binDir: string, configPath: string): void {
   mkdirSync(binDir, { recursive: true })
@@ -31,7 +32,8 @@ export function writeFakeSshBinary(binDir: string, configPath: string): void {
 const fs = require('node:fs'), net = require('node:net');
 const cfg = JSON.parse(fs.readFileSync(${JSON.stringify(configPath)}, 'utf8'));
 const args = process.argv.slice(2);
-const isDown = () => fs.existsSync(cfg.downFile) || (Array.isArray(cfg.offlineAliases) && cfg.offlineAliases.some((a) => args.includes(a)));
+const isDown = () => fs.existsSync(cfg.downFile);
+const isPaused = Array.isArray(cfg.pausedAliases) && cfg.pausedAliases.some((a) => args.includes(a));
 const fail = (msg) => { process.stderr.write(msg + '\\n'); process.exit(255); };
 if (isDown()) fail('ssh: connect to host remote-b port 22: Connection refused');
 
@@ -61,6 +63,8 @@ if (args.includes('-N') && args.includes('-L')) {
       dataDir: cfg.remoteHome, configDir: cfg.remoteHome, runtimeDir: cfg.remoteHome,
       runtimeEntry: '/fake/hsq.js', runtimeInstalled: true, installId: cfg.remoteInstallId,
     }));
+  } else if (cmd.includes('host-server') && cmd.includes('ensure') && isPaused) {
+    console.log(JSON.stringify({ status: 'paused', starterInstallId: 'e2e-remote-starter', installId: cfg.remoteInstallId }));
   } else if (cmd.includes('host-server') && cmd.includes('ensure')) {
     console.log(JSON.stringify({
       status: 'ready', ownership: 'unmanaged', port: cfg.remotePort, pid: cfg.remotePid,

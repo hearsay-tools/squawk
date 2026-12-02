@@ -69,7 +69,7 @@ beforeAll(async () => {
     remoteVersion: remoteIdentity.version,
     remoteHome: join(remoteData, '.cez-home'),
     downFile,
-    offlineAliases: ['offline-box-ssh'],
+    pausedAliases: ['paused-box-ssh'],
   }))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
@@ -89,15 +89,17 @@ beforeAll(async () => {
   })
   expect(addConnected.status).toBe(201)
 
-  const addOffline = await fetch(`${mainOrigin}/api/v1/hosts`, {
+  // The unavailable host is paused, not unreachable: the supervisor keeps `paused` while it checks,
+  // but shows an unreachable host as `connecting` on every backoff retry.
+  const addPaused = await fetch(`${mainOrigin}/api/v1/hosts`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 'offline-box', label: 'Offline Box', sshAlias: 'offline-box-ssh' }),
+    body: JSON.stringify({ id: 'paused-box', label: 'Paused Box', sshAlias: 'paused-box-ssh' }),
   })
-  expect(addOffline.status).toBe(201)
+  expect(addPaused.status).toBe(201)
 
   await waitForHostState(mainOrigin, 'remote-b', 'connected')
-  await waitForHostState(mainOrigin, 'offline-box', 'unreachable')
+  await waitForHostState(mainOrigin, 'paused-box', 'paused')
 
   browser = AgentBrowser.open(`e2e-multi-host-run-on-${process.pid}`)
   browser.setViewport(1440, 900)
@@ -133,25 +135,25 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     expect(pillLabels[2]).toContain('Model ·')
     expect(pillLabels[3]).toContain('Effort ·')
 
-    // Open Run on and verify connected + disabled offline host with HostStatePill.
+    // Open Run on and verify connected + disabled paused host with HostStatePill.
     browser.click('[data-slot="run-on-pill"]')
     const menuState = browser.waitForValue(`(() => {
       const menu = document.querySelector('[data-testid="run-on-pill-menu"]');
       if (!menu) return null;
-      const offline = menu.querySelector('[data-slot="run-on-host-unavailable"][data-host-id="offline-box"]');
-      const pill = offline?.querySelector('[data-slot="host-state-pill"]');
-      if (!offline || !pill) return null;
+      const paused = menu.querySelector('[data-slot="run-on-host-unavailable"][data-host-id="paused-box"]');
+      const pill = paused?.querySelector('[data-slot="host-state-pill"]');
+      if (!paused || !pill) return null;
       return {
         text: menu.textContent ?? '',
-        offlineDisabled: offline.getAttribute('aria-disabled'),
-        offlineState: pill.textContent ?? '',
+        pausedDisabled: paused.getAttribute('aria-disabled'),
+        pausedState: pill.textContent ?? '',
       };
-    })()`) as { text: string; offlineDisabled: string | null; offlineState: string }
+    })()`) as { text: string; pausedDisabled: string | null; pausedState: string }
     expect(menuState.text).toContain('This server')
     expect(menuState.text).toContain('Remote Lab')
-    expect(menuState.text).toContain('Offline Box')
-    expect(menuState.offlineDisabled).toBe('true')
-    expect(menuState.offlineState).toBe('Offline')
+    expect(menuState.text).toContain('Paused Box')
+    expect(menuState.pausedDisabled).toBe('true')
+    expect(menuState.pausedState).toBe('Paused')
 
     // Choose the connected host -> full page load into /h/remote-b/p/<remoteProjectId>/new with no query string.
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
