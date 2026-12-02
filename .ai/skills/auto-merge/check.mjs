@@ -6,12 +6,18 @@
 // Usage: node .ai/skills/auto-merge/check.mjs --title "<PR title>" [--base <rev>] [--head <rev>]
 // The head defaults to HEAD, the base to the merge base of origin/main and the head.
 //
+// Before a change exists: node .ai/skills/auto-merge/check.mjs --paths <file>...
+// Prints OWNER APPROVAL NEEDED or NO OWNER APPROVAL NEEDED, then one line per planned
+// file on the never-list. Exit 1 when a file needs explicit owner approval even under a
+// merge grant (land-pr's owner paths); exit 0 otherwise.
+//
 // The constants below are the policy; the rules a script cannot check are in
 // SKILL.md. Tighten either by editing it. A rule change never auto-merges, because
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
-import { matchesGlob } from 'node:path'
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
@@ -233,6 +239,55 @@ const guards = (rule, path) => !(rule.source && TEST_FILE.test(path)) && !rule.e
 /** The first NEVER rule that guards a path, or undefined. */
 export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 
+/** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say: a gate, or an AGENTS.md (or CLAUDE.md) at any depth. */
+export const needsOwnerApproval = (path) => /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/.test(path) || neverRule(path)?.why === 'gate or test harness'
+
+/** The name of the entry in `dir` that `name` opens: its own spelling on a case-insensitive file system. */
+export function entrySpelling(dir, name, readdir = readdirSync) {
+  const names = readdir(dir)
+  return names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name
+}
+
+// Resolves a path one part at a time, as the file system does: a symlink is followed
+// before a later '..' part, also when its target is a planned new file. A missing
+// part is a planned new file or directory.
+function realPath(file, cwd, links = 0) {
+  const root = isAbsolute(file) ? parse(file).root : ''
+  let path = realpathSync(root || cwd)
+  for (const part of file.slice(root.length).split(sep === '/' ? '/' : /[\\/]/)) {
+    if (part === '' || part === '.') continue
+    const parent = path
+    path = part === '..' ? dirname(parent) : join(parent, part)
+    if (existsSync(path)) path = realpathSync(part === '..' ? path : join(parent, entrySpelling(parent, part)))
+    else if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (links >= 40) throw new Error(`${file}: too many levels of symbolic links`)
+      path = realPath(readlinkSync(path), dirname(path), links + 1)
+    }
+  }
+  return path
+}
+
+/** A planned file as a repository path, from a path relative to `cwd` or absolute, after symlinks. */
+export function repositoryPath(file, root, cwd = process.cwd()) {
+  const path = relative(realpathSync(root), realPath(file, cwd))
+  if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+    throw new Error(`${file} is outside the repository`)
+  }
+  return path.split(sep).join('/')
+}
+
+/** The --paths report for planned files. */
+export function plannedPaths(paths) {
+  const lines = []
+  for (const path of paths) {
+    const rule = neverRule(path)
+    if (needsOwnerApproval(path)) lines.push(`- owner approval, ${rule?.why ?? 'agent instructions'}: ${path}`)
+    else if (rule) lines.push(`- never auto-merges, ${rule.why}: ${path}`)
+  }
+  const owner = paths.some(needsOwnerApproval)
+  return { owner, text: [owner ? 'OWNER APPROVAL NEEDED' : 'NO OWNER APPROVAL NEEDED', ...lines].join('\n') }
+}
+
 export function pathReasons(diff) {
   const reasons = []
   for (const f of diff.files) {
@@ -277,7 +332,18 @@ function check({ title, base, head }) {
 
 if (import.meta.main) {
   try {
-    const { values } = parseArgs({ options: { title: { type: 'string' }, base: { type: 'string' }, head: { type: 'string' } } })
+    const { values, positionals } = parseArgs({
+      options: { title: { type: 'string' }, base: { type: 'string' }, head: { type: 'string' }, paths: { type: 'boolean' } },
+      allowPositionals: true,
+    })
+    if (values.paths) {
+      if (positionals.length === 0) throw new Error('--paths needs at least one file')
+      const root = git('rev-parse', '--show-toplevel').trim()
+      const report = plannedPaths(positionals.map((file) => repositoryPath(file, root)))
+      console.log(report.text)
+      process.exit(report.owner ? 1 : 0)
+    }
+    if (positionals.length > 0) throw new Error(`unexpected argument: ${positionals[0]}`)
     const head = values.head ?? 'HEAD'
     const base = values.base ?? git('merge-base', 'origin/main', head).trim()
     const result = check({ title: values.title, base, head })

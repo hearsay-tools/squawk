@@ -187,3 +187,98 @@ test('editing an existing HSQ_* reference or a CEZ_MOCK_* variable still qualifi
   const mockSource = checkChange(t, 'packages/cezar/src/sample.ts', 'export const flag = false;\n', 'export const flag = Boolean(process.env.CEZ_MOCK_CONTROL);\n');
   assert.equal(mockSource.status, 0, mockSource.stdout + mockSource.stderr);
 });
+
+// Runs check.mjs --paths on planned files, before any diff exists.
+const repoRoot = path.resolve(__dirname, '../..');
+const checkPathsIn = (cwd, ...paths) => spawnSync(process.execPath, [script, '--paths', ...paths], { cwd, encoding: 'utf8' });
+const checkPaths = (...paths) => checkPathsIn(repoRoot, ...paths);
+
+test('--paths asks for owner approval of a planned gate or AGENTS.md edit', () => {
+  for (const planned of ['squeal.config.json', 'AGENTS.md']) {
+    const result = checkPaths('packages/cezar/src/core/registry.ts', planned);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.ok(result.stdout.startsWith('OWNER APPROVAL NEEDED\n'), result.stdout);
+    assert.match(result.stdout, new RegExp(`^- owner approval, .+: ${planned}$`, 'm'));
+    assert.ok(!result.stdout.includes('registry.ts'), result.stdout);
+  }
+});
+
+test('--paths lists other never-list paths without asking for owner approval', () => {
+  const result = checkPaths('packages/cezar/src/core/registry.ts', '.ai/skills/campaign/SKILL.md');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stdout, 'NO OWNER APPROVAL NEEDED\n- never auto-merges, agent instructions or contracts: .ai/skills/campaign/SKILL.md\n');
+});
+
+test('--paths with no path fails', () => {
+  const result = checkPaths();
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+});
+
+test('--paths reads ./, absolute and subdirectory-relative paths as repository paths', () => {
+  for (const [cwd, planned] of [
+    [repoRoot, './AGENTS.md'],
+    [repoRoot, path.join(repoRoot, 'squeal.config.json')],
+    [path.join(repoRoot, 'packages'), '../squeal.config.json'],
+  ]) {
+    const result = checkPathsIn(cwd, planned);
+    assert.equal(result.status, 1, `${planned}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^- owner approval, .+: (AGENTS\.md|squeal\.config\.json)$/m);
+  }
+});
+
+test('--paths rejects a path outside the repository', () => {
+  const result = checkPaths('../outside.json');
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.ok(result.stdout.includes('outside the repository'), result.stdout);
+});
+
+test('--paths checks the file a symlink points to, also for a new file under a linked directory', () => {
+  const linked = checkPaths('CLAUDE.md');
+  assert.equal(linked.status, 1, linked.stdout + linked.stderr);
+  assert.match(linked.stdout, /^- owner approval, .+: AGENTS\.md$/m);
+
+  const underLink = checkPaths('.claude/skills/auto-merge/planned-new-file.mjs');
+  assert.equal(underLink.status, 0, underLink.stdout + underLink.stderr);
+  assert.match(underLink.stdout, /^- never auto-merges, .+: \.ai\/skills\/auto-merge\/planned-new-file\.mjs$/m);
+});
+
+test('--paths follows a symlink before a later .. part, as the file system does', () => {
+  // .claude/skills/auto-merge links to .ai/skills/auto-merge, so ../.. from it is .ai, not .claude.
+  for (const planned of ['.claude/skills/auto-merge/../../scripts/e2e.sh', '.claude/skills/auto-merge/../../scripts/planned-new.mjs']) {
+    const result = checkPaths(planned);
+    assert.equal(result.status, 1, `${planned}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^- owner approval, gate or test harness: \.ai\/scripts\//m);
+  }
+});
+
+test('--paths follows a symlink whose target does not exist yet', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'planned-paths-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q'], { cwd });
+  fs.symlinkSync('.ai/scripts/new.mjs', path.join(cwd, 'alias.mjs'));
+  fs.symlinkSync('loop-b', path.join(cwd, 'loop-a'));
+  fs.symlinkSync('loop-a', path.join(cwd, 'loop-b'));
+
+  const alias = checkPathsIn(cwd, 'alias.mjs');
+  assert.equal(alias.status, 1, alias.stdout + alias.stderr);
+  assert.match(alias.stdout, /^- owner approval, gate or test harness: \.ai\/scripts\/new\.mjs$/m);
+
+  const loop = checkPathsIn(cwd, 'loop-a');
+  assert.equal(loop.status, 2, loop.stdout + loop.stderr);
+});
+
+test('--paths asks for owner approval of a nested agent instructions file', () => {
+  for (const planned of ['packages/cezar/AGENTS.md', 'packages/web/CLAUDE.md']) {
+    const result = checkPaths(planned);
+    assert.equal(result.status, 1, `${planned}: ${result.stdout}${result.stderr}`);
+    assert.ok(result.stdout.includes(`- owner approval, agent instructions or contracts: ${planned}\n`), result.stdout);
+  }
+});
+
+test('a planned path takes the spelling of the directory entry it opens, for case-insensitive file systems', async () => {
+  const { entrySpelling } = await import(require('node:url').pathToFileURL(script).href);
+  const readdir = () => ['AGENTS.md', 'squeal.config.json'];
+  assert.equal(entrySpelling('/repo', 'agents.md', readdir), 'AGENTS.md');
+  assert.equal(entrySpelling('/repo', 'AGENTS.md', readdir), 'AGENTS.md');
+  assert.equal(entrySpelling('/repo', 'new.md', readdir), 'new.md');
+});

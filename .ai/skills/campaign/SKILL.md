@@ -65,7 +65,13 @@ Classify each issue from a quoted acceptance criterion:
 Approve each item's technical dispatch facts yourself within the approved
 scope. A product change goes to the owner, through the epic planner when
 present. The planner can relay an existing decision; a new product decision
-still needs the owner.
+still needs the owner. The planner never relays a gate approval.
+
+Check each item's expected files with
+`node .ai/skills/auto-merge/check.mjs --paths <file>...`. On
+`OWNER APPROVAL NEEDED`, ask the owner with your own `cezar_ask` before
+dispatch and record the answer in state; [land-pr](../land-pr/SKILL.md) step 6
+needs it. Ask again when a slice reaches an owner path it did not list.
 
 Done when each admitted item has a current plan, work type, acceptance checks
 and dependencies. Each other item has an exclusion reason or named blocker.
