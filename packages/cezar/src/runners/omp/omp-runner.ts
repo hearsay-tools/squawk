@@ -1,6 +1,6 @@
-import { openingContent, skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, squawkToolNames, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
+import { skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, squawkToolNames, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type PiEndWatchdog, type PiTurnMessages, type PiSkillSubmission, type AgentEvent, type AgentRunResult, type AgentRunSpec, type InputDelivery, type AgentRunner, type AgentSession, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type ToolGrant, type SkillInputIdentity, type UiEvent } from '@hearsay-tools/squawk/plugin';
-import { isRecord, parseRpcLine, ompRpcError as rpcError, string, toPiPrompt, truncate, waitForExit, adoptRpcStartupState, armEndWatchdog, dispatchPiTurnMessage, needsDeferredRpcOpening, PiRpcInput, PiTextBlocks, settlePiFamilyExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
+import { isRecord, parseRpcLine, ompRpcError as rpcError, string, toPiPrompt, truncate, waitForExit, armEndWatchdog, dispatchPiTurnMessage, PiRpcInput, PiRpcStartup, PiTextBlocks, settlePiFamilyExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseEffort } from '@hearsay-tools/squawk/plugin/runtime';
@@ -401,7 +401,7 @@ export class OmpRunner implements AgentRunner {
     if (dropped.length > 0) {
       onEvent?.({ type: 'note', message: `omp: dropped tools with no OMP equivalent: ${dropped.join(', ')}` });
     }
-    const startupState = { sessionReported: false, fallbackOpeningPending: needsDeferredRpcOpening(spec) };
+    const rpcStartup = new PiRpcStartup(spec, (id) => { sessionId = id; }, sendMessage, onEvent, opts.onAgentInputReady);
     const startup = (): void => {
       // Spec § Session lifecycle: OMP queues these until it is ready.
       write({ id: 'cezar-state', type: 'get_state' });
@@ -411,7 +411,7 @@ export class OmpRunner implements AgentRunner {
       write({ id: 'cezar-subagents', type: 'set_subagent_subscription', level: 'events' });
       // Drops the per-delta `partial` snapshot; the coalescer and the mapper read deltas only.
       write({ id: 'cezar-event-filter', type: 'set_event_filter', events: null, messageUpdates: 'delta' });
-      if (!startupState.fallbackOpeningPending) sendMessage(openingContent(spec, false));
+      rpcStartup.sendImmediateOpening();
     };
     startup();
 
@@ -452,12 +452,7 @@ export class OmpRunner implements AgentRunner {
       if (usageReport.costUsd !== undefined) onEvent?.({ type: 'cost', usd: usageReport.costUsd });
     };
     const adoptState = (value: Record<string, unknown>, data: Record<string, unknown>): void => {
-      adoptRpcStartupState(value, data, spec, startupState, {
-        adoptSessionId: (id) => { sessionId = id; },
-        onEvent,
-        sendOpening: (resumed) => { sendMessage(openingContent(spec, resumed)); },
-        onAgentInputReady: opts.onAgentInputReady,
-      });
+      rpcStartup.adopt(value, data);
       // OMP v18.6.1 still has no fresh persistent-session flag. Its autoResume
       // setting can restore history without --resume (hearsay-tools/cezarion#832).
       // Only the startup query is evidence: later reads include our own messages.
@@ -507,12 +502,7 @@ export class OmpRunner implements AgentRunner {
     };
     // A failed get_state has no branch of its own: it is reported like any other failed command.
     const handleResponse = (value: Record<string, unknown>, endsTurn: boolean): void => {
-      if (startupState.fallbackOpeningPending && value.id === 'cezar-state' &&
-        (value.command !== 'get_state' || value.success !== true || !isRecord(value.data) || !string(value.data.sessionId))) {
-        startupState.fallbackOpeningPending = false;
-        failInput(child, new Error('startup session identity unavailable'));
-        return;
-      }
+      if (rpcStartup.rejectUnknown(value, error => failInput(child, error))) return;
       if (value.command === 'get_state' && value.success === true && isRecord(value.data)) {
         adoptState(value, value.data);
       } else if (string(value.command)?.startsWith('set_')) {
@@ -710,7 +700,7 @@ export class OmpRunner implements AgentRunner {
       // A failed write returns no receipt. Refuse agent input while startup still awaits get_state
       // so it never precedes the opening prompt.
       sendAgentMessage: (content, inputIds = []) =>
-        startupState.fallbackOpeningPending ? false : rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => false),
+        rpcStartup.pending ? false : rpcInput.sendAgentMessage(content, inputIds, sendMessage, () => false),
       // A written prompt cannot be unwritten; only stop reporting an acknowledged one as held.
       discardQueuedMessages: () => {
         for (const id of humanHeld.keys()) rpcInput.forgetSkillPrompt(id);

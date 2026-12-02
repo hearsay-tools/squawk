@@ -1,4 +1,4 @@
-import { skillOf } from './skill-trigger.ts';
+import { openingContent, skillOf } from './skill-trigger.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AgentEvent, AgentRunResult, AgentRunSpec, AgentToolCallRecord, ContentBlock, SessionOptions } from './agent-runner.ts';
 import { isSignalTerminationExit } from './agent-runner-values.ts';
@@ -364,36 +364,45 @@ export function adoptRpcSessionId(
   }
 }
 
-/** Whether a Pi-family RPC launch must await startup `get_state` before sending its opening
- *  prompt, so it knows whether a resume succeeded or fell back to a fresh session. */
-export function needsDeferredRpcOpening(
-  spec: Pick<AgentRunSpec, 'skill' | 'resumeFallbackSkill' | 'resume' | 'sessionId' | 'resumeFallbackContextPrefix'>,
-): boolean {
-  return (!spec.skill && !!spec.resumeFallbackSkill)
-    || Boolean(spec.resume && spec.sessionId && spec.resumeFallbackContextPrefix);
-}
+/** Startup `get_state` bookkeeping shared by Pi-family RPC runners: defers the opening prompt when
+ *  a resume may fall back to a fresh session, reports the native session id once, and rejects an
+ *  invalid `cezar-state` response before startup can stall. */
+export class PiRpcStartup {
+  private sessionReported = false;
+  pending: boolean;
 
-/** Adopt a Pi-family `get_state` response: report the discovered session id once and send any
- *  deferred fallback opening prompt once `cezar-state` resolves. */
-export function adoptRpcStartupState(
-  value: Record<string, unknown>,
-  data: Record<string, unknown>,
-  spec: Pick<AgentRunSpec, 'resume' | 'sessionId'>,
-  state: { sessionReported: boolean; fallbackOpeningPending: boolean },
-  callbacks: {
-    adoptSessionId: (id: string) => void;
-    onEvent?: ((event: AgentEvent) => void) | undefined;
-    sendOpening: (resumed: boolean) => void;
-    onAgentInputReady?: (() => void) | undefined;
-  },
-): void {
-  const resumed = Boolean(spec.resume && spec.sessionId === data.sessionId);
-  adoptRpcSessionId(data, callbacks.adoptSessionId, resumed, state.sessionReported ? undefined : callbacks.onEvent);
-  state.sessionReported ||= typeof data.sessionId === 'string' && data.sessionId.length > 0;
-  if (state.fallbackOpeningPending && value.id === 'cezar-state') {
-    state.fallbackOpeningPending = false;
-    callbacks.sendOpening(resumed);
-    callbacks.onAgentInputReady?.();
+  constructor(
+    private readonly spec: AgentRunSpec,
+    private readonly adoptSessionId: (id: string) => void,
+    private readonly sendOpening: (content: ContentBlock[]) => void,
+    private readonly onEvent?: (event: AgentEvent) => void,
+    private readonly onAgentInputReady?: () => void,
+  ) {
+    this.pending = (!spec.skill && !!spec.resumeFallbackSkill)
+      || Boolean(spec.resume && spec.sessionId && spec.resumeFallbackContextPrefix);
+  }
+
+  sendImmediateOpening(): void {
+    if (!this.pending) this.sendOpening(openingContent(this.spec, false));
+  }
+
+  rejectUnknown(value: Record<string, unknown>, fail: (error: Error) => void): boolean {
+    if (!this.pending || value.id !== 'cezar-state') return false;
+    if (value.command === 'get_state' && value.success === true && isRecord(value.data) && string(value.data.sessionId)) return false;
+    this.pending = false;
+    fail(new Error('startup session identity unavailable'));
+    return true;
+  }
+
+  adopt(value: Record<string, unknown>, data: Record<string, unknown>): void {
+    const resumed = Boolean(this.spec.resume && this.spec.sessionId === data.sessionId);
+    adoptRpcSessionId(data, this.adoptSessionId, resumed, this.sessionReported ? undefined : this.onEvent);
+    this.sessionReported ||= typeof data.sessionId === 'string' && data.sessionId.length > 0;
+    if (this.pending && value.id === 'cezar-state') {
+      this.pending = false;
+      this.sendOpening(openingContent(this.spec, resumed));
+      this.onAgentInputReady?.();
+    }
   }
 }
 
