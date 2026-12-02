@@ -4,6 +4,9 @@ Status: draft
 > Mockups, with a clickable prototype: [mockups.html](assets/2026-12-02-task-page-tabs-and-side-pane/mockups.html).
 > Open the file in a browser. Proposal A on that page is this spec. Where the two differ,
 > this spec wins.
+>
+> Questions, agents and the phone: [mockups-round-2.html](assets/2026-12-02-task-page-tabs-and-side-pane/mockups-round-2.html).
+> Its frames carry the names this spec uses (Q1 to Q4, G1 to G3, P1 to P7).
 
 ## Goal
 
@@ -33,6 +36,25 @@ After this work:
 The `Split view` button, the `Preview` button, the pane's `Changes ×` bar, the preview
 toolbar's `Session` button on desktop, and the 1600 px Activity sidebar go away.
 
+Three more surfaces open from the right today, each as a modal sheet with its own width:
+
+| Surface | Opens from | Shape today |
+| --- | --- | --- |
+| Question context (`AskContextSheet`) | `Show context` on the pending question in Session | 540 px. It holds the context only; the answer controls stay behind the overlay. |
+| Triage drawer (`ActivityTriageDrawer`) | `Answer` on the project and global Activity pages | 512 px. It holds the context, the question and the answer controls in one scroll. |
+| Subagent transcript (`SubagentSheet`) | A subagent row | 576 px. It holds a transcript. |
+
+The same rule covers them:
+
+6. **Inside a task, a view is a tab.** A pending question is a tab. A subagent or a worker
+   opens inside the Activity tab, where its row is.
+7. **Outside a task, one sheet.** The Activity pages keep the triage drawer, because no task
+   page is under it. It has one width.
+8. **A question has one layout.** The context scrolls. The question and the answer controls
+   stay pinned under it.
+
+`AskContextSheet` and `SubagentSheet` go away. The task page then opens no sheet.
+
 ## Terms
 
 - **View**: what one tab shows. A view has one route.
@@ -43,23 +65,33 @@ toolbar's `Session` button on desktop, and the 1600 px Activity sidebar go away.
 - **Fixed tab**: Activity, Changes, Commits, Files or Preview. Every task has the first four;
   Preview shows where the host can preview and the task has a worktree. A linked PR, a
   linked issue and a report are not fixed tabs.
+- **Open tab**: Question or Report. It shows only while its item exists. It is not a fixed
+  tab, so the side pane does not remember it.
+- **Agent**: a subagent or a worker of the task. An agent is a row of Activity. It is never a
+  tab.
+- **Question view**: what the Question tab and the triage drawer show for one pending
+  question.
 
 ## Behavior
 
 ### Tabs
 
-The order is Session, Activity, Changes, Commits, Files, Preview, then the linked items and
-the `+N` menu. A tab is a link to its route, as today.
+The order has three groups: Session and the fixed tabs (Activity, Changes, Commits, Files,
+Preview); the open tabs (Question, then Report); the linked items and the `+N` menu. A fixed
+tab never moves when an open tab appears. When the row runs out of room, the linked items
+fold into `+N` first, as today. A tab is a link to its route, as today.
 
 | View | Route | State |
 | --- | --- | --- |
 | Session | `/tasks/:id` | exists |
 | Activity | `/tasks/:id/activity` | new |
+| Activity, on one agent | `/tasks/:id/activity/agent/:agentId`, `/tasks/:id/activity/worker/:workerId` | new |
 | Changes | `/tasks/:id/changes` | exists |
 | Commits | `/tasks/:id/commits`, `/tasks/:id/commits/:sha` | exists |
 | Files | `/tasks/:id/files` | exists |
 | Preview | `/tasks/:id/preview` | new |
 | PR, issue | `/tasks/:id/pr/:n`, `/tasks/:id/issue/:n` | exists |
+| Question | `/tasks/:id/question` | new |
 | Report | `/tasks/:id/report` | exists as a full-screen reader |
 
 The Preview tab shows under the rule of today's Preview button: the run has a worktree and
@@ -111,6 +143,8 @@ beside Session when it is on; otherwise the view takes the whole page.
 | A server card's `Open`, `View`, `Run and open` or `Start again` | Opens the preview pane. Only the card sends `run`. | Goes to `/tasks/:id/preview` with the same request. Only the card sends `run`. |
 | A link to a changed file, while the side pane shows Changes | Reveals the file in the pane. | No change. |
 | Any other file link | Opens Files. | Opens Files. |
+| `Show context` on the pending question (`Context` on a phone) | Opens the context in a sheet. | Slice 7: goes to `/tasks/:id/question`. |
+| A subagent row in the transcript or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. |
 | `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: opens the report as a tab. Until then, no change; see [Report until slice 6](#report-until-slice-6). |
 
 ### Preview
@@ -152,6 +186,80 @@ both.
 - On another tab with the side pane off, the status is the static chip, as today.
 - The side pane keeps its own width for Activity and starts at the pane's minimum width.
 
+### Question
+
+Frames Q1 to Q4 show this section.
+
+- The Question tab shows while the run record holds an open human wait whose reason is
+  `question`. This is the fact that gives the Activity pages their `Needs answer` row. The
+  tab carries a `StatusDot` in the pending tone. It shows on every tab of the task, so a
+  question is visible from Changes or Preview too. A permission request is not a question
+  and adds no tab.
+- The Question view has two parts. The context (`AskContext`) scrolls. The question and the
+  answer controls (`AskCard`) stay pinned under it. A question with no context shows the
+  card alone, at the top of the view.
+- The view's card has the same controls as the pinned card in Session: the options, `Write a
+  reply`, the comment, Stop and Finish. In place of `Show context` it has `Show where it was
+  asked`, which goes to Session and reveals the question's place in the transcript.
+- Session keeps its pinned card for a quick answer. `Show context` goes to
+  `/tasks/:id/question`; no sheet opens.
+- One answer form shows at a time. While the side pane shows the Question view, the pinned
+  card in Session is the folded row (`FoldedAskRow`). A click on the row moves focus to the
+  first option in the side pane.
+- The answer draft belongs to the question id, not to the place that shows it: the chosen
+  options, the typed other answers, the comment, the mode (`Options` or `Write a reply`) and
+  the step of a stepped question. A move between Session and the Question tab, in either
+  direction, keeps all of them. `useUnsentDraft` reports the draft once.
+- The reply text is the task's composer draft, as in Session today. `Write a reply` in the
+  Question view shows that draft: text typed in Session is there, and text typed there is in
+  Session's composer afterwards.
+- After the answer is delivered, the tab goes away. The page then follows the rule of the
+  side-pane switch for a tab that no longer exists; see the
+  [state restore cases](#state-restore-cases).
+- A new question changes no route and no pane. The tab appears with its dot.
+
+| The user clicks | Side pane off | Side pane on |
+| --- | --- | --- |
+| `Show context`, or the Question tab | The Question view, whole page. | The Question view on the right. Session stays mounted on the left with the folded row. |
+| The switch, on the Question tab | The side pane turns on: Session on the left, the Question view on the right. The saved side tab does not change. | The side pane turns off and the page goes to `/tasks/:id`: Session with its pinned card. |
+| Send, or an option that sends | The page goes to `/tasks/:id` and replaces the history entry. | The side pane shows the saved side tab. The URL becomes `/tasks/:id`. |
+
+### Subagents and workers in Activity
+
+Frames G1 to G3 show this section. A subagent and a worker are the same kind of thing: an
+agent that works for this task. Both are rows of Activity today, and they behave in two
+ways: a subagent row opens a sheet, and a worker row is a link that leaves the task.
+
+- A click on a subagent row or a worker row opens that agent inside the Activity view. The
+  list gives way to the agent's transcript under a back row. The back row holds `Activity`
+  (back to the list), the agent's name and its state.
+- The agent view is part of the Activity tab. The Activity tab stays marked, and the tab row
+  gets no tab for an agent. The side pane shows the agent view beside Session when it is on;
+  the saved side tab is Activity.
+- A subagent's transcript is `SessionTranscript` over `subagentEntries`, as in today's sheet.
+  It keeps what the sheet does: a pending question or permission request of the subagent
+  renders in place, and a report card opens the report.
+- A worker's transcript is `SessionTranscript` over the worker run's own events. It is read
+  only: no composer and no answer controls. The back row holds `Open task`, which goes to the
+  worker's own task page. A question that the worker routed to its parent shows as it does
+  on the worker's page.
+- The same click from another place goes to the same route: an agent row in the Session
+  transcript, and an agent or worker row in the Activity popover. The popover closes.
+- The browser's Back returns from the agent view to the list. A route that names an agent the
+  task does not have shows the list.
+- The Activity pages (project and global) do not change here. Their rows still open the task.
+
+### The sheet on the Activity pages
+
+Frame Q4 shows this section.
+
+- `ActivityTriageDrawer` stays a modal `Sheet`, because the Activity pages have no task page
+  to show a tab on. It is 576 px wide, the one width for a sheet that shows a task's item.
+- For a `Needs answer` row the drawer body is the Question view: the context scrolls and the
+  card stays pinned. Its other bodies (review, failure, quick reply) keep their content.
+- `Open task` in the drawer goes to `/tasks/:id/question` for a `Needs answer` row. For the
+  other rows it goes to `/tasks/:id`, as today.
+
 ### Title row
 
 - Desktop shows the status slot, Archive (where it shows today) and the run actions menu.
@@ -173,28 +281,24 @@ bar and the tab row. The tabs work on a phone as they do on desktop with the sid
 - The Activity tab shows the Activity content as a page. On the Session tab the status line's
   Activity trigger keeps its popover.
 - The phone has no side pane and no switch.
+- A pending question adds the Question tab, as on desktop. The pinned card keeps its fold
+  (hearsay-tools/squawk#4584). Its `Context` button goes to the Question tab; no sheet opens.
+  The Question view's card does not fold: the context scrolls above it.
+- A subagent row or a worker row opens the agent view as a page under the header, with the
+  back row.
 
-### Other surfaces that open from the right
-
-The side pane is for a view of the task. Three other surfaces open over the page from the
-right as a modal `Sheet`. This spec does not change them:
-
-| Surface | Opens from | Shape today |
-| --- | --- | --- |
-| Question context (`AskContextSheet`) | `Show context` on a pending question in Session | 540 px wide. It holds the context only; the answer controls stay in the dock, under the overlay. |
-| Triage drawer (`ActivityTriageDrawer`) | `Answer` on the project and global Activity pages | 512 px wide. It holds the question, its context and the answer controls together. |
-| Subagent transcript (`SubagentSheet`) | A subagent row | 576 px wide. It holds a transcript. |
-
-The first two show one question in two layouts. A later design gives the sheets one shape
-and the question one layout, and decides if question context opens in the side pane from
-1280 px, where the user can read it and answer at the same time. The owner raised this on
-2026-12-02; it is not part of the six slices.
+Frames P1 to P7 show the phone. P3 shows the cost of the Preview tab: on a 760 px screen the
+preview loses 100 px of height to the two header rows.
 
 ## Out of scope
 
 - Other changes to the phone task header: its two rows, its status line and its menu stay.
-- The modal sheets: question context, the Activity pages' triage drawer and the subagent
-  transcript ([Other surfaces that open from the right](#other-surfaces-that-open-from-the-right)).
+- A permission request. It keeps its card and gets no tab.
+- The triage drawer's review, failure and quick-reply bodies, beyond the drawer's width.
+- An agent that a plugin adds. The round 2 mockups sketch one as a row of Activity (frame
+  C1), and the [plugin plan](2026-11-18-plugin-core-roadmap.md) names a task tab as a cockpit
+  slot. This spec adds no slot and no plugin API.
+- A full-screen control for the preview on a phone.
 - New content in any view. Activity, Preview and the git views show what they show today.
 - A change to the review strip, the composer or the decision zone.
 - A change to how a preview server starts, stops or is approved.
@@ -209,10 +313,15 @@ and the question one layout, and decides if question context opens in the side p
   Preview and the linked items, and ends with one switch. With the switch on, each tab except
   Session shows beside Session; with it off, each tab takes the whole page. The title row
   holds the status, Archive and the menu. At 390 px the tab row lists the same tabs, the top
-  bar has no Preview icon, and the Preview tab shows the preview under the header.
+  bar has no Preview icon, and the Preview tab shows the preview under the header. While a
+  question waits, a Question tab shows the context above the answer controls, on the whole
+  page or beside Session. A subagent row and a worker row open inside Activity. No sheet
+  opens on the task page, and the Activity pages' drawer is 576 px wide.
 - Proof: a browser spec walks every tab in both modes at 1440 px, and with no side pane at
-  1024 px and 390 px. It reads the panes, the pressed state and the URL. Unit tests pin the
-  case tables below.
+  1024 px and 390 px. It reads the panes, the pressed state and the URL. A second browser
+  spec answers a question from the Question view in both modes, after it chose an option in
+  Session, and opens a subagent and a worker from their rows. Unit tests pin the case tables
+  below.
 - Failure: at 1024 px with the saved choice on, the switch does not render and `/tasks/:id/changes`
   shows Changes on the whole page with no Session pane.
 
@@ -221,6 +330,34 @@ and the question one layout, and decides if question context opens in the side p
 - The owner chose direction A, "Activity is a tab" and "write the spec and issues" on
   2026-12-02 from the mockups linked above. The same day the owner chose tabs on the phone
   too, with no Preview icon in the top bar, and one breakpoint at 1280 px.
+- The owner chose a mockup round for the three sheets on 2026-12-02 and gave three inputs:
+  the triage drawer's shape is the better one, because the decision is possible there; the
+  question beside Session helps when more detail is needed before the answer; a plugin may
+  later add an agent that reads the session. From the round 2 mockups the owner chose: the
+  question takes the whole page when the side pane is off; the phone frames as drawn; the
+  work goes in this spec and epic. The owner rejected a tab for each subagent ("subagents
+  are more like workers than other tabs") and chose that subagents and workers both open
+  inside Activity.
+- The sheets and the question, read on `main` at `c5e8f785e`:
+  - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
+    `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
+    `ask-card-parts.tsx`).
+  - The triage drawer builds the same card from `getRunHistoryContext`, `pendingAskOf` and
+    `askCardOf`, with the `transcript` surface (`activity/activity-triage-drawer.tsx`). So a
+    place that does not hold the Session's thread state can show the question.
+  - The card keeps its draft in component state (`usePendingAskState` in `ask-card.tsx`:
+    selections, other answers, comment, step). Two mounted cards hold two drafts.
+  - In Session, `Write a reply` shows the task's persistent composer under the card
+    (`hideReplyBody`, `ThreadDecisionZone`). In the triage drawer the card shows its own
+    reply field, with its own text.
+  - The Activity pages name a `Needs answer` row from the run's human wait with
+    `detail.reason === 'question'` (`activity/activity-queue-model.ts`). No event stream is
+    read for that.
+  - A subagent row sets one id in the Session route's state, and `SubagentSheet` renders
+    `SessionTranscript` over `subagentEntries` (`task-thread.tsx`, `subagent-sheet.tsx`). The
+    spec `2026-07-20-grouped-subagent-display.md` chose no route for it.
+  - A worker row is a link to `/tasks/<worker id>` (`WorkerActivitySection` in
+    `run-relationships.tsx`).
 - Today's mechanics, read on `main` at `72fef02a7`:
   - `TaskPreviewLayout` wraps every `/tasks/:id` child route (`routes.tsx`). Each route
     component renders its own `RunHeader`, inside the split's left pane.
@@ -241,7 +378,9 @@ and the question one layout, and decides if question context opens in the side p
 ## Plan
 
 Each slice is one pull request and leaves `main` usable. Slices 3 to 6 do not depend on each
-other; all need slice 2. Slices that touch `run-header.tsx` do not run in parallel.
+other; all need slice 2. Slice 7 needs slice 2. Slices 8 and 9 need slice 3, and slice 9
+needs slice 8. Slice 10 needs slice 7. Slices that touch `run-header.tsx` do not run in
+parallel.
 
 1. **Title row.** Hand off moves into the run actions menu at every width. The notifying
    mark shows after the status. Update the header rules in `docs/areas/web-ui.md`.
@@ -263,8 +402,21 @@ other; all need slice 2. Slices that touch `run-header.tsx` do not run in parall
    whole page. The report no longer covers another pane. Remove the report's takeover and
    `PREVIEW_DOCK_QUERY`.
 
+7. **Question tab.** Add `/tasks/:id/question`, the Question tab and the Question view, on
+   the whole page, in the side pane and on a phone. Move the answer draft from the card to
+   one holder per question id. `Show context` goes to the route. Session's pinned card is the
+   folded row while the side pane shows the Question view. Remove `AskContextSheet`.
+8. **Subagents inside Activity.** Add `/tasks/:id/activity/agent/:agentId`. The subagent rows
+   in Activity, in the Activity popover and in the Session transcript go to it. Remove
+   `SubagentSheet`.
+9. **Workers inside Activity.** Add `/tasks/:id/activity/worker/:workerId` with the read-only
+   worker transcript and `Open task`. The worker rows go to it.
+10. **One sheet on the Activity pages.** The triage drawer is 576 px wide. Its `Needs answer`
+    body is the Question view. `Open task` goes to the Question tab for that row.
+
 Each slice that changes a rule in `docs/areas/web-ui.md` edits that rule in the same pull
-request.
+request. Slice 8 also edits the "Drill-down sheet" rule of
+`2026-07-20-grouped-subagent-display.md`.
 
 ## Case tables
 
@@ -295,6 +447,20 @@ and the run; no component masks the result.
 | A saved preview target names a server that is no longer registered | the target | The Preview chooser. Nothing starts: a restored target never carries `run`. |
 | An old `cez-preview-tasks` entry has `open: true` | the entry | The field is not read. The route decides if Preview shows. |
 | `cez-split-workbench` is `on` from an older version | not read | Side pane off. |
+| Open `/tasks/:id/question`, a question waits, side pane off | off | The Question view, whole page. |
+| Open `/tasks/:id/question`, a question waits, side pane on, saved tab Changes | on, Changes | Session with the folded row, and the Question view. The saved tab stays Changes. |
+| Open `/tasks/:id/question`; no question waits (answered here, answered in another browser, or the run ended) | any | The page goes to `/tasks/:id` with a replaced history entry. It waits until the run has loaded. With the side pane on: Session and the saved side tab. |
+| The question is answered while `/tasks/:id/question` shows | any | The same: `/tasks/:id`. |
+| A second question arrives while `/tasks/:id/question` shows the first, now answered | any | The Question view shows the new question with an empty draft. No navigation. |
+| Options chosen in Session's pinned card; then `Show context` | the draft of that question id | The Question view shows the same chosen options, comment, mode and step. |
+| Reply text typed in Session's composer in `Write a reply` mode; then `Show context` | the task's composer draft | The Question view's reply field shows the text. |
+| A draft exists for question A; question A is answered elsewhere and question B arrives | the draft of A | B opens with an empty draft. A's draft is dropped. |
+| Open `/tasks/:id/question` below 1280 px, side pane on | on | The Question view, whole page. Session is not mounted, so no folded row shows. |
+| Open `/tasks/:id/activity/agent/:agentId`, side pane on | on, any saved tab | Session and the agent view. The saved tab becomes Activity. |
+| Open `/tasks/:id` after that, side pane on | on, Activity | Session and the Activity list. The agent is not remembered. |
+| Open `/tasks/:id/activity/agent/:agentId`; the id names no agent of the task (also while the history still loads older events) | any | The Activity list, once the history that can hold the agent has loaded. Until then, a loading row. The URL does not change. |
+| Open `/tasks/:id/activity/worker/:workerId`; the id is not a worker of this task | any | The Activity list. |
+| Open `/tasks/:id/activity/worker/:workerId`; the worker's history was deleted | any | The back row with `Open task` hidden, and a line that says the worker's history is gone. |
 
 ### Removed rule text
 
@@ -310,4 +476,8 @@ All paragraphs are in `docs/areas/web-ui.md`.
 | "Review strip": the strip is pinned to "every task tab except the report reader". | Moved to the same paragraph, reworded in slice 6: the strip does not show while a report takes the whole page. It shows under both panes while a report is the side tab, as it does under a report in the pane today. |
 | "Split workbench": the `Split view` toggle, `splitPaneKind` and the `cez-split-workbench` choice. | Dropped because slice 2 removes the toggle and the three-way pane choice. Slice 2 writes a "Side pane" paragraph in their place, with the [Behavior](#behavior) rules: the switch and the two saved values. |
 | "Split workbench": "the Activity sidebar moves to its popover" while the pane shows. | Dropped because slice 3 removes the sidebar. |
+| "Phone question card": the header row holds "Context", which opens `AskContextSheet` today. | Moved to the same paragraph, reworded in slice 7: "Context" goes to the Question tab. Slice 7 removes `AskContextSheet`. |
+| "Phone question card": "Only the decision zone passes `fold` to `AskCard`; the transcript card and desktop never fold." | Moved to the same paragraph, reworded in slice 7: on desktop the pinned card is the folded row while the side pane shows the Question view, and only then. The Question view's card never folds. |
+| "Two-tier supervision layout": the right-hand triage drawer (`ActivityTriageDrawer`). | Moved to the same paragraph, extended in slice 10: the drawer is 576 px wide and shows the Question view for a `Needs answer` row. |
+| `.ai/specs/2026-07-20-grouped-subagent-display.md`, "Drill-down sheet": one agent's stream in a right-side sheet, with "no new persistence, route, or deep link". | Dropped because slice 8 opens the subagent inside Activity at a route. Slice 8 edits that section to point here. The transcript's content rules in that section stay. |
 | "Split workbench": Session drops its inline review diff while the pane shows Changes; a transcript link to a changed file reveals it in the pane; a pane that scrolls on its own marks itself `data-scroll-root`. | Moved to the "Side pane" paragraph in slice 2. The behavior stays. |
