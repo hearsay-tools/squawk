@@ -57,7 +57,7 @@ export async function branchKeepers(raw: RefGit, shas: Iterable<string>, options
   let tipKept = options.tipKept;
   for (const sha of new Set(shas)) {
     if (sha !== options.tip && tipKept && (await run(['merge-base', '--is-ancestor', sha, options.tip])).ok) continue;
-    const witness = await retainingRef(run, sha, new Set([options.branchRef])) ?? await options.content?.(sha) ?? null;
+    const witness = await retainingRef(raw, sha, new Set([options.branchRef])) ?? await options.content?.(sha) ?? null;
     if (!witness || (refs.has(witness.ref) && refs.get(witness.ref) !== witness.sha)) {
       unkept.push(sha);
       if (!options.all) break;

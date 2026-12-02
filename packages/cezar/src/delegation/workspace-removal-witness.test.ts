@@ -35,7 +35,9 @@ vi.mock('../git-worktree-lock.ts', async (original) => {
     ...real,
     withWorktreeMutation: <T>(root: string, operation: Parameters<typeof real.withWorktreeMutation<T>>[1], options?: { waitMs?: number }) =>
       real.withWorktreeMutation(root, (lockedGit) => operation(async (cwd, args, timeout, input) => {
-        if (args[0] === 'for-each-ref' && args[1] === '--contains' && args[2]) hook.beforeContains?.(args[2]);
+        // The landing proof reads stored objects: its Git calls start with --no-replace-objects.
+        const command = args[0] === '--no-replace-objects' ? args.slice(1) : args;
+        if (command[0] === 'for-each-ref' && command[1] === '--contains' && command[2]) hook.beforeContains?.(command[2]);
         const result = await lockedGit(cwd, args, timeout, input);
         hook.after?.(args, result.ok);
         return result;

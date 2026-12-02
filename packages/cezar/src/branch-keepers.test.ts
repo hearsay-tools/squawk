@@ -62,13 +62,14 @@ describe('branchKeepers', () => {
 });
 
 describe('stored objects', () => {
-  it('runs every proof command with --no-replace-objects', async () => {
+  it('runs every proof command with --no-replace-objects, once', async () => {
     const seen: string[][] = [];
     const run: RefGit = async (args) => { seen.push(args); return ok(''); };
     await branchKeepers(run, ['t'], { branchRef: 'refs/heads/w', tip: 't', tipKept: false });
     await contentCandidates(run, 'b', 'refs/heads/w');
     await contentWitness(run, 'b', [{ ref: 'refs/heads/a', sha: 's' }])('e');
     expect(seen.length).toBeGreaterThan(3);
+    for (const args of seen) expect(args.filter(arg => arg === '--no-replace-objects')).toEqual(['--no-replace-objects']);
     for (const args of seen) expect(args[0]).toBe('--no-replace-objects');
   });
 });
