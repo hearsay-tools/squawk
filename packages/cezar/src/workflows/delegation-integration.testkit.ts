@@ -222,8 +222,9 @@ if (group === 'reviewed-integration') {
     const branchLock = git(repo, 'rev-parse', '--git-path', `refs/heads/${ownedWorkspace(resultA.workspace).branch}.lock`);
     const lockPath = join(repo, branchLock); writeFileSync(lockPath, 'held by integration test');
     // No ref reaches the commit the parent did not integrate: a plain destroy names it, and the
-    // parent discards it (hearsay-tools/squawk#3553). A's cherry-pick may reproduce its SHA.
-    expect(await destroy(p.id, b, 1)).toMatchObject({ state: 'incomplete', remaining: ['process', 'worktree', 'branch'], work: { uncommittedFiles: 0, commits: 1 } });
+    // parent discards it (hearsay-tools/squawk#3553). A's cherry-pick may reproduce its SHA. B has
+    // settled, so no process remains (hearsay-tools/squawk#4659).
+    expect(await destroy(p.id, b, 1)).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'], work: { uncommittedFiles: 0, commits: 1 } });
     expect(await destroy(p.id, a, 1, '--discard-work')).toMatchObject({ state: 'incomplete', remaining: ['branch'], deleted: [{ kind: 'worktree', path: firstA.cwd }] });
     expect(existsSync(firstA.cwd)).toBe(false);
     expect(git(repo, 'rev-parse', `refs/heads/${ownedWorkspace(resultA.workspace).branch}`)).toBe(resultA.head.sha);
