@@ -4,15 +4,17 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { queryKeys, useHealth, useRepo, useRun, useRunChanges } from '@/api/queries'
-import type { ApiRun, ChangedFile } from '@open-mercato/cezar-api-client'
+import { queryKeys, useHealth, useRepo, useRun, useRunChanges, useRunResult } from '@/api/queries'
+import type { ApiRun, ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode, type DiffProps } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
+import { StoredDiffBanner } from '@/components/stored-diff-banner'
 import { toast } from '@/components/ui/toaster'
 import { gitActionPolicy, type GitActionId } from '@/lib/git-actions'
+import { diffStatFromChanges, splitUnifiedDiff } from '@/lib/unified-diff'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
@@ -100,6 +102,7 @@ function ChangesView({ run }: { run: ApiRun }) {
     },
   })
   const changesRefused = isChangesRefused(changes)
+  const stored = useStoredDiffFallback(run.id, changesRefused)
 
   const bar = gitActionPolicy({
     run,
@@ -133,7 +136,8 @@ function ChangesView({ run }: { run: ApiRun }) {
     }
   }
 
-  const files = changes.data?.files ?? []
+  const files = stored.available ? stored.files : (changes.data?.files ?? [])
+  const stat = changes.data?.stat ?? stored.stat
   const hasMarkdown = useMemo(() => files.some(canPreviewMarkdown), [files])
 
   // Phones force unified (the split toggle only exists ≥md); wrap is theirs to switch.
@@ -147,7 +151,7 @@ function ChangesView({ run }: { run: ApiRun }) {
         bar={bar}
         healthReady={health.data !== undefined}
         branch={run.branch}
-        stat={changes.data?.stat}
+        stat={stat}
         mode={effectiveMode}
         wrap={wrap}
         preview={preview}
@@ -166,11 +170,13 @@ function ChangesView({ run }: { run: ApiRun }) {
 
 /**
  * The Changes body without the run header and git toolbar: the repointed-HEAD note, the file
- * tree and the diff over `GET /api/runs/:id/changes`. It reads the same changes query as the
- * toolbar above it. The selected file is the task's own (`selected-file.ts`): the diff scrolls to
- * it once the changes load, and a tree pick updates it. At the review gate each diff line takes a
- * note for the Send back box. The split workbench passes `revealRef`: while the pane is mounted
- * it holds a function that selects and reveals a changed file and answers false for any other path.
+ * tree and the diff over `GET /api/runs/:id/changes` (or the read-only stored snapshot from
+ * `GET /api/runs/:id/result` when `/changes` returns 409 because the worktree is gone). It reads
+ * the same queries as the toolbar above it. The selected file is the task's own
+ * (`selected-file.ts`): the diff scrolls to it once the changes load, and a tree pick updates it.
+ * At the review gate each diff line takes a note for the Send back box (live worktrees only).
+ * The split workbench passes `revealRef`: while the pane is mounted it holds a function that
+ * selects and reveals a changed file and answers false for any other path.
  */
 export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false, revealRef }: {
   run: ApiRun
@@ -188,10 +194,12 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   const changesRefused = isChangesRefused(changes)
-  const files = changes.data?.files ?? []
+  const stored = useStoredDiffFallback(run.id, changesRefused)
+  const files = stored.available ? stored.files : (changes.data?.files ?? [])
+  const loadedFiles = stored.available ? stored.files : changes.data?.files
   const tree = useMemo(() => buildFileTree(files), [files])
   const selected = useSelectedFile(run.id)
-  const diffRef = useRevealSelectedFile(run.id, 'changes', changes.data?.files)
+  const diffRef = useRevealSelectedFile(run.id, 'changes', loadedFiles)
 
   // Through the facade's handle, not the DOM: past `diff-scroll.ts`'s threshold the diff is
   // virtualized and the picked file may not be mounted to scroll to.
@@ -221,7 +229,16 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
         </p>
       ) : null}
 
-      <ChangesState changes={changes} changesRefused={changesRefused} fileCount={files.length}>
+      {stored.available && stored.observedAt ? (
+        <StoredDiffBanner
+          observedAt={stored.observedAt}
+          headSha={stored.headSha}
+          truncated={stored.truncated}
+          variant="bar"
+        />
+      ) : null}
+
+      <ChangesState changes={changes} changesRefused={changesRefused} stored={stored} fileCount={files.length}>
         <ChangesLayout
           runId={run.id}
           files={files}
@@ -232,9 +249,10 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
           effectiveMode={mode}
           effectiveWrap={wrap}
           preview={preview}
+          stored={stored.available}
           localHandoff={health.data?.capabilities.localHandoff}
           onOpenInApp={openImage.mutate}
-          // Line notes feed the review gate's Send back box, so they exist only at that gate.
+          // Line notes feed the review gate's Send back box, so they exist only on live worktrees.
           onNote={run.status === 'review' ? (anchor, note) => addLineNote(run.id, anchor, note) : undefined}
         />
       </ChangesState>
@@ -242,44 +260,93 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
   )
 }
 
+interface StoredDiffState {
+  pending: boolean
+  available: boolean
+  observedAt: string | undefined
+  headSha: string | undefined
+  truncated: boolean
+  files: ChangedFile[]
+  stat: DiffStat | undefined
+}
+
+function useStoredDiffFallback(runId: string, enabled: boolean): StoredDiffState {
+  const result = useRunResult(runId, { includeDiff: true, enabled })
+  const data = enabled ? result.data : undefined
+  const patch = data?.diff.state === 'available' ? data.diff.patch : undefined
+  const available = patch !== undefined
+  const files = useMemo(() => (patch ? splitUnifiedDiff(patch) : []), [patch])
+  const stat = useMemo(() => (available && files.length > 0 ? diffStatFromChanges(files) : undefined), [available, files])
+  return {
+    pending: enabled && result.isPending,
+    available,
+    observedAt: data?.observedAt,
+    headSha: data?.head.sha,
+    truncated: data?.diff.state === 'available' ? data.diff.truncated || Boolean(data.diff.patchTruncated) : false,
+    files,
+    stat,
+  }
+}
+
 /** A 409 from /changes is an answer, not an outage: "no worktree — …" (or a git failure). */
 function isChangesRefused(changes: ReturnType<typeof useRunChanges>): boolean {
   return changes.isError && changes.error instanceof ApiError && changes.error.status === 409
 }
 
-function ChangesState({ changes, changesRefused, fileCount, children }: {
+function ChangesState({ changes, changesRefused, stored, fileCount, children }: {
   changes: ReturnType<typeof useRunChanges>
   changesRefused: boolean
+  stored: StoredDiffState
   fileCount: number
   children: ReactNode
 }) {
-  return changes.isPending ? (
-    <p data-slot="changes-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
-      Loading changes…
-    </p>
-  ) : changes.isError ? (
-    <CenteredState
-      icon={changesRefused ? <FileDiffIcon size={16} /> : <GitCommitHorizontalIcon size={16} />}
-      tone={changesRefused ? 'neutral' : 'danger'}
-      heading="h2"
-      title={changesRefused ? 'No changes to show' : 'Could not load the changes'}
-      subtitle={changes.error.message}
-    />
-  ) : fileCount === 0 ? (
-    <CenteredState
-      icon={<FileDiffIcon size={16} />}
-      tone="neutral"
-      heading="h2"
-      title="No changes yet"
-      subtitle="The worktree matches its base branch. Changes appear here as the agent works."
-    />
-  ) : (
-    children
-  )
+  if (changes.isPending || stored.pending) {
+    return (
+      <p data-slot="changes-loading" className="px-4 py-6 text-center text-xs text-soft-foreground md:px-9">
+        Loading changes…
+      </p>
+    )
+  }
+  if (stored.available) {
+    return fileCount === 0 ? (
+      <CenteredState
+        icon={<FileDiffIcon size={16} />}
+        tone="neutral"
+        heading="h2"
+        title="No changes recorded in stored snapshot"
+        subtitle="The worktree matched its base branch when this snapshot was saved."
+      />
+    ) : (
+      children
+    )
+  }
+  if (changes.isError) {
+    return (
+      <CenteredState
+        icon={changesRefused ? <FileDiffIcon size={16} /> : <GitCommitHorizontalIcon size={16} />}
+        tone={changesRefused ? 'neutral' : 'danger'}
+        heading="h2"
+        title={changesRefused ? 'No changes to show' : 'Could not load the changes'}
+        subtitle={changes.error.message}
+      />
+    )
+  }
+  if (fileCount === 0) {
+    return (
+      <CenteredState
+        icon={<FileDiffIcon size={16} />}
+        tone="neutral"
+        heading="h2"
+        title="No changes yet"
+        subtitle="The worktree matches its base branch. Changes appear here as the agent works."
+      />
+    )
+  }
+  return children
 }
 
 function ChangesLayout({
-  runId, files, tree, selected, selectFile, diffRef, effectiveMode, effectiveWrap, preview, localHandoff, onOpenInApp, onNote,
+  runId, files, tree, selected, selectFile, diffRef, effectiveMode, effectiveWrap, preview, stored = false, localHandoff, onOpenInApp, onNote,
 }: {
   runId: string
   files: ChangedFile[]
@@ -290,9 +357,10 @@ function ChangesLayout({
   effectiveMode: DiffMode
   effectiveWrap: boolean
   preview: boolean
+  stored?: boolean | undefined
   localHandoff: boolean | undefined
-  onOpenInApp: (path: string) => void
-  onNote: DiffProps['onNote']
+  onOpenInApp?: ((path: string) => void) | undefined
+  onNote?: DiffProps['onNote']
 }) {
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false)
   // The tree column: sticky under the header so long diffs scroll beside it, and its OWN
@@ -353,12 +421,13 @@ function ChangesLayout({
         wrap={effectiveWrap}
         // Phones included: a rendered document is the one view a narrow screen reads well.
         // The preview's full text reloads only when this diff's coordinated read changes a
-        // file's patch, so it adds no polling of its own.
+        // file's patch, so it adds no polling of its own. Stored snapshots omit every live
+        // worktree callback so no dead `/files` requests fire.
         preview={preview}
-        loadFileText={(path) => fileTextOf(() => getRunFile(runId, path))}
-        imageSrc={(path) => runFileRawUrl(runId, path)}
-        onOpenInApp={localHandoff ? (path) => onOpenInApp(path) : undefined}
-        onNote={onNote}
+        loadFileText={stored ? undefined : (path) => fileTextOf(() => getRunFile(runId, path))}
+        imageSrc={stored ? undefined : (path) => runFileRawUrl(runId, path)}
+        onOpenInApp={!stored && localHandoff && onOpenInApp ? (path) => onOpenInApp(path) : undefined}
+        onNote={stored ? undefined : onNote}
         // The toolbar above already shows the animated total; the diff does not repeat it.
         totals={false}
         className="min-w-0 flex-1"

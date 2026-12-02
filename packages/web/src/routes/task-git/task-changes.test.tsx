@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse } from '@open-mercato/cezar-api-client'
+import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
 
@@ -807,5 +807,142 @@ describe('ChangesPane', () => {
     stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }) })
     renderPane()
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'No changes yet' })).toBeTruthy())
+  })
+})
+
+describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
+  const STORED_PATCH = `${CHANGES.files[0]!.patch}${CHANGES.files[1]!.patch}`
+  const HEAD_SHA = 'abcdef1234567890abcdef1234567890abcdef12'
+
+  const storedResult = (overrides: Partial<TaskResult> = {}): TaskResult => ({
+    taskId: 'r1',
+    revision: 0,
+    observedAt: RUN.createdAt,
+    source: 'stored',
+    status: RUN_STATUS.done,
+    outcome: 'completed',
+    lastExecutionOutcome: 'completed',
+    settled: true,
+    partial: false,
+    workspace: { kind: 'owned', state: 'deleted', branch: 'cez/abc12345' },
+    summary: { state: 'unavailable', reason: 'no-assistant-output' },
+    head: { state: 'deleted', reason: 'missing', sha: HEAD_SHA },
+    diff: { state: 'available', truncated: false, bytes: STORED_PATCH.length, patch: STORED_PATCH, patchTruncated: false },
+    artifacts: { state: 'available', items: [], truncated: false },
+    ...overrides,
+  })
+
+  it('renders stored diff, tree, snapshot banner with time and HEAD SHA, keeps actions disabled, and fires no /files requests', async () => {
+    const sent = stubFetch({
+      'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, status: RUN_STATUS.review, worktreePath: undefined }),
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse(storedResult()),
+    })
+    renderChangesRoute()
+
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    const banner = document.querySelector('[data-slot="stored-diff-note"]')
+    expect(banner).not.toBeNull()
+    expect(banner?.textContent).toContain('Stored snapshot')
+    expect(banner?.querySelector('time')?.getAttribute('dateTime')).toBe(RUN.createdAt)
+    expect(banner?.querySelector('[data-slot="sha"]')?.textContent).toBe('HEAD abcdef12')
+    expect(banner?.querySelector('[data-slot="sha"]')?.getAttribute('title')).toBe(HEAD_SHA)
+    expect(banner?.querySelector('[data-slot="stored-diff-truncated"]')).toBeNull()
+
+    // Tree and aggregate stat are populated from the stored patch.
+    expect(document.querySelector('[data-slot="changes-tree"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('+5')
+    expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('−1')
+
+    // Live worktree git actions stay disabled (hasWorktree: false).
+    expect(toolbarAction('commit')?.disabled).toBe(true)
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    expect(toolbarAction('create-pr')?.disabled).toBe(true)
+
+    // Stored mode omits line notes even at review status and fires zero /files requests.
+    expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull()
+    const previewToggle = document.querySelector<HTMLButtonElement>('[data-slot="markdown-preview-toggle"]')
+    expect(previewToggle).not.toBeNull()
+    fireEvent.click(previewToggle!)
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-markdown-preview"]')).not.toBeNull())
+    expect(sent.some((request) => request.path.includes('/files'))).toBe(false)
+  })
+
+  it.each([
+    { label: 'diff.truncated', diff: { state: 'available' as const, truncated: true, bytes: STORED_PATCH.length, patch: STORED_PATCH, patchTruncated: false } },
+    { label: 'diff.patchTruncated', diff: { state: 'available' as const, truncated: false, bytes: STORED_PATCH.length, patch: STORED_PATCH, patchTruncated: true } },
+  ])('shows the truncation badge in the snapshot banner when $label is true', async ({ diff }) => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({ head: { state: 'deleted', reason: 'missing' }, diff })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() => expect(document.querySelector('[data-slot="stored-diff-truncated"]')).not.toBeNull())
+    const banner = document.querySelector('[data-slot="stored-diff-note"]')
+    expect(banner?.textContent).toContain('Truncated')
+    expect(banner?.querySelector('[data-slot="sha"]')).toBeNull()
+  })
+
+  it('renders an empty stored snapshot with banner and neutral message', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: 0, patch: '', patchTruncated: false },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes recorded in stored snapshot' })).toBeTruthy(),
+    )
+    expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull()
+  })
+
+  it('keeps "No changes to show" when no stored diff is available', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed before E2' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          source: 'live',
+          diff: { state: 'deleted', reason: 'missing' },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes to show' })).toBeTruthy(),
+    )
+    expect(document.querySelector('[data-slot="stored-diff-note"]')).toBeNull()
+  })
+
+  it('renders stored diff inside ChangesPane (split workbench) and supports revealRef', async () => {
+    const scrollIntoView = vi.fn()
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      stubFetch({
+        'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+        'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse(storedResult()),
+      })
+      const revealRef: { current: ((path: string) => boolean) | null } = { current: null }
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter>
+            <ChangesPane run={{ ...RUN, worktreePath: undefined }} revealRef={revealRef} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+      expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull()
+      let revealed: boolean | undefined
+      act(() => { revealed = revealRef.current?.('src/util/a.ts') })
+      expect(revealed).toBe(true)
+    } finally {
+      HTMLElement.prototype.scrollIntoView = realScrollIntoView
+    }
   })
 })

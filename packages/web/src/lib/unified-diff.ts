@@ -1,3 +1,5 @@
+import type { ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
+
 /**
  * `parseUnifiedDiff` — the review gate's reading of `GET /api/runs/:id/diff` (`git diff`
  * unified text) into per-file sections: path (with rename lineage), add/del counts, binary
@@ -96,37 +98,75 @@ function applyHunkLine(file: DiffFile, line: string): void {
   else if (line.startsWith('-')) file.deletions += 1
 }
 
-export function parseUnifiedDiff(text: string): DiffFile[] {
-  const files: DiffFile[] = []
-  let current: DiffFile | null = null
+interface ParsedSection {
+  file: DiffFile
+  rawLines: string[]
+}
+
+function parseSections(text: string): ParsedSection[] {
+  const sections: ParsedSection[] = []
+  let current: ParsedSection | null = null
   let inHunks = false
 
   for (const line of text.split('\n')) {
     if (FILE_HEADER.test(line)) {
-      current = newDiffFile(line)
-      files.push(current)
+      current = { file: newDiffFile(line), rawLines: [line] }
+      sections.push(current)
       inHunks = false
       continue
     }
     if (!current) continue // preamble before any file header — not a diff, ignore
+    current.rawLines.push(line)
 
     if (!inHunks) {
       if (line.startsWith('@@')) {
         inHunks = true
-        current.lines.push(line)
+        current.file.lines.push(line)
       } else {
-        applyExtendedHeaderLine(current, line)
+        applyExtendedHeaderLine(current.file, line)
       }
       continue
     }
 
-    applyHunkLine(current, line)
+    applyHunkLine(current.file, line)
   }
 
   // git ends the diff with a newline; the split leaves a trailing '' on the last file.
-  const last = files.at(-1)
-  if (last && last.lines.at(-1) === '') last.lines.pop()
-  return files
+  const last = sections.at(-1)
+  if (last) {
+    if (last.file.lines.at(-1) === '') last.file.lines.pop()
+    if (last.rawLines.at(-1) === '') last.rawLines.pop()
+  }
+  return sections
+}
+
+export function parseUnifiedDiff(text: string): DiffFile[] {
+  return parseSections(text).map((section) => section.file)
+}
+
+/**
+ * Split a multi-file unified diff into per-file `ChangedFile` entries (`DiffFileChange`-compatible)
+ * carrying full per-file `diff --git` / `---` / `+++` headers for `<Diff>` and `buildFileTree`.
+ */
+export function splitUnifiedDiff(text: string): ChangedFile[] {
+  return parseSections(text).map(({ file, rawLines }) => ({
+    path: file.path,
+    ...(file.oldPath === undefined ? {} : { oldPath: file.oldPath }),
+    status: file.status,
+    adds: file.additions,
+    dels: file.deletions,
+    binary: file.binary,
+    patch: file.binary ? '' : `${rawLines.join('\n')}\n`,
+  }))
+}
+
+/** Aggregate ± across `ChangedFile` entries for the toolbar stat in stored-snapshot mode. */
+export function diffStatFromChanges(files: readonly Pick<ChangedFile, 'adds' | 'dels'>[]): DiffStat {
+  return {
+    files: files.length,
+    adds: files.reduce((sum, file) => sum + file.adds, 0),
+    dels: files.reduce((sum, file) => sum + file.dels, 0),
+  }
 }
 
 /** Aggregate ± across files — the review banner's summary numbers. */

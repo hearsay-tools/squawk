@@ -1,8 +1,11 @@
+import type { TaskResult } from '@open-mercato/cezar-api-client'
+import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contract/task-result'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRightIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
-import { queryKeys, useRunDiff } from '@/api/queries'
+import { queryKeys, useRunDiff, useRunResult } from '@/api/queries'
+import { StoredDiffBanner } from '@/components/stored-diff-banner'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { highlight, highlightSync, type SynToken } from '@/lib/highlighter'
@@ -25,9 +28,58 @@ const FILE_CAP = 20
 /** Per-file line cap — a generated lockfile must not wedge the page. */
 const DIFF_CLAMP_LINES = 300
 
+/** Matches the server's plain-text missing-worktree reply from `GET /runs/:id/diff`. */
+function isMissingWorktreeDiffText(text: string | undefined): boolean {
+  return Boolean(text && text.trim().startsWith('(no worktree'))
+}
+
+interface StoredBannerMeta {
+  observedAt: string
+  headSha?: string | undefined
+  truncated: boolean
+}
+
+interface StoredDiffData {
+  patch: string
+  banner: StoredBannerMeta
+}
+
+function readStoredDiff(result: TaskResult | undefined): StoredDiffData | null {
+  if (!result || result.diff.state !== 'available' || result.diff.patch === undefined) {
+    return null
+  }
+  return {
+    patch: result.diff.patch,
+    banner: {
+      observedAt: result.observedAt,
+      headSha: result.head.sha,
+      truncated: result.diff.truncated || Boolean(result.diff.patchTruncated),
+    },
+  }
+}
+
+function useRunDiffSource(runId: string, projectId?: string | undefined) {
+  const diff = useRunDiff(runId, projectId)
+  const liveFiles = useMemo(() => parseUnifiedDiff(diff.data ?? ''), [diff.data])
+  const needsStoredFallback =
+    diff.isError || (diff.isSuccess && liveFiles.length === 0 && isMissingWorktreeDiffText(diff.data))
+  const storedResult = useRunResult(runId, { includeDiff: true, projectId, enabled: needsStoredFallback })
+  const stored = needsStoredFallback ? readStoredDiff(storedResult.data) : null
+  const storedFiles = useMemo(() => (stored ? parseUnifiedDiff(stored.patch) : []), [stored])
+
+  return {
+    pending: diff.isPending || (needsStoredFallback && storedResult.isPending),
+    error: !stored && diff.isError ? diff.error : null,
+    files: stored ? storedFiles : liveFiles,
+    storedBanner: stored ? stored.banner : null,
+    emptyText: stored
+      ? 'No changes recorded in stored snapshot'
+      : (diff.data?.trim() || '(no changes)'),
+  }
+}
+
 export function RunDiff({ runId, projectId }: { runId: string; projectId?: string | undefined }) {
   const queryClient = useQueryClient()
-  const diff = useRunDiff(runId, projectId)
   // Legacy parity (web/app.js: the review panel "(re)loads the diff on each entry"): both
   // consumers mount this exactly when the reader enters the surface — marking the cached diff
   // stale here refetches it on every re-entry, never showing a pre-send-back diff after the
@@ -35,31 +87,45 @@ export function RunDiff({ runId, projectId }: { runId: string; projectId?: strin
   useEffect(() => {
     const key = projectId ? [projectId, 'runs', 'diff', runId] as const : queryKeys.runs.diff(runId)
     void queryClient.invalidateQueries({ queryKey: key })
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.runs.result(runId, true, TASK_RESULT_DIFF_MAX_CHARS, projectId),
+    })
   }, [projectId, queryClient, runId])
 
-  const files = useMemo(() => parseUnifiedDiff(diff.data ?? ''), [diff.data])
+  const source = useRunDiffSource(runId, projectId)
   const [showAllFiles, setShowAllFiles] = useState(false)
 
-  if (diff.isPending) {
+  if (source.pending) {
     return <p className="px-1 text-xs text-soft-foreground">Loading diff…</p>
   }
-  if (diff.isError) {
-    return <p className="px-1 text-xs text-danger">{diff.error.message}</p>
+  if (source.error) {
+    return <p className="px-1 text-xs text-danger">{source.error.message}</p>
   }
-  if (files.length === 0) {
-    // Not a diff: the server's own sentence ("(no worktree — …)", "(diff failed …)") or an
-    // empty answer. Show its words — they were written for the reader.
+
+  const banner = source.storedBanner ? <StoredDiffBanner {...source.storedBanner} variant="card" /> : null
+  if (source.files.length === 0) {
+    if (!banner) {
+      return (
+        <p data-slot="run-diff-empty" className="px-1 font-mono text-xs text-soft-foreground">
+          {source.emptyText}
+        </p>
+      )
+    }
     return (
-      <p data-slot="run-diff-empty" className="px-1 font-mono text-xs text-soft-foreground">
-        {diff.data.trim() || '(no changes)'}
-      </p>
+      <div data-slot="run-diff" className="flex min-w-0 flex-col gap-2">
+        {banner}
+        <p data-slot="run-diff-empty" className="px-1 font-mono text-xs text-soft-foreground">
+          {source.emptyText}
+        </p>
+      </div>
     )
   }
 
-  const totals = diffTotals(files)
-  const shown = showAllFiles ? files : files.slice(0, FILE_CAP)
+  const totals = diffTotals(source.files)
+  const shown = showAllFiles ? source.files : source.files.slice(0, FILE_CAP)
   return (
     <div data-slot="run-diff" className="flex min-w-0 flex-col gap-2">
+      {banner}
       <p className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
         <span>
           {totals.files} {totals.files === 1 ? 'file' : 'files'} changed
@@ -72,9 +138,9 @@ export function RunDiff({ runId, projectId }: { runId: string; projectId?: strin
       {shown.map((file) => (
         <DiffFileSection key={`${file.oldPath ?? ''}→${file.path}`} file={file} />
       ))}
-      {files.length > shown.length ? (
+      {source.files.length > shown.length ? (
         <Button variant="ghost" size="sm" className="self-start" onClick={() => setShowAllFiles(true)}>
-          Show {files.length - shown.length} more files
+          Show {source.files.length - shown.length} more files
         </Button>
       ) : null}
     </div>

@@ -10,6 +10,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query'
 import { ARCHIVED_RUNS_PAGE_MAX } from '@open-mercato/cezar-api-client/contract/run-limits'
+import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contract/task-result'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
   MessageInput,
@@ -47,6 +48,7 @@ import {
   getRunFile,
   getRunHandoff,
   getRunRelationships,
+  getRunResult,
   getRuns,
   getRunsIndex,
   notifyRun,
@@ -207,6 +209,32 @@ export function useRunChanges(id: string | undefined, live = false) {
     refetchInterval: false,
     refetchOnWindowFocus: true,
     staleTime: 0,
+  })
+}
+
+/** Read-only task result (`GET /runs/:id/result`), used for stored diffs after worktree removal. */
+export function useRunResult(
+  id: string | undefined,
+  options: {
+    includeDiff?: boolean | undefined
+    maxChars?: number | undefined
+    projectId?: string | undefined
+    enabled?: boolean | undefined
+  } = {},
+) {
+  const includeDiff = options.includeDiff === true
+  const maxChars = includeDiff ? (options.maxChars ?? TASK_RESULT_DIFF_MAX_CHARS) : undefined
+  return useQuery({
+    queryKey: queryKeys.runs.result(id ?? '', includeDiff, maxChars, options.projectId),
+    queryFn: ({ signal }) =>
+      getRunResult(id as string, {
+        signal,
+        includeDiff,
+        ...(maxChars === undefined ? {} : { maxChars }),
+        ...(options.projectId ? { projectId: options.projectId } : {}),
+      }),
+    enabled: Boolean(id) && (options.enabled ?? true),
+    retry: false,
   })
 }
 

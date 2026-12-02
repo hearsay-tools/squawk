@@ -30,6 +30,7 @@ import {
   getRunHandoff,
   getRunHistory,
   getRunHistoryContext,
+  getRunResult,
   getRuns,
   getArchivedRuns,
   searchRuns,
@@ -67,6 +68,8 @@ function reply(body: unknown, init: ResponseInit = {}): void {
     }),
   )
 }
+
+const SAMPLE_ISO = '2026-01-01T00:00:00.000Z'
 
 const VALID_PROVIDER_STATUS = {
   providers: [
@@ -484,6 +487,37 @@ describe('response parsing', () => {
     await expect(getRunDiff('run-1')).resolves.toBe(diff)
   })
 
+  it('reads and validates a task result, requesting includeDiff=1&maxChars=200000 when includeDiff is true', async () => {
+    const payload = {
+      taskId: 'run-1',
+      revision: 0,
+      observedAt: SAMPLE_ISO,
+      source: 'stored',
+      status: RUN_STATUS.done,
+      outcome: 'completed',
+      lastExecutionOutcome: 'completed',
+      settled: true,
+      partial: false,
+      workspace: { kind: 'owned', state: 'deleted', branch: 'cez/run-1' },
+      summary: { state: 'unavailable', reason: 'no-assistant-output' },
+      head: { state: 'deleted', reason: 'missing', sha: 'a'.repeat(40) },
+      diff: { state: 'available', truncated: false, bytes: 24, patch: 'diff --git a/x b/x\n+added\n', patchTruncated: false },
+      artifacts: { state: 'available', items: [], truncated: false },
+    }
+    reply(payload)
+    await expect(getRunResult('run-1', { includeDiff: true })).resolves.toEqual(payload)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/runs/run-1/result?includeDiff=1&maxChars=200000')
+
+    fetchMock.mockReset()
+    reply({ ...payload, diff: { state: 'available', truncated: false, bytes: 24 } })
+    await getRunResult('run-1')
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/v1/runs/run-1/result')
+
+    fetchMock.mockReset()
+    reply({ invalid: true })
+    await expect(getRunResult('run-1', { includeDiff: true })).rejects.toThrow(ApiError)
+  })
+
   it('reads the handoff journal as markdown text — an empty file is an empty string, not an error', async () => {
     fetchMock.mockResolvedValue(
       new Response('', { status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
@@ -607,7 +641,7 @@ describe('errors', () => {
  */
 describe('history responses are validated at the boundary (#827)', () => {
   const PAGE = {
-    events: [{ seq: 1, ts: '2026-01-01T00:00:00.000Z', type: 'assistant', text: 'hi' }],
+    events: [{ seq: 1, ts: SAMPLE_ISO, type: 'assistant', text: 'hi' }],
     itemCount: 1,
     liveCursor: 'cursor-live',
     asOfSeq: 1,

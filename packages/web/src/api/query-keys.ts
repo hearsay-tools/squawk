@@ -26,6 +26,8 @@ export const queryKeys = {
     detail: (id: string, scope = queryScope()) => [scope, 'runs', 'detail', id] as const,
     diff: (id: string) => [queryScope(), 'runs', 'diff', id] as const,
     changes: (id: string) => [queryScope(), 'runs', 'changes', id] as const,
+    result: (id: string, includeDiff = false, maxChars?: number, scope = queryScope()) =>
+      [scope, 'runs', 'result', id, includeDiff, maxChars ?? null] as const,
     file: (id: string, path: string) => [queryScope(), 'runs', 'files', id, path] as const,
     handoff: (id: string) => [queryScope(), 'runs', 'handoff', id] as const,
     commits: (id: string) => [queryScope(), 'runs', 'commits', id] as const,
