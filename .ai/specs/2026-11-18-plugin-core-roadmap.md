@@ -502,9 +502,37 @@ into the core and removes 23 baseline entries. Its next three epics give every t
 result, a server-held wait and a verified removal, so the orchestrator MCP server gains them.
 Epic hearsay-tools/squawk#4589 tracks the whole track. E1 (hearsay-tools/squawk#4590) is done; it
 changed no behavior and had no spec of its own. E2 (hearsay-tools/squawk#4627,
-[spec](2026-12-01-task-results.md)) is approved and filed. Each later part gets its issue when it
-can start. The spec of each later part confirms its part of the design, and the task supervision
-spec says which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
+[spec](2026-12-01-task-results.md)) is done on 2026-12-02 across S1–S4 (hearsay-tools/squawk#4628,
+hearsay-tools/squawk#4629, hearsay-tools/squawk#4630, hearsay-tools/squawk#4631): every task keeps
+a stored result under `runs/<runId>-results/` with pre-removal capture, top-level
+`workerAcknowledgements` separation, read-only `GET /runs/:id/result` / `hsq task result` / MCP
+`task_result`, and read-only cockpit stored-diff fallback in Changes, Split workbench, and
+`RunDiff`. `layer-import.baseline.json` stays at **47** entries (**30** in `delegation/`), and
+`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
+The spec of each later part confirms its part of the design, and the task supervision spec says
+which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
+
+Squeal rule-5 selection counts for E2 (`squeal status <path> --json`, `.selection.testFiles | length`
+and `.selection.complete`; all `complete: true`, no `unsynced` reason; measured on S4 branch head
+`946447aa1` based on `main` `45fd4e3e3` — S4 changes no service file, so these equal `main` plus
+S4's 1 new browser spec `stored-diff.e2e.ts`; each after count includes 116 browser E2E specs,
+while the `681e5e5b7` baseline excluded the manual browser group):
+
+| File | Baseline (`681e5e5b7`, non-browser) | After (`946447aa1`, total) | `complete` | Non-browser (`total − 116`) | Non-browser delta |
+| --- | ---: | ---: | --- | ---: | ---: |
+| `packages/cezar/src/delegation/results.ts` | 660 | 747 | `true` | 631 | −29 |
+| `packages/cezar/src/delegation/removal-slot.ts` | 413 | 776 | `true` | 660 | +247 |
+| `packages/cezar/src/runs/worker-results.ts` | 694 | 815 | `true` | 699 | +5 |
+| `packages/cezar/src/runs/worker-result-commit.ts` | 693 | 815 | `true` | 699 | +6 |
+| `packages/cezar/src/runs/retention.ts` | 565 | 685 | `true` | 569 | +4 |
+| `packages/cezar/src/runs/run-retention.ts` | 693 | 815 | `true` | 699 | +6 |
+| `packages/cezar/src/task-cli/operations.ts` | 109 | 225 | `true` | 109 | 0 |
+| `packages/cezar/src/features/mcp/tools.ts` | 35 | 151 | `true` | 35 | 0 |
+| `packages/cezar/src/server/runs-routes.ts` | 175 | 293 | `true` | 177 | +2 |
+| `packages/cezar/src/runs/task-results.ts` | — | 816 | `true` | 700 | new |
+| `packages/cezar/src/runs/task-result-commit.ts` | — | 815 | `true` | 699 | new |
+| `packages/cezar/src/runs/task-result-builder.ts` | — | 795 | `true` | 679 | new |
+| `packages/cezar/src/runs/task-result-preparation.ts` | — | 742 | `true` | 626 | new |
 
 ## Evidence
 
