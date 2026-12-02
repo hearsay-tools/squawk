@@ -287,14 +287,14 @@ kind waits on tasks:
 | --- | --- | --- |
 | `ids` | 1 to 32 tasks the caller may wait on | `worker_ids`, `peer_ids`, MCP `ids` |
 | `mode` | `one`, `any`, `all` | The modes of the `worker` wait and of `task_wait` |
-| `until` | `settled` (execution ended), `attention` (the task needs its supervisor), `message` (the task wrote to the caller) | `worker` is `settled`; `peer` is `message` or `settled`; `task_wait` has `attention` and `settled` |
+| `for` | `settled` (execution ended), `attention` (the task needs its supervisor), `message` (the task wrote to the caller) | `worker` is `settled`; `peer` is `message` or `settled`; `task_wait` has `attention` and `settled` |
 
 The `worker` and `peer` kinds differ today in more than these fields. The epic's spec maps each
 difference:
 
 | Difference today | In the one kind |
 | --- | --- |
-| A message never resolves a `worker` wait | `until` does not include `message` |
+| A message never resolves a `worker` wait | `for` does not include `message` |
 | "Settled" for a worker is the execution record, not the status | The execution-ended fact, for every task |
 | A wait follows the revision of a worker that runs again | The wait records each task's revision when it opens |
 | A `worker` wait reads the kept result of a deleted worker | The result outlives the task (decision 5) |
@@ -311,6 +311,18 @@ The delivery is the part that a feature brings:
 | Answer a held `task wait` or `task_wait` call | The transport: `task-cli`, `feature:mcp` |
 | HTTP POST | `feature:webhooks`, on the attention fact in place of its own derivation |
 | Push to a live topic | The shell and the features with a topic |
+
+The field is `for`, not `until`, because the `pr` kind of `cezar_wait` already owns `until`
+(E3 spec). One core function decides whether a task matches `for`, and every surface calls it:
+`cezar_wait`, `POST /runs/wait`, `hsq task wait` and MCP `task_wait` (owner, 2026-12-02).
+
+**One tool surface (owner, 2026-12-02; E6 does it):** sessions inside Squawk and outside MCP
+clients use the same `task_*` tools. Every MCP tool call has a timeout, inside Squawk or not, so
+`task_wait` always returns within a bound: matched, or "not yet, call again". When the caller is
+a Squawk task, `task_wait` can also park it: the agent ends its turn and Squawk wakes it when the
+wait resolves. Only Squawk tasks can park, because Squawk can wake only the sessions it runs.
+`cezar_wait` then keeps only the waits that are not on tasks: timers, processes and PR checks.
+The agent tools `cezar_*` take the name `squawk_*` in the same change.
 
 A webhook, a wait and a notice are then three deliveries of one event. `worktreeSetup` and
 `worktreeTeardown` have the same shape with a shell command as the action. They stay workspace
@@ -386,7 +398,7 @@ The owner decides each one in the spec of the epic named.
 
 | Decision | Epic | Proposal |
 | --- | --- | --- |
-| One vocabulary or two: `spawn`, `collect`, `destroy` beside `start`, `result`, `remove` | E6 | One vocabulary, the task API's. `hsq worker` stays a command of the feature only if the prompt text needs a shorter form |
+| One vocabulary or two: `spawn`, `collect`, `destroy` beside `start`, `result`, `remove` | E6 | One vocabulary, the task API's. `hsq worker` stays a command of the feature only if the prompt text needs a shorter form. Decided in part (2026-12-02): one `task_*` tool surface for sessions and outside clients, and `cezar_*` becomes `squawk_*` (decision 6) |
 | Does a question to a task supervisor need the ledger | E5 | No (decision 7) |
 | Does an operator's delete refuse unlanded work | E4 | No: keep today's behavior for the operator |
 | Does an outside client get a supervisor identity | After E6 | No, until a feature needs one |
