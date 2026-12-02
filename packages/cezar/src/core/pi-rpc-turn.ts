@@ -1,6 +1,6 @@
 import { skillOf } from './skill-trigger.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { AgentEvent, AgentRunResult, AgentToolCallRecord, ContentBlock, SessionOptions } from './agent-runner.ts';
+import type { AgentEvent, AgentRunResult, AgentRunSpec, AgentToolCallRecord, ContentBlock, SessionOptions } from './agent-runner.ts';
 import { isSignalTerminationExit } from './agent-runner-values.ts';
 import { InputSubmissions } from './input-submissions.ts';
 import { contentText, emitImages, isRecord, piMessageText, matchesSkillPrompt, ompSkillPrompt, string } from './pi-rpc-wire.ts';
@@ -361,6 +361,39 @@ export function adoptRpcSessionId(
   if (discovered) {
     adopt(discovered);
     onEvent?.({ type: 'session', sessionId: discovered, resumed });
+  }
+}
+
+/** Whether a Pi-family RPC launch must await startup `get_state` before sending its opening
+ *  prompt, so it knows whether a resume succeeded or fell back to a fresh session. */
+export function needsDeferredRpcOpening(
+  spec: Pick<AgentRunSpec, 'skill' | 'resumeFallbackSkill' | 'resume' | 'sessionId' | 'resumeFallbackContextPrefix'>,
+): boolean {
+  return (!spec.skill && !!spec.resumeFallbackSkill)
+    || Boolean(spec.resume && spec.sessionId && spec.resumeFallbackContextPrefix);
+}
+
+/** Adopt a Pi-family `get_state` response: report the discovered session id once and send any
+ *  deferred fallback opening prompt once `cezar-state` resolves. */
+export function adoptRpcStartupState(
+  value: Record<string, unknown>,
+  data: Record<string, unknown>,
+  spec: Pick<AgentRunSpec, 'resume' | 'sessionId'>,
+  state: { sessionReported: boolean; fallbackOpeningPending: boolean },
+  callbacks: {
+    adoptSessionId: (id: string) => void;
+    onEvent?: ((event: AgentEvent) => void) | undefined;
+    sendOpening: (resumed: boolean) => void;
+    onAgentInputReady?: (() => void) | undefined;
+  },
+): void {
+  const resumed = Boolean(spec.resume && spec.sessionId === data.sessionId);
+  adoptRpcSessionId(data, callbacks.adoptSessionId, resumed, state.sessionReported ? undefined : callbacks.onEvent);
+  state.sessionReported ||= typeof data.sessionId === 'string' && data.sessionId.length > 0;
+  if (state.fallbackOpeningPending && value.id === 'cezar-state') {
+    state.fallbackOpeningPending = false;
+    callbacks.sendOpening(resumed);
+    callbacks.onAgentInputReady?.();
   }
 }
 

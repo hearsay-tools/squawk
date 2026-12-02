@@ -9,6 +9,7 @@ export {
   waitForExit,
 } from '../core/pi-rpc-wire.ts';
 export {
-  PiRpcInput, PiTextBlocks, adoptRpcSessionId, armEndWatchdog, dispatchPiTurnMessage, settlePiFamilyExit,
+  PiRpcInput, PiTextBlocks, adoptRpcSessionId, adoptRpcStartupState, armEndWatchdog, dispatchPiTurnMessage,
+  needsDeferredRpcOpening, settlePiFamilyExit,
 } from '../core/pi-rpc-turn.ts';
 export type { PiEndWatchdog, PiSkillSubmission, PiTurnMessages } from '../core/pi-rpc-turn.ts';
