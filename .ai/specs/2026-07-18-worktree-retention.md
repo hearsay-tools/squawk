@@ -278,8 +278,8 @@ by the user or by history retention past its cap of 300 unarchived runs.
 A family has ended when its root is archived, settled (done, failed or cancelled) and not live,
 and no worker of the family is live or being destroyed. A worker at `review` counts as
 settled once its family has ended. Explicit `worker destroy` of C or U work refuses and names
-the work in its result (`work`, with the uncommitted file and commit counts), before it stops the
-worker; `--discard-work` (the cockpit's **Discard work and clean up**) removes it
+the work in its result (`work`, with the uncommitted file and commit counts and up to 10 unreached
+commit SHAs), before it stops the worker; `--discard-work` (the cockpit's **Discard work and clean up**) removes it
 (hearsay-tools/squawk#3553). Its cleanup checkpoint records an allowed discard (`forced`), so a
 retry deletes the branch at the tip it recorded; a moved tip is refused. Without one, every
 branch delete proves again that other refs keep the commits.
@@ -291,7 +291,11 @@ receipt before its branch is gone (hearsay-tools/cezarion#2272). Except under th
 checkpoint or an attempt's own `discardWork`, the compare-and-swap proves on every attempt, never
 from an earlier checkpoint, that the branch tip and every reflog entry are the baseline or on another ref, and
 fails closed when one ref is seen at two tips; one ref transaction then verifies the tip and those
-refs. The Git view releases a receipt-owned branch only under the same reflog proof, and its
+refs. An explicit destroy alone also accepts, for an entry no ref contains, a candidate ref that
+already holds the entry's changes since the baseline (`git merge-tree --merge-base` leaves the
+candidate's tree unchanged); that candidate is verified in the same transaction
+(hearsay-tools/squawk#4659). The family-end sweep, the orphan prune and the Git view keep the
+exact-commit rule. The Git view releases a receipt-owned branch only under the same reflog proof, and its
 delete verifies those refs too.
 
 Where each part runs:

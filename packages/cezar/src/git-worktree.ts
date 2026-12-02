@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { diffFromMergeBase, resolveTaskDiffAnchor } from './git-diff-base.ts';
 import { withPrivateIndex, type IndexGit, type LiveIndexCheck, type DiffRefusal } from './git-private-index.ts';
 import { isSafeGitRef } from './git-refs.ts';
+import { retainingRef } from './branch-keepers.ts';
 import { withWorktreeMutation, type WorktreeGit, type WorktreeGitResult } from './git-worktree-lock.ts';
 
 /** One worktree per task (spec 006). Only createWorktree throws; its caller reports failure. */
@@ -434,7 +435,7 @@ async function runBeforeWorktreeRemove(opts: RemoveWorktreeOptions | undefined):
 }
 
 /** Count entries in `git status --porcelain=v1 -z` output, skipping rename/copy source paths. */
-function countPorcelainEntries(stdout: string): number {
+export function countPorcelainEntries(stdout: string): number {
   const fields = stdout.split('\0');
   let files = 0;
   for (let i = 0; i < fields.length; i++) {
@@ -503,9 +504,7 @@ export async function inspectWorktreeReclaimBlocker(
   const sym = await git(worktreePath, ['symbolic-ref', '-q', 'HEAD']);
   let detachedHead = false;
   if (!sym.ok || !sym.stdout.trim().startsWith('refs/heads/')) {
-    const kept = await git(repoRoot, ['for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes']);
-    if (!kept.ok) return { kind: 'invalid' };
-    detachedHead = kept.stdout.trim() === '';
+    detachedHead = await retainingRef((args) => git(repoRoot, args), sha, new Set()) === null;
   }
   if (uncommittedFiles > 0) return { kind: 'dirty', uncommittedFiles, detachedHead };
   if (detachedHead) return { kind: 'detached-head' };
@@ -747,24 +746,6 @@ export async function branchesInUse(run: (args: string[]) => Promise<WorktreeGit
     }
   } catch { return null; }
   return inUse;
-}
-
-/** A local or remote-tracking ref OUTSIDE `excluded` (full ref names) that also reaches `sha`, with
- *  its own tip — the witness a delete verifies in its transaction — or null when none does. */
-export async function retainingRef(
-  run: (args: string[]) => Promise<WorktreeGitResult>,
-  sha: string,
-  excluded: ReadonlySet<string>,
-): Promise<{ ref: string; sha: string } | null> {
-  const res = await run(['for-each-ref', '--contains', sha, '--format=%(refname)%00%(objectname)%00%(symref)', 'refs/heads', 'refs/remotes']);
-  if (!res.ok) return null;
-  for (const line of res.stdout.split('\n')) {
-    const [ref, tip, symref] = line.split('\0');
-    // Never an alias (origin/HEAD, a symbolic branch): it may point at the very branch being
-    // deleted, and a `--no-deref` verify of its name protects nothing it points at.
-    if (ref && tip && !symref && !excluded.has(ref)) return { ref, sha: tip };
-  }
-  return null;
 }
 
 /**

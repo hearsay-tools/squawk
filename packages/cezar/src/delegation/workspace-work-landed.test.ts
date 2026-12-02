@@ -1,0 +1,135 @@
+// hearsay-tools/squawk#4659: a worker's commits count as landed when another ref holds their
+// changes, though no ref contains their SHAs: a cherry-pick, a squash merge, a squash of the
+// parent's branch, or an amend whose new tip another branch keeps. Work nothing holds still refuses.
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createOwnedWorkspace } from './workspace.ts';
+import { fixture, git, roots, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
+import { removeOwnedWorkspace } from './workspace-removal.ts';
+import { describeWork, workspaceWork } from './workspace-work.ts';
+
+/** An explicit destroy proves landed commits by content; the family-end sweep does not. */
+const EXPLICIT = { landedContent: true };
+const branchExists = (root: string, branch: string) => git(root, 'for-each-ref', '--format=%(refname)', `refs/heads/${branch}`) !== '';
+
+async function commitFiles(path: string, files: Record<string, string>, message: string) {
+  for (const [name, text] of Object.entries(files)) await writeFile(join(path, name), text);
+  git(path, 'add', ...Object.keys(files));
+  git(path, 'commit', '-qm', message);
+  return git(path, 'rev-parse', 'HEAD');
+}
+
+/** A checkout of a new branch `name` at `at`, outside the fixture's worktrees. */
+async function integration(root: string, name: string, at: string) {
+  const path = await mkdtemp(join(tmpdir(), 'cez-integration-'));
+  roots.push(path);
+  git(root, 'worktree', 'add', '-q', '-b', name, join(path, 'checkout'), at);
+  return join(path, 'checkout');
+}
+
+/** A worker with two commits of new files, forked from `base` (the fixture's first commit by default). */
+async function workerWithCommits(base?: 'second') {
+  const { root, first, second } = await fixture();
+  const workspace = await createOwnedWorkspace(root, randomUUID(), base === 'second' ? second : first);
+  await commitFiles(workspace.path, { 'one.txt': 'one' }, 'worker one');
+  await commitFiles(workspace.path, { 'two.txt': 'two' }, 'worker two');
+  return { root, first, second, workspace };
+}
+
+async function expectDestroyed(root: string, workspace: Awaited<ReturnType<typeof workerWithCommits>>['workspace']) {
+  expect(await workspaceWork(root, workspace)).toBeUndefined();
+  expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'complete', remaining: [] });
+  expect(existsSync(workspace.path)).toBe(false);
+  expect(branchExists(root, workspace.branch)).toBe(false);
+}
+
+describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
+  it('completes when another branch cherry-picked every worker commit', async () => {
+    const { root, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', 'parent');
+    git(path, 'cherry-pick', `${workspace.branch}~1`, workspace.branch);
+    await expectDestroyed(root, workspace);
+  });
+
+  it('completes when a branch holding the baseline squash-merged the worker branch', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    await expectDestroyed(root, workspace);
+  });
+
+  it('completes when the remote default branch holds a squash of the parent branch the worker forked from', async () => {
+    const { root, first, workspace } = await workerWithCommits('second');
+    // The parent's PR squash-merged the parent and worker changes, then its branch was deleted.
+    const squash = git(root, 'commit-tree', `${workspace.branch}^{tree}`, '-p', first, '-m', 'parent (#1)');
+    git(root, 'update-ref', 'refs/remotes/origin/main', squash);
+    git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    git(root, 'worktree', 'remove', '--force', join(root, 'parent'));
+    git(root, 'branch', '-D', 'parent');
+    await expectDestroyed(root, workspace);
+  });
+
+  it('completes when the amended tip is kept and the pre-amend tip in the reflog has the same changes', async () => {
+    const { root, workspace } = await workerWithCommits();
+    git(workspace.path, 'commit', '-q', '--amend', '-m', 'worker two, reworded');
+    git(root, 'branch', 'keeper', workspace.branch);
+    await expectDestroyed(root, workspace);
+  });
+
+  it('refuses, naming the reflog-only commit, when the amend dropped changes nothing else holds', async () => {
+    const { root, workspace } = await workerWithCommits();
+    const before = git(workspace.path, 'rev-parse', 'HEAD');
+    git(workspace.path, 'rm', '-q', 'two.txt');
+    git(workspace.path, 'commit', '-q', '--amend', '--allow-empty', '-m', 'worker two, emptied');
+    git(root, 'branch', 'keeper', workspace.branch);
+    const work = await workspaceWork(root, workspace);
+    expect(work).toEqual({ uncommittedFiles: 0, commits: 1, unreached: [{ sha: before, reflogOnly: true }] });
+    const result = await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT);
+    expect(result).toMatchObject({ state: 'incomplete', work, error: describeWork(workspace.ownerRunId, work!) });
+    expect(result.error).toContain(`${before.slice(0, 9)} (reflog only)`);
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('refuses when only the first worker commit landed, and names only the commit whose changes nothing holds', async () => {
+    const { root, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', 'parent');
+    git(path, 'cherry-pick', `${workspace.branch}~1`);
+    expect(await workspaceWork(root, workspace)).toEqual({ uncommittedFiles: 0, commits: 1,
+      unreached: [{ sha: git(root, 'rev-parse', workspace.branch), reflogOnly: false }] });
+    expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, EXPLICIT)).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('refuses when the landed changes conflict with the worker changes', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    await commitFiles(path, { 'one.txt': 'other', 'two.txt': 'two' }, 'different content');
+    expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0, commits: 2 });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('keeps the branch when the content witness moves before the delete', async () => {
+    const { root, first, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', first);
+    git(path, 'merge', '-q', '--squash', workspace.branch);
+    git(path, 'commit', '-qm', 'squash');
+    // The witness ref is read in the proof; a revert lands on it before the ref transaction.
+    const moved = async () => { git(path, 'revert', '--no-edit', 'HEAD'); };
+    const result = await removeOwnedWorkspace(root, workspace, undefined, moved, undefined, EXPLICIT);
+    expect(result.state).toBe('incomplete');
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('keeps the exact-commit rule for a removal that does not ask for the content proof (the family-end sweep)', async () => {
+    const { root, workspace } = await workerWithCommits();
+    const path = await integration(root, 'integration', 'parent');
+    git(path, 'cherry-pick', `${workspace.branch}~1`, workspace.branch);
+    expect(await removeOwnedWorkspace(root, workspace)).toMatchObject({ state: 'incomplete', work: { uncommittedFiles: 0, commits: 2 } });
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+});

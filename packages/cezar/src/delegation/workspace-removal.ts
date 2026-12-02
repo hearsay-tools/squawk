@@ -71,6 +71,8 @@ export interface RemovalOptions {
   waitMs?: number;
   /** Delete uncommitted changes and unlanded commits instead of refusing (hearsay-tools/squawk#3553). */
   discardWork?: boolean;
+  /** Prove landed commits by content too (`WorkspaceRemoval.landedContent`, hearsay-tools/squawk#4659). */
+  landedContent?: boolean;
 }
 
 /**
@@ -101,6 +103,7 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
   });
   // Each early return names the check that stopped it (hearsay-tools/squawk#3817).
   const refuse = (reason: string) => { named ??= `Owned resources remain: ${reason}; retry destroy after correcting it`; };
+  const proof = { content: options.landedContent === true };
   const refuseWork = (found: WorkerDestroyWork) => { if (named) return; named = describeWork(value.ownerRunId, found); work = found; };
   try {
     return await withWorktreeMutation(repoRoot, async mutationGit => {
@@ -204,7 +207,7 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         // commits: every attempt checks both again, after the worker stopped. Without an allowed
         // discard the checkpoint is not forced, so each branch delete proves its keepers again.
         if (!options.discardWork) {
-          const found = { uncommittedFiles: await uncommittedFiles(workspace.path), commits: await unlandedCommits(args => mutationGit(repoRoot, args), workspace, current) };
+          const found = { uncommittedFiles: await uncommittedFiles(workspace.path), ...await unlandedCommits(args => mutationGit(repoRoot, args), workspace, current, proof) };
           if (found.uncommittedFiles || found.commits) { refuseWork(found); return undefined; }
         }
         checkpoint ??= { workspace, gitDir: receipt.gitDir, sha: current.sha, logFile: current.log.file, logHash: hash(current.log.content), phase: 'prepared',
@@ -280,11 +283,11 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
           ...(options.discardWork ? { forced: true as const } : {}) };
       }
 
-      function keepers(branch: BranchState) { return keepingRefs(args => mutationGit(repoRoot, args), workspace, branch); }
+      function keepers(branch: BranchState) { return keepingRefs(args => mutationGit(repoRoot, args), workspace, branch, proof); }
 
       /** Refuses by name: the branch holds commits no other ref reaches. */
       async function refuseStranded(branch: BranchState): Promise<void> {
-        refuseWork({ uncommittedFiles: 0, commits: await unlandedCommits(args => mutationGit(repoRoot, args), workspace, branch) });
+        refuseWork({ uncommittedFiles: 0, ...await unlandedCommits(args => mutationGit(repoRoot, args), workspace, branch, proof) });
       }
 
       /** The refs the branch delete verifies. Unless a discard is allowed (`forced` on the checkpoint,

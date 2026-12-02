@@ -12,7 +12,8 @@ import type { BranchClass, BranchPrState, RepoBranchCountsResponse, RepoBranchEn
 import { git } from './repo-branch-git.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { withWorktreeMutation, type WorktreeGitResult } from '../git-worktree-lock.ts';
-import { branchesInUse, ownedCleanupProtection, parseShortstat, retainingRef } from '../git-worktree.ts';
+import { branchesInUse, ownedCleanupProtection, parseShortstat } from '../git-worktree.ts';
+import { branchKeepers, retainingRef } from '../branch-keepers.ts';
 import { loadConfig } from '../config.ts';
 import type { BranchOwner } from '../runs/branch-owners.ts';
 import type { RunStatus } from '../runs/store.ts';
@@ -218,14 +219,9 @@ function keepOrphanLandedBranches(drafts: Draft[], released: ReadonlyMap<string,
 async function reflogWitnesses(root: string, branch: string, tip: string): Promise<Pick<ReleasedBranch, 'witnesses' | 'reflog'> | null> {
   const log = await readReflog((args) => git(root, args), branch);
   if (!log.ok) return null;
-  const refs = new Map<string, string>();
-  for (const sha of new Set(log.stdout.split('\n').filter(Boolean))) {
-    if (sha === tip || (await git(root, ['merge-base', '--is-ancestor', sha, tip])).ok) continue;
-    const witness = await retainingRef((args) => git(root, args), sha, new Set([`refs/heads/${branch}`]));
-    if (!witness || (refs.has(witness.ref) && refs.get(witness.ref) !== witness.sha)) return null;
-    refs.set(witness.ref, witness.sha);
-  }
-  return { reflog: log.stdout, witnesses: [...refs].map(([ref, sha]) => ({ ref, sha })) };
+  const entries = log.stdout.split('\n').filter((sha) => sha && sha !== tip);
+  const proof = await branchKeepers((args) => git(root, args), entries, { branchRef: `refs/heads/${branch}`, tip, tipKept: true });
+  return proof.unkept.length ? null : { reflog: log.stdout, witnesses: proof.witnesses };
 }
 
 function readReflog(run: (args: string[]) => Promise<WorktreeGitResult>, branch: string): Promise<WorktreeGitResult> {

@@ -11,6 +11,7 @@
       "ci-wait/",
       "plugin/",
       "task-files/",
+      "branch-keepers.ts",
       "config.ts",
       "data-gitignore.ts",
       "detached-process.ts",

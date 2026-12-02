@@ -58,7 +58,8 @@ describe('removeOwnedWorkspace verified retryable destruction', { timeout: WORKS
       let released = 0;
       const result = await removeOwnedWorkspace(root, workspace, undefined, async () => { released += 1; });
       expect(result).toMatchObject({ state: 'incomplete', remaining: ['branch'], work: { uncommittedFiles: 0, commits } });
-      expect(result.error).toBe(describeWork(workspace.ownerRunId, { uncommittedFiles: 0, commits }));
+      expect(result.error).toBe(describeWork(workspace.ownerRunId, result.work!));
+      expect(result.work?.unreached).toHaveLength(commits);
       expect(released).toBe(0);
       expect(git(root, 'rev-parse', workspace.branch)).toBe(tip);
       expect(existsSync(receiptPath(root, workspace).replace(/\.json$/, '.cleanup.json'))).toBe(false);
@@ -150,7 +151,8 @@ describe('removeOwnedWorkspace verified retryable destruction', { timeout: WORKS
       .toMatchObject({ sha: tip, phase: 'worktree-removed' });
     const retry = await removeOwnedWorkspace(root, workspace);
     expect(retry).toMatchObject({ state: 'incomplete', remaining: ['branch'], work: { uncommittedFiles: 0, commits: 1 } });
-    expect(retry.error).toBe(describeWork(workspace.ownerRunId, { uncommittedFiles: 0, commits: 1 }));
+    expect(retry.error).toBe(describeWork(workspace.ownerRunId, retry.work!));
+    expect(retry.work?.unreached).toEqual([{ sha: tip, reflogOnly: false }]);
     expect(git(root, 'rev-parse', workspace.branch)).toBe(tip);
     // An allowed discard deletes it from the same checkpoint (hearsay-tools/squawk#3553).
     expect(await removeOwnedWorkspace(root, workspace, undefined, undefined, undefined, { discardWork: true })).toMatchObject({ state: 'complete', remaining: [] });
@@ -167,7 +169,8 @@ describe('removeOwnedWorkspace verified retryable destruction', { timeout: WORKS
     const reflog = await readFile(join(root, '.git/logs/refs/heads', workspace.branch), 'utf8');
     const result = await removeOwnedWorkspace(root, workspace);
     expect(result).toMatchObject({ state: 'incomplete', remaining: ['branch'], work: { uncommittedFiles: 0, commits: 1 } });
-    expect(result.error).toBe(describeWork(workspace.ownerRunId, { uncommittedFiles: 0, commits: 1 }));
+    expect(result.error).toBe(describeWork(workspace.ownerRunId, result.work!));
+    expect(result.work?.unreached).toEqual([{ sha: git(root, 'rev-parse', `${workspace.branch}@{1}`), reflogOnly: true }]);
     expect(git(root, 'rev-parse', workspace.branch)).toBe(first);
     expect(await readFile(join(root, '.git/logs/refs/heads', workspace.branch), 'utf8')).toBe(reflog);
     expect(existsSync(receiptPath(root, workspace).replace(/\.json$/, '.cleanup.json'))).toBe(false);
