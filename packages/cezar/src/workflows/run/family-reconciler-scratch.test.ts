@@ -68,3 +68,29 @@ it('reconciles the settled family first and then every other live family in memo
   expect(reconcileWorkerWaits.mock.calls).toEqual([[f.run.id], [otherRoot.id]]);
   reconciler.dispose();
 });
+
+it('still reconciles families and resolves peer waits when terminal scratch reap throws on run.execution-ended', () => {
+  const f = boundaryOrderFixture();
+  f.store.commitDelegation([{ id: f.run.id, delegation: { role: 'root', permissions: [], receipts: [] } }]);
+  const reconcileWorkerWaits = vi.fn();
+  const resolvePeerWaits = vi.fn();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const waitEngine = { cancelAll: () => undefined, resolvePeerWaits } as unknown as Host['waitEngine'];
+  const reconciler = new FamilyReconciler(f.context, unused<Host>('family host', {
+    reapTerminalScratch: () => { throw new Error('injected: scratch gate failed'); },
+    waitEngine,
+    active: () => undefined,
+    recoveringRun: () => false,
+    reconcileWorkerWaits,
+  }));
+  try {
+    const ended = { ...f.store.getRun(f.run.id)!, status: RUN_STATUS.done };
+    expect(() => reconciler.onExecutionEnded({ runId: ended.id, run: ended, revision: 0, status: RUN_STATUS.done, settled: true })).not.toThrow();
+    expect(reconcileWorkerWaits.mock.calls).toEqual([[f.run.id]]);
+    expect(resolvePeerWaits).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+    reconciler.dispose();
+  }
+});

@@ -79,6 +79,9 @@ export { HELD_HUMAN_INPUT_RECHECK_MS } from './run/input-delivery.ts';
 export { WORKER_FALLBACK_QUESTION, WORKER_FALLBACK_HEADER } from './run/worker-questions.ts';
 export { AUTONOMOUS_NUDGE, NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE, COMPLETION_NUDGE_NOTE };
 
+/** Bounded FIFO size of recent non-worker `run.execution-ended` emissions per RunManager. */
+const MAX_PUBLISHED_EXECUTION_ENDS = 256;
+
 /**
  * The mini workflow engine: executes a `WorkflowDef` against a repo, one step
  * at a time, persisting every event to the RunStore (which the SSE endpoints
@@ -142,8 +145,17 @@ export class RunManager {
     else this.#modules.familyReconciler.onDelegationRun(this.#store.getRun(run.id) ?? run, source);
   };
 
-  /** Last non-worker `run.execution-ended` emission per run, preventing duplicate publishes for the same execution state. */
+  /** Bounded FIFO cache of recent non-worker `run.execution-ended` emissions, preventing duplicate publishes without growing with history. */
   readonly #lastPublishedExecutionEnd = new Map<string, { revision: number; settled: boolean }>();
+
+  #rememberPublishedExecutionEnd(runId: string, entry: { revision: number; settled: boolean }): void {
+    this.#lastPublishedExecutionEnd.delete(runId);
+    this.#lastPublishedExecutionEnd.set(runId, entry);
+    if (this.#lastPublishedExecutionEnd.size > MAX_PUBLISHED_EXECUTION_ENDS) {
+      const oldest = this.#lastPublishedExecutionEnd.keys().next().value;
+      if (oldest !== undefined) this.#lastPublishedExecutionEnd.delete(oldest);
+    }
+  }
 
   /** A run that ended releases its memory (hearsay-tools/squawk#2064); so does a deleted one. */
   readonly #releaseEndedRunMemory = (run: RunRecord): void => {
@@ -151,6 +163,7 @@ export class RunManager {
   };
   readonly #releaseDeletedRunMemory = (runId: string): void => {
     this.#lastPublishedExecutionEnd.delete(runId);
+    this.#modules.liveness.clear('execution-ended-retry', runId);
     this.#modules.memory.release(runId);
   };
   /** This manager's lifecycle subscriptions; dispose removes them. */
@@ -507,7 +520,11 @@ export class RunManager {
     this.#modules.line.forget(runId);
     this.#active.delete(runId);
     this.#store.runPins.unpin(runId, 'active');
-    this.#modules.runSettlement.afterDropActive(runId);
+    try {
+      this.#modules.runSettlement.afterDropActive(runId);
+    } catch (err) {
+      console.warn(`[hsq] post-session teardown failed for ${runId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
     // The session held the run's native subagents: an open subagent wait resolves interrupted (hearsay-tools/cezarion#2431).
     this.#modules.subagentWaits.afterSessionGone(runId, state);
     this.#finishNonWorkerExecution(runId);
@@ -520,7 +537,7 @@ export class RunManager {
     this.#finishNonWorkerExecution(run.id);
   }
 
-  /** Record the non-worker `executionEnded` marker after final autosave and publish `run.execution-ended` once. */
+  /** Durably commit the non-worker `executionEnded` marker after final autosave and publish `run.execution-ended` once. */
   #finishNonWorkerExecution(runId: string): void {
     if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return;
     const run = this.#store.getRun(runId);
@@ -531,11 +548,15 @@ export class RunManager {
     const settled = isTerminalStatus(run.status);
     const previous = this.#lastPublishedExecutionEnd.get(runId);
     if (previous && previous.revision === revision && previous.settled === settled) return;
-    if (run.executionEnded?.revision !== revision || (settled && previous && !previous.settled)) {
+    try {
       this.#store.updateRun(runId, { executionEnded: { revision, at: new Date().toISOString() } });
+    } catch (err) {
+      console.warn(`[hsq] executionEnded checkpoint failed for ${runId}; retrying in 1 second: ${err instanceof Error ? err.message : String(err)}`);
+      this.#modules.liveness.arm({ kind: 'execution-ended-retry', runId, delayMs: 1_000 }, () => this.#finishNonWorkerExecution(runId));
+      return;
     }
-    this.#store.persistence.flush();
-    this.#lastPublishedExecutionEnd.set(runId, { revision, settled });
+    this.#modules.liveness.clear('execution-ended-retry', runId);
+    this.#rememberPublishedExecutionEnd(runId, { revision, settled });
     this.#store.publishExecutionEnded(runId);
   }
 

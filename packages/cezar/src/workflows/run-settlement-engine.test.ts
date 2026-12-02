@@ -15,6 +15,7 @@ import type { RunLifecycleEvents } from '../runs/lifecycle.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import { worktreeDiff } from '../git-worktree.ts';
+import { deletionRefusal } from '../runs/removal-slots.ts';
 
 sealTestRunners();
 
@@ -22,6 +23,14 @@ vi.mock('../git-worktree.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../git-worktree.ts')>(),
   worktreeDiff: vi.fn(async () => 'a changed file'),
 }));
+
+vi.mock('../runs/removal-slots.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../runs/removal-slots.ts')>();
+  return {
+    ...actual,
+    deletionRefusal: vi.fn((...args: Parameters<typeof actual.deletionRefusal>) => actual.deletionRefusal(...args)),
+  };
+});
 
 /** Success settlement through the public manager: completion deferral, usage-limit holds and
  *  disposal cross RunFinish, the session and the manager. `run-settlement.test.ts` covers what
@@ -432,6 +441,104 @@ describe('successful run settlement on the engine', () => {
         expect(events).toHaveLength(2);
         expect(events[1]).toMatchObject({ runId: record.id, revision: 0, status: RUN_STATUS.done, settled: true });
       } finally {
+        stop();
+      }
+    });
+
+    it('retries and publishes run.execution-ended only after a failed executionEnded checkpoint succeeds', async () => {
+      const id = seed(true);
+      const { events, stop } = collectEnded(id);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const realCommit = store.persistence.commitIndex.bind(store.persistence);
+      let failedOnce = false;
+      const commitSpy = vi.spyOn(store.persistence, 'commitIndex').mockImplementation((input, ...rest) => {
+        const next = input.get(id);
+        if (!failedOnce && next?.executionEnded !== undefined) {
+          failedOnce = true;
+          throw new Error('injected: disk full');
+        }
+        return realCommit(input, ...rest);
+      });
+      try {
+        await settle(id, true);
+        expect(failedOnce).toBe(true);
+        expect(store.getRun(id)?.status).toBe(RUN_STATUS.done);
+        expect(store.getRun(id)?.executionEnded).toBeUndefined();
+        expect(events).toHaveLength(0);
+        expect(warn).toHaveBeenCalledOnce();
+
+        // Storage recovers: the 1 s liveness retry commits the marker and publishes once.
+        await waitForProduct(manager, store, () => events.length === 1);
+        expect(store.getRun(id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: id, revision: 0, status: RUN_STATUS.done, settled: true });
+      } finally {
+        commitSpy.mockRestore();
+        warn.mockRestore();
+        stop();
+      }
+    });
+
+    it('still publishes run.execution-ended and settles open peer requests when terminal scratch removal throws', async () => {
+      const sender = store.createRun({
+        title: 'peer sender',
+        workflow: 'quick-task',
+        task: 'await peer',
+        runner: 'claude',
+        steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+      });
+      setRunStatus(store, sender.id, RUN_STATUS.waiting, {
+        delegation: { role: 'root', permissions: [], receipts: [] },
+      });
+
+      const targetId = seed(false);
+      store.commitDelegation([
+        { id: targetId, delegation: { role: 'root', permissions: [], receipts: [] } },
+      ]);
+      const requestId = randomUUID();
+      store.commitConversation(sender.id, {
+        messages: [{
+          id: requestId,
+          relationship: 'peer',
+          kind: 'request',
+          senderRunId: sender.id,
+          recipientRunId: targetId,
+          text: 'need answer',
+          createdAt: NOW,
+          requestHash: 'a'.repeat(64),
+          state: 'accepted',
+        }],
+        outcomes: [],
+      });
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.mocked(deletionRefusal).mockImplementation(() => { throw new Error('injected: scratch gate exploded'); });
+      runnerHook.runner = {
+        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+        startSession: () => ({
+          open: false,
+          result: Promise.reject(new Error('session crashed')),
+          sendMessage: () => false, sendAgentMessage: () => false,
+          end: () => {}, interrupt: () => {},
+          discardQueuedMessages: () => {}, holdsHumanInput: () => false,
+        }),
+      };
+      const { events, stop } = collectEnded(targetId);
+      try {
+        await settle(targetId, false);
+        expect(store.getRun(targetId)?.status).toBe(RUN_STATUS.failed);
+        expect(store.getRun(targetId)?.executionEnded?.revision).toBe(1);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: targetId, revision: 1, status: RUN_STATUS.failed, settled: true });
+        expect(store.conversations.findOutcome(sender.id, requestId)).toMatchObject({
+          requestId,
+          status: RUN_STATUS.failed,
+        });
+        expect(warn).toHaveBeenCalled();
+      } finally {
+        vi.mocked(deletionRefusal).mockReset();
+        warn.mockRestore();
         stop();
       }
     });

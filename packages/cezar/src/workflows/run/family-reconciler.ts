@@ -64,7 +64,11 @@ export class FamilyReconciler {
       this.deferredReaps.add(runId);
       return;
     }
-    this.host.reapTerminalScratch(runId);
+    try {
+      this.host.reapTerminalScratch(runId);
+    } catch (err) {
+      console.warn(`[hsq] terminal scratch reap failed for ${runId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
     if (current.delegation && current.delegation.role !== 'invalid') {
       const reconciled = new Set<string>();
       for (const id of settledRunFamilies(this.context.store, current)) {

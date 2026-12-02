@@ -42,8 +42,12 @@ describe('workspace run feed beside a run manager (hearsay-tools/squawk#4030)', 
       const settled = store.getRun(run.id)!;
       expect(settled.status).toBe(RUN_STATUS.failed);
       expect(settled.waits ?? []).toEqual([]);
+      expect(settled.executionEnded?.revision).toBe(0);
+      const { executionEnded: _marker, ...beforeMarker } = settled;
+      const preMarker = JSON.stringify({ ...beforeMarker, project: 'boot' });
       const current = JSON.stringify({ ...settled, project: 'boot' });
-      expect(frames).toEqual([current, current]);
+      // Both status/cancel frames carry cancelled waits, followed by the durable executionEnded marker write.
+      expect(frames).toEqual([preMarker, preMarker, current]);
     } finally {
       await drainFixtureManagers(root);
       store.close();
