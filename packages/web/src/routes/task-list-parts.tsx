@@ -537,9 +537,11 @@ export function TaskHeaderStatus({
   return (
     <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {scope && !mountedWithoutScope ? (
-        <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
-          <span aria-hidden="true" className="text-soft-foreground">·</span>
+        <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground md:inline-flex">
           <span data-slot="tasks-project-scope">{scope}</span>
+          {children ? (
+            <span aria-hidden="true" data-slot="tasks-scope-separator" className="text-soft-foreground">·</span>
+          ) : null}
         </span>
       ) : null}
       {children}
