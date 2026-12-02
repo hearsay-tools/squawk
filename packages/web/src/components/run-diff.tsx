@@ -5,7 +5,7 @@ import { ChevronRightIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { queryKeys, useRunDiff, useRunResult } from '@/api/queries'
-import { StoredDiffBanner } from '@/components/stored-diff-banner'
+import { isWorktreeRemovedResult, StoredDiffBanner } from '@/components/stored-diff-banner'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { highlight, highlightSync, type SynToken } from '@/lib/highlighter'
@@ -37,6 +37,7 @@ interface StoredBannerMeta {
   observedAt: string
   headSha?: string | undefined
   truncated: boolean
+  worktreeRemoved: boolean
 }
 
 interface StoredDiffData {
@@ -54,16 +55,26 @@ function readStoredDiff(result: TaskResult | undefined): StoredDiffData | null {
       observedAt: result.observedAt,
       headSha: result.head.sha,
       truncated: result.diff.truncated || Boolean(result.diff.patchTruncated),
+      worktreeRemoved: isWorktreeRemovedResult(result),
     },
   }
 }
 
-function useRunDiffSource(runId: string, projectId?: string | undefined) {
+function useRunDiffSource(
+  runId: string,
+  projectId?: string | undefined,
+  resultVersion?: string | number | undefined,
+) {
   const diff = useRunDiff(runId, projectId)
   const liveFiles = useMemo(() => parseUnifiedDiff(diff.data ?? ''), [diff.data])
   const needsStoredFallback =
     diff.isError || (diff.isSuccess && liveFiles.length === 0 && isMissingWorktreeDiffText(diff.data))
-  const storedResult = useRunResult(runId, { includeDiff: true, projectId, enabled: needsStoredFallback })
+  const storedResult = useRunResult(runId, {
+    includeDiff: true,
+    projectId,
+    enabled: needsStoredFallback,
+    version: resultVersion,
+  })
   const stored = needsStoredFallback ? readStoredDiff(storedResult.data) : null
   const storedFiles = useMemo(() => (stored ? parseUnifiedDiff(stored.patch) : []), [stored])
 
@@ -78,7 +89,15 @@ function useRunDiffSource(runId: string, projectId?: string | undefined) {
   }
 }
 
-export function RunDiff({ runId, projectId }: { runId: string; projectId?: string | undefined }) {
+export function RunDiff({
+  runId,
+  projectId,
+  resultVersion,
+}: {
+  runId: string
+  projectId?: string | undefined
+  resultVersion?: string | number | undefined
+}) {
   const queryClient = useQueryClient()
   // Legacy parity (web/app.js: the review panel "(re)loads the diff on each entry"): both
   // consumers mount this exactly when the reader enters the surface — marking the cached diff
@@ -88,11 +107,11 @@ export function RunDiff({ runId, projectId }: { runId: string; projectId?: strin
     const key = projectId ? [projectId, 'runs', 'diff', runId] as const : queryKeys.runs.diff(runId)
     void queryClient.invalidateQueries({ queryKey: key })
     void queryClient.invalidateQueries({
-      queryKey: queryKeys.runs.result(runId, true, TASK_RESULT_DIFF_MAX_CHARS, projectId),
+      queryKey: queryKeys.runs.result(runId, true, TASK_RESULT_DIFF_MAX_CHARS, projectId, resultVersion),
     })
-  }, [projectId, queryClient, runId])
+  }, [projectId, queryClient, resultVersion, runId])
 
-  const source = useRunDiffSource(runId, projectId)
+  const source = useRunDiffSource(runId, projectId, resultVersion)
   const [showAllFiles, setShowAllFiles] = useState(false)
 
   if (source.pending) {

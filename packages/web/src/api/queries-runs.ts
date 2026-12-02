@@ -212,6 +212,13 @@ export function useRunChanges(id: string | undefined, live = false) {
   })
 }
 
+/** Revision/snapshot key for stored task results so re-execution and reclaim select a fresh cache entry. */
+export function runResultVersion(
+  run: Pick<RunRecord, 'executionRevision' | 'result' | 'worktreeReclaimedAt'>,
+): string {
+  return `${run.executionRevision ?? 0}:${run.result?.snapshotId ?? ''}:${run.worktreeReclaimedAt ?? ''}`
+}
+
 /** Read-only task result (`GET /runs/:id/result`), used for stored diffs after worktree removal. */
 export function useRunResult(
   id: string | undefined,

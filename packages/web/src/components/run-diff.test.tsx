@@ -63,10 +63,10 @@ function stubFetch(routes: Record<string, () => Response>): string[] {
   return paths
 }
 
-function renderRunDiff(props: { runId?: string; projectId?: string } = {}) {
+function renderRunDiff(props: { runId?: string; projectId?: string; resultVersion?: string | number } = {}) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <RunDiff runId={props.runId ?? 'r1'} projectId={props.projectId} />
+      <RunDiff runId={props.runId ?? 'r1'} projectId={props.projectId} resultVersion={props.resultVersion} />
     </QueryClientProvider>,
   )
 }
@@ -106,6 +106,9 @@ describe('RunDiff', () => {
     const banner = document.querySelector('[data-slot="stored-diff-note"]')
     expect(banner).not.toBeNull()
     expect(banner?.textContent).toContain('Stored snapshot')
+    expect(banner?.querySelector('[data-slot="stored-diff-summary"]')?.textContent).toBe(
+      'Worktree removed — read-only diff captured 5m ago.',
+    )
     expect(banner?.querySelector('time')?.getAttribute('dateTime')).toBe(OBSERVED_AT)
     expect(banner?.querySelector('time')?.textContent).toBe('5m ago')
     expect(banner?.querySelector('[data-slot="sha"]')?.textContent).toBe('HEAD 12345678')
@@ -180,5 +183,50 @@ describe('RunDiff', () => {
 
     await waitFor(() => expect(document.querySelector('[data-slot="diff-file"]')).not.toBeNull())
     expect(paths).toContain('/api/v1/p/proj-2/runs/r1/result?includeDiff=1&maxChars=200000')
+  })
+
+  it.each([
+    { label: 'live source with available workspace', overrides: { source: 'live' as const, workspace: { kind: 'owned' as const, state: 'available' as const, branch: 'cez/r1' } } },
+    { label: 'stored source with unavailable workspace', overrides: { source: 'stored' as const, workspace: { kind: 'owned' as const, state: 'unavailable' as const, branch: 'cez/r1' } } },
+  ])('uses neutral banner wording for $label instead of claiming worktree removal', async ({ overrides }) => {
+    stubFetch({
+      '/api/v1/runs/r1/diff': () => jsonResponse({ error: 'temporary git error' }, 500),
+      '/api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse(storedResult(overrides)),
+    })
+    renderRunDiff()
+
+    await waitFor(() => expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull())
+    const summary = document.querySelector('[data-slot="stored-diff-summary"]')?.textContent
+    expect(summary).toBe('Read-only diff captured 5m ago.')
+    expect(summary).not.toContain('Worktree removed')
+  })
+
+  it('refetches stored diff when resultVersion changes on a mounted RunDiff', async () => {
+    const rev1Patch = 'diff --git a/v1.ts b/v1.ts\n--- /dev/null\n+++ b/v1.ts\n@@ -0,0 +1 @@\n+first\n'
+    const rev2Patch = 'diff --git a/v2.ts b/v2.ts\n--- /dev/null\n+++ b/v2.ts\n@@ -0,0 +1 @@\n+second\n'
+    let activePatch = rev1Patch
+    stubFetch({
+      '/api/v1/runs/r1/diff': () =>
+        new Response('(no worktree — this task ran directly in the repo working tree)', { status: 200 }),
+      '/api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: activePatch.length, patch: activePatch, patchTruncated: false },
+        })),
+    })
+    const client = createQueryClient()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RunDiff runId="r1" resultVersion="0::" />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file-path"]')?.textContent).toBe('v1.ts'))
+    activePatch = rev2Patch
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <RunDiff runId="r1" resultVersion="1:snap-2:" />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file-path"]')?.textContent).toBe('v2.ts'))
   })
 })

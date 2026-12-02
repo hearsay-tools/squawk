@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { queryKeys, useHealth, useRepo, useRun, useRunChanges, useRunResult } from '@/api/queries'
+import { queryKeys, runResultVersion, useHealth, useRepo, useRun, useRunChanges, useRunResult } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode, type DiffProps } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
-import { StoredDiffBanner } from '@/components/stored-diff-banner'
+import { isWorktreeRemovedResult, StoredDiffBanner } from '@/components/stored-diff-banner'
 import { toast } from '@/components/ui/toaster'
 import { gitActionPolicy, type GitActionId } from '@/lib/git-actions'
 import { diffStatFromChanges, splitUnifiedDiff } from '@/lib/unified-diff'
@@ -138,7 +138,7 @@ function ChangesView({ run }: { run: ApiRun }) {
   }
 
   const files = stored.available ? stored.files : (changes.data?.files ?? [])
-  const stat = changes.data?.stat ?? stored.stat
+  const stat = stored.available ? stored.stat : changes.data?.stat
   const hasMarkdown = useMemo(() => files.some(canPreviewMarkdown), [files])
 
   // Phones force unified (the split toggle only exists ≥md); wrap is theirs to switch.
@@ -235,6 +235,7 @@ export function ChangesPane({ run, mode = 'unified', wrap = true, preview = fals
           observedAt={stored.observedAt}
           headSha={stored.headSha}
           truncated={stored.truncated}
+          worktreeRemoved={stored.worktreeRemoved}
           variant="bar"
         />
       ) : null}
@@ -267,12 +268,13 @@ interface StoredDiffState {
   observedAt: string | undefined
   headSha: string | undefined
   truncated: boolean
+  worktreeRemoved: boolean
   files: ChangedFile[]
   stat: DiffStat | undefined
 }
 
 function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
-  const version = `${run.executionRevision ?? 0}:${run.result?.snapshotId ?? ''}:${run.worktreeReclaimedAt ?? ''}`
+  const version = runResultVersion(run)
   const result = useRunResult(run.id, { includeDiff: true, enabled, version })
   const data = enabled ? result.data : undefined
   const patch = data?.diff.state === 'available' ? data.diff.patch : undefined
@@ -285,6 +287,7 @@ function useStoredDiffFallback(run: ApiRun, enabled: boolean): StoredDiffState {
     observedAt: data?.observedAt,
     headSha: data?.head.sha,
     truncated: data?.diff.state === 'available' ? data.diff.truncated || Boolean(data.diff.patchTruncated) : false,
+    worktreeRemoved: data ? isWorktreeRemovedResult(data) : false,
     files,
     stat,
   }

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { queryKeys } from '@/api/queries'
 import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
@@ -844,6 +845,9 @@ describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
     const banner = document.querySelector('[data-slot="stored-diff-note"]')
     expect(banner).not.toBeNull()
     expect(banner?.textContent).toContain('Stored snapshot')
+    expect(banner?.querySelector('[data-slot="stored-diff-summary"]')?.textContent).toContain(
+      'Worktree removed — read-only diff captured',
+    )
     expect(banner?.querySelector('time')?.getAttribute('dateTime')).toBe(RUN.createdAt)
     expect(banner?.querySelector('[data-slot="sha"]')?.textContent).toBe('HEAD abcdef12')
     expect(banner?.querySelector('[data-slot="sha"]')?.getAttribute('title')).toBe(HEAD_SHA)
@@ -983,5 +987,74 @@ describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
       </QueryClientProvider>,
     )
     await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="v2.ts"]')).not.toBeNull())
+  })
+
+  it('uses neutral banner wording in Changes when the fallback result does not confirm worktree deletion', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'git diff refused' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          source: 'live',
+          workspace: { kind: 'owned', state: 'available', branch: 'cez/abc12345' },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() => expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull())
+    const summary = document.querySelector('[data-slot="stored-diff-summary"]')?.textContent
+    expect(summary).toContain('Read-only diff captured')
+    expect(summary).not.toContain('Worktree removed')
+  })
+
+  it('selects stored stats instead of retained live /changes stats after a 409 refetch, including empty snapshots', async () => {
+    const oneLinePatch = 'diff --git a/only.ts b/only.ts\n--- /dev/null\n+++ b/only.ts\n@@ -0,0 +1 @@\n+one\n'
+    let changesStatus: 'live' | 'refused' = 'live'
+    let storedPatch = oneLinePatch
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () =>
+        changesStatus === 'live'
+          ? jsonResponse(CHANGES)
+          : jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: storedPatch.length, patch: storedPatch, patchTruncated: false },
+        })),
+    })
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <Routes>
+            <Route path="/tasks/:id/changes" element={<TaskChangesRoute />} />
+          </Routes>
+          <Toaster />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('+5'))
+    expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('−1')
+
+    // Refetch fails with 409 while TanStack Query retains earlier `changes.data`: toolbar must show stored stat (+1 −0).
+    changesStatus = 'refused'
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.runs.changes('r1') })
+    })
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="only.ts"]')).not.toBeNull())
+    await waitFor(() => {
+      const text = document.querySelector('[data-slot="changes-stat"]')?.textContent ?? ''
+      expect(text).toContain('+1')
+      expect(text).not.toContain('+5')
+    })
+
+    // An empty stored snapshot must also clear the stale live stat instead of falling back to retained changes.data.
+    storedPatch = ''
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.runs.all })
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes recorded in stored snapshot' })).toBeTruthy(),
+    )
+    expect(document.querySelector('[data-slot="changes-stat"]')).toBeNull()
   })
 })
