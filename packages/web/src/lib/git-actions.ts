@@ -91,6 +91,14 @@ function pushAction(state: GitActionState): GitAction {
   return { id: 'push', label: 'Push', enabled: true }
 }
 
+/** Why the forge cannot open a draft PR, or undefined when it can. The review strip's Draft PR
+ *  reads it too, so it explains the same refusal before the click (hearsay-tools/squawk#4665). */
+export function draftPrForgeReason(forge: ForgeInfo | null): string | undefined {
+  if (forge === null) return 'Draft PR unavailable — no supported forge remote (GitHub) detected'
+  if (!forge.available) return `Draft PR unavailable — ${forge.reason ?? 'the forge is unreachable'}`
+  return undefined
+}
+
 function createPrAction(state: GitActionState): GitAction {
   const disabled = (reason: string): GitAction => ({
     id: 'create-pr',
@@ -101,12 +109,8 @@ function createPrAction(state: GitActionState): GitAction {
   if (!state.hasWorktree || state.branch === undefined) {
     return disabled(`Draft PR unavailable — ${NO_WORKTREE_REASON}`)
   }
-  if (state.forge === null) {
-    return disabled('Draft PR unavailable — no supported forge remote (GitHub) detected')
-  }
-  if (!state.forge.available) {
-    return disabled(`Draft PR unavailable — ${state.forge.reason ?? 'the forge is unreachable'}`)
-  }
+  const forgeReason = draftPrForgeReason(state.forge)
+  if (forgeReason !== undefined) return disabled(forgeReason)
   // The server refuses `POST /pr` while the engine owns the run and on a usage-limit hold —
   // mirror both here rather than letting the click discover the 409.
   if (isUsageLimitHold(state.run)) {

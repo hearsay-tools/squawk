@@ -248,9 +248,12 @@ function DesktopHeaderStatus({
         dot={attention.tone}
         shape={attention.shape}
         pulse={attention.pulse && !hostOffline}
-        className="min-h-9 gap-2 border border-border bg-card px-3 py-1 text-[12px] text-foreground shadow-xs"
+        className="min-h-9 gap-1.5 border border-border bg-card px-3 py-1 text-[12px] text-foreground shadow-xs"
       >
         {statusLineText(statusLine)}
+        {/* The trigger's chevron room, so the chip is never narrower than the trigger and the
+            title wraps at the same width on every tab. */}
+        <span aria-hidden="true" data-slot="run-status-chevron-room" className="ms-0.5 size-3.5 shrink-0" />
       </Pill>
     </span>
   )
