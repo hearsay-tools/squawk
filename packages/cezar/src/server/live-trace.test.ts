@@ -78,10 +78,10 @@ describe('createLiveTrace', () => {
     const trace = createLiveTrace({ HSQ_LIVE_TRACE: file }, () => undefined, 250)!;
     for (let index = 0; index < 12; index += 1) trace.record('attach', `topic-${index}`, { client: index });
     // Once the first file's stream has closed, the next event switches back to it and writes.
-    await vi.waitFor(() => {
+    await vi.waitFor(() => { // bound: a closed file stream takes milliseconds; 5 s only ends a hang.
       trace.record('attach', 'late', { client: 99 });
       expect(readFileSync(file, 'utf8')).toContain('"late"');
-    }, { timeout: 5_000 }); // bound: a closed file stream takes milliseconds.
+    }, { timeout: 5_000 });
     await trace.close();
     const all = liveTraceFiles(file).flatMap(lines).sort((a, b) => (a.seq as number) - (b.seq as number));
     const firstLate = all.findIndex(line => line.topic === 'late');
