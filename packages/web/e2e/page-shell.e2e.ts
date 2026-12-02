@@ -32,7 +32,7 @@ const ROUTES = [
   { name: 'Reports', path: '/reports', scoped: true, template: 'Split' },
   { name: 'Workflows', path: '/workflows', scoped: true, template: 'Split' },
   { name: 'Git main', path: '/git', phoneQuery: '?view=repo', scoped: true, template: 'Split' },
-  { name: 'Agent config', path: '/settings/agent-config', scoped: true, template: 'Split' },
+  { name: 'Agent config', path: '/settings/agent-config', scoped: true, template: 'Form' },
   { name: 'New task', path: '/new', scoped: true, template: 'Form' },
   { name: 'Settings defaults', path: '/settings/agent-defaults', scoped: true, template: 'Form' },
   { name: 'Activity', path: '/activity', scoped: true, template: 'Board' },
