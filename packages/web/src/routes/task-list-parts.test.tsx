@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TaskControlStrip, TaskColumnsPopover } from './task-list-parts'
+import { TaskControlStrip, TaskColumnsPopover, TaskHeaderStatus } from './task-list-parts'
 
 afterEach(cleanup)
 
@@ -65,5 +65,22 @@ describe('TaskColumnsPopover', () => {
     expect(reference.disabled).toBe(false)
     rerender(<TaskColumnsPopover {...props} expandedColumns={{ reference: false }} showReferences />)
     expect(reference.checked).toBe(false)
+  })
+})
+
+describe('TaskHeaderStatus separator', () => {
+  const separator = () => document.querySelector('[data-slot="tasks-scope-separator"]')
+
+  it('draws the dot after the scope, between the scope and the tabs, never before it', () => {
+    render(<TaskHeaderStatus scope="2 projects"><span>tabs</span></TaskHeaderStatus>)
+    const scope = document.querySelector('[data-slot="tasks-project-scope"]')
+    expect(scope?.nextElementSibling).toBe(separator())
+    expect(scope?.previousElementSibling).toBeNull()
+    expect(scope?.parentElement?.className).toContain('whitespace-nowrap')
+  })
+
+  it('draws no dot when nothing follows the scope', () => {
+    render(<TaskHeaderStatus scope="2 projects">{null}</TaskHeaderStatus>)
+    expect(separator()).toBeNull()
   })
 })
