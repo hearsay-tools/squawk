@@ -37,10 +37,13 @@ const DEFERRED_TURN_START_TOKEN = 'mock:deferred-turn-start';
 /** The step bound of each wait in the cell; the run's own signals end every wait. */
 const STEP_MS = 20_000;
 
-/** OMP admits a steer into its running turn and acknowledges it there. The deferred-start token
- *  keeps the follow-up out of that turn, so OMP queues it as its next prompt, whose acknowledgement
- *  the control holds (scripts/mock-omp-rpc.mjs). */
-const followUpText = (backend: string) => backend === 'omp' ? `${HELD_ACK} ${DEFERRED_TURN_START_TOKEN}` : HELD_ACK;
+/** Pi and OMP admit a steer into their running turn and acknowledge it there. Squawk reports
+ *  `turn.started` when it writes the opening prompt, before the wire starts that turn, so the
+ *  follow-up can reach the wire before or after its turn starts. The deferred-start token keeps
+ *  the follow-up out of that turn either way: the wire queues it as its next prompt, whose
+ *  acknowledgement the control holds (scripts/mock-pi-rpc.mjs, scripts/mock-omp-rpc.mjs). */
+const STEER_ADMITTING_WIRES = new Set(['pi', 'omp']);
+const followUpText = (backend: string) => STEER_ADMITTING_WIRES.has(backend) ? `${HELD_ACK} ${DEFERRED_TURN_START_TOKEN}` : HELD_ACK;
 
 type Fixture = { store: RunStore; manager: RunManager; runId: string };
 type Cell = { semaphore: WorkspaceSemaphore; clock: () => ReturnType<typeof observationClock>; state: () => activeRuns.ActiveRun };
