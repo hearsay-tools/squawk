@@ -281,7 +281,7 @@ function NotLandedActions({ entry, onDelete }: { entry: RepoBranchEntry; onDelet
         <DropdownMenuTrigger
           data-action="not-landed-more"
           aria-label={`More actions for ${entry.name}`}
-          className="flex size-8 shrink-0 items-center justify-center rounded-sm text-soft-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-11"
+          className="flex size-8 shrink-0 items-center justify-center rounded-sm text-soft-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-tap"
         >
           <EllipsisIcon aria-hidden="true" className="size-[14px]" />
         </DropdownMenuTrigger>
@@ -432,14 +432,14 @@ export function DeleteBranchDialog({ entry, onClose }: { entry: RepoBranchEntry 
             spellCheck={false}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
-            className="h-11 font-mono"
+            className="h-tap font-mono"
           />
         </form>
         <AlertDialogFooter>
-          <AlertDialogCancel className="h-11" disabled={remove.isPending}>Keep it</AlertDialogCancel>
+          <AlertDialogCancel className="h-tap" disabled={remove.isPending}>Keep it</AlertDialogCancel>
           <AlertDialogAction
             data-action="delete-branch-confirm"
-            className="h-11 bg-danger text-danger-foreground hover:brightness-[0.96]"
+            className="h-tap bg-danger text-danger-foreground hover:brightness-[0.96]"
             disabled={!matches || remove.isPending}
             onClick={(event) => {
               event.preventDefault()

@@ -54,8 +54,8 @@ export function OriginFilter({
             onClick={() => onChange(option.value)}
             className={cn(
               compact
-                ? 'inline-flex min-h-11 items-center gap-1 rounded-sm px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground md:min-h-0 md:h-8'
-                : 'inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground',
+                ? 'inline-flex min-h-tap items-center gap-1 rounded-sm px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground md:min-h-0 md:h-8'
+                : 'inline-flex min-h-tap items-center gap-1.5 rounded-full border border-border px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground',
               pressed && (compact ? 'bg-accent-strong/15 text-accent-text' : 'border-accent-strong bg-accent-strong/10 text-accent-text'),
             )}
           >
@@ -179,7 +179,7 @@ export function StatusGroupSection({
           // The sidebar's `Finished 3` grammar, plus the one fact the dot's colour carries.
           aria-label={`${label} ${count}${tone === 'danger' ? ', contains failed tasks' : ''}`}
           onClick={onToggle}
-          className="inline-flex min-h-11 items-center gap-2 rounded-md pr-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
+          className="inline-flex min-h-tap items-center gap-2 rounded-md pr-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
         >
           <Disclosure className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <StatusDot tone={tone} role="img" aria-label={headingDotLabel(label, tone)} title={headingDotLabel(label, tone)} />

@@ -361,7 +361,7 @@ function ActivityHeader({
       aria-label={activityLabel(run, identity, activity, summaryReferences, open)}
       onClick={onToggle}
       // Folded, the row holds five values; 8px gaps leave a phone's status whole beside the step.
-      className={cn('flex min-h-11 w-full min-w-0 items-center px-3.5 py-2 text-start text-[14px] hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring', open ? 'gap-2.5' : 'gap-2')}
+      className={cn('flex min-h-tap w-full min-w-0 items-center px-3.5 py-2 text-start text-[14px] hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring', open ? 'gap-2.5' : 'gap-2')}
     >
       <LayersIcon aria-hidden className="size-4 shrink-0 text-accent-text" />
       {/* "Activity", not "Session activity": the whole page is the session, and the shorter
@@ -687,7 +687,7 @@ function AgentDetails({ run, tokens, cost }: { run: ApiRun; tokens: ReactNode; c
  *  the capability off it would land on the disabled `/automations` state. */
 function AutomationOrigin({ run, available }: { run: ApiRun; available: boolean }) {
   if (!run.automation) return null
-  const className = 'inline-flex min-h-11 items-center rounded-sm text-[13px] font-medium md:min-h-8'
+  const className = 'inline-flex min-h-tap items-center rounded-sm text-[13px] font-medium md:min-h-8'
   return (
     <p className="mt-2 text-[13px] text-muted-foreground">
       Launched by{' '}

@@ -134,7 +134,7 @@ export function WorkerActivitySection({ run, open, onToggle }: { run: ApiRun; op
                   <Link
                     to={`/tasks/${id}`}
                     aria-label={`Worker task ${id}`}
-                    className="group flex min-h-11 min-w-0 items-center gap-2.5 rounded-md px-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="group flex min-h-tap min-w-0 items-center gap-2.5 rounded-md px-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <WorkerGlyph status={worker?.status} />
                     <span className="min-w-0 flex-1">

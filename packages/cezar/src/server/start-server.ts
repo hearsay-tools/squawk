@@ -13,6 +13,7 @@ import { getBranchHead } from '../core/git.ts';
 import { loadConfig } from '../config.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { armPreview, projectWarmupEnabled, sweepRegisteredPreviewLeftovers } from './project-context.ts';
+import { createLiveTrace } from './live-trace.ts';
 import { createSocketHub, socketHubRoute } from './ws.ts';
 import { attachUpgradeRouter } from './upgrade-router.ts';
 import { createPreviewSockets } from './preview-sockets.ts';
@@ -29,7 +30,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
   // The subscription hub rides the same HTTP server (one port, zero config):
   // createApp registers the topics, the `upgrade` hook below owns the socket.
-  const socketHub = deps.socketHub ?? createSocketHub();
+  const socketHub = deps.socketHub ?? createSocketHub({ trace: createLiveTrace() });
   // `cezar_preview_serve` refuses the cockpit's own port: the one the listener BOUND (`--port 0`).
   let listeningPort: number | undefined;
   const squawkPort = deps.squawkPort ?? (() => listeningPort);

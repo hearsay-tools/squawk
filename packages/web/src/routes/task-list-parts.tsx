@@ -61,7 +61,7 @@ export function fullTime(iso: string | undefined): string | undefined {
 
 /** A page-level view tab's classes: compact underline pill in Tier 1 on desktop, 44px touch target on mobile. */
 const VIEW_TAB =
-  'inline-flex min-h-11 max-md:min-w-11 max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  'inline-flex min-h-tap max-md:min-w-tap max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
 
 /** Active or Archived on a task list, with the number of tasks it holds. */
@@ -421,7 +421,7 @@ export function TaskControlStrip({
             aria-label={searchLabel}
             ref={searchRef}
             className={cn(
-              'h-11 w-full rounded-md border border-input bg-card pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]',
+              'h-tap w-full rounded-md border border-input bg-card pl-8 text-base text-foreground outline-none placeholder:text-soft-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:text-[13px]',
               query ? 'pr-11 md:pr-9' : 'pr-3',
             )}
           />
@@ -434,7 +434,7 @@ export function TaskControlStrip({
                 onQueryChange('')
                 searchRef.current?.focus()
               }}
-              className="absolute top-1/2 right-0 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-soft-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:size-9"
+              className="absolute top-1/2 right-0 flex size-tap -translate-y-1/2 items-center justify-center rounded-md text-soft-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:size-9"
             >
               <XIcon className="size-3.5" aria-hidden="true" />
             </button>
@@ -531,15 +531,17 @@ export function TaskHeaderStatus({
     return () => clearTimeout(timer)
   }, [scopePending, mountedWithoutScope])
   if (scopePending && !mountedWithoutScope) {
-    return <div data-slot="tasks-header-status" aria-busy="true" className="min-h-11 md:min-h-8" />
+    return <div data-slot="tasks-header-status" aria-busy="true" className="min-h-tap md:min-h-8" />
   }
   if (!scope && !mountedWithoutScope) setMountedWithoutScope(true)
   return (
     <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
       {scope && !mountedWithoutScope ? (
-        <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground md:inline-flex">
-          <span aria-hidden="true" className="text-soft-foreground">·</span>
+        <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground md:inline-flex">
           <span data-slot="tasks-project-scope">{scope}</span>
+          {children ? (
+            <span aria-hidden="true" data-slot="tasks-scope-separator" className="text-soft-foreground">·</span>
+          ) : null}
         </span>
       ) : null}
       {children}

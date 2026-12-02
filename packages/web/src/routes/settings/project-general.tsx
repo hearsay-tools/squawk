@@ -75,7 +75,7 @@ export function ProjectGeneral() {
 
   return (
     <div data-slot="project-general" className="flex w-full flex-col gap-5">
-      <section className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 [&_select]:min-h-11 [&_select]:w-full">
+      <section className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 [&_select]:min-h-tap [&_select]:w-full">
       <h2 className="text-lg font-semibold">General</h2>
       <ProjectFolderField />
       <ProjectFacts project={project} />

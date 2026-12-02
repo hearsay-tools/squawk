@@ -13,7 +13,7 @@ export function ChipButton({ pressed, onClick, disabled, children }: { pressed: 
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'inline-flex min-h-11 items-center justify-center rounded-md border px-3.5 text-[13px] font-medium transition-colors outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex min-h-tap items-center justify-center rounded-md border px-3.5 text-[13px] font-medium transition-colors outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
         pressed
           ? 'border-border bg-card font-semibold text-foreground shadow-xs'
           : 'border-transparent bg-transparent text-muted-foreground hover:text-foreground',

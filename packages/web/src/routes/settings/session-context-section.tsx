@@ -335,7 +335,7 @@ function ScopeTabs({
             data-scope={value}
             onClick={() => onScope(value)}
             className={cn(
-              'flex min-h-11 flex-1 items-center justify-center gap-2 border-b-2 border-transparent px-3 py-3 text-[13px] leading-5 font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring',
+              'flex min-h-tap flex-1 items-center justify-center gap-2 border-b-2 border-transparent px-3 py-3 text-[13px] leading-5 font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring',
               selected && 'border-accent-strong bg-card text-foreground',
             )}
           >
@@ -483,7 +483,7 @@ function PaneTabs({ pane, onPane }: { pane: Pane; onPane: (pane: Pane) => void }
           data-pane={value}
           aria-selected={pane === value}
           onClick={() => onPane(value)}
-          className={cn('min-h-11 flex-1 text-[13px] capitalize text-muted-foreground', pane === value && 'bg-muted text-foreground')}
+          className={cn('min-h-tap flex-1 text-[13px] capitalize text-muted-foreground', pane === value && 'bg-muted text-foreground')}
         >
           {value}
         </button>
@@ -545,7 +545,7 @@ function ProblemList({ problems, onLine }: { problems: SessionContextProblem[]; 
                 type="button"
                 data-slot="session-context-line"
                 onClick={() => onLine(problem.line!)}
-                className="inline-flex min-h-11 items-center align-middle text-link-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring md:min-h-8"
+                className="inline-flex min-h-tap items-center align-middle text-link-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring md:min-h-8"
               >
                 Line {problem.line}
               </button>
@@ -570,7 +570,7 @@ function TokenChips({ onInsert }: { onInsert: (token: string) => void }) {
             key={token}
             type="button"
             onClick={() => onInsert(token)}
-            className="min-h-8 rounded-md bg-muted px-2 font-mono text-[12px] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+            className="min-h-8 rounded-md bg-muted px-2 font-mono text-[12px] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-tap"
           >
             {`{{${token.startsWith('file:') ? FILE_TOKEN_LABEL : token}}}`}
           </button>

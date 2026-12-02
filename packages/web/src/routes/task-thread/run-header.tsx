@@ -240,10 +240,20 @@ function DesktopHeaderStatus({
   hostOffline: boolean
 }) {
   if (isDesktop && desktopActivitySlot) return <>{desktopActivitySlot}</>
+  // The same chip box as the Session tab's Activity trigger (hearsay-tools/squawk#4665), so the
+  // status keeps its height and place on every tab. It opens nothing here, so it has no chevron.
   return (
     <span data-slot="run-status-slot" className="hidden">
-      <Pill dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline}>
+      <Pill
+        dot={attention.tone}
+        shape={attention.shape}
+        pulse={attention.pulse && !hostOffline}
+        className="min-h-9 gap-1.5 border border-border bg-card px-3 py-1 text-[12px] text-foreground shadow-xs"
+      >
         {statusLineText(statusLine)}
+        {/* The trigger's chevron room, so the chip is never narrower than the trigger and the
+            title wraps at the same width on every tab. */}
+        <span aria-hidden="true" data-slot="run-status-chevron-room" className="ms-0.5 size-3.5 shrink-0" />
       </Pill>
     </span>
   )
@@ -313,8 +323,11 @@ function MobileStatusLine({ run, statusLine, activityTrigger, hostOffline }: {
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
  *  which can sit past the right edge of the sideways-scrolling row. */
-function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop }: {
+function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
   run: ApiRun
+  /** Tab-specific controls (Split view, Preview) at the row's end (hearsay-tools/squawk#4665): the
+   *  title row holds the same controls on every tab, so the title never changes width. */
+  actions?: ReactNode
   tab: RunTab
   activeItem: TaskItemTab | null
   inlineItemTabs: TaskItemTab[]
@@ -352,7 +365,7 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
       data-phone-bar={phoneBar || undefined}
       data-overflow-end={overflowEnd || undefined}
       className={cn(
-        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-11 max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
+        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
         phoneBar ? 'mt-0' : 'mt-3',
       )}
     >
@@ -392,7 +405,7 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
           <DropdownMenuTrigger
             data-slot="run-tabs-more"
             aria-label={`${overflowItemTabs.length} more linked items`}
-            className="-mb-px flex h-8 items-center rounded-t-md border-b-2 border-transparent px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-11 max-md:px-3.5 max-md:text-[13.5px]"
+            className="-mb-px flex h-8 items-center rounded-t-md border-b-2 border-transparent px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-tap max-md:px-3.5 max-md:text-[13.5px]"
           >
             +{overflowItemTabs.length}
           </DropdownMenuTrigger>
@@ -406,6 +419,11 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+      ) : null}
+      {actions ? (
+        <span data-slot="run-tab-actions" className="ml-auto flex shrink-0 items-center gap-2.5 self-center">
+          {actions}
+        </span>
       ) : null}
     </div>
   )
@@ -532,8 +550,6 @@ export function RunHeader({
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}
-              <SplitViewToggle tab={tab} />
-              {previewToggle}
               <HandoffAction run={run} />
               {actionsKebab}
             </span>
@@ -548,6 +564,7 @@ export function RunHeader({
           overflowItemTabs={overflowItemTabs}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
+          actions={barSlot ? null : <><SplitViewToggle tab={tab} />{previewToggle}</>}
         />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}
@@ -754,7 +771,7 @@ function ActionsKebab({
       >
         <DropdownMenuLabel className="px-2 py-3 text-[12px] font-normal text-muted-foreground">TASK ACTIONS</DropdownMenuLabel>
         {onRename ? (
-          <DropdownMenuItem data-action="rename-task" className="min-h-11" onSelect={() => { renameRequested.current = true }}>
+          <DropdownMenuItem data-action="rename-task" className="min-h-tap" onSelect={() => { renameRequested.current = true }}>
             <PencilIcon aria-hidden="true" /> Rename
           </DropdownMenuItem>
         ) : null}
@@ -777,7 +794,7 @@ function ActionsKebab({
         {flags.pin ? (
           <DropdownMenuCheckboxItem
             data-slot="pin-run"
-            className="min-h-11"
+            className="min-h-tap"
             checked={Boolean(run.pinned)}
             disabled={actions.pin.isPending}
             onCheckedChange={() => actions.pin.mutate()}
@@ -789,11 +806,11 @@ function ActionsKebab({
         {desktop ? null : <HandoffMenuItems handoff={handoff} />}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">AFTER DONE</DropdownMenuLabel>
-        <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-11" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}
+        <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-tap" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}
           onCheckedChange={(archiveWhenDone) => completionPatch.mutate({ archiveWhenDone }, { onError: error => toast(error.message, { tone: 'danger' }) })}>
           Archive when Done
         </DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem data-slot="auto-merge-pr" className="min-h-11" checked={run.autoMergePr === true} disabled={completionPatch.isPending}
+        <DropdownMenuCheckboxItem data-slot="auto-merge-pr" className="min-h-tap" checked={run.autoMergePr === true} disabled={completionPatch.isPending}
           aria-describedby={completionHelpId}
           onCheckedChange={(autoMergePr) => completionPatch.mutate({ autoMergePr }, { onError: error => toast(error.message, { tone: 'danger' }) })}>
           Auto-merge PR
@@ -825,7 +842,7 @@ function TaskAccessItems({ run, patch }: { run: ApiRun; patch: ReturnType<typeof
     <>
       <DropdownMenuSeparator />
       <DropdownMenuLabel className="text-xs text-muted-foreground">TASK ACCESS</DropdownMenuLabel>
-      <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-11" checked={workersAllowed(run)} disabled={patch.isPending}
+      <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-tap" checked={workersAllowed(run)} disabled={patch.isPending}
         aria-describedby={`${workersHelpId} ${sessionHelpId}`}
         onCheckedChange={(allowWorkers) => patch.mutate({ allowWorkers }, { onError })}>
         Allow Squawk workers
@@ -833,7 +850,7 @@ function TaskAccessItems({ run, patch }: { run: ApiRun; patch: ReturnType<typeof
       <p id={workersHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
         Agents in this task can start Squawk workers. Each worker is a separate paid agent session. Worker limits cap resources, not spending.
       </p>
-      <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-11" checked={messagingAllowed(run)} disabled={patch.isPending}
+      <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-tap" checked={messagingAllowed(run)} disabled={patch.isPending}
         aria-describedby={`${messagingHelpId} ${sessionHelpId}`}
         onCheckedChange={(allowMessaging) => patch.mutate({ allowMessaging }, { onError })}>
         Allow task messaging

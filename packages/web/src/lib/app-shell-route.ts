@@ -1,5 +1,16 @@
+import { matchPath } from 'react-router'
+
 import { activeNavItem, activeNavPath, isPushedGitScreen, isPushedRoute, type NavItem } from '@/components/nav-items'
 import { pathnameProjectId, stripProjectPrefix } from '@/lib/project-router'
+
+/** True when `pathname` matches a task's Session route (`/tasks/:id` or `/p/:projectId/tasks/:id`),
+ *  using React Router's own matcher so case differences and extra trailing slashes agree with routing. */
+export function isTaskSessionPathname(pathname: string): boolean {
+  return (
+    matchPath({ path: '/tasks/:id', end: true }, pathname) !== null ||
+    matchPath({ path: '/p/:projectId/tasks/:id', end: true }, pathname) !== null
+  )
+}
 
 /** The app shell's route-dependent choices: which nav item is active and which mobile chrome shows. */
 export type ShellRoute = {

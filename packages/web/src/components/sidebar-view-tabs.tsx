@@ -43,18 +43,18 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
       const Icon = item.icon
       const dot = item.to === '/' && needsYou && !active
       return <Tooltip key={item.to}><TooltipTrigger asChild><Link to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-current={active ? 'page' : undefined}
-        className={cn('relative flex h-[30px] min-w-0 items-center justify-center rounded-[7px] text-soft-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 max-md:min-w-11', active ? 'shrink-0 gap-1.5 bg-sidebar-row-selected px-[9px] text-[12px] font-semibold text-foreground' : 'w-7 shrink-0')}>
+        className={cn('relative flex h-[30px] min-w-0 items-center justify-center rounded-[7px] text-soft-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap max-md:min-w-tap', active ? 'shrink-0 gap-1.5 bg-sidebar-row-selected px-[9px] text-[12px] font-semibold text-foreground' : 'w-7 shrink-0')}>
         <span className="relative"><Icon className="size-[15px] shrink-0" aria-hidden="true" />{dot ? <span aria-label="Tasks need you" data-slot="nav-needs-you-dot" className="absolute -top-1 -right-1 size-[7px] rounded-full border-[1.5px] border-sidebar bg-pending-strong" /> : null}</span>
         {active ? <span className="truncate">{item.label}</span> : null}
       </Link></TooltipTrigger><TooltipContent side="bottom" sideOffset={6} style={{ pointerEvents: 'none' }}>{item.label}</TooltipContent></Tooltip>
     })}
     {overflow.length ? <DropdownMenu open={open} onOpenChange={setOpen}>
-      <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><button type="button" data-view-tab aria-label="More views" data-active={overflowActive ? 'true' : undefined} className={cn('relative flex h-[30px] w-7 shrink-0 items-center justify-center rounded-[7px] text-soft-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 max-md:min-w-11', (open || overflowActive) && 'bg-sidebar-row-selected text-foreground')}>
+      <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><button type="button" data-view-tab aria-label="More views" data-active={overflowActive ? 'true' : undefined} className={cn('relative flex h-[30px] w-7 shrink-0 items-center justify-center rounded-[7px] text-soft-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap max-md:min-w-tap', (open || overflowActive) && 'bg-sidebar-row-selected text-foreground')}>
         <EllipsisIcon className="size-[15px]" aria-hidden="true" />
       </button></DropdownMenuTrigger></TooltipTrigger><TooltipContent side="bottom" sideOffset={6} style={{ pointerEvents: 'none' }}>More views</TooltipContent></Tooltip>
       <DropdownMenuContent align="end" sideOffset={4} className="w-48 rounded-[10px] border-border bg-sidebar p-[5px] shadow-[0_10px_28px_#00000047]">
         {overflow.map(item => { const Icon = item.icon; const active = item.to === activeTo
-          return <DropdownMenuItem key={item.to} asChild className={cn('h-8 max-md:min-h-11 gap-2.5 rounded-md px-[9px] text-[13px] text-foreground focus:bg-sidebar-row-hover', active && 'bg-sidebar-row-selected font-medium')}>
+          return <DropdownMenuItem key={item.to} asChild className={cn('h-8 max-md:min-h-tap gap-2.5 rounded-md px-[9px] text-[13px] text-foreground focus:bg-sidebar-row-hover', active && 'bg-sidebar-row-selected font-medium')}>
             <Link to={item.to} onClick={onNavigate} aria-current={active ? 'page' : undefined}><Icon className="size-[15px] text-soft-foreground" />{item.label}</Link>
           </DropdownMenuItem>
         })}

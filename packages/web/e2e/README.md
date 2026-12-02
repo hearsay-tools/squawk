@@ -121,6 +121,21 @@ follows a dismissal.
 
 ## Diagnosing flake causes
 
+1. **Search the tracker first.** A flake that failed before may already have an issue, a
+   cause or a fix in review. Search open and closed issues and pull requests for the spec
+   and the failing test:
+   `gh search issues --repo hearsay-tools/squawk --include-prs "<spec name> <test name>"`.
+2. **Repeat the spec in CI when it does not reproduce locally.** A merge-queue flake can
+   need CI's load to show. Dispatch `repeat-e2e.yml` on your branch:
+   `gh workflow run repeat-e2e.yml --ref <branch> -f spec=<name>.e2e.ts -f count=10 -f slots=10`.
+   It runs the spec `count` times in each of `slots` parallel jobs (at most 30 and 20), and
+   it keeps going after a failed run. Add `-f preceding='<a>.e2e.ts <b>.e2e.ts'` (at most 8)
+   when the flake needs the specs a shard ran before it: they run first, in that order, in
+   each run. Each job uploads `repeat-e2e-slot-<n>`: one log per run and, for a failed
+   run, its failure bundles under `run-<n>/`. The step summary counts the failed runs per
+   job. A job fails when any of its runs failed.
+3. **Find the cause.** Use the failure bundles and the table below.
+
 | Cause | How to confirm it |
 | --- | --- |
 | A late mount shifts the layout under a click | Use the [hearsay-tools/cezarion#1255 probe](https://github.com/hearsay-tools/cezarion/issues/1255): gate the request that mounts the late piece, log `pointerdown`, `focusin` and `click` targets together with its mount time, and release the gate in each gap of the click sequence described below. Compare event targets with the intended target and its original centre. |
@@ -290,6 +305,26 @@ they are not an atomic snapshot of an earlier `evaluate()` result. Reuse labels 
 `folded` and `expanded` to distinguish states. Samples reset for each test and retry, and no
 layout file is written for tests that did not request measurements. Capture failures remain
 best-effort and never replace the assertion failure.
+
+For a test that waits on a live topic, name the topic and the REST route that answers the same
+state, before the waits:
+
+```ts
+browser.watchLiveTopic({ topic: 'home:recovery', restUrl: `${origin}/api/v1/home/recovery`, traceFile })
+```
+
+A failure bundle then also contains `live-topics.json`. For each watched topic it holds `rest`,
+the server's REST answer read from the test process; `page`, the page's own `fetch` of the same
+URL; and `trace`, the hub's last 100 lines for the topic and every `dropped` line, ordered by `seq`. The e2e servers
+write that trace because the fixtures set `HSQ_LIVE_TRACE`: the shared test env writes
+`.ai/qa/live-trace.ndjson` (the default `traceFile`), and a server from `fixtureServeEnv`
+writes `live-trace.ndjson` in its `.server-home`. Each line is one of `attach`,
+`snapshot-start`, `snapshot-sent` (with the publishes it released), `snapshot-failed`,
+`snapshot-discarded`, `publish` (with the clients it reached and those that held it),
+`detach` or `dropped` (how many lines a burst over the size limit lost), with the client number and a payload digest (`sha256`, `bytes`, a 200-character
+`preview`). Compare them: a REST answer and a trace `publish` with the new value, while the page
+shows the old one, point at the page; a `snapshot-sent` with an older digest after that
+`publish` points at the hub. Watches reset for each test.
 
 Read `probe.json` first. `target.count: 0` is a render that never happened; `count: 1` with
 `elementUnderCentre.coversTarget: true` is an overlay; `inViewport: false` is a scroll that

@@ -33,7 +33,7 @@ const FIXED_ROWS: readonly { to: string; label: string }[] = [
 const FLAG_ROWS: readonly string[] = ['/automations']
 
 const ROW_CLASS =
-  'flex h-[50px] min-h-11 w-full items-center gap-[14px] rounded-[10px] px-[10px] text-[14.5px] text-foreground hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
+  'flex h-[50px] min-h-tap w-full items-center gap-[14px] rounded-[10px] px-[10px] text-[14.5px] text-foreground hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
 
 export function MoreSheet({
   open,

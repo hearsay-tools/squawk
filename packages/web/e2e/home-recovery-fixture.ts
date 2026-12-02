@@ -55,6 +55,8 @@ export async function createHomeRecoveryFixture() {
     return {
       origin,
       project,
+      /** The server's live-topic trace, for `browser.watchLiveTopic`. */
+      liveTrace: env.HSQ_LIVE_TRACE!,
       control,
       legacyHash() {
         return readMigrationRecord(home)?.files.find(file => file.path === 'ui-state.json')?.hash

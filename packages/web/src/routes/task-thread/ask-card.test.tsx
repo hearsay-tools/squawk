@@ -360,7 +360,7 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
     const fileLink = within(contextRegion).getByRole('link', { name: 'decision' })
     expect(fileLink.getAttribute('href')).toBe(`/tasks/${activeRun.id}/files?path=%2Ftmp%2Fdecision.md`)
     const closeBtn = screen.getByRole('button', { name: 'Close' })
-    expect(closeBtn.className).toContain('size-11')
+    expect(closeBtn.className).toContain('size-tap')
     // Closing via Close restores focus to Show context while preserving selections.
     fireEvent.click(closeBtn)
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()

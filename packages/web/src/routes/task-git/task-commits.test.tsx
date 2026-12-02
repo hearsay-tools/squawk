@@ -195,6 +195,9 @@ describe('the task\'s selected file on the Commits tab', () => {
 
     await waitFor(() => expect(scrolled()).toEqual(['src/x.ts']))
     expect(document.querySelector('[data-slot="task-commit-file"][aria-current="true"]')?.textContent).toContain('src/x.ts')
+    // The name wraps only after its `/` (hearsay-tools/squawk#4665): one break point, at the separator.
+    const label = document.querySelector('[data-slot="task-commit-file"][aria-current="true"] [data-slot="path-label"]')!
+    expect(label.innerHTML).toBe('<span class="whitespace-nowrap">src/</span><wbr><span class="whitespace-nowrap">x.ts</span>')
   })
 
   it('stays at the top of a commit that does not touch the selected file', async () => {

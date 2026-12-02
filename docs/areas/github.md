@@ -40,6 +40,10 @@ wait to have the GitHub forge imports `features/github/built-in-forges.testkit.t
   (`server/forge-pr-states.ts`). Issue statuses stay unknown.
 - Draft PR (`server/draft-pr.ts`) saves, pushes, then calls the forge's `createPullRequest`.
   The run records the URL only when the forge's `parsePullRequestUrl` reads it back.
+  Before the click, the cockpit's Changes toolbar and review strip read the task project's
+  `forge` from `GET /api/v1/projects` (`useProjectForge`). Health's `forge` describes the boot
+  project only, so its availability applies to boot-project tasks alone. While the state is
+  unknown, Draft PR stays enabled and the server's 409 gives the reason.
 - Archive-on-merge asks each PR host's forge, one batch per host
   (`mergedPullRequestsByHost`). A host with no forge keeps its family visible. A
   `ForgeRateLimitedError` pauses the poller without a failure backoff.

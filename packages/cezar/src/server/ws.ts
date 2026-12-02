@@ -4,6 +4,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
+import type { LiveTrace } from './live-trace.ts';
 import type { UpgradeRoute } from './upgrade-router.ts';
 
 /**
@@ -129,16 +130,22 @@ interface ClientState {
    *  snapshot was read before them, so it must reach the client first: sent after a publish, it
    *  would replace newer data, and a deduplicating publisher never sends that data again. */
   held: Map<string, unknown[]>;
+  /** Names this connection in the live-topic trace. */
+  id: number;
 }
 
 export interface SocketHubOptions {
   /** Heartbeat interval override (ms). Defaults to `HEARTBEAT_MS`; tests set it
    *  small so reaping and the liveness beat are observable without a 30 s wait. */
   heartbeatMs?: number;
+  /** The opt-in live-topic trace (`HSQ_LIVE_TRACE`). The hub closes it on `close()`. */
+  trace?: LiveTrace | undefined;
 }
 
 export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
+  const trace = options.trace;
+  let nextClientId = 0;
   const topics = new Map<string, TopicState>();
   const families: TopicFamily[] = [];
   /** One resolution per concrete family name at a time, shared by its concurrent subscribers. */
@@ -160,24 +167,36 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
     state.subscribers.add(ws);
     const held: unknown[] = [];
     client.held.set(topic, held);
+    trace?.record('attach', topic, { client: client.id });
     if (state.stop === null) {
       state.stop = state.publisher.start((data) => {
+        // Only a trace collects who got the publish; without one the path allocates nothing extra.
+        const traced = trace ? { sent: [] as number[], held: [] as number[] } : undefined;
         for (const subscriber of state.subscribers) {
-          const pending = clients.get(subscriber)?.held.get(topic);
+          const subscriberState = clients.get(subscriber);
+          const pending = subscriberState?.held.get(topic);
           if (pending) pending.push(data);
           else send(subscriber, { type: 'event', topic, data });
+          if (traced && subscriberState) (pending ? traced.held : traced.sent).push(subscriberState.id);
         }
+        if (traced) trace?.record('publish', topic, { data, ...traced });
       });
     }
     // The immediate snapshot — async, so the socket or the subscription may be
     // gone by the time it resolves; both are re-checked. A failing snapshot is
     // dropped: the publishes held meanwhile, and the next publish, carry the news.
     const release = (snapshot: { data: unknown } | undefined): void => {
-      if (client.held.get(topic) !== held) return; // released, or subscribed again since
+      if (client.held.get(topic) !== held) {
+        trace?.record('snapshot-discarded', topic, { client: client.id });
+        return; // released, or subscribed again since
+      }
       client.held.delete(topic);
       if (snapshot) send(ws, { type: 'event', topic, data: snapshot.data });
       for (const data of held) send(ws, { type: 'event', topic, data });
+      if (snapshot) trace?.record('snapshot-sent', topic, { client: client.id, data: snapshot.data, released: held.length });
+      else trace?.record('snapshot-failed', topic, { client: client.id, released: held.length });
     };
+    trace?.record('snapshot-start', topic, { client: client.id });
     void state.publisher
       .snapshot()
       .then((data) => release({ data }), () => release(undefined));
@@ -248,6 +267,7 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
     client.pending.delete(topic); // a resolution still in flight attaches nothing now
     client.held.delete(topic);
     if (!client.topics.delete(topic)) return;
+    trace?.record('detach', topic, { client: client.id });
     const state = topics.get(topic);
     if (!state) return;
     state.subscribers.delete(ws);
@@ -297,7 +317,7 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
   wss.on('connection', (ws: WebSocket, _req: IncomingMessage, trusted?: boolean) => {
     // `trusted` is emitted by `handleUpgrade` from the upgrade verdict; default false is
     // the safe read for any path that reaches here without one.
-    const client: ClientState = { alive: true, topics: new Set(), pending: new Map(), trusted: trusted === true, held: new Map() };
+    const client: ClientState = { alive: true, topics: new Set(), pending: new Map(), trusted: trusted === true, held: new Map(), id: ++nextClientId };
     clients.set(ws, client);
     ws.on('pong', () => {
       client.alive = true;
@@ -373,6 +393,7 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
       wss.close();
       for (const listener of [...closeListeners]) listener();
       closeListeners.clear();
+      void trace?.close();
     },
 
     onClose(listener) {

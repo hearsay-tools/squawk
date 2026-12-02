@@ -931,7 +931,7 @@ export function JumpToLatestPill({ onJump, pendingQuestions = 0 }: { onJump: () 
       onClick={() => onJump()}
       // On a phone it is a round icon button at the end edge (hearsay-tools/squawk#4584); its
       // label stays its accessible name.
-      className="pointer-events-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-muted-foreground shadow-sm hover:text-foreground max-md:size-11 max-md:p-0"
+      className="pointer-events-auto inline-flex min-h-tap min-w-tap items-center justify-center gap-1.5 rounded-full border border-border bg-background px-3.5 text-xs font-medium text-muted-foreground shadow-sm hover:text-foreground max-md:size-tap max-md:p-0"
     >
       <ArrowDownIcon aria-hidden className="size-3.5 max-md:size-4" />
       <span className="max-md:sr-only">{jumpLabel(pendingQuestions)}</span>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
-import { queryKeys, runResultVersion, useHealth, useRepo, useRun, useRunChanges, useRunResult } from '@/api/queries'
+import { queryKeys, runResultVersion, useHealth, useProjectForge, useRepo, useRun, useRunChanges, useRunResult } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { addLineNote } from '../task-thread/line-notes'
 import { lastSessionId } from '../task-thread/run-actions'
+import { showsReviewGate } from '../task-thread/review-gate'
 import { RunHeader } from '../task-thread/run-header'
 import { ChangesTree } from './changes-tree'
 import { CommitDialog } from './commit-dialog'
@@ -55,6 +56,8 @@ function ChangesView({ run }: { run: ApiRun }) {
   // from `/api/health.repo`: health is bound to the boot folder, so a Squawk booted outside a git
   // repo reported no remote for every project (#791).
   const repo = useRepo()
+  // Draft PR reads the task's own project forge, not health's boot-project one (hearsay-tools/squawk#4684).
+  const projectForge = useProjectForge()
   // Poll while the run is active so writes appear as the agent makes them.
   const changes = useRunChanges(run.id, engineOwnsRun(run))
   const desktop = useIsDesktop()
@@ -112,10 +115,12 @@ function ChangesView({ run }: { run: ApiRun }) {
     branch: run.branch,
     changedFiles: changes.data?.stat.files,
     remote: repo.data?.info?.remote,
-    forge: health.data?.forge ?? null,
+    forge: projectForge.forge,
     localHandoff: health.data?.capabilities.localHandoff ?? false,
     hasSession: lastSessionId(run) !== undefined,
     prUrl: run.pullRequestUrl,
+    // The task layout pins the review strip under this tab on the same rule.
+    reviewStrip: showsReviewGate(run),
   })
 
   const onAction = (id: GitActionId) => {
@@ -150,7 +155,7 @@ function ChangesView({ run }: { run: ApiRun }) {
 
       <GitToolbar
         bar={bar}
-        healthReady={health.data !== undefined}
+        healthReady={health.data !== undefined && projectForge.ready}
         branch={run.branch}
         stat={stat}
         mode={effectiveMode}

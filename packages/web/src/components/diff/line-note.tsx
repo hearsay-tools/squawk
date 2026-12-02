@@ -102,11 +102,19 @@ export function useLineNotes(onNote: DiffProps['onNote']): LineNotes | undefined
   }
 }
 
-/** The classes a note button adds: a full touch target on a coarse pointer, and a ring. */
-export const NOTE_BUTTON_CLASS = cn(
-  'cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:text-foreground hover:underline',
+const NOTE_BUTTON_BASE = cn(
+  'cursor-pointer hover:text-foreground hover:underline',
   'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
 )
+
+/** The classes a note button adds: a full touch target on a coarse pointer, and a ring. */
+export const NOTE_BUTTON_CLASS = cn(NOTE_BUTTON_BASE, 'pointer-coarse:min-h-tap pointer-coarse:min-w-tap')
+
+/** A line-number note button (hearsay-tools/squawk#4666). On touch (a phone width or a coarse
+ *  pointer) `styles/accessibility.css` makes it 44px wide and at least 24px tall, not 44px: it
+ *  stretches to its code row, and a 44px row per code line left a phone a few lines above the
+ *  review strip (docs/areas/web-ui.md § Touch and phone rules). */
+export const NOTE_GUTTER_CLASS = NOTE_BUTTON_BASE
 
 /** The note box under a row: Save hands the note to the diff's consumer, Cancel drops it. */
 export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; draft: LineNoteDraft; notes: LineNotes }) {
@@ -143,7 +151,7 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
             notes.save(noteKey)
           }
         }}
-        className="min-h-11 text-base md:text-[13px]"
+        className="min-h-tap text-base md:text-[13px]"
       />
       <div className="flex justify-end gap-2">
         <Button

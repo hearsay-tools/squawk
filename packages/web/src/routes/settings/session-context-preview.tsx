@@ -99,7 +99,7 @@ function RoleRadios({ role, onRole }: { role: SessionContextRole; onRole: (role:
           data-slot="session-context-role"
           onClick={() => onRole(value)}
           className={cn(
-            'min-h-11 px-4 text-[13px] capitalize text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring',
+            'min-h-tap px-4 text-[13px] capitalize text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring',
             role === value && 'bg-muted text-foreground',
           )}
         >

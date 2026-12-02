@@ -18,6 +18,8 @@ import { matchesRunSearch, searchTokens, sqlPrefilterTokens } from '@open-mercat
 export interface ColdRunIndex {
   runs: RunSummary[];
   truncated: boolean;
+  /** True when reading the cold store or a fallback source failed. */
+  unreadable?: boolean;
 }
 
 /** How many archived root runs the run lists carry per project (#864): `GET /run-summaries?archived=recent`
@@ -40,8 +42,21 @@ export function readRunIndexFromDisk(
   dataDir: string,
   options: { handle?: RepoHandle | null | undefined; archivedWindow?: number; roots?: boolean } = {},
 ): ColdRunIndex {
-  return cachedRunIndex(dataDir, options, failed => readCold(dataDir, EMPTY,
-    (db) => readDatabase(db, dataDir, options), () => readLegacyIndex(dataDir, options, failed), failed));
+  let unreadable = false;
+  const index = cachedRunIndex(dataDir, options, (failed) => {
+    const onFailed = (): void => {
+      unreadable = true;
+      failed();
+    };
+    return readCold(
+      dataDir,
+      EMPTY,
+      (db) => readDatabase(db, dataDir, options),
+      () => readLegacyIndex(dataDir, options, onFailed),
+      onFailed,
+    );
+  });
+  return unreadable ? { ...index, unreadable: true } : index;
 }
 
 /**

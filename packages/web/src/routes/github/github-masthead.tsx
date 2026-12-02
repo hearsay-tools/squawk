@@ -38,7 +38,7 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
     secondaryActions: <GithubPageActions {...actions} />,
     headerExtra: listInUrl && n === undefined ? (
       <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center gap-3 md:hidden">
-        <Link to="/github" data-slot="gh-back-filters" className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <Link to="/github" data-slot="gh-back-filters" className="inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
           Back to filters
         </Link>

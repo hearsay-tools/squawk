@@ -41,7 +41,8 @@ export function GitToolbar({
   onAction,
 }: {
   bar: GitActionBar
-  /** The health input has reached this render, independently of action enablement. */
+  /** Health and the project registry (the forge inputs) have reached this render, independently
+   *  of action enablement. */
   healthReady?: boolean
   branch?: string | undefined
   stat?: DiffStat | undefined
@@ -61,7 +62,7 @@ export function GitToolbar({
     <div
       data-slot="git-toolbar"
       data-health-ready={healthReady}
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 md:px-9 [&_button:not([data-button-size])]:min-h-11"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-4 md:px-9 [&_button:not([data-button-size])]:min-h-tap"
     >
       <span className="flex min-w-0 items-center gap-2.5">
         {branch ? <BranchChip branch={branch} /> : null}

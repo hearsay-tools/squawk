@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { RunStatus } from '@open-mercato/cezar-api-client'
 
-import { gitActionPolicy, type GitActionState } from './git-actions'
+import { draftPrForgeReason, gitActionPolicy, projectForgeInfo, type GitActionState } from './git-actions'
 
 /**
  * The git action policy, pinned row by row. The toolbar renders whatever this function
@@ -54,6 +54,13 @@ describe('gitActionPolicy — slots', () => {
     })
     expect(bar.secondary.map((a) => a.id)).toEqual(['commit', 'push'])
     expect(bar.secondary.every((a) => a.id !== 'create-pr')).toBe(true)
+  })
+
+  it('leaves Draft PR to the review strip while the strip is on the page (hearsay-tools/squawk#4665)', () => {
+    const bar = gitActionPolicy(withState({ run: { status: RUN_STATUS.review }, reviewStrip: true }))
+    expect(bar.primary.id).toBe('commit')
+    expect(bar.secondary.map((a) => a.id)).toEqual(['push'])
+    expect(bar.menu.map((a) => a.id)).toEqual(['open-terminal'])
   })
 
   it('draws the primary as outline only while the run waits at review, where Accept is the CTA', () => {
@@ -150,6 +157,14 @@ describe('gitActionPolicy — create PR', () => {
     expect(action?.reason).toContain(phrase)
   })
 
+  // Unknown is not unavailable: the server's refusal on click says why (hearsay-tools/squawk#4684).
+  it.each<[string, Partial<GitActionState>]>([
+    ['the project forge is not known yet', { forge: undefined }],
+    ['the forge availability is not probed yet', { forge: { kind: 'github' } }],
+  ])('enabled while %s', (_, extra) => {
+    expect(find(withState(extra), 'create-pr')?.enabled).toBe(true)
+  })
+
   it.each<RunStatus>(['review', 'done', 'failed', 'cancelled'])('enabled once the run is %s', (status) => {
     expect(find(withState({ run: { status } }), 'create-pr')?.enabled).toBe(true)
   })
@@ -182,4 +197,39 @@ describe('gitActionPolicy — terminal handoff (localHandoff gate)', () => {
 
 it('omits terminal handoff when the runner has no interactive CLI', () => {
   expect(gitActionPolicy(withState({ cliHandoff: false })).menu).toEqual([])
+})
+
+/** hearsay-tools/squawk#4684: Draft PR reads the task's own project forge. Health's forge
+ *  describes the boot project only, so its availability applies there alone. */
+describe('projectForgeInfo — the task project decides Draft PR', () => {
+  const boot = { id: 'boot' }
+  const github = { id: 'web', forge: 'github' }
+  const signedOut = { kind: 'github', available: false, reason: 'gh is not logged in' }
+  const reasonFor = (...args: Parameters<typeof projectForgeInfo>) => draftPrForgeReason(projectForgeInfo(...args))
+
+  it('boot project without a forge, second project on GitHub', () => {
+    expect(reasonFor(boot, 'boot', null)).toContain('no supported forge remote')
+    expect(reasonFor(github, 'boot', null)).toBeUndefined()
+  })
+
+  it('and the reverse: boot project on GitHub, second project without a forge', () => {
+    const bootGithub = { id: 'boot', forge: 'github' }
+    const plain = { id: 'web' }
+    const healthForge = { kind: 'github', available: true }
+    expect(reasonFor(bootGithub, 'boot', healthForge)).toBeUndefined()
+    expect(reasonFor(plain, 'boot', healthForge)).toContain('no supported forge remote')
+  })
+
+  it("health's availability reaches the boot project only", () => {
+    expect(projectForgeInfo({ id: 'boot', forge: 'github' }, 'boot', signedOut)).toEqual(signedOut)
+    expect(projectForgeInfo(github, 'boot', signedOut)).toEqual({ kind: 'github' })
+  })
+
+  it('a health forge of another kind does not describe the project', () => {
+    expect(projectForgeInfo({ id: 'boot', forge: 'gitea' }, 'boot', signedOut)).toEqual({ kind: 'gitea' })
+  })
+
+  it('an unknown project is unknown, not forge-less', () => {
+    expect(projectForgeInfo(undefined, 'boot', null)).toBeUndefined()
+  })
 })

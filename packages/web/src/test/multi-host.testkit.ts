@@ -1,7 +1,8 @@
 import type {
   ApiRun, HealthResponse, HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState,
-  HostsListResponse, HostsProjectsResponse, HostsRunsIndexResponse, HostState, HostSummary,
-  ProjectListEntry, ProjectsResponse, RunSummary, WorkspaceUiState,
+  HostSignalsEntry, HostsListResponse, HostsProjectsResponse, HostsRunsIndexResponse,
+  HostsSignalsResponse, HostState, HostSummary, ProjectListEntry, ProjectSignalsRecord,
+  ProjectsResponse, RunSummary, WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
@@ -62,6 +63,20 @@ export const makeHostsProjectsResponse = (opts: {
     ...(opts.warning !== undefined ? { warning: opts.warning } : {}),
   }
 }
+
+export const makeHostsSignalsResponse = (opts: {
+  localKnown?: boolean
+  localSignals?: ProjectSignalsRecord
+  hosts?: HostSignalsEntry[]
+  warning?: string
+} = {}): HostsSignalsResponse => ({
+  local: {
+    known: opts.localKnown ?? true,
+    signals: opts.localSignals ?? {},
+  },
+  hosts: opts.hosts ?? [],
+  ...(opts.warning !== undefined ? { warning: opts.warning } : {}),
+})
 
 export const makeHealthResponse = (bootProject: string | null, preview = false): HealthResponse => ({
   version: '0.19.0',

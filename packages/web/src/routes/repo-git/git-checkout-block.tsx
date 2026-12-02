@@ -86,7 +86,7 @@ export function GitCheckoutBlock({ scope, repo, info, variant, onNavigate }: {
             className={cn(
               'group flex min-w-0 flex-1 items-center rounded-[4px] text-left outline-none focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60',
               size.branchRow,
-              variant === 'screen' && 'min-h-11',
+              variant === 'screen' && 'min-h-tap',
             )}
           >
             <GitBranchIcon aria-hidden="true" className={cn('shrink-0 text-muted-foreground', size.branchIcon)} />
@@ -250,9 +250,9 @@ export function PullConfirmDialog({ checkout, returnFocus }: {
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="h-11" disabled={checkout.pulling}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel className="h-tap" disabled={checkout.pulling}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            className="h-11"
+            className="h-tap"
             disabled={checkout.pulling || checkout.confirmation === null}
             onClick={(event) => {
               event.preventDefault()

@@ -1,4 +1,4 @@
-import type { ForgeInfo, RunRecord } from '@open-mercato/cezar-api-client'
+import type { ForgeInfo, ProjectListEntry, RunRecord } from '@open-mercato/cezar-api-client'
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 
@@ -30,10 +30,11 @@ export interface GitActionState {
   changedFiles?: number | undefined
   /** The repo's remote from `/api/health` (`repo.remote`); undefined when none configured. */
   remote?: string | undefined
-  /** `/api/v1/health` `forge` — null means no supported forge remote (plain-git features only).
-   *  The DTO rather than a local copy: `available` is OPTIONAL there (absent until the
-   *  availability probe warms), and re-declaring it here is what hid that. */
-  forge: ForgeInfo | null
+  /** The forge of the task's OWN project, from `projectForgeInfo` — null means no supported
+   *  forge remote (plain-git features only); undefined means not known yet, and the server's
+   *  refusal on click explains it. `available` is OPTIONAL in the DTO (absent until a probe
+   *  answers), and absent is not `false`. */
+  forge: ForgeInfo | null | undefined
   /** `/api/health` `capabilities.localHandoff`. False (or unknown) = hosted mode: local-
    *  machine actions are HIDDEN entirely, never shown disabled. */
   cliHandoff?: false | undefined
@@ -42,6 +43,9 @@ export interface GitActionState {
   hasSession: boolean
   /** The run's PR, once known — flips Draft PR into View PR. */
   prUrl?: string | undefined
+  /** The review strip shows on this page: it holds Draft PR, so the toolbar leaves it out and
+   *  the page shows one Draft PR control (hearsay-tools/squawk#4665). */
+  reviewStrip?: boolean | undefined
 }
 
 export type GitActionId = 'commit' | 'push' | 'create-pr' | 'view-pr' | 'open-terminal'
@@ -88,6 +92,32 @@ function pushAction(state: GitActionState): GitAction {
   return { id: 'push', label: 'Push', enabled: true }
 }
 
+/**
+ * The forge state of one project (hearsay-tools/squawk#4684). The project list entry names the
+ * forge of every registered project; `/api/v1/health` `forge` describes only the boot project,
+ * so its availability applies to a task in the boot project alone. Undefined while the project
+ * is unknown (list not loaded, or not registered).
+ */
+export function projectForgeInfo(
+  project: Pick<ProjectListEntry, 'id' | 'forge'> | undefined,
+  bootProject: string | null | undefined,
+  healthForge: ForgeInfo | null | undefined,
+): ForgeInfo | null | undefined {
+  if (project === undefined) return undefined
+  if (project.forge === undefined) return null
+  if (project.id === bootProject && healthForge?.kind === project.forge) return healthForge
+  return { kind: project.forge }
+}
+
+/** Why the forge cannot open a draft PR, or undefined when it can or when that is not known yet
+ *  (the server's refusal then says why). The review strip's Draft PR reads it too, so both
+ *  explain the same refusal before the click (hearsay-tools/squawk#4665). */
+export function draftPrForgeReason(forge: ForgeInfo | null | undefined): string | undefined {
+  if (forge === null) return 'Draft PR unavailable — no supported forge remote (GitHub) detected'
+  if (forge?.available === false) return `Draft PR unavailable — ${forge.reason ?? 'the forge is unreachable'}`
+  return undefined
+}
+
 function createPrAction(state: GitActionState): GitAction {
   const disabled = (reason: string): GitAction => ({
     id: 'create-pr',
@@ -98,12 +128,8 @@ function createPrAction(state: GitActionState): GitAction {
   if (!state.hasWorktree || state.branch === undefined) {
     return disabled(`Draft PR unavailable — ${NO_WORKTREE_REASON}`)
   }
-  if (state.forge === null) {
-    return disabled('Draft PR unavailable — no supported forge remote (GitHub) detected')
-  }
-  if (!state.forge.available) {
-    return disabled(`Draft PR unavailable — ${state.forge.reason ?? 'the forge is unreachable'}`)
-  }
+  const forgeReason = draftPrForgeReason(state.forge)
+  if (forgeReason !== undefined) return disabled(forgeReason)
   // The server refuses `POST /pr` while the engine owns the run and on a usage-limit hold —
   // mirror both here rather than letting the click discover the 409.
   if (isUsageLimitHold(state.run)) {
@@ -119,7 +145,8 @@ function createPrAction(state: GitActionState): GitAction {
  * The policy. Slots:
  *  - primary: **View PR** once a PR URL is known, otherwise **Commit** (the workhorse). It is
  *    drawn as an outline button while the run is at `review`, where Accept is the page's CTA.
- *  - secondary: **Push**, then **Draft PR** while there is no PR yet.
+ *  - secondary: **Push**, then **Draft PR** while there is no PR yet and the review strip,
+ *    which then holds Draft PR, is not on the page.
  *  - menu: **Open in terminal** (the open-in-cli session handoff) — present ONLY in local
  *    mode; hosted mode (`localHandoff: false`) hides it entirely, per the deployment-modes
  *    doctrine (hidden, not disabled — there is no "my machine" to explain a disable with).
@@ -131,7 +158,9 @@ export function gitActionPolicy(state: GitActionState): GitActionBar {
 
   const secondary: GitAction[] = state.prUrl
     ? [commitAction(state), pushAction(state)]
-    : [pushAction(state), createPrAction(state)]
+    : state.reviewStrip
+      ? [pushAction(state)]
+      : [pushAction(state), createPrAction(state)]
 
   const menu: GitAction[] = []
   if (state.localHandoff && state.cliHandoff !== false) {

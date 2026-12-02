@@ -21,6 +21,7 @@ import {
   LineNoteEditor,
   lineNoteAnchor,
   NOTE_BUTTON_CLASS,
+  NOTE_GUTTER_CLASS,
   noteAnchorKey,
   noteButtonLabel,
   useLineNotes,
@@ -410,7 +411,7 @@ function DiffFileCard({
             title={preview ? 'Show this file as a diff' : 'Preview this file as a document'}
             onClick={() => onPreviewChange(!preview)}
             className={cn(
-              'mr-1.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium max-md:h-11 max-md:px-3 pointer-coarse:h-11 pointer-coarse:px-3',
+              'mr-1.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium max-md:h-tap max-md:px-3 pointer-coarse:h-tap pointer-coarse:px-3',
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
               preview ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
             )}
@@ -686,7 +687,7 @@ function Gutter({ value, className, onNote }: { value: number | undefined; class
         onClick={() => onNote.notes.open(onNote.anchor)}
         // A button centres its content; a number belongs on its line's first row, as in the
         // plain column, so the content starts at the top.
-        className={cn('flex w-10 shrink-0 items-start justify-end pr-2 text-right text-muted-foreground tabular-nums select-none max-sm:w-7 max-sm:pr-1.5', NOTE_BUTTON_CLASS, className)}
+        className={cn('flex w-10 shrink-0 items-start justify-end pr-2 text-right text-muted-foreground tabular-nums select-none max-sm:w-7 max-sm:pr-1.5', NOTE_GUTTER_CLASS, className)}
       >
         {value}
       </button>

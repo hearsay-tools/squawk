@@ -41,7 +41,7 @@ interface PillProps {
 }
 
 const NO_WAITS: readonly PeerWait[] = []
-const PEER_LINK = 'relative z-[1] inline-flex min-h-11 items-center text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring'
+const PEER_LINK = 'relative z-[1] inline-flex min-h-tap items-center text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
 function WorkerDots({ task }: { task: ActivityRun }) {
   const live = task.workers.filter((worker) => isLiveStatus(worker.status))

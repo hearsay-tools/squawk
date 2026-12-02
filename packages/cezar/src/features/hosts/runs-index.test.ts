@@ -16,6 +16,7 @@ import {
   hostsChangedEventSchema,
   hostsRunsIndexResponseSchema,
   hostsRunsSearchResponseSchema,
+  hostsSignalsResponseSchema,
 } from '@open-mercato/cezar-contract/hosts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { Home } from '../../home/home.ts';
@@ -688,5 +689,68 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       if (server.listening) await server.shutdownForRestart();
       await remote.close();
     }
+  });
+
+  it('tracks incremental project signals in HostIndexStore and serves GET /api/v1/hosts/signals', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const store = new HostIndexStore('box-1');
+    store.replaceFromSnapshot(makeRunsIndexSnapshot({
+      runs: [
+        makeRunIndexEntry('p1', { id: 'r1', status: RUN_STATUS.running }),
+        makeRunIndexEntry('p1', { id: 'r2', status: RUN_STATUS.waiting }),
+        makeRunIndexEntry('p2', { id: 'r3', status: RUN_STATUS.done, finishedAt: '2026-11-30T11:00:00.000Z' }),
+      ],
+    }));
+    expect(store.getProjectSignals()).toEqual({
+      p1: { needsYou: 1, failedUnread: 0, inMotion: 1, finishedUnread: 0 },
+      p2: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 1 },
+    });
+
+    // Usage ticks do not alter signal counts.
+    store.applyUsage('p1', { r1: { cpuPct: 50, rssBytes: 1024, procCount: 1 } });
+    expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, failedUnread: 0, inMotion: 1, finishedUnread: 0 });
+
+    // Transitioning r1 running -> failed (unread) updates counts in place.
+    store.applyChange({
+      type: 'run',
+      project: 'p1',
+      seq: 2,
+      run: makeRunIndexEntry('p1', { id: 'r1', status: RUN_STATUS.failed, finishedAt: '2026-11-30T12:05:00.000Z' }),
+    });
+    expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, failedUnread: 1, inMotion: 0, finishedUnread: 0 });
+
+    // Deleting r2 and dropping p2 removes zero-count projects cleanly.
+    store.applyChange({ type: 'deleted', project: 'p1', seq: 3, id: 'r2' });
+    store.dropProject('p2');
+    expect(store.getProjectSignals()).toEqual({
+      p1: { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 0 },
+    });
+
+    // Manager + GET /api/v1/hosts/signals: connected/fresh host reports known=true + counts; stale/disconnected reports known=false + {}.
+    const { home, supervisor, transport, manager } = setupIndex();
+    addHost(home, { id: 'box-1', sshAlias: 'box-1', label: 'Box 1' });
+    addHost(home, { id: 'box-2', sshAlias: 'box-2', label: 'Box 2' });
+    transport.registerHost(40001, makeRunsIndexSnapshot({
+      runs: [makeRunIndexEntry('api', { id: 'r1', status: RUN_STATUS.waiting })],
+    }));
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 40001 });
+    await flushUntil(() => manager.getSnapshot().hosts[0]?.stale === false);
+
+    const { app } = createHostsTestApp(home, makeTempDir('hsq-signals-'), stores, {
+      supervisorManager: supervisor,
+      runsIndexManager: manager,
+    });
+    const freshBody = hostsSignalsResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/signals')).json());
+    expect(freshBody.local.known).toBe(true);
+    expect(freshBody.hosts).toEqual([
+      { id: 'box-1', state: 'connected', known: true, signals: { api: { needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 } } },
+      { id: 'box-2', state: 'unreachable', known: false, signals: {} },
+    ]);
+
+    // Disconnect box-1 -> known becomes false and stale counts are hidden.
+    supervisor.setState('box-1', 'unreachable');
+    const staleBody = hostsSignalsResponseSchema.parse(await (await apiRequest(app, '/api/v1/hosts/signals')).json());
+    expect(staleBody.hosts[0]).toEqual({ id: 'box-1', state: 'unreachable', known: false, signals: {} });
   });
 });

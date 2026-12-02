@@ -23,7 +23,7 @@ import { isOwnedWorker } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
 
 const menuClass = 'w-[228px] rounded-[10px] border-border bg-sidebar p-[5px] text-foreground shadow-[0_10px_28px_#00000047] motion-reduce:animate-none'
-const itemClass = 'h-8 gap-2.5 rounded-[6px] px-[9px] py-0 text-[13px] focus:bg-sidebar-row-hover focus:text-foreground [&_svg]:size-[15px] [&_svg]:text-soft-foreground focus:[&_svg]:text-foreground max-md:min-h-11'
+const itemClass = 'h-8 gap-2.5 rounded-[6px] px-[9px] py-0 text-[13px] focus:bg-sidebar-row-hover focus:text-foreground [&_svg]:size-[15px] [&_svg]:text-soft-foreground focus:[&_svg]:text-foreground max-md:min-h-tap'
 
 /** The open project's name, root and branch, read the way its sidebar header shows them: the
  * registry first, then the boot project's own repo (a task worktree is never registered). */
@@ -68,7 +68,7 @@ export function SidebarProjectHeader({ onNavigate }: { onNavigate?: (() => void)
         projectId={projectId}
         onNavigate={onNavigate}
         triggerRef={menuButtonRef}
-        triggerClassName="size-7 max-md:size-11"
+        triggerClassName="size-7 max-md:size-tap"
         align="start"
         alignOffset={menuOffset}
         onOpenChange={(open: boolean) => {

@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { useHostsRunsIndex, useMainHostsProjects } from '@/api/hosts'
+import { useHostsRunsIndex, useMainHostsProjects, useMainHostsSignals } from '@/api/hosts'
 import { useProjects, useRunsIndex } from '@/api/queries'
 import { runsIndexSync } from '@/api/runs-index-sync'
 import type { HostsRunsIndexResponse, ProjectListEntry, RunsIndexResponse } from '@open-mercato/cezar-api-client'
@@ -75,9 +75,12 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
     }
   }, [])
   const hostSignalsQuery = useHostsRunsIndex(hasRemoteHosts, selectHostSignals)
-  const hostSignals: HostSignalsSnapshot | null | undefined = hasRemoteHosts
-    ? (hostSignalsQuery.data ?? null)
-    : undefined
+  const prefixedHostSignalsQuery = useMainHostsSignals({ enabled: hostPrefixed })
+  const hostSignals: HostSignalsSnapshot | null | undefined = hostPrefixed
+    ? (prefixedHostSignalsQuery.data ?? null)
+    : hasRemoteHosts
+      ? (hostSignalsQuery.data ?? null)
+      : undefined
 
   // The stream patches the index row by row, and none of its frames fire when the registry
   // changes. A project registered (or cloned) with runs already on disk would show no signal until

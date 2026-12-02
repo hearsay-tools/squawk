@@ -155,7 +155,7 @@ function BranchPrChip({ pr }: { pr: BranchPr }) {
       <span>{pr.state}</span>
     </span>
   )
-  const box = 'inline-flex shrink-0 items-center rounded-[4px] max-md:min-h-11 no-hover:min-h-11'
+  const box = 'inline-flex shrink-0 items-center rounded-[4px] max-md:min-h-tap no-hover:min-h-tap'
   return isHttpUrl(pr.url) ? (
     <a
       href={pr.url}

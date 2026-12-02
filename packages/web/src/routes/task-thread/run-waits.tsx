@@ -157,7 +157,7 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
         <dt className="font-medium text-foreground">Pull request</dt><dd className="min-w-0">
         {isHttpUrl(wait.prUrl) ? (
           <a href={wait.prUrl} target="_blank" rel="noopener noreferrer"
-            className="inline-flex min-h-11 min-w-11 max-w-full items-center rounded-sm px-1 font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-muted">
+            className="inline-flex min-h-tap min-w-tap max-w-full items-center rounded-sm px-1 font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-muted">
             {prLabel}
           </a>
         ) : <span>{prLabel}</span>}

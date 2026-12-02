@@ -60,9 +60,9 @@ previous digest carried forward, by root cause. It checks each group against
 
 | Verdict | When |
 | --- | --- |
-| Act | One run lost more than 30 minutes to it, it gave a wrong result, it occurred in two or more runs, or it holds a `came back` finding |
+| Act | One run lost more than 30 minutes to it, it gave a wrong result, it occurred in two or more runs, or it holds a `came back` finding whose follow-up fix has not landed |
 | Watch | A first occurrence below that bar. The digest carries it forward with its count and first-seen date |
-| Drop | Already fixed or tracked, the run doing its job, or a watch item with no new occurrence in 30 days. A group with a `came back` finding is never dropped as fixed |
+| Drop | Already fixed or tracked, superseded or obsolete, the run doing its job, or a watch item with no new occurrence in 30 days. A group with a `came back` finding is dropped as fixed only once a follow-up pull request fixes it and no work remains |
 
 **Verification.** The digest checks every claim on current `main` before it
 groups or files it. It never takes a claim from a report alone:
@@ -106,8 +106,16 @@ keeps no state between digests and gives the same answer when it runs again.
 
 For each Act group, the digest names the smallest fix that removes the whole
 class, and places any new rule as
-[Where a new agent rule goes](#where-a-new-agent-rule-goes) says. It also lists
-the rules that the evidence shows are obsolete or duplicated.
+[Where a new agent rule goes](#where-a-new-agent-rule-goes) says. Before
+ranking, it prunes carried-forward Act groups (dropping fixed, tracked,
+superseded, or obsolete groups, merging duplicates, re-scoping partial fixes,
+and listing 1-run groups with no recurrence in 14+ days as `Prune candidates`).
+It also tracks all active **Owner actions** (items outside the repository, such
+as session or project prompts and host-level checks) and lists the `AGENTS.md`
+and docs rules that the evidence shows are obsolete or duplicated. Obsolete or
+duplicated rules are ranked by the score of their backing Act group (time lost
+× recurrence), or by recurrence and age for standalone rules with no backing
+Act group.
 
 The digest ranks the Act groups by time lost × recurrence: the minutes all the
 group's runs lost, times the number of runs. It recommends at most 5, from the
@@ -130,15 +138,22 @@ The digest writes three things:
 
 | Output | What it holds |
 | --- | --- |
-| A comment on the newest issue it reviewed | The full record. Every group with its verdict, evidence links, fix and destination in full, the recommended groups marked, the carried-forward Act groups, the whole watch list and each fix check result. It stands alone: it never says "unchanged" or points to an earlier digest instead of the content |
-| An HTML report, published with `hsq artifact publish` | One card per recommended group, in rank order: title, cost chips (runs, time lost), what happens, the fix, the destination, and the evidence links folded. Everything else is folded at the bottom. The report uses no scripts and no external resources |
+| A comment on the newest issue it reviewed | The full record. Every group with its verdict, evidence links, fix and destination in full, the recommended groups marked, the carried-forward Act groups, the pruning actions (drops, merges, re-scopes and prune candidates), all active Owner actions, the ranked obsolete or duplicated rules, the whole watch list and each fix check result. It stands alone: it never says "unchanged" or points to an earlier digest instead of the content |
+| An HTML report, published with `hsq artifact publish` | One card per recommended group, in rank order: title, cost chips (runs, time lost), what happens, the fix, the destination, and the evidence links folded. Visible sections show all active Owner actions and the top 5 obsolete or duplicated rules. Everything else (carried-forward Act groups, drops and pruning actions including prune candidates, the watch list and remaining obsolete or duplicated rules) is folded at the bottom. The report uses no scripts and no external resources |
 | A comment on each tracked issue that its evidence is new to | The new evidence links. The digest posts these without asking. An issue listed as "Close? (satisfied by <PR>)" gets none |
 
-Then it asks the owner through `cezar_ask`. The card lists the recommended
-groups as a short list and links the report. It also lists each
-"Close? (satisfied by <PR>)" issue. All groups are filed by default;
-the owner can leave some out, and a group left out carries forward. The digest
-files one issue per approved group:
+Then it asks the owner through `cezar_ask`. The card context lists the
+recommended groups as a short list, summarizes pruning drops/merges and
+`Prune candidates`, lists all active **Owner actions** (short one-line
+summaries), lists the **top 5 obsolete or duplicated rules** in rank order
+(noting the backing Act group or recurrence/age), lists each
+`"Close? (satisfied by <PR>)"` issue, and links the report. All recommended
+groups are filed by default; the owner can leave some out, and a group left out
+carries forward. For the top 5 obsolete or duplicated rules, the owner chooses
+which ones to file or fix now; any rule left out carries forward. The digest
+files one issue per approved group and per approved obsolete or duplicated rule
+not already covered by an approved group (including one backed by a
+carried-forward Act group outside the top 5):
 
 | Destination | Repository | Labels |
 | --- | --- | --- |
@@ -154,7 +169,10 @@ output is marked "unverified", and the issue asks the fix task to probe it first
 
 It then adds `friction-inbox-reviewed` to the issues it reviewed and closes
 them. The digest never implements a fix. `node .github/scripts/friction-policy.cjs`
-emits its definition, with its prompt, after the three handling polls.
+emits its definition, with its prompt, after the three handling polls. After
+prompt changes land on `main`, refresh the live `Friction — daily digest`
+automation definition from `node .github/scripts/friction-policy.cjs` as
+[Rollout](#rollout) describes.
 
 Issue Intake skips an issue opened with `friction-inbox`, so it gets no labels
 and is never closed as a duplicate of an earlier inbox issue.

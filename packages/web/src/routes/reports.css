@@ -3,16 +3,14 @@
 .reports-open::after { content: ''; position: absolute; inset: 0; }
 .reports-task { position: relative; z-index: 1; display: inline-flex; min-width: 0; max-width: 100%; align-items: center; }
 .reports-preview-btn { position: relative; z-index: 1; }
-/* Touch: each line is its own 44px target. The two boxes stack edge to edge and never overlap,
-   so a tap on the title never lands on the source-task link. The boxes replace the row's block
-   padding and line gap, and the icon moves down to the title's centre. */
+/* Touch: the whole row is the title's target (the title link's overlay), and the source-task link
+   is its own 44px box on the meta line. The task box starts below the title line, so a tap on the
+   title never lands on the task link, and it replaces the row's bottom padding and line gap, so the
+   row reads 14px / title / 14px / meta / 14px instead of two stacked 44px boxes. */
 @media (hover: none), (any-pointer: coarse), (max-width: 767px) {
-  .reports-row { padding-block: 0; }
+  .reports-row { padding-block: 14px 0; }
   .reports-lines { gap: 0; }
-  .reports-icon { margin-block-start: 14px; }
-  .reports-open { min-block-size: 44px; }
   .reports-task { min-block-size: 44px; }
-  .reports-preview-btn,
   [data-slot='reports-preview-open'] { min-block-size: 44px; min-inline-size: 44px; }
 }
 .reports-open:focus-visible { outline: 2px solid transparent; }

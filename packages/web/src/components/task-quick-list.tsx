@@ -109,10 +109,10 @@ export function TaskQuickList({
 
   return (
     <div data-slot="quick-list">
-      <div data-slot="quick-list-header" className="flex min-h-11 items-center gap-1.5 pr-[6px] pl-[10px] md:min-h-[26px]">
+      <div data-slot="quick-list-header" className="flex min-h-tap items-center gap-1.5 pr-[6px] pl-[10px] md:min-h-[26px]">
         <h2 className="text-[13px] font-semibold text-foreground">Tasks</h2>
         <span className="text-xs text-soft-foreground">{counts[view]}</span>
-        <Link to="/" onClick={onNavigate} className="ml-auto flex min-h-11 items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
+        <Link to="/" onClick={onNavigate} className="ml-auto flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
           All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
         </Link>
       </div>
@@ -347,7 +347,7 @@ function ViewTab({
       aria-pressed={isActive}
       onClick={() => onSelect(view)}
       className={cn(
-        'flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[7px] text-xs font-medium text-muted-foreground md:min-h-[22px]',
+        'flex min-h-tap min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[7px] text-xs font-medium text-muted-foreground md:min-h-[22px]',
         isActive && 'bg-card font-semibold text-foreground shadow-xs'
       )}
     >
@@ -834,7 +834,7 @@ function GroupSweepButton({
       aria-label={projectName ? `${text}, ${projectName}` : undefined}
       aria-describedby={headingId}
       onClick={() => onSweep(scope)}
-      className="relative inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 font-sans text-xs leading-[1.4] text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-link-foreground disabled:opacity-60 max-md:before:absolute max-md:before:top-1/2 max-md:before:left-0 max-md:before:h-11 max-md:before:w-full max-md:before:-translate-y-1/2 max-md:before:content-[''] no-hover:before:absolute no-hover:before:top-1/2 no-hover:before:left-0 no-hover:before:h-11 no-hover:before:w-full no-hover:before:-translate-y-1/2 no-hover:before:content-['']"
+      className="relative inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 font-sans text-xs leading-[1.4] text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-link-foreground disabled:opacity-60 max-md:before:absolute max-md:before:top-1/2 max-md:before:left-0 max-md:before:h-tap max-md:before:w-full max-md:before:-translate-y-1/2 max-md:before:content-[''] no-hover:before:absolute no-hover:before:top-1/2 no-hover:before:left-0 no-hover:before:h-tap no-hover:before:w-full no-hover:before:-translate-y-1/2 no-hover:before:content-['']"
     >
       <ArchiveIcon className="size-[11px]" aria-hidden="true" />
       {text}

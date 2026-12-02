@@ -238,12 +238,21 @@
   --secondary-foreground: var(--foreground);
   --destructive: var(--danger);
   --destructive-foreground: var(--danger-foreground);
+  /* The HTML report viewport: a well darker than the page, and a lighter edge and ring around the
+   * white report, so a report reads as a framed page and not as a bright block (hearsay-tools/squawk#4667). */
+  --report-well: oklch(0.175 0.004 260);
+  --report-frame-edge: var(--control-border);
+  --report-frame-ring: var(--surface-muted);
 }
 
 /* ---------- tokens: light ---------- */
 
 .light {
   color-scheme: light;
+  /* A white report on a light page needs no extra frame: the soft well and hairline edge stay. */
+  --report-well: color-mix(in oklch, var(--surface-muted) 40%, transparent);
+  --report-frame-edge: var(--border-subtle);
+  --report-frame-ring: transparent;
 
   /* Light-theme surface step and elevation: cool slate canvas (`--surface-base`) under crisp
    * white raised cards (`--surface-raised`) with explicit card border (`--border-card`) and
@@ -356,6 +365,17 @@
   --spacing: 0.1875rem;
 }
 
+/* Touch-target size (docs/areas/web-ui.md § Touch and phone rules, hearsay-tools/squawk#4683): the
+ * `tap` spacing key behind `min-h-tap`, `min-w-tap`, `size-tap`, `h-tap` and `w-tap`. With a fine
+ * pointer on a wide screen it is 11 spacing units, so it follows density like `min-h-11` did. On a
+ * touch screen (the `touch:` variant's query) it is a fixed 44px: density never shrinks a finger's
+ * hit area below the 44×44 floor. Declared on :root (unlayered) so it outranks the theme value. */
+@media (width < 48rem), (any-pointer: coarse) {
+  :root {
+    --spacing-tap: 44px;
+  }
+}
+
 /* Wide reading width (Settings → Appearance → Reading width): open the task-view column from the
  * default 820px to 1180px so long transcripts, diffs and command output use more of the screen.
  * One token, same `:root[…]` (unlayered) lever as density; narrow is the absence of the attribute. */
@@ -374,6 +394,9 @@
  */
 
 @theme static {
+  /* The touch-target size; the touch query above fixes it at 44px. */
+  --spacing-tap: calc(var(--spacing) * 11);
+
   --radius-*: initial;
   --radius-sm: 8px;
   --radius: 10px; /* default control radius — no namespace suffix, so it makes no utility of its own */
@@ -397,6 +420,9 @@
   /* An HTML report renders on a browser's default white page in both themes
      (hearsay-tools/cezarion#2400); only the reader's chrome follows the theme. */
   --color-report-canvas: #fff;
+  --color-report-well: var(--report-well);
+  --color-report-frame-edge: var(--report-frame-edge);
+  --color-report-frame-ring: var(--report-frame-ring);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

@@ -61,6 +61,17 @@ const palettePill = (name: string) => `[data-slot="wb-skill"][data-skill="${name
 const addButton = (name: string) => `${palettePill(name)} [data-slot="wb-skill-add"]`
 const stepIdsJs = `[...document.querySelectorAll('[data-slot="wb-step"]')].map((s) => s.dataset.id).join(',')`
 
+/** The header's overflow menu holds Import, Export, Auto-build and Delete (hearsay-tools/squawk#4663). */
+function openMoreMenu(): void {
+  browser.click('[data-slot="wb-more"]')
+  browser.waitForFunction(`document.querySelector('[data-slot="wb-actions"]') !== null`)
+}
+
+function closeMoreMenu(): void {
+  browser.press('Escape')
+  browser.waitForFunction(`document.querySelector('[data-slot="wb-actions"]') === null`)
+}
+
 function openEmptyWorkflow(): void {
   browser.goto(`${baseUrl}/workflows`)
   browser.waitForFunction(`document.querySelector('${palettePill(ALPHA)}') !== null`)
@@ -79,7 +90,7 @@ function prepareWorkflow(skills: string[], saved = false): void {
   if (!saved) return
   browser.fill('[data-slot="wb-name"]', FLOW)
   browser.click('[data-slot="wb-save"]')
-  browser.waitForFunction(`document.querySelector('[data-slot="wb-delete"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-slot="wb-save-cue"]')?.textContent === 'No unsaved changes'`)
 }
 
 function importWorkflow(): void {
@@ -97,7 +108,9 @@ function importWorkflow(): void {
   ].join('\n')
   openEmptyWorkflow()
   clickInView(browser, '[data-slot="wb-yaml-toggle"]')
+  openMoreMenu()
   browser.click('[data-slot="wb-import"]')
+  browser.waitForFunction(`document.querySelector('[data-slot="wb-import-panel"]') !== null`)
   browser.fill('[data-slot="wb-import-text"]', pasted)
   // The expanded import card can place its actions below the nested page viewport.
   browser.evaluate(`document.querySelector('[data-slot="wb-import-run"]').scrollIntoView({ block: 'center' })`)
@@ -171,7 +184,9 @@ describe('workflow builder against the live dry-run server', () => {
     browser.waitForFunction(`document.querySelector('[role="option"][data-value="${FLOW}"]') !== null`)
     browser.press('Escape')
     browser.waitForFunction(`document.querySelector('[role="listbox"]') === null`)
+    openMoreMenu()
     browser.waitForFunction(`document.querySelector('[data-slot="wb-delete"]') !== null`)
+    closeMoreMenu()
     // The canvas now matches the saved file: Save is off and says why.
     browser.waitForFunction(`document.querySelector('[data-slot="wb-save"]').disabled && document.querySelector('[data-slot="wb-save-cue"]')?.textContent === 'No unsaved changes'`)
     browser.screenshot(`${artifactsDir}/workflows-saved.png`)
@@ -179,7 +194,7 @@ describe('workflow builder against the live dry-run server', () => {
 
   it('keeps action hierarchy and readable summaries across viewport, theme, and density', () => {
     prepareWorkflow([BETA, ALPHA], true)
-    // An unsaved edit turns Save back on, so its primary look and focus ring are measured live.
+    // An unsaved edit turns Save back on, so its enabled look and focus ring are measured live.
     browser.fill('[data-slot="wb-description"]', 'Measure the action hierarchy.')
     browser.waitForFunction(`!document.querySelector('[data-slot="wb-save"]').disabled && document.querySelector('[data-slot="wb-save-cue"]') === null`)
     for (const [width, height] of [[360, 640], [1440, 900]] as const) {
@@ -192,15 +207,17 @@ describe('workflow builder against the live dry-run server', () => {
           })()`)
 
           // Measure the settled theme, rather than an intermediate button color transition.
-          browser.waitForFunction(`document.querySelector('[data-slot="wb-actions"]').getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')`)
+          browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header"]').getAnimations({ subtree: true }).every(animation => animation.playState !== 'running')`)
           const presentation = waitForSettledSample(browser, `(() => {
             const save = document.querySelector('[data-slot="wb-save"]');
-            const removeFile = document.querySelector('[data-slot="wb-delete"]');
+            const newWorkflow = document.querySelector('[data-slot="wb-new"]');
+            const actions = [...document.querySelector('[data-slot="page-shell-header-actions"]').querySelectorAll('button, [data-slot="wb-save-cue"]')]
+              .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
             const step = document.querySelector('[data-slot="wb-step"][data-id="${ALPHA}"]');
             const heading = step.querySelector('[data-slot="wb-step-heading"]');
             const summary = step.querySelector('[data-slot="wb-step-summary"]');
             const sr = summary.getBoundingClientRect(), hr = heading.getBoundingClientRect(), cr = step.getBoundingClientRect();
-            const style = getComputedStyle(summary), saveStyle = getComputedStyle(save), deleteStyle = getComputedStyle(removeFile);
+            const style = getComputedStyle(summary), saveStyle = getComputedStyle(save), newStyle = getComputedStyle(newWorkflow);
             const controls = ['[data-slot="wb-step-grip"]', '[data-slot="wb-step-remove"]', '${addButton(ALPHA)}']
               .map(selector => {
                 const element = document.querySelector(selector), rect = element.getBoundingClientRect();
@@ -211,7 +228,8 @@ describe('workflow builder against the live dry-run server', () => {
               });
             return {
               saveBackground: saveStyle.backgroundColor,
-              deleteBackground: deleteStyle.backgroundColor,
+              newBackground: newStyle.backgroundColor,
+              actionRows: new Set(actions.map(r => Math.round(r.top + r.height / 2))).size,
               summaryTop: sr.top,
               summaryBottom: sr.bottom,
               headingBottom: hr.bottom,
@@ -223,7 +241,8 @@ describe('workflow builder against the live dry-run server', () => {
             };
           })()`) as {
             saveBackground: string
-            deleteBackground: string
+            newBackground: string
+            actionRows: number
             summaryTop: number
             summaryBottom: number
             headingBottom: number
@@ -234,10 +253,21 @@ describe('workflow builder against the live dry-run server', () => {
             pageFits: boolean
           }
 
-          expect(presentation.saveBackground).not.toBe(presentation.deleteBackground)
-          const deleteContrast = browser.evaluate(
+          // New workflow is the one gold action; Save is an outline button beside it.
+          expect(presentation.saveBackground).not.toBe(presentation.newBackground)
+          // Switcher, save cue, Save, the menu button and New workflow share one row on desktop.
+          if (width === 1440) expect(presentation.actionRows, `${density}/${theme}`).toBe(1)
+          openMoreMenu()
+          const deleteContrast = waitForSettledSample<ContrastSample>(
+            browser,
             contrastSampleExpression('[data-slot="wb-delete"]'),
-          ) as ContrastSample
+          )
+          const itemHeights = browser.evaluate(
+            `[...document.querySelectorAll('[data-slot="wb-actions"] [role="menuitem"]')].map(el => el.getBoundingClientRect().height)`,
+          ) as number[]
+          expect(itemHeights).toHaveLength(4)
+          for (const height of itemHeights) expect(height).toBeGreaterThanOrEqual(44)
+          closeMoreMenu()
           expect(
             deleteContrast.ratio,
             `${width}/${density}/${theme}: ${deleteContrast.foreground} on ${deleteContrast.background}`,
@@ -255,8 +285,9 @@ describe('workflow builder against the live dry-run server', () => {
             }
           } else {
             for (const selector of [
-              '[data-slot="wb-delete"]',
+              '[data-slot="wb-new"]',
               '[data-slot="wb-save"]',
+              '[data-slot="wb-more"]',
               '[data-slot="wb-step-grip"]',
               '[data-slot="wb-step-remove"]',
               addButton(ALPHA),

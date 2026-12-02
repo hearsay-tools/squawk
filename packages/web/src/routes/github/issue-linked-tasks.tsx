@@ -42,7 +42,7 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
           aria-expanded={expanded}
           aria-controls={contentId}
           onClick={() => setExpanded((value) => !value)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="flex min-h-tap w-full items-center gap-2 rounded-md px-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <Chevron aria-hidden="true" className="size-4 shrink-0" />
           {/* `+` while older archived matches exist that this list has not paged in, or could not be
@@ -73,7 +73,7 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
                   <li key={task.id}>
                     <Link
                       to={`/tasks/${encodeURIComponent(task.id)}`}
-                      className="flex min-h-11 min-w-0 flex-col justify-center gap-1 rounded-md px-2 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="flex min-h-tap min-w-0 flex-col justify-center gap-1 rounded-md px-2 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       <span className="text-sm font-medium break-words [overflow-wrap:anywhere]">{runTitle(task)}</span>
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">

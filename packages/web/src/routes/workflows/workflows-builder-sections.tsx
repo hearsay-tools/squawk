@@ -9,6 +9,7 @@ import {
   CheckIcon,
   CopyIcon,
   DownloadIcon,
+  EllipsisIcon,
   FileCodeIcon,
   GripVerticalIcon,
   PlusIcon,
@@ -32,8 +33,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { OptionSelect } from '@/components/option-select'
-import { PageShellActionButton } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -119,7 +126,7 @@ export function WbDetails({
           value={draft.name}
           aria-describedby={renamedFrom === undefined ? undefined : 'workflow-rename-note'}
           onChange={(event) => onDraft({ ...draft, name: event.target.value })}
-          className="h-10 bg-card text-sm max-md:h-11 @xl:max-w-sm"
+          className="h-10 bg-card text-sm max-md:h-tap @xl:max-w-sm"
         />
         <p id="workflow-rename-note" aria-live="polite" className="text-xs text-muted-foreground empty:hidden @xl:col-start-2">
           {renamedFrom === undefined ? null : (
@@ -141,7 +148,7 @@ export function WbDetails({
           placeholder="What this workflow does"
           value={draft.description}
           onChange={(event) => onDraft({ ...draft, description: event.target.value })}
-          className="min-h-10 w-full bg-card px-3 py-2 text-sm max-md:min-h-11"
+          className="min-h-10 w-full bg-card px-3 py-2 text-sm max-md:min-h-tap"
         />
       </div>
     </section>
@@ -149,6 +156,12 @@ export function WbDetails({
 }
 
 /** Import / Export / Auto-build / Delete: the file actions in the page header. */
+/** The overflow menu's actions. Each runs after the menu has closed and its button holds focus
+ *  again, so a dialog or panel it opens takes focus from there. */
+type WbMenuAction = 'import' | 'auto' | 'delete'
+
+/** The header's overflow menu (hearsay-tools/squawk#4663): Import, Export, Auto-build and, for a
+ *  saved file, Delete. Save and New workflow stay buttons in the header bar. */
 export function WbHeaderActions({
   savedFile,
   autoOpen,
@@ -164,49 +177,72 @@ export function WbHeaderActions({
   onAutoToggle: () => void
   onDeleteRequest: () => void
 }) {
+  const requested = useRef<WbMenuAction | null>(null)
+  const run: Record<WbMenuAction, () => void> = {
+    import: onImportToggle,
+    auto: onAutoToggle,
+    delete: onDeleteRequest,
+  }
   return (
-    <div data-slot="wb-actions" className="contents">
-      <PageShellActionButton type="button" variant="outline" data-slot="wb-import" onClick={onImportToggle}>
-        <UploadIcon aria-hidden="true" className="size-4" />
-        Import
-      </PageShellActionButton>
-      <PageShellActionButton
-        type="button"
-        variant="outline"
-        data-slot="wb-export"
-        title="Download workflow.yaml"
-        onClick={onExport}
-      >
-        <DownloadIcon aria-hidden="true" className="size-4" />
-        Export
-      </PageShellActionButton>
-      <PageShellActionButton
-        type="button"
-        variant="outline"
-        data-slot="wb-auto"
-        aria-expanded={autoOpen}
-        aria-describedby="wb-auto-hint"
-        title="Auto-build: describe the chain in words and an agent drafts its steps for you to review"
-        onClick={onAutoToggle}
-      >
-        <WandSparklesIcon aria-hidden="true" className="size-4" />
-        Auto-build
-      </PageShellActionButton>
-      <span id="wb-auto-hint" className="sr-only">Describe the chain in words and an agent drafts its steps for you to review.</span>
-      {savedFile ? (
-        <PageShellActionButton
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
           type="button"
           variant="outline"
-          data-slot="wb-delete"
-          className="text-danger hover:text-danger"
-          title="Delete the saved workflow file"
-          onClick={onDeleteRequest}
+          size="icon"
+          data-slot="wb-more"
+          aria-label="More workflow actions"
+          title="More workflow actions"
         >
-          <Trash2Icon aria-hidden="true" className="size-4" />
-          Delete
-        </PageShellActionButton>
-      ) : null}
-    </div>
+          <EllipsisIcon aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        data-slot="wb-actions"
+        className="min-w-48"
+        onCloseAutoFocus={() => {
+          const action = requested.current
+          requested.current = null
+          if (action) run[action]()
+        }}
+      >
+        <DropdownMenuItem data-slot="wb-import" className="min-h-[44px]" onSelect={() => { requested.current = 'import' }}>
+          <UploadIcon aria-hidden="true" />
+          Import
+        </DropdownMenuItem>
+        <DropdownMenuItem data-slot="wb-export" className="min-h-[44px]" title="Download workflow.yaml" onSelect={onExport}>
+          <DownloadIcon aria-hidden="true" />
+          Export
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-slot="wb-auto"
+          className="min-h-[44px]"
+          aria-describedby="wb-auto-hint"
+          title="Auto-build: describe the chain in words and an agent drafts its steps for you to review"
+          onSelect={() => { requested.current = 'auto' }}
+        >
+          <WandSparklesIcon aria-hidden="true" />
+          {autoOpen ? 'Close Auto-build' : 'Auto-build'}
+        </DropdownMenuItem>
+        <span id="wb-auto-hint" className="sr-only">Describe the chain in words and an agent drafts its steps for you to review.</span>
+        {savedFile ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              data-slot="wb-delete"
+              variant="destructive"
+              className="min-h-[44px]"
+              title="Delete the saved workflow file"
+              onSelect={() => { requested.current = 'delete' }}
+            >
+              <Trash2Icon aria-hidden="true" />
+              Delete
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -227,7 +263,7 @@ export function WbAutoPanel({
   return (
     <div
       data-slot="wb-auto-panel"
-      className="rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-11"
+      className="rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-tap"
     >
       <h2 className="text-lg font-normal">Build a chain from a prompt</h2>
       <p className="mt-4 text-[13px] leading-relaxed text-muted-foreground">
@@ -303,7 +339,7 @@ export function WbImportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false}
         data-slot="wb-import-panel"
-        className="max-md:translate-x-0 max-md:translate-y-0 sm:max-w-[660px] rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-11"
+        className="max-md:translate-x-0 max-md:translate-y-0 sm:max-w-[660px] rounded-xl border border-border bg-card p-5 [&_button:not([data-button-size])]:min-h-tap"
       >
         <DialogTitle className="text-xl font-normal">Import workflow YAML</DialogTitle>
         <DialogDescription className="sr-only">Paste a portable workflow definition to import.</DialogDescription>
@@ -377,7 +413,7 @@ export function WbAside({
         aria-label="Filter skills"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
-        className="h-11 pl-9 text-xs"
+        className="h-tap pl-9 text-xs"
       />
       </div>
       <Palette
@@ -841,7 +877,7 @@ function PaletteSkill({
       data-in-flow={inFlow || undefined}
       title={skill.description ?? ''}
       className={cn(
-        'flex min-h-11 cursor-grab items-center gap-2 rounded-md py-1 transition-colors hover:bg-muted',
+        'flex min-h-tap cursor-grab items-center gap-2 rounded-md py-1 transition-colors hover:bg-muted',
         isDragging && 'opacity-40',
       )}
       {...listeners}
@@ -861,7 +897,7 @@ function PaletteSkill({
         aria-label={`Add ${skill.name} to the flow`}
         title="Add to the flow"
         onClick={() => onAdd(skill.id)}
-        className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-link-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="inline-flex size-tap shrink-0 items-center justify-center rounded-md text-link-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <PlusIcon aria-hidden="true" className="size-3.5" />
       </button>

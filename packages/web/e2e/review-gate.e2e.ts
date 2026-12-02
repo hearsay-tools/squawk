@@ -43,6 +43,10 @@ beforeAll(async () => {
   writeFileSync(join(dataRoot, 'README.md'), '# review-gate e2e fixture repo\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
+  // A github.com remote gives the project a forge, so Draft PR is a live exit: a project
+  // without one shows it disabled with the reason (hearsay-tools/squawk#4684). Under
+  // CEZ_DRY_RUN the forge answers available without the network; nothing pushes to it.
+  git('remote', 'add', 'origin', 'git@github.com:acme/review-e2e.git')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
     // CEZ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),

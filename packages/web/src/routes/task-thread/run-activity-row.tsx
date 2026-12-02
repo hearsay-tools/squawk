@@ -108,7 +108,7 @@ export function ActivityRow({
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="flex min-h-11 w-full min-w-0 items-center gap-2.5 px-3.5 py-2 text-start hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          className="flex min-h-tap w-full min-w-0 items-center gap-2.5 px-3.5 py-2 text-start hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
         >
           {head}
           {aside}
@@ -118,7 +118,7 @@ export function ActivityRow({
           />
         </button>
       ) : (
-        <div className="flex min-h-11 w-full min-w-0 items-center gap-2.5 px-3.5 py-2">{head}{aside}</div>
+        <div className="flex min-h-tap w-full min-w-0 items-center gap-2.5 px-3.5 py-2">{head}{aside}</div>
       )}
       {disclosable && open ? (
         <div data-slot="run-activity-body" className="min-w-0 border-t border-border/60 bg-muted/30 px-3.5 py-2.5">

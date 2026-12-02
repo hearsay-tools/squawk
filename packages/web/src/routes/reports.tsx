@@ -140,7 +140,7 @@ function ReportsShelf() {
           placeholder="Search reports or source tasks…"
           value={q}
           onChange={event => search(event.target.value)}
-          className="h-10 w-full rounded-lg border-border bg-card pl-9 text-sm max-md:h-11"
+          className="h-10 w-full rounded-lg border-border bg-card pl-9 text-sm max-md:h-tap"
         />
       </div>
 
@@ -194,11 +194,11 @@ function ReportsShelf() {
                       data-slot="report-row"
                       data-selected={showPreview && isPreviewed ? 'true' : undefined}
                       className={cn(
-                        'reports-row flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors',
+                        'reports-row flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors',
                         showPreview && isPreviewed && 'border-accent-strong/60 bg-sidebar-row-selected/40',
                       )}
                     >
-                      <FileTextIcon aria-hidden="true" className="reports-icon mt-0.5 size-4 shrink-0 self-start text-accent-text" />
+                      <FileTextIcon aria-hidden="true" className="reports-icon mt-0.5 size-4 shrink-0 text-accent-text" />
                       <div className="reports-lines flex min-w-0 flex-1 flex-col gap-1">
                         <h2 className="flex min-w-0 text-[14px] leading-5 font-semibold text-foreground" title={reportTitle(report)}>
                           <Link
@@ -208,10 +208,10 @@ function ReportsShelf() {
                             state={{ readerFrom: key, filesRestoreKey: key }}
                             onClick={() => rememberPosition(report.id)}
                           >
-                            <span className="min-w-0 truncate">{reportTitle(report)}</span>
+                            <span data-slot="report-title" className="min-w-0 truncate">{reportTitle(report)}</span>
                           </Link>
                         </h2>
-                        <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+                        <div className="flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground">
                           <Link
                             className="reports-task min-w-0 truncate text-xs text-muted-foreground no-underline hover:text-foreground hover:underline"
                             to={`/tasks/${report.runId}`}
@@ -222,20 +222,24 @@ function ReportsShelf() {
                           <RelativeTime className="shrink-0" iso={report.createdAt} prefix="Published · " />
                         </div>
                       </div>
-                      {showPreview ? (
-                        <button
-                          type="button"
-                          data-slot="report-preview-select"
-                          aria-label={`Preview ${reportTitle(report)}`}
-                          aria-pressed={isPreviewed}
-                          onClick={() => setPreviewId(report.id)}
-                          className="reports-preview-btn inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-background px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                          <EyeIcon aria-hidden="true" className="size-3.5" />
-                        </button>
-                      ) : (
-                        <ChevronRightIcon aria-hidden="true" data-slot="report-open-cue" className="reports-cue size-4 shrink-0 text-muted-foreground" />
-                      )}
+                      {/* As tall as the title line, so the trailing control centres on it at any target size. */}
+                      <div className="flex h-5 shrink-0 items-center">
+                        {showPreview ? (
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            data-slot="report-preview-select"
+                            aria-label={`Preview ${reportTitle(report)}`}
+                            aria-pressed={isPreviewed}
+                            onClick={() => setPreviewId(report.id)}
+                            className="reports-preview-btn"
+                          >
+                            <EyeIcon aria-hidden="true" />
+                          </Button>
+                        ) : (
+                          <ChevronRightIcon aria-hidden="true" data-slot="report-open-cue" className="reports-cue size-4 shrink-0 text-muted-foreground" />
+                        )}
+                      </div>
                     </li>
                   )
                 })}

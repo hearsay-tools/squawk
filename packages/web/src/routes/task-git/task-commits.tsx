@@ -1,4 +1,5 @@
 import { FileCodeIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
+import { Fragment } from 'react'
 import { useParams } from 'react-router'
 import { useQueries } from '@tanstack/react-query'
 
@@ -190,6 +191,22 @@ function useCommitStats(runId: string, commits: RunCommit[]): Map<string, DiffSt
   return stats
 }
 
+/** A file path that wraps only after a `/` (hearsay-tools/squawk#4665): each part keeps its
+ *  name whole, and a name wider than the row ends in an ellipsis; the row's title holds it all. */
+function PathLabel({ path }: { path: string }) {
+  const parts = path.split('/')
+  return (
+    <span data-slot="path-label" className="min-w-0 flex-1 overflow-hidden text-ellipsis">
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          <span className="whitespace-nowrap">{index < parts.length - 1 ? `${part}/` : part}</span>
+          {index < parts.length - 1 ? <wbr /> : null}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 /** The selected commit's own files with their ± counts. A row selects that file for the task and
  *  scrolls the diff beside it there; the heading's link leads to the whole task's Changes view. */
 function CommitFiles({ runId, sha, files, selected, onPick }: {
@@ -219,10 +236,10 @@ function CommitFiles({ runId, sha, files, selected, onPick }: {
               title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
               aria-current={file.path === selected ? 'true' : undefined}
               onClick={() => onPick(file.path)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
+              className="flex min-h-tap w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
             >
               <FileCodeIcon size={16} aria-hidden="true" className="size-[15px] shrink-0" />
-              <span className="min-w-0 flex-1 break-all">{file.path}</span>
+              <PathLabel path={file.path} />
               <ChangeCounts adds={file.adds} dels={file.dels} className="font-mono text-xs" />
             </button>
           </li>

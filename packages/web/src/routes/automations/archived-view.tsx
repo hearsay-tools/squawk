@@ -62,7 +62,7 @@ export function ArchivedAutomation({ automation, timeZone, onDeleted }: { automa
         <section className="min-w-0 rounded-xl border border-card-edge bg-card shadow-card p-4">
           <p className="text-sm break-words">
             <span>{archive.outcome === 'launched' ? 'Started its task.' : 'Cancelled — no task was started.'}</span>
-            {archive.runId ? <> · <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/tasks/${archive.runId}`}>Open task</Link></> : null}
+            {archive.runId ? <> · <Link className="inline-flex min-h-tap items-center underline underline-offset-4" to={`/tasks/${archive.runId}`}>Open task</Link></> : null}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">{`Archived ${dayTime(archive.at, timeZone)} (${timeZone}).`}</p>
           {due && schedule?.timeZone ? <p className="mt-1 text-sm text-muted-foreground">{`Was due ${due.date} ${due.time} (${schedule.timeZone}).`}</p> : null}

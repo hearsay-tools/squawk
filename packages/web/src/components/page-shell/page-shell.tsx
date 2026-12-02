@@ -236,7 +236,7 @@ export function TablePage(props: NamedTemplateProps) {
   return <PageShell template="Table" {...props} />
 }
 
-/** Named `Split` shell template (`max-w: none`) for Reports, Workflows, Git diffs/commits, Settings Agent config. */
+/** Named `Split` shell template (`max-w: none`) for Reports, Workflows, Git diffs/commits. */
 export function SplitPage(props: NamedTemplateProps) {
   return <PageShell template="Split" {...props} />
 }
@@ -246,7 +246,7 @@ export function ReadingPage(props: NamedTemplateProps) {
   return <PageShell template="Reading" {...props} />
 }
 
-/** Named `Form` shell template (`max-w: 68rem`) for New task, Automation editor, Settings forms, Workspace tools. */
+/** Named `Form` shell template (`max-w: 68rem`) for New task, Automation editor, every Settings page, Workspace tools. */
 export function FormPage(props: NamedTemplateProps) {
   return <PageShell template="Form" {...props} />
 }

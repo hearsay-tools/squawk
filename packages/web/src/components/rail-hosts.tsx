@@ -38,7 +38,13 @@ function resolveRemoteProjectSignal(
   projectId: string,
   hostSignals: HostSignalsSnapshot | null | undefined,
 ): { showSignal: boolean; signal: ProjectSignal | undefined; known: boolean } {
-  if (hostId === null || hostSignals === undefined) return { showSignal: false, signal: undefined, known: false }
+  if (hostSignals === undefined) return { showSignal: false, signal: undefined, known: false }
+  if (hostId === null) {
+    if (hostSignals === null) return { showSignal: true, signal: undefined, known: false }
+    if (!hostSignals.local) return { showSignal: false, signal: undefined, known: false }
+    const known = hostSignals.local.known
+    return { showSignal: true, signal: known ? hostSignals.local.byProject.get(projectId) : undefined, known }
+  }
   const known = hostSignals !== null && hostSignals.knownHosts.has(hostId)
   const signal = known ? hostSignals.byHost.get(hostId)?.get(projectId) : undefined
   return { showSignal: true, signal, known }
@@ -376,7 +382,14 @@ export function RailHostsContent({
           activeSection
         ) : hostsData.localProjects.length > 0 ? (
           hostsData.localProjects.map((project) => (
-            <RemoteRailProjectItem key={project.id} hostId={null} hostLabel="This server" project={project} expanded={expanded} />
+            <RemoteRailProjectItem
+              key={project.id}
+              hostId={null}
+              hostLabel="This server"
+              project={project}
+              expanded={expanded}
+              hostSignals={hostsData.hostSignals}
+            />
           ))
         ) : expanded ? (
           <p data-slot="rail-host-empty" data-host-id="local" className={cn('px-1.5 py-1 text-xs text-soft-foreground', TEXT_IN)}>
@@ -540,7 +553,13 @@ export function DrawerHostsContent({
           activeProjects
         ) : hostsData.localProjects.length > 0 ? (
           hostsData.localProjects.map((project) => (
-            <DrawerRemoteProjectRow key={project.id} hostId={null} hostLabel="This server" project={project} />
+            <DrawerRemoteProjectRow
+              key={project.id}
+              hostId={null}
+              hostLabel="This server"
+              project={project}
+              hostSignals={hostsData.hostSignals}
+            />
           ))
         ) : (
           <p data-slot="drawer-host-empty" data-host-id="local" className="px-[10px] py-1 text-xs text-soft-foreground">

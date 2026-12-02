@@ -749,8 +749,13 @@ and the head. Test code is a `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs
 (not `.d.ts`, not under `dist/` or `node_modules/`) that is one of these:
 
 - a unit test or browser spec: `*.test.*`, `*.spec.*` or `*.e2e.*`;
+- a test builder: `*.testkit.*`, in any directory (hearsay-tools/squawk#4662);
 - test-support code: a file under an `e2e/`, `test/` or `fixtures/` directory, or a file named
   `mock-*`, `*-harness` or `test-helpers`.
+
+Unit tests, integration tests (`*.integration.test.*`), browser specs and test builders share one
+count and one set of thresholds. Where a file sits or which kind of test it holds does not change
+the count, so moving a builder out of a test file into a `*.testkit.*` file does not lower it.
 
 Rename detection is off, so a moved or split file nets to 0. Test lines deleted elsewhere in the
 same pull request offset new ones. JSON baselines and snapshots never count. The count is in raw
@@ -1402,6 +1407,11 @@ dropped names and malformed archives.
 
 **Validation limit:** GitHub runs a `workflow_run` listener only from the default branch.
 Confirm the first real flake report after the merge; do not force a flake for this check.
+
+To reproduce a reported cockpit flake, dispatch `repeat-e2e.yml` on a branch: it repeats
+one spec in parallel jobs and uploads every failure bundle. The steps are in
+[the e2e guide](../../packages/web/e2e/README.md#diagnosing-flake-causes).
+`.github/scripts/repeat-e2e.workflow.test.cjs` pins its inputs, bounds and loop.
 
 ### Docs-only queue entries
 

@@ -15,6 +15,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   browser.goto('about:blank')
   await fixture.reset()
+  browser.watchLiveTopic({ topic: 'home:recovery', restUrl: `${fixture.origin}/api/v1/home/recovery`, traceFile: fixture.liveTrace })
   browser.goto(`${fixture.origin}/tasks`)
   browser.waitForFunction(`document.querySelector('[data-slot="home-recovery-state"][data-state="ready"]') !== null`)
 })

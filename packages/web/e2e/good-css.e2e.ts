@@ -116,6 +116,37 @@ for (const theme of ['light', 'dark']) {
   })
 }
 
+// hearsay-tools/squawk#4680: the 44px touch box must not turn the 40x24 stadium track into an oval.
+it('a switch keeps a 12px round-ended track and its off outline on a phone', () => {
+  const selector = '[data-slot="resources-auto-resume"]'
+  const track = `(() => {
+    const el = document.querySelector('${selector}'); const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+    const [rx, ry] = cs.borderTopLeftRadius.split(' ').map(parseFloat);
+    return { width: r.width, height: r.height, innerX: rx - parseFloat(cs.borderLeftWidth),
+      innerY: (ry ?? rx) - parseFloat(cs.borderTopWidth), outline: cs.boxShadow, state: el.dataset.state };
+  })()`
+  open('/settings/global/resources', selector, 390, 844)
+  if (browser.evaluate(`document.querySelector('${selector}').dataset.state`) === 'checked') browser.click(selector)
+  browser.waitForFunction(`document.querySelector('${selector}').dataset.state === 'unchecked'`)
+  for (const theme of ['light', 'dark']) {
+    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+    open('/settings/global/resources', selector, 390, 844)
+    browser.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'center' })`)
+    browser.screenshot(`${artifacts}/switch-phone-${theme}.png`, { viewport: true })
+  }
+  browser.evaluate(`localStorage.removeItem('cez-theme')`)
+  const phone = waitForSettledSample<{ width: number; height: number; innerX: number; innerY: number; outline: string; state: string }>(browser, track)
+  expect(phone.width).toBeGreaterThanOrEqual(44)
+  expect(phone.height).toBeGreaterThanOrEqual(44)
+  expect(phone.innerX).toBe(12)
+  expect(phone.innerY).toBe(12)
+  expect(phone.outline).toContain('inset')
+  open('/settings/global/resources', selector, 1440, 900)
+  const desktop = waitForSettledSample<{ width: number; height: number; innerX: number; innerY: number }>(browser, track)
+  expect([desktop.width, desktop.height]).toEqual([40, 24])
+  expect(desktop.innerX).toBeGreaterThanOrEqual(12)
+})
+
 it('touch-capable tablets reserve real button boxes at every density', async () => {
   open('/workflows', '[data-slot="wb-new"]', 1024, 768)
   const url = browser.url()
@@ -129,7 +160,7 @@ it('touch-capable tablets reserve real button boxes at every density', async () 
       for (const density of ['comfortable', 'compact', 'ultra']) {
         browser.evaluate(`document.documentElement.dataset.density = '${density}'`)
         const targets = waitForSettledSample<{ width: number; height: number }[]>(browser, `
-          [...document.querySelectorAll('[data-slot="wb-actions"] button')].filter(el => el.checkVisibility()).map(el => {
+          [...document.querySelectorAll('[data-slot="page-shell-header-actions"] button')].filter(el => el.checkVisibility()).map(el => {
             const r = el.getBoundingClientRect(); return { width: r.width, height: r.height };
           })`)
         expect(targets.length).toBeGreaterThan(0)

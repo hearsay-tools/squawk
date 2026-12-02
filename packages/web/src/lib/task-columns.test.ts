@@ -101,3 +101,15 @@ describe('TASK_COLUMNS', () => {
     expect(TASK_COLUMNS.map((column) => column.id)).toContain('tokens')
   })
 })
+
+describe('right-edge column widths', () => {
+  // Header labels are 12px uppercase with 0.04em tracking, about 8.2px a letter: a track narrower
+  // than its label lets the right-aligned label spill into its left neighbour (USAGESTARTED).
+  it.each([
+    ['usage', 'USAGE'],
+    ['started', 'STARTED'],
+  ] as const)('keeps the %s track wider than its %s label', (id, label) => {
+    const column = TASK_COLUMNS.find((item) => item.id === id)
+    expect(Number.parseFloat(column?.width ?? '0')).toBeGreaterThanOrEqual(label.length * 8.2)
+  })
+})

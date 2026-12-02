@@ -362,7 +362,7 @@ function SelectedSkillChip({ skill, skills, unchecked, onRemove }: {
   return (
     <button type="button" data-slot="gh-skill-chip" data-skill={skill.id} onClick={onRemove}
       title={`Remove skill ${label}`} aria-label={`Remove skill ${label}`}
-      className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-danger/10 hover:text-danger">
+      className="inline-flex min-h-tap items-center gap-2 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-danger/10 hover:text-danger">
       {label}{status}<XIcon size={16} aria-hidden="true" className="size-3" />
     </button>
   )

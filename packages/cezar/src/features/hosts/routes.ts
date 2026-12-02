@@ -18,13 +18,25 @@ import {
   updateHostInputSchema,
   type HostEntry,
   type HostProjectsEntry,
+  type HostSignalsEntry,
   type HostSummary,
   type HostsRunsIndexResponse,
+  type ProjectSignalsRecord,
 } from '@open-mercato/cezar-contract/hosts';
+import {
+  emptyProjectSignal,
+  isZeroProjectSignal,
+  projectSignal,
+  runSignalCategory,
+} from '@open-mercato/cezar-contract/project-signal';
 import { projectsResponseSchema, type ProjectListEntry } from '@open-mercato/cezar-contract/projects';
 import { runsSearchQuerySchema } from '@open-mercato/cezar-contract/runs';
+import type { ServerPluginContext, ServerProjectEntry } from '../../core/server-hook-registry.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
+import { projectAdmissionRefusal } from '../../project-fence.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { readRunIndexFromDisk } from '../../runs/run-index.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../../server/validators.ts';
 import {
   readResponseTextBounded,
@@ -55,6 +67,7 @@ export interface HostRoutesSupervisor extends HostAdmissionSupervisor {
 
 export interface HostRoutesRunsIndex {
   getSnapshot(options?: { hostId?: string | undefined }): HostsRunsIndexResponse;
+  getSignalsSnapshot?(): { hosts: HostSignalsEntry[]; warning?: string | undefined };
   reconcile?(): void;
 }
 
@@ -69,6 +82,10 @@ export interface HostsRouteDeps {
   generation?: string | undefined;
   /** Invoke the main cockpit HTTP app in-process (for local & gateway project reads). */
   fetchApp?: ((request: Request) => Promise<Response>) | undefined;
+  /** Main server's project registry and open stores (for local counts in `GET /api/v1/hosts/signals`). */
+  projects?: ServerPluginContext['projects'] | undefined;
+  /** Prepare legacy local projects before reading run stores (`GET /api/v1/hosts/signals`). */
+  ensureProjectsReady?: ServerPluginContext['ensureProjectsReady'] | undefined;
   /** Per-host deadline signal for `GET /api/v1/hosts/projects` gateway reads; defaults to `HOST_PROJECTS_FETCH_TIMEOUT_MS`. */
   hostProjectsDeadline?: ((hostId: string) => AbortSignal) | undefined;
   /** Optional per-host search timeout override (ms) for `GET /api/v1/hosts/runs-search`. */
@@ -213,6 +230,107 @@ function fallbackHostsRunsIndexSnapshot(
   };
 }
 
+type LocalProjectSignalResult =
+  | { status: 'ok'; signal?: ReturnType<typeof projectSignal> | undefined }
+  | { status: 'unreadable' };
+
+function readSingleLocalProjectSignal(
+  project: ServerProjectEntry,
+  projects: ServerPluginContext['projects'],
+  bootId: string | null,
+): LocalProjectSignalResult {
+  if (project.status === 'missing') return { status: 'ok' };
+  const dataDir = projectPaths(project.root).write;
+  if (projectAdmissionRefusal(dataDir)) return { status: 'unreadable' };
+  const owned = projects.boot && bootId !== null && project.id === bootId
+    ? projects.boot
+    : projects.peek(project.id);
+  try {
+    const result = owned
+      ? owned.store.queries.listRunSummaries({ archivedWindow: 0, roots: true })
+      : readRunIndexFromDisk(dataDir, { archivedWindow: 0, roots: true });
+    if ('unreadable' in result && result.unreadable) return { status: 'unreadable' };
+    const signal = projectSignal(result.runs);
+    return isZeroProjectSignal(signal) ? { status: 'ok' } : { status: 'ok', signal };
+  } catch {
+    return { status: 'unreadable' };
+  }
+}
+
+async function readLocalProjectSignals(
+  projects: ServerPluginContext['projects'] | undefined,
+  ensureProjectsReady: ServerPluginContext['ensureProjectsReady'] | undefined,
+): Promise<{ known: boolean; signals: ProjectSignalsRecord }> {
+  if (!projects) return { known: false, signals: {} };
+  let listed: readonly ServerProjectEntry[];
+  try {
+    listed = await projects.list();
+  } catch {
+    return { known: false, signals: {} };
+  }
+  const ready = ensureProjectsReady
+    ? await ensureProjectsReady(listed).catch(() => listed)
+    : listed;
+  const resolvedBoot = projects.boot
+    ? await projects.resolveId('default').catch(() => undefined)
+    : undefined;
+  const bootId = resolvedBoot && 'id' in resolvedBoot ? resolvedBoot.id : null;
+  const signals: ProjectSignalsRecord = {};
+  for (const project of ready) {
+    const result = readSingleLocalProjectSignal(project, projects, bootId);
+    if (result.status === 'unreadable') return { known: false, signals: {} };
+    if (result.signal) signals[project.id] = result.signal;
+  }
+  return { known: true, signals };
+}
+
+function deriveHostsSignalsFromSnapshot(
+  snapshot: HostsRunsIndexResponse,
+): { hosts: HostSignalsEntry[]; warning?: string | undefined } {
+  const byHost = new Map<string, ProjectSignalsRecord>();
+  for (const run of snapshot.runs) {
+    const category = runSignalCategory(run);
+    if (!category) continue;
+    let hostMap = byHost.get(run.hostId);
+    if (!hostMap) {
+      hostMap = {};
+      byHost.set(run.hostId, hostMap);
+    }
+    const existing = hostMap[run.projectId] ?? emptyProjectSignal();
+    existing[category] += 1;
+    hostMap[run.projectId] = existing;
+  }
+  const hosts: HostSignalsEntry[] = snapshot.hosts.map((host) => {
+    const known = host.state === 'connected' && host.loaded && !host.stale;
+    return {
+      id: host.id,
+      state: host.state,
+      known,
+      signals: known ? (byHost.get(host.id) ?? {}) : {},
+    };
+  });
+  return {
+    hosts,
+    ...(snapshot.warning !== undefined ? { warning: snapshot.warning } : {}),
+  };
+}
+
+function fallbackHostsSignalsSnapshot(
+  home: Home,
+  supervisorManager: HostRoutesSupervisor | undefined,
+): { hosts: HostSignalsEntry[]; warning?: string | undefined } {
+  const loaded = readHostsRegistry(home);
+  return {
+    hosts: loaded.hosts.map((entry) => ({
+      id: entry.id,
+      state: supervisorManager?.getState(entry.id)?.state ?? 'unreachable',
+      known: false,
+      signals: {},
+    })),
+    ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
+  };
+}
+
 /** Build the workspace-scoped Hono sub-app mounted under `/api/v1`. */
 export function createHostsRoutes(deps: HostsRouteDeps) {
   const {
@@ -223,6 +341,8 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
     reconcileHosts,
     generation = 'fallback',
     fetchApp,
+    projects,
+    ensureProjectsReady,
     hostProjectsDeadline,
     hostSearchTimeoutMs,
     hostSearchFetch,
@@ -298,6 +418,23 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           local,
           hosts,
           ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
+        },
+        200,
+      );
+    })
+    .get('/hosts/signals', async (c) => {
+      syncHosts('read');
+      const local = await readLocalProjectSignals(projects, ensureProjectsReady);
+      const remote = runsIndexManager
+        ? runsIndexManager.getSignalsSnapshot
+          ? runsIndexManager.getSignalsSnapshot()
+          : deriveHostsSignalsFromSnapshot(runsIndexManager.getSnapshot())
+        : fallbackHostsSignalsSnapshot(home, supervisorManager);
+      return c.json(
+        {
+          local,
+          hosts: remote.hosts,
+          ...(remote.warning !== undefined ? { warning: remote.warning } : {}),
         },
         200,
       );

@@ -8,12 +8,13 @@ import {
   createIndexOverlay,
   mergeHostIndexSlice,
 } from '@/api/runs-index-cache'
-import { deriveHostSignals, hostSignalsEqual } from '@/lib/host-signals'
+import { deriveHostSignals, hostSignalsEqual, hostSignalsFromResponse } from '@/lib/host-signals'
 import {
   makeHostRunEntry,
   makeHostRunsIndexState,
   makeHostRunSummary,
   makeHostsRunsIndexResponse,
+  makeHostsSignalsResponse,
 } from '@/test/multi-host.testkit'
 
 describe('host-signals', () => {
@@ -110,5 +111,55 @@ describe('host-signals', () => {
     const snap4 = deriveHostSignals(merged)
     expect(snap4.byHost.get('beta')?.get('web')?.needsYou).toBe(2)
     expect(snap4.byHost.has('alpha')).toBe(false)
+  })
+
+  it('builds HostSignalsSnapshot from GET /api/v1/hosts/signals and compares local signals in hostSignalsEqual', () => {
+    const snapA = hostSignalsFromResponse(makeHostsSignalsResponse({
+      localKnown: true,
+      localSignals: {
+        cezar: { needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0 },
+        idleProj: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 },
+      },
+      hosts: [
+        { id: 'alpha', state: 'connected', known: true, signals: { api: { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 2 } } },
+        { id: 'beta', state: 'connected', known: true, signals: {} },
+        { id: 'gamma', state: 'paused', known: false, signals: { ignored: { needsYou: 5, failedUnread: 0, inMotion: 0, finishedUnread: 0 } } },
+      ],
+    }))
+    expect(snapA.local?.known).toBe(true)
+    expect(snapA.local?.byProject.get('cezar')).toEqual({ needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0 })
+    expect(snapA.local?.byProject.has('idleProj')).toBe(false)
+    expect([...snapA.knownHosts]).toEqual(['alpha', 'beta'])
+    expect(snapA.byHost.get('alpha')?.get('api')).toEqual({ needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 2 })
+    expect(snapA.byHost.has('beta')).toBe(false)
+    expect(snapA.byHost.has('gamma')).toBe(false)
+
+    const snapSame = hostSignalsFromResponse(makeHostsSignalsResponse({
+      localKnown: true,
+      localSignals: { cezar: { needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0 } },
+      hosts: [
+        { id: 'alpha', state: 'connected', known: true, signals: { api: { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 2 } } },
+        { id: 'beta', state: 'connected', known: true, signals: {} },
+      ],
+    }))
+    expect(hostSignalsEqual(snapA, snapSame)).toBe(true)
+
+    const snapLocalChanged = hostSignalsFromResponse(makeHostsSignalsResponse({
+      localKnown: true,
+      localSignals: { cezar: { needsYou: 3, failedUnread: 0, inMotion: 1, finishedUnread: 0 } },
+      hosts: [
+        { id: 'alpha', state: 'connected', known: true, signals: { api: { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 2 } } },
+        { id: 'beta', state: 'connected', known: true, signals: {} },
+      ],
+    }))
+    expect(hostSignalsEqual(snapA, snapLocalChanged)).toBe(false)
+
+    const snapLocalUnknown = hostSignalsFromResponse(makeHostsSignalsResponse({
+      localKnown: false,
+      localSignals: { cezar: { needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0 } },
+    }))
+    expect(snapLocalUnknown.local?.known).toBe(false)
+    expect(snapLocalUnknown.local?.byProject.size).toBe(0)
+    expect(hostSignalsEqual(snapA, snapLocalUnknown)).toBe(false)
   })
 })

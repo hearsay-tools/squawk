@@ -125,7 +125,7 @@ function WorktreesBlockedBanner({
         data-action="worktrees-discard-reclaim"
         disabled={disabled}
         onClick={onDiscard}
-        className="inline-flex h-[28px] shrink-0 items-center gap-[5px] self-start rounded-[6px] border border-danger/40 px-[10px] text-[12px] font-medium text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:h-11 md:self-center"
+        className="inline-flex h-[28px] shrink-0 items-center gap-[5px] self-start rounded-[6px] border border-danger/40 px-[10px] text-[12px] font-medium text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:h-tap md:self-center"
       >
         <BrushIcon aria-hidden="true" className="size-[12px]" />
         {discardLabel}
@@ -349,7 +349,7 @@ export function WorktreesPanel() {
           disabled={busy || !canReclaim}
           title={reclaimButtonTitle(canReclaim, blockedPastKeep.length)}
           onClick={() => setConfirmClean(true)}
-          className="inline-flex h-[28px] shrink-0 items-center gap-[5px] self-start rounded-[6px] bg-muted px-[10px] text-[12px] font-medium text-foreground hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 disabled:hover:brightness-100 max-md:h-11 md:self-center"
+          className="inline-flex h-[28px] shrink-0 items-center gap-[5px] self-start rounded-[6px] bg-muted px-[10px] text-[12px] font-medium text-foreground hover:brightness-110 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 disabled:hover:brightness-100 max-md:h-tap md:self-center"
         >
           <BrushIcon aria-hidden="true" className="size-[12px]" />
           {reclaimLabel}
@@ -460,7 +460,7 @@ function WorktreeRow({
       {state.label}
     </span>
   )
-  const iconButton = 'flex size-[28px] shrink-0 items-center justify-center rounded-[6px] text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:size-11'
+  const iconButton = 'flex size-[28px] shrink-0 items-center justify-center rounded-[6px] text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:size-tap'
   const reclaimAria = worktree.reclaimBlocker
     ? `Discard changes and reclaim the worktree of ${worktree.title} (branch kept)`
     : `Reclaim the worktree of ${worktree.title} (branch kept)`

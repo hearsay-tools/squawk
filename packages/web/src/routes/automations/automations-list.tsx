@@ -145,7 +145,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
                   aria-pressed={!archived}
                   onClick={() => onArchivedChange(false)}
                   className={cn(
-                    '-mb-px flex min-h-11 items-center justify-center gap-1.5 border-b-2 border-transparent text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground',
+                    '-mb-px flex min-h-tap items-center justify-center gap-1.5 border-b-2 border-transparent text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground',
                     !archived && 'border-accent-text text-foreground',
                   )}
                 >
@@ -159,7 +159,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
                   aria-pressed={archived}
                   onClick={() => onArchivedChange(true)}
                   className={cn(
-                    '-mb-px flex min-h-11 items-center justify-center gap-1.5 border-b-2 border-transparent text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground',
+                    '-mb-px flex min-h-tap items-center justify-center gap-1.5 border-b-2 border-transparent text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground',
                     archived && 'border-accent-text text-foreground',
                   )}
                 >
@@ -259,7 +259,7 @@ function ArchiveRecord({ automation, archive }: {
     <>
       <p className="text-sm break-words">
         {archive.outcome === 'launched' ? 'Started its task.' : 'Cancelled — no task was started.'}
-        {archive.runId ? <> · <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/tasks/${archive.runId}`}>Open task</Link></> : null}
+        {archive.runId ? <> · <Link className="inline-flex min-h-tap items-center underline underline-offset-4" to={`/tasks/${archive.runId}`}>Open task</Link></> : null}
       </p>
       <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link to={`/automations/${automation.id}`}>Details</Link></Button></div>
     </>
@@ -360,10 +360,10 @@ function CardNote({ note }: { note: Note }) {
     <div role={note.tone === 'error' ? 'alert' : 'status'} className={cn('text-sm break-words', note.tone === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
       {note.text}
       {note.details ? <>
-        {' · '}<GlobalLink className="inline-flex min-h-11 items-center underline underline-offset-4" to={agentCardPath('gh')}>Set up</GlobalLink>
-        <details><summary className="min-h-11 cursor-pointer">Command details</summary><pre className="whitespace-pre-wrap break-words">{note.details}</pre></details>
+        {' · '}<GlobalLink className="inline-flex min-h-tap items-center underline underline-offset-4" to={agentCardPath('gh')}>Set up</GlobalLink>
+        <details><summary className="min-h-tap cursor-pointer">Command details</summary><pre className="whitespace-pre-wrap break-words">{note.details}</pre></details>
       </> : null}
-      {note.runId ? <> · <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/tasks/${note.runId}`}>Open task</Link></> : null}
+      {note.runId ? <> · <Link className="inline-flex min-h-tap items-center underline underline-offset-4" to={`/tasks/${note.runId}`}>Open task</Link></> : null}
     </div>
   )
 }

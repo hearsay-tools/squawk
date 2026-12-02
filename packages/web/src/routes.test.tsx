@@ -176,8 +176,13 @@ describe('pageTitleContext', () => {
     ['/p/cezar/github/issues/543', 'GitHub'],
     ['/p/cezar/skills', 'Skills'],
     ['/p/cezar/workflows/quick-task', 'Workflows'],
-    ['/p/cezar/settings/agent-defaults', 'Settings'],
-    ['/settings/global/projects', 'Settings'],
+    ['/p/cezar/settings', 'Settings / General'],
+    ['/p/cezar/settings/agent-defaults', 'Settings / Agent defaults'],
+    ['/settings/global/projects', 'Settings / Projects'],
+    ['/settings/global/preferences', 'Settings / Preferences'],
+    // A section outside its own scope is not routed there, so it is not named.
+    ['/p/cezar/settings/projects', 'Settings'],
+    ['/settings/global/agent-defaults', 'Settings'],
   ])('labels %s as %s', (pathname, pageLabel) => {
     expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
   })

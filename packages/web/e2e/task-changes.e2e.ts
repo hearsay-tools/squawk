@@ -144,7 +144,7 @@ describe('the Changes tab against a live dry run', () => {
     expect(browser.text('[data-slot="changes-stat"]')).toContain('+1')
   })
 
-  it('the toolbar comes from the policy: Push, Draft PR, Commit, and kebab', () => {
+  it('the toolbar comes from the policy: Push and Commit, with Draft PR in the review strip only', () => {
     browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/changes`)}`)
     browser.waitForFunction(`document.querySelector('[data-slot="git-toolbar"]') !== null`)
     // Commit reads /changes, Push reads /repo, and Draft PR reads /health.
@@ -159,11 +159,13 @@ describe('the Changes tab against a live dry run', () => {
       id: string
       disabled: boolean
     }>
+    // At review the review strip holds Draft PR, so the page shows it once (hearsay-tools/squawk#4665).
     expect(actions).toEqual([
       { id: 'push', disabled: false },
-      { id: 'create-pr', disabled: false },
       { id: 'commit', disabled: false },
     ])
+    expect(browser.evaluate(`[...document.querySelectorAll('button, a')].filter((el) => el.checkVisibility() && el.textContent.trim() === 'Draft PR').map((el) => el.dataset.slot)`))
+      .toEqual(['review-draft-pr'])
     // Terminal handoff is capability-gated and covered against both states in component tests;
     // this fixture pins only the primary policy actions.
     // The branch chip names the run's real branch.
@@ -280,7 +282,50 @@ describe('the Changes tab against a live dry run', () => {
     ).toBe(true)
     expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
 
+    // One Draft PR on a phone too: the review strip's (hearsay-tools/squawk#4665).
+    expect(browser.evaluate(`[...document.querySelectorAll('button, a')].filter((el) => el.checkVisibility() && el.textContent.trim() === 'Draft PR').length`)).toBe(1)
+
     browser.screenshot(`${artifactsDir}/changes-mobile.png`)
     browser.setViewport(1440, 900)
+  })
+
+  // hearsay-tools/squawk#4666: on a touch phone a code line is a compact 24px row, not a 44px
+  // one. Its line-number note button is 44px wide and as tall as the row, and a tap still opens
+  // the note; the hunk header's note button keeps its 44px height.
+  it('on a touch phone code rows stay compact and a tap on a line number still opens a note', async () => {
+    browser.setViewport(390, 844)
+    try {
+      browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/changes`)}`)
+      browser.waitForFunction(`document.querySelector('[data-slot="diff-line"] button[data-slot="diff-gutter"]') !== null`)
+      // Below 48rem the touch floor (styles/accessibility.css) applies, as on a coarse pointer.
+      const sizes = waitForSettledSample<{ row: number; button: { width: number; height: number }; hunk: number }>(browser, `(() => {
+        const row = document.querySelector('[data-slot="diff-line"]')
+        const button = [...row.querySelectorAll('button[data-slot="diff-gutter"]')].find((el) => el.checkVisibility())
+        const hunk = document.querySelector('button[data-slot="diff-hunk"]')
+        if (!button || !hunk) return null
+        const box = button.getBoundingClientRect()
+        return { row: row.getBoundingClientRect().height, button: { width: box.width, height: box.height }, hunk: hunk.getBoundingClientRect().height }
+      })()`)
+      expect(sizes.row).toBeGreaterThanOrEqual(24)
+      expect(sizes.row).toBeLessThan(44)
+      expect(sizes.button.width).toBeGreaterThanOrEqual(44)
+      expect(sizes.button.height).toBeGreaterThanOrEqual(24)
+      expect(sizes.hunk).toBeGreaterThanOrEqual(44)
+
+      const visibleGutter = `[...document.querySelectorAll('[data-slot="diff-line"] button[data-slot="diff-gutter"]')].find((el) => el.checkVisibility())`
+      browser.evaluate(`${visibleGutter}.scrollIntoView({ block: 'center' })`)
+      const point = waitForSettledSample<{ x: number; y: number }>(browser, `(() => {
+        const r = ${visibleGutter}?.getBoundingClientRect()
+        return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null
+      })()`)
+      await browser.enableTouch()
+      await browser.touchTapAt(point.x, point.y)
+      browser.waitForFunction(`document.querySelector('[data-slot="diff-note-editor"]') !== null`)
+      browser.screenshot(`${artifactsDir}/changes-mobile-touch.png`)
+      browser.click('[data-slot="diff-note-cancel"]')
+    } finally {
+      // Touch stays on for this page: keep this test last, the browser closes after it.
+      browser.setViewport(1440, 900)
+    }
   })
 })

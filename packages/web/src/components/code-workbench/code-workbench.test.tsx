@@ -96,7 +96,7 @@ describe('CodeWorkbench', () => {
 
   it('reserves a 44px touch target on a coarse pointer', () => {
     renderWorkbench()
-    expect(screen.getByRole('separator', { name: 'Resize the file tree' }).className).toContain('any-pointer-coarse:w-11')
+    expect(screen.getByRole('separator', { name: 'Resize the file tree' }).className).toContain('any-pointer-coarse:w-tap')
   })
 
   it('leaves keys it does not handle to the browser', () => {

@@ -74,7 +74,7 @@ export function DiffViewMenu({
       <DropdownMenuContent align="end" data-slot="diff-view-menu-content">
         <DropdownMenuCheckboxItem
           data-slot="diff-view-wrap"
-          className="min-h-11"
+          className="min-h-tap"
           checked={wrap}
           disabled={disabled}
           onCheckedChange={(checked) => onWrapChange(checked === true)}
@@ -84,7 +84,7 @@ export function DiffViewMenu({
         {onPreviewChange ? (
           <DropdownMenuCheckboxItem
             data-slot="diff-view-preview"
-            className="min-h-11"
+            className="min-h-tap"
             checked={preview}
             onCheckedChange={(checked) => onPreviewChange(checked === true)}
           >

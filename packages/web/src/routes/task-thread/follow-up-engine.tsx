@@ -345,7 +345,7 @@ function EngineControls({ compact, summary, children }: { compact: boolean; summ
           aria-label={`Agent settings: ${summary}`}
           title="Change the runner, model or effort"
           onClick={() => setOpen(true)}
-          className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors outline-hidden hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="inline-flex min-h-tap max-w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors outline-hidden hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <TerminalIcon aria-hidden="true" className="size-4 shrink-0 text-accent-text" />
           <span className="min-w-0 truncate">{summary}</span>

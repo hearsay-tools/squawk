@@ -318,6 +318,36 @@ describe('the agent defaults form', () => {
     expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(false)
   })
 
+  it('explains a disabled model selector and links an unconnected runner to its Global → Agents card', async () => {
+    serve({
+      providerStatus: {
+        providers: [
+          { provider: 'claude', status: 'connected', enabled: true },
+          { provider: 'codex', status: 'disconnected', enabled: true },
+          { provider: 'opencode', status: 'not-installed', enabled: true },
+          { provider: 'pi', status: 'connected', enabled: false },
+          { provider: 'omp', status: 'connected', enabled: true },
+        ],
+      },
+    })
+    renderAt('/settings/agent-defaults')
+
+    const note = (runner: string) => document.querySelector(`[data-slot="agents-model-setup"][data-runner="${runner}"]`)
+    await waitFor(() => expect(note('opencode')).not.toBeNull())
+    expect(note('opencode')?.textContent).toBe('Not installed. Set up in Global → Agents')
+    expect(note('codex')?.textContent).toBe('Not connected. Set up in Global → Agents')
+    expect(note('pi')?.textContent).toBe('Disabled. Enable it in Provider connections below.')
+    expect(note('pi')?.querySelector('a')).toBeNull()
+    expect(note('claude')).toBeNull()
+    expect(note('omp')).toBeNull()
+
+    const link = note('opencode')!.querySelector<HTMLAnchorElement>('[data-slot="agents-model-setup-link"]')!
+    expect(link.getAttribute('href')).toBe('/settings/global/agents#agent-opencode')
+    expect(link.className).toContain('pointer-coarse:min-h-[44px]')
+    fireEvent.click(link)
+    await waitFor(() => expect(document.querySelector('[data-route="settings-global-agents"]')).not.toBeNull())
+  })
+
   it('keeps a saved disabled runner selected and explains how to recover', async () => {
     serve({
       config: { defaultRunner: 'codex', defaultModels: { codex: 'gpt-5-codex' } },

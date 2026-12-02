@@ -78,14 +78,14 @@ export function GithubFields({ draft, onChange, disabledReason }: { draft: Autom
         </Select>
       </div>
       <div className="grid gap-2">
-        <label className="flex min-h-11 items-center gap-3 text-sm">
+        <label className="flex min-h-tap items-center gap-3 text-sm">
           <Switch aria-label="Include existing items" aria-describedby="automation-history-hint" checked={draft.filters.includeExisting ?? false} onCheckedChange={(includeExisting) => setFilter({ includeExisting })} />
           <span>Include existing items</span>
         </label>
         <p id="automation-history-hint" className="text-xs text-muted-foreground">{historySentence(draft.filters.includeExisting)}</p>
       </div>
       <Collapsible>
-        <CollapsibleTrigger className="group flex min-h-11 items-center gap-2 text-sm font-medium">
+        <CollapsibleTrigger className="group flex min-h-tap items-center gap-2 text-sm font-medium">
           Filters
           <ChevronDownIcon aria-hidden="true" className="size-4 text-soft-foreground transition-transform motion-reduce:transition-none group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>

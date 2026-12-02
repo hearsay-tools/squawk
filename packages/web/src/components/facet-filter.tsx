@@ -250,7 +250,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             className={cn(
               'flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
-              size === 'touch' && 'h-11 px-4 text-[13px]',
+              size === 'touch' && 'h-tap px-4 text-[13px]',
               isActive && 'bg-card font-semibold text-foreground shadow-xs',
             )}
           >

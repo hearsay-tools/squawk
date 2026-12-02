@@ -5,7 +5,8 @@ import { putWorkspaceUiState } from '@/api/client'
 import { useWorkspaceUiState, workspaceQueryKeys } from '@/api/queries'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toaster'
-import { SavedCue, useSavedCue } from './save-cue'
+import { useSavedCue } from './save-cue'
+import { SettingsField } from './settings-field'
 import {
   normalizeNotifications,
   notificationSupport,
@@ -88,27 +89,22 @@ export function NotificationsField() {
   const unsupported = permission === 'unsupported'
 
   return (
-    <section data-slot="notifications-section" className="settings-field flex flex-col gap-2">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">
-            <label htmlFor="notifications-enabled">Notify when an agent needs you</label>
-          </h2>
-          <p className="text-[13px] text-muted-foreground">
-            A browser notification when a task starts waiting, asks for review, or fails —
-            only while this tab is in the background. Off by default. <SavedCue saved={cue.saved} />
-          </p>
-        </div>
-        <Switch
-          id="notifications-enabled"
-          data-slot="notifications-toggle"
-          checked={enabled}
-          disabled={unsupported}
-          onCheckedChange={onToggle}
-        />
-      </div>
+    <SettingsField
+      slot="notifications-section"
+      title="Notify when an agent needs you"
+      controlId="notifications-enabled"
+      hint="A browser notification when a task starts waiting, asks for review, or fails — only while this tab is in the background. Off by default."
+      saved={cue.saved}
+    >
+      <Switch
+        id="notifications-enabled"
+        data-slot="notifications-toggle"
+        checked={enabled}
+        disabled={unsupported}
+        onCheckedChange={onToggle}
+      />
 
-      {!unsupported ? <p data-slot="notifications-permission" data-permission={permission} className="mt-4 text-[13px] text-muted-foreground">Browser permission · {permission === 'granted' ? 'Allowed' : permission === 'denied' ? 'Blocked' : 'Not requested'}</p> : null}
+      {!unsupported ? <p data-slot="notifications-permission" data-permission={permission} className="text-[13px] text-muted-foreground">Browser permission · {permission === 'granted' ? 'Allowed' : permission === 'denied' ? 'Blocked' : 'Not requested'}</p> : null}
       <p className="text-[13px] text-muted-foreground">Permission is requested only when you enable notifications.</p>
 
       {unsupported ? (
@@ -118,12 +114,12 @@ export function NotificationsField() {
       ) : null}
 
       {!unsupported && enabled && permission === 'denied' ? (
-        <div data-slot="notifications-denied" className="mt-5 flex flex-col gap-2">
+        <div data-slot="notifications-denied" className="mt-3 flex flex-col gap-2">
           <h3 className="text-sm">Allow notifications in your browser</h3>
           <p className="text-[13px] text-muted-foreground">This browser is blocking notifications. Your preference is saved. Allow notifications in the browser’s site settings to receive them.</p>
           <p className="settings-readout">Notifications are blocked for this site.</p>
         </div>
       ) : null}
-    </section>
+    </SettingsField>
   )
 }

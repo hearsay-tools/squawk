@@ -2,7 +2,7 @@ import './settings-interiors.css'
 import { ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
 
 import { Link as RouterLink, NavLink as RouterNavLink } from 'react-router'
-import { FormPage, SplitPage, type PageShellHeaderProps } from '@/components/page-shell'
+import { FormPage, type PageShellHeaderProps } from '@/components/page-shell'
 import { useActiveProjectIdentity } from '@/components/sidebar-project-header'
 import { Link as ScopedLink, NavLink as ScopedNavLink, useActiveProjectId } from '@/lib/project-router'
 import { ProjectGeneral } from './project-general'
@@ -141,9 +141,10 @@ export function SettingsSectionRoute({
     description: section.description,
     mobileTitle: scope === 'global' ? 'Global settings' : 'Project settings',
   })
-  const Shell = section.id === 'agent-config' ? SplitPage : FormPage
+  // Every section, Agent config's file editor too, uses the Form template, so all settings
+  // cards share one width.
   return (
-    <Shell
+    <FormPage
       route={scope === 'global' ? `settings-global-${section.id}` : `settings-${section.id}`}
       density="full"
       className="settings-route"
@@ -169,7 +170,7 @@ export function SettingsSectionRoute({
           </SettingsDraftScope>
         </section>
       </div>
-    </Shell>
+    </FormPage>
   )
 }
 

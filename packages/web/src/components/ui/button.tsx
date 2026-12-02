@@ -29,11 +29,11 @@ const buttonVariants = cva(
        * Icon sizes still set the label size: a labelled icon button (the composer's Continue)
        * must match its text siblings instead of inheriting the larger body size. */
       size: {
-        default: "h-9 px-3 text-[13px] touch:h-11 touch:min-w-11",
-        sm: "h-8 rounded-sm px-2.5 text-[13px] touch:h-11 touch:min-w-11",
-        icon: "size-9 text-[13px] touch:size-11",
-        "icon-sm": "size-8 rounded-sm text-[13px] touch:size-11",
-        block: "h-auto min-h-9 w-full justify-start px-3 py-1.5 text-start text-[13px] whitespace-normal touch:min-h-11",
+        default: "h-9 px-3 text-[13px] touch:h-tap touch:min-w-tap",
+        sm: "h-8 rounded-sm px-2.5 text-[13px] touch:h-tap touch:min-w-tap",
+        icon: "size-9 text-[13px] touch:size-tap",
+        "icon-sm": "size-8 rounded-sm text-[13px] touch:size-tap",
+        block: "h-auto min-h-9 w-full justify-start px-3 py-1.5 text-start text-[13px] whitespace-normal touch:min-h-tap",
       },
     },
     defaultVariants: {

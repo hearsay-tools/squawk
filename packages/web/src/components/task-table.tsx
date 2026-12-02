@@ -560,7 +560,7 @@ function TableCell({
       )
     case 'started':
       return (
-        <div role="cell" data-column-id="started" className="text-right text-xs text-muted-foreground">
+        <div role="cell" data-column-id="started" className="text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           <RelativeTime iso={model.startedAt} now={now} />
         </div>
       )
@@ -856,7 +856,7 @@ export function TaskTable({
                 key={column.id}
                 data-column-id={column.id}
                 className={cn(
-                  'flex h-8 items-center text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase',
+                  'flex h-8 items-center text-xs font-medium tracking-[0.04em] whitespace-nowrap text-muted-foreground uppercase',
                   column.align === 'right' && 'justify-end text-right',
                 )}
               >
