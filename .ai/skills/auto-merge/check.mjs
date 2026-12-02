@@ -16,7 +16,7 @@
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
@@ -243,13 +243,18 @@ export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(path)?.why === 'gate or test harness'
 
 // Resolves a path one part at a time, as the file system does: a symlink is followed
-// before a later '..' part. A missing part is a planned new file or directory.
-function realPath(file, cwd) {
+// before a later '..' part, also when its target is a planned new file. A missing
+// part is a planned new file or directory.
+function realPath(file, cwd, links = 0) {
   let path = realpathSync(isAbsolute(file) ? parse(file).root : cwd)
   for (const part of file.split(sep === '/' ? '/' : /[\\/]/)) {
     if (part === '' || part === '.') continue
     path = part === '..' ? dirname(path) : join(path, part)
     if (existsSync(path)) path = realpathSync(path)
+    else if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (links >= 40) throw new Error(`${file}: too many levels of symbolic links`)
+      path = realPath(readlinkSync(path), dirname(path), links + 1)
+    }
   }
   return path
 }

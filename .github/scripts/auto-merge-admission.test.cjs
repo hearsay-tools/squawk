@@ -250,3 +250,19 @@ test('--paths follows a symlink before a later .. part, as the file system does'
     assert.match(result.stdout, /^- owner approval, gate or test harness: \.ai\/scripts\//m);
   }
 });
+
+test('--paths follows a symlink whose target does not exist yet', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'planned-paths-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q'], { cwd });
+  fs.symlinkSync('.ai/scripts/new.mjs', path.join(cwd, 'alias.mjs'));
+  fs.symlinkSync('loop-b', path.join(cwd, 'loop-a'));
+  fs.symlinkSync('loop-a', path.join(cwd, 'loop-b'));
+
+  const alias = checkPathsIn(cwd, 'alias.mjs');
+  assert.equal(alias.status, 1, alias.stdout + alias.stderr);
+  assert.match(alias.stdout, /^- owner approval, gate or test harness: \.ai\/scripts\/new\.mjs$/m);
+
+  const loop = checkPathsIn(cwd, 'loop-a');
+  assert.equal(loop.status, 2, loop.stdout + loop.stderr);
+});
