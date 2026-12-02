@@ -120,8 +120,9 @@ beside Session when it is on; otherwise the view takes the whole page.
 - `cez-preview-tasks` keeps each task's target and pane width. Its `open` field is no longer
   read: the route says if Preview shows.
 - A restored target never carries `run`, as today.
-- The desktop toolbar loses `Close preview` and `Session`. The tabs and the switch do both jobs.
-- Between 768 px and 1279 px Preview takes the whole page under the header. Preview's
+- The toolbar loses `Close preview` and `Session` at every width. The tabs and the switch do
+  both jobs.
+- Below 1280 px Preview takes the whole page under the header. Preview's
   takeover state, where the pane replaced the transcript and a `Session` button led back, is
   removed.
 - `/tasks/:id/preview` on a task where Preview cannot show (no worktree, or the host cannot
@@ -160,14 +161,40 @@ both.
 
 ### Phone
 
-Below 768 px the header keeps its two rows from `hearsay-tools/squawk#4581`. The top bar's
-Preview icon goes to `/tasks/:id/preview`, which shows the preview on the whole screen, as
-the pane does today. The phone tab row does not list Preview or Activity; the status line's
-Activity trigger stays. The phone has no side pane.
+Below 768 px the header keeps its two rows from `hearsay-tools/squawk#4581`: the shell's top
+bar and the tab row. The tabs work on a phone as they do on desktop with the side pane off.
+
+- The tab row lists the same tabs in the same order. It scrolls sideways, as today, and
+  brings the active tab into view.
+- The top bar's Preview icon is removed. The Preview tab carries its label and its live dot.
+- The Preview tab shows the preview under the two header rows, as every other tab shows its
+  view. The preview no longer covers the header. The phone toolbar loses `Session`, and its
+  More menu loses `Close preview`.
+- The Activity tab shows the Activity content as a page. On the Session tab the status line's
+  Activity trigger keeps its popover.
+- The phone has no side pane and no switch.
+
+### Other surfaces that open from the right
+
+The side pane is for a view of the task. Three other surfaces open over the page from the
+right as a modal `Sheet`. This spec does not change them:
+
+| Surface | Opens from | Shape today |
+| --- | --- | --- |
+| Question context (`AskContextSheet`) | `Show context` on a pending question in Session | 540 px wide. It holds the context only; the answer controls stay in the dock, under the overlay. |
+| Triage drawer (`ActivityTriageDrawer`) | `Answer` on the project and global Activity pages | 512 px wide. It holds the question, its context and the answer controls together. |
+| Subagent transcript (`SubagentSheet`) | A subagent row | 576 px wide. It holds a transcript. |
+
+The first two show one question in two layouts. A later design gives the sheets one shape
+and the question one layout, and decides if question context opens in the side pane from
+1280 px, where the user can read it and answer at the same time. The owner raised this on
+2026-12-02; it is not part of the six slices.
 
 ## Out of scope
 
-- A redesign of the phone task header.
+- Other changes to the phone task header: its two rows, its status line and its menu stay.
+- The modal sheets: question context, the Activity pages' triage drawer and the subagent
+  transcript ([Other surfaces that open from the right](#other-surfaces-that-open-from-the-right)).
 - New content in any view. Activity, Preview and the git views show what they show today.
 - A change to the review strip, the composer or the decision zone.
 - A change to how a preview server starts, stops or is approved.
@@ -181,16 +208,19 @@ Activity trigger stays. The phone has no side pane.
 - Outcome: on a 1440 px screen the tab row lists Session, Activity, Changes, Commits, Files,
   Preview and the linked items, and ends with one switch. With the switch on, each tab except
   Session shows beside Session; with it off, each tab takes the whole page. The title row
-  holds the status, Archive and the menu.
-- Proof: a browser spec walks every tab in both modes at 1440 px and at 1024 px, and reads
-  the two panes, the pressed state and the URL. Unit tests pin the case tables below.
+  holds the status, Archive and the menu. At 390 px the tab row lists the same tabs, the top
+  bar has no Preview icon, and the Preview tab shows the preview under the header.
+- Proof: a browser spec walks every tab in both modes at 1440 px, and with no side pane at
+  1024 px and 390 px. It reads the panes, the pressed state and the URL. Unit tests pin the
+  case tables below.
 - Failure: at 1024 px with the saved choice on, the switch does not render and `/tasks/:id/changes`
   shows Changes on the whole page with no Session pane.
 
 ## Evidence
 
 - The owner chose direction A, "Activity is a tab" and "write the spec and issues" on
-  2026-12-02 from the mockups linked above.
+  2026-12-02 from the mockups linked above. The same day the owner chose tabs on the phone
+  too, with no Preview icon in the top bar, and one breakpoint at 1280 px.
 - Today's mechanics, read on `main` at `72fef02a7`:
   - `TaskPreviewLayout` wraps every `/tasks/:id` child route (`routes.tsx`). Each route
     component renders its own `RunHeader`, inside the split's left pane.
@@ -220,10 +250,10 @@ other; all need slice 2. Slices that touch `run-header.tsx` do not run in parall
    values. Changes and Preview show in the side pane. Remove the `Split view` button, the
    `Preview` button, the pane's `Changes ×` bar and Preview's takeover state. The report keeps
    its pane, its takeover and `PREVIEW_DOCK_QUERY` ([Report until slice 6](#report-until-slice-6)).
-   The phone's Preview icon goes to the route. Replace the "Split workbench" rule in
+   On a phone the Preview tab replaces the top bar's Preview icon. Replace the "Split workbench" rule in
    `docs/areas/web-ui.md` with a "Side pane" rule.
-3. **Activity tab.** Add `/tasks/:id/activity` and the Activity tab, on the whole page and in
-   the side pane. The pill opens the popover at every width. Remove the 1600 px sidebar.
+3. **Activity tab.** Add `/tasks/:id/activity` and the Activity tab, on the whole page, on a
+   phone and in the side pane. The pill opens the popover at every width. Remove the 1600 px sidebar.
 4. **PR and issue tabs in the side pane.**
 5. **Commits and Files in the side pane.** Their lists, sticky chrome and scroll memory
    accept `[data-scroll-root]`. The Changes toolbar (`GitToolbar`) shows in the side pane.
@@ -273,6 +303,7 @@ All paragraphs are in `docs/areas/web-ui.md`.
 | Paragraph | Disposition |
 | --- | --- |
 | "Task header title row", last sentence: a control that only some tabs show (`Split view`, Preview) goes at the end of the tab row (`run-tab-actions`). | Dropped because slice 2 removes both controls. Replaced in the same paragraph: the end of the tab row holds the side-pane switch and nothing else. |
+| "Phone task header": the top bar holds "the Preview icon (`PreviewToggle` with `icon`, named by `previewToggleLabel`)". | Dropped because slice 2 makes Preview a tab on the phone. The Preview tab carries the label of `previewToggleLabel` and the live dot. |
 | "Phone task header": "Rename, Hand off, Send a note and Stop notifying are run-actions-menu items on a phone." | Moved to the "Task header title row" paragraph in slice 1: Hand off, Send a note and Stop notifying are menu items at every width. Rename stays a phone-only item. |
 | "Phone task header": the notifying mark (`NotifyingStatus`) follows the status. | Moved to the "Task header title row" paragraph in slice 1: the mark shows at every width. |
 | "Task header title row": "On the other tabs the status is a static chip in the Activity trigger's box". | Moved to the same paragraph, reworded in slice 2: the static chip shows where Session is not mounted, on another tab with the side pane off. With the side pane on, every tab shows the Activity trigger. |
