@@ -342,6 +342,24 @@ holding `requestIds`, `requestOutcomes`, `mode`, optional `deadline`/`timeoutSec
   `workflows/turn-end.ts:74-75` (`NO_WAIT_NUDGE`), `ci-wait/tool-catalog.ts:24, 62`,
   `ci-wait/errors.ts:73, 196-214`, `lint/owner-policies.ts:244-256`, `docs/waits.md:63-64`,
   `docs/areas/workflows.md:21`, and `docs/areas/cli.md:209-216`.
+- **One match function for every wait on tasks (owner, 2026-12-02):** core
+  `workflows/run/task-wait-match.ts` holds the only rule that says whether a task matches a
+  condition. `matchTaskWait(input, for)` returns `matched` (with the reason), `pending`, `missing`
+  or `unreadable`. `input` is the run (or its absence and `store.isUnreadable(id)`), its
+  `isTaskExecutionEnded` value, and, for `'message'`, whether an undelivered peer message from it
+  exists. `combineTaskWaitMode(results, mode)` applies `one`, `any` and `all`. The rules:
+  - `settled`: terminal status and `isTaskExecutionEnded`.
+  - `attention`: `ATTENTION_RANK[bucket] <= ATTENTION_RANK.waiting` (`needs-permission`, `failed`,
+    `needs-you`, `needs-review`). A settled task also matches `attention`, because a settled task
+    never needs attention later.
+  - `message`: an undelivered, unclaimed peer message from the task; checked before `settled`.
+  - A missing row (no row and not unreadable) matches as `deleted`; an unreadable row stays
+    `pending`.
+  `task-wait-reconcile.ts` (`cezar_wait`) and `server/task-wait.ts` (`POST /runs/wait`, `hsq task
+  wait`, MCP `task_wait`) both call it and hold no copy of these rules. Only the delivery differs:
+  a `cezar_wait` parks the task and Squawk wakes it; `POST /runs/wait` holds the call for a bounded
+  time. A parity test runs every case of [Case tables](#case-tables) through both deliveries and
+  expects the same match.
 - **Private loopback CLI (`delegation/routes.ts:61-65`, `delegation/service.ts:700-715, 884-908`):**
   `hsq worker wait`, `hsq message wait --peer`, `hsq message wait --request`, and `cancel-wait`
   keep their wire shapes (`WorkerWait`, `PeerWaitView`) until E6, projecting from `kind: 'task'`
@@ -354,14 +372,17 @@ Add one project-scoped HTTP route in `packages/cezar/src/server/runs-routes.ts` 
 `packages/cezar/src/server/task-wait.ts`.
 
 **Contract (`packages/contract/src/task-wait.ts`):**
-`hsq task wait --until`, MCP `task_wait` `until`, and `POST /runs/wait` `until` keep the field name
-`until` (`'attention' | 'settled'`), separate from `cezar_wait`'s `for` (D1).
+`POST /runs/wait`, MCP `task_wait` and `hsq task wait` / `hsq task start --wait` /
+`hsq task log --follow` name the condition `for`, the same field and values as `cezar_wait`
+(owner, 2026-12-02). They take a non-empty subset of `'settled' | 'attention'`, default
+`['attention']`. `'message'` is refused there with `400`, because a caller outside a task has no
+inbox. The CLI flag is `--for` (repeatable or comma-separated); `--until` is removed with no alias.
 
 ```ts
 export const taskWaitHttpRequestSchema = z.object({
   ids: z.array(z.string().trim().min(1)).min(1).max(32),
   mode: z.enum(['one', 'any', 'all']).default('any'),
-  until: z.enum(['attention', 'settled']).default('attention'),
+  for: z.array(z.enum(['attention', 'settled'])).min(1).max(2).default(['attention']),
   timeoutSeconds: z.number().int().min(1).max(1_800).default(120),
   /** Per-request hold window for proxy-safe bounded long-poll (default 25 s). */
   holdSeconds: z.number().int().min(1).max(60).default(25),
@@ -381,7 +402,7 @@ export const taskWaitEntrySchema = z.object({
 export const taskWaitHttpResponseSchema = z.object({
   done: z.boolean(),
   timedOut: z.boolean(),
-  until: z.enum(['attention', 'settled']),
+  for: z.array(z.enum(['attention', 'settled'])),
   mode: z.enum(['one', 'any', 'all']),
   runs: z.array(taskWaitEntrySchema),
 }).strict();
@@ -390,24 +411,16 @@ export const taskWaitHttpResponseSchema = z.object({
 **Server hold mechanics (`server/task-wait.ts`):**
 
 1. **Initial evaluation (synchronous, zero wait if already satisfied):**
-   - For each id, read `store.getRun(id)` and `store.isUnreadable(id)`.
-   - Unreadable row (`!run && store.isUnreadable(id)`): `{ id, status: 'unreadable' }`. Never
-     satisfies `settled` or `attention`; waits until readable or timeout.
-   - Missing row (`!run && !store.isUnreadable(id)`): `{ id, status: 'missing' }`. Satisfies both
-     `settled` and `attention`.
-   - Present row: compute `attentionFields(run)` (`deriveAttention`) and
-     `settled = isTerminal(run.status) && isTaskExecutionEnded(run, store, manager.isActive)`.
-     - `until: 'settled'`: satisfied iff `settled === true`.
-     - `until: 'attention'`: satisfied iff `settled === true` OR
-       `ATTENTION_RANK[attention.bucket] <= ATTENTION_RANK.waiting` (`needs-permission`, `failed`,
-       `needs-you`, `needs-review`). A parked `waiting:human`/`waiting:permission` task matches
-       immediately despite `isActive === true`. A `done` or `cancelled` task matches once
-       `execution-ended` fires.
-   - `mode`: `'one'` / `'any'` matches when `matchedCount > 0`; `'all'` when `matchedCount === ids.length`.
-   - If satisfied, return HTTP `200 { done: true, timedOut: false, until, mode, runs }` immediately.
+   - For each id, read `store.getRun(id)` and `store.isUnreadable(id)` and call `matchTaskWait`
+     (Decision 2). An unreadable row reports `{ id, status: 'unreadable' }` and stays pending; a
+     missing row reports `{ id, status: 'missing' }` and matches. A parked
+     `waiting:human`/`waiting:permission` task matches `attention` at once, even with
+     `isActive === true`.
+   - `combineTaskWaitMode(results, mode)` decides the whole wait.
+   - If satisfied, return HTTP `200 { done: true, timedOut: false, for, mode, runs }` immediately.
 2. **Server-held subscription (zero polling for local tasks):**
    - Subscribe to `store.lifecycle`:
-     - `'run.attention-changed'`: if `idSet.has(run.id)` and `until === 'attention'`, re-evaluate.
+     - `'run.attention-changed'`: if `idSet.has(run.id)` and `for` includes `'attention'`, re-evaluate.
      - `'run.execution-ended'`: if `idSet.has(runId)`, re-evaluate.
      - `'run.deleted'`: if `idSet.has(runId)`, re-evaluate (`'missing'`).
      - `'store.closed'`: unsubscribe and return HTTP `503 { error: 'project store closed' }`.
@@ -416,7 +429,7 @@ export const taskWaitHttpResponseSchema = z.object({
      `docs/areas/realtime-events.md:19`). Local tasks arm zero poll timers.
    - **Bounded long-poll chunk timer (D3):** Arm one timer for
      `holdMs = Math.min(timeoutSeconds, holdSeconds) * 1000`. If it fires without a match, return
-     `{ done: false, timedOut: holdMs >= timeoutSeconds * 1000, until, mode, runs }`.
+     `{ done: false, timedOut: holdMs >= timeoutSeconds * 1000, for, mode, runs }`.
    - **Cancellation:** `c.req.raw.signal` abort unsubscribes and clears timers immediately.
    - **Authority:** Behind `/api/*` Host/Origin middleware (`server/server.ts:345-415`, ADR 0046) and
      hosted auth (ADR 0055). MCP `task_wait` runs behind stdio or `/api/v1/mcp` bearer auth +
@@ -438,7 +451,7 @@ export const taskWaitHttpResponseSchema = z.object({
     (`features/mcp/tools.test.ts:114` uses `40`; `features/mcp/http.integration.test.ts:156` uses
     `1_000`) while still feeding fresh statuses into MCP `notifications/progress`.
   - `{ done: true }` returns `WaitResult` (`exitCode` `0` or `1`); `{ done: false, timedOut: true }`
-    or deadline reached returns `{ exitCode: 3, until, runs, timedOut: true }`.
+    or deadline reached returns `{ exitCode: 3, for, runs, timedOut: true }`.
   - `options.signal` aborts the in-flight `fetch` and throws
     `TaskCliError(2, { code: 'cancelled', error: 'wait cancelled' })`.
   - Transient transport errors (`503`, connection reset, `ECONNREFUSED`) retry with backoff
@@ -446,9 +459,9 @@ export const taskWaitHttpResponseSchema = z.object({
     persistent unavailability exits `2` (`unavailable`).
 - **Mode defaults and breaking CLI change:** See [D5](#product-decisions) (`any` default across CLI,
   MCP, HTTP, and `cezar_wait`; `one` supported everywhere).
-- **Output shapes stay identical:** `hsq task wait` (`{ until, runs, timedOut }`, exit codes
-  `0`/`1`/`2`/`3`/`64`), `hsq task start --wait` (`{ ...started, ...final, until, timedOut }`), MCP
-  `task_wait` (`{ project, until, mode, timedOut, runs }`).
+- **Output shapes keep their fields, with `until` renamed to `for`:** `hsq task wait`
+  (`{ for, runs, timedOut }`, exit codes `0`/`1`/`2`/`3`/`64`), `hsq task start --wait`
+  (`{ ...started, ...final, for, timedOut }`), MCP `task_wait` (`{ project, for, mode, timedOut, runs }`).
 
 ### 4. Saved data: schema-16 on-disk compatibility via boundary mapping (D2)
 
@@ -618,8 +631,9 @@ Recorded on 2026-12-02:
 - **D1 — `cezar_wait` surface in E3 (2026-12-02): Option (a) with field name `for`.** Switch
   `cezar_wait` to `kind: 'task'` and `kind: 'request'` with no aliases for `worker` or `peer`,
   naming the condition field `for` on both `cezar_wait` and `taskWaitEntrySchema` because
-  `kind: 'pr'` owns `until` in the flat tool schema (`ci-wait/tool-catalog.ts:13-22`);
-  `hsq task wait --until` and MCP `task_wait` `until` keep `until`.
+  `kind: 'pr'` owns `until` in the flat tool schema (`ci-wait/tool-catalog.ts:13-22`).
+  Follow-up decision (2026-12-02): `POST /runs/wait`, MCP `task_wait` and the `hsq task` CLI use
+  `for` too (S3 and S4), and one match function serves every surface (Decision 2).
   *Reason:* Follows `AGENTS.md`'s no-alias rule, avoids the flat schema collision, and lets agents
   wait on `for: ['attention']` in E3.
   *Why not (b) (keep `worker`/`peer` on `cezar_wait` until E6):* Defers agent access to
@@ -827,6 +841,8 @@ and `kind: 'peer'` with no aliases (D1).
     and from in-memory `task`/`request` across `waits`, `lastWaits`, and `waitRegistrations[].wait`
     in `runs/run-decode.ts`, `runs/run-persistence.ts`, and `runs/run-row.ts`. Keep
     `RUN_DATABASE_SCHEMA_VERSION = 16`.
+  - Add core `workflows/run/task-wait-match.ts` (`matchTaskWait`, `combineTaskWaitMode`; Decision 2).
+    `task-wait-reconcile.ts` calls it for every match.
   - Add core `workflows/run/task-wait-kind.ts` and `workflows/run/task-wait-reconcile.ts`
     (registered in `registerCoreWaitKinds`), covering all rows of Decision 2 (`for` matching,
     `executionRevision` tracking, `readDeletedWorkerResult` reads, executing-turn destroy
@@ -845,7 +861,7 @@ and `kind: 'peer'` with no aliases (D1).
   - `packages/cezar/src/runs/task-wait-codec.ts` (new), `runs/run-decode.ts`,
     `runs/run-persistence.ts`, `runs/run-row.ts`, `runs/legacy-waits.ts`, `runs/wait-helpers.ts`.
   - `packages/cezar/src/workflows/run/task-wait-kind.ts` (new), `task-wait-reconcile.ts` (new),
-    `wait-kinds.ts`, `wait-kind-registry.ts`, `workflows/wait-kind-ids.ts`, `wait-engine.ts`,
+    `task-wait-match.ts` (new), `wait-kinds.ts`, `wait-kind-registry.ts`, `workflows/wait-kind-ids.ts`, `wait-engine.ts`,
     `wait-registry.ts`, `wait-input-descriptors.ts`, `wait-input-defaults.fixture.json`,
     `wait-registration.ts`, `workflows/wait-scope.ts`, `family-reconciler.ts`, `completion-gate.ts`,
     `run-cancel.ts`, `wake-admission.ts`, `workflows/run-states.ts`, `workflows/turn-end.ts`.
@@ -858,6 +874,9 @@ and `kind: 'peer'` with no aliases (D1).
   - `docs/waits.md`, `docs/areas/workflows.md`, `docs/areas/cli.md`, `CHANGELOG.md`.
 - **Tests:**
   - `packages/contract/src/waits.test.ts`, `packages/contract/src/attention.test.ts`.
+  - `packages/cezar/src/workflows/run/task-wait-match.test.ts` (new: every `for` value and
+    combination, settled-implies-attention, message before settled, missing vs unreadable, each
+    `mode`).
   - `packages/cezar/src/workflows/run/task-wait-reconcile.test.ts` (new: `for` subsets, `mode`,
     revision tracking, deleted retained result, unreadable target, executing-turn destroy cancel,
     free supervised wake vs charged peer wake + spent-budget cancel).
@@ -888,7 +907,8 @@ npm run lint
 - **What:**
   - Add `taskWaitHttpRequestSchema`, `taskWaitEntrySchema`, and `taskWaitHttpResponseSchema` in
     `packages/contract/src/task-wait.ts` and export from `packages/contract/src/index.ts`.
-  - Implement `packages/cezar/src/server/task-wait.ts` (`holdTaskWait`): immediate snapshot check,
+  - Implement `packages/cezar/src/server/task-wait.ts` (`holdTaskWait`), which matches only
+    through `matchTaskWait` and `combineTaskWaitMode` (Decision 2): immediate snapshot check,
     `store.lifecycle` subscription (`run.attention-changed`, `run.execution-ended`, `run.deleted`,
     `store.closed`), `AbortSignal` cleanup, bounded `holdSeconds` chunk timer, and 5 s cold-recheck
     only when a requested id is foreign-owned.
@@ -898,18 +918,20 @@ npm run lint
 - **Files and regions:**
   - `packages/contract/src/task-wait.ts` (new), `packages/contract/src/index.ts`.
   - `packages/cezar/src/server/task-wait.ts` (new), `server/runs-routes.ts`,
-    `server/contract-parity.runs.test.ts`.
+    `server/contract-parity.runs.test.ts`, `workflows/run/task-wait-parity.test.ts` (new).
 - **Tests:**
   - `packages/cezar/src/server/task-wait.test.ts` (new: immediate match, live `run.attention-changed`
-    wake, live `run.execution-ended` wake — proving `until: 'settled'` waits for execution end —
+    wake, live `run.execution-ended` wake — proving `for: ['settled']` waits for execution end —
     `run.deleted` → `missing`, unreadable row stays pending as `unreadable`, `mode: 'one' | 'any' | 'all'`,
     intermediate chunk `{ done: false, timedOut: false }`, final timeout `{ done: false, timedOut: true }`,
     client abort unsubscribes immediately, `store.closed` returns `503`, foreign-owned cold recheck,
-    Host/Origin `403` guard).
+    Host/Origin `403` guard, `for: ['message']` refused with `400`).
+  - `packages/cezar/src/workflows/run/task-wait-parity.test.ts` (new): every case table row through
+    a `cezar_wait` `kind: 'task'` wait and through `POST /runs/wait` gives the same match.
 - **Acceptance check:**
 
 ```sh
-squeal run tests packages/cezar/src/server/task-wait.test.ts packages/cezar/src/server/contract-parity.runs.test.ts --wait 60000
+squeal run tests packages/cezar/src/server/task-wait.test.ts packages/cezar/src/workflows/run/task-wait-parity.test.ts packages/cezar/src/server/contract-parity.runs.test.ts --wait 60000
 npm run typecheck
 npm run lint
 ```
@@ -926,6 +948,10 @@ PR title takes `!` and adds a `CHANGELOG.md` entry per [D5](#product-decisions).
   - Apply [D5](#product-decisions): default `mode: 'any'` across `hsq task wait`, MCP `task_wait`,
     and `POST /runs/wait`, add `mode: 'one'` to all of them, and update `hsq task wait --help`
     (`task-cli/cli.ts:138`), `docs/areas/cli.md`, and `CHANGELOG.md`.
+  - Rename the condition `until` to `for` on `hsq task wait`, `hsq task start --wait`,
+    `hsq task log --follow` (`--for`, repeatable or comma-separated; `--until` removed with no
+    alias) and on MCP `task_wait` input and output (Decision 3). Update `--help`,
+    `features/mcp/tools.ts` tool text, `docs/areas/cli.md` and `CHANGELOG.md`.
   - Preserve `waitForRuns`'s `heartbeatMs` timer (refreshing `entries` from each chunk response)
     for MCP 15 s progress notifications and sub-second test overrides; wire `AbortSignal` directly
     to in-flight requests; add bounded reconnect backoff (`500 ms → 1_000 ms → 2_000 ms`, max 3
@@ -942,7 +968,8 @@ PR title takes `!` and adds a `CHANGELOG.md` entry per [D5](#product-decisions).
 - **Tests:**
   - `packages/cezar/src/task-cli/watch.test.ts` (update mocks to `POST /runs/wait`; add immediate
     wake, chunked long-poll timeout, `AbortSignal` cancel, transient `503` reconnect, persistent
-    unavailability exit `2`, `mode: 'one'`, and default `mode: 'any'`).
+    unavailability exit `2`, `mode: 'one'`, default `mode: 'any'`, `--for` parsing and the removed
+    `--until`).
   - `packages/cezar/src/task-cli/cli-arguments-values.test.ts`, `task-cli/cli.test.ts`,
     `features/mcp/tools.test.ts`, `features/mcp/http.integration.test.ts`,
     `features/mcp/stdio.integration.test.ts`.
