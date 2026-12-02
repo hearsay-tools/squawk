@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLiveTrace, liveTraceFiles } from './live-trace.ts';
 
 const dirs: string[] = [];
@@ -71,6 +71,24 @@ describe('createLiveTrace', () => {
     expect(kept.length).toBeLessThan(12);
     // Nothing is lost silently: kept lines run in order, and the last line counts the rest.
     expect(kept).toEqual(Array.from({ length: kept.length }, (_, index) => index + 1));
+  });
+
+  it('after a burst, the dropped count comes right before the next written event', async () => {
+    const file = join(scratch(), 'trace.ndjson');
+    const trace = createLiveTrace({ HSQ_LIVE_TRACE: file }, () => undefined, 250)!;
+    for (let index = 0; index < 12; index += 1) trace.record('attach', `topic-${index}`, { client: index });
+    // Once the first file's stream has closed, the next event switches back to it and writes.
+    await vi.waitFor(() => {
+      trace.record('attach', 'late', { client: 99 });
+      expect(readFileSync(file, 'utf8')).toContain('"late"');
+    }, { timeout: 5_000 }); // bound: a closed file stream takes milliseconds.
+    await trace.close();
+    const all = liveTraceFiles(file).flatMap(lines).sort((a, b) => (a.seq as number) - (b.seq as number));
+    const firstLate = all.findIndex(line => line.topic === 'late');
+    expect(all[firstLate - 1]).toMatchObject({ event: 'dropped' });
+    // Switching back empties the older file, so the trace starts later, but it has no gap.
+    const first = all[0]!.seq as number;
+    expect(all.map(line => line.seq)).toEqual(Array.from({ length: all.length }, (_, index) => first + index));
   });
 
   it('continues in its second file at the size limit', async () => {

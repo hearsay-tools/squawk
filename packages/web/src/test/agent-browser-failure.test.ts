@@ -171,18 +171,20 @@ describe('AgentBrowser failure bundles (#408)', () => {
     writeFileSync(`${trace}.1`, [
       { seq: 1, event: 'attach', topic: 'home:recovery', client: 1 },
       { seq: 2, event: 'attach', topic: 'health', client: 1 },
+      { seq: 5, event: 'dropped', count: 3 },
     ].map(line => JSON.stringify(line)).join('\n') + '\n')
     writeFileSync(trace, [
       { seq: 4, event: 'snapshot-sent', topic: 'home:recovery', client: 1 },
       { seq: 3, event: 'publish', topic: 'home:recovery', sent: [], held: [1] },
-    ].map(line => JSON.stringify(line)).join('\n') + '\n{"seq":5,"topic":"home:rec')
+    ].map(line => JSON.stringify(line)).join('\n') + '\n{"seq":6,"topic":"home:rec')
     // Port 1 refuses: the REST read is recorded as an error, never thrown over the failure.
     const restUrl = 'http://127.0.0.1:1/api/v1/home/recovery'
     browser.watchLiveTopic({ topic: 'home:recovery', restUrl, traceFile: trace })
     const bundle = browser.captureTestFailure([new Error('banner never showed')])!
     const [evidence] = JSON.parse(readFileSync(join(bundle, 'live-topics.json'), 'utf8')) as Array<Record<string, unknown>>
     expect(evidence).toMatchObject({ topic: 'home:recovery', restUrl, rest: { error: expect.any(String) }, page: expect.any(Object) })
-    expect((evidence!.trace as { lines: Array<{ seq: number }> }).lines.map(line => line.seq)).toEqual([1, 3, 4])
+    // A `dropped` line has no topic: it shows every topic that lines may be missing.
+    expect((evidence!.trace as { lines: Array<{ seq: number }> }).lines.map(line => line.seq)).toEqual([1, 3, 4, 5])
     expect(commands().some(command => command[0] === 'eval' && command[1]!.includes(JSON.stringify(restUrl)))).toBe(true)
     expect(JSON.parse(readFileSync(join(bundle, 'probe.json'), 'utf8')).error).toContain('banner never showed')
 

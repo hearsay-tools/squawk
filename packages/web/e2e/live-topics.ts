@@ -47,7 +47,8 @@ export function liveTraceTail(traceFile: string, topic: string, limit = TRACE_LI
       if (!text.trim()) continue
       try {
         const line = JSON.parse(text) as { seq: number; topic?: unknown }
-        if (line.topic === topic) lines.push(line)
+        // A `dropped` line (no topic) says the trace lost lines of any topic around it.
+        if (line.topic === topic || (line as { event?: unknown }).event === 'dropped') lines.push(line)
       } catch { /* a line the server is still writing */ }
     }
   }

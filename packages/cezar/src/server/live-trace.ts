@@ -109,9 +109,8 @@ export function createLiveTrace(
   return {
     record(event, topic, { data, ...fields } = {}) {
       if (stopped) return;
-      seq += 1;
-      const entry = { seq, at: new Date().toISOString(), event, topic, ...fields, ...(data === undefined ? {} : { data: digest(data) }) };
-      const bytes = Buffer.byteLength(`${JSON.stringify(entry)}\n`);
+      const body = { at: new Date().toISOString(), event, topic, ...fields, ...(data === undefined ? {} : { data: digest(data) }) };
+      const bytes = Buffer.byteLength(`${JSON.stringify({ seq: seq + 1, ...body })}\n`);
       const next = current === 0 ? 1 : 0;
       if (written > 0 && written + bytes > fileBytes) {
         if (streams[next]?.closed ?? true) {
@@ -121,13 +120,15 @@ export function createLiveTrace(
           streams[current] = stream;
           written = 0;
         } else if (written + bytes > 2 * fileBytes) {
-          // The other file's stream has not closed yet (a burst): keep the file bounded.
+          // The other file's stream has not closed yet (a burst): keep the file bounded. A dropped
+          // event takes no `seq`, so the count line sits right before the next written event.
           dropped += 1;
           return;
         }
       }
       flushDropped();
-      write(entry);
+      seq += 1;
+      write({ seq, ...body });
     },
     close() {
       flushDropped();

@@ -300,7 +300,7 @@ browser.watchLiveTopic({ topic: 'home:recovery', restUrl: `${origin}/api/v1/home
 
 A failure bundle then also contains `live-topics.json`. For each watched topic it holds `rest`,
 the server's REST answer read from the test process; `page`, the page's own `fetch` of the same
-URL; and `trace`, the hub's last 100 lines for the topic, ordered by `seq`. The e2e servers
+URL; and `trace`, the hub's last 100 lines for the topic and every `dropped` line, ordered by `seq`. The e2e servers
 write that trace because the fixtures set `HSQ_LIVE_TRACE`: the shared test env writes
 `.ai/qa/live-trace.ndjson` (the default `traceFile`), and a server from `fixtureServeEnv`
 writes `live-trace.ndjson` in its `.server-home`. Each line is one of `attach`,
