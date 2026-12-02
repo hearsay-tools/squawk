@@ -104,7 +104,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
     },
   })
   const continuation = useContinuationProvider(run, null, projectId)
-  // The task's own project forge, the same input the Changes toolbar reads (#4684).
+  // The task's own project forge, the same input the Changes toolbar reads (hearsay-tools/squawk#4684).
   const draftPrReason = draftPrForgeReason(useProjectForge(projectId).forge)
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
 

@@ -56,7 +56,7 @@ function ChangesView({ run }: { run: ApiRun }) {
   // from `/api/health.repo`: health is bound to the boot folder, so a Squawk booted outside a git
   // repo reported no remote for every project (#791).
   const repo = useRepo()
-  // Draft PR reads the task's own project forge, not health's boot-project one (#4684).
+  // Draft PR reads the task's own project forge, not health's boot-project one (hearsay-tools/squawk#4684).
   const projectForge = useProjectForge()
   // Poll while the run is active so writes appear as the agent makes them.
   const changes = useRunChanges(run.id, engineOwnsRun(run))
