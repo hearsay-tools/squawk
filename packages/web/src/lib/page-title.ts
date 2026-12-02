@@ -1,6 +1,7 @@
 import { matchPath } from 'react-router'
 
 import { stripProjectPrefix } from './project-router'
+import { visibleSettingsSections, type SettingsScope } from '@/routes/settings/registry'
 
 export interface PageTitleContext {
   pageLabel: string | null
@@ -43,9 +44,28 @@ export function pageTitleContext(
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
   if (task) return { pageLabel: null, taskId: task.params.id ?? null }
 
+  const settings = settingsPageLabel(projectPath)
+  if (settings !== null) return { pageLabel: settings, taskId: null }
+
   const reports = availability.reports ?? true
   const route = PAGE_TITLE_ROUTES.find(({ pattern }) =>
     (pattern === '/reports' ? reports : true) && matchPath({ path: pattern, end: true }, projectPath),
   )
   return { pageLabel: route?.pageLabel ?? null, taskId: null }
+}
+
+/** A Settings page names its section after `Settings`, as a Git page names its view: the project
+ *  index is General, and a section is labelled only at the URL it is routed at in its own scope.
+ *  Null outside Settings; any other Settings URL keeps plain `Settings`. */
+function settingsPageLabel(projectPath: string): string | null {
+  if (projectPath === '/settings' || projectPath === '/settings/') return 'Settings / General'
+  const global = matchPath({ path: '/settings/global/:section', end: true }, projectPath)
+  const project = global ? null : matchPath({ path: '/settings/:section', end: true }, projectPath)
+  const section = global ? sectionTitle('global', global.params.section) : project ? sectionTitle('project', project.params.section) : null
+  if (section !== null) return `Settings / ${section}`
+  return matchPath({ path: '/settings/*', end: true }, projectPath) ? 'Settings' : null
+}
+
+function sectionTitle(scope: SettingsScope, id: string | undefined): string | null {
+  return visibleSettingsSections(scope).find((section) => section.id === id)?.title ?? null
 }

@@ -25,6 +25,9 @@ export function SettingsField({
   saved,
   wide = false,
   reportsDirty = false,
+  controlId,
+  hintId,
+  slot,
   children,
 }: {
   title: string
@@ -35,10 +38,17 @@ export function SettingsField({
   wide?: boolean
   /** Mark the field for the version-reload guard's typed-input scan. */
   reportsDirty?: boolean
+  /** The id of the field's one control: the title becomes its `<label>`. */
+  controlId?: string | undefined
+  /** An id for the hint, for the control's `aria-describedby`. */
+  hintId?: string | undefined
+  /** The field's `data-slot`. */
+  slot?: string | undefined
   children: ReactNode
 }) {
   return (
     <section
+      data-slot={slot}
       data-layout={wide ? 'wide' : 'grid'}
       data-reports-dirty={reportsDirty ? '' : undefined}
       className={cn(
@@ -47,8 +57,10 @@ export function SettingsField({
       )}
     >
       <div>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <p className="text-[13px] text-muted-foreground">
+        <h2 className="text-sm font-semibold text-foreground">
+          {controlId === undefined ? title : <label htmlFor={controlId}>{title}</label>}
+        </h2>
+        <p id={hintId} className="text-[13px] text-muted-foreground">
           {hint}
           {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
         </p>

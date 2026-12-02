@@ -208,7 +208,8 @@ function ReportsShelf() {
                             state={{ readerFrom: key, filesRestoreKey: key }}
                             onClick={() => rememberPosition(report.id)}
                           >
-                            <span className="min-w-0 truncate">{reportTitle(report)}</span>
+                            {/* Two lines before the ellipsis: a long title keeps its distinguishing tail. */}
+                            <span data-slot="report-title" className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{reportTitle(report)}</span>
                           </Link>
                         </h2>
                         <div className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">

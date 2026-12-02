@@ -646,12 +646,19 @@ describe('document title wiring', () => {
     ['/tasks', 'Workspace/All tasks'],
     ['/activity', 'Workspace/Activity'],
     ['/tools', 'Workspace/Tools'],
-    ['/settings/global/projects', 'Workspace/Settings'],
+    ['/settings/global/projects', 'Workspace/Settings / Projects'],
   ])('names the workspace on %s as %s, with no project and no branch', async (entry, text) => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
     renderShell(entry)
 
     await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toBe(text))
+  })
+
+  it('names the active project settings section after Settings', async () => {
+    serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
+    renderShell('/p/cezar/settings/agent-defaults')
+
+    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Settings / Agent defaults'))
   })
 
   it('names an unknown project route Not found', async () => {
@@ -669,7 +676,7 @@ describe('document title wiring', () => {
     })
     const global = renderShell('/settings/global/projects')
 
-    await waitFor(() => expect(document.title).toBe(`Settings · Squawk`))
+    await waitFor(() => expect(document.title).toBe(`Settings / Projects · Squawk`))
     global.unmount()
 
     renderShell('/tasks/missing')

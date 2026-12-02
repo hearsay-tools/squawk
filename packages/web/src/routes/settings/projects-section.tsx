@@ -209,8 +209,8 @@ function WorkspaceRootField({
       title={title}
       hint={`${hint} ${
         configKey === 'browseRoot'
-          ? 'Choose an existing folder; it is verified writable before saving.'
-          : 'The folder is created recursively if needed, then verified writable before saving.'
+          ? 'Choose an existing folder. Save checks that it is writable.'
+          : 'The folder is created if needed. Save checks that it is writable.'
       }`}
     >
       <div className="flex items-center gap-2">

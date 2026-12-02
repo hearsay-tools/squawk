@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BotIcon } from '@/components/design-icons'
 
 import type { ReactNode } from 'react'
+import { Link as GlobalLink } from 'react-router'
 
 import { putConfig } from '@/api/client'
 import {
@@ -38,6 +39,7 @@ import { SettingsAgentPicker } from './settings-agent-picker'
 import { SavedCue, useSavedCue } from './save-cue'
 import { useSettingsDraft } from './settings-save-bar'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
+import { agentCardPath } from '@/lib/agents-settings-path'
 import { SettingsField } from './settings-field'
 
 /**
@@ -153,6 +155,7 @@ function AgentsForm({
       <label key={runner.id} className="settings-option-row">
         <div>
           <h3>{runner.displayName}</h3>
+          {config.modelsLocked ? null : <RunnerSetupNote runner={runner.id} providerStatus={providerStatus} />}
         </div>
         {config.modelsLocked ? (
           <output
@@ -407,6 +410,40 @@ function DefaultAgentField({
         </p>
       ) : null}
     </SettingsField>
+  )
+}
+
+/**
+ * Why a runner's model selector is disabled, beside it: a runner that is not installed or not
+ * signed in links to its card on Global → Agents, where it is set up; a disabled provider points
+ * at the Provider connections below. Nothing while the status is loading or connected.
+ */
+function RunnerSetupNote({ runner, providerStatus }: {
+  runner: Runner
+  providerStatus: ReturnType<typeof useProviderStatus>
+}) {
+  if (providerStatus.isPending || providerStatus.isError) return null
+  if (providerChoice(providerStatus, runner).providerConnected) return null
+  const provider = providerStatusFor(providerStatus.data, runner)
+  if (provider?.enabled === false) {
+    return (
+      <p data-slot="agents-model-setup" data-runner={runner} className="text-xs text-muted-foreground">
+        Disabled. Enable it in Provider connections below.
+      </p>
+    )
+  }
+  const installed = provider !== undefined && provider.status !== 'not-installed'
+  return (
+    <p data-slot="agents-model-setup" data-runner={runner} className="text-xs text-muted-foreground">
+      {installed ? 'Not connected.' : 'Not installed.'}{' '}
+      <GlobalLink
+        to={agentCardPath(runner)}
+        data-slot="agents-model-setup-link"
+        className="font-medium text-link-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        Set up in Global → Agents
+      </GlobalLink>
+    </p>
   )
 }
 

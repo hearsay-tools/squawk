@@ -34,10 +34,9 @@
 .settings-panel [data-slot="agent-config-file"] { width: 100%; border: 1px solid var(--border); padding-block: 10px; padding-inline: 12px; color: var(--foreground); }
 .settings-panel [data-slot="agent-config-file"][data-selected=true] { border-color: var(--accent-strong); color: var(--accent-text); }
 
-/* PageShell owns gutter and header geometry; settings interiors cap single-column cards at 56rem. */
-.settings-route-body { gap: 24px; padding-block: 0; padding-inline: 0; max-width: 56rem; width: 100%; }
-/* Agent config uses the Split template (file list + editor): full width inside SplitPage. */
-.settings-route[data-route=settings-agent-config] .settings-route-body { max-width: none; }
+/* PageShell owns gutter, header geometry and width: every settings page is a Form page, so every
+   settings card is the same width. */
+.settings-route-body { gap: 24px; padding-block: 0; padding-inline: 0; width: 100%; }
 .settings-section-picker { position: relative; width: 100%; border: 1px solid var(--border-card); border-radius: 8px; background: var(--card); box-shadow: var(--shadow-card); }
 .settings-section-picker summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding-block: 12px; padding-inline: 14px; list-style: none; cursor: pointer; font-size: 14px; }
 .settings-section-picker summary::-webkit-details-marker { display: none; }
@@ -46,9 +45,9 @@
 .settings-section-picker nav a[aria-current=page] { background: color-mix(in oklch, var(--accent-strong) 12%, transparent); color: var(--accent-text); }
 .settings-panel { border-radius: 10px; }
 .settings-panel h3 { font-weight: 400; }
-.settings-panel :is([data-slot=notifications-section],[data-slot=skills-settings-section]) h2 { font-weight: 400; }
-.settings-panel :is([data-slot=notifications-section],[data-slot=skills-settings-section]) h2 + p { margin-block-start: 8px; line-height: 1.6; }
-.settings-panel :is([data-slot=notifications-section],[data-slot=skills-settings-section]) [role=switch] { margin-block-start: 8px; }
+.settings-panel [data-slot=skills-settings-section] h2 { font-weight: 400; }
+.settings-panel [data-slot=skills-settings-section] h2 + p { margin-block-start: 8px; line-height: 1.6; }
+.settings-panel [data-slot=skills-settings-section] [role=switch] { margin-block-start: 8px; }
 .settings-panel [data-slot=appearance-section] { border: 0; border-radius: 0; }
 .settings-panel [data-slot=appearance-section] > section { gap: 12px; }
 .settings-panel [data-slot=appearance-section] > section + section { border-block-start: 1px solid var(--border); padding-block-start: 24px; }
@@ -57,7 +56,6 @@
 .settings-panel [data-slot=appearance-section] [role=radiogroup] { gap: 4px; }
 .settings-panel [data-slot=appearance-section] [role=radio] { border-radius: 6px; padding-block: 8px; padding-inline: 14px; font-weight: 400; }
 
-.settings-panel [data-slot=notifications-permission] { margin-block: 20px; margin-inline: 0; }
 .settings-panel [data-slot=notifications-permission][data-permission=denied] { color: var(--semantic-text-red); }
 .settings-panel .settings-readout { padding: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .settings-panel .settings-disclosure { border-block-start: 1px solid var(--border); padding-block-start: 16px; font-size: 12px; color: var(--muted-foreground); }
@@ -76,7 +74,7 @@
 .settings-panel .settings-option-row label > span { display: none; }
 .settings-panel .settings-form-actions { display: flex; flex-wrap: wrap; gap: 12px; border-block-start: 1px solid var(--border); padding-block-start: 20px; }
 @media (max-width: 767px) {
-  .settings-route-body { gap: 20px; max-width: none; }
+  .settings-route-body { gap: 20px; }
   .settings-panel { padding: 16px; }
   .settings-panel button:not([data-button-size]):not([role=switch]):not([data-slot=project-tag-suggestion]):not([data-slot=prompt-template-skill-chip]) { min-height: 44px; }
   .settings-panel [data-slot=agent-config-agents] { flex-wrap: wrap; }

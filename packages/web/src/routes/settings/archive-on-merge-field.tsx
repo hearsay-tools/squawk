@@ -4,7 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { putConfig, putWorkspaceConfig } from '@/api/client'
 import { queryKeys, useConfig, useWorkspaceConfig, workspaceQueryKeys } from '@/api/queries'
 import type { ConfigResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
-import { SavedCue, useSavedCue } from './save-cue'
+import { useSavedCue } from './save-cue'
+import { SettingsField } from './settings-field'
 
 type Preference = Pick<ConfigResponse, 'archiveOnMerge' | 'effectiveArchiveOnMerge' | 'archiveOnMergeSource'>
 
@@ -38,11 +39,8 @@ function ArchivePreference({ config, scope }: { config: Preference; scope: 'proj
       cue.flash()
     },
   })
-  return <section data-slot="archive-on-merge-field" className="settings-field flex min-w-0 flex-col gap-3">
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-semibold text-foreground">Archive tasks after PRs merge</label>
-      <p id={`${id}-hint`} className="text-[13px] text-muted-foreground">Automatically archive a settled task and its workers once all their associated pull requests merge. History stays available in Archived. <SavedCue saved={cue.saved} /></p>
-    </div>
+  return <SettingsField slot="archive-on-merge-field" title="Archive tasks after PRs merge" controlId={id} hintId={`${id}-hint`} saved={cue.saved}
+    hint="Automatically archive a settled task and its workers once all their associated pull requests merge. History stays available in Archived.">
     <OptionSelect
       id={id}
       aria-describedby={`${id}-hint ${id}-effective`}
@@ -60,5 +58,5 @@ function ArchivePreference({ config, scope }: { config: Preference; scope: 'proj
     <p className="text-[13px] text-muted-foreground">Unarchive restores the task. It stays visible until a later associated PR merges.</p>
     {save.isPending ? <p role="status" className="text-sm text-muted-foreground">Saving…</p> : null}
     {save.isError ? <p role="alert" className="text-sm text-danger">Could not save: {save.error.message}</p> : null}
-  </section>
+  </SettingsField>
 }
