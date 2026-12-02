@@ -6,13 +6,14 @@ import { CheckIcon, CopyIcon, GitPullRequestIcon } from '@/components/design-ico
 import { useRef, useState } from 'react'
 
 import { ApiError, continueRun, createRunPr } from '@/api/client'
-import { queryKeys } from '@/api/queries'
+import { queryKeys, useProjectForge } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { DiffStat } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
+import { draftPrForgeReason } from '@/lib/git-actions'
 import { Link } from '@/lib/project-router'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
@@ -103,6 +104,8 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
     },
   })
   const continuation = useContinuationProvider(run, null, projectId)
+  // The task's own project forge, the same input the Changes toolbar reads (#4684).
+  const draftPrReason = draftPrForgeReason(useProjectForge(projectId).forge)
   const invalidate = () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
 
   // Legacy send-back semantics verbatim (web/app.js `data-action="send-back"`): the notes go
@@ -204,7 +207,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
           <CornerUpLeftIcon aria-hidden="true" />
           {notesOpen ? 'Send back with notes' : 'Send back'}
         </Button>
-        <DraftPrControl run={run} pending={draftPr.isPending} onDraft={() => draftPr.mutate()} />
+        <DraftPrControl run={run} pending={draftPr.isPending} reason={draftPrReason} onDraft={() => draftPr.mutate()} />
         {run.finishBlocked === null ? <Button
           data-slot="review-accept"
           variant="primary"
@@ -277,10 +280,15 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   )
 }
 
-/** Draft PR, or the open PR's link once the record has one. Workspace health describes only the
- *  boot project, so this control does not read its forge: the server resolves the task's own
- *  project and refuses with a reason. */
-function DraftPrControl({ run, pending, onDraft }: { run: ApiRun; pending: boolean; onDraft: () => void }) {
+/** Draft PR, or the open PR's link once the record has one. `reason` is the task project's forge
+ *  refusal, the Changes toolbar's own (`draftPrForgeReason`); while it is unknown the button stays
+ *  enabled and the server's refusal says why. */
+function DraftPrControl({ run, pending, reason, onDraft }: {
+  run: ApiRun
+  pending: boolean
+  reason: string | undefined
+  onDraft: () => void
+}) {
   return isHttpUrl(run.pullRequestUrl) ? (
     // A PR already exists (agent-opened, spotted in the transcript) — a second Draft PR
     // click would open a duplicate. Legacy parity: the link replaces the button.
@@ -303,8 +311,8 @@ function DraftPrControl({ run, pending, onDraft }: { run: ApiRun; pending: boole
       data-slot="review-draft-pr"
       variant="outline"
       size="sm"
-      title="Push the branch and open a draft PR"
-      disabled={pending}
+      title={reason ?? 'Push the branch and open a draft PR'}
+      disabled={pending || reason !== undefined}
       onClick={onDraft}
     >
       <GitPullRequestIcon aria-hidden="true" />

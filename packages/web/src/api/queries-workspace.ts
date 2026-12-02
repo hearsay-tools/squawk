@@ -6,6 +6,7 @@ import type {
   CreateAgentProfileInput,
   CreateProjectInput,
   CreateProjectWebhookInput,
+  ForgeInfo,
   HealthResponse,
   ProjectListEntry,
   ProjectsResponse,
@@ -18,6 +19,7 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { githubRepoBase } from '@/lib/github-repo-base'
+import { projectForgeInfo } from '@/lib/git-actions'
 import { normalizeTagsForDisplay } from '@/lib/project-tags'
 import { mergeProviderStatusResponse } from '@/lib/provider-status'
 import { invalidateRunnerModels } from './model-catalog'
@@ -558,6 +560,23 @@ export function useProjectRepoBase(
   if (registered?.repoUrl) return registered.repoUrl
   const isBootProject = health?.bootProject !== null && (projectId === null || projectId === health?.bootProject)
   return isBootProject ? githubRepoBase(health?.repo?.remote) : undefined
+}
+
+/**
+ * The forge of the project on screen, or of `explicitProjectId` (hearsay-tools/squawk#4684):
+ * what Draft PR reads before the click. `forge` is undefined while it is not known; `ready` says
+ * health and the project registry have both answered.
+ */
+export function useProjectForge(explicitProjectId?: string): { forge: ForgeInfo | null | undefined; ready: boolean } {
+  const health = useHealth().data
+  const projects = useProjects().data?.projects
+  const scope = useProjectScope()
+  const scopedId = explicitProjectId ?? scope.projectId ?? health?.bootProject ?? undefined
+  const project = scopedId === undefined ? undefined : projects?.find((entry) => entry.id === scopedId)
+  return {
+    forge: projectForgeInfo(project, health?.bootProject, health?.forge),
+    ready: health !== undefined && projects !== undefined,
+  }
 }
 
 /** The cross-project GUI state (`~/.cezar/ui-state.json`). Read once and cached — the sidebar
