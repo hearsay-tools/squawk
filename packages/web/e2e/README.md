@@ -121,6 +121,21 @@ follows a dismissal.
 
 ## Diagnosing flake causes
 
+1. **Search the tracker first.** A flake that failed before may already have an issue, a
+   cause or a fix in review. Search open and closed issues and pull requests for the spec
+   and the failing test:
+   `gh search issues --repo hearsay-tools/squawk --include-prs "<spec name> <test name>"`.
+2. **Repeat the spec in CI when it does not reproduce locally.** A merge-queue flake can
+   need CI's load to show. Dispatch `repeat-e2e.yml` on your branch:
+   `gh workflow run repeat-e2e.yml --ref <branch> -f spec=<name>.e2e.ts -f count=10 -f slots=10`.
+   It runs the spec `count` times in each of `slots` parallel jobs (at most 30 and 20), and
+   it keeps going after a failed run. Add `-f preceding='<a>.e2e.ts <b>.e2e.ts'` (at most 8)
+   when the flake needs the specs a shard ran before it: they run first, in that order, in
+   each run. Each job uploads `repeat-e2e-slot-<n>`: one log per run and, for a failed
+   run, its failure bundles under `run-<n>/`. The step summary counts the failed runs per
+   job. A job fails when any of its runs failed.
+3. **Find the cause.** Use the failure bundles and the table below.
+
 | Cause | How to confirm it |
 | --- | --- |
 | A late mount shifts the layout under a click | Use the [hearsay-tools/cezarion#1255 probe](https://github.com/hearsay-tools/cezarion/issues/1255): gate the request that mounts the late piece, log `pointerdown`, `focusin` and `click` targets together with its mount time, and release the gate in each gap of the click sequence described below. Compare event targets with the intended target and its original centre. |

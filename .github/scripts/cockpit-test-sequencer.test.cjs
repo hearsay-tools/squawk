@@ -93,3 +93,33 @@ for (const [flag, files] of [
     }
   });
 }
+
+test('COCKPIT_E2E_ORDER runs the listed files first, in the listed order', async () => {
+  const { createVitest, BaseSequencer } = await import('vitest/node');
+  const { listedOrder } = await import('./cockpit-test-sequencer.mjs');
+  assert.deepEqual(listedOrder(undefined), []);
+  assert.deepEqual(listedOrder(' a.e2e.ts, ,b.e2e.ts '), ['a.e2e.ts', 'b.e2e.ts']);
+  const ctx = await createVitest('test', {
+    config: path.resolve(__dirname, '../../packages/web/e2e/vitest.config.ts'),
+  });
+  try {
+    const specs = await ctx.globTestSpecifications();
+    const names = specs.map(s => path.basename(s.moduleId));
+    const order = [names.at(-1), names[0], names[1]];
+    const previous = process.env.COCKPIT_E2E_ORDER;
+    process.env.COCKPIT_E2E_ORDER = order.join(',');
+    let sorted;
+    try {
+      sorted = await new ctx.config.sequence.sequencer(ctx).sort([...specs].reverse());
+    } finally {
+      if (previous === undefined) delete process.env.COCKPIT_E2E_ORDER;
+      else process.env.COCKPIT_E2E_ORDER = previous;
+    }
+    assert.deepEqual(sorted.slice(0, 3).map(s => path.basename(s.moduleId)), order);
+    assert.deepEqual(new Set(sorted), new Set(specs));
+    const rest = (await new BaseSequencer(ctx).sort([...specs].reverse())).filter(s => !order.includes(path.basename(s.moduleId)));
+    assert.deepEqual(sorted.slice(3).map(s => s.moduleId), rest.map(s => s.moduleId));
+  } finally {
+    await ctx.close();
+  }
+});
