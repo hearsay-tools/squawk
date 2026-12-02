@@ -291,7 +291,8 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
       expect(store.claims.runOwnership(rec.id)).toBe('foreign');
       const res = await apiRequest(app, `/api/v1/runs/${rec.id}/result`);
       expect(res.status).toBe(200);
-      expect(taskResultSchema.parse(await res.json()).taskId).toBe(rec.id);
+      const body = taskResultSchema.parse(await res.json());
+      expect(body).toMatchObject({ taskId: rec.id, settled: false, partial: true });
       expect(claimSpy).not.toHaveBeenCalled();
       expect(reclaimSpy).not.toHaveBeenCalled();
       expect(store.claims.runOwnership(rec.id)).toBe('foreign');

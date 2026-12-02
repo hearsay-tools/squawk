@@ -157,12 +157,23 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
    *  millisecond too, so this is route-inherent, not alias drift). */
   const stripTimestamps = (body: string): string => body.replace(/\d{4}-\d{2}-\d{2}T[0-9:.]+Z/g, '<ts>');
 
+  /** Body normalizer for `/runs/:id/result`, which stamps top-level `observedAt` per live read;
+   *  every other field (including timestamps inside summaries or diff patches) stays byte-identical. */
+  const stripResultObservedAt = (body: string): string => {
+    try {
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      return typeof parsed.observedAt === 'string' ? JSON.stringify({ ...parsed, observedAt: '<ts>' }) : body;
+    } catch { return body; }
+  };
+
   /** Assert the three spellings of `path` answer byte-identically. Requests
-   *  run sequentially so per-route caches can never race the comparison.
-   *  `/runs/:id/result` stamps a live `observedAt` per read, so timestamps normalize while
-   *  status, content-type and every other field remain byte-identical. */
+   *  run sequentially so per-route caches can never race the comparison. */
   const expectParity = async (path: string, init?: () => RequestInit | undefined): Promise<void> => {
-    const normalize = path.startsWith('/github') || path.endsWith('/result') ? stripTimestamps : (body: string): string => body;
+    const normalize = path.startsWith('/github')
+      ? stripTimestamps
+      : path.endsWith('/result')
+        ? stripResultObservedAt
+        : (body: string): string => body;
     const [a, b, c] = spellings(bootId, path);
     const unprefixed = await answer(a, init?.());
     const scoped = await answer(b, init?.());

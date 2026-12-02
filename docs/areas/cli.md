@@ -302,7 +302,7 @@ through `PATCH /api/v1/p/:projectId/runs/:id` with the matching boolean fields.
 `start` is retry-safe: it sends a request id (`--request-id <UUID>` to pick your own), and a
 retry with the same id and start options answers with the run the first one created
 (`created: false`) instead of starting a second. Changing a completion control on that
-retry is a payload conflict. Also: `list`, `stop`, `finish`, `diff [--stat]`, `result [--diff] [--max-chars <1-200000>]`, `open`.
+retry is a payload conflict. Also: `list`, `stop`, `finish`, `diff [--stat]`, `result <id> [--diff [--max-chars <1-200000>]]`, `open`.
 Use `archive <id>` to hide a task from `list`, `unarchive <id>` to restore it, and
 `list --all` to include archived tasks. `list` never shows owned workers, with or without
 `--all`: they are steer targets of their parent task. Id-addressed commands (`status`, `wait`,

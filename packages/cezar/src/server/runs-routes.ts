@@ -662,7 +662,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         const query = c.req.valid('query');
         const includeDiff = query.includeDiff === '1';
         const result = await readPublicTaskResult(repoRoot, store, run, {
-          isActive: manager.isActive(id),
+          isActive: manager.isActive(id) || store.claims.runOwnership(id) === 'foreign',
           includeDiff,
           ...(includeDiff ? { maxChars: query.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS } : {}),
         });
