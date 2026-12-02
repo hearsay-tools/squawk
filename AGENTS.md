@@ -4,7 +4,7 @@ Squawk runs parallel coding agents through a local CLI and browser cockpit. Use 
 
 Architecture decisions live in [docs/adr/](docs/adr/). Consult the relevant records before changing a mechanism.
 
-This file holds what every task needs. A new agent rule goes in the narrowest document its tasks already read, as [docs/sdlc/friction.md § Where a new agent rule goes](docs/sdlc/friction.md#where-a-new-agent-rule-goes) says; this file gains at most a pointer to it. `.github/scripts/agents-md-budget.test.cjs` holds this file to a byte limit that only goes down.
+This file holds what every task needs. New agent rules go in the narrowest doc their tasks already read ([docs/sdlc/friction.md § Where a new agent rule goes](docs/sdlc/friction.md#where-a-new-agent-rule-goes)); this file gains at most a pointer. `.github/scripts/agents-md-budget.test.cjs` holds this file to a byte limit that only goes down.
 
 ## Issue and PR citations
 
@@ -20,7 +20,7 @@ commit title keeps its upstream numbers.
 
 ## Zero config
 
-Squawk ships no config file the user must create and no setting they must set before it works. Every capability is discovered from what is already there — the repo, the environment, `gh`, the running processes — or it degrades quietly. The project's `config.json` is optional and every key has a working default; `.env` is never auto-loaded.
+Squawk requires no user-created config file or setting to work. Every capability is discovered from what is already there — the repo, the environment, `gh`, the running processes — or it degrades quietly. The project's `config.json` is optional and every key has a working default; `.env` is never auto-loaded.
 
 State may be **written**, never **required**. User state uses the [platform roots](docs/migration.md#home-directories). Squawk rebuilds deleted state. User-authored, migrated or repaired state is configuration and needs a reason. The registry retains `config.json.bak`, so deleting only `config.json` restores it. See [migration and rollback](docs/migration.md) before resetting a home.
 
@@ -30,7 +30,7 @@ Practical rules:
 - Features that widen exposure or cost use opt-in `HSQ_*` flags (`CEZ_*` fallback). [Automations](docs/areas/automations.md)
   and [workers](docs/adr/0058-task-workers.md) are opt-out.
 - A missing dependency, an absent peer, a read-only home: degrade to a smaller working cockpit, never fail the boot.
-- Prefer a proxy-free, daemon-free mechanism when one exists — and when it doesn't, keep the mechanism invisible: no process to manage, no port to remember, no file to edit.
+- Prefer a proxy-free, daemon-free mechanism; otherwise keep it invisible: no process to manage, port to remember, or file to edit.
 - Never trade a working default for a knob.
 - Adding, renaming, or removing an `HSQ_*`/`CEZ_*` env var — or changing what its default does — MUST update `.env.example` in the same commit (and the docs/configuration.md table if user-facing). `npm run lint` checks source reads against `.env.example`, the env contract.
 
@@ -69,12 +69,12 @@ between packages or import across them.
 
 ## Task routing
 
-Before you change or review code in an area, read its *Read first* files. Each area doc
-holds that area's rules.
+Before changing or reviewing an area, read its *Read first* files; each doc holds its rules.
 
 | When the task involves… | Read first |
 | --- | --- |
 | CLI entry, `serve`/`run`/`init` subcommands, flags | [`docs/areas/cli.md`](docs/areas/cli.md) |
+| Remote hosts (`hsq host`, gateway, `/h/<hostId>`) | [`docs/areas/hosts.md`](docs/areas/hosts.md) |
 | Agent runners / backends, parity matrices | [`docs/areas/runners.md`](docs/areas/runners.md), then `AGENT_PROTOCOL.md` |
 | HTTP server, API routes, request/response shapes (any new field, route or payload) | [`docs/areas/http-api.md`](docs/areas/http-api.md) |
 | Real-time events (live UI signals, replacing polls) | [`docs/areas/realtime-events.md`](docs/areas/realtime-events.md) |

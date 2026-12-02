@@ -133,7 +133,7 @@ so the generic DOM check skips its fields (`hearsay-tools/squawk#4096`). Any oth
 when the user typed into it and its text differs from what it showed at first focus (clearing a saved
 value counts), except inside `[data-persisted-draft]` (a draft store that writes on every change).
 
-**Multi-host cockpit (`/h/<hostId>/…`, hearsay-tools/squawk#4540):** `packages/web/src/lib/host-context.ts`
+**Multi-host cockpit (`/h/<hostId>/…`, [Remote hosts](hosts.md), hearsay-tools/squawk#4540):** `packages/web/src/lib/host-context.ts`
 owns the active host parsed once from `window.location.pathname`, setting the API base to
 `/api/v1/hosts/<hostId>` and the router `basename` to `/h/<hostId>`. Per-server browser state
 (including reference-status session caches) uses `hostStorageKey` (`packages/web/src/lib/host-storage.ts`,

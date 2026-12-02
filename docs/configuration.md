@@ -152,6 +152,10 @@ on the host, so a hosted cockpit (`HSQ_REMOTE=1` or `CEZ_REMOTE=1`) is read-only
 contents until the host operator runs `hsq remote-settings enable`
 ([Remote settings administration](server-install/remote-settings.md)).
 
+### Remote hosts
+
+A remote host needs no setting in `config.json` and no environment variable of its own. Add one with `hsq host add <ssh-alias>` (saved in `<config>/hosts.json`). See [Remote hosts](areas/hosts.md) and [Remote access](remote-access.md#remote-execution-hosts-hsq-host).
+
 ---
 
 Useful environment variables:
