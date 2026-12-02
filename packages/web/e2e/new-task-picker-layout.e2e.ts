@@ -180,7 +180,7 @@ it('keeps the composer pickers in place while the skill and workflow catalog loa
     const runner = document.querySelector('[data-slot="runner-pill"]');
     const mode = document.querySelector('[role="radio"]');
     if (!source || !runner?.checkVisibility() || !mode || source.disabled !== ${loading}) return null;
-    if (!document.querySelector('[data-slot="model-pill"]')?.textContent?.includes('opencode/muse-spark-1.3-contributor-free')) return null;
+    if (!document.querySelector('[data-slot="model-pill"]')?.checkVisibility() || !document.querySelector('[data-slot="version-chip"]')) return null;
     const box = (el) => el.getBoundingClientRect();
     return { busy: source.getAttribute('aria-busy') === 'true', label: source.textContent, sourceWidth: box(source).width, sourceTop: box(source).top, runnerTop: box(runner).top, modeTop: box(mode).top };
   })()`) as Still
