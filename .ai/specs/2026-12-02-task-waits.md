@@ -473,6 +473,8 @@ Keep `storedWorkerWaitEntrySchema` (`kind: 'worker'`) and `storedPeerWaitEntrySc
 ```ts
 export const taskWaitExtraSchema = z.object({
   waitId: z.uuid(),
+  /** SHA-256 of the canonical JSON of the on-disk worker/peer entry this extra was written with. */
+  basis: z.string().regex(/^[0-9a-f]{64}$/),
   for: z.array(taskWaitForSchema).min(1).max(3).optional(),
   mode: workerWaitModeSchema.optional(),
   revisions: z.array(z.object({ taskId: z.uuid(), revision: z.number().int().nonnegative() }).strict()).max(32).optional(),
@@ -529,6 +531,12 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
    - E3-only waits (`for` containing `'attention'`, peer `mode: 'all'`/`'one'`, or
      `'attention'`/`'deleted'` outcomes) degrade cleanly to the old `worker` (wait for settled) or
      `peer` (wait for any message/settled) behavior without dropping waits or corrupting rows.
+   - **Stale extras.** A schema-16 binary can change an on-disk entry (resolve, deliver or cancel
+     it) but leaves its `taskWaitExtras` entry as it was. On read, the codec hashes the on-disk entry
+     and compares the hash with the extra's `basis`. When they differ, it drops the extra and
+     decodes the entry from the on-disk fields alone, with the default `for` and `mode` of its kind.
+     The newer on-disk state wins, and a stale `outcomes` list never overrides a resolution the
+     older binary wrote. S2 tests this case.
    - A later schema bump may rename the stored wait kinds to `task`/`request`; the epic decides
      that at E6.
 
@@ -648,8 +656,7 @@ Recorded on 2026-12-02:
   `POST /runs/wait`, and `cezar_wait` share default `any`, and add `one` (requires exactly one id)
   to all four. Breaking change in S4: PR title takes `!`, S4 adds a `CHANGELOG.md` entry, and S4
   updates `docs/areas/cli.md` and `hsq task wait --help` (`task-cli/cli.ts:138`) to document the
-  new default. *(Note: the owner may revisit D5 before S4 merges; reverting to `--mode all` on CLI
-  touches only this decision and S4's CLI default/docs.)*
+  new default.
   *Reason:* One default across every wait surface removes a quiet mismatch between CLI and MCP.
   *Why not keeping `--mode all` on CLI:* Leaves `hsq task wait` disagreeing with MCP `task_wait`,
   `POST /runs/wait`, and `cezar_wait`.
@@ -858,7 +865,9 @@ and `kind: 'peer'` with no aliases (D1).
     `packages/cezar/src/runs/run-persistence-saved-runs.test.ts`: round-trip mapping for `waits`,
     `lastWaits`, `waitRegistrations`, and `taskWaitExtras`; schema-16 downgrade proof (every row
     stays readable, `raw-record.ts` preserves `taskWaitExtras`, standard waits resolve normally,
-    E3-only waits degrade to `worker`/`peer` semantics).
+    E3-only waits degrade to `worker`/`peer` semantics); stale extras (a schema-16 binary resolves a
+    wait that has a `taskWaitExtras` entry, then E3 reads it: the `basis` differs, the extra drops,
+    and the on-disk resolution stands).
   - `packages/cezar/src/workflows/run-states.test.ts`, `workflows/worker-wait.test.ts`,
     `workflows/peer-waits.test.ts`, `workflows/worker-wait-conversations.test.ts`,
     `workflows/run/wait-engine.test.ts`, `activity/read-model.test.ts`,
