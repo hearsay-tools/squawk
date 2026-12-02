@@ -385,7 +385,7 @@ function ChangesLayout({
         data-slot="changes-tree-toggle"
         aria-expanded={mobileTreeOpen}
         onClick={() => setMobileTreeOpen((open) => !open)}
-        className="flex min-h-11 w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-foreground md:hidden"
+        className="flex min-h-tap w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-foreground md:hidden"
       >
         <span>
           Changed files{' '}

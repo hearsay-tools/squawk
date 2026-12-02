@@ -46,4 +46,9 @@ describe('cez/touch-target-spacing', () => {
     expect(touchTargetSpacing.applies('packages/web/src/test/demo.testkit.ts')).toBe(false);
     expect(touchTargetSpacing.applies('packages/cezar/src/demo.ts')).toBe(false);
   });
+
+  it('reads every cockpit route file, with no skipped file', () => {
+    expect(touchTargetSpacing.applies('packages/web/src/routes/task-git/task-changes.tsx')).toBe(true);
+    expect(touchTargetSpacing.applies('packages/web/src/routes/task-thread/review-strip.tsx')).toBe(true);
+  });
 });

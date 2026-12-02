@@ -2,15 +2,6 @@ import { children, stringOf, type AstRule, type EsNode, type Report, type Visito
 
 const OWNER = 'hearsay-tools/squawk#4683';
 
-/**
- * Files whose touch targets another open change rewrites (hearsay-tools/squawk#4684). Remove an
- * entry when that change lands with `-tap` sizes.
- */
-const PENDING_FILES = new Set([
-  'packages/web/src/routes/task-git/task-changes.tsx',
-  'packages/web/src/routes/task-thread/review-strip.tsx',
-]);
-
 /** A 44px size in spacing units (`min-h-11`, `max-md:size-11`, `[&_button]:min-w-11!`), behind any variant prefix. */
 const SPACING_TOUCH_TARGET = /^(?:\S*:)?!?(?:min-h|min-w|size|h|w)-11!?$/;
 
@@ -36,8 +27,7 @@ export const touchTargetSpacing: AstRule = {
   applies: (file) =>
     file.startsWith('packages/web/src/')
     && /\.tsx?$/.test(file)
-    && !/\.(?:test|testkit)\.tsx?$/.test(file)
-    && !PENDING_FILES.has(file),
+    && !/\.(?:test|testkit)\.tsx?$/.test(file),
   create(report): Visitors {
     return {
       Literal(node) {
