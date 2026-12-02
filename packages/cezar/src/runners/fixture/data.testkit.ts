@@ -34,6 +34,7 @@ export const FIXTURE_SPEC_SUPPORT: AgentRunSpecSupport = {
   userPrompt: { honored: true, via: 'stdin line {"type":"prompt","text":...}' },
   skill: { honored: false, reason: UNMAPPED },
   resumeFallbackSkill: { honored: false, reason: UNMAPPED },
+  resumeFallbackContextPrefix: { honored: false, reason: UNMAPPED },
   images: { honored: false, reason: UNMAPPED },
   cwd: { honored: true, via: 'spawn cwd' },
   toolGrant: { honored: false, reason: 'The fixture mock runs no tools' },

@@ -98,20 +98,32 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         // A record the store committed before a crash, which never reached the file: the launch shows it.
         store.updateRun(run.id, { handoffRecords: { autosave: [{ at: '2026-10-25T10:00:00.000Z', note: 'turn end: R120 record' }] } });
         const before = messages().length;
-        expect(manager.continueRun(run.id, { text: 'Keep working.' })).toEqual({ ok: true });
+        expect(manager.continueRun(run.id, { text: `${task} Keep working.` })).toEqual({ ok: true });
         await until(() => messages().length > before);
         const second = messages()[before]!;
-        const refreshed = prefixOf(second);
-        expect(count(second, '<cezar-context id="handoff"')).toBe(1);
+        expect(second).not.toContain('<cezar-context');
+        expect(second.endsWith('Keep working.')).toBe(true);
+        // Input capture precedes the mock's handoff write; read after its turn settles.
+        await finished(run.id);
+        // Native resume still refreshes the handoff file on disk with store records and keeps agent lines.
+        expect(readFileSync(handoff, 'utf8')).toContain('- 10:00 — R120 progress');
+        expect(readFileSync(handoff, 'utf8')).toContain('### Autosave\n\n- 2026-10-25T10:00:00.000Z — turn end: R120 record\n');
+        expect(contextLines(run.id)).toHaveLength(1);
+
+        // Fresh-session Continue (`resume: false`, e.g. sessionless retry) still injects refreshed handoff and context.yaml blocks.
+        for (const step of store.getRun(run.id)!.steps) store.updateStep(run.id, step.id, { sessionId: undefined });
+        const beforeFresh = messages().length;
+        expect(manager.continueRun(run.id, { text: 'Fresh continue.', freshSession: true })).toEqual({ ok: true });
+        await until(() => messages().length > beforeFresh);
+        const third = messages()[beforeFresh]!;
+        const refreshed = prefixOf(third);
+        expect(count(third, '<cezar-context id="handoff"')).toBe(1);
         expect(refreshed).toContain('VISION-V2');
         expect(refreshed).not.toContain('VISION-V1');
-        // Input capture precedes the mock's handoff write; read after its turn settles.
-        await until(() => store.getRun(run.id)?.status === 'waiting');
-        // The whole handoff as it stands at this launch, including what was written since the first.
-        expect(readFileSync(handoff, 'utf8')).toContain('- 10:00 — R120 progress');
         expect(refreshed).toContain('- 10:00 — R120 progress');
         expect(refreshed).toContain('### Autosave\n\n- 2026-10-25T10:00:00.000Z — turn end: R120 record\n');
-        expect(second.endsWith('Keep working.')).toBe(true);
+        expect(third.endsWith('Fresh continue.')).toBe(true);
+        await until(() => store.getRun(run.id)?.status === 'waiting');
         expect(contextLines(run.id)).toHaveLength(2);
   },
   R121: (runner) => async () => {
@@ -156,9 +168,28 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         await semaphore.release();
         await until(() => messages().length > before);
         const recovered = messages()[before]!;
-        expect(count(recovered, '<cezar-context id="handoff"')).toBe(1);
-        expect(prefixOf(recovered)).toContain(handoffBlock(run.id));
+        // Resumed restart recovery keeps resumeNotice without re-injecting <cezar-context>.
+        expect(recovered).not.toContain('<cezar-context');
         expect(recovered).toContain('process restarted while you were working');
+        await until(() => store.getRun(run.id)?.status === 'waiting');
+        manager.cancel(run.id);
+        await until(() => !manager.isActive(run.id));
+
+        // Fresh-session restart recovery (`resume: false`, e.g. account switched since the previous step) still injects <cezar-context>.
+        const freshRun = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios['cezar-done']!, runner, worktree: false });
+        await finished(freshRun.id);
+        store.updateStep(freshRun.id, 'task', { status: STEP_STATUS.running, finishedAt: undefined, profileId: 'other-account' });
+        setRunStatus(store, freshRun.id, RUN_STATUS.running, { currentStepId: 'task', finishedAt: undefined, continuationMessage: undefined, agentProfile: 'default' });
+        const beforeSessionless = messages().length;
+        const held2 = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+        await restart();
+        held2.mockRestore();
+        await semaphore.release();
+        await until(() => messages().length > beforeSessionless);
+        const sessionlessRecovered = messages()[beforeSessionless]!;
+        expect(count(sessionlessRecovered, '<cezar-context id="handoff"')).toBe(1);
+        expect(prefixOf(sessionlessRecovered)).toContain(handoffBlock(freshRun.id));
+        expect(sessionlessRecovered).toContain('process restarted while you were working');
   },
   R124: (runner) => async () => {
         const messages = native(runner);

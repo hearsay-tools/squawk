@@ -106,8 +106,9 @@ Each runner's definition loads its list adapter through `loadSkillCatalog`, and
 without a model turn: Claude `get_skills_dialog`, Codex `skills/list`, OpenCode
 `GET /skill`, pi RPC `get_commands`, omp `omp skill list --json`.
 `AgentRunSpec.skill = { id, path?, args }` opens a native skill turn; later input uses
-one `skill` content block in first position. `resumeFallbackSkill` triggers only on a
-fresh-session fallback, never on an actual resume. The adapter reports `session.resumed`.
+one `skill` content block in first position. `resumeFallbackSkill` and
+`resumeFallbackContextPrefix` apply only on a fresh-session fallback, never on an actual resume.
+The adapter reports `session.resumed`.
 
 | Runner | Native trigger | `skillTriggerMidTurn` | `skillUnknownName` | `skillsSeenBySession` |
 | --- | --- | --- | --- | --- |

@@ -6,6 +6,7 @@ export const ANTIGRAVITY_SPEC_SUPPORT: AgentRunSpecSupport = {
   userPrompt: { honored: true, via: 'session/prompt text content' },
   skill: { honored: true, via: 'leading /id args in session/prompt' },
   resumeFallbackSkill: { honored: true, via: 'leading /id args when opening a fresh session' },
+  resumeFallbackContextPrefix: { honored: true, via: 'prepended to the opening turn only when bootstrap opens a fresh session' },
   images: { honored: true, via: 'session/prompt image content' },
   cwd: { honored: true, via: 'session/new cwd and the only active workspace; native command cwd is the task checkout' },
   toolGrant: { honored: true, via: 'default mode plus fail-closed session/request_permission policy; CLI 1.5.14 runs read_file with no request, so a grant cannot withhold native reads (a note says so when Read is not granted)' },

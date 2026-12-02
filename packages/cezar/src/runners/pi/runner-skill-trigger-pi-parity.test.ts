@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { driveSeam, waitFor } from '../../core/harness-parity-core.testkit.ts';
+import { nativeRecording, sessionWire } from '../../workflows/runner-session-wires.testkit.ts';
 import { PiRunner } from './pi-runner.ts';
 import { onlyRunner, useRunners } from '../../core/runners-under-test.testkit.ts';
 import { describeNativeSkillTriggers } from '../../core/runner-skill-trigger.testkit.ts';
@@ -55,5 +56,43 @@ it.each(['human', 'agent'] as const)('correlates a pi expanded mid-turn %s trigg
     expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
     expect(heldAtReply).toBe(false);
     expect(consumedAtReply).toEqual(origin === 'agent' ? ['skill-input'] : []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('omits resumeFallbackContextPrefix on a resumed pi session and injects it when bootstrap opens a fresh session', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-fallback-ctx-'));
+  const argsFile = join(dir, 'args.ndjson');
+  const stdinFile = join(dir, 'stdin.ndjson');
+  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nPI-FALLBACK\n</cezar-context>\n\n---\n\n';
+  try {
+    const first = await driveSeam('pi', 'baseline', {
+      spec: { cwd: dir, userPrompt: 'start task', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile } },
+    });
+    for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
+    const resumed = await driveSeam('pi', 'baseline', {
+      spec: {
+        cwd: dir, userPrompt: 'keep going', resume: true, sessionId: first.result.sessionId,
+        resumeFallbackContextPrefix: contextPrefix,
+        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+      },
+    });
+    expect(resumed.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: first.result.sessionId, resumed: true }]);
+    const resumedPrompts = sessionWire('pi').prompts(nativeRecording(argsFile, stdinFile)).join('\n');
+    expect(resumedPrompts).toContain('keep going');
+    expect(resumedPrompts).not.toContain('PI-FALLBACK');
+
+    for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
+    const fallback = await driveSeam('pi', 'baseline', {
+      spec: {
+        cwd: dir, userPrompt: 'keep going', resume: true, sessionId: join(dir, 'empty-session.jsonl'),
+        resumeFallbackContextPrefix: contextPrefix,
+        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+      },
+    });
+    expect(fallback.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: fallback.result.sessionId, resumed: false }]);
+    const fallbackPrompts = sessionWire('pi').prompts(nativeRecording(argsFile, stdinFile)).join('\n');
+    expect(fallbackPrompts).toContain('<cezar-context id="handoff">');
+    expect(fallbackPrompts).toContain('PI-FALLBACK');
+    expect(fallbackPrompts).toContain('keep going');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

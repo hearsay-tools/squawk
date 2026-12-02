@@ -401,7 +401,8 @@ export class OmpRunner implements AgentRunner {
     if (dropped.length > 0) {
       onEvent?.({ type: 'note', message: `omp: dropped tools with no OMP equivalent: ${dropped.join(', ')}` });
     }
-    let fallbackOpeningPending = !spec.skill && !!spec.resumeFallbackSkill;
+    let fallbackOpeningPending = (!spec.skill && !!spec.resumeFallbackSkill)
+      || Boolean(spec.resume && spec.sessionId && spec.resumeFallbackContextPrefix);
     const startup = (): void => {
       // Spec § Session lifecycle: OMP queues these until it is ready.
       write({ id: 'cezar-state', type: 'get_state' });

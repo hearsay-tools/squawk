@@ -9,10 +9,14 @@ export function skillOf(content: readonly ContentBlock[]): SkillTrigger | undefi
   return content[0]?.type === 'skill' ? content[0] : undefined;
 }
 
-/** The adapter supplies the bootstrap result. A fresh fallback receives the Continue as arguments. */
+/** The adapter supplies the bootstrap result. A fresh fallback prepends any fallback context
+ *  prefix and passes the Continue text as skill arguments when a fallback skill is present. */
 export function openingInput(spec: AgentRunSpec, resumed: boolean): { skill: SkillTrigger | undefined; userPrompt: string } {
-  if (spec.skill || resumed || !spec.resumeFallbackSkill) return { skill: spec.skill, userPrompt: spec.userPrompt };
-  return { skill: { ...spec.resumeFallbackSkill, args: [spec.resumeFallbackSkill.args, spec.userPrompt].filter(Boolean).join('\n\n') }, userPrompt: '' };
+  const userPrompt = !resumed && spec.resumeFallbackContextPrefix
+    ? `${spec.resumeFallbackContextPrefix}${spec.userPrompt}`
+    : spec.userPrompt;
+  if (spec.skill || resumed || !spec.resumeFallbackSkill) return { skill: spec.skill, userPrompt };
+  return { skill: { ...spec.resumeFallbackSkill, args: [spec.resumeFallbackSkill.args, userPrompt].filter(Boolean).join('\n\n') }, userPrompt: '' };
 }
 export function openingContent(spec: AgentRunSpec, resumed: boolean): ContentBlock[] {
   const { skill, userPrompt } = openingInput(spec, resumed);

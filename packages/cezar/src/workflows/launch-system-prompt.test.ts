@@ -154,33 +154,37 @@ describe('launch system prompt at both sites (#1632)', () => {
   }
 
   /** The system parts, as the spec's own environment and tools make them. */
-  async function tail(spec: AgentRunSpec): Promise<string[]> {
+  async function tail(spec: AgentRunSpec, handoffInjected = true): Promise<string[]> {
     const webhooks = agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(await registryEntry(projectId, repoRoot, testHome())));
     return [
       EXTRA, DELEGATION, automationsPrompt(automationCliCommand()), webhooks!,
-      artifactInstructions(spec.env?.CEZ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected: true, nativeSubagents: true }),
+      artifactInstructions(spec.env?.CEZ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
     ];
   }
 
   it('a fresh step and a Continue compose every system part in order', async () => {
     const [opening, continued] = await startAndContinue();
     for (const part of await tail(opening)) expect(part.trim()).not.toBe('');
-    expect(opening.systemPrompt).toBe((await tail(opening)).join(DIVIDER));
-    expect(continued.systemPrompt).toBe((await tail(continued)).join(DIVIDER));
+    expect(opening.systemPrompt).toBe((await tail(opening, true)).join(DIVIDER));
+    expect(continued.systemPrompt).toBe((await tail(continued, false)).join(DIVIDER));
     expect(opening.skill).toMatchObject({ id: SKILL.name, args: 'do it' });
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
     expect(continued.resumeFallbackSystemPrompt).toBeUndefined();
+    expect(continued.userPrompt).not.toContain('<cezar-context');
+    expect(continued.resumeFallbackContextPrefix).toContain('<cezar-context id="handoff"');
     expect(opening.systemPrompt).not.toContain(SKILL.body);
   });
 
-  it('an in-thread Continue carries the native trigger only as a fresh-session fallback', async () => {
+  it('an in-thread Continue carries the native trigger and context only as a fresh-session fallback', async () => {
     launched.resume = 'in-thread';
     const [, continued] = await startAndContinue();
-    expect(continued.systemPrompt).toBe((await tail(continued)).join(DIVIDER));
+    expect(continued.systemPrompt).toBe((await tail(continued, false)).join(DIVIDER));
     expect(continued.resumeFallbackSystemPrompt).toBeUndefined();
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
     expect(continued.userPrompt).toContain('keep going');
+    expect(continued.userPrompt).not.toContain('<cezar-context');
+    expect(continued.resumeFallbackContextPrefix).toContain('<cezar-context id="handoff"');
   });
 });

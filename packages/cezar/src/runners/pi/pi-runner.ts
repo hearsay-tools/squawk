@@ -228,7 +228,8 @@ export class PiRunner implements AgentRunner {
       rpcInput.settleTurn();
     };
 
-    let fallbackOpeningPending = !spec.skill && !!spec.resumeFallbackSkill;
+    let fallbackOpeningPending = (!spec.skill && !!spec.resumeFallbackSkill)
+      || Boolean(spec.resume && spec.sessionId && spec.resumeFallbackContextPrefix);
     write({ id: 'cezar-state', type: 'get_state' });
     // #551: Pi defaults steeringMode to one-at-a-time (one steer per completed
     // assistant turn). This session is Squawk's, and sendAgentMessage requires every

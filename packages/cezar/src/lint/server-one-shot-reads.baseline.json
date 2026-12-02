@@ -638,12 +638,6 @@
       "count": 1
     },
     {
-      "file": "workflows/session-context-cells.testkit.ts",
-      "rule": "one-shot-read",
-      "site": "expect(readFileSync(handoff, 'utf8')).toContain('- 10:00 \u2014 R120 progress');",
-      "count": 1
-    },
-    {
       "file": "workflows/stopped-composer.test.ts",
       "rule": "one-shot-read",
       "site": "expect(store.getRun(run.id)?.stopping).not.toBe(true);",

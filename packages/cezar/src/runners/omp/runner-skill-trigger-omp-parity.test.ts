@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { driveSeam, waitFor } from '../../core/harness-parity-core.testkit.ts';
+import { nativeRecording, sessionWire } from '../../workflows/runner-session-wires.testkit.ts';
 import { OmpRunner } from './omp-runner.ts';
 import { onlyRunner, useRunners } from '../../core/runners-under-test.testkit.ts';
 import { describeNativeSkillTriggers } from '../../core/runner-skill-trigger.testkit.ts';
@@ -83,4 +84,42 @@ it('carries opening submission identity on the omp skill item', async () => {
   });
   expect(obs.v2.filter(event => event.type === 'item.completed' && event.item.kind === 'message' && event.item.role === 'user'))
     .toMatchObject([{ item: { skillInput: { id: expect.any(String), source: 'opening' } } }]);
+});
+
+it('omits resumeFallbackContextPrefix on a resumed omp session and injects it when bootstrap opens a fresh session', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'omp-fallback-ctx-'));
+  const argsFile = join(dir, 'args.ndjson');
+  const stdinFile = join(dir, 'stdin.ndjson');
+  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nOMP-FALLBACK\n</cezar-context>\n\n---\n\n';
+  try {
+    const first = await driveSeam('omp', 'baseline', {
+      spec: { cwd: dir, userPrompt: 'start task', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile } },
+    });
+    for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
+    const resumed = await driveSeam('omp', 'baseline', {
+      spec: {
+        cwd: dir, userPrompt: 'keep going', resume: true, sessionId: first.result.sessionId,
+        resumeFallbackContextPrefix: contextPrefix,
+        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+      },
+    });
+    expect(resumed.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: first.result.sessionId, resumed: true }]);
+    const resumedPrompts = sessionWire('omp').prompts(nativeRecording(argsFile, stdinFile)).join('\n');
+    expect(resumedPrompts).toContain('keep going');
+    expect(resumedPrompts).not.toContain('OMP-FALLBACK');
+
+    for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
+    const fallback = await driveSeam('omp', 'baseline', {
+      spec: {
+        cwd: dir, userPrompt: 'keep going', resume: true, sessionId: join(dir, 'empty-session.jsonl'),
+        resumeFallbackContextPrefix: contextPrefix,
+        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_OMP_RESUME_MOVED: '1' },
+      },
+    });
+    expect(fallback.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: fallback.result.sessionId, resumed: false }]);
+    const fallbackPrompts = sessionWire('omp').prompts(nativeRecording(argsFile, stdinFile)).join('\n');
+    expect(fallbackPrompts).toContain('<cezar-context id="handoff">');
+    expect(fallbackPrompts).toContain('OMP-FALLBACK');
+    expect(fallbackPrompts).toContain('keep going');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
