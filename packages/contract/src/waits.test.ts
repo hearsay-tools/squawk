@@ -15,6 +15,7 @@ import {
   openWaitSchema,
   peerWaitEntrySchema,
   peerWaitView,
+  doneDeliveredInputSchema,
   type PrWaitEntry,
   type DeadlinedWorkerWaitEntry,
   type HumanWaitEntry,
@@ -389,6 +390,21 @@ describe('cezar_done', () => {
     expect(squawkDoneAnswerSchema.safeParse({ ok: true, finishes: 'at_turn_end', open_waits: [] }).success).toBe(false);
     const refused = { ok: false, code: 'workers_outstanding', message: 'm', workers: [{ worker_id: 'w', reason: 'outstanding' }] };
     expect(squawkDoneAnswerSchema.parse(refused)).toEqual(refused);
+    const deliveredRefusal = {
+      ok: false as const,
+      code: 'input_pending' as const,
+      message: 'Pending input was delivered.',
+      open_waits: [],
+      delivered: [
+        { kind: 'wait_result' as const, wait_id: 'w-1', wait_kind: 'pr', text: 'PR checks passed.' },
+        { kind: 'queued' as const, input_id: 'm-1', source: 'peer', text: 'Peer note' },
+      ],
+      owed: [{ kind: 'unread' as const, input_id: 'u-1' }],
+    };
+    expect(squawkDoneAnswerSchema.parse(deliveredRefusal)).toEqual(deliveredRefusal);
+    expect(doneDeliveredInputSchema.safeParse({ kind: 'wait_result', wait_id: 'w-1', wait_kind: 'pr' }).success).toBe(false);
+    expect(doneDeliveredInputSchema.safeParse({ kind: 'queued', input_id: 'm-1', source: 'peer', text: 'hi', extra: 1 }).success).toBe(false);
+    expect(doneDeliveredInputSchema.safeParse({ kind: 'unread', input_id: 'u-1', text: 'hi' }).success).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ok: false, code: 'not_a_code', message: 'm' }).success).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ok: true, finishes: 'now', open_waits: [] }).success).toBe(false);
   });

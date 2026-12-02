@@ -196,7 +196,7 @@
     "packages/cezar/src/workflows/run-settlement-engine.test.ts": 1,
     "packages/cezar/src/workflows/run-workflow-remainder-resume.test.ts": 1,
     "packages/cezar/src/workflows/run.test.ts": 7,
-    "packages/cezar/src/workflows/run/done-accepted.test.ts": 8,
+    "packages/cezar/src/workflows/run/done-accepted.test.ts": 4,
     "packages/cezar/src/workflows/run/guard-decisions.test.ts": 1,
     "packages/cezar/src/workflows/run/input-delivery-decisions.test.ts": 2,
     "packages/cezar/src/workflows/run/launch-read-resolver.test.ts": 1,

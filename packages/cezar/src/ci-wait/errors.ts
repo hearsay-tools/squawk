@@ -1,5 +1,5 @@
 import { commandText } from '../home/command.ts';
-import type { AskErrorCode, DoneErrorCode, WaitErrorCode, Wait } from '@open-mercato/cezar-contract/waits';
+import type { AskErrorCode, DoneDeliveredInput, DoneErrorCode, DoneOwedInput, WaitErrorCode, Wait } from '@open-mercato/cezar-contract/waits';
 import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
@@ -171,12 +171,25 @@ const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'worke
   generation_mismatch: 'This tool belongs to an earlier session. Use the current session tool.',
   invalid_request: 'Invalid cezar_done arguments.',
   unavailable: `Squawk could not accept cezar_done now. Retry once; if it fails again, end your turn and say the task is complete.`,
-  // hearsay-tools/squawk#2587: `owed` lists what is still to be delivered.
-  input_pending: 'Input for you is still to be delivered: the results and messages in `owed`. End your turn to receive it, handle it, then call cezar_done again if the task is still complete.',
+  // hearsay-tools/squawk#4697: deliverable results and messages arrive directly in `delivered`.
+  input_pending: 'Pending input was delivered in `delivered`. Handle it in this turn, then call cezar_done again if the task is still complete.',
 };
 
 export function doneErrorMessage(code: keyof typeof doneMessages): string {
   return doneMessages[code];
+}
+
+/** Guidance for an `input_pending` refusal (hearsay-tools/squawk#2587, hearsay-tools/squawk#4697). */
+export function doneInputPendingMessage(delivered: readonly DoneDeliveredInput[], remainingOwed: readonly DoneOwedInput[]): string {
+  if (!delivered.length) {
+    return 'Input for you is still to be delivered: the results and messages in `owed`. End your turn to receive it, handle it, then call cezar_done again if the task is still complete.';
+  }
+  if (!remainingOwed.length) return doneMessages.input_pending;
+  const harnessHeld = remainingOwed.some(item => item.kind === 'in_flight' || item.kind === 'unread');
+  if (harnessHeld) {
+    return 'Some pending input was delivered in `delivered`, while `owed` still awaits delivery by the harness. Handle `delivered`, end your turn to receive `owed`, then call cezar_done again if the task is still complete.';
+  }
+  return 'Pending input was delivered in `delivered`, and more input remains in `owed`. Handle this batch, then call cezar_done again to receive the rest.';
 }
 
 const DONE_FIELDS = 'cezar_done takes only an optional summary of at most 2000 characters';

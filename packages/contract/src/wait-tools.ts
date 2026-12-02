@@ -4,7 +4,7 @@ import { ciWaitRequestSchema } from './ci-wait.ts';
 import { workerIdsSchema } from './delegation.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
 import { NOTE_MAX, PID_MIN, PEER_WAIT_DEFAULT_SECONDS, PEER_WAIT_MAX_SECONDS, PROCESS_EXIT_FILE_MAX, PROCESS_TIMEOUT_DEFAULT_SECONDS, PROCESS_TIMEOUT_MAX_SECONDS, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS, WAIT_LIMIT, WAIT_MESSAGE_MAX } from './wait-limits.ts';
-import { askErrorCodeSchema, doneErrorCodeSchema, doneOwedInputSchema, openWaitSchema, waitErrorCodeSchema, waitPhaseSchema } from './waits.ts';
+import { askErrorCodeSchema, doneDeliveredInputSchema, doneErrorCodeSchema, doneOwedInputSchema, openWaitSchema, waitErrorCodeSchema, waitPhaseSchema } from './waits.ts';
 
 /**
  * The agent tools' requests and answers: `cezar_wait`, `cezar_ask`, `cezar_cancel_wait` and
@@ -182,6 +182,8 @@ export const squawkDoneAnswerSchema = z.discriminatedUnion('ok', [
     open_waits: z.array(openWaitSchema).max(WAIT_LIMIT).optional(),
     /** `input_pending` (hearsay-tools/squawk#2587): what the run still owes the agent. */
     owed: z.array(doneOwedInputSchema).max(64).optional(),
+    /** `input_pending` (hearsay-tools/squawk#4697): ready wait results and queued messages delivered directly in this refusal. */
+    delivered: z.array(doneDeliveredInputSchema).max(64).optional(),
   }).strict(),
 ]);
 export type SquawkDoneAnswer = z.infer<typeof squawkDoneAnswerSchema>;

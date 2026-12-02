@@ -4,10 +4,12 @@ import { NO_WAIT_NUDGE_NOTE, MAX_AUTO_CONTINUES, NO_WAIT_NOTE } from './run.ts';
 import { rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { it as registerTest, expect } from 'vitest';
+import { it as registerTest, expect, vi } from 'vitest';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
+import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA, WAIT_SOURCE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
+import { enqueueAgentInput } from '../core/agent-input-queue.ts';
 
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { root, parent, until, store, worker, manager, collect, terminal, timeline } from './worker-wait-core.testkit.ts';
@@ -15,7 +17,7 @@ import { workflowDefSchema, QUICK_TASK_WORKFLOW } from './types.ts';
 import { NO_WAIT_NUDGE, DONE_KEPT_NOTE } from './turn-end.ts';
 import { expectNoWaitNudgeKinds } from './turn-end.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
-import { toolCall, gate, thenSay } from './waits-parity.testkit.ts';
+import { toolCall, gate } from './waits-parity.testkit.ts';
 
 // The done part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
 // A wait parity file imports this module first, so it loads no other part's cells (hearsay-tools/cezarion#3242).
@@ -89,31 +91,61 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       expect(closed).toEqual([expect.objectContaining({ via: 'cezar_done' })]);
     });
 
-    it(`${runner} U6p cezar_done is refused with input_pending while a resolved wait result awaits delivery, and records nothing`, async () => {
+    // hearsay-tools/squawk#2587, hearsay-tools/squawk#4697: cezar_done delivers ready wait results
+    // and queued messages directly inside input_pending, commits receipts and wait retirement
+    // without redelivering at turn end, and lets a second same-turn cezar_done finish the run.
+    it(`${runner} U6p cezar_done delivers ready wait results and queued messages inside input_pending without redelivering at turn end`, async () => {
       const external = github();
       nativeWire(runner);
-      const answers = join(root, 'done-answers');
-      process.env.CEZ_MOCK_CI_RESULT = answers;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const prWait = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === 'pr');
       await parentTurn(run.id, toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), () => prWait()?.phase === WAIT_PHASE.open);
       const wait = prWait()!;
-      // The mock holds its turn at the gate until the result is in, then calls cezar_done.
+      const doneSpy = vi.spyOn(manager, 'acceptDone');
+      const queuedText = 'Queued peer progress before done';
+      const queuedInput = {
+        id: randomUUID(),
+        source: agentInputSchema.shape.source.enum.agent,
+        parentRunId: run.id,
+        text: queuedText,
+        createdAt: new Date().toISOString(),
+        conversation: { senderRunId: randomUUID(), recipientRunId: run.id, kind: 'progress' as const, relationship: 'peer' as const },
+      };
+      // Hold the turn at the gate until both the PR wait result and a queued message are ready,
+      // then call cezar_done twice in the same turn.
       const held = join(root, `gate-pending-${randomUUID()}`);
-      rmSync(answers, { force: true });
       const turns = turnEnds(run.id);
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('cezar_done', {})} ${thenSay('Done?')}` }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('cezar_done', {})} ${toolCall('cezar_done', { summary: 'handled in same turn' })}` }])).toBe(true);
+      store.commitAgentInputs(run.id, enqueueAgentInput(store.getRun(run.id)!, queuedInput));
       external.settle();
       await until(() => prWait()?.phase === WAIT_PHASE.resolved);
       writeFileSync(held, '');
-      await until(() => turnEnds(run.id) > turns && existsSync(answers), () => timeline(run.id));
-      const answer = JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0]);
-      expect(answer).toMatchObject({ ok: false, code: 'input_pending', owed: [{ kind: 'wait_result', wait_id: wait.id, wait_kind: WAIT_KIND.pr }] });
-      expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
-      // The turn end delivers the result as the next turn's wake.
-      await until(() => !!store.getRun(run.id)?.lastWaits?.some(entry => entry.id === wait.id && entry.phase === WAIT_PHASE.delivered), () => timeline(run.id));
-      expect(store.eventLog.readEvents(run.id).some(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed')).toBe(false);
+      await until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id), () => timeline(run.id));
+      const callResults = doneSpy.mock.calls
+        .map(([id], index) => (id === run.id ? doneSpy.mock.results[index]?.value : undefined))
+        .filter((value): value is ReturnType<typeof manager.acceptDone> => value !== undefined);
+      expect(callResults).toHaveLength(2);
+      expect(callResults[0]).toMatchObject({
+        ok: false,
+        code: 'input_pending',
+        delivered: [
+          { kind: 'wait_result', wait_id: wait.id, wait_kind: WAIT_KIND.pr, text: expect.stringContaining('CI wait observation') },
+          { kind: 'queued', input_id: queuedInput.id, source: 'peer', text: expect.stringContaining(queuedText) },
+        ],
+      });
+      expect(callResults[0]!.ok === false && callResults[0]!.owed).toBeUndefined();
+      expect(callResults[1]).toMatchObject({ ok: true, finishes: 'at_turn_end' });
+      // Finished in the same single turn with zero extra wake turn or redelivery.
+      expect(turnEnds(run.id)).toBe(turns + 1);
+      expect(prompted(runner, 'CI wait observation')).toEqual([]);
+      expect(prompted(runner, queuedText)).toEqual([]);
+      const finished = store.getRun(run.id)!;
+      expect(finished.lastWaits?.find(entry => entry.id === wait.id)).toMatchObject({ phase: WAIT_PHASE.delivered });
+      const storedQueued = finished.agentInputs?.find(entry => entry.id === queuedInput.id);
+      expect(storedQueued?.deliveredAt).toBeTruthy();
+      expect(storedQueued?.consumedAt).toBeTruthy();
+      expect(store.eventLog.readEvents(run.id).some(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed')).toBe(true);
     });
 
     // hearsay-tools/cezarion#1620: every agent step accepts the done. In a step that is not the

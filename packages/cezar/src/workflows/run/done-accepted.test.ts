@@ -8,17 +8,18 @@ import { makeHumanWait, makePeerWait, makePrWait, makeProcessWait, makeSubagentW
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { createActiveRun } from '../active-run.ts';
 import { decodeRunRow } from '../../runs/run-decode.ts';
-import { acceptedDoneDelivery, factsAtDone, owedAtDone, reconsideredBy } from './done-accepted.ts';
+import { acceptedDoneDelivery, factsAtDone, owedAtDone, reconsideredBy, selectDeliverableAtDone } from './done-accepted.ts';
 import { acceptedDoneHolds } from './turn-settler.ts';
 import { InputFlight } from './input-delivery.ts';
 import { boundaryInputFixture } from './boundary-input-order.testkit.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 
-const resolved = <W extends Wait>(wait: W): W => ({ ...wait, phase: WAIT_PHASE.resolved, resolvedAt: new Date().toISOString() });
+const resolved = <W extends Wait>(wait: W): W => ({ ...wait, phase: WAIT_PHASE.resolved, resolvedAt: wait.resolvedAt ?? new Date().toISOString() });
 const input = (over: Partial<AgentInput> = {}): AgentInput => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: randomUUID(), text: 'input', createdAt: new Date().toISOString(), ...over });
-const timerAt = makeTimerWait({ registeredAt: '2026-11-16T10:00:00.000Z' });
-const prAt = makePrWait({ registeredAt: '2026-11-16T10:00:00.000Z' });
-const askedAt = makeHumanWait({ registeredAt: '2026-11-16T10:00:00.000Z' });
+const BASE_AT = '2026-11-16T10:00:00.000Z', BASE_BEFORE = '2026-11-16T09:59:59.000Z', BASE_AFTER = '2026-11-16T10:00:01.000Z';
+const timerAt = makeTimerWait({ registeredAt: BASE_AT });
+const prAt = makePrWait({ registeredAt: BASE_AT });
+const askedAt = makeHumanWait({ registeredAt: BASE_AT });
 const conversation = (kind: 'request' | 'progress' | 'follow-up' | 'reply', relationship?: 'peer') =>
   ({ senderRunId: randomUUID(), recipientRunId: randomUUID(), kind, ...(relationship ? { relationship } : {}) });
 
@@ -126,12 +127,58 @@ describe('input owed at cezar_done (hearsay-tools/squawk#2587)', () => {
     state.inputState.attachFlight(new InputFlight(session, [opened.id]));
     expect(owedAtDone(makeRunRecord({ agentInputs: [opened] }), state)).toEqual([]);
   });
+
+  it('selectDeliverableAtDone formats ready wait results and queued inputs while excluding in-flight, unread, claimed, and opening inputs', () => {
+    const pr = resolved(makePrWait({ resolvedAt: BASE_BEFORE }));
+    const prInput = input({ id: pr.id, source: agentInputSchema.shape.source.enum.lifecycle });
+    const carriedInput = input({ text: 'carried msg', conversation: conversation('progress') });
+    const upgradedWait = resolved(makeWorkerWait({ resolvedAt: BASE_AT, wakeInputId: carriedInput.id, result: { reason: 'outcome' } }));
+    const orphanWait = resolved(makeTimerWait({ via: WAIT_VIA.cezar_wait, resolvedAt: BASE_AFTER, note: 'no-row' }));
+    const peerMsg = input({ text: 'peer update', conversation: conversation('progress', 'peer') });
+    const steered = input({ text: 'in flight' });
+    const unread = input({ text: 'unread', deliveredAt: BASE_AT, awaitingRead: true });
+    const claimed = input({ text: 'claimed', inboxClaim: { receiptId: randomUUID(), generation: randomUUID(), expiresAt: BASE_AFTER } });
+    const opening = input({ text: 'opening' });
+    const state = live('observable');
+    state.inputState.attachFlight(new InputFlight(session, [steered.id]));
+    state.inputState.recordUnreadInput(unread.id);
+    state.inputState.selectOpeningInput(opening.id);
+    const run = makeRunRecord({ waits: [orphanWait, upgradedWait, pr], agentInputs: [prInput, carriedInput, peerMsg, steered, unread, claimed, opening] });
+    const batch = selectDeliverableAtDone(run, state, entry => `[${entry.source}] ${entry.text}`, { workerStatus: () => 'done' });
+    expect(batch.items.map(item => ({ kind: item.kind, id: item.kind === 'wait_result' ? item.wait_id : item.input_id }))).toEqual([
+      { kind: 'wait_result', id: pr.id },
+      { kind: 'wait_result', id: upgradedWait.id },
+      { kind: 'wait_result', id: orphanWait.id },
+      { kind: 'queued', id: peerMsg.id },
+    ]);
+    expect(batch.items[1]!.text).toContain('[agent] carried msg\n\n');
+    expect(batch.items[2]!.text).toContain('no-row');
+    expect(batch.items[3]).toEqual({ kind: 'queued', input_id: peerMsg.id, source: 'peer', text: '[agent] peer update' });
+    expect(batch.inputIds).toEqual([pr.id, carriedInput.id, orphanWait.id, peerMsg.id]);
+    expect(batch.resolvedIds).toEqual([pr.id, carriedInput.id, orphanWait.id]);
+    expect(batch.chargingWaits.map(wait => wait.id)).toEqual([orphanWait.id]);
+    expect(batch.hasCycleResetInput).toBe(true);
+  });
+
+  it('selectDeliverableAtDone enforces the 100,000-char and 32-queued-item caps without splitting one valid message', () => {
+    const state = live('observable');
+    const huge = input({ text: 'a'.repeat(100_000) });
+    const second = input({ text: 'second' });
+    const hugeBatch = selectDeliverableAtDone(makeRunRecord({ agentInputs: [huge, second] }), state, entry => `hdr:${entry.text}`, {});
+    expect(hugeBatch.items).toHaveLength(1);
+    expect(hugeBatch.inputIds).toEqual([huge.id]);
+
+    const many = Array.from({ length: 35 }, (_, idx) => input({ text: `m-${idx}` }));
+    const capped = selectDeliverableAtDone(makeRunRecord({ agentInputs: many }), state, entry => entry.text, {});
+    expect(capped.items).toHaveLength(32);
+    expect(capped.inputIds).toEqual(many.slice(0, 32).map(entry => entry.id));
+  });
 });
 
 describe('whether an accepted done still holds at the turn end (hearsay-tools/squawk#2587)', () => {
   // Every fact is ordered by identity against what the run held at acceptance, never by clock
   // time: these cases put everything in the done's own millisecond.
-  const at = '2026-11-16T10:00:00.000Z';
+  const at = BASE_AT;
   type Row = Partial<Parameters<typeof makeRunRecord>[0]>;
   /** The run at the turn end, after `then` was the run when the done was accepted. */
   const decide = (then: Row, now: Row, events = [makeRunEvent({ type: 'user-message', seq: 9 })], turn = {}) => {
@@ -218,7 +265,7 @@ describe('the input that opened this turn (hearsay-tools/squawk#2587)', () => {
 describe('a done saved before its identity facts (hearsay-tools/squawk#2587)', () => {
   // hearsay-tools/squawk#3708 saved `{ session, at, seq, summary? }`. The upgrade reads what the run
   // held at `at`, as that build decided, so the done survives and still holds.
-  const at = '2026-11-16T10:00:00.000Z', before = '2026-11-16T09:59:59.000Z', after = '2026-11-16T10:00:01.000Z';
+  const at = BASE_AT, before = BASE_BEFORE, after = BASE_AFTER;
   const known = makePrWait({ registeredAt: before });
   const earlier = input({ createdAt: before, deliveredAt: before, consumedAt: before });
   const saved = (over: Partial<Parameters<typeof makeRunRecord>[0]> = {}) => decodeRunRow(JSON.stringify({
