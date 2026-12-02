@@ -191,6 +191,17 @@ describe('AgentBrowser failure bundles (#408)', () => {
     expect(existsSync(join(next, 'live-topics.json'))).toBe(false)
   })
 
+  it('an unreadable trace is recorded for its topic and keeps the other evidence', () => {
+    const { browser, failures } = open()
+    mkdirSync(join(failures, 'trace-dir'), { recursive: true })
+    browser.watchLiveTopic({ topic: 'health', restUrl: 'http://127.0.0.1:1/api/v1/health', traceFile: join(failures, 'trace-dir') })
+    const bundle = browser.captureTestFailure([new Error('x')])!
+    const [evidence] = JSON.parse(readFileSync(join(bundle, 'live-topics.json'), 'utf8')) as Array<{ trace: { error: string }; rest: unknown; page: unknown }>
+    expect(evidence!.trace.error).toMatch(/EISDIR/)
+    expect(evidence!.rest).toBeDefined()
+    expect(evidence!.page).toBeDefined()
+  })
+
   it('a watched topic without a trace file says the server ran without the trace', () => {
     const { browser, failures } = open()
     browser.watchLiveTopic({ topic: 'health', restUrl: 'http://127.0.0.1:1/api/v1/health', traceFile: join(failures, 'none.ndjson') })

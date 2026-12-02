@@ -37,7 +37,13 @@ export function liveTraceTail(traceFile: string, topic: string, limit = TRACE_LI
   if (!files.length) return { file: traceFile, error: 'no trace file: the server ran without HSQ_LIVE_TRACE' }
   const lines: Array<{ seq: number; topic?: unknown }> = []
   for (const file of files) {
-    for (const text of readFileSync(file, 'utf8').split('\n')) {
+    let content: string
+    try {
+      content = readFileSync(file, 'utf8')
+    } catch (error) {
+      return { file: traceFile, error: describeError(error) }
+    }
+    for (const text of content.split('\n')) {
       if (!text.trim()) continue
       try {
         const line = JSON.parse(text) as { seq: number; topic?: unknown }

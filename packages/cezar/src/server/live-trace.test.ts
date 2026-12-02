@@ -48,6 +48,25 @@ describe('createLiveTrace', () => {
     expect(readFileSync(file, 'utf8')).not.toContain('old boot');
   });
 
+  it('empties both files at boot, so an older boot never mixes into the trace', async () => {
+    const file = join(scratch(), 'trace.ndjson');
+    writeFileSync(`${file}.1`, `${JSON.stringify({ seq: 900, topic: 'old' })}\n`);
+    const trace = createLiveTrace({ HSQ_LIVE_TRACE: file })!;
+    trace.record('attach', 'topic', { client: 1 });
+    await trace.close();
+    expect(lines(`${file}.1`)).toEqual([]);
+    expect(lines(file).map(line => line.seq)).toEqual([1]);
+  });
+
+  it('never reopens a file before its earlier stream closed, so no line is lost', async () => {
+    const file = join(scratch(), 'trace.ndjson');
+    const trace = createLiveTrace({ HSQ_LIVE_TRACE: file }, () => undefined, 250)!;
+    for (let index = 0; index < 12; index += 1) trace.record('attach', `topic-${index}`, { client: index });
+    await trace.close();
+    const seqs = liveTraceFiles(file).flatMap(path => lines(path).map(line => line.seq as number)).sort((a, b) => a - b);
+    expect(seqs).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
+  });
+
   it('continues in its second file at the size limit', async () => {
     const file = join(scratch(), 'trace.ndjson');
     const trace = createLiveTrace({ HSQ_LIVE_TRACE: file }, () => undefined, 250)!;

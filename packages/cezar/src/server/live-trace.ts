@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream, type WriteStream } from 'node:fs';
+import { createWriteStream, rmSync, type WriteStream } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { productEnv } from '../core/product-env.ts';
 
@@ -51,7 +51,8 @@ function digest(data: unknown): { sha256: string; bytes: number; preview: string
  * unset. The value is an absolute file path. Lines go through one buffered write stream, so a
  * publish never waits for the disk. Each boot starts the files empty. When one file reaches
  * `fileBytes`, the trace continues in the other file and empties it first, so the trace keeps
- * the newest events in at most twice that size. A relative path or a write error logs one
+ * the newest events in at most twice that size. It switches back to a file only after that
+ * file's earlier stream closed; until then it keeps writing the current file. A relative path or a write error logs one
  * warning and stops the trace; the hub works the same without it.
  */
 export function createLiveTrace(
@@ -70,6 +71,7 @@ export function createLiveTrace(
   let seq = 0;
   let current: 0 | 1 = 0;
   let written = 0;
+  const streams: [WriteStream | undefined, WriteStream | undefined] = [undefined, undefined];
   const ending: Promise<void>[] = [];
   const end = (stream: WriteStream) => { ending.push(new Promise((resolve) => { stream.end(() => resolve()); })); };
   const open = (file: string): WriteStream => {
@@ -81,7 +83,15 @@ export function createLiveTrace(
     });
     return stream;
   };
+  // The second file belongs to an earlier boot: its `seq` numbers would mix with this boot's.
+  try {
+    rmSync(files[1], { force: true });
+  } catch (error) {
+    warn(`squawk: the live-topic trace is off: ${(error as Error).message}`);
+    return undefined;
+  }
   let stream = open(files[current]);
+  streams[current] = stream;
   return {
     record(event, topic, { data, ...fields } = {}) {
       if (stopped) return;
@@ -89,10 +99,12 @@ export function createLiveTrace(
       const entry = { seq, at: new Date().toISOString(), event, topic, ...fields, ...(data === undefined ? {} : { data: digest(data) }) };
       const line = `${JSON.stringify(entry)}\n`;
       const bytes = Buffer.byteLength(line);
-      if (written > 0 && written + bytes > fileBytes) {
+      const next = current === 0 ? 1 : 0;
+      if (written > 0 && written + bytes > fileBytes && (streams[next]?.closed ?? true)) {
         end(stream);
-        current = current === 0 ? 1 : 0;
+        current = next;
         stream = open(files[current]);
+        streams[current] = stream;
         written = 0;
       }
       stream.write(line);
