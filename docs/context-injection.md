@@ -203,7 +203,9 @@ session context: handoff applied (2431 B, /…/runs/<run>.handoff.md); project-v
 
 The line names each block, its size, the files it read and why it was skipped. It never contains
 file contents. `applied` means the block is in the launch's opening message, not that the provider
-confirmed it. Native session resumes do not append a `session context:` lifecycle line.
+confirmed it. Resumed launches (`resume: true`) do not append a `session context:` lifecycle line,
+including when a runner falls back from a missing native session to a fresh replacement session
+using `resumeFallbackContextPrefix`.
 
 ## Native resume
 
