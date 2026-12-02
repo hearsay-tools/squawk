@@ -213,13 +213,18 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   )
   expect(browser.count('[data-slot="notify-webhook-toggle"]')).toBe(0)
 
-  // Task header: seeded run with notify: true and saved project webhook shows no Hand off or Notifying chip.
+  // Task header: seeded run with notify: true and saved project webhook shows no notifying mark,
+  // and its run actions menu has no webhook group (hearsay-tools/squawk#4694).
   browser.goto(`${base}/p/${project}/tasks/${seededRunId}`)
   browser.waitForFunction(
     `document.querySelector('[data-slot="run-header"]') !== null`
     + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
   )
-  expect(browser.count('[data-action="handoff"]')).toBe(0)
-  expect(browser.count('[data-slot="notifying-chip"]')).toBe(0)
+  expect(browser.count('[data-slot="notifying-status"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
+  browser.click('[data-slot="run-title-row"] [aria-label="Run actions"]')
+  browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-slot="archive-when-done"]') !== null`)
+  expect(browser.count('[data-slot="run-actions-menu"] [data-slot="handoff-menu-label"]')).toBe(0)
+  expect(browser.count('[data-slot="run-actions-menu"] [data-action^="handoff"]')).toBe(0)
+  browser.press('Escape')
 }, 90_000)

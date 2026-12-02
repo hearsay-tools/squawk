@@ -59,7 +59,7 @@ import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun 
 import { CompletionStatus } from './completion-status'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
-import { HandoffAction, HandoffMenuItems, NotifyingStatus, useHandoff } from './handoff-action'
+import { HandoffMenuItems, NotifyingStatus, useHandoff } from './handoff-action'
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
@@ -548,9 +548,9 @@ export function RunHeader({
             />
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
+            <NotifyingStatus run={run} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}
-              <HandoffAction run={run} />
               {actionsKebab}
             </span>
           </div>
@@ -742,7 +742,7 @@ function ActionsKebab({
   const [archiveConfirm, setArchiveConfirm] = useState(false)
   const completionPatch = usePatchRun(run.id)
   const completionHelpId = useId()
-  // Phone only: the hand-off moves into this menu (hearsay-tools/squawk#4581). Its dialog renders
+  // The hand-off lives in this menu at every width (hearsay-tools/squawk#4694). Its dialog renders
   // beside the menu, so it stays open after the menu closes.
   const handoff = useHandoff(run)
   // The editor opens once the menu has closed: the menu returns focus to its button as it closes,
@@ -751,7 +751,7 @@ function ActionsKebab({
   return (
     <>
     <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
-    {desktop ? null : handoff.dialog}
+    {handoff.dialog}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button ref={triggerRef} variant="ghost" size="icon" aria-label="Run actions">
@@ -803,7 +803,7 @@ function ActionsKebab({
             {run.pinned ? 'Unpin task' : 'Pin task'}
           </DropdownMenuCheckboxItem>
         ) : null}
-        {desktop ? null : <HandoffMenuItems handoff={handoff} />}
+        <HandoffMenuItems handoff={handoff} />
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">AFTER DONE</DropdownMenuLabel>
         <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-tap" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}
