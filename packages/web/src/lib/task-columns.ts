@@ -163,6 +163,7 @@ export const TASK_COLUMNS = [
     defaultExpanded: true,
     align: 'right',
     width: '64px',
+    resourceWidth: '42px',
     icon: 'started',
   },
 ] as const satisfies readonly TaskColumnDefinition[]
