@@ -6,6 +6,11 @@
 // Usage: node .ai/skills/auto-merge/check.mjs --title "<PR title>" [--base <rev>] [--head <rev>]
 // The head defaults to HEAD, the base to the merge base of origin/main and the head.
 //
+// Before a change exists: node .ai/skills/auto-merge/check.mjs --paths <file>...
+// Prints OWNER APPROVAL NEEDED or NO OWNER APPROVAL NEEDED, then one line per planned
+// file on the never-list. Exit 1 when a file needs explicit owner approval even under a
+// merge grant (land-pr's owner paths); exit 0 otherwise.
+//
 // The constants below are the policy; the rules a script cannot check are in
 // SKILL.md. Tighten either by editing it. A rule change never auto-merges, because
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
@@ -233,6 +238,21 @@ const guards = (rule, path) => !(rule.source && TEST_FILE.test(path)) && !rule.e
 /** The first NEVER rule that guards a path, or undefined. */
 export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 
+/** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say. */
+export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(path)?.why === 'gate or test harness'
+
+/** The --paths report for planned files. */
+export function plannedPaths(paths) {
+  const lines = []
+  for (const path of paths) {
+    const rule = neverRule(path)
+    if (needsOwnerApproval(path)) lines.push(`- owner approval, ${rule?.why ?? 'agent instructions'}: ${path}`)
+    else if (rule) lines.push(`- never auto-merges, ${rule.why}: ${path}`)
+  }
+  const owner = paths.some(needsOwnerApproval)
+  return { owner, text: [owner ? 'OWNER APPROVAL NEEDED' : 'NO OWNER APPROVAL NEEDED', ...lines].join('\n') }
+}
+
 export function pathReasons(diff) {
   const reasons = []
   for (const f of diff.files) {
@@ -277,7 +297,17 @@ function check({ title, base, head }) {
 
 if (import.meta.main) {
   try {
-    const { values } = parseArgs({ options: { title: { type: 'string' }, base: { type: 'string' }, head: { type: 'string' } } })
+    const { values, positionals } = parseArgs({
+      options: { title: { type: 'string' }, base: { type: 'string' }, head: { type: 'string' }, paths: { type: 'boolean' } },
+      allowPositionals: true,
+    })
+    if (values.paths) {
+      if (positionals.length === 0) throw new Error('--paths needs at least one file')
+      const report = plannedPaths(positionals)
+      console.log(report.text)
+      process.exit(report.owner ? 1 : 0)
+    }
+    if (positionals.length > 0) throw new Error(`unexpected argument: ${positionals[0]}`)
     const head = values.head ?? 'HEAD'
     const base = values.base ?? git('merge-base', 'origin/main', head).trim()
     const result = check({ title: values.title, base, head })

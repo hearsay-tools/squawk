@@ -187,3 +187,27 @@ test('editing an existing HSQ_* reference or a CEZ_MOCK_* variable still qualifi
   const mockSource = checkChange(t, 'packages/cezar/src/sample.ts', 'export const flag = false;\n', 'export const flag = Boolean(process.env.CEZ_MOCK_CONTROL);\n');
   assert.equal(mockSource.status, 0, mockSource.stdout + mockSource.stderr);
 });
+
+// Runs check.mjs --paths on planned files, before any diff exists.
+const checkPaths = (...paths) => spawnSync(process.execPath, [script, '--paths', ...paths], { encoding: 'utf8' });
+
+test('--paths asks for owner approval of a planned gate or AGENTS.md edit', () => {
+  for (const planned of ['squeal.config.json', 'AGENTS.md']) {
+    const result = checkPaths('packages/cezar/src/core/registry.ts', planned);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.ok(result.stdout.startsWith('OWNER APPROVAL NEEDED\n'), result.stdout);
+    assert.match(result.stdout, new RegExp(`^- owner approval, .+: ${planned}$`, 'm'));
+    assert.ok(!result.stdout.includes('registry.ts'), result.stdout);
+  }
+});
+
+test('--paths lists other never-list paths without asking for owner approval', () => {
+  const result = checkPaths('packages/cezar/src/core/registry.ts', '.ai/skills/campaign/SKILL.md');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stdout, 'NO OWNER APPROVAL NEEDED\n- never auto-merges, agent instructions or contracts: .ai/skills/campaign/SKILL.md\n');
+});
+
+test('--paths with no path fails', () => {
+  const result = checkPaths();
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+});

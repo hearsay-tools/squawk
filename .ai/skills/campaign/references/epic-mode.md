@@ -3,7 +3,18 @@
 The planner owns the epic's approved plan, phase dependencies and phase exits.
 Each phase runs the campaign loop in its own coordinator task. This separates
 planning from day-to-day worker supervision. Product decisions stay with the
-owner; the planner relays decisions and coordinates their effect on the plan.
+owner; the planner relays approved decisions and coordinates their effect on
+the plan.
+
+## Who asks the owner
+
+A `cezar_ask` answer counts only for the task that asked. A relay is not owner
+approval.
+
+| Question | Who asks | How |
+| --- | --- | --- |
+| Scope or product question from a phase | The phase coordinator | A request to the planner, never a `cezar_ask`. The planner answers from approved decisions. For a new product decision, the planner asks the owner with its own `cezar_ask`, then replies. |
+| Owner-only gate approval: an owner path ([land-pr](../../land-pr/SKILL.md) step 6), an acceptance-criterion or phase exception | The coordinator that owns the gate | Its own `cezar_ask` to the owner. The planner never relays it or puts it on its own card; it replies that the coordinator must ask. |
 
 ## Before the first phase
 
@@ -52,8 +63,8 @@ exit and every structural criterion has an executable check in Phase 1. Design a
 5. **Wait.** Keep one long peer wait per active coordinator: register
    `hsq message wait --peer <coordinator id> --timeout-seconds 7200`, rather
    than renewing 30-minute waits. Put the request deadline in the first line
-   of each coordinator request and set its matching `--timeout-seconds`. Answer from
-   approved decisions; route new product questions to the owner. Prepare the
+   of each coordinator request and set its matching `--timeout-seconds`. Answer
+   coordinator questions as [Who asks the owner](#who-asks-the-owner) says. Prepare the
    next phase while this one runs, then repeat its verification against main.
 6. **Accept.** Read the coordinator's report and recheck the phase exit on main.
    Record SHA, acceptance evidence, metrics when relevant and scope changes in
@@ -91,8 +102,12 @@ Previous handoff/state: <paths, if present>.
 
 Planner task: <id>. Report with hsq message progress when the phase is
 accepted: merged PRs, main SHA, exit evidence, metrics, scope changes,
-exclusions, blockers and friction. Route product questions as explicit
-requests to the planner. Put the request deadline in the first line and set
-its matching --timeout-seconds (up to 7200); acceptance of a message is not a
-decision reply.
+exclusions, blockers and friction. Route scope and product questions as
+explicit requests to the planner, never to the owner. Put the request deadline
+in the first line and set its matching --timeout-seconds (up to 7200);
+acceptance of a message is not a decision reply. Ask owner-only gate approvals
+(land-pr owner paths, acceptance-criterion exceptions) yourself with
+cezar_ask; the planner cannot relay them. At admission, run
+node .ai/skills/auto-merge/check.mjs --paths <expected files> for each slice
+and get any owner approval before you dispatch it.
 ```
