@@ -246,8 +246,9 @@ export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(pa
 // before a later '..' part, also when its target is a planned new file. A missing
 // part is a planned new file or directory.
 function realPath(file, cwd, links = 0) {
-  let path = realpathSync(isAbsolute(file) ? parse(file).root : cwd)
-  for (const part of file.split(sep === '/' ? '/' : /[\\/]/)) {
+  const root = isAbsolute(file) ? parse(file).root : ''
+  let path = realpathSync(root || cwd)
+  for (const part of file.slice(root.length).split(sep === '/' ? '/' : /[\\/]/)) {
     if (part === '' || part === '.') continue
     path = part === '..' ? dirname(path) : join(path, part)
     if (existsSync(path)) path = realpathSync(path)
