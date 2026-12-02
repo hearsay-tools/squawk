@@ -156,10 +156,12 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
 .pop.menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
 .pop.act { right: 92px; top: 64px; width: 380px; }
 .tip { position: absolute; z-index: 20; right: 78px; top: 90px; background: var(--foreground); color: var(--background); font-size: 12px; font-weight: 500; padding: 5px 9px; border-radius: 7px; white-space: nowrap; }
+[role='button']:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
 .proto-hint { font-size: 13px; color: var(--soft-foreground); margin: 6px 0 10px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 
 /* ---------- round 2 ---------- */
+[role='button']:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
 .btn.primary { background: var(--accent-text); color: var(--page); border: 0; }
 .seg > span { white-space: nowrap; }
 .btn.primary.off { opacity: 0.45; cursor: default; }
@@ -186,8 +188,9 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
 .tag { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent-text); color: var(--page); border-radius: 6px; padding: 1px 6px; }
 .qview { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .qview.page { max-width: 820px; padding-left: 16px; }
-.ctx { padding: 18px 20px 10px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; flex: 1; min-height: 0; position: relative; }
-.ctx::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: linear-gradient(to bottom, transparent, var(--background)); }
+.ctx { padding: 18px 20px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; scrollbar-width: thin; flex: 1; min-height: 0; }
+.ctx > * { flex: none; }
+.ctx::after { content: ''; position: sticky; bottom: -10px; flex: none; height: 28px; margin-top: -28px; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--background)); }
 .ctx .ghost-label { margin-bottom: 2px; }
 .ctx h5 { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--foreground); }
 .ctx p { margin: 0; font-size: 13px; color: var(--foreground); max-width: none; }
@@ -517,7 +520,7 @@ function render(el, s) {
     const w = sideTab === 'activity' ? (s.sub ? 600 : 420) : sideTab === 'question' ? 600 : 660;
     body = `<div class="col left">${sessionBody(s, sideTab === 'question')}</div><div class="col right" style="width:${w}px">${viewBody(s, sideTab, true)}</div>`;
   } else body = `<div class="col left">${viewBody(s, sideTab, false)}</div>`;
-  el.innerHTML = `<div class="hdr"><div class="title-row"><h1>Add the CSV import for contacts</h1><span class="status-slot">${chip}</span><span class="title-actions"><span class="btn ghost icon">${I.dots}</span></span></div>
+  el.innerHTML = `<div class="hdr"><div class="title-row"><h1>Add the CSV import for contacts</h1><span class="status-slot">${chip}</span><span class="title-actions"><span class="btn ghost icon" title="Task actions">${I.dots}</span></span></div>
     <div class="tabs">${row}<span class="tab-actions flush"><span class="btn ghost icon-sm ${paneOn ? 'pressed' : ''}" data-act="pane" title="${paneOn ? 'Show Session alone' : 'Show tabs beside Session'}">${I.panel}</span></span></div></div>
     <div class="body" style="height:${s.bodyH}px">${body}</div>${over}`;
 }
@@ -550,6 +553,25 @@ proto.el.addEventListener('click', (event) => {
   if (act === 'back') s.sub = undefined;
   render(proto.el, s); say();
 });
+/* Keyboard: every control of the prototype works as a button (Tab, then Enter or Space). */
+const KEYED = '[data-act], [data-tab]';
+const keyOf = (el) => `${el.dataset.act ?? ''}|${el.dataset.tab ?? ''}|${el.dataset.i ?? ''}`;
+const arm = () => proto.el.querySelectorAll(KEYED).forEach((el) => {
+  el.setAttribute('role', 'button'); el.tabIndex = 0;
+  if (!el.textContent.trim() && el.title) el.setAttribute('aria-label', el.title);
+});
+proto.el.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const el = event.target.closest(KEYED);
+  if (!el) return;
+  event.preventDefault();
+  const key = keyOf(el);
+  el.click();
+  arm();
+  ([...proto.el.querySelectorAll(KEYED)].find((next) => keyOf(next) === key) ?? proto.el.querySelector(KEYED))?.focus();
+});
+new MutationObserver(arm).observe(proto.el, { childList: true });
+arm();
 document.getElementById('reset').addEventListener('click', () => { proto.s = JSON.parse(START); render(proto.el, proto.s); say(); });
 say();
 

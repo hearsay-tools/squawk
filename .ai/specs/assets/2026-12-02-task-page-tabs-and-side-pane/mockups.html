@@ -155,6 +155,7 @@ img.shot { max-width: 100%; border-radius: 10px; border: 1px solid var(--border)
 .pop.menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
 .pop.act { right: 92px; top: 64px; width: 380px; }
 .tip { position: absolute; z-index: 20; right: 78px; top: 90px; background: var(--foreground); color: var(--background); font-size: 12px; font-weight: 500; padding: 5px 9px; border-radius: 7px; white-space: nowrap; }
+[role='button']:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
 .proto-hint { font-size: 13px; color: var(--soft-foreground); margin: 6px 0 10px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 </style>
@@ -420,6 +421,26 @@ proto.el.addEventListener('click', (event) => {
   render(proto.el, s); say();
 });
 say();
+
+/* Keyboard: every control of the prototype works as a button (Tab, then Enter or Space). */
+const KEYED = '[data-act], [data-tab]';
+const keyOf = (el) => `${el.dataset.act ?? ''}|${el.dataset.tab ?? ''}|${el.dataset.i ?? ''}`;
+const arm = () => proto.el.querySelectorAll(KEYED).forEach((el) => {
+  el.setAttribute('role', 'button'); el.tabIndex = 0;
+  if (!el.textContent.trim() && el.title) el.setAttribute('aria-label', el.title);
+});
+proto.el.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const el = event.target.closest(KEYED);
+  if (!el) return;
+  event.preventDefault();
+  const key = keyOf(el);
+  el.click();
+  arm();
+  ([...proto.el.querySelectorAll(KEYED)].find((next) => keyOf(next) === key) ?? proto.el.querySelector(KEYED))?.focus();
+});
+new MutationObserver(arm).observe(proto.el, { childList: true });
+arm();
 
 const themeBtn = document.getElementById('theme');
 themeBtn.addEventListener('click', () => {
