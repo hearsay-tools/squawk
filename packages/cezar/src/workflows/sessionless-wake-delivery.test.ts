@@ -4,7 +4,7 @@ import { ClaudeCliRunner } from '../runners/claude/claude-cli-runner.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_KIND, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeWorkerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +35,7 @@ import {
   useWaitsWakeFixture,
   waitById,
 } from './waits-wake.testkit.ts';
-import { fixtureUpdateRun, manager, root, semaphore, store, terminal, until, worker } from './worker-wait-core.testkit.ts';
+import { delegatingParent, fixtureUpdateRun, manager, root, semaphore, store, terminal, until, worker } from './worker-wait-core.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -286,5 +286,66 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     expect(store.getRun(run.id)?.waits).toEqual([
       expect.objectContaining({ kind: WAIT_KIND.human, via: WAIT_VIA.budget }),
     ]);
+  });
+
+  it('preserves an unacknowledged human Continue checkpoint when a wake retry queues', async () => {
+    const { run, timer } = await parkedOnSingleTimer('b1-preserve-human-checkpoint');
+    session().end();
+    await until(() => !manager.isActive(run.id));
+    store.updateRun(run.id, {
+      continuationMessage: { id: 'continue-1', text: 'keep this human prompt', createdAt: new Date().toISOString(), origin: 'human', task: run.task },
+    });
+    const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+    fireTimer(timer.id);
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.queued);
+    expect(store.getRun(run.id)?.continuationMessage).toMatchObject({ origin: 'human', text: 'keep this human prompt' });
+    expect(store.getRun(run.id)?.continuationMessage?.waitWake).toBeUndefined();
+    capacity.mockRestore();
+    await pump();
+    await until(() => settled(run.id, timer.id)?.phase === WAIT_PHASE.delivered && store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    expect(prompted('claude', 'keep this human prompt')).toHaveLength(1);
+    expect(prompted('claude', 'b1-preserve-human-checkpoint')).toHaveLength(1);
+  });
+
+  it('drains a full inbox behind a migrated worker wait and backs off when all queued inputs are blocked', async () => {
+    nativeWire('claude');
+    const now = new Date().toISOString();
+    const resolveMigrated = (runId: string, id: string, workerId: string) => {
+      store.commitWait(runId, makeWorkerWait({ id, phase: WAIT_PHASE.open, workerIds: [workerId], mode: 'one' }));
+      store.commitWait(runId, makeWorkerWait({
+        id, phase: WAIT_PHASE.resolved, workerIds: [workerId], mode: 'one', resolvedAt: now,
+        outcomes: [{ workerId, status: RUN_STATUS.done, observedAt: now, revision: 0 }],
+      }));
+    };
+    const { p, w } = await delegatingParent({ task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude', permissions: ['spawn', 'wait'] })
+      .then(async f => ({ p: f.p, w: await worker(f.p.id, undefined, 'claude') }));
+    await until(() => store.getRun(p.id)?.status === RUN_STATUS.waiting);
+    session().end();
+    await until(() => !manager.isActive(p.id));
+    const queued = Array.from({ length: 32 }, (_, i) => agentInputSchema.parse({
+      id: randomUUID(), parentRunId: p.id, source: WAIT_SOURCE.agent, text: `queued-drain-${i}`, createdAt: now,
+      conversation: { kind: 'progress', senderRunId: w.id, recipientRunId: p.id },
+    }));
+    const drainId = randomUUID();
+    const blockedId = randomUUID();
+    store.commitAgentInputs(p.id, queued);
+    resolveMigrated(p.id, drainId, w.id);
+    expect(manager.continueRun(p.id, { waitWake: true }, true)).toEqual({ ok: true });
+    await until(() => settled(p.id, drainId)?.phase === WAIT_PHASE.delivered && store.getRun(p.id)?.status === RUN_STATUS.waiting);
+    expect(prompted('claude', 'queued-drain-0')).toHaveLength(1);
+
+    // When every queued input is blocked by a live inbox claim, backoff counts the failure instead of spinning.
+    session().end();
+    await until(() => !manager.isActive(p.id));
+    const claimed = Array.from({ length: 32 }, (_, i) => agentInputSchema.parse({
+      id: randomUUID(), parentRunId: p.id, source: WAIT_SOURCE.agent, text: `claimed-${i}`, createdAt: now,
+      inboxClaim: { receiptId: randomUUID(), generation: randomUUID(), expiresAt: new Date(Date.parse(now) + 60_000).toISOString() },
+    }));
+    const startSession = vi.spyOn(ClaudeCliRunner.prototype, 'startSession');
+    store.commitAgentInputs(p.id, claimed);
+    resolveMigrated(p.id, blockedId, w.id);
+    expect(manager.continueRun(p.id, { waitWake: true }, true)).toEqual({ ok: true });
+    await until(() => (store.getRun(p.id)?.waitDeliveryFailures ?? 0) === 1 && !manager.isActive(p.id));
+    expect(startSession).not.toHaveBeenCalled();
   });
 });

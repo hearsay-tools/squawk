@@ -5,7 +5,7 @@ import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'no
 import { isAbsolute, join, resolve } from 'node:path';
 
 const ENV = 'CEZ_MOCK_FAILURE_CONTROL';
-const GATED_PROMPTS = ['mock:auth-error', 'mock:provider-error', 'Resume to receive the queued CI observation.'];
+const GATED_PROMPTS = ['mock:auth-error', 'mock:provider-error', 'CI wait observation '];
 const FAILURES = ['provider', 'usage-limit', 'unread'];
 
 function validate(config) {

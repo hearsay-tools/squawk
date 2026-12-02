@@ -117,7 +117,7 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {
     });
     expectFailure(observation);
     expectSuccess(await run(runner, control.path, HARNESS_ADAPTERS[runner]!.scenarios['provider-error-controlled']!));
-    expectSuccess(await run(runner, control.path, 'Resume to receive the queued CI observation.'));
+    expectSuccess(await run(runner, control.path, 'CI wait observation 1: passed.'));
   });
 
   it('keeps matching failures across subprocesses until lift, without affecting another fixture', async () => {
@@ -180,7 +180,7 @@ it('lets only one matching run claim a released fixture-wide failure', async () 
   const control = fixture({ mode: 'gated-once' });
   vi.stubEnv('CEZ_MOCK_FAILURE_CONTROL', control.path);
   const first = readFailureControl().failureFor('mock:provider-error');
-  const second = readFailureControl().failureFor('Resume to receive the queued CI observation.');
+  const second = readFailureControl().failureFor('CI wait observation 1: passed.');
   expect(control.held()).toBe(true);
   control.release();
   expect((await Promise.all([first, second])).filter(Boolean)).toEqual(['provider']);

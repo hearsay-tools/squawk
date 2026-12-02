@@ -30,7 +30,7 @@ export interface OpeningWake {
 
 export type PreparedOpeningWake =
   | { readonly kind: 'none' }
-  | { readonly kind: 'empty'; readonly capped: boolean }
+  | { readonly kind: 'empty'; readonly capped: boolean; readonly blocked: boolean }
   | { readonly kind: 'wake'; readonly text: string };
 
 export interface OpeningWakeHost {
@@ -73,14 +73,15 @@ export function prepareOpeningWake(
   if (checkpoint?.origin !== 'lifecycle' || !checkpoint.waitWake) return { kind: 'none' };
   host.restoreWorkerWaitInputs(runId);
   let run = context.store.getRun(runId);
-  if (!run) return { kind: 'empty', capped: false };
+  if (!run) return { kind: 'empty', capped: false, blocked: false };
   run = ops.supersedeFallbackBeforeFlush(runId, state, run);
   const cappedWaits = cancelCappedOpeningWaits(host, ops.maxAutoContinues, runId, run);
   if (cappedWaits) run = context.store.getRun(runId)!;
   const selected = selectOpeningWakeBatch(context, host, ops, runId, state, run);
   if (!selected.batch) {
     if (prompt.trim()) return { kind: 'none' };
-    return { kind: 'empty', capped: cappedWaits || selected.cappedMessage };
+    const blocked = resolvedWaits(run).length > 0 || host.pendingConversationWakes(run).length > 0;
+    return { kind: 'empty', capped: cappedWaits || selected.cappedMessage, blocked };
   }
   const done = ops.noteAcceptedDone(runId, selected.batch.inputIds);
   const doneNote = done === undefined ? undefined : done === 'withdrawn' ? DONE_RECONSIDERED_NOTE : DONE_KEPT_NOTE;
@@ -117,7 +118,8 @@ function selectOpeningWakeBatch(
   const queue = (run.agentInputs ?? []).filter(input => !owed.has(input.id) && input.id !== routedId &&
     (!askPending || beside.has(input.id)) && (resolved.length > 0 || !atCap || !chargesBudgetMessage(input)));
   if (resolved.length) {
-    return { batch: resolvedWaitInputBatch(run, resolved, queue, format, { workerStatus: host.waitEngine.workerStatus }), cappedMessage: false };
+    const waitBatch = resolvedWaitInputBatch(run, resolved, queue, format, { workerStatus: host.waitEngine.workerStatus });
+    if (waitBatch) return { batch: waitBatch, cappedMessage: false };
   }
   const batch = agentInputBatch(queue, format);
   if (batch) {

@@ -51,6 +51,7 @@ import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import type { RunLine } from './run-line.ts';
 import type { PreparedOpeningWake } from './input-delivery.ts';
+import { WAKE_DELIVERY_CAP_NOTE } from './constants.ts';
 import type { RunModuleContext, WorkerDelegationRecord } from './types.ts';
 
 export interface ContinuationSessionHost {
@@ -74,6 +75,7 @@ export interface ContinuationSessionHost {
   acknowledgeOpeningWake(runId: string, state: ActiveRun, session: AgentSession): boolean;
   recordOpeningWakeTurn(runId: string, state: ActiveRun, session: AgentSession): void;
   clearOpeningWake(state: ActiveRun): void;
+  failedWakeDelivery(runId: string, error: string): 'park' | 'settle' | 'capped';
   waitOnUserWithoutSession(runId: string): void;
 }
 
@@ -360,13 +362,22 @@ export class ContinuationSession {
   }
 
   /** A sessionless wake whose queued waits/messages cleared before launch: retire the unused
-   *  continuation without spawning a runner (hearsay-tools/squawk#4689). */
-  private retireEmptyOpeningWake(runId: string, stepId: string, state: ActiveRun, capped: boolean): void {
-    this.context.store.updateStep(runId, stepId, { status: 'cancelled', finishedAt: new Date().toISOString() });
-    this.host.move(runId, 'park', { continuationMessage: undefined });
+   *  continuation without spawning a runner (hearsay-tools/squawk#4689). When an owed wake is
+   *  still blocked from assembling a batch (for example a migrated wait behind a full blocked
+   *  inbox), count it against the wake delivery backoff/cap instead of spinning. */
+  private retireEmptyOpeningWake(runId: string, stepId: string, state: ActiveRun, capped: boolean, blocked: boolean): void {
+    const finishedAt = new Date().toISOString();
     this.line.removeWake(runId, false);
     this.line.retireAdmission(runId);
     clearAutosaveTimer(state);
+    if (blocked && this.host.failedWakeDelivery(runId, 'wake payload blocked') === 'capped') {
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: WAKE_DELIVERY_CAP_NOTE });
+      this.host.move(runId, 'fail', { continuationMessage: undefined, error: 'continue failed: wake payload blocked', finishedAt });
+      this.host.dropActive(runId);
+      return;
+    }
+    this.context.store.updateStep(runId, stepId, { status: 'cancelled', finishedAt });
+    this.host.move(runId, 'park', { continuationMessage: undefined });
     this.host.dropActive(runId);
     if (capped) this.host.waitOnUserWithoutSession(runId);
   }
@@ -430,7 +441,7 @@ export class ContinuationSession {
     const answer = this.openingAnswer(runId, state, opening);
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'restore-question', session: state.liveSession.session, pending: answer.askSeq === undefined && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     const wake = this.host.prepareOpeningWake(runId, state, opening.checkpoint, prompt);
-    if (wake.kind === 'empty') { this.retireEmptyOpeningWake(runId, stepId, state, wake.capped); return; }
+    if (wake.kind === 'empty') { this.retireEmptyOpeningWake(runId, stepId, state, wake.capped, wake.blocked); return; }
     if (wake.kind === 'wake') prompt = prompt.trim() ? `${wake.text}\n\n${prompt}` : wake.text;
 
     const onEvent = createSessionEventHandler(this.context, this.sessionEventHost, {

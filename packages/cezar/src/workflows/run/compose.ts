@@ -510,6 +510,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     acknowledgeOpeningWake: (...args) => modules.inputDelivery.acknowledgeOpeningWake(...args),
     recordOpeningWakeTurn: (...args) => modules.inputDelivery.recordOpeningWakeTurn(...args),
     clearOpeningWake: state => modules.inputDelivery.clearOpeningWake(state),
+    failedWakeDelivery: (id, error) => modules.wakeAdmission.failedWakeDelivery(id, error),
     waitOnUserWithoutSession: id => modules.wakeAdmission.waitOnUserWithoutSession(id),
   }, modules.line, modules.sessionHelperHost, modules.repoRootLease, modules.worktreeAutosave, modules.runSkills,
   sessionEventHost(), launchPreambleHost(), modules.inputReceiptHost, modules.inputReceiptSteps,
