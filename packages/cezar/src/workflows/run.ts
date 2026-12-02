@@ -65,6 +65,7 @@ export { contentBlocksOf, highestImageSeq, mediaTypeFor, pastedAttachmentsNote, 
 import type { ContentBlock } from '../core/agent-runner.ts';
 import type { ToolActivityFeed, ToolActivityTracker } from '../activity/tool-activity.ts';
 import * as queuedRevival from './run/queued-revival.ts';
+import { isTerminalStatus } from './run/task-execution-ended.ts';
 import type { RunUpdateSource } from '../runs/lifecycle.ts';
 import { type QueuedMessage, type RunRecord, type RunStore, type StepState } from '../runs/store.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../runs/run-claims-topic.ts';
@@ -225,6 +226,7 @@ export class RunManager {
       continueRun: (...args) => this.continueRun(...args),
       recover: (...args) => this.recover(...args),
       dropActive: (...args) => this.#dropActive(...args),
+      finishNonWorkerExecution: (...args) => this.#finishNonWorkerExecution(...args),
       runContinuation: (...args) => this.#runContinuation(...args),
       startRun: (...args) => this.startRun(...args),
       execute: (...args) => this.#execute(...args),
@@ -259,16 +261,30 @@ export class RunManager {
     // oxlint-disable-next-line cez/liveness-timer-outside-owner -- The manager interval watches all runs.
     this.#repoRediscovery = setInterval(() => this.#modules.line.rediscoverRepo(), REPO_REDISCOVERY_MS);
     this.#repoRediscovery.unref?.();
-    // Two subscribers, so a reconciler or wake admission that throws still lets memory release run.
-    this.#unsubscribeLifecycle.push(this.#store.lifecycle.subscribe({
-      'run.created': ({ run }) => this.#onDelegationRun(run),
-      'run.updated': ({ run, source }) => this.#onDelegationRun(run, source),
-      'run.deleted': ({ runId }) => this.#modules.wakeAdmission.onRunDeleted(runId),
-    }), this.#store.lifecycle.subscribe({
-      'run.created': ({ run }) => this.#releaseEndedRunMemory(run),
-      'run.updated': ({ run }) => this.#releaseEndedRunMemory(run),
-      'run.deleted': ({ runId }) => this.#releaseDeletedRunMemory(runId),
-    }));
+    // Separate subscribers, so a reconciler or wake admission that throws still lets memory release run.
+    this.#unsubscribeLifecycle.push(
+      this.#store.lifecycle.subscribe({
+        'run.created': ({ run }) => this.#onDelegationRun(run),
+        'run.updated': ({ run, source }) => this.#onDelegationRun(run, source),
+        'run.deleted': ({ runId }) => this.#modules.wakeAdmission.onRunDeleted(runId),
+      }),
+      this.#store.lifecycle.subscribe({
+        'run.execution-ended': (event) => this.#modules.familyReconciler.onExecutionEnded(event),
+        'run.deleted': ({ runId }) => this.#modules.familyReconciler.onRunDeleted(runId),
+      }),
+      this.#store.lifecycle.subscribe({
+        'run.attention-changed': ({ run, before, source }) => this.#onNonWorkerAttentionChanged(run, before, source),
+      }),
+      this.#store.lifecycle.subscribe({
+        'run.created': ({ run }) => this.#releaseEndedRunMemory(run),
+        'run.updated': ({ run }) => this.#releaseEndedRunMemory(run),
+        'run.execution-ended': ({ runId, run }) => {
+          if (run) this.#releaseEndedRunMemory(run);
+          else this.#modules.memory.releaseIfEnded(runId, () => this.#store.getRun(runId), () => this.isActive(runId));
+        },
+        'run.deleted': ({ runId }) => this.#releaseDeletedRunMemory(runId),
+      }),
+    );
   }
 
 
@@ -487,6 +503,29 @@ export class RunManager {
     this.#modules.runSettlement.afterDropActive(runId);
     // The session held the run's native subagents: an open subagent wait resolves interrupted (hearsay-tools/cezarion#2431).
     this.#modules.subagentWaits.afterSessionGone(runId, state);
+    this.#finishNonWorkerExecution(runId);
+  }
+
+  /** Non-worker terminal transitions that bypass `#dropActive` (queued/no-session cancel, sessionless
+   *  Finish, hold withdrawal, pre-`#activate` failures): write the marker and publish once. */
+  #onNonWorkerAttentionChanged(run: RunRecord, before: Readonly<RunRecord>, source?: RunUpdateSource): void {
+    if (source === 'conflict' || isTerminalStatus(before.status) || !isTerminalStatus(run.status)) return;
+    this.#finishNonWorkerExecution(run.id);
+  }
+
+  /** Record the non-worker `executionEnded` marker after final autosave and publish `run.execution-ended` once. */
+  #finishNonWorkerExecution(runId: string): void {
+    if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return;
+    const run = this.#store.getRun(runId);
+    if (!run || run.delegation?.role === 'worker') return;
+    if (run.status === 'queued' || run.status === 'running' || run.stopping) return;
+    if (this.#store.claims.writeRefusal(runId)) return;
+    const revision = run.executionRevision ?? 0;
+    if (run.executionEnded?.revision !== revision) {
+      this.#store.updateRun(runId, { executionEnded: { revision, at: new Date().toISOString() } });
+    }
+    this.#store.persistence.flush();
+    this.#store.publishExecutionEnded(runId);
   }
 
   /** Project detach cancels autonomous cleanup; reattach reconstructs the durable intents. */
@@ -709,9 +748,9 @@ export class RunManager {
     const removedRunner = this.#store.getRun(runId)?.removedRunner;
     if (removedRunner !== undefined) {
       const error = removedRunnerMessage(removedRunner);
+      this.#modules.line.unmarkStarting(runId);
       this.#move(runId, 'fail-start', { error, finishedAt: new Date().toISOString() });
       this.#store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `run failed — ${error}` });
-      this.#modules.line.unmarkStarting(runId);
       return;
     }
     atTaskHead.verifyIdentity(this.#store, this.#repoRoot, runId, this.#context.home);

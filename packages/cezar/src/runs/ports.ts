@@ -88,6 +88,7 @@ export interface RunWrites {
   commitDelegation: RunStore['commitDelegation'];
   commitDestroyRetry: RunStore['commitDestroyRetry'];
   commitWorkerContinuation: RunStore['commitWorkerContinuation'];
+  publishExecutionEnded: RunStore['publishExecutionEnded'];
 }
 
 /** One run's event log (`runs/event-log.ts`, `store.eventLog`). */

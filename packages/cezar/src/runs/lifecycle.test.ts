@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { makeRunRecord, NOW, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { makeHumanWait, makePeerWait, makeTimerWait, makeWorkerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { RunEvent } from '@open-mercato/cezar-contract';
-import { publishRunWrite, RunLifecycle, snapshotRun, type RunLifecycleHandlers } from './lifecycle.ts';
+import { publishRunWrite, RunLifecycle, snapshotRun, type RunLifecycleEvents, type RunLifecycleHandlers } from './lifecycle.ts';
 
 /**
  * The run lifecycle with no run store (.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md § The
@@ -179,6 +180,100 @@ describe('RunLifecycle', () => {
     const log: string[] = [];
     lifecycle.subscribe(recording(log));
     expect(log).toEqual([]);
+  });
+
+  it('publishes run.attention-changed once after run.updated and run.status-changed, never on run.created or live-release', () => {
+    const lifecycle = new RunLifecycle();
+    const order: string[] = [];
+    const attentionEvents: RunLifecycleEvents['run.attention-changed'][] = [];
+    lifecycle.subscribe({
+      'run.created': () => { order.push('run.created'); },
+      'run.updated': () => { order.push('run.updated'); },
+      'run.status-changed': () => { order.push('run.status-changed'); },
+      'run.attention-changed': (event) => { order.push('run.attention-changed'); attentionEvents.push(event); },
+    });
+    const queued = makeRunRecord({ status: RUN_STATUS.queued });
+    publishRunWrite(lifecycle, queued, undefined);
+    expect(attentionEvents).toHaveLength(0);
+
+    const running = { ...queued, status: RUN_STATUS.running };
+    publishRunWrite(lifecycle, running, snapshotRun(queued), undefined, 'start');
+    expect(order).toEqual(['run.created', 'run.updated', 'run.status-changed', 'run.attention-changed']);
+    expect(attentionEvents).toHaveLength(1);
+    expect(attentionEvents[0]).toMatchObject({
+      previous: { attention: { rung: 'queued' }, waitingOnKind: undefined, webhookState: undefined, asksQuestion: false },
+      current: { attention: { rung: 'running' }, waitingOnKind: undefined, webhookState: 'running', asksQuestion: false },
+    });
+
+    // Unrelated update (same rung, webhookState, asksQuestion): silent.
+    publishRunWrite(lifecycle, { ...running, title: 'renamed' }, snapshotRun(running));
+    expect(attentionEvents).toHaveLength(1);
+
+    // live-release is always silent, even if status or waits differ.
+    publishRunWrite(lifecycle, { ...running, status: RUN_STATUS.waiting }, snapshotRun(running), 'live-release');
+    expect(attentionEvents).toHaveLength(1);
+  });
+
+  it('publishes run.attention-changed once on same-rung webhookState and asksQuestion transitions', () => {
+    const lifecycle = new RunLifecycle();
+    const attentionEvents: RunLifecycleEvents['run.attention-changed'][] = [];
+    lifecycle.subscribe({ 'run.attention-changed': (event) => { attentionEvents.push(event); } });
+
+    const workerWait = makeWorkerWait({ id: '00000000-0000-4000-8000-000000000001', workerIds: ['00000000-0000-4000-8000-000000000011'] });
+    const peerWait = makePeerWait({ id: '00000000-0000-4000-8000-000000000002', peerIds: ['00000000-0000-4000-8000-000000000022'] });
+    const waitingWorkers = makeRunRecord({ status: RUN_STATUS.waiting, waits: [workerWait] });
+    const waitingPeers = { ...waitingWorkers, waits: [peerWait] };
+    publishRunWrite(lifecycle, waitingPeers, snapshotRun(waitingWorkers));
+    expect(attentionEvents).toHaveLength(1);
+    expect(attentionEvents[0]!.previous.attention.rung).toBe('waiting-on-workers');
+    expect(attentionEvents[0]!.current.attention.rung).toBe('waiting-on-workers');
+    expect(attentionEvents[0]!.previous.webhookState).toBe('waiting-workers');
+    expect(attentionEvents[0]!.current.webhookState).toBe('waiting-other');
+    expect(attentionEvents[0]!.previous.waitingOnKind).toBe('workers');
+    expect(attentionEvents[0]!.current.waitingOnKind).toBe('peers');
+
+    const timerWait = makeTimerWait({ id: '00000000-0000-4000-8000-000000000003' });
+    const pluginWait = {
+      id: '00000000-0000-4000-8000-000000000004', kind: WAIT_KIND.plugin, pluginKind: 'custom',
+      source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: NOW,
+      phase: WAIT_PHASE.open, turnId: 'turn-1', summary: 'waiting', payload: {},
+    };
+    const waitingTimer = makeRunRecord({ status: RUN_STATUS.waiting, waits: [timerWait] });
+    const waitingPlugin = { ...waitingTimer, waits: [pluginWait] };
+    publishRunWrite(lifecycle, waitingPlugin, snapshotRun(waitingTimer));
+    expect(attentionEvents).toHaveLength(2);
+    expect(attentionEvents[1]!.previous.attention.rung).toBe('monitoring');
+    expect(attentionEvents[1]!.current.attention.rung).toBe('monitoring');
+    expect(attentionEvents[1]!.previous.webhookState).toBe('waiting-timer');
+    expect(attentionEvents[1]!.current.webhookState).toBe('waiting-other');
+
+    const plainWaiting = makeRunRecord({ status: RUN_STATUS.waiting, waits: [] });
+    const askedWaiting = {
+      ...plainWaiting,
+      waits: [makeHumanWait({ id: '00000000-0000-4000-8000-000000000005', via: WAIT_VIA.cezar_ask })],
+    };
+    publishRunWrite(lifecycle, askedWaiting, snapshotRun(plainWaiting));
+    expect(attentionEvents).toHaveLength(3);
+    expect(attentionEvents[2]!.previous.attention.rung).toBe('needs-you');
+    expect(attentionEvents[2]!.current.attention.rung).toBe('needs-you');
+    expect(attentionEvents[2]!.previous.webhookState).toBe('needs-you');
+    expect(attentionEvents[2]!.current.webhookState).toBe('needs-you');
+    expect(attentionEvents[2]!.previous.asksQuestion).toBe(false);
+    expect(attentionEvents[2]!.current.asksQuestion).toBe(true);
+  });
+
+  it('delivers run.execution-ended in subscription order and contains listener errors', () => {
+    const lifecycle = new RunLifecycle();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const seen: Array<RunLifecycleEvents['run.execution-ended']> = [];
+    const run = makeRunRecord({ status: RUN_STATUS.done, executionRevision: 2 });
+    lifecycle.subscribe({ 'run.execution-ended': () => { throw new Error('ended listener failed'); } });
+    lifecycle.subscribe({ 'run.execution-ended': (event) => { seen.push(event); } });
+    lifecycle.publish('run.execution-ended', { runId: run.id, run, revision: 2, status: RUN_STATUS.done, settled: true, generation: 'gen-1' });
+    expect(seen).toEqual([{ runId: run.id, run, revision: 2, status: RUN_STATUS.done, settled: true, generation: 'gen-1' }]);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]![0]).toContain('run.execution-ended');
+    expect(error.mock.calls[0]![0]).toContain(run.id);
   });
 });
 

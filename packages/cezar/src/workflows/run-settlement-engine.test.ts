@@ -7,10 +7,12 @@ import { seedSettlementRun } from './run-settlement.testkit.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import type { AgentSession, AgentRunResult } from '../core/agent-runner.ts';
 import type { RunManager } from './run.ts';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { NOW, RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RunLifecycleEvents } from '../runs/lifecycle.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import { worktreeDiff } from '../git-worktree.ts';
 
@@ -154,5 +156,228 @@ describe('successful run settlement on the engine', () => {
     expect(completed.status).toBe(intent === 'cancel' ? RUN_STATUS.cancelled : RUN_STATUS.done);
     expect(completed.finishedAt).toBeDefined();
     expect(completed.steps.some(step => step.status === 'running' || step.status === 'waiting')).toBe(false);
+  });
+
+  describe('non-worker run.execution-ended exit paths', () => {
+    const collectEnded = (id: string) => {
+      const events: RunLifecycleEvents['run.execution-ended'][] = [];
+      const stop = store.lifecycle.subscribe({
+        'run.execution-ended': event => { if (event.runId === id) events.push(event); },
+      });
+      return { events, stop };
+    };
+
+    it('emits run.execution-ended once on queued cancel', async () => {
+      manager.dispose();
+      const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
+      manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+      f.manager = manager;
+      let finishBlocker!: (result: AgentRunResult) => void;
+      let blockerStarted = false;
+      runnerHook.runner = {
+        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+        startSession: () => {
+          blockerStarted = true;
+          return {
+            open: true,
+            result: new Promise<AgentRunResult>(resolve => { finishBlocker = resolve; }),
+            sendMessage: () => true, sendAgentMessage: () => false,
+            end: () => finishBlocker({ text: '', toolCalls: [], tokensUsed: 0 }),
+            interrupt: () => finishBlocker({ text: '', toolCalls: [], tokensUsed: 0 }),
+            discardQueuedMessages: () => {}, holdsHumanInput: () => false,
+          };
+        },
+      };
+      const blocker = manager.startRun(f.SINGLE_STEP, { task: 'occupy slot', runner: 'claude', worktree: false });
+      f.currentId = blocker.id;
+      await waitForProduct(manager, store, () => blockerStarted);
+
+      const queued = manager.startRun(f.SINGLE_STEP, { task: 'cancel while queued', runner: 'claude', worktree: false });
+      const { events, stop } = collectEnded(queued.id);
+      try {
+        expect(store.getRun(queued.id)?.status).toBe(RUN_STATUS.queued);
+        expect(manager.cancel(queued.id)).toBe(true);
+        expect(store.getRun(queued.id)?.status).toBe(RUN_STATUS.cancelled);
+        expect(store.getRun(queued.id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: queued.id, revision: 0, status: RUN_STATUS.cancelled, settled: true });
+      } finally {
+        stop();
+        finishBlocker({ text: '', toolCalls: [], tokensUsed: 0 });
+        await fixtureWorkSettled(root);
+      }
+    });
+
+    it('emits run.execution-ended once on sessionless Finish', async () => {
+      const id = seed(true);
+      const { events, stop } = collectEnded(id);
+      try {
+        await settle(id, true);
+        expect(store.getRun(id)?.status).toBe(RUN_STATUS.done);
+        expect(store.getRun(id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: id, revision: 0, status: RUN_STATUS.done, settled: true });
+      } finally {
+        stop();
+      }
+    });
+
+    it('emits run.execution-ended once on usage-limit hold withdrawal', () => {
+      const id = seed(true);
+      store.updateRun(id, {
+        autoResumeAt: NOW,
+        autoResumeReason: 'usage-limit',
+      });
+      const { events, stop } = collectEnded(id);
+      try {
+        expect(manager.cancelAutoResume(id)).toBe(true);
+        expect(store.getRun(id)?.status).toBe(RUN_STATUS.failed);
+        expect(store.getRun(id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: id, revision: 0, status: RUN_STATUS.failed, settled: true });
+      } finally {
+        stop();
+      }
+    });
+
+    it('emits run.execution-ended once on pre-activate removed-runner failure', async () => {
+      manager.dispose();
+      const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
+      manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+      f.manager = manager;
+      let finishBlocker!: (result: AgentRunResult) => void;
+      let blockerStarted = false;
+      runnerHook.runner = {
+        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+        startSession: () => {
+          blockerStarted = true;
+          return {
+            open: true,
+            result: new Promise<AgentRunResult>(resolve => { finishBlocker = resolve; }),
+            sendMessage: () => true, sendAgentMessage: () => false,
+            end: () => finishBlocker({ text: '', toolCalls: [], tokensUsed: 0 }),
+            interrupt: () => finishBlocker({ text: '', toolCalls: [], tokensUsed: 0 }),
+            discardQueuedMessages: () => {}, holdsHumanInput: () => false,
+          };
+        },
+      };
+      const blocker = manager.startRun(f.SINGLE_STEP, { task: 'occupy slot', runner: 'claude', worktree: false });
+      f.currentId = blocker.id;
+      await waitForProduct(manager, store, () => blockerStarted);
+
+      const target = manager.startRun(f.SINGLE_STEP, { task: 'removed runner', runner: 'claude', worktree: false });
+      store.updateRun(target.id, { removedRunner: 'retired-runner' });
+      const { events, stop } = collectEnded(target.id);
+      try {
+        finishBlocker({ text: '', toolCalls: [], tokensUsed: 0 });
+        await waitForProduct(manager, store, () => store.getRun(target.id)?.status === RUN_STATUS.failed);
+        await fixtureWorkSettled(root);
+        expect(store.getRun(target.id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: target.id, revision: 0, status: RUN_STATUS.failed, settled: true });
+      } finally {
+        stop();
+      }
+    });
+
+    it('emits run.execution-ended once on post-recovery settlement and never for a re-queued interrupted run', async () => {
+      manager.dispose();
+      const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
+      manager = createFixtureManager(store, root, { home: testHome(), semaphore });
+      f.manager = manager;
+      // Hold the runner session open so a re-queued interrupted run stays active during recovery.
+      let finishResumed!: (result: AgentRunResult) => void;
+      runnerHook.runner = {
+        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+        startSession: () => ({
+          open: true,
+          result: new Promise<AgentRunResult>(resolve => { finishResumed = resolve; }),
+          sendMessage: () => true, sendAgentMessage: () => false,
+          end: () => finishResumed({ text: '', toolCalls: [], tokensUsed: 0 }),
+          interrupt: () => finishResumed({ text: '', toolCalls: [], tokensUsed: 0 }),
+          discardQueuedMessages: () => {}, holdsHumanInput: () => false,
+        }),
+      };
+
+      const unrecoverable = store.createRun({
+        title: 'fail on recover',
+        workflow: 'missing-workflow',
+        task: 'fail on recover',
+        runner: 'claude',
+        steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+      });
+
+      const interrupted = store.createRun({
+        title: 'resume on recover',
+        workflow: 'quick-task',
+        task: 'resume on recover',
+        runner: 'claude',
+        steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+      });
+      store.updateStep(interrupted.id, 'task', { status: STEP_STATUS.running, sessionId: 'sess-1', backend: 'claude' });
+      setRunStatus(store, interrupted.id, RUN_STATUS.running, { currentStepId: 'task' });
+
+      const failedEvents = collectEnded(unrecoverable.id);
+      const interruptedEvents = collectEnded(interrupted.id);
+      try {
+        await manager.recover();
+        expect(store.getRun(unrecoverable.id)?.status).toBe(RUN_STATUS.failed);
+        expect(store.getRun(unrecoverable.id)?.executionEnded?.revision).toBe(0);
+        expect(failedEvents.events).toHaveLength(1);
+        expect(failedEvents.events[0]).toMatchObject({
+          runId: unrecoverable.id, revision: 0, status: RUN_STATUS.failed, settled: true,
+        });
+        expect(interruptedEvents.events).toHaveLength(0);
+      } finally {
+        failedEvents.stop();
+        interruptedEvents.stop();
+        manager.cancel(interrupted.id);
+        finishResumed?.({ text: '', toolCalls: [], tokensUsed: 0 });
+        await fixtureWorkSettled(root);
+      }
+    });
+
+    it('does not emit run.execution-ended while stopping until the session closes', async () => {
+      let finishSession!: (result: AgentRunResult) => void;
+      let started = false;
+      runnerHook.runner = {
+        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+        startSession: () => {
+          started = true;
+          return {
+            open: true,
+            result: new Promise<AgentRunResult>(resolve => { finishSession = resolve; }),
+            sendMessage: () => true, sendAgentMessage: () => false,
+            end: () => {},
+            interrupt: () => {},
+            discardQueuedMessages: () => {}, holdsHumanInput: () => false,
+          };
+        },
+      };
+      const record = manager.startRun(f.SINGLE_STEP, { task: 'slow stop', runner: 'claude', worktree: false });
+      f.currentId = record.id;
+      await waitForProduct(manager, store, () => started);
+
+      const { events, stop } = collectEnded(record.id);
+      try {
+        expect(manager.cancel(record.id)).toBe(true);
+        expect(store.getRun(record.id)?.stopping).toBe(true);
+        expect(events).toHaveLength(0);
+
+        finishSession({ text: '', toolCalls: [], tokensUsed: 0 });
+        await waitForProduct(manager, store, () => !manager.isActive(record.id));
+        await fixtureWorkSettled(root);
+        expect(store.getRun(record.id)?.status).toBe(RUN_STATUS.cancelled);
+        expect(store.getRun(record.id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: record.id, revision: 0, status: RUN_STATUS.cancelled, settled: true });
+      } finally {
+        stop();
+      }
+    });
   });
 });

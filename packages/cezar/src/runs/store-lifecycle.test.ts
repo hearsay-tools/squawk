@@ -495,9 +495,6 @@ describe('each write path publishes its before, source and exit', () => {
       act: ({ store }, id) => store.commitRootFinishIntent(id), before: { delegation: ROOT }, after: { delegation: { ...ROOT, finishRequestedAt: any } }, source: 'delegation-checkpoint' },
     { key: 'commitWorkerContinuation', arrange: (f) => { const { workerId } = f.family(); f.store.move(workerId, 'stop-worker'); return workerId; },
       act: ({ store }, workerId) => store.commitWorkerContinuation(workerId, 'continue-line'), before: { status: RUN_STATUS.cancelled }, after: { status: RUN_STATUS.queued }, exit: 'continue-line' },
-    { key: 'commitWorkerExecutionComplete second publish', arrange: (f) => { const { workerId } = f.family(); f.store.move(workerId, 'stop-worker'); return workerId; },
-      act: ({ store }, workerId) => { expect(store.workerExecutions.commitWorkerExecutionComplete(workerId, store.workerExecutions.readWorkerExecution(workerId)!.generation)).toBe(true); },
-      before: { status: RUN_STATUS.cancelled }, after: { status: RUN_STATUS.cancelled } },
     { key: 'republish', act: ({ store }, id) => store.runPins.republish(id), before: { title: 'lifecycle' }, after: { title: 'lifecycle' }, source: 'live-release' },
   ])('$key', ({ arrange, act, before, after, exit, source }) => {
     const fixture = setup();
@@ -565,5 +562,47 @@ describe('each write path publishes its before, source and exit', () => {
     const { rootId, workerId } = family(fixture);
     expect(deliveries.filter((delivery) => delivery.type === 'run.created').map((delivery) => (delivery.payload as RunLifecycleEvents['run.created']).run.id))
       .toEqual([rootId, workerId]);
+  });
+
+  it('commitWorkerExecutionComplete publishes run.execution-ended once after phase complete without a synthetic second run.updated', () => {
+    const fixture = setup();
+    const { store } = fixture;
+    const { workerId } = family(fixture);
+    store.move(workerId, 'stop-worker');
+    const generation = store.workerExecutions.readWorkerExecution(workerId)!.generation;
+    const updatedPhases: Array<string | undefined> = [];
+    const ended: Array<{ event: RunLifecycleEvents['run.execution-ended']; phase: string | undefined }> = [];
+    store.lifecycle.subscribe({
+      'run.updated': ({ run }) => { if (run.id === workerId) updatedPhases.push(store.workerExecutions.readWorkerExecution(workerId)?.phase); },
+      'run.execution-ended': (event) => { if (event.runId === workerId) ended.push({ event, phase: store.workerExecutions.readWorkerExecution(workerId)?.phase }); },
+    });
+    expect(store.workerExecutions.commitWorkerExecutionComplete(workerId, generation)).toBe(true);
+    // Only the pre-completion commitIndex update fires run.updated; no second synthetic run.updated after phase complete.
+    expect(updatedPhases).toEqual(['queued']);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]!.phase).toBe('complete');
+    expect(ended[0]!.event).toMatchObject({
+      runId: workerId,
+      revision: 0,
+      status: RUN_STATUS.cancelled,
+      settled: true,
+      generation,
+    });
+  });
+
+  it('republish (live-release) publishes run.updated without run.attention-changed', () => {
+    const fixture = setup();
+    const { store } = fixture;
+    const id = fixture.created();
+    const attention: RunLifecycleEvents['run.attention-changed'][] = [];
+    const updated: RunLifecycleEvents['run.updated'][] = [];
+    store.lifecycle.subscribe({
+      'run.updated': (event) => { if (event.run.id === id) updated.push(event); },
+      'run.attention-changed': (event) => { if (event.run.id === id) attention.push(event); },
+    });
+    store.runPins.republish(id);
+    expect(updated).toHaveLength(1);
+    expect(updated[0]!.source).toBe('live-release');
+    expect(attention).toEqual([]);
   });
 });

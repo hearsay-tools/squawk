@@ -186,6 +186,13 @@ export type RunPullRequest = z.infer<typeof runPullRequestSchema>;
 export const workflowCursorSchema = z.object({ stepId: z.string(), mode: z.enum(['resume', 'start']) });
 export type WorkflowCursor = z.infer<typeof workflowCursorSchema>;
 
+/** Execution-end marker written by the owning process after final autosave for non-worker tasks (E3 S1). */
+export const executionEndedSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  at: z.iso.datetime(),
+}).strict();
+export type ExecutionEnded = z.infer<typeof executionEndedSchema>;
+
 /** An accepted `cezar_done`: generation, time, and the last event, waits and input then, which order what came after. */
 export const doneAcceptedSchema = z.object({ session: z.string(), at: z.string(), seq: z.number().int().nonnegative(), openWaits: z.array(z.string()).max(32),
   settledWaits: z.array(z.string()).max(32), lastInput: z.string().optional(), summary: z.string().optional(), freeTurn: z.literal(true).optional() });
@@ -304,6 +311,8 @@ export const runRecordSchema = z.object({
   executionRevision: z.number().int().nonnegative().optional(),
   /** Transcript sequence before the latest continuation (defaults to -1 when absent). */
   executionStartSeq: z.number().int().nonnegative().optional(),
+  /** Non-worker execution-end proof written after final autosave before `run.execution-ended` (E3 S1). */
+  executionEnded: executionEndedSchema.optional(),
   /** Supervisor acknowledgements of settled worker revisions, stored top-level on the family root
    *  so older binaries strip and preserve them via raw-record.ts without quarantining the row (D1). */
   workerAcknowledgements: z.array(workerAcknowledgementSchema).max(1_024).optional(),
@@ -881,35 +890,7 @@ export type OpenInCliResponse = z.infer<typeof openInCliResponseSchema>;
 export const removeWorktreeResponseSchema = z.object({ removed: z.literal(true) });
 export type RemoveWorktreeResponse = z.infer<typeof removeWorktreeResponseSchema>;
 
-/** `POST /runs/:id/git/commit` — `git add -A && git commit` in the run's worktree. */
-export const gitCommitResponseSchema = z.object({
-  committed: z.literal(true),
-  sha: z.string(),
-});
-export type GitCommitResponse = z.infer<typeof gitCommitResponseSchema>;
-
-/** `POST /runs/:id/git/push` — push the worktree's branch, setting upstream if it has none. */
-export const gitPushResponseSchema = z.object({
-  pushed: z.literal(true),
-  branch: z.string(),
-  remote: z.string(),
-  upstreamSet: z.boolean(),
-});
-export type GitPushResponse = z.infer<typeof gitPushResponseSchema>;
-
-/** A commit a run made on its worktree branch. */
-export const runCommitSchema = z.object({
-  sha: z.string(),
-  subject: z.string(),
-  author: z.string(),
-  /** Relative time ("3 hours ago") — git's `%cr`. */
-  when: z.string(),
-});
-export type RunCommit = z.infer<typeof runCommitSchema>;
-
-/** `GET /runs/:id/commits` — `<base>..HEAD` on the worktree branch, newest first. */
-export const runCommitsResponseSchema = z.object({ commits: z.array(runCommitSchema) });
-export type RunCommitsResponse = z.infer<typeof runCommitsResponseSchema>;
+export * from './run-git.ts';
 
 // ---- request bodies ----------------------------------------------------------------------
 //

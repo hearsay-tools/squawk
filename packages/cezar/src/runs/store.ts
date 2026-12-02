@@ -179,6 +179,7 @@ export class RunStore {
     return this.executions ??= workerExecutionsFactory()(this.dataDir, {
       peek: (id) => this.rows.peek(id), getRun: (id) => this.getRun(id), writeDir: (id) => this.claims.writeDir(id),
       sourceDataDir: (id) => this.claims.sourceDataDir(id), commitIndex: (input) => this.persistence.commitIndex(input),
+      publishExecutionEnded: (id, opts) => this.publishExecutionEnded(id, opts),
       published: this.published, workerResults: this.workerResults,
     });
   }
@@ -854,6 +855,24 @@ export class RunStore {
     run.steps = run.steps.map((candidate) => candidate === step ? next : candidate);
     Object.assign(run, stepTotals(run.steps));
     this.persistence.touch(run, before);
+  }
+
+  /** Publish `run.execution-ended` once on `store.lifecycle` (E3 S1). */
+  publishExecutionEnded(runId: string, opts?: { generation?: string | undefined }): void {
+    const run = this.rows.peek(runId);
+    const status = run?.status;
+    const revision = run?.delegation?.role === 'worker'
+      ? run.delegation.executionRevision ?? 0
+      : run?.executionRevision ?? 0;
+    const settled = status === 'review' || status === 'done' || status === 'failed' || status === 'cancelled';
+    this.published.publish('run.execution-ended', {
+      runId,
+      run: snapshotRun(run),
+      revision,
+      status,
+      settled,
+      ...(opts?.generation === undefined ? {} : { generation: opts.generation }),
+    });
   }
 
   /** A debounced write of the held record `id`: `apply` changes it in place, then `touch` saves it. */
