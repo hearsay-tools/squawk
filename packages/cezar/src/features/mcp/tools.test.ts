@@ -468,12 +468,16 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     const second = harness.store.createRun({ title: 'b', workflow: 'quick-task', task: 'b', steps: [] }).id;
 
     const progressEvents: Array<{ progress: number; total?: number | undefined; message?: string | undefined }> = [];
-    setTimeout(() => setRunStatus(harness.store, first, RUN_STATUS.waiting), 120);
-
+    // The first heartbeat proves the wait is running; only then does the task need attention.
     const waited = parseToolResult(await client.callTool(
       { name: 'task_wait', arguments: { project, ids: [first, second], timeoutSeconds: 10 } },
       undefined,
-      { onprogress: (p) => { progressEvents.push(p); } },
+      {
+        onprogress: (p) => {
+          progressEvents.push(p);
+          if (progressEvents.length === 1) setRunStatus(harness.store, first, RUN_STATUS.waiting);
+        },
+      },
     ));
     expect(waited.isError).toBe(false);
     expect(waited.data).toMatchObject({
@@ -485,12 +489,11 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     expect(progressEvents.length).toBeGreaterThanOrEqual(1);
 
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 80);
     await expect(
       client.callTool(
         { name: 'task_wait', arguments: { project, ids: [second], timeoutSeconds: 30 } },
         undefined,
-        { signal: controller.signal },
+        { signal: controller.signal, onprogress: () => controller.abort() },
       ),
     ).rejects.toThrow();
   });
