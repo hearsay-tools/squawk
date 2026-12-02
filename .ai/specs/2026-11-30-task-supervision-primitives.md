@@ -7,7 +7,7 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) and the
 [orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
-Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627.
+Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627. E3: hearsay-tools/squawk#4702.
 Baseline: `main` at `b546e98c4` (2026-11-30). The owner approved the direction on 2026-11-30
 (task `78ea27fd`). Paths are under `packages/cezar/src/` unless noted.
 
@@ -370,8 +370,8 @@ column is under `delegation/` unless it has a folder.
 | Epic | What | Baseline entries removed | Case tables its spec needs |
 | --- | --- | --- | --- |
 | E1, hearsay-tools/squawk#4590 | Done. Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
-| E2, hearsay-tools/squawk#4627 ([spec](2026-12-01-task-results.md)) | Approved. A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
-| E3 | The execution-ended and attention facts; one wait on tasks; `task wait` and `task_wait` held by the server | `wait.ts` 1, part of `conversations.ts` | Both ends; Transitions out; Resume cases |
+| E2, hearsay-tools/squawk#4627 ([spec](2026-12-01-task-results.md)) | Done. A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
+| E3, hearsay-tools/squawk#4702 ([spec](2026-12-02-task-waits.md)) | Approved. The execution-ended and attention facts; one wait on tasks with one match function; `task wait` and `task_wait` held by the server | 3: `wait.ts` 1, `conversations.ts` 2 (from `run-settlement.ts` and `wake-admission.ts`) | Both ends; Transitions out; Resume cases |
 | E4 | Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |
 | E5 | The supervisor on the record; pinned launch settings and the credential as core mechanisms; question routing and the done gate on the relation; the completion obligation registration | `execution-identity.ts` 10, `provision.ts` 4, `execution-settings.ts` 1, `effort.ts` 1, `readiness.ts` 1, `questions.ts` 2, `park-notice.ts` 1, the rest of `conversations.ts` | Both ends; Transitions out; Resume cases |
 | E6 | A task as an actor of the task API; `features/workers/` and `features/conversations/`; the acceptance with both folders absent and present; the ADR | Any entry left; `cez/bundled-feature-import` at zero | Both ends; Removed rule text |

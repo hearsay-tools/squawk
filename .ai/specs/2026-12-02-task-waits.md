@@ -1,8 +1,8 @@
 # Task waits: derived facts, one wait on tasks, and server-held client waits
 Status: active
 
-Epic: E3 of [the task supervision track](2026-11-30-task-supervision-primitives.md), under
-hearsay-tools/squawk#4589.
+Epic: E3 (hearsay-tools/squawk#4702) of [the task supervision track](2026-11-30-task-supervision-primitives.md),
+under hearsay-tools/squawk#4589. Approved by the owner on 2026-12-02.
 Builds on E2 (hearsay-tools/squawk#4627, [task results spec](2026-12-01-task-results.md), slices
 hearsay-tools/squawk#4628 to hearsay-tools/squawk#4631, merged),
 [ADR 0058](../../docs/adr/0058-task-workers.md),
@@ -772,7 +772,7 @@ on `main`.
 
 ---
 
-### S1 — Derived lifecycle facts (`run.attention-changed`, `run.execution-ended`) and webhooks migration
+### S1 (hearsay-tools/squawk#4703) — Derived lifecycle facts (`run.attention-changed`, `run.execution-ended`) and webhooks migration
 
 - **What:**
   - Add `AttentionSnapshot`, `run.attention-changed`, and `run.execution-ended` to
@@ -822,7 +822,7 @@ npm run lint
 
 ---
 
-### S2 — Core `task` wait kind, `request` wait kind, `cezar_wait` switch, and boundary codec (`!`)
+### S2 (hearsay-tools/squawk#4704) — Core `task` wait kind, `request` wait kind, `cezar_wait` switch, and boundary codec (`!`)
 
 PR title takes `!` and adds a `CHANGELOG.md` entry because `cezar_wait` removes `kind: 'worker'`
 and `kind: 'peer'` with no aliases (D1).
@@ -902,7 +902,7 @@ npm run lint
 
 ---
 
-### S3 — Server-held HTTP wait route (`POST /api/v1/p/:projectId/runs/wait`)
+### S3 (hearsay-tools/squawk#4705) — Server-held HTTP wait route (`POST /api/v1/p/:projectId/runs/wait`)
 
 - **What:**
   - Add `taskWaitHttpRequestSchema`, `taskWaitEntrySchema`, and `taskWaitHttpResponseSchema` in
@@ -938,7 +938,7 @@ npm run lint
 
 ---
 
-### S4 — Move `hsq task wait`, `hsq task start --wait`, and MCP `task_wait` onto server-held waits (`!`)
+### S4 (hearsay-tools/squawk#4706) — Move `hsq task wait`, `hsq task start --wait`, and MCP `task_wait` onto server-held waits (`!`)
 
 PR title takes `!` and adds a `CHANGELOG.md` entry per [D5](#product-decisions).
 
