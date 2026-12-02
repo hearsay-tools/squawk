@@ -76,6 +76,16 @@ describe('ProjectActivityRoute', () => {
     expect(within(scope).getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe('/activity')
   })
 
+  // Rule: hearsay-tools/squawk#4664 — the title takes the free width; the status column stays a bounded, aligned track.
+  it('gives a working row a flexible title track beside a bounded status track', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(snapshot(project({ name: 'cezarion', tasks: [run({ runId: 'a', title: 'A long working task title' })] }))))
+    renderRoute()
+    await screen.findByText('A long working task title')
+    const grid = document.querySelector('[data-slot="activity-working-row"] > div')!
+    expect(grid.className).toContain('md:grid-cols-[14px_minmax(0,1fr)_minmax(0,min(18rem,32%))_auto_auto]')
+    expect(grid.className).not.toContain('1.25fr')
+  })
+
   it('says so when the snapshot cannot be read, with a retry', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500))
     renderRoute()
