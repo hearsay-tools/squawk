@@ -160,6 +160,25 @@ function focus(selector: string) {
   })()`, (ringed: boolean) => ringed === true), selector).toBe(true)
 }
 
+/** Open New Task on an empty draft, ready for taps. The draft (mode, model, text) persists per
+ * project in localStorage, so the variant before this one would otherwise leave Plan first on. */
+function openEmptyComposer() {
+  browser.goto(`${baseUrl}/p/${project}`)
+  browser.evaluate(`(() => {
+    for (const key of Object.keys(localStorage))
+      if (key === 'cez-new-task-draft' || key.startsWith('cez-new-task-draft:')) localStorage.removeItem(key)
+  })()`)
+  browser.goto(`${baseUrl}/p/${project}/new`)
+  // The textarea waits for providers. The source pill shows '…' until workflows and ui-state load;
+  // its real label can wrap to a new row at 360px and move every control below it (hearsay-tools/squawk#4621).
+  browser.waitForFunction(`(() => {
+    const source = document.querySelector('[data-slot="source-pill"]')
+    const input = document.querySelector('[data-slot="composer"] textarea')
+    return source !== null && !source.disabled && !source.textContent.includes('…') && input !== null && !input.disabled &&
+      document.querySelector('[data-slot="mode-plan"]')?.getAttribute('aria-checked') === 'false'
+  })()`)
+}
+
 // The product supports one accent (`cezarion`), and no CSS reads `data-accent`, so the outline
 // matrix checks it once per density and theme (hearsay-tools/cezarion#2905).
 describe('density-independent mobile action targets (#166)', () => {
@@ -224,14 +243,10 @@ describe('density-independent mobile action targets (#166)', () => {
         it(`${density}/${theme}/${width}: edge taps, hit regions, pending controls and rendering`, () => {
           const mobile = width === 360
           browser.setViewport(width, height)
-          browser.goto(`${baseUrl}/p/${project}/new`)
+          openEmptyComposer()
           const textarea = '[data-slot="composer"] textarea'
-          // The composer stays disabled until the providers query answers; wait for it before the first click.
-          browser.waitForFunction(`document.querySelector('${textarea}')?.disabled === false`)
           appearance(density, theme)
           browser.waitForFunction(`document.querySelector('[data-slot="model-pill"]') !== null`)
-          browser.click('[data-slot="mode-seg"] button:first-child')
-          clearWithKeyboard(browser, textarea)
           const send = '[data-slot="composer"] button[aria-label="Start task"]'
           browser.waitForFunction(`document.querySelector('${send}')?.disabled === true`)
           // Empty/disabled action still reserves its space; a real tap cannot submit it.
@@ -362,13 +377,10 @@ describe('keyboard, draft and choice journeys across appearance changes (hearsay
       const mobile = width === 360
       const density = 'comfortable', theme = 'dark'
       browser.setViewport(width, height)
-      browser.goto(`${baseUrl}/p/${project}/new`)
+      openEmptyComposer()
       const textarea = '[data-slot="composer"] textarea'
-      browser.waitForFunction(`document.querySelector('${textarea}')?.disabled === false`)
       appearance(density, theme)
       browser.waitForFunction(`document.querySelector('[data-slot="model-pill"]') !== null`)
-      clickInView(browser, '[data-slot="mode-seg"] button:first-child')
-      clearWithKeyboard(browser, textarea)
       const send = '[data-slot="composer"] button[aria-label="Start task"]'
       browser.waitForFunction(`document.querySelector('${send}')?.disabled === true`)
       browser.fill(textarea, 'Preserve this draft while changing density')
