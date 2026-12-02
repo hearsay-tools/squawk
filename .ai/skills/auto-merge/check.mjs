@@ -16,7 +16,7 @@
 // .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
@@ -242,6 +242,12 @@ export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 /** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say: a gate, or an AGENTS.md (or CLAUDE.md) at any depth. */
 export const needsOwnerApproval = (path) => /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/.test(path) || neverRule(path)?.why === 'gate or test harness'
 
+/** The name of the entry in `dir` that `name` opens: its own spelling on a case-insensitive file system. */
+export function entrySpelling(dir, name, readdir = readdirSync) {
+  const names = readdir(dir)
+  return names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name
+}
+
 // Resolves a path one part at a time, as the file system does: a symlink is followed
 // before a later '..' part, also when its target is a planned new file. A missing
 // part is a planned new file or directory.
@@ -250,8 +256,9 @@ function realPath(file, cwd, links = 0) {
   let path = realpathSync(root || cwd)
   for (const part of file.slice(root.length).split(sep === '/' ? '/' : /[\\/]/)) {
     if (part === '' || part === '.') continue
-    path = part === '..' ? dirname(path) : join(path, part)
-    if (existsSync(path)) path = realpathSync(path)
+    const parent = path
+    path = part === '..' ? dirname(parent) : join(parent, part)
+    if (existsSync(path)) path = realpathSync(part === '..' ? path : join(parent, entrySpelling(parent, part)))
     else if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       if (links >= 40) throw new Error(`${file}: too many levels of symbolic links`)
       path = realPath(readlinkSync(path), dirname(path), links + 1)

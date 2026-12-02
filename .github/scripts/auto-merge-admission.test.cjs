@@ -274,3 +274,11 @@ test('--paths asks for owner approval of a nested agent instructions file', () =
     assert.ok(result.stdout.includes(`- owner approval, agent instructions or contracts: ${planned}\n`), result.stdout);
   }
 });
+
+test('a planned path takes the spelling of the directory entry it opens, for case-insensitive file systems', async () => {
+  const { entrySpelling } = await import(require('node:url').pathToFileURL(script).href);
+  const readdir = () => ['AGENTS.md', 'squeal.config.json'];
+  assert.equal(entrySpelling('/repo', 'agents.md', readdir), 'AGENTS.md');
+  assert.equal(entrySpelling('/repo', 'AGENTS.md', readdir), 'AGENTS.md');
+  assert.equal(entrySpelling('/repo', 'new.md', readdir), 'new.md');
+});
