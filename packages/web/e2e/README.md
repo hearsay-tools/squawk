@@ -305,8 +305,8 @@ write that trace because the fixtures set `HSQ_LIVE_TRACE`: the shared test env 
 `.ai/qa/live-trace.ndjson` (the default `traceFile`), and a server from `fixtureServeEnv`
 writes `live-trace.ndjson` in its `.server-home`. Each line is one of `attach`,
 `snapshot-start`, `snapshot-sent` (with the publishes it released), `snapshot-failed`,
-`snapshot-discarded`, `publish` (with the clients it reached and those that held it) or
-`detach`, with the client number and a payload digest (`sha256`, `bytes`, a 200-character
+`snapshot-discarded`, `publish` (with the clients it reached and those that held it),
+`detach` or `dropped` (how many lines a burst over the size limit lost), with the client number and a payload digest (`sha256`, `bytes`, a 200-character
 `preview`). Compare them: a REST answer and a trace `publish` with the new value, while the page
 shows the old one, point at the page; a `snapshot-sent` with an older digest after that
 `publish` points at the hub. Watches reset for each test.

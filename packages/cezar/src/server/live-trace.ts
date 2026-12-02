@@ -52,7 +52,8 @@ function digest(data: unknown): { sha256: string; bytes: number; preview: string
  * publish never waits for the disk. Each boot starts the files empty. When one file reaches
  * `fileBytes`, the trace continues in the other file and empties it first, so the trace keeps
  * the newest events in at most twice that size. It switches back to a file only after that
- * file's earlier stream closed; until then it keeps writing the current file. A relative path or a write error logs one
+ * file's earlier stream closed; until then it keeps writing the current file up to twice the
+ * limit, and then drops lines and records how many it dropped. A relative path or a write error logs one
  * warning and stops the trace; the hub works the same without it.
  */
 export function createLiveTrace(
@@ -92,25 +93,44 @@ export function createLiveTrace(
   }
   let stream = open(files[current]);
   streams[current] = stream;
+  let dropped = 0;
+  const write = (entry: Record<string, unknown>): void => {
+    const line = `${JSON.stringify(entry)}\n`;
+    stream.write(line);
+    written += Buffer.byteLength(line);
+  };
+  /** Lines dropped while a switch waited are counted in one `dropped` line, so a gap is never silent. */
+  const flushDropped = (): void => {
+    if (!dropped) return;
+    seq += 1;
+    write({ seq, at: new Date().toISOString(), event: 'dropped', count: dropped });
+    dropped = 0;
+  };
   return {
     record(event, topic, { data, ...fields } = {}) {
       if (stopped) return;
       seq += 1;
       const entry = { seq, at: new Date().toISOString(), event, topic, ...fields, ...(data === undefined ? {} : { data: digest(data) }) };
-      const line = `${JSON.stringify(entry)}\n`;
-      const bytes = Buffer.byteLength(line);
+      const bytes = Buffer.byteLength(`${JSON.stringify(entry)}\n`);
       const next = current === 0 ? 1 : 0;
-      if (written > 0 && written + bytes > fileBytes && (streams[next]?.closed ?? true)) {
-        end(stream);
-        current = next;
-        stream = open(files[current]);
-        streams[current] = stream;
-        written = 0;
+      if (written > 0 && written + bytes > fileBytes) {
+        if (streams[next]?.closed ?? true) {
+          end(stream);
+          current = next;
+          stream = open(files[current]);
+          streams[current] = stream;
+          written = 0;
+        } else if (written + bytes > 2 * fileBytes) {
+          // The other file's stream has not closed yet (a burst): keep the file bounded.
+          dropped += 1;
+          return;
+        }
       }
-      stream.write(line);
-      written += bytes;
+      flushDropped();
+      write(entry);
     },
     close() {
+      flushDropped();
       stopped = true;
       end(stream);
       return Promise.all(ending).then(() => undefined);

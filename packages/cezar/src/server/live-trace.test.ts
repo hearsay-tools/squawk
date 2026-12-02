@@ -58,13 +58,19 @@ describe('createLiveTrace', () => {
     expect(lines(file).map(line => line.seq)).toEqual([1]);
   });
 
-  it('never reopens a file before its earlier stream closed, so no line is lost', async () => {
+  it('never reopens a file before its stream closed, and a burst stays within twice the limit', async () => {
     const file = join(scratch(), 'trace.ndjson');
     const trace = createLiveTrace({ HSQ_LIVE_TRACE: file }, () => undefined, 250)!;
     for (let index = 0; index < 12; index += 1) trace.record('attach', `topic-${index}`, { client: index });
     await trace.close();
-    const seqs = liveTraceFiles(file).flatMap(path => lines(path).map(line => line.seq as number)).sort((a, b) => a - b);
-    expect(seqs).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
+    const [first, second] = liveTraceFiles(file).map(path => lines(path));
+    for (const path of liveTraceFiles(file)) expect(readFileSync(path).length).toBeLessThanOrEqual(2 * 250 + 200);
+    const kept = [...first!, ...second!].filter(line => line.event === 'attach').map(line => line.seq as number);
+    const dropped = second!.at(-1)!;
+    expect(dropped).toMatchObject({ event: 'dropped', count: 12 - kept.length });
+    expect(kept.length).toBeLessThan(12);
+    // Nothing is lost silently: kept lines run in order, and the last line counts the rest.
+    expect(kept).toEqual(Array.from({ length: kept.length }, (_, index) => index + 1));
   });
 
   it('continues in its second file at the size limit', async () => {
