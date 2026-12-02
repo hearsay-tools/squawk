@@ -379,7 +379,7 @@ describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
     browser.goto(`${baseUrl}/p/${project}/tasks/served`)
     const desktop = waitForSettledSample<{ preview: string; trigger: boolean; phoneTrigger: boolean } | null>(browser, `(() => {
       const row = document.querySelector('[data-slot="run-title-row"]');
-      const preview = row?.querySelector('[data-slot="preview-toggle"]');
+      const preview = document.querySelector('[data-slot="run-tabs"] [data-slot="run-tab-actions"] [data-slot="preview-toggle"]');
       return preview ? { preview: preview.textContent.trim(), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
     expect(desktop).toEqual({ preview: 'Preview :5173', trigger: true, phoneTrigger: false })

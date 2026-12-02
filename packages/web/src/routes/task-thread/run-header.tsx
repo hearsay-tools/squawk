@@ -240,9 +240,16 @@ function DesktopHeaderStatus({
   hostOffline: boolean
 }) {
   if (isDesktop && desktopActivitySlot) return <>{desktopActivitySlot}</>
+  // The same chip box as the Session tab's Activity trigger (hearsay-tools/squawk#4665), so the
+  // status keeps its height and place on every tab. It opens nothing here, so it has no chevron.
   return (
     <span data-slot="run-status-slot" className="hidden">
-      <Pill dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline}>
+      <Pill
+        dot={attention.tone}
+        shape={attention.shape}
+        pulse={attention.pulse && !hostOffline}
+        className="min-h-9 gap-2 border border-border bg-card px-3 py-1 text-[12px] text-foreground shadow-xs"
+      >
         {statusLineText(statusLine)}
       </Pill>
     </span>
@@ -313,8 +320,11 @@ function MobileStatusLine({ run, statusLine, activityTrigger, hostOffline }: {
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
  *  which can sit past the right edge of the sideways-scrolling row. */
-function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop }: {
+function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
   run: ApiRun
+  /** Tab-specific controls (Split view, Preview) at the row's end (hearsay-tools/squawk#4665): the
+   *  title row holds the same controls on every tab, so the title never changes width. */
+  actions?: ReactNode
   tab: RunTab
   activeItem: TaskItemTab | null
   inlineItemTabs: TaskItemTab[]
@@ -406,6 +416,11 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+      ) : null}
+      {actions ? (
+        <span data-slot="run-tab-actions" className="ml-auto flex shrink-0 items-center gap-2.5 self-center">
+          {actions}
+        </span>
       ) : null}
     </div>
   )
@@ -532,8 +547,6 @@ export function RunHeader({
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}
-              <SplitViewToggle tab={tab} />
-              {previewToggle}
               <HandoffAction run={run} />
               {actionsKebab}
             </span>
@@ -548,6 +561,7 @@ export function RunHeader({
           overflowItemTabs={overflowItemTabs}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
+          actions={barSlot ? null : <><SplitViewToggle tab={tab} />{previewToggle}</>}
         />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}

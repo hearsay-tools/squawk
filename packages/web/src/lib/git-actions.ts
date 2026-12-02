@@ -42,6 +42,9 @@ export interface GitActionState {
   hasSession: boolean
   /** The run's PR, once known — flips Draft PR into View PR. */
   prUrl?: string | undefined
+  /** The review strip shows on this page: it holds Draft PR, so the toolbar leaves it out and
+   *  the page shows one Draft PR control (hearsay-tools/squawk#4665). */
+  reviewStrip?: boolean | undefined
 }
 
 export type GitActionId = 'commit' | 'push' | 'create-pr' | 'view-pr' | 'open-terminal'
@@ -119,7 +122,8 @@ function createPrAction(state: GitActionState): GitAction {
  * The policy. Slots:
  *  - primary: **View PR** once a PR URL is known, otherwise **Commit** (the workhorse). It is
  *    drawn as an outline button while the run is at `review`, where Accept is the page's CTA.
- *  - secondary: **Push**, then **Draft PR** while there is no PR yet.
+ *  - secondary: **Push**, then **Draft PR** while there is no PR yet and the review strip,
+ *    which then holds Draft PR, is not on the page.
  *  - menu: **Open in terminal** (the open-in-cli session handoff) — present ONLY in local
  *    mode; hosted mode (`localHandoff: false`) hides it entirely, per the deployment-modes
  *    doctrine (hidden, not disabled — there is no "my machine" to explain a disable with).
@@ -131,7 +135,9 @@ export function gitActionPolicy(state: GitActionState): GitActionBar {
 
   const secondary: GitAction[] = state.prUrl
     ? [commitAction(state), pushAction(state)]
-    : [pushAction(state), createPrAction(state)]
+    : state.reviewStrip
+      ? [pushAction(state)]
+      : [pushAction(state), createPrAction(state)]
 
   const menu: GitAction[] = []
   if (state.localHandoff && state.cliHandoff !== false) {

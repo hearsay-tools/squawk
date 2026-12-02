@@ -56,6 +56,13 @@ describe('gitActionPolicy — slots', () => {
     expect(bar.secondary.every((a) => a.id !== 'create-pr')).toBe(true)
   })
 
+  it('leaves Draft PR to the review strip while the strip is on the page (hearsay-tools/squawk#4665)', () => {
+    const bar = gitActionPolicy(withState({ run: { status: RUN_STATUS.review }, reviewStrip: true }))
+    expect(bar.primary.id).toBe('commit')
+    expect(bar.secondary.map((a) => a.id)).toEqual(['push'])
+    expect(bar.menu.map((a) => a.id)).toEqual(['open-terminal'])
+  })
+
   it('draws the primary as outline only while the run waits at review, where Accept is the CTA', () => {
     expect(gitActionPolicy(withState({ run: { status: RUN_STATUS.running } })).primaryVariant).toBe('primary')
     expect(gitActionPolicy(withState({ run: { status: RUN_STATUS.review } })).primaryVariant).toBe('outline')

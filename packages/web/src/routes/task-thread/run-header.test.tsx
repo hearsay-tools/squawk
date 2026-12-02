@@ -1288,5 +1288,26 @@ describe('the Split view toggle (hearsay-tools/squawk#4375)', () => {
     renderSplit('session', { available: false })
     expect(splitToggle()).toBeNull()
   })
+  // hearsay-tools/squawk#4665: the title row holds the same controls on every tab, so the title
+  // keeps its width and line count; the tab-specific toggle sits at the end of the tab row.
+  it('sits in the tab row, and the title row is the same on all four tabs', () => {
+    const titleRows = (['session', 'changes', 'commits', 'files'] as const).map((tab) => {
+      renderSplit(tab)
+      const row = document.querySelector('[data-slot="run-title-row"]')!
+      const controls = [...row.querySelectorAll('button, a')].map((el) => el.getAttribute('aria-label') ?? el.textContent)
+      const status = row.querySelector('[data-slot="run-status-slot"]')?.textContent
+      const toggleInTabs = splitToggle()?.closest('[data-slot="run-tabs"] [data-slot="run-tab-actions"]') != null
+      cleanup()
+      return { tab, controls, status, toggleInTabs }
+    })
+    for (const { controls, status } of titleRows) {
+      expect(controls).toEqual(titleRows[0]!.controls)
+      expect(status).toBe('Needs review')
+    }
+    expect(titleRows[0]!.controls).not.toContain('Split view')
+    expect(titleRows.map(({ tab, toggleInTabs }) => [tab, toggleInTabs])).toEqual([
+      ['session', true], ['changes', true], ['commits', false], ['files', false],
+    ])
+  })
 })
 
