@@ -510,7 +510,9 @@ a stored result under `runs/<runId>-results/` with pre-removal capture, top-leve
 `workerAcknowledgements` separation, read-only `GET /runs/:id/result` / `hsq task result` / MCP
 `task_result`, and read-only cockpit stored-diff fallback in Changes, Split workbench, and
 `RunDiff`. `layer-import.baseline.json` stays at **47** entries (**30** in `delegation/`), and
-`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
+`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. E3 (hearsay-tools/squawk#4702,
+[spec](2026-12-02-task-waits.md)) is approved: S1–S4 are hearsay-tools/squawk#4703 to
+hearsay-tools/squawk#4706. Each later part gets its issue when it can start.
 The spec of each later part confirms its part of the design, and the task supervision spec says
 which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
 
