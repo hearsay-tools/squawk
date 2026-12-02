@@ -252,12 +252,15 @@ export interface AttentionSnapshot {
        not proof: it reads only this process's registries, so a task that another cockpit owns
        looks ended there while its final autosave still runs (`continuation-session.ts:578` settles
        the status, then `:587-617` autosave before `#dropActive`). A terminal run whose marker is
-       missing or older than its `executionRevision` counts as ended when
-       `store.claims.runOwnership(id)` is not `'foreign'` and `!isActive(run.id)`: no process can
-       still be running it. This covers a run saved before E3, a run that an older binary
+       missing or older than its `executionRevision` counts as ended only when
+       `!isActive(run.id)` and `store.claims.runOwnership(id)` proves that no other live process
+       holds the run: `'held'` (this process), `'free'` or `'orphaned'` (its owner is dead), or
+       `undefined` with no run database. Every other value (`'foreign'`, `'fallback'`,
+       `'quarantined'`) keeps it pending, because another process may still run its final autosave.
+       This is an allow-list, so a new ownership value stays pending until it is added. This covers a run saved before E3, a run that an older binary
        continued after E3 (Continue raised `executionRevision` and kept the old marker), and a crash
-       between the terminal status and the new marker. While a foreign owner is live, a lagging
-       marker stays pending until that owner writes it. An older binary ignores the field and `runs/raw-record.ts` keeps it.
+       between the terminal status and the new marker. While another process may hold the run, a
+       lagging marker stays pending until that process writes it or the wait times out. An older binary ignores the field and `runs/raw-record.ts` keeps it.
      - E4 replaces the non-worker backing proof with the unified process container without changing
        `run.execution-ended` or any consumer.
 
@@ -502,13 +505,15 @@ Keep `storedWorkerWaitEntrySchema` (`kind: 'worker'`) and `storedPeerWaitEntrySc
 `workerAcknowledgements`):
 
 ```ts
-// One entry per (waitId, location). A live wait and its registration receipt share a waitId and can
-// hash the same on disk (an open peer `all` wait keeps its partial outcomes only in extras), so the
-// location keeps them apart. `basis` only detects a stale extra.
+// One entry per on-disk wait entry. Its key names exactly one entry: the live wait by `waitId`
+// (it is in `waits` or `lastWaits`, never both), and each receipt by its `operationId`, because
+// several receipts can snapshot one wait at different times. Two entries never share a key, even
+// when their on-disk bytes are equal. `basis` only detects a stale extra.
 export const taskWaitExtraSchema = z.object({
   waitId: z.uuid(),
-  /** `wait`: the entry in `waits` or `lastWaits` (one wait is in one of them); `receipt`: its snapshot in `waitRegistrations`. */
   location: z.enum(['wait', 'receipt']),
+  /** Required when `location` is `receipt`: the receipt's `operationId` (`waitRegistrations[].operationId`). */
+  operationId: z.string().min(1).optional(),
   /** SHA-256 of the canonical JSON of the on-disk worker/peer entry this extra was written with. */
   basis: z.string().regex(/^[0-9a-f]{64}$/),
   for: z.array(taskWaitForSchema).min(1).max(3).optional(),
@@ -538,7 +543,8 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
 1. **Read (`parseRunRecords` in `runs/run-decode.ts:85-105`):**
    - Runs after `upgradeLegacyRunRow` (so legacy schema-6/7 `delegation.wait` entries first become
      `worker` entries, then map cleanly to `task`/`request` in the same pass).
-   - Salvages `row.taskWaitExtras` per entry into a map keyed by `waitId` and `location`, maps every
+   - Salvages `row.taskWaitExtras` per entry into a map keyed by the entry key (`wait` + `waitId`, or `receipt` +
+     `operationId`), maps every
      on-disk `worker`/`peer` entry in `waits`, `lastWaits`, and `waitRegistrations[].wait` in place
      to `task`/`request` (leaving already-`task`/`request` entries intact), and deletes
      `row.taskWaitExtras` from the decoded in-memory object so `waits`/`lastWaits`/`waitRegistrations`
@@ -549,10 +555,10 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
 2. **Write (`runs/run-persistence.ts:260-266` and `runs/run-row.ts:84`):**
    - `encodeStoredRunRecord(run)` maps `waits`, `lastWaits`, and `waitRegistrations[].wait` back to
      on-disk `worker`/`peer` shapes and attaches derived `taskWaitExtras`: one entry for each on-disk entry
-     that needs one, keyed by its `waitId` and `location`, with `basis` set to the hash of that
-     entry. A live wait in `waits` or `lastWaits` (`location: 'wait'`) and its receipt snapshot in
-     `waitRegistrations` (`location: 'receipt'`) get separate entries even when their on-disk bytes
-     are equal. Entries whose key matches no on-disk entry are pruned; the field is omitted when empty before
+     that needs one, keyed by the entry key, with `basis` set to the hash of that entry. The
+     live wait (`location: 'wait'`, keyed by `waitId`) and each receipt (`location: 'receipt'`,
+     keyed by its `operationId`) get separate entries, even when their on-disk bytes are equal or
+     several receipts snapshot the same wait. Entries whose key matches no on-disk entry are pruned; the field is omitted when empty before
      `encodeRawRecord(stored, extras)` writes `data`.
    - `toRunSummary(run)` in `encodeRunRow` runs on the in-memory `run`, producing the exact
      schema-16 `RunSummary` (`waitingOn.kind` stays `'workers'` / `'peers'`).
@@ -572,7 +578,7 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
      `peer` (wait for any message/settled) behavior without dropping waits or corrupting rows.
    - **Stale extras.** A schema-16 binary can change an on-disk entry (resolve, deliver or cancel
      it) but leaves its `taskWaitExtras` entry as it was. On read, the codec hashes the on-disk entry
-     and looks up the extra by `waitId` and `location`. When its `basis` differs from that hash, it drops the extra and
+     and looks up the extra by the entry key. When its `basis` differs from that hash, it drops the extra and
      decodes the entry from the on-disk fields alone, with the default `for` and `mode` of its kind.
      The newer on-disk state wins, and a stale `outcomes` list never overrides a resolution the
      older binary wrote. S2 tests this case.
@@ -841,8 +847,9 @@ on `main`.
     current revision only after the final autosave; a task that another cockpit owns is not ended
     while its marker lags, even though this process's `isActive` is false; a terminal pre-E3 run
     with no marker and no foreign owner counts as ended; a marker older than `executionRevision`
-    (an older binary continued the task, or a crash before the new marker) counts as ended with no
-    foreign owner and stays pending while a foreign owner is live.
+    (an older binary continued the task, or a crash before the new marker) counts as ended for
+    ownership `held`, `free` and `orphaned`, and stays pending for `foreign`, `fallback` and
+    `quarantined`.
   - `packages/cezar/src/workflows/run-settlement-engine.test.ts` (including non-`#dropActive`
     non-worker exit paths: queued cancel, sessionless Finish, hold withdrawal, pre-`#activate`
     failure, post-recovery settlement), `workflows/worker-wait-settlement.test.ts`,
@@ -918,7 +925,8 @@ and `kind: 'peer'` with no aliases (D1).
   - `packages/cezar/src/runs/task-wait-codec.test.ts` (new): a live wait and its registration
     receipt with the same `waitId` keep separate extras and both decode in full after a restart,
     including an open peer `mode: 'all'` wait with partial outcomes whose on-disk bytes equal its
-    receipt's.
+    receipt's, and two receipts of one wait taken before and after an outcome (deduplicated
+    registration), each decoding to its own snapshot.
   - `packages/cezar/src/runs/task-wait-codec.test.ts` and
     `packages/cezar/src/runs/run-persistence-saved-runs.test.ts`: round-trip mapping for `waits`,
     `lastWaits`, `waitRegistrations`, and `taskWaitExtras`; schema-16 downgrade proof (every row
