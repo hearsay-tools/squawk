@@ -133,12 +133,8 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
 
     // 1b. Under /h/remote-b/, "This server" still shows its project counts in the rail.
     browser.waitForFunction(
-      `document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="${mainProjectId}"] [data-slot="rail-project-state"]')?.textContent?.trim()?.length > 0`,
+      `/1 needs you|1 finished/.test(document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="${mainProjectId}"] [data-slot="rail-project-state"]')?.textContent ?? '')`,
     )
-    const localStateText = browser.text(
-      `[data-slot="rail-project"][data-host-id="local"][data-project-id="${mainProjectId}"] [data-slot="rail-project-state"]`,
-    )
-    expect(localStateText).toMatch(/1 needs you|1 finished/)
 
     // 2. Needs-you count rises live on desktop rail and phone menu when a remote task asks a question, then falls on answer.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)

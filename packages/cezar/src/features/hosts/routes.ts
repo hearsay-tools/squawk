@@ -230,14 +230,18 @@ function fallbackHostsRunsIndexSnapshot(
   };
 }
 
+type LocalProjectSignalResult =
+  | { status: 'ok'; signal?: ReturnType<typeof projectSignal> | undefined }
+  | { status: 'unreadable' };
+
 function readSingleLocalProjectSignal(
   project: ServerProjectEntry,
   projects: ServerPluginContext['projects'],
   bootId: string | null,
-): { projectId: string; signal: ReturnType<typeof projectSignal> } | undefined {
-  if (project.status === 'missing') return undefined;
+): LocalProjectSignalResult {
+  if (project.status === 'missing') return { status: 'ok' };
   const dataDir = projectPaths(project.root).write;
-  if (projectAdmissionRefusal(dataDir)) return undefined;
+  if (projectAdmissionRefusal(dataDir)) return { status: 'unreadable' };
   const owned = projects.boot && bootId !== null && project.id === bootId
     ? projects.boot
     : projects.peek(project.id);
@@ -246,9 +250,9 @@ function readSingleLocalProjectSignal(
       ? owned.store.queries.listRunSummaries({ archivedWindow: 0, roots: true })
       : readRunIndexFromDisk(dataDir, { archivedWindow: 0, roots: true });
     const signal = projectSignal(runs);
-    return isZeroProjectSignal(signal) ? undefined : { projectId: project.id, signal };
+    return isZeroProjectSignal(signal) ? { status: 'ok' } : { status: 'ok', signal };
   } catch {
-    return undefined;
+    return { status: 'unreadable' };
   }
 }
 
@@ -272,8 +276,9 @@ async function readLocalProjectSignals(
   const bootId = resolvedBoot && 'id' in resolvedBoot ? resolvedBoot.id : null;
   const signals: ProjectSignalsRecord = {};
   for (const project of ready) {
-    const entry = readSingleLocalProjectSignal(project, projects, bootId);
-    if (entry) signals[entry.projectId] = entry.signal;
+    const result = readSingleLocalProjectSignal(project, projects, bootId);
+    if (result.status === 'unreadable') return { known: false, signals: {} };
+    if (result.signal) signals[project.id] = result.signal;
   }
   return { known: true, signals };
 }

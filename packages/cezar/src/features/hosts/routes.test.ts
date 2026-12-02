@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   HOST_NOT_CONNECTED_REASON,
   hostResponseSchema,
@@ -294,6 +294,19 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
       expect(body.local.signals[coldEntry.id]).toEqual({ needsYou: 0, failedUnread: 0, inMotion: 1, finishedUnread: 1 });
       expect(body.hosts).toEqual([{ id: 'gpu-box', state: 'unreachable', known: false, signals: {} }]);
       expect(Object.keys((rawJson.hosts as Record<string, unknown>[])[0]!).sort()).toEqual(['id', 'known', 'signals', 'state']);
+
+      // When an eligible local project read fails, local.known becomes false rather than falsely reporting idle.
+      const spy = vi.spyOn(store.queries, 'listRunSummaries').mockImplementationOnce(() => {
+        throw new Error('transient read failure');
+      });
+      try {
+        const failedRes = await apiRequest(app, '/api/v1/hosts/signals');
+        expect(failedRes.status).toBe(200);
+        const failedBody = hostsSignalsResponseSchema.parse(await failedRes.json());
+        expect(failedBody.local).toEqual({ known: false, signals: {} });
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       coldStore?.persistence.flush();
       rmSync(coldRoot, { recursive: true, force: true });
