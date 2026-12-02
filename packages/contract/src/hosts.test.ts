@@ -19,6 +19,7 @@ import {
   hostStarterInstallIdSchema,
   hostsProjectsResponseSchema,
   hostsRegistryFileSchema,
+  hostsSignalsResponseSchema,
   slugHostId,
   updateHostInputSchema,
 } from './hosts.ts';
@@ -168,5 +169,40 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
     expect(response.hosts).toHaveLength(3);
     expect(response.hosts[1]?.projects).toBeNull();
     expect(response.hosts[2]?.projects).toEqual([]);
+  });
+
+  it('validates hostsSignalsResponseSchema and reserves signals as a createHostIdSchema route id', () => {
+    expect(createHostInputSchema.safeParse({ sshAlias: 'signals' }).success).toBe(false);
+    expect(createHostInputSchema.safeParse({ sshAlias: 'box', id: 'signals' }).success).toBe(false);
+    expect(hostIdSchema.safeParse('signals').success).toBe(true);
+
+    const parsed = hostsSignalsResponseSchema.parse({
+      local: {
+        known: true,
+        signals: {
+          cezar: { needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 3 },
+        },
+      },
+      hosts: [
+        {
+          id: 'gpu-1',
+          state: 'connected',
+          known: true,
+          signals: { api: { needsYou: 0, failedUnread: 1, inMotion: 2, finishedUnread: 0 } },
+        },
+        {
+          id: 'gpu-2',
+          state: 'paused',
+          known: false,
+          signals: {},
+        },
+      ],
+    });
+    expect(parsed.local.signals.cezar?.needsYou).toBe(2);
+    expect(parsed.hosts[1]?.known).toBe(false);
+    expect(hostsSignalsResponseSchema.safeParse({
+      local: { known: true, signals: { cezar: { needsYou: -1, failedUnread: 0, inMotion: 0, finishedUnread: 0 } } },
+      hosts: [],
+    }).success).toBe(false);
   });
 });

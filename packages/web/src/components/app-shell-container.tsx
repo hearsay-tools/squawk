@@ -4,7 +4,7 @@ import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRun } from '@/api/queries'
 import { useHostConnection } from '@/api/host-connection'
-import { useActiveHostStatus, useMainHealth, useMainHostsProjects, type ActiveHostStatus } from '@/api/hosts'
+import { useActiveHostStatus, useMainHealth, useMainHostsProjects, useMainHostsSignals, type ActiveHostStatus } from '@/api/hosts'
 import { isHostPrefixed } from '@/lib/host-context'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary } from '@open-mercato/cezar-api-client'
@@ -255,8 +255,9 @@ function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabe
 export function AppShellContainer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const projectId = useActiveProjectId()
+  const hostPrefixed = isHostPrefixed()
   const health = useHealth()
-  const mainHealth = useMainHealth(isHostPrefixed())
+  const mainHealth = useMainHealth(hostPrefixed)
   // Read here, at the shell, so the runners list is in the cache before any runner picker opens.
   const runners = useRunners()
   const lastKnownHealth = useRef<HealthResponse | undefined>(undefined)
@@ -276,6 +277,10 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const workspace = useWorkspaceSignals()
   const hostConnection = useHostConnection()
   const activeHostStatus = useActiveHostStatus()
+  // Shared cache observer with `useWorkspaceSignals` so an offline/unloaded remote host still
+  // renders live counts for "This server" and other connected servers in the rail.
+  const prefixedHostSignals = useMainHostsSignals({ enabled: hostPrefixed })
+  const railHostSignals = workspace?.hostSignals ?? (hostPrefixed ? (prefixedHostSignals.data ?? null) : undefined)
   // One main-server read for the rail's saved remote hosts (zero extra UI when `hosts` is empty).
   // Align the open remote host's rail/drawer state with `useActiveHostStatus()` so the rail pill
   // and the offline banner never disagree (one fact, one treatment).
@@ -283,7 +288,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     useMainHostsProjects().data,
     activeHostStatus,
     hostConnection.reportedState === 'connected',
-    workspace?.hostSignals,
+    railHostSignals,
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()

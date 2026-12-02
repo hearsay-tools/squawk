@@ -4,6 +4,7 @@ import {
   hostsProjectsResponseSchema,
   hostsRunsIndexResponseSchema,
   hostsRunsSearchResponseSchema,
+  hostsSignalsResponseSchema,
 } from '@open-mercato/cezar-api-client/contract/hosts'
 import type {
   HealthResponse,
@@ -11,6 +12,7 @@ import type {
   HostsProjectsResponse,
   HostsRunsIndexResponse,
   HostsRunsSearchResponse,
+  HostsSignalsResponse,
   SetWorkspaceUiStateInput,
   WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
@@ -41,6 +43,14 @@ export async function getMainHostsProjects(opts?: ReadOptions): Promise<HostsPro
     await mainCez.api.v1.hosts.projects.$get({}, init(opts)),
     '/hosts/projects',
     hostsProjectsResponseSchema,
+  )
+}
+
+export async function getMainHostsSignals(opts?: ReadOptions): Promise<HostsSignalsResponse> {
+  return unwrapValidated(
+    await mainCez.api.v1.hosts.signals.$get({}, init(opts)),
+    '/hosts/signals',
+    hostsSignalsResponseSchema,
   )
 }
 

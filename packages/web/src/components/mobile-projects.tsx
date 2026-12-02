@@ -13,6 +13,7 @@ import { useTheme } from '@/components/theme-provider'
 import { NEXT_THEME } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { SheetClose } from '@/components/ui/sheet'
+import { getActiveHostId } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { projectInitials, projectSignalParts, sumSignals, type ProjectSignal } from '@/lib/project-signal'
 import { cn } from '@/lib/utils'
@@ -39,9 +40,14 @@ export function elsewhereSignal(nav: MobileProjectNav | null | undefined, curren
   const parts: (ProjectSignal | undefined)[] = nav.projects
     .filter((project) => project.id !== currentProjectId)
     .map((project) => signals.get(project.id))
+  const activeHostId = getActiveHostId()
   const hostSignals = nav.hostsData?.hostSignals
   if (hostSignals) {
+    if (activeHostId !== null && hostSignals.local?.known) {
+      for (const projectSignal of hostSignals.local.byProject.values()) parts.push(projectSignal)
+    }
     for (const host of nav.hostsData?.hosts ?? []) {
+      if (host.id === activeHostId) continue
       if (host.state !== 'connected' || !hostSignals.knownHosts.has(host.id)) continue
       const byProject = hostSignals.byHost.get(host.id)
       if (!byProject) continue

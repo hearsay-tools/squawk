@@ -5,10 +5,12 @@ import type {
   HostState,
   HostsProjectsResponse,
   HostsRunsIndexResponse,
+  HostsSignalsResponse,
   HostSummary,
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
+import { hostSignalsEqual, hostSignalsFromResponse, type HostSignalsSnapshot } from '@/lib/host-signals'
 import { hostStateFromGatewayError } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
@@ -17,6 +19,7 @@ import {
   getMainHealth,
   getMainHosts,
   getMainHostsProjects,
+  getMainHostsSignals,
   getMainWorkspaceUiState,
   searchMainHostsRuns,
 } from './client-hosts'
@@ -34,6 +37,7 @@ import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync } from './runs-index-syn
 
 const OFFLINE_POLL_MS = 3_000
 export const HOSTS_REFRESH_MS = 30_000
+export const HOSTS_SIGNALS_REFRESH_MS = 5_000
 const fetchGenByHostsData = new WeakMap<object, number>()
 
 /**
@@ -46,6 +50,7 @@ export const mainQueryKeys = {
   health: ['main', 'health'] as const,
   hosts: ['main', 'hosts', 'list'] as const,
   hostsProjects: ['main', 'hosts', 'projects'] as const,
+  hostsSignals: ['main', 'hosts', 'signals'] as const,
   hostsRunsIndex: HOSTS_RUNS_INDEX_QUERY_KEY,
   hostsRunsSearchRoot: ['main', 'hosts', 'runs-search'] as const,
   hostsRunsSearch: (q: string) => ['main', 'hosts', 'runs-search', q] as const,
@@ -256,6 +261,39 @@ export function useMainHostsProjects(options: { enabled?: boolean } = {}) {
   })
 }
 
+/**
+ * Lightweight per-project signal counts across the main server (`local`) and every saved remote
+ * host (`GET /api/v1/hosts/signals`). Enabled only under a host prefix (`/h/<hostId>/…`), where
+ * the root workspace SSE feed is not open; at the root cockpit, `useRunsIndex` + `useHostsRunsIndex`
+ * already supply live counts over SSE.
+ */
+export function useMainHostsSignals(options: { enabled?: boolean } = {}) {
+  const { enabled = true } = options
+  const pageActive = usePageActive()
+  const active = enabled && isHostPrefixed()
+  const selectSignals = useMemo(() => {
+    let previous: HostSignalsSnapshot | undefined
+    return (response: HostsSignalsResponse): HostSignalsSnapshot => {
+      const next = hostSignalsFromResponse(response)
+      if (hostSignalsEqual(previous, next)) return previous!
+      previous = next
+      return next
+    }
+  }, [])
+  return useQuery<HostsSignalsResponse, Error, HostSignalsSnapshot>({
+    queryKey: mainQueryKeys.hostsSignals,
+    queryFn: ({ signal }) => getMainHostsSignals({ signal }),
+    enabled: active,
+    select: selectSignals,
+    ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
+    structuralSharing: false,
+    staleTime: HOSTS_SIGNALS_REFRESH_MS,
+    retry: false,
+    refetchOnWindowFocus: active ? 'always' : false,
+    refetchInterval: liveRefetchInterval(active && pageActive ? HOSTS_SIGNALS_REFRESH_MS : false),
+  })
+}
+
 /** Shared finite-transport timer per `HostsRunsIndexSync` so multiple mounted callers share one poll. */
 const finiteIndexTimers = new WeakMap<object, { count: number; timer: ReturnType<typeof setInterval> }>()
 
@@ -419,6 +457,7 @@ export function useHostRecoverySync(): void {
     }
     if (wasOffline.current !== offline) {
       void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects })
+      void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsSignals })
     }
     wasOffline.current = offline
   }, [hostId, offline, queryClient])

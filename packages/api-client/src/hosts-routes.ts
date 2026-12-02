@@ -17,6 +17,7 @@ import type {
   HostsRunsIndexQuery,
   HostsRunsIndexResponse,
   HostsRunsSearchResponse,
+  HostsSignalsResponse,
   RemoveHostResponse,
   UpdateHostInput,
 } from '@open-mercato/cezar-contract/hosts';
@@ -34,6 +35,9 @@ export type HostsRoutesSchema = {
   };
   '/api/v1/hosts/projects': {
     $get: JsonEndpoint<Record<never, never>, HostsProjectsResponse, 200>;
+  };
+  '/api/v1/hosts/signals': {
+    $get: JsonEndpoint<Record<never, never>, HostsSignalsResponse, 200>;
   };
   '/api/v1/hosts/runs-index': {
     $get:

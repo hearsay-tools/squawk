@@ -26,6 +26,7 @@ import type {
   HostEntry,
   HostRunIndexEntry,
   HostRunsIndexState,
+  HostSignalsEntry,
   HostState,
   HostsRunsIndexResponse,
 } from '@open-mercato/cezar-contract/hosts';
@@ -351,6 +352,34 @@ export class HostRunsIndexManager {
       hosts: hostStates,
       generation,
       eventSeq,
+      ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
+    };
+  }
+
+  /**
+   * Build the remote-hosts slice of `GET /api/v1/hosts/signals` strictly from memory.
+   * Only connected, loaded, non-stale hosts report `known: true` and their non-zero project counts.
+   */
+  getSignalsSnapshot(): { hosts: HostSignalsEntry[]; warning?: string | undefined } {
+    const loaded = readHostsRegistry(this.home);
+    const hosts: HostSignalsEntry[] = [];
+    for (const entry of loaded.hosts) {
+      const candidate = this.hosts.get(entry.id);
+      const tracked = candidate && candidate.fingerprint === hostEntryFingerprint(entry)
+        ? candidate
+        : undefined;
+      const admitted = resolveConnectedHostTunnel(entry, this.supervisor);
+      const state: HostState = admitted.ok ? 'connected' : admitted.state;
+      const known = state === 'connected' && Boolean(tracked?.loaded) && !(tracked?.stale ?? true);
+      hosts.push({
+        id: entry.id,
+        state,
+        known,
+        signals: known && tracked ? tracked.store.getProjectSignals() : {},
+      });
+    }
+    return {
+      hosts,
       ...(loaded.httpWarning !== undefined ? { warning: loaded.httpWarning } : {}),
     };
   }

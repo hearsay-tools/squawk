@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectSignalSchema } from './project-signal.ts';
 import { projectListEntrySchema } from './projects.ts';
 import {
   processUsageSchema,
@@ -26,7 +27,7 @@ export const LOCAL_HOST_ID = 'local';
  * Enforced on `hsq host add` and `POST /api/v1/hosts` only (`createHostInputSchema`);
  * `hostIdSchema` and `hostEntrySchema` stay unchanged so saved `hosts.json` files stay readable.
  */
-export const RESERVED_HOST_ROUTE_IDS = ['projects', 'runs-index', 'runs-search'] as const;
+export const RESERVED_HOST_ROUTE_IDS = ['projects', 'runs-index', 'runs-search', 'signals'] as const;
 const RESERVED_HOST_ROUTE_ID_SET: ReadonlySet<string> = new Set(RESERVED_HOST_ROUTE_IDS);
 
 /** Control characters (C0 + DEL), refused in SSH aliases and labels. */
@@ -435,6 +436,39 @@ export const hostsProjectsResponseSchema = z.object({
   warning: z.string().optional(),
 });
 export type HostsProjectsResponse = z.infer<typeof hostsProjectsResponseSchema>;
+
+/** Per-project non-zero signal counts keyed by project id (omitted projects are idle when `known` is true). */
+export const projectSignalsRecordSchema = z.record(z.string(), projectSignalSchema);
+export type ProjectSignalsRecord = z.infer<typeof projectSignalsRecordSchema>;
+
+/**
+ * Per-host project signal summary in `GET /api/v1/hosts/signals`.
+ * Safe for every session (no `reason`, `sshAlias`, `port`, or other admin-only fields).
+ */
+export const hostSignalsEntrySchema = z.object({
+  id: hostIdSchema,
+  state: hostStateSchema,
+  /** True when the host is connected, loaded, and not stale so omitted projects are idle. */
+  known: z.boolean(),
+  /** Non-zero per-project counts when `known` is true; empty when `known` is false. */
+  signals: projectSignalsRecordSchema,
+});
+export type HostSignalsEntry = z.infer<typeof hostSignalsEntrySchema>;
+
+/**
+ * `GET /api/v1/hosts/signals`: lightweight per-project signal counts across the main server
+ * (`local`) and every saved remote host (`hosts`), read from local stores and the main server's
+ * in-memory host index without fanning out over SSH.
+ */
+export const hostsSignalsResponseSchema = z.object({
+  local: z.object({
+    known: z.boolean(),
+    signals: projectSignalsRecordSchema,
+  }),
+  hosts: z.array(hostSignalsEntrySchema),
+  warning: z.string().optional(),
+});
+export type HostsSignalsResponse = z.infer<typeof hostsSignalsResponseSchema>;
 
 /**
  * Remote task index row carried by `GET /api/v1/hosts/runs-index` and

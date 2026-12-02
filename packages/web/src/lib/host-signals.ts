@@ -1,10 +1,10 @@
-import type { HostRunIndexEntry, HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
+import type { HostRunIndexEntry, HostsRunsIndexResponse, HostsSignalsResponse } from '@open-mercato/cezar-api-client'
 
 import { projectSignalsEqual, runSignalCategory, type ProjectSignal, type SignalCategory } from './project-signal'
 
 /**
  * Per-host project signal counts derived from the root remote-hosts runs index
- * (hearsay-tools/squawk#4541).
+ * (hearsay-tools/squawk#4541) or from `GET /api/v1/hosts/signals` under a host prefix.
  *
  * Keeps an incremental `WeakMap` keyed by `index.runs` so `host-usage` ticks carry counts forward
  * in O(1), row updates touch only the changed `(hostId, projectId)` in O(|changes|), and per-host
@@ -16,6 +16,11 @@ export interface HostSignalsSnapshot {
   byHost: ReadonlyMap<string, ReadonlyMap<string, ProjectSignal>>
   /** Host ids that are connected, loaded, and not stale (activity known). */
   knownHosts: ReadonlySet<string>
+  /** Main server ("This server") per-project signals when viewing a remote host (`/h/<hostId>/…`). */
+  local?: {
+    known: boolean
+    byProject: ReadonlyMap<string, ProjectSignal>
+  } | undefined
 }
 
 export interface HostSignalRowDelta {
@@ -180,6 +185,46 @@ export function deriveHostSignals(index: HostsRunsIndexResponse): HostSignalsSna
   return { byHost, knownHosts }
 }
 
+function signalsMapFromRecord(record: Readonly<Record<string, ProjectSignal>>): Map<string, ProjectSignal> {
+  const byProject = new Map<string, ProjectSignal>()
+  for (const [projectId, signal] of Object.entries(record)) {
+    if (!isZeroSignal(signal)) byProject.set(projectId, signal)
+  }
+  return byProject
+}
+
+/** Build a `HostSignalsSnapshot` from the lightweight `GET /api/v1/hosts/signals` answer. */
+export function hostSignalsFromResponse(response: HostsSignalsResponse): HostSignalsSnapshot {
+  const byHost = new Map<string, ReadonlyMap<string, ProjectSignal>>()
+  const knownHosts = new Set<string>()
+  for (const host of response.hosts) {
+    if (host.state !== 'connected' || !host.known) continue
+    knownHosts.add(host.id)
+    const projects = signalsMapFromRecord(host.signals)
+    if (projects.size > 0) byHost.set(host.id, projects)
+  }
+  return {
+    byHost,
+    knownHosts,
+    local: {
+      known: response.local.known,
+      byProject: response.local.known ? signalsMapFromRecord(response.local.signals) : new Map(),
+    },
+  }
+}
+
+function projectSignalMapsEqual(
+  a: ReadonlyMap<string, ProjectSignal>,
+  b: ReadonlyMap<string, ProjectSignal>,
+): boolean {
+  if (a === b) return true
+  if (a.size !== b.size) return false
+  for (const [projectId, sigA] of a) {
+    if (!projectSignalsEqual(sigA, b.get(projectId))) return false
+  }
+  return true
+}
+
 /** Structural equality for `HostSignalsSnapshot` so `useWorkspaceSignals` stays quiet when counts do not change. */
 export function hostSignalsEqual(
   a: HostSignalsSnapshot | undefined,
@@ -187,16 +232,16 @@ export function hostSignalsEqual(
 ): boolean {
   if (a === b) return true
   if (!a || !b) return false
+  if (Boolean(a.local) !== Boolean(b.local)) return false
+  if (a.local && b.local) {
+    if (a.local.known !== b.local.known) return false
+    if (!projectSignalMapsEqual(a.local.byProject, b.local.byProject)) return false
+  }
   if (a.knownHosts.size !== b.knownHosts.size || a.byHost.size !== b.byHost.size) return false
   for (const hostId of a.knownHosts) if (!b.knownHosts.has(hostId)) return false
   for (const [hostId, projectsA] of a.byHost) {
     const projectsB = b.byHost.get(hostId)
-    if (!projectsB) return false
-    if (projectsA === projectsB) continue
-    if (projectsA.size !== projectsB.size) return false
-    for (const [projectId, sigA] of projectsA) {
-      if (!projectSignalsEqual(sigA, projectsB.get(projectId))) return false
-    }
+    if (!projectsB || !projectSignalMapsEqual(projectsA, projectsB)) return false
   }
   return true
 }
