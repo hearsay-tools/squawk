@@ -1,5 +1,5 @@
 # Task page: every view is a tab, one switch keeps Session beside it
-Status: draft
+Status: active
 
 > Mockups, with a clickable prototype: [mockups.html](assets/2026-12-02-task-page-tabs-and-side-pane/mockups.html).
 > Open the file in a browser. Proposal A on that page is this spec. Where the two differ,

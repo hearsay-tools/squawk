@@ -13,7 +13,8 @@ import { applyContrastQaVariant, contrastSampleExpression, restoreContrastQaDefa
 // fixture-server starts: 1
 
 // "Hand off" (#589) against the real server: the project webhook is created through the same
-// POST the settings page sends (hearsay-tools/cezarion#1576), the thread's button opens the dialog (a bottom sheet at 360px), and
+// POST the settings page sends (hearsay-tools/cezarion#1576), the run actions menu opens the dialog at every width (a bottom
+// sheet at 360px; hearsay-tools/squawk#4694), and
 // the hand-off lands as `notify: true` plus a thread line. CEZ_DRY_RUN=1 (fixtureServeEnv) means
 // the delivery is logged as a run event and nothing leaves the machine.
 let browser: AgentBrowser
@@ -26,7 +27,9 @@ const AA_NORMAL_TEXT = 4.5
 const handoff = '[data-action="handoff"]'
 const dialog = '[data-slot="handoff-dialog"]'
 const submit = '[data-action="handoff-submit"]'
-const chip = '[data-slot="notifying-chip"]'
+/** The mark after the status while the run notifies (hearsay-tools/squawk#4694). */
+const mark = '[data-slot="run-title-row"] [data-slot="notifying-status"]'
+const menuStop = '[data-slot="run-actions-menu"] [data-action="handoff-stop"]'
 const fixture = (id: string): RunRecord => ({
   id, title: `Hand off ${id}`, task: `Hand off ${id}`, workflow: 'quick-task', status: RUN_STATUS.review,
   archived: false, createdAt: '2026-09-25T10:00:00Z', tokensUsed: 0, steps: [],
@@ -57,15 +60,20 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-const openThread = (id: string) => {
-  browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(handoff)}) !== null`)
-}
-
-/** Below md the hand-off is an item of the run actions menu in the top bar
- *  (hearsay-tools/squawk#4581). Opens the thread and the menu, and waits for the item. */
+/** The hand-off is an item of the run actions menu at every width (hearsay-tools/squawk#4694):
+ *  in the desktop title row, and below md in the top bar (hearsay-tools/squawk#4581). */
+const desktopKebab = '[data-slot="run-title-row"] [aria-label="Run actions"]'
 const kebab = '[data-slot="mobile-top-bar"] [aria-label="Run actions"]'
 const menuHandoff = `[data-slot="run-actions-menu"] ${handoff}`
+/** Opens the desktop run actions menu and waits for `item` in it. */
+const openDesktopMenu = (item: string) => {
+  browser.click(desktopKebab)
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(item)}) !== null`)
+}
+const openThread = (id: string) => {
+  browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(desktopKebab)}) !== null`)
+}
 const openPhoneMenu = (id: string) => {
   browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(kebab)}) !== null`)
@@ -97,7 +105,12 @@ describe('Hand off to webhook', () => {
     expect(reset.ok).toBe(true)
     browser.setViewport(1280, 800)
     openThread('desktop')
-    browser.click(handoff)
+    // The title row holds the status and the menu: no Hand off button and no Notifying chip.
+    expect(browser.count(`[data-slot="run-title-row"] ${handoff}`)).toBe(0)
+    expect(browser.count('[data-slot="run-title-row"] [data-slot="notifying-chip"]')).toBe(0)
+    openDesktopMenu(menuHandoff)
+    settledShot('desktop-menu.png', { viewport: true })
+    browser.click(menuHandoff)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(dialog)}) !== null`)
     const text = browser.waitForValue(`document.querySelector(${JSON.stringify(dialog)})?.textContent || null`) as string
     expect(text).not.toContain('bot.example/hooks/cez')
@@ -106,16 +119,24 @@ describe('Hand off to webhook', () => {
     // Viewport capture, never a full-page one, while the dialog is open (hearsay-tools/cezarion#979).
     // agent-browser's full-page capture resizes the window to 1x1 and back, so the md media
     // query flips for a frame; when React commits that frame the run header swaps to its phone
-    // layout, `HandoffAction` remounts and its dialog state is lost. The `fill` below then finds
+    // layout, `ActionsKebab` remounts and its dialog state is lost. The `fill` below then finds
     // no note field (hearsay-tools/cezarion#971). The dialog is fixed-position, so the viewport holds it all.
     settledShot('desktop-dialog.png', { viewport: true })
 
     browser.fill('[data-slot="handoff-note"]', 'Take over from here')
     browser.click(submit)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(chip)}) !== null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(mark)})?.getAttribute('aria-label') === 'Notifying Team bot'`)
+    expect(browser.count(`[data-slot="run-title-row"] ${handoff}`)).toBe(0)
     const line = browser.waitForValue(`[...document.querySelectorAll('[data-icon="handoff"]')].map(el => el.textContent).find(t => t.includes('Take over from here')) || null`) as string
     expect(line).toMatch(/^Handed off to webhook · /)
     settledShot('desktop-notifying.png')
+    // While the run notifies the menu offers a note and the stop instead of the hand-off.
+    openDesktopMenu(menuStop)
+    expect(browser.count('[data-slot="run-actions-menu"] [data-action="handoff-note"]')).toBe(1)
+    expect(browser.count(menuHandoff)).toBe(0)
+    settledShot('desktop-notifying-menu.png', { viewport: true })
+    browser.press('Escape')
+    browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
 
     const run = await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/desktop`)
     expect(run.notify).toBe(true)
@@ -130,14 +151,14 @@ describe('Hand off to webhook', () => {
     expect((await post('desktop', true)).ok).toBe(true)
     browser.setViewport(1280, 800)
     browser.goto(`${baseUrl}/p/${project}/tasks/desktop`)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(chip)}) !== null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(mark)}) !== null`)
     browser.waitForFunction(`${rowGlyph('desktop')} !== null`)
     expect(browser.evaluate(`${rowGlyph('desktop')}.getAttribute('aria-label')`)).toBe('Notifying the task webhook')
     expect(browser.evaluate(`${rowGlyph('mobile')} === null`)).toBe(true)
     // Stop notifying from the thread header: the glyph leaves the row without a reload.
     browser.evaluate(`window.__noReload = true`)
-    browser.click(chip)
-    browser.click('[data-slot="notifying-menu"] [data-variant="destructive"]')
+    openDesktopMenu(menuStop)
+    browser.click(menuStop)
     browser.waitForFunction(`${rowGlyph('desktop')} === null`)
     // Hand off again, from outside the page: the run SSE alone brings it back.
     expect((await post('desktop', true)).ok).toBe(true)
@@ -154,11 +175,11 @@ describe('Hand off to webhook', () => {
     expect((await post(true)).ok).toBe(true)
     browser.setViewport(1280, 800)
     browser.goto(`${baseUrl}/p/${project}/tasks/desktop`)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(chip)}) !== null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(mark)}) !== null`)
     const glyph = `document.querySelector('[data-run-id="desktop"] [data-slot="task-row-notify"]')`
     browser.waitForFunction(`${glyph} !== null`)
     // With the list response held below, the only path that clears the glyph is the stop's `run`
-    // event on the workspace stream. The chip and glyph above come from REST, so they do not show
+    // event on the workspace stream. The mark and glyph above come from REST, so they do not show
     // the stream is attached: a stop clicked before the first post-open `ping` (written only after
     // the server's store listeners attach, #795) is never delivered, and the barrier's recovery
     // GET is the off-state response this test holds, so the glyph can never clear
@@ -185,11 +206,11 @@ describe('Hand off to webhook', () => {
       };
     })()`)
     try {
-      browser.click(chip)
-      browser.click('[data-slot="notifying-menu"] [data-variant="destructive"]')
+      openDesktopMenu(menuStop)
+      browser.click(menuStop)
       browser.waitForFunction(`${glyph} === null && window.__offListHeld === true`)
       expect((await post(true)).ok).toBe(true)
-      browser.waitForFunction(`${glyph} !== null && document.querySelector(${JSON.stringify(chip)}) !== null`)
+      browser.waitForFunction(`${glyph} !== null && document.querySelector(${JSON.stringify(mark)}) !== null`)
       browser.evaluate(`window.__releaseOffList(); true`)
       browser.waitForFunction(`window.__offListReleased === true && window.__cezIdle === true`)
       expect(waitForSettledSample(browser, `${glyph} !== null`)).toBe(true)

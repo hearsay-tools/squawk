@@ -14,7 +14,7 @@ import { createQueryClient } from './query-client'
 import { runsIndexSync } from './runs-index-sync'
 import { queryKeys, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
-import { HandoffAction } from '../routes/task-thread/handoff-action'
+import { NotifyingStatus } from '../routes/task-thread/handoff-action'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { RunNotifications } from '../components/run-notifications'
 import { TasksOverview } from '../routes/tasks-overview'
@@ -2277,7 +2277,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
       const detail = useRun(record.id)
       return <MemoryRouter initialEntries={[`/p/${project}/tasks/${record.id}`]}>
         <TaskQuickList runs={list.data ?? []} view="active" automations onViewChange={() => undefined} now={Date.parse(record.createdAt)} />
-        {detail.data && <HandoffAction run={detail.data} />}
+        {detail.data && <NotifyingStatus run={detail.data} />}
       </MemoryRouter>
     }
     render(<QueryClientProvider client={client}><LiveHandoff /></QueryClientProvider>)
@@ -2293,7 +2293,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     await waitFor(() => expect(glyph()).not.toBeNull())
     await act(async () => stale.resolve(json([off])))
     // Detail cancellation already preserves its live event. The list must do the same.
-    expect(document.querySelector('[data-slot="notifying-chip"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="notifying-status"]')).not.toBeNull()
     expect(client.getQueryData<ApiRun[]>(key)?.[0]?.notify).toBe(true)
     expect(glyph()).not.toBeNull()
     await act(async () => fresh.resolve(json([record])))

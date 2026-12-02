@@ -383,7 +383,8 @@ describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
       return preview ? { preview: preview.textContent.trim(), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
     expect(desktop).toEqual({ preview: 'Preview :5173', trigger: true, phoneTrigger: false })
-    expect(browser.count('[data-slot="run-title-row"] [data-action="handoff"]')).toBe(1)
+    // Hand off is a run actions menu item at every width (hearsay-tools/squawk#4694).
+    expect(browser.count('[data-slot="run-title-row"] [data-action="handoff"]')).toBe(0)
     browser.screenshot(join(artifacts, 'desktop-1280.png'))
   })
 })
