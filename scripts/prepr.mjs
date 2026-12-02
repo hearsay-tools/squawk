@@ -111,12 +111,13 @@ export function run(cmd, args, { boundMs, ...options } = {}) {
     // Only npm, whose arguments are fixed here, goes through the Windows shell: never a file name.
     const npmOnWindows = process.platform === 'win32' && cmd === 'npm';
     const group = Boolean(boundMs) && process.platform !== 'win32';
+    // Before spawn, which starts a `timeout` timer: the elapsed time is then never shorter than that timer.
+    const started = performance.now();
     const child = spawn(npmOnWindows ? 'npm.cmd' : cmd, args, { shell: npmOnWindows, stdio: ['ignore', 'pipe', 'pipe'], detached: group, ...options });
     const kill = () => killTree(child.pid);
     // A detached group does not get the terminal's Ctrl-C: pass it on, then stop as the signal would.
     const onSignal = signal => { kill(); process.kill(process.pid, signal); };
     let timedOut = false;
-    const started = Date.now();
     const timer = boundMs ? setTimeout(() => { timedOut = true; kill(); }, boundMs) : undefined;
     if (group) for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, onSignal);
     const settle = result => {
@@ -130,7 +131,7 @@ export function run(cmd, args, { boundMs, ...options } = {}) {
     child.stderr.on('data', d => { err += d; });
     child.on('error', e => settle({ code: 127, out, err: err + String(e) }));
     child.on('close', (code, signal) => {
-      const killed = signal ? { signal, killed: child.killed, ms: Date.now() - started } : {};
+      const killed = signal ? { signal, killed: child.killed, ms: Math.round(performance.now() - started) } : {};
       settle({ code: code ?? 1, out, err, ...killed });
     });
   });
