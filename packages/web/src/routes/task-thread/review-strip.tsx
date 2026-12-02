@@ -42,7 +42,7 @@ export function ReviewStrip({ run, projectId }: { run: ApiRun; projectId?: strin
       <div className="flex flex-col gap-2 bg-info/10 px-4 py-2 md:flex-row md:items-start md:gap-4 md:px-9">
         <p
           data-slot="review-evidence"
-          className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground max-md:hidden"
+          className="flex min-h-tap min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground max-md:hidden"
         >
           <EyeIcon className="size-4 shrink-0 text-semantic-info" aria-hidden="true" />
           <span className="font-semibold text-foreground">Needs review</span>
@@ -182,7 +182,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
           ) : null}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2 [&_button:not([data-button-size])]:min-h-11 [&_a:not([data-button-size])]:min-h-11">
+      <div className="flex flex-wrap items-center gap-2 [&_button:not([data-button-size])]:min-h-tap [&_a:not([data-button-size])]:min-h-tap">
         {reviewLink ? <Button asChild variant="outline" size="sm">
           {projectId ? (
             <RouterLink to={`/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(run.id)}/changes`}><EyeIcon aria-hidden="true" />Review changes</RouterLink>
@@ -247,7 +247,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
                 submitNotes()
               }
             }}
-            className="max-h-[min(24dvh,180px)] min-h-11 overflow-y-auto overscroll-contain text-base md:text-[13px]"
+            className="max-h-[min(24dvh,180px)] min-h-tap overflow-y-auto overscroll-contain text-base md:text-[13px]"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             {notesError !== null ? (
