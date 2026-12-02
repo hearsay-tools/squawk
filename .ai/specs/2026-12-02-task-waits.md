@@ -245,7 +245,15 @@ export interface AttentionSnapshot {
         `isActive(id) === true` and does **not** emit `settled: true`.
    - **Shared predicate (`isTaskExecutionEnded`):**
      - Worker: `store.workerExecutions.readWorkerExecution(run.id)?.phase === 'complete'`.
-     - Non-worker: `!isActive(run.id)`.
+     - Non-worker: the run's persisted `executionEnded` marker matches its current
+       `executionRevision`. The process that owns the run writes the optional top-level field
+       `executionEnded: { revision, at }` after the final autosave, in the same write that leads to
+       `run.execution-ended`, so every process reads the same proof. `!isActive(run.id)` alone is
+       not proof: it reads only this process's registries, so a task that another cockpit owns
+       looks ended there while its final autosave still runs (`continuation-session.ts:578` settles
+       the status, then `:587-617` autosave before `#dropActive`). A terminal run saved before E3
+       has no marker; it counts as ended when `store.claims.runOwnership(id)` is not `'foreign'`
+       and `!isActive(run.id)`. An older binary ignores the field and `runs/raw-record.ts` keeps it.
      - E4 replaces the non-worker backing proof with the unified process container without changing
        `run.execution-ended` or any consumer.
 
@@ -397,6 +405,9 @@ export const taskWaitEntrySchema = z.object({
   status: z.union([runStatusSchema, z.enum(['missing', 'unreadable', 'unknown'])]),
   attention: attentionBucketSchema.optional(),
   attentionLabel: z.string().optional(),
+  /** Whether this task matched `for` (from `matchTaskWait`), and why. */
+  matched: z.boolean(),
+  reason: z.enum(['settled', 'attention', 'deleted']).optional(),
 }).strict();
 
 export const taskWaitHttpResponseSchema = z.object({
@@ -450,7 +461,10 @@ export const taskWaitHttpResponseSchema = z.object({
     an integer `min(1)`, keeping the timer preserves sub-second/custom `heartbeatMs` overrides
     (`features/mcp/tools.test.ts:114` uses `40`; `features/mcp/http.integration.test.ts:156` uses
     `1_000`) while still feeding fresh statuses into MCP `notifications/progress`.
-  - `{ done: true }` returns `WaitResult` (`exitCode` `0` or `1`); `{ done: false, timedOut: true }`
+  - `{ done: true }` returns `WaitResult`. The exit code reads only entries with
+    `matched: true`, not every status: under `any`, a `done` task that has not ended execution and
+    a `failed` task that has must give exit `1`, because only the failure matched (`exitCode` `0`
+    or `1`); `{ done: false, timedOut: true }`
     or deadline reached returns `{ exitCode: 3, for, runs, timedOut: true }`.
   - `options.signal` aborts the in-flight `fetch` and throws
     `TaskCliError(2, { code: 'cancelled', error: 'wait cancelled' })`.
@@ -484,6 +498,8 @@ Keep `storedWorkerWaitEntrySchema` (`kind: 'worker'`) and `storedPeerWaitEntrySc
 `workerAcknowledgements`):
 
 ```ts
+// One entry per (waitId, basis) pair. A live wait and its registration receipt share a waitId but
+// differ on disk (the receipt is an immutable snapshot), so each keeps its own entry.
 export const taskWaitExtraSchema = z.object({
   waitId: z.uuid(),
   /** SHA-256 of the canonical JSON of the on-disk worker/peer entry this extra was written with. */
@@ -515,7 +531,8 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
 1. **Read (`parseRunRecords` in `runs/run-decode.ts:85-105`):**
    - Runs after `upgradeLegacyRunRow` (so legacy schema-6/7 `delegation.wait` entries first become
      `worker` entries, then map cleanly to `task`/`request` in the same pass).
-   - Salvages `row.taskWaitExtras` per entry into a `Map<waitId, TaskWaitExtra>`, maps every
+   - Salvages `row.taskWaitExtras` per entry into a map keyed by `waitId` and `basis` together,
+     maps every
      on-disk `worker`/`peer` entry in `waits`, `lastWaits`, and `waitRegistrations[].wait` in place
      to `task`/`request` (leaving already-`task`/`request` entries intact), and deletes
      `row.taskWaitExtras` from the decoded in-memory object so `waits`/`lastWaits`/`waitRegistrations`
@@ -525,8 +542,10 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
      wait keys.
 2. **Write (`runs/run-persistence.ts:260-266` and `runs/run-row.ts:84`):**
    - `encodeStoredRunRecord(run)` maps `waits`, `lastWaits`, and `waitRegistrations[].wait` back to
-     on-disk `worker`/`peer` shapes and attaches derived `taskWaitExtras` (pruned to wait ids still
-     present in `waits`, `lastWaits`, or `waitRegistrations`, omitted when empty) before
+     on-disk `worker`/`peer` shapes and attaches derived `taskWaitExtras`: one entry for each on-disk entry
+     that needs one, keyed by its `waitId` and the hash of that entry. A live wait in `waits` or
+     `lastWaits` and the receipt snapshot in `waitRegistrations` get separate entries. Entries whose
+     pair matches no on-disk entry are pruned; the field is omitted when empty before
      `encodeRawRecord(stored, extras)` writes `data`.
    - `toRunSummary(run)` in `encodeRunRow` runs on the in-memory `run`, producing the exact
      schema-16 `RunSummary` (`waitingOn.kind` stays `'workers'` / `'peers'`).
@@ -546,7 +565,7 @@ Every `waitViaSchema` value stays within schema 16 (`'cezar_wait'`, `'cez-worker
      `peer` (wait for any message/settled) behavior without dropping waits or corrupting rows.
    - **Stale extras.** A schema-16 binary can change an on-disk entry (resolve, deliver or cancel
      it) but leaves its `taskWaitExtras` entry as it was. On read, the codec hashes the on-disk entry
-     and compares the hash with the extra's `basis`. When they differ, it drops the extra and
+     and looks up the extra by `waitId` and that hash. When no extra has both, it drops the extra and
      decodes the entry from the on-disk fields alone, with the default `for` and `mode` of its kind.
      The newer on-disk state wins, and a stale `outcomes` list never overrides a resolution the
      older binary wrote. S2 tests this case.
@@ -786,6 +805,9 @@ on `main`.
     `run-finish.ts`, `withdraw-hold`, and pre-`#activate` start/continue/revival failures per
     Decision 1), and post-recovery settlement (`workflows/run/run-recovery.ts`), and export
     `isTaskExecutionEnded(run, store, isActive)`.
+  - Write the optional top-level `executionEnded: { revision, at }` marker for non-worker tasks
+    after the final autosave, before `run.execution-ended` (Decision 1); add it to
+    `runRecordSchema` and salvage it in `runs/run-decode.ts`.
   - Subscribe `FamilyReconciler` (`workflows/run/family-reconciler.ts`, wired in
     `workflows/run.ts:263-271`) directly to `run.execution-ended` and `run.deleted`. Remove
     `reconcileSettledFamilies` from `workflows/run/run-settlement.ts` and `rootsAwaitingPeer` from
@@ -808,6 +830,10 @@ on `main`.
     webhook-state transitions and `live-release` silence; `run.execution-ended`).
   - `packages/cezar/src/features/webhooks/webhook.test.ts` (`task.status` and `task.question` solely
     from `run.attention-changed`, including `waiting-workers` ↔ `waiting-other`).
+  - `packages/cezar/src/workflows/run/task-execution-ended.test.ts` (new): the marker matches the
+    current revision only after the final autosave; a task that another cockpit owns is not ended
+    while its marker lags, even though this process's `isActive` is false; a terminal pre-E3 run
+    with no marker and no foreign owner counts as ended.
   - `packages/cezar/src/workflows/run-settlement-engine.test.ts` (including non-`#dropActive`
     non-worker exit paths: queued cancel, sessionless Finish, hold withdrawal, pre-`#activate`
     failure, post-recovery settlement), `workflows/worker-wait-settlement.test.ts`,
@@ -880,7 +906,9 @@ and `kind: 'peer'` with no aliases (D1).
   - `packages/cezar/src/workflows/run/task-wait-reconcile.test.ts` (new: `for` subsets, `mode`,
     revision tracking, deleted retained result, unreadable target, executing-turn destroy cancel,
     free supervised wake vs charged peer wake + spent-budget cancel).
-  - `packages/cezar/src/runs/task-wait-codec.test.ts` (new) and
+  - `packages/cezar/src/runs/task-wait-codec.test.ts` (new): a live wait and its registration
+    receipt with the same `waitId` keep separate extras and both decode in full after a restart.
+  - `packages/cezar/src/runs/task-wait-codec.test.ts` and
     `packages/cezar/src/runs/run-persistence-saved-runs.test.ts`: round-trip mapping for `waits`,
     `lastWaits`, `waitRegistrations`, and `taskWaitExtras`; schema-16 downgrade proof (every row
     stays readable, `raw-record.ts` preserves `taskWaitExtras`, standard waits resolve normally,
@@ -920,7 +948,8 @@ npm run lint
   - `packages/cezar/src/server/task-wait.ts` (new), `server/runs-routes.ts`,
     `server/contract-parity.runs.test.ts`, `workflows/run/task-wait-parity.test.ts` (new).
 - **Tests:**
-  - `packages/cezar/src/server/task-wait.test.ts` (new: immediate match, live `run.attention-changed`
+  - `packages/cezar/src/server/task-wait.test.ts` (new: per-entry `matched` and `reason`, with a
+    `done` task still in execution and a settled `failed` task under `any`; immediate match, live `run.attention-changed`
     wake, live `run.execution-ended` wake — proving `for: ['settled']` waits for execution end —
     `run.deleted` → `missing`, unreadable row stays pending as `unreadable`, `mode: 'one' | 'any' | 'all'`,
     intermediate chunk `{ done: false, timedOut: false }`, final timeout `{ done: false, timedOut: true }`,
@@ -966,7 +995,7 @@ PR title takes `!` and adds a `CHANGELOG.md` entry per [D5](#product-decisions).
   - `docs/areas/cli.md`, `CHANGELOG.md`, `.ai/specs/2026-12-02-task-waits.md`,
     `.ai/specs/2026-11-18-plugin-core-roadmap.md`.
 - **Tests:**
-  - `packages/cezar/src/task-cli/watch.test.ts` (update mocks to `POST /runs/wait`; add immediate
+  - `packages/cezar/src/task-cli/watch.test.ts` (update mocks to `POST /runs/wait`; exit code from `matched` entries only; add immediate
     wake, chunked long-poll timeout, `AbortSignal` cancel, transient `503` reconnect, persistent
     unavailability exit `2`, `mode: 'one'`, default `mode: 'any'`, `--for` parsing and the removed
     `--until`).
