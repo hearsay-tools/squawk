@@ -11,11 +11,11 @@ const SECTION = 'Test budget';
 
 const CODE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
-const TEST_NAME = /\.(?:test|spec|e2e)\./;
+const TEST_NAME = /\.(?:test|spec|e2e|testkit)\./;
 const SUPPORT_DIRS = new Set(['e2e', 'test', 'fixtures']);
 const SKIPPED_DIRS = new Set(['dist', 'node_modules']);
 
-/** True for test code: unit tests, browser specs and test-support code. */
+/** True for test code: unit tests, browser specs, test builders and test-support code. */
 function isTestFile(file) {
   if (!CODE.test(file) || DECLARATION.test(file)) return false;
   const parts = file.split('/');

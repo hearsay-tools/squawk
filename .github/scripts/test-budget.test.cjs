@@ -41,6 +41,25 @@ test('test code is unit tests, browser specs and test-support code, never JSON, 
   }
 });
 
+test('a co-located test builder (*.testkit.*) is test code in any directory', () => {
+  for (const file of ['packages/cezar/src/features/hosts/runs-index.testkit.ts', 'packages/web/src/api/hosts-sync.testkit.tsx',
+    'packages/web/e2e/multi-host.testkit.ts', 'scripts/a.testkit.mjs']) {
+    assert.ok(isTestFile(file), file);
+  }
+  for (const file of ['src/testkit.ts', 'src/a.testkit/index.ts', 'src/a.testkit.d.ts', 'dist/a.testkit.js', 'src/a.testkit.json']) {
+    assert.ok(!isTestFile(file), file);
+  }
+});
+
+test('a builder moved from a test into a new co-located testkit counts 0 net lines', (t) => {
+  const r = repository(t);
+  r.write('src/old.test.ts', lines(100, 'old'));
+  r.write('src/old.testkit.ts', lines(300, 'old').split('\n').slice(100).join('\n'));
+  const count = r.count(r.base, r.commit());
+  assert.equal(count.net, 0);
+  assert.deepEqual(count.newFiles, ['src/old.testkit.ts']);
+});
+
 test('net counts subtract removed test lines, ignore implementation and name new test files', (t) => {
   const r = repository(t);
   r.write('src/new.test.ts', lines(600, 'new'));
