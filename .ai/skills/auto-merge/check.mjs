@@ -17,7 +17,7 @@
 // changed rule would have admitted.
 import { execFileSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
@@ -242,17 +242,21 @@ export const neverRule = (path) => NEVER.find((rule) => guards(rule, path))
 /** Whether a planned edit to a path needs explicit owner approval, as land-pr's owner paths say. */
 export const needsOwnerApproval = (path) => path === 'AGENTS.md' || neverRule(path)?.why === 'gate or test harness'
 
-// Follows symlinks in the longest existing prefix, so a planned new file under a
-// linked directory resolves too.
-function realPath(path) {
-  if (existsSync(path)) return realpathSync(path)
-  const parent = dirname(path)
-  return parent === path ? path : join(realPath(parent), basename(path))
+// Resolves a path one part at a time, as the file system does: a symlink is followed
+// before a later '..' part. A missing part is a planned new file or directory.
+function realPath(file, cwd) {
+  let path = realpathSync(isAbsolute(file) ? parse(file).root : cwd)
+  for (const part of file.split(sep === '/' ? '/' : /[\\/]/)) {
+    if (part === '' || part === '.') continue
+    path = part === '..' ? dirname(path) : join(path, part)
+    if (existsSync(path)) path = realpathSync(path)
+  }
+  return path
 }
 
 /** A planned file as a repository path, from a path relative to `cwd` or absolute, after symlinks. */
 export function repositoryPath(file, root, cwd = process.cwd()) {
-  const path = relative(realPath(root), realPath(resolve(cwd, file)))
+  const path = relative(realpathSync(root), realPath(file, cwd))
   if (path === '' || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
     throw new Error(`${file} is outside the repository`)
   }

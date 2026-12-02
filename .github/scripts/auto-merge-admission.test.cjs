@@ -241,3 +241,12 @@ test('--paths checks the file a symlink points to, also for a new file under a l
   assert.equal(underLink.status, 0, underLink.stdout + underLink.stderr);
   assert.match(underLink.stdout, /^- never auto-merges, .+: \.ai\/skills\/auto-merge\/planned-new-file\.mjs$/m);
 });
+
+test('--paths follows a symlink before a later .. part, as the file system does', () => {
+  // .claude/skills/auto-merge links to .ai/skills/auto-merge, so ../.. from it is .ai, not .claude.
+  for (const planned of ['.claude/skills/auto-merge/../../scripts/e2e.sh', '.claude/skills/auto-merge/../../scripts/planned-new.mjs']) {
+    const result = checkPaths(planned);
+    assert.equal(result.status, 1, `${planned}: ${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^- owner approval, gate or test harness: \.ai\/scripts\//m);
+  }
+});
