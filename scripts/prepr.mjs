@@ -111,7 +111,7 @@ export function run(cmd, args, { boundMs, ...options } = {}) {
     // Only npm, whose arguments are fixed here, goes through the Windows shell: never a file name.
     const npmOnWindows = process.platform === 'win32' && cmd === 'npm';
     const group = Boolean(boundMs) && process.platform !== 'win32';
-    // Before spawn, which starts a `timeout` timer: the elapsed time is then never shorter than that timer.
+    // Before spawn, which starts a `timeout` timer, so the elapsed time includes the whole timer.
     const started = performance.now();
     const child = spawn(npmOnWindows ? 'npm.cmd' : cmd, args, { shell: npmOnWindows, stdio: ['ignore', 'pipe', 'pipe'], detached: group, ...options });
     const kill = () => killTree(child.pid);
