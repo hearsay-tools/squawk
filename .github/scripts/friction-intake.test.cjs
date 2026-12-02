@@ -284,6 +284,13 @@ test('the daily digest surfaces active Owner actions, top obsolete/duplicated ru
     'file or fix',
     'carries forward',
   ]) assert.ok(step9.includes(text), `step 9: ${text}`);
+
+  // Step 10 files every approved obsolete/duplicated rule without dropping backed ones outside top 5
+  const step10 = prompt.slice(prompt.indexOf('10. After the answer'));
+  assert.ok(
+    step10.includes('each approved obsolete or duplicated rule not already covered by an approved group'),
+    'step 10 files approved obsolete/duplicated rules not covered by an approved group',
+  );
 });
 
 test('inbox labels stay out of the routing labels the intake applicator manages', () => {

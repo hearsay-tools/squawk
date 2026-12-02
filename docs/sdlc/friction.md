@@ -60,9 +60,9 @@ previous digest carried forward, by root cause. It checks each group against
 
 | Verdict | When |
 | --- | --- |
-| Act | One run lost more than 30 minutes to it, it gave a wrong result, it occurred in two or more runs, or it holds a `came back` finding |
+| Act | One run lost more than 30 minutes to it, it gave a wrong result, it occurred in two or more runs, or it holds a `came back` finding whose follow-up fix has not landed |
 | Watch | A first occurrence below that bar. The digest carries it forward with its count and first-seen date |
-| Drop | Already fixed or tracked, the run doing its job, or a watch item with no new occurrence in 30 days. A group with a `came back` finding is never dropped as fixed |
+| Drop | Already fixed or tracked, superseded or obsolete, the run doing its job, or a watch item with no new occurrence in 30 days. A group with a `came back` finding is dropped as fixed only once a follow-up pull request fixes it and no work remains |
 
 **Verification.** The digest checks every claim on current `main` before it
 groups or files it. It never takes a claim from a report alone:
@@ -151,8 +151,9 @@ summaries), lists the **top 5 obsolete or duplicated rules** in rank order
 groups are filed by default; the owner can leave some out, and a group left out
 carries forward. For the top 5 obsolete or duplicated rules, the owner chooses
 which ones to file or fix now; any rule left out carries forward. The digest
-files one issue per approved group and per approved standalone obsolete or
-duplicated rule:
+files one issue per approved group and per approved obsolete or duplicated rule
+not already covered by an approved group (including one backed by a
+carried-forward Act group outside the top 5):
 
 | Destination | Repository | Labels |
 | --- | --- | --- |
