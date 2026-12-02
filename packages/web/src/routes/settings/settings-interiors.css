@@ -330,9 +330,3 @@
   .settings-panel .settings-option-row { flex-direction: column; align-items: stretch; gap: 12px; }
   .settings-panel .settings-option-row :is(.settings-select, output) { width: 100%; }
 }
-
-/* On a phone the runner setup link is a 44 px target. From md up the note sits 4 px under its select, so a
-   taller box would push it away from the select and open gaps in the runner list. */
-@media (max-width: 767px) {
-  .settings-panel [data-slot=agents-model-setup-link] { min-block-size: 44px; }
-}

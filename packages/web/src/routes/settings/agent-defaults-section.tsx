@@ -438,13 +438,13 @@ function RunnerSetupNote({ runner, providerStatus }: {
   }
   const installed = provider !== undefined && provider.status !== 'not-installed'
   return (
-    <p data-slot="agents-model-setup" data-runner={runner} className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground max-md:-mt-2 md:col-start-2">
+    <p data-slot="agents-model-setup" data-runner={runner} className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground max-md:pointer-coarse:-mt-2 md:col-start-2">
       {installed ? 'Not connected.' : 'Not installed.'}{' '}
-      {/* One line; settings-interiors.css gives it a 44 px touch target. */}
+      {/* One line; a 44 px target for a touch pointer at any width, compact under a mouse. */}
       <GlobalLink
         to={agentCardPath(runner)}
         data-slot="agents-model-setup-link"
-        className="inline-flex items-center whitespace-nowrap font-medium text-link-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        className="inline-flex items-center whitespace-nowrap font-medium text-link-foreground pointer-coarse:min-h-11 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       >
         Set up in Global → Agents
       </GlobalLink>
