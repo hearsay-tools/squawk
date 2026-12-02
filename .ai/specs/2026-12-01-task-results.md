@@ -1,5 +1,5 @@
 # Task results: every task has a result
-Status: active
+Status: done
 
 Epic: hearsay-tools/squawk#4627 (E2 of [the task supervision track](2026-11-30-task-supervision-primitives.md), under
 hearsay-tools/squawk#4589).
@@ -924,3 +924,37 @@ squeal run browser packages/web/e2e/stored-diff.e2e.ts --wait 60000
 npm run typecheck
 npm run lint
 ```
+
+## Implementation record
+
+Done on 2026-12-02 across four slices:
+
+- S1 (hearsay-tools/squawk#4628, PR hearsay-tools/squawk#4646): core task result schema, `runs/<runId>-results/` storage topic, top-level `workerAcknowledgements` on family roots, and legacy `<parentId>-worker-results/` read fallback.
+- S2 (hearsay-tools/squawk#4629, PR hearsay-tools/squawk#4648): core `runs/task-result-builder.ts` and `runs/task-result-preparation.ts`, pre-removal capture on reclaim and `POST /runs/:id/remove-worktree`, and non-worker Continue revision tracking.
+- S3 (hearsay-tools/squawk#4630, PR hearsay-tools/squawk#4650): read-only `GET /runs/:id/result`, `hsq task result`, and MCP `task_result`.
+- S4 (hearsay-tools/squawk#4631): cockpit stored diff fallback in `ChangesView`, `ChangesPane` (including the split workbench), and `RunDiff`, with neutral `StoredDiffBanner` (`data-slot="stored-diff-note"`) and browser spec `packages/web/e2e/stored-diff.e2e.ts`.
+
+Exit invariants:
+
+- `packages/cezar/src/lint/layer-import.baseline.json`: **47** entries total (**30** targeting `delegation/`, **0** targeting `worker-scope/`), unchanged from baseline (0 added, 0 removed).
+- `RUN_DATABASE_SCHEMA_VERSION`: **16** (unchanged; no schema migration added).
+
+### Squeal rule-5 selection counts (before / after)
+
+Measured on S4 branch head `946447aa1` (based on `main` `45fd4e3e3`; S4 changes no service file, so these counts equal `main` plus S4's 1 new browser spec `packages/web/e2e/stored-diff.e2e.ts`) using `squeal status <path> --json` (`.selection.testFiles | length` and `.selection.complete`; all `complete: true`, no `unsynced` reason). Each after count includes 116 browser E2E spec files, whereas the `681e5e5b7` baseline excluded the manual browser group; the non-browser column (`total − 116`) isolates the unit-suite delta.
+
+| Path | Baseline (`681e5e5b7`, non-browser) | After (`946447aa1`, total) | `complete` | Non-browser (`total − 116`) | Non-browser delta |
+| --- | ---: | ---: | --- | ---: | ---: |
+| `packages/cezar/src/delegation/results.ts` | 660 | 747 | `true` | 631 | −29 |
+| `packages/cezar/src/delegation/removal-slot.ts` | 413 | 776 | `true` | 660 | +247 |
+| `packages/cezar/src/runs/worker-results.ts` | 694 | 815 | `true` | 699 | +5 |
+| `packages/cezar/src/runs/worker-result-commit.ts` | 693 | 815 | `true` | 699 | +6 |
+| `packages/cezar/src/runs/retention.ts` | 565 | 685 | `true` | 569 | +4 |
+| `packages/cezar/src/runs/run-retention.ts` | 693 | 815 | `true` | 699 | +6 |
+| `packages/cezar/src/task-cli/operations.ts` | 109 | 225 | `true` | 109 | 0 |
+| `packages/cezar/src/features/mcp/tools.ts` | 35 | 151 | `true` | 35 | 0 |
+| `packages/cezar/src/server/runs-routes.ts` | 175 | 293 | `true` | 177 | +2 |
+| `packages/cezar/src/runs/task-results.ts` | — | 816 | `true` | 700 | new |
+| `packages/cezar/src/runs/task-result-commit.ts` | — | 815 | `true` | 699 | new |
+| `packages/cezar/src/runs/task-result-builder.ts` | — | 795 | `true` | 679 | new |
+| `packages/cezar/src/runs/task-result-preparation.ts` | — | 742 | `true` | 626 | new |

@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, getRuns } from '@/api/client'
 import { projectAddress } from '@/api/run-address'
 import {
+  runResultVersion,
   useEditQueuedMessage,
   useMarkRunSeen,
   usePatchRun,
@@ -621,7 +622,9 @@ function ThreadTranscript({
       {/* Review gate diff stays inside the scrollable transcript, unless the split workbench shows
           the Changes pane beside it; the review strip the task layout pins below every tab holds
           the gate's actions (hearsay-tools/squawk#4375). */}
-      {run.status === 'review' && !changesBeside ? <RunDiff runId={run.id} /> : null}
+      {run.status === 'review' && !changesBeside ? (
+        <RunDiff runId={run.id} resultVersion={runResultVersion(run)} />
+      ) : null}
     </div>
   )
 }

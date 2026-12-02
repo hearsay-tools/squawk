@@ -20,6 +20,10 @@ export interface GitActionState {
   /** The record names a worktree AND the server can still see it — a 409 "no worktree" from
    *  `/changes` must flip this false even when `worktreePath` is set. */
   hasWorktree: boolean
+  /** True when `/changes` returned 409 because the worktree was reclaimed or removed (stored-diff
+   *  mode): disables live-worktree actions including Open in terminal without changing
+   *  `--no-worktree` tasks (which return 200 from `/changes`). */
+  worktreeUnavailable?: boolean | undefined
   /** The run's branch (absent on worktree-less runs). */
   branch?: string | undefined
   /** `stat.files` from `/changes`; undefined while the answer is still loading/unknown. */
@@ -132,22 +136,30 @@ export function gitActionPolicy(state: GitActionState): GitActionBar {
   const menu: GitAction[] = []
   if (state.localHandoff && state.cliHandoff !== false) {
     // Same gate as the header's Terminal button (run-actions.ts): the engine must have let
-    // go of the session, and there must be one to resume.
-    const terminal: GitAction = !state.hasSession
+    // go of the session, and there must be one to resume. When the worktree is gone (409 from
+    // `/changes`, stored-diff mode), terminal handoff stays disabled alongside Commit/Push/PR.
+    const terminal: GitAction = state.worktreeUnavailable
       ? {
           id: 'open-terminal',
           label: 'Open in terminal',
           enabled: false,
-          reason: 'Terminal unavailable — no agent session to resume',
+          reason: `Terminal unavailable — ${NO_WORKTREE_REASON}`,
         }
-      : engineOwnsRun(state.run)
+      : !state.hasSession
         ? {
             id: 'open-terminal',
             label: 'Open in terminal',
             enabled: false,
-            reason: 'Terminal unavailable — the session is still active in the engine',
+            reason: 'Terminal unavailable — no agent session to resume',
           }
-        : { id: 'open-terminal', label: 'Open in terminal', enabled: true }
+        : engineOwnsRun(state.run)
+          ? {
+              id: 'open-terminal',
+              label: 'Open in terminal',
+              enabled: false,
+              reason: 'Terminal unavailable — the session is still active in the engine',
+            }
+          : { id: 'open-terminal', label: 'Open in terminal', enabled: true }
     menu.push(terminal)
   }
 

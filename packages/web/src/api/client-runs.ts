@@ -44,6 +44,7 @@ import type {
   Runner,
   RunsIndexResponse,
   RunsSearchResponse,
+  TaskResult,
   WorktreeEntry,
   WorktreeFileEntry,
 } from '@open-mercato/cezar-api-client'
@@ -57,6 +58,10 @@ import {
   archivedRunsResponseSchema,
   runsSearchResponseSchema,
 } from '@open-mercato/cezar-api-client/contract/runs'
+import {
+  TASK_RESULT_DIFF_MAX_CHARS,
+  taskResultSchema,
+} from '@open-mercato/cezar-api-client/contract/task-result'
 import {
   cez,
   clientForHost,
@@ -225,6 +230,26 @@ export async function getRunChanges(id: string, opts?: ReadOptions): Promise<Cha
       init(opts),
     ),
     runPath(id, '/changes'),
+  )
+}
+
+/** Read-only task result (`GET /runs/:id/result`), including the bounded diff snapshot when
+ *  `includeDiff` is set. Used as the stored-diff fallback once a task's worktree is gone. */
+export async function getRunResult(
+  id: string,
+  opts?: ReadOptions & { includeDiff?: boolean | undefined; maxChars?: number | undefined },
+): Promise<TaskResult> {
+  const includeDiff = opts?.includeDiff === true
+  const query = includeDiff
+    ? { includeDiff: '1' as const, maxChars: opts.maxChars ?? TASK_RESULT_DIFF_MAX_CHARS }
+    : {}
+  return unwrapValidated(
+    await cez.api.v1.p[':projectId'].runs[':id'].result.$get(
+      { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) }, query },
+      init(opts),
+    ),
+    runPath(id, '/result'),
+    taskResultSchema,
   )
 }
 

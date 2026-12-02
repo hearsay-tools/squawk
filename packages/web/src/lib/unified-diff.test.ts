@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { diffTotals, parseUnifiedDiff } from './unified-diff'
+import { diffStatFromChanges, diffTotals, parseUnifiedDiff, splitUnifiedDiff } from './unified-diff'
 
 const MULTI_FILE = [
   'diff --git a/src/app.ts b/src/app.ts',
@@ -146,5 +146,108 @@ describe('parseUnifiedDiff', () => {
       ].join('\n'),
     )
     expect(files[0]!.path).toBe('with "quote".txt')
+  })
+})
+
+describe('splitUnifiedDiff', () => {
+  it('splits a multi-file diff into per-file ChangedFile records with full headers for <Diff>', () => {
+    const files = splitUnifiedDiff(MULTI_FILE)
+    expect(files).toHaveLength(2)
+
+    expect(files[0]).toMatchObject({
+      path: 'src/app.ts',
+      status: 'modified',
+      adds: 2,
+      dels: 1,
+      binary: false,
+    })
+    expect(files[0]!.patch).toContain('diff --git a/src/app.ts b/src/app.ts\n')
+    expect(files[0]!.patch).toContain('--- a/src/app.ts\n+++ b/src/app.ts\n')
+    expect(files[0]!.patch).toContain('+boot(port)\n')
+    expect(files[0]!.patch).not.toContain('README.md')
+
+    expect(files[1]).toMatchObject({
+      path: 'README.md',
+      status: 'modified',
+      adds: 1,
+      dels: 0,
+      binary: false,
+    })
+    expect(files[1]!.patch).toContain('diff --git a/README.md b/README.md\n')
+    expect(files[1]!.patch).toContain('+Now with a port.\n')
+
+    expect(diffStatFromChanges(files)).toEqual({ files: 2, adds: 3, dels: 1 })
+  })
+
+  it('preserves rename lineage, added/deleted status, and marks binary entries with empty patch', () => {
+    const patch = [
+      'diff --git a/old.ts b/new.ts',
+      'similarity index 100%',
+      'rename from old.ts',
+      'rename to new.ts',
+      'diff --git a/added.md b/added.md',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/added.md',
+      '@@ -0,0 +1 @@',
+      '+hello',
+      'diff --git a/pic.png b/pic.png',
+      'Binary files a/pic.png and b/pic.png differ',
+      '',
+    ].join('\n')
+
+    const files = splitUnifiedDiff(patch)
+    expect(files).toEqual([
+      {
+        path: 'new.ts',
+        oldPath: 'old.ts',
+        status: 'renamed',
+        adds: 0,
+        dels: 0,
+        binary: false,
+        patch: 'diff --git a/old.ts b/new.ts\nsimilarity index 100%\nrename from old.ts\nrename to new.ts\n',
+      },
+      {
+        path: 'added.md',
+        status: 'added',
+        adds: 1,
+        dels: 0,
+        binary: false,
+        patch: 'diff --git a/added.md b/added.md\nnew file mode 100644\n--- /dev/null\n+++ b/added.md\n@@ -0,0 +1 @@\n+hello\n',
+      },
+      {
+        path: 'pic.png',
+        status: 'modified',
+        adds: 0,
+        dels: 0,
+        binary: true,
+        patch: '',
+      },
+    ])
+  })
+
+  it('returns an empty array for empty or non-diff input', () => {
+    expect(splitUnifiedDiff('')).toEqual([])
+    expect(splitUnifiedDiff('(no worktree — this task ran directly in the repo working tree)')).toEqual([])
+  })
+
+  it('decodes Git C-quoted octal UTF-8 escapes in stored diff paths (including binary files)', () => {
+    const patch = [
+      'diff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"',
+      '--- "a/docs/caf\\303\\251.md"',
+      '+++ "b/docs/caf\\303\\251.md"',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      'diff --git "a/art/caf\\303\\251.png" "b/art/caf\\303\\251.png"',
+      'Binary files "a/art/caf\\303\\251.png" and "b/art/caf\\303\\251.png" differ',
+      '',
+    ].join('\n')
+
+    const files = splitUnifiedDiff(patch)
+    expect(files.map((f) => ({ path: f.path, binary: f.binary }))).toEqual([
+      { path: 'docs/café.md', binary: false },
+      { path: 'art/café.png', binary: true },
+    ])
   })
 })

@@ -1,3 +1,5 @@
+import type { ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
+
 /**
  * `parseUnifiedDiff` — the review gate's reading of `GET /api/runs/:id/diff` (`git diff`
  * unified text) into per-file sections: path (with rename lineage), add/del counts, binary
@@ -26,21 +28,63 @@ export interface DiffFile {
 }
 
 const FILE_HEADER = /^diff --git /
+const OCTAL_ESCAPE = /^[0-7]{3}/
+const C_ESCAPES: Record<string, number> = {
+  a: 0x07,
+  b: 0x08,
+  f: 0x0c,
+  n: 0x0a,
+  r: 0x0d,
+  t: 0x09,
+  v: 0x0b,
+  '"': 0x22,
+  '\\': 0x5c,
+}
+const UTF8_ENCODER = new TextEncoder()
+const UTF8_DECODER = new TextDecoder('utf-8')
 
 /** `diff --git a/old b/new` → the `b/` path. Paths with spaces make the split ambiguous —
  *  this is the last resort; `+++ b/…` and `rename to` are read first where present. */
 function pathFromHeader(header: string): string {
   const rest = header.replace(FILE_HEADER, '')
+  const quotedB = rest.lastIndexOf(' "b/')
+  if (quotedB >= 0) return unquote(`"${rest.slice(quotedB + 4)}`)
   const bIndex = rest.lastIndexOf(' b/')
   if (bIndex >= 0) return unquote(rest.slice(bIndex + 3))
   return unquote(rest)
 }
 
-/** Git quotes paths with special characters (`"a/with \"quote\".txt"`). */
+/** Decode a Git C-quoted path body (octal UTF-8 byte escapes and single-char C escapes). */
+function decodeGitQuotedBody(body: string): string {
+  const bytes: number[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    if (body[i] === '\\' && i + 1 < body.length) {
+      const octal = OCTAL_ESCAPE.exec(body.slice(i + 1, i + 4))
+      if (octal) {
+        bytes.push(Number.parseInt(octal[0], 8))
+        i += 3
+        continue
+      }
+      const next = body[i + 1]!
+      const mapped = C_ESCAPES[next]
+      if (mapped !== undefined) {
+        bytes.push(mapped)
+      } else {
+        bytes.push(...UTF8_ENCODER.encode(next))
+      }
+      i += 1
+      continue
+    }
+    bytes.push(...UTF8_ENCODER.encode(body[i]!))
+  }
+  return UTF8_DECODER.decode(new Uint8Array(bytes))
+}
+
+/** Git quotes paths with special characters (`"a/with \"quote\".txt"`, `"a/caf\303\251.md"`). */
 function unquote(path: string): string {
   const trimmed = path.trim()
   if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
-    return trimmed.slice(1, -1).replace(/\\(.)/g, '$1')
+    return decodeGitQuotedBody(trimmed.slice(1, -1))
   }
   return trimmed
 }
@@ -96,37 +140,75 @@ function applyHunkLine(file: DiffFile, line: string): void {
   else if (line.startsWith('-')) file.deletions += 1
 }
 
-export function parseUnifiedDiff(text: string): DiffFile[] {
-  const files: DiffFile[] = []
-  let current: DiffFile | null = null
+interface ParsedSection {
+  file: DiffFile
+  rawLines: string[]
+}
+
+function parseSections(text: string): ParsedSection[] {
+  const sections: ParsedSection[] = []
+  let current: ParsedSection | null = null
   let inHunks = false
 
   for (const line of text.split('\n')) {
     if (FILE_HEADER.test(line)) {
-      current = newDiffFile(line)
-      files.push(current)
+      current = { file: newDiffFile(line), rawLines: [line] }
+      sections.push(current)
       inHunks = false
       continue
     }
     if (!current) continue // preamble before any file header — not a diff, ignore
+    current.rawLines.push(line)
 
     if (!inHunks) {
       if (line.startsWith('@@')) {
         inHunks = true
-        current.lines.push(line)
+        current.file.lines.push(line)
       } else {
-        applyExtendedHeaderLine(current, line)
+        applyExtendedHeaderLine(current.file, line)
       }
       continue
     }
 
-    applyHunkLine(current, line)
+    applyHunkLine(current.file, line)
   }
 
   // git ends the diff with a newline; the split leaves a trailing '' on the last file.
-  const last = files.at(-1)
-  if (last && last.lines.at(-1) === '') last.lines.pop()
-  return files
+  const last = sections.at(-1)
+  if (last) {
+    if (last.file.lines.at(-1) === '') last.file.lines.pop()
+    if (last.rawLines.at(-1) === '') last.rawLines.pop()
+  }
+  return sections
+}
+
+export function parseUnifiedDiff(text: string): DiffFile[] {
+  return parseSections(text).map((section) => section.file)
+}
+
+/**
+ * Split a multi-file unified diff into per-file `ChangedFile` entries (`DiffFileChange`-compatible)
+ * carrying full per-file `diff --git` / `---` / `+++` headers for `<Diff>` and `buildFileTree`.
+ */
+export function splitUnifiedDiff(text: string): ChangedFile[] {
+  return parseSections(text).map(({ file, rawLines }) => ({
+    path: file.path,
+    ...(file.oldPath === undefined ? {} : { oldPath: file.oldPath }),
+    status: file.status,
+    adds: file.additions,
+    dels: file.deletions,
+    binary: file.binary,
+    patch: file.binary ? '' : `${rawLines.join('\n')}\n`,
+  }))
+}
+
+/** Aggregate ± across `ChangedFile` entries for the toolbar stat in stored-snapshot mode. */
+export function diffStatFromChanges(files: readonly Pick<ChangedFile, 'adds' | 'dels'>[]): DiffStat {
+  return {
+    files: files.length,
+    adds: files.reduce((sum, file) => sum + file.adds, 0),
+    dels: files.reduce((sum, file) => sum + file.dels, 0),
+  }
 }
 
 /** Aggregate ± across files — the review banner's summary numbers. */

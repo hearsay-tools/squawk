@@ -167,6 +167,7 @@ describe('gitActionPolicy — terminal handoff (localHandoff gate)', () => {
   })
 
   it.each<[Partial<GitActionState>, string]>([
+    [{ worktreeUnavailable: true }, 'no worktree'],
     [{ hasSession: false }, 'no agent session'],
     [{ run: { status: RUN_STATUS.running } }, 'still active'],
     [{ run: { status: RUN_STATUS.queued } }, 'still active'],

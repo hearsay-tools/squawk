@@ -5,7 +5,8 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse } from '@open-mercato/cezar-api-client'
+import { queryKeys } from '@/api/queries'
+import type { ApiRun, ChangesPayload, HealthResponse, RepoResponse, TaskResult } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import type { GitActionBar } from '@/lib/git-actions'
 
@@ -807,5 +808,280 @@ describe('ChangesPane', () => {
     stubFetch({ 'GET /api/v1/runs/r1/changes': () => jsonResponse({ files: [], stat: { adds: 0, dels: 0, files: 0 } }) })
     renderPane()
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'No changes yet' })).toBeTruthy())
+  })
+})
+
+describe('stored diff fallback when /changes returns 409 (E2 slice S4)', () => {
+  const STORED_PATCH = `${CHANGES.files[0]!.patch}${CHANGES.files[1]!.patch}`
+  const HEAD_SHA = 'abcdef1234567890abcdef1234567890abcdef12'
+
+  const storedResult = (overrides: Partial<TaskResult> = {}): TaskResult => ({
+    taskId: 'r1',
+    revision: 0,
+    observedAt: RUN.createdAt,
+    source: 'stored',
+    status: RUN_STATUS.done,
+    outcome: 'completed',
+    lastExecutionOutcome: 'completed',
+    settled: true,
+    partial: false,
+    workspace: { kind: 'owned', state: 'deleted', branch: 'cez/abc12345' },
+    summary: { state: 'unavailable', reason: 'no-assistant-output' },
+    head: { state: 'deleted', reason: 'missing', sha: HEAD_SHA },
+    diff: { state: 'available', truncated: false, bytes: STORED_PATCH.length, patch: STORED_PATCH, patchTruncated: false },
+    artifacts: { state: 'available', items: [], truncated: false },
+    ...overrides,
+  })
+
+  it('renders stored diff, tree, snapshot banner with time and HEAD SHA, keeps actions disabled, and fires no /files requests', async () => {
+    const sent = stubFetch({
+      'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, status: RUN_STATUS.review, worktreePath: undefined }),
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse(storedResult()),
+    })
+    renderChangesRoute()
+
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    const banner = document.querySelector('[data-slot="stored-diff-note"]')
+    expect(banner).not.toBeNull()
+    expect(banner?.textContent).toContain('Stored snapshot')
+    expect(banner?.querySelector('[data-slot="stored-diff-summary"]')?.textContent).toContain(
+      'Worktree removed — read-only diff captured',
+    )
+    expect(banner?.querySelector('time')?.getAttribute('dateTime')).toBe(RUN.createdAt)
+    expect(banner?.querySelector('[data-slot="sha"]')?.textContent).toBe('HEAD abcdef12')
+    expect(banner?.querySelector('[data-slot="sha"]')?.getAttribute('title')).toBe(HEAD_SHA)
+    expect(banner?.querySelector('[data-slot="stored-diff-truncated"]')).toBeNull()
+
+    // Tree and aggregate stat are populated from the stored patch.
+    expect(document.querySelector('[data-slot="changes-tree"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('+5')
+    expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('−1')
+
+    // Live worktree git actions stay disabled (hasWorktree: false, including Terminal).
+    expect(toolbarAction('commit')?.disabled).toBe(true)
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    expect(toolbarAction('create-pr')?.disabled).toBe(true)
+    const more = await screen.findByRole('button', { name: 'More git actions' })
+    fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const terminalItem = await screen.findByRole('menuitem', { name: 'Open in terminal' })
+    expect(terminalItem.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.keyDown(terminalItem, { key: 'Escape' })
+
+    // Stored mode omits line notes even at review status and fires zero /files requests.
+    expect(screen.queryByRole('button', { name: /Add a note/ })).toBeNull()
+    const previewToggle = document.querySelector<HTMLButtonElement>('[data-slot="markdown-preview-toggle"]')
+    expect(previewToggle).not.toBeNull()
+    fireEvent.click(previewToggle!)
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-markdown-preview"]')).not.toBeNull())
+    expect(sent.some((request) => request.path.includes('/files'))).toBe(false)
+  })
+
+  it.each([
+    { label: 'diff.truncated', diff: { state: 'available' as const, truncated: true, bytes: STORED_PATCH.length, patch: STORED_PATCH, patchTruncated: false } },
+    { label: 'diff.patchTruncated', diff: { state: 'available' as const, truncated: false, bytes: STORED_PATCH.length, patch: STORED_PATCH, patchTruncated: true } },
+  ])('shows the truncation badge in the snapshot banner when $label is true', async ({ diff }) => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({ head: { state: 'deleted', reason: 'missing' }, diff })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() => expect(document.querySelector('[data-slot="stored-diff-truncated"]')).not.toBeNull())
+    const banner = document.querySelector('[data-slot="stored-diff-note"]')
+    expect(banner?.textContent).toContain('Truncated')
+    expect(banner?.querySelector('[data-slot="sha"]')).toBeNull()
+  })
+
+  it('renders an empty stored snapshot with banner and neutral message', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: 0, patch: '', patchTruncated: false },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes recorded in stored snapshot' })).toBeTruthy(),
+    )
+    expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull()
+  })
+
+  it('keeps "No changes to show" when no stored diff is available', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed before E2' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          source: 'live',
+          diff: { state: 'deleted', reason: 'missing' },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes to show' })).toBeTruthy(),
+    )
+    expect(document.querySelector('[data-slot="stored-diff-note"]')).toBeNull()
+  })
+
+  it('renders stored diff inside ChangesPane (split workbench) and supports revealRef', async () => {
+    const scrollIntoView = vi.fn()
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      stubFetch({
+        'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+        'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () => jsonResponse(storedResult()),
+      })
+      const revealRef: { current: ((path: string) => boolean) | null } = { current: null }
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter>
+            <ChangesPane run={{ ...RUN, worktreePath: undefined }} revealRef={revealRef} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+      expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull()
+      let revealed: boolean | undefined
+      act(() => { revealed = revealRef.current?.('src/util/a.ts') })
+      expect(revealed).toBe(true)
+    } finally {
+      HTMLElement.prototype.scrollIntoView = realScrollIntoView
+    }
+  })
+
+  it('refetches the stored diff when executionRevision or snapshotId updates on a mounted ChangesPane', async () => {
+    const rev1Patch = 'diff --git a/v1.ts b/v1.ts\n--- /dev/null\n+++ b/v1.ts\n@@ -0,0 +1 @@\n+first\n'
+    const rev2Patch = 'diff --git a/v2.ts b/v2.ts\n--- /dev/null\n+++ b/v2.ts\n@@ -0,0 +1 @@\n+second\n'
+    let activePatch = rev1Patch
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: activePatch.length, patch: activePatch, patchTruncated: false },
+        })),
+    })
+    const client = createQueryClient()
+    const runV1: ApiRun = { ...RUN, worktreePath: undefined, executionRevision: 0 }
+    const runV2: ApiRun = { ...RUN, worktreePath: undefined, executionRevision: 1 }
+    const view = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChangesPane run={runV1} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="v1.ts"]')).not.toBeNull())
+    activePatch = rev2Patch
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChangesPane run={runV2} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="v2.ts"]')).not.toBeNull())
+  })
+
+  it('uses neutral banner wording in Changes when the fallback result does not confirm worktree deletion', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'git diff refused' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          source: 'live',
+          workspace: { kind: 'owned', state: 'available', branch: 'cez/abc12345' },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() => expect(document.querySelector('[data-slot="stored-diff-note"]')).not.toBeNull())
+    const summary = document.querySelector('[data-slot="stored-diff-summary"]')?.textContent
+    expect(summary).toContain('Read-only diff captured')
+    expect(summary).not.toContain('Worktree removed')
+  })
+
+  it('selects stored stats instead of retained live /changes stats after a 409 refetch, including empty snapshots', async () => {
+    const oneLinePatch = 'diff --git a/only.ts b/only.ts\n--- /dev/null\n+++ b/only.ts\n@@ -0,0 +1 @@\n+one\n'
+    let changesStatus: 'live' | 'refused' = 'live'
+    let storedPatch = oneLinePatch
+    stubFetch({
+      'GET /api/v1/runs/r1/changes': () =>
+        changesStatus === 'live'
+          ? jsonResponse(CHANGES)
+          : jsonResponse({ error: 'no worktree — reclaimed' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          diff: { state: 'available', truncated: false, bytes: storedPatch.length, patch: storedPatch, patchTruncated: false },
+        })),
+    })
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <Routes>
+            <Route path="/tasks/:id/changes" element={<TaskChangesRoute />} />
+          </Routes>
+          <Toaster />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('+5'))
+    expect(document.querySelector('[data-slot="changes-stat"]')?.textContent).toContain('−1')
+
+    // Refetch fails with 409 while TanStack Query retains earlier `changes.data`: toolbar must show stored stat (+1 −0).
+    changesStatus = 'refused'
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.runs.changes('r1') })
+    })
+    await waitFor(() => expect(document.querySelector('[data-slot="diff-file"][data-path="only.ts"]')).not.toBeNull())
+    await waitFor(() => {
+      const text = document.querySelector('[data-slot="changes-stat"]')?.textContent ?? ''
+      expect(text).toContain('+1')
+      expect(text).not.toContain('+5')
+    })
+
+    // An empty stored snapshot must also clear the stale live stat instead of falling back to retained changes.data.
+    storedPatch = ''
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: queryKeys.runs.all })
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes recorded in stored snapshot' })).toBeTruthy(),
+    )
+    expect(document.querySelector('[data-slot="changes-stat"]')).toBeNull()
+  })
+
+  it('keeps Open in terminal enabled when /changes returns a 409 Git error on an existing worktree', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, status: RUN_STATUS.done }),
+      'GET /api/v1/runs/r1/changes': () => jsonResponse({ error: 'git diff exceeded 32 MiB output limit' }, 409),
+      'GET /api/v1/runs/r1/result?includeDiff=1&maxChars=200000': () =>
+        jsonResponse(storedResult({
+          source: 'live',
+          workspace: { kind: 'owned', state: 'available', branch: 'cez/abc12345' },
+          diff: { state: 'unavailable', reason: 'unreadable', detail: 'diff exceeded 32 MiB' },
+        })),
+    })
+    renderChangesRoute()
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 2, name: 'No changes to show' })).toBeTruthy(),
+    )
+    expect(toolbarAction('commit')?.disabled).toBe(true)
+    expect(toolbarAction('push')?.disabled).toBe(true)
+    expect(toolbarAction('create-pr')?.disabled).toBe(true)
+
+    const more = await screen.findByRole('button', { name: 'More git actions' })
+    fireEvent.pointerDown(more, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const terminalItem = await screen.findByRole('menuitem', { name: 'Open in terminal' })
+    expect(terminalItem.getAttribute('aria-disabled')).toBeNull()
+    fireEvent.keyDown(terminalItem, { key: 'Escape' })
   })
 })

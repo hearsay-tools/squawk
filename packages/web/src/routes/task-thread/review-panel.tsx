@@ -2,6 +2,7 @@ import { EyeIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { ApiRun, RunStatus } from '@open-mercato/cezar-api-client'
+import { runResultVersion } from '@/api/queries'
 import { TwinkleBackdrop } from '@/components/centered-state'
 import { RunDiff } from '@/components/run-diff'
 
@@ -59,7 +60,7 @@ export function ReviewPanel({
   return (
     <section data-slot="review-panel" aria-label="Review the changes" className="flex flex-col gap-2.5">
       <ReviewGateBanner run={run} projectId={projectId} onResolved={onResolved} />
-      {showDiff ? <RunDiff runId={run.id} projectId={projectId} /> : null}
+      {showDiff ? <RunDiff runId={run.id} projectId={projectId} resultVersion={runResultVersion(run)} /> : null}
     </section>
   )
 }
