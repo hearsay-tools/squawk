@@ -165,6 +165,40 @@ describe('AgentBrowser failure bundles (#408)', () => {
     expect(existsSync(join(retry, 'layout.json'))).toBe(false)
   }, 30_000) // bound: several real Node processes import jsdom and execute the page probes.
 
+  it('a test that watches a live topic gets live-topics.json; the next test starts without the watch', () => {
+    const { browser, commands, failures } = open()
+    const trace = join(failures, '..', 'live-trace.ndjson')
+    writeFileSync(`${trace}.1`, [
+      { seq: 1, event: 'attach', topic: 'home:recovery', client: 1 },
+      { seq: 2, event: 'attach', topic: 'health', client: 1 },
+    ].map(line => JSON.stringify(line)).join('\n') + '\n')
+    writeFileSync(trace, [
+      { seq: 4, event: 'snapshot-sent', topic: 'home:recovery', client: 1 },
+      { seq: 3, event: 'publish', topic: 'home:recovery', sent: [], held: [1] },
+    ].map(line => JSON.stringify(line)).join('\n') + '\n{"seq":5,"topic":"home:rec')
+    // Port 1 refuses: the REST read is recorded as an error, never thrown over the failure.
+    const restUrl = 'http://127.0.0.1:1/api/v1/home/recovery'
+    browser.watchLiveTopic({ topic: 'home:recovery', restUrl, traceFile: trace })
+    const bundle = browser.captureTestFailure([new Error('banner never showed')])!
+    const [evidence] = JSON.parse(readFileSync(join(bundle, 'live-topics.json'), 'utf8')) as Array<Record<string, unknown>>
+    expect(evidence).toMatchObject({ topic: 'home:recovery', restUrl, rest: { error: expect.any(String) }, page: expect.any(Object) })
+    expect((evidence!.trace as { lines: Array<{ seq: number }> }).lines.map(line => line.seq)).toEqual([1, 3, 4])
+    expect(commands().some(command => command[0] === 'eval' && command[1]!.includes(JSON.stringify(restUrl)))).toBe(true)
+    expect(JSON.parse(readFileSync(join(bundle, 'probe.json'), 'utf8')).error).toContain('banner never showed')
+
+    beginFailureTest({ spec: 'quick-list', test: 'next test' })
+    const next = browser.captureTestFailure([new Error('unrelated')])!
+    expect(existsSync(join(next, 'live-topics.json'))).toBe(false)
+  })
+
+  it('a watched topic without a trace file says the server ran without the trace', () => {
+    const { browser, failures } = open()
+    browser.watchLiveTopic({ topic: 'health', restUrl: 'http://127.0.0.1:1/api/v1/health', traceFile: join(failures, 'none.ndjson') })
+    const bundle = browser.captureTestFailure([new Error('x')])!
+    const [evidence] = JSON.parse(readFileSync(join(bundle, 'live-topics.json'), 'utf8')) as Array<{ trace: { error: string } }>
+    expect(evidence!.trace.error).toMatch(/without HSQ_LIVE_TRACE/)
+  })
+
   it('a failed layout read is evidence and never replaces the original assertion', () => {
     const { browser } = open(undefined, true)
     beginFailureTest({ spec: 'quick-list', test: 'closed page' })

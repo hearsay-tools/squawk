@@ -14,6 +14,7 @@ import {
   type TopicPublisher,
   type WsUpgradeVerdict,
 } from './ws.ts';
+import type { LiveTrace, LiveTraceEvent, LiveTraceFields } from './live-trace.ts';
 
 /** Hang guard for the waits below: each ends the moment its condition holds, so the bound only ends a hang. */
 const HANG_GUARD_MS = 15_000;
@@ -80,12 +81,13 @@ async function boot(
   verify: (req: IncomingMessage) => WsUpgradeVerdict = () => ({ trusted: true }),
   heartbeatMs?: number,
   topicOptions?: TopicOptions,
+  trace?: LiveTrace,
 ): Promise<{ base: string; url: string }> {
   const server = createServer((_req, res) => {
     res.statusCode = 404;
     res.end();
   });
-  const hub = createSocketHub(heartbeatMs === undefined ? {} : { heartbeatMs });
+  const hub = createSocketHub({ ...(heartbeatMs === undefined ? {} : { heartbeatMs }), trace });
   hub.registerTopic('ticker', publisher, topicOptions);
   attachUpgradeRouter(server, [socketHubRoute(hub, verify)]);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -167,6 +169,39 @@ describe('createSocketHub', () => {
     expect(await client.next()).toEqual({ type: 'event', topic: 'ticker', data: { n: 0 } });
     expect(await client.next()).toEqual({ type: 'event', topic: 'ticker', data: { n: 1 } });
     client.ws.close();
+  });
+
+  it('traces attach, snapshot and publish in the order they happened', async () => {
+    const records: Array<{ event: LiveTraceEvent; topic: string } & LiveTraceFields> = [];
+    let closed = 0;
+    const trace: LiveTrace = {
+      record: (event, topic, fields = {}) => { records.push({ event, topic, ...fields }); },
+      close: async () => { closed += 1; },
+    };
+    const { publisher, releases, state } = makeDeferredTopic();
+    const { url } = await boot(publisher, undefined, undefined, undefined, trace);
+    const client = await connect(url);
+
+    client.send({ type: 'subscribe', topic: 'ticker' });
+    await vi.waitFor(() => expect(releases).toHaveLength(1), { timeout: HANG_GUARD_MS });
+    state.publish?.({ n: 1 });
+    releases[0]!.resolve({ n: 0 });
+    expect(await client.next()).toEqual({ type: 'event', topic: 'ticker', data: { n: 0 } });
+    expect(await client.next()).toEqual({ type: 'event', topic: 'ticker', data: { n: 1 } });
+    client.send({ type: 'unsubscribe', topic: 'ticker' });
+    await vi.waitFor(() => expect(records.at(-1)?.event).toBe('detach'), { timeout: HANG_GUARD_MS });
+
+    const id = records[0]!.client!;
+    expect(records).toEqual([
+      { event: 'attach', topic: 'ticker', client: id },
+      { event: 'snapshot-start', topic: 'ticker', client: id },
+      { event: 'publish', topic: 'ticker', data: { n: 1 }, sent: [], held: [id] },
+      { event: 'snapshot-sent', topic: 'ticker', client: id, data: { n: 0 }, released: 1 },
+      { event: 'detach', topic: 'ticker', client: id },
+    ]);
+    client.ws.close();
+    hubs.splice(0).forEach(hub => hub.close());
+    expect(closed).toBe(1);
   });
 
   it('delivers a held publish when the subscribe snapshot fails', async () => {

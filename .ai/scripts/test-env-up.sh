@@ -135,6 +135,9 @@ export CEZ_DRY_RUN=1 HSQ_DRY_RUN=1
 # developer's real ~/.cezar. Kept stable (not per-boot) so the reuse path
 # attaches to the same workspace the running instance was booted with.
 export CEZ_HOME="$QA_DIR/cez-home" HSQ_HOME="$QA_DIR/cez-home"
+# The opt-in live-topic trace: a cockpit e2e failure bundle reads the hub's recent attach,
+# snapshot and publish lines for each topic a test watches (packages/web/e2e/live-topics.ts).
+export HSQ_LIVE_TRACE="$QA_DIR/live-trace.ndjson"
 node "$REPO_ROOT/scripts/test-install-marker.mjs" "$CEZ_HOME"
 
 FORCE=0
