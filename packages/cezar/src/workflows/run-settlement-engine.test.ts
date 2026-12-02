@@ -372,9 +372,65 @@ describe('successful run settlement on the engine', () => {
         await waitForProduct(manager, store, () => !manager.isActive(record.id));
         await fixtureWorkSettled(root);
         expect(store.getRun(record.id)?.status).toBe(RUN_STATUS.cancelled);
+        expect(store.getRun(record.id)?.stopping).toBeUndefined();
         expect(store.getRun(record.id)?.executionEnded?.revision).toBe(0);
         expect(events).toHaveLength(1);
         expect(events[0]).toMatchObject({ runId: record.id, revision: 0, status: RUN_STATUS.cancelled, settled: true });
+      } finally {
+        stop();
+      }
+    });
+
+    it('emits run.execution-ended exactly once with settled: true on active run completion (#dropActive + status listener)', async () => {
+      const record = manager.startRun(f.SINGLE_STEP, { task: 'complete normally', runner: 'claude', worktree: false });
+      const { events, stop } = collectEnded(record.id);
+      try {
+        await waitForProduct(manager, store, () => store.getRun(record.id)?.status === RUN_STATUS.done && !manager.isActive(record.id));
+        await fixtureWorkSettled(root);
+        expect(store.getRun(record.id)?.executionEnded?.revision).toBe(0);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: record.id, revision: 0, status: RUN_STATUS.done, settled: true });
+      } finally {
+        stop();
+      }
+    });
+
+    it('emits settled: false when a waiting session closes and exactly one settled: true on later sessionless Finish', async () => {
+      let fail!: (error: Error) => void;
+      let started = false;
+      runnerHook.runner = {
+        backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
+        startSession: (_spec, onEvent) => {
+          started = true;
+          queueMicrotask(() => onEvent?.({ type: 'session', sessionId: 'sess-hold', resumed: false }));
+          return {
+            open: true,
+            result: new Promise<AgentRunResult>((_resolve, reject) => { fail = reject; }),
+            sendMessage: () => true, sendAgentMessage: () => false,
+            end: () => {}, interrupt: () => {},
+            discardQueuedMessages: () => {}, holdsHumanInput: () => false,
+          };
+        },
+      };
+      const record = manager.startRun(f.SINGLE_STEP, { task: 'hold then finish', runner: 'claude', worktree: false });
+      f.currentId = record.id;
+      const { events, stop } = collectEnded(record.id);
+      try {
+        await waitForProduct(manager, store, () => started);
+        const reset = Math.floor(Date.now() / 1000) + 3600;
+        fail(new Error(`Claude AI usage limit reached|${reset}`));
+        await waitForProduct(manager, store, () => !!store.getRun(record.id)?.autoResumeAt && !manager.isActive(record.id));
+        await fixtureWorkSettled(root);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ runId: record.id, revision: 0, status: RUN_STATUS.waiting, settled: false });
+
+        expect(manager.finish(record.id)).toBe(true);
+        await waitForProduct(manager, store, () => store.getRun(record.id)?.status === RUN_STATUS.done);
+        await fixtureWorkSettled(root);
+        expect(events.filter(event => event.settled)).toHaveLength(1);
+        expect(events).toHaveLength(2);
+        expect(events[1]).toMatchObject({ runId: record.id, revision: 0, status: RUN_STATUS.done, settled: true });
       } finally {
         stop();
       }

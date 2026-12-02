@@ -66,7 +66,7 @@ import type { ContentBlock } from '../core/agent-runner.ts';
 import type { ToolActivityFeed, ToolActivityTracker } from '../activity/tool-activity.ts';
 import * as queuedRevival from './run/queued-revival.ts';
 import { isTerminalStatus } from './run/task-execution-ended.ts';
-import type { RunUpdateSource } from '../runs/lifecycle.ts';
+import type { RunStatusCause, RunUpdateSource } from '../runs/lifecycle.ts';
 import { type QueuedMessage, type RunRecord, type RunStore, type StepState } from '../runs/store.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../runs/run-claims-topic.ts';
 import type { RunWrites } from '../runs/ports.ts';
@@ -142,11 +142,17 @@ export class RunManager {
     else this.#modules.familyReconciler.onDelegationRun(this.#store.getRun(run.id) ?? run, source);
   };
 
+  /** Last non-worker `run.execution-ended` emission per run, preventing duplicate publishes for the same execution state. */
+  readonly #lastPublishedExecutionEnd = new Map<string, { revision: number; settled: boolean }>();
+
   /** A run that ended releases its memory (hearsay-tools/squawk#2064); so does a deleted one. */
   readonly #releaseEndedRunMemory = (run: RunRecord): void => {
     this.#modules.memory.releaseIfEnded(run.id, () => this.#store.getRun(run.id), () => this.isActive(run.id));
   };
-  readonly #releaseDeletedRunMemory = (runId: string): void => { this.#modules.memory.release(runId); };
+  readonly #releaseDeletedRunMemory = (runId: string): void => {
+    this.#lastPublishedExecutionEnd.delete(runId);
+    this.#modules.memory.release(runId);
+  };
   /** This manager's lifecycle subscriptions; dispose removes them. */
   readonly #unsubscribeLifecycle: Array<() => void> = [];
 
@@ -273,7 +279,7 @@ export class RunManager {
         'run.deleted': ({ runId }) => this.#modules.familyReconciler.onRunDeleted(runId),
       }),
       this.#store.lifecycle.subscribe({
-        'run.attention-changed': ({ run, before, source }) => this.#onNonWorkerAttentionChanged(run, before, source),
+        'run.status-changed': ({ run, from, to, exit }) => this.#onNonWorkerStatusChanged(run, from, to, exit),
       }),
       this.#store.lifecycle.subscribe({
         'run.created': ({ run }) => this.#releaseEndedRunMemory(run),
@@ -330,6 +336,7 @@ export class RunManager {
       state.liveSession.clearRepoRootRelease();
     }
     this.#modules.autoResumeScheduler.dispose();
+    this.#lastPublishedExecutionEnd.clear();
     this.#active.clear();
     this.#modules.line.dispose();
     this.#modules.memory.dispose();
@@ -508,8 +515,8 @@ export class RunManager {
 
   /** Non-worker terminal transitions that bypass `#dropActive` (queued/no-session cancel, sessionless
    *  Finish, hold withdrawal, pre-`#activate` failures): write the marker and publish once. */
-  #onNonWorkerAttentionChanged(run: RunRecord, before: Readonly<RunRecord>, source?: RunUpdateSource): void {
-    if (source === 'conflict' || isTerminalStatus(before.status) || !isTerminalStatus(run.status)) return;
+  #onNonWorkerStatusChanged(run: RunRecord, from: RunRecord['status'], to: RunRecord['status'], exit: RunStatusCause): void {
+    if (exit === 'conflict' || isTerminalStatus(from) || !isTerminalStatus(to)) return;
     this.#finishNonWorkerExecution(run.id);
   }
 
@@ -521,10 +528,14 @@ export class RunManager {
     if (run.status === 'queued' || run.status === 'running' || run.stopping) return;
     if (this.#store.claims.writeRefusal(runId)) return;
     const revision = run.executionRevision ?? 0;
-    if (run.executionEnded?.revision !== revision) {
+    const settled = isTerminalStatus(run.status);
+    const previous = this.#lastPublishedExecutionEnd.get(runId);
+    if (previous && previous.revision === revision && previous.settled === settled) return;
+    if (run.executionEnded?.revision !== revision || (settled && previous && !previous.settled)) {
       this.#store.updateRun(runId, { executionEnded: { revision, at: new Date().toISOString() } });
     }
     this.#store.persistence.flush();
+    this.#lastPublishedExecutionEnd.set(runId, { revision, settled });
     this.#store.publishExecutionEnded(runId);
   }
 

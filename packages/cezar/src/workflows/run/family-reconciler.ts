@@ -66,7 +66,16 @@ export class FamilyReconciler {
     }
     this.host.reapTerminalScratch(runId);
     if (current.delegation && current.delegation.role !== 'invalid') {
-      for (const id of settledRunFamilies(this.context.store, current)) this.host.reconcileWorkerWaits(id);
+      const reconciled = new Set<string>();
+      for (const id of settledRunFamilies(this.context.store, current)) {
+        reconciled.add(id);
+        this.host.reconcileWorkerWaits(id);
+      }
+      // Then every other family still in memory (hearsay-tools/cezarion#779), skipping families
+      // already reconciled above so a failed checkpoint retries via its timer instead of firing twice.
+      for (const rootId of this.liveFamilyRootIds()) {
+        if (!reconciled.has(rootId)) this.host.reconcileWorkerWaits(rootId);
+      }
     }
     this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(current, () => this.context.store.queries.listRuns()));
   };
@@ -147,15 +156,20 @@ export class FamilyReconciler {
     return [...(root ? [root] : []), ...this.context.store.queries.listWorkersOf(rootId)];
   }
 
-  /** Every member of every family with a live member, each once: the families the store holds
-   *  in memory (#779), which is where every delegation sweep that is not about one family looks. */
-  liveFamilyMembers(): RunRecord[] {
+  /** Family roots with at least one member held in memory (hearsay-tools/cezarion#779). */
+  private liveFamilyRootIds(): Set<string> {
     const roots = new Set<string>();
     for (const run of this.context.store.queries.listRuns()) {
       if (run.delegation?.role === 'root') roots.add(run.id);
       else if (run.delegation?.role === 'worker') roots.add(run.delegation.parentRunId);
     }
-    return [...roots].flatMap(rootId => this.familyMembers(rootId));
+    return roots;
+  }
+
+  /** Every member of every family with a live member, each once: the families the store holds
+   *  in memory (#779), which is where every delegation sweep that is not about one family looks. */
+  liveFamilyMembers(): RunRecord[] {
+    return [...this.liveFamilyRootIds()].flatMap(rootId => this.familyMembers(rootId));
   }
 
   /**
