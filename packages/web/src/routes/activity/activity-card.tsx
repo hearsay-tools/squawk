@@ -95,7 +95,7 @@ const WORKER_ROW_CLASS = {
 } as const
 
 function WorkerTitleLink({ to, title, global }: { to: string; title: string; global: boolean }) {
-  const cls = 'relative z-[1] hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-11 max-md:items-center'
+  const cls = 'relative z-[1] hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
   return global ? <RouterLink to={to} className={cls}>{title}</RouterLink> : <Link to={to} className={cls}>{title}</Link>
 }
 
@@ -201,7 +201,7 @@ function Workers(props: Omit<CardProps, 'narrow' | 'motion'> & { motion: MotionS
   return <ActivityWorkers {...props} />
 }
 
-const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-11 max-md:items-center'
+const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
 
 /** Pointer and focus handlers that report the card to the board's wait highlight. Focus moving
  *  between two elements of one card keeps the card. */

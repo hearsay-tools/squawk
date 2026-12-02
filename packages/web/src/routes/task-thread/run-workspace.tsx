@@ -271,7 +271,7 @@ export function BranchCopy({ branch }: { branch: string }) {
         type="button"
         aria-label={copied ? 'Copied branch name' : 'Copy branch name'}
         onClick={() => void copy()}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-sm px-2 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground md:min-h-8"
+        className="inline-flex min-h-tap shrink-0 items-center gap-1 rounded-sm px-2 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground md:min-h-8"
       >
         <CopyIcon className="size-3.5" aria-hidden="true" />
         <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>

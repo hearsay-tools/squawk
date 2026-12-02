@@ -30,7 +30,7 @@ export function ParentTaskLink({ id }: { id: string }) {
         aria-label={`Parent task ${id}`}
         title={`Parent · ${title}`}
         data-slot="parent-task-link"
-        className="flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:text-foreground"
+        className="flex min-h-tap min-w-0 max-w-full items-center gap-2 rounded-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:text-foreground"
       >
         <ArrowUpIcon aria-hidden className="h-[1.2cap] w-auto shrink-0" />
         <span className="shrink-0">Parent</span>

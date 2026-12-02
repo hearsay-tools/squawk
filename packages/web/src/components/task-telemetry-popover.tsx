@@ -45,7 +45,7 @@ export function TaskTelemetryPopover({
           aria-expanded={open}
           aria-label={`Usage and telemetry for ${model.title}`}
           className={cn(
-            'inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-muted-foreground tabular-nums transition-colors hover:border-control-border hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:min-h-11 max-md:px-2.5',
+            'inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-muted-foreground tabular-nums transition-colors hover:border-control-border hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:min-h-tap max-md:px-2.5',
             open && 'border-accent-strong bg-accent-strong/10 text-foreground',
             className,
           )}

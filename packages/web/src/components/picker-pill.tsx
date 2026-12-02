@@ -293,7 +293,7 @@ export function PickerPill({
     if (searchRef.current && document.activeElement === searchRef.current) event.preventDefault()
   }
 
-  const presentation = icon ? ' h-9 touch:h-11 gap-2 rounded-lg border-border px-3 text-foreground' : ''
+  const presentation = icon ? ' h-9 touch:h-tap gap-2 rounded-lg border-border px-3 text-foreground' : ''
   const fullLabel = pillFullLabel({ fieldLabel, ariaLabel, label, options, value })
   const explanation = pillExplanation({ readOnly, disabled, hint, disabledHint })
   const title = pillTitle({ fieldLabel, fullLabel, explanation })
@@ -346,7 +346,7 @@ export function PickerPill({
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent ref={contentRef} align="start" data-testid={`${slot}-menu`}>
         {searchPlaceholder ? (
-          <div data-slot="picker-search" className="mbe-1 flex min-h-11 min-w-56 items-center gap-2 border-b border-border px-2">
+          <div data-slot="picker-search" className="mbe-1 flex min-h-tap min-w-56 items-center gap-2 border-b border-border px-2">
             <SearchIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <input
               ref={searchRef}
@@ -370,7 +370,7 @@ export function PickerPill({
                   event.stopPropagation()
                 }
               }}
-              className="h-11 w-0 min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted-foreground"
+              className="h-tap w-0 min-w-0 flex-1 bg-transparent text-sm placeholder:text-muted-foreground"
             />
           </div>
         ) : null}
@@ -380,7 +380,7 @@ export function PickerPill({
               key={option.value}
               value={option.value}
               disabled={choicesDisabled}
-              className={cn('gap-2.5', searchPlaceholder && 'min-h-11')}
+              className={cn('gap-2.5', searchPlaceholder && 'min-h-tap')}
               onPointerMove={retainSearchFocus}
               onPointerLeave={retainSearchFocus}
               onKeyDown={(event) => {

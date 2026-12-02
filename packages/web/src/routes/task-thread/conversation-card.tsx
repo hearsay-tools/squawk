@@ -44,7 +44,7 @@ const CONVERSATION_SURFACE = {
 } as const
 
 const conversationLinkClass =
-  'inline-flex min-h-11 max-w-full items-center break-words underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'inline-flex min-h-tap max-w-full items-center break-words underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 export function WorkerConversationGroup({
   block,
@@ -168,7 +168,7 @@ function BatchRecipients({ messages, peer, runId, taskTitles }: {
         const status = conversationStatusLabel(message)
         const sentAt = message.createdAt ?? message.recordedAt
         return (
-          <li key={message.id} className="flex min-h-11 min-w-0 flex-wrap items-center gap-2">
+          <li key={message.id} className="flex min-h-tap min-w-0 flex-wrap items-center gap-2">
             <Counterpart id={message.recipientRunId} peer={peer} taskTitles={taskTitles}>
               {view => <CounterpartLink view={view} to={`/tasks/${message.recipientRunId}`} label={`${view.title}${status ? ` — ${status}` : ''}`} />}
             </Counterpart>
@@ -203,7 +203,7 @@ function ConversationBody({ batch }: { batch: WorkerConversationBatch }) {
       setOpen(next)
     }} className="min-w-0">
       <CollapsibleTrigger type="button" data-slot="conversation-body-toggle"
-        className="group/body inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-md px-2 text-start text-xs font-medium text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/40 [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        className="group/body inline-flex min-h-tap min-w-tap items-center gap-1.5 rounded-md px-2 text-start text-xs font-medium text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/40 [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-[state=open]/body:rotate-90" />
         {open ? 'Hide message' : 'Show message'}
       </CollapsibleTrigger>
@@ -257,7 +257,7 @@ function ConversationReference({
 function ConversationInspectDetails({ batch, heading }: { batch: WorkerConversationBatch; heading: string }) {
   return (
     <Collapsible data-slot="conversation-details" className="group/details">
-      <CollapsibleTrigger type="button" className="inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-muted-foreground hover:bg-background/40 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+      <CollapsibleTrigger type="button" className="inline-flex min-h-tap min-w-tap items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-muted-foreground hover:bg-background/40 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-data-[state=open]/details:rotate-90" />
         Details
       </CollapsibleTrigger>

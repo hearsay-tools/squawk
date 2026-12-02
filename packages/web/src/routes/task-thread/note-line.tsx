@@ -40,7 +40,7 @@ export function NoteLine({ note }: { note: ThreadNote }) {
           </span>
           <CollapsibleTrigger
             data-slot="note-details-toggle"
-            className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11 max-md:min-w-11 max-md:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center"
+            className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap max-md:min-w-tap max-md:justify-center pointer-coarse:min-h-tap pointer-coarse:min-w-tap pointer-coarse:justify-center"
           >
             <ChevronRightIcon
               aria-hidden="true"

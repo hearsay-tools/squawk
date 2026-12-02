@@ -140,7 +140,7 @@ function ReportsShelf() {
           placeholder="Search reports or source tasks…"
           value={q}
           onChange={event => search(event.target.value)}
-          className="h-10 w-full rounded-lg border-border bg-card pl-9 text-sm max-md:h-11"
+          className="h-10 w-full rounded-lg border-border bg-card pl-9 text-sm max-md:h-tap"
         />
       </div>
 

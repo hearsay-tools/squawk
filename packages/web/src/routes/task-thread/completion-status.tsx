@@ -126,7 +126,7 @@ function CompletionStrip({ blocks }: { blocks: Block[] }) {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(value => !value)}
-        className="flex min-h-11 w-full items-center gap-2 px-4 text-start text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+        className="flex min-h-tap w-full items-center gap-2 px-4 text-start text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
       >
         {first.pending
           ? <RefreshCwIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />

@@ -202,7 +202,7 @@ export const UserBubble = memo(function UserBubble({
             type="button"
             onClick={() => setEditing(false)}
             disabled={busy}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             Cancel
           </button>
@@ -210,7 +210,7 @@ export const UserBubble = memo(function UserBubble({
             type="button"
             onClick={() => void save()}
             disabled={busy}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm bg-action px-2 text-xs font-semibold text-action-foreground hover:brightness-[0.96] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-sm bg-action px-2 text-xs font-semibold text-action-foreground hover:brightness-[0.96] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             {busy ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : 'Save'}
           </button>
@@ -233,7 +233,7 @@ export const UserBubble = memo(function UserBubble({
               aria-label={editLabel}
               onClick={startEditing}
               disabled={busy}
-              className="inline-flex size-11 items-center justify-center rounded-sm text-soft-foreground hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="inline-flex size-tap items-center justify-center rounded-sm text-soft-foreground hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <SquarePenIcon className="size-3.5" />
             </button>
@@ -244,7 +244,7 @@ export const UserBubble = memo(function UserBubble({
               aria-label={removeLabel}
               onClick={() => void remove()}
               disabled={busy}
-              className="inline-flex size-11 items-center justify-center rounded-sm text-soft-foreground hover:bg-background hover:text-danger focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="inline-flex size-tap items-center justify-center rounded-sm text-soft-foreground hover:bg-background hover:text-danger focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <Trash2Icon className="size-3.5" />
             </button>
@@ -272,7 +272,7 @@ export const UserBubble = memo(function UserBubble({
                 href={resolveApiUrl(url)}
                 download
                 data-slot="user-file"
-                className="inline-flex min-h-11 min-w-11 max-w-[220px] items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                className="inline-flex min-h-tap min-w-tap max-w-[220px] items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
               >
                 <PaperclipIcon aria-hidden="true" className="size-3.5 shrink-0" />
                 <span className="truncate">{url.split('/').pop()}</span>
@@ -291,7 +291,7 @@ export const UserBubble = memo(function UserBubble({
 })
 
 const REPLY_ACTION_CLASS =
-  'inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-sm px-2 text-xs font-medium text-soft-foreground hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
+  'inline-flex h-tap min-w-tap items-center justify-center gap-1 rounded-sm px-2 text-xs font-medium text-soft-foreground hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
 
 const STREAMDOWN_CHROME = [
   '[data-streamdown="code-block-actions"]',

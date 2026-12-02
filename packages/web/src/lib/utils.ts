@@ -6,9 +6,11 @@ import { extendTailwindMerge } from 'tailwind-merge'
  * shadow *color* and let it coexist with `shadow-md` instead of overriding it. Teaching it the extra
  * step keeps "last utility wins" true for shadows too.
  * The radius scale needs no extension: sm/md/lg/xl are all stock names.
+ * The spacing scale gains `tap`, the touch-target size (`min-h-tap`, `size-tap`), so a call site's
+ * `h-10` still replaces a primitive's `h-tap` instead of both landing on the element.
  */
 const twMerge = extendTailwindMerge({
-  extend: { classGroups: { shadow: ['shadow-modal'] } },
+  extend: { classGroups: { shadow: ['shadow-modal'] }, theme: { spacing: ['tap'] } },
 })
 
 /** Join conditional class names, letting later Tailwind utilities win over earlier conflicting ones. */

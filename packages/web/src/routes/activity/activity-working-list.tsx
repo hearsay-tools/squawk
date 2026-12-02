@@ -96,11 +96,11 @@ function WorkingRow({
         <div className="flex min-w-0 items-center gap-2">
           <h3 className="min-w-0 truncate text-[13px] font-semibold text-foreground">
             {global ? (
-              <RouterLink to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-11 max-md:items-center">
+              <RouterLink to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
                 {task.title}
               </RouterLink>
             ) : (
-              <Link to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-11 max-md:items-center">
+              <Link to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
                 {task.title}
               </Link>
             )}

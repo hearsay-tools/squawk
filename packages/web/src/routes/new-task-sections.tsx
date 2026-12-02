@@ -71,7 +71,7 @@ export function NewTaskQuickPrompts({
             type="button"
             data-slot="new-task-quick-prompt"
             onClick={() => onInsert(item.body)}
-            className="inline-flex min-h-9 max-md:min-h-11 no-hover:min-h-11 items-center rounded-lg border border-border bg-background px-3 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+            className="inline-flex min-h-9 max-md:min-h-tap no-hover:min-h-tap items-center rounded-lg border border-border bg-background px-3 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
           >
             {item.label}
           </button>
@@ -318,7 +318,7 @@ function SwitchRow({
   return (
     <label
       title={title}
-      className={cn('flex min-h-11 items-center justify-between gap-3 px-0 py-3 text-left', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
+      className={cn('flex min-h-tap items-center justify-between gap-3 px-0 py-3 text-left', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
     >
       <span className="min-w-0">
         <span className="block text-[13px] font-medium">{label}</span>

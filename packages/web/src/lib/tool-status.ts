@@ -51,4 +51,4 @@ export function toolRecovery(check: BackendCheck, runners: RunnersResponse | und
 /** Neutral link style for the touch-first surfaces: `--foreground`, underline on hover and
  *  keyboard focus, the app's focus ring, and a 44px target wherever there is no hover. */
 export const TOOL_LINK_CLASS =
-  'inline-flex items-center rounded-sm text-xs font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:min-h-11 no-hover:min-h-11'
+  'inline-flex items-center rounded-sm text-xs font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:min-h-tap no-hover:min-h-tap'

@@ -100,7 +100,7 @@ function SkillRow({ skill, open, runner, account }: { skill: RunnerSkill; open: 
       className="group/skill border-t border-border/60 open:bg-sidebar-row-selected">
       {/* Every row opens in place to the full description, its path and Start task. The
           trailing chevron says so, so a two-line clamp never reads as a dead end. */}
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 py-2 pr-3.5 pl-9 focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:bg-sidebar-row-hover [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-tap cursor-pointer list-none items-center gap-3 py-2 pr-3.5 pl-9 focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:bg-sidebar-row-hover [&::-webkit-details-marker]:hidden">
         <span className="grid min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-0.5 sm:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
           <span className="truncate text-[13.5px] leading-snug font-semibold text-foreground" title={skill.name}>{shortSkillName(skill)}</span>
           {skill.description

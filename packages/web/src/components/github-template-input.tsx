@@ -105,7 +105,7 @@ export function GithubTemplateInput({
                   if (!disabled) onChange(suggestion.slug)
                 }}
                 className={cn(
-                  'grid min-h-11 cursor-pointer content-center gap-0.5 px-3 py-1.5 text-start',
+                  'grid min-h-tap cursor-pointer content-center gap-0.5 px-3 py-1.5 text-start',
                   'pointer-hover:hover:bg-accent',
                   index === active && 'bg-accent',
                   chosen && 'font-medium',

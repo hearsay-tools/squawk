@@ -411,7 +411,7 @@ function DiffFileCard({
             title={preview ? 'Show this file as a diff' : 'Preview this file as a document'}
             onClick={() => onPreviewChange(!preview)}
             className={cn(
-              'mr-1.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium max-md:h-11 max-md:px-3 pointer-coarse:h-11 pointer-coarse:px-3',
+              'mr-1.5 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium max-md:h-tap max-md:px-3 pointer-coarse:h-tap pointer-coarse:px-3',
               'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
               preview ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
             )}

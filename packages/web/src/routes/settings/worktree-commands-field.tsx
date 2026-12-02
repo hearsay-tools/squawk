@@ -189,7 +189,7 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
               readOnly={!editable}
               disabled={save.isPending}
               onChange={(event) => setTimeoutText(event.target.value)}
-              className={`${control} min-h-11 w-28 md:min-h-0`}
+              className={`${control} min-h-tap w-28 md:min-h-0`}
             />
             <span>seconds</span>
           </label>

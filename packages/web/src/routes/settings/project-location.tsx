@@ -76,7 +76,7 @@ export function ProjectFolderField() {
             data-action="project-location-copy"
             title="Copy the project folder path"
             onClick={() => copyPath(root)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border bg-card px-3 text-xs text-foreground transition-colors hover:bg-muted"
+            className="inline-flex min-h-tap items-center gap-2 rounded-md border border-border bg-card px-3 text-xs text-foreground transition-colors hover:bg-muted"
           >
             <CopyIcon aria-hidden="true" className="size-4" />
             Copy path

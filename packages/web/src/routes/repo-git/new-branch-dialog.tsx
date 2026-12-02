@@ -72,7 +72,7 @@ function NewBranchDialog({ from, returnFocus, onClose }: { from: string; returnF
               autoComplete="off"
               spellCheck={false}
               placeholder="new-branch-name"
-              className="h-11 bg-background font-mono md:text-base placeholder:text-soft-foreground"
+              className="h-tap bg-background font-mono md:text-base placeholder:text-soft-foreground"
               value={name}
               aria-invalid={hint ? true : undefined}
               aria-describedby={hint ? 'new-branch-name-hint' : undefined}

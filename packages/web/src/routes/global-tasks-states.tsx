@@ -160,7 +160,7 @@ export function HostSearchMoreMatches({
               data-host-id={run.hostId}
               data-project-id={run.projectId}
               data-run-id={run.id}
-              className="flex min-h-11 items-center gap-2.5 py-2 text-sm text-foreground hover:text-accent-text"
+              className="flex min-h-tap items-center gap-2.5 py-2 text-sm text-foreground hover:text-accent-text"
             >
               <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={attention.label} role="img" />
               <span className="min-w-0 flex-1 truncate font-medium">{runTitle(run)}</span>
@@ -227,7 +227,7 @@ export function OtherProjects({ registry }: { registry: readonly { id: string; n
       <h2 className="text-base font-semibold">Other projects</h2>
       <div className="mt-3 flex flex-col divide-y divide-border">{registry.map((project) => <div key={project.id} className="flex min-h-14 items-center justify-between gap-3">
         <span className="min-w-0 truncate text-[13px]">{project.name}</span>
-        <Link to={scopeTo(project.id, '/')} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-xs text-accent-text hover:bg-accent-strong/10">View tasks<span className="sr-only"> for {project.name}</span></Link>
+        <Link to={scopeTo(project.id, '/')} className="inline-flex min-h-tap shrink-0 items-center rounded-md px-3 text-xs text-accent-text hover:bg-accent-strong/10">View tasks<span className="sr-only"> for {project.name}</span></Link>
       </div>)}</div>
     </section>
   )

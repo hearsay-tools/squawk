@@ -76,7 +76,7 @@ export function RepoChangesSection() {
         <>
           {/* Full width above both columns, like the task Changes toolbar: the Changed files card
               and the first diff card then start on one baseline. */}
-          <div data-slot="repo-changes-toolbar" className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-4 [&_button:not([data-button-size])]:min-h-11">
+          <div data-slot="repo-changes-toolbar" className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-4 [&_button:not([data-button-size])]:min-h-tap">
             {changes.data ? <AnimatedDiffStat stat={changes.data.stat} /> : null}
             <span className="ml-auto flex items-center gap-2">
               {hasMarkdown && preview ? <MarkdownPreviewHint /> : null}

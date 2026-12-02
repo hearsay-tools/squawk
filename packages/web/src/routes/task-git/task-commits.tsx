@@ -236,7 +236,7 @@ function CommitFiles({ runId, sha, files, selected, onPick }: {
               title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
               aria-current={file.path === selected ? 'true' : undefined}
               onClick={() => onPick(file.path)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
+              className="flex min-h-tap w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:bg-muted aria-[current=true]:text-foreground"
             >
               <FileCodeIcon size={16} aria-hidden="true" className="size-[15px] shrink-0" />
               <PathLabel path={file.path} />

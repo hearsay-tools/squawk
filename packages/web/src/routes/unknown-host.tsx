@@ -53,7 +53,7 @@ export function UnknownHostRoute({
                     href={hostHomeHref(host.id)}
                     data-slot="saved-host-link"
                     data-host-id={host.id}
-                    className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-card-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="flex min-h-tap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-card-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   >
                     <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                       <span className="truncate">{host.label}</span>

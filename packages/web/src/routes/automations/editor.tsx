@@ -162,7 +162,7 @@ function ToggleRow({ label, help, checked, onChange }: {
 }) {
   const id = useId()
   return (
-    <label htmlFor={id} className="completion-control flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-md text-sm">
+    <label htmlFor={id} className="completion-control flex min-h-tap min-w-0 items-center justify-between gap-3 rounded-md text-sm">
       <span className="min-w-0 break-words">
         <span id={`${id}-label`}>{label}</span>
         <span id={`${id}-help`} className="completion-control-help">{help}</span>

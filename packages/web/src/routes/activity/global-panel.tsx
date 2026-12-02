@@ -22,7 +22,7 @@ const projectActivityPath = (projectId: string) => `/p/${encodeURIComponent(proj
 const projectPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}/`
 
 const PANEL = 'rounded-xl border border-card-edge bg-card shadow-card px-4 pt-3.5 pb-4'
-const HEADER_LINK = 'ml-auto inline-flex items-center text-[12px] text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-11'
+const HEADER_LINK = 'ml-auto inline-flex items-center text-[12px] text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap'
 
 function PanelHeader({ project, headingId, detail, to, label }: { project: ActivityProject; headingId: string; detail: string; to: string; label: string }) {
   return (
@@ -116,7 +116,7 @@ export function IdleLine({ projects, belowPanels }: { projects: readonly Activit
       {projects.map((project, i) => (
         <React.Fragment key={project.projectId}>
           {i > 0 ? ', ' : null}
-          <Link to={projectActivityPath(project.projectId)} data-project={project.projectId} className="text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-11 max-md:items-center">
+          <Link to={projectActivityPath(project.projectId)} data-project={project.projectId} className="text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
             {project.name}
           </Link>
         </React.Fragment>

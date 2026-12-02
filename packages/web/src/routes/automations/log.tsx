@@ -93,8 +93,8 @@ function LogRows({ records, all, timeZone, onRetried, readOnly = false }: { reco
           {record.reason ? <p className="mt-2 text-sm break-words text-muted-foreground">{record.reason}</p> : null}
           {record.githubUrl || record.runId || canRetry(record) ? (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-              {record.githubUrl ? <a className="inline-flex min-h-11 items-center underline underline-offset-4 break-all" href={record.githubUrl} target="_blank" rel="noreferrer">{record.githubTitle ?? `GitHub #${record.githubNumber ?? ''}`}</a> : null}
-              {record.runId ? <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/tasks/${record.runId}`}>Open task</Link> : null}
+              {record.githubUrl ? <a className="inline-flex min-h-tap items-center underline underline-offset-4 break-all" href={record.githubUrl} target="_blank" rel="noreferrer">{record.githubTitle ?? `GitHub #${record.githubNumber ?? ''}`}</a> : null}
+              {record.runId ? <Link className="inline-flex min-h-tap items-center underline underline-offset-4" to={`/tasks/${record.runId}`}>Open task</Link> : null}
               {canRetry(record) ? <Button variant="outline" disabled={retrying === record.receiptId} onClick={() => void retry(record.receiptId!)}>Retry task</Button> : null}
             </div>
           ) : null}

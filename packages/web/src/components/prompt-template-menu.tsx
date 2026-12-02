@@ -66,7 +66,7 @@ export function PromptTemplateMenu({
           disabled={disabled}
           className={cn(
             'inline-flex h-[26px] items-center gap-1.5 rounded-full border border-border bg-card text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
-            iconOnly ? 'w-[26px] justify-center px-0' : 'h-9 touch:h-11 gap-2 rounded-lg px-3 text-foreground',
+            iconOnly ? 'w-[26px] justify-center px-0' : 'h-9 touch:h-tap gap-2 rounded-lg px-3 text-foreground',
             triggerClassName,
           )}
         >

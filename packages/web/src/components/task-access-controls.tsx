@@ -40,7 +40,7 @@ export function TaskAccessControls({ allowWorkers, allowMessaging, onChange, dis
       {ROWS.map((row) => (
         <Fragment key={row.key}>
           <label htmlFor={`${id}-${row.slot}`} data-slot={`task-access-${row.slot}`}
-            className="completion-control flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-md text-sm">
+            className="completion-control flex min-h-tap min-w-0 items-center justify-between gap-3 rounded-md text-sm">
             <span className="min-w-0 break-words">
               <span id={`${id}-${row.slot}-label`}>{row.label}</span>
               {embedded ? <span id={`${id}-${row.slot}-help`} className="completion-control-help">{row.help}</span> : null}

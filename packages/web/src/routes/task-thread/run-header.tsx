@@ -365,7 +365,7 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
       data-phone-bar={phoneBar || undefined}
       data-overflow-end={overflowEnd || undefined}
       className={cn(
-        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-11 max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
+        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
         phoneBar ? 'mt-0' : 'mt-3',
       )}
     >
@@ -405,7 +405,7 @@ function RunTabs({ run, tab, activeItem, inlineItemTabs, overflowItemTabs, phone
           <DropdownMenuTrigger
             data-slot="run-tabs-more"
             aria-label={`${overflowItemTabs.length} more linked items`}
-            className="-mb-px flex h-8 items-center rounded-t-md border-b-2 border-transparent px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-11 max-md:px-3.5 max-md:text-[13.5px]"
+            className="-mb-px flex h-8 items-center rounded-t-md border-b-2 border-transparent px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-tap max-md:px-3.5 max-md:text-[13.5px]"
           >
             +{overflowItemTabs.length}
           </DropdownMenuTrigger>
@@ -771,7 +771,7 @@ function ActionsKebab({
       >
         <DropdownMenuLabel className="px-2 py-3 text-[12px] font-normal text-muted-foreground">TASK ACTIONS</DropdownMenuLabel>
         {onRename ? (
-          <DropdownMenuItem data-action="rename-task" className="min-h-11" onSelect={() => { renameRequested.current = true }}>
+          <DropdownMenuItem data-action="rename-task" className="min-h-tap" onSelect={() => { renameRequested.current = true }}>
             <PencilIcon aria-hidden="true" /> Rename
           </DropdownMenuItem>
         ) : null}
@@ -794,7 +794,7 @@ function ActionsKebab({
         {flags.pin ? (
           <DropdownMenuCheckboxItem
             data-slot="pin-run"
-            className="min-h-11"
+            className="min-h-tap"
             checked={Boolean(run.pinned)}
             disabled={actions.pin.isPending}
             onCheckedChange={() => actions.pin.mutate()}
@@ -806,11 +806,11 @@ function ActionsKebab({
         {desktop ? null : <HandoffMenuItems handoff={handoff} />}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs text-muted-foreground">AFTER DONE</DropdownMenuLabel>
-        <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-11" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}
+        <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-tap" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}
           onCheckedChange={(archiveWhenDone) => completionPatch.mutate({ archiveWhenDone }, { onError: error => toast(error.message, { tone: 'danger' }) })}>
           Archive when Done
         </DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem data-slot="auto-merge-pr" className="min-h-11" checked={run.autoMergePr === true} disabled={completionPatch.isPending}
+        <DropdownMenuCheckboxItem data-slot="auto-merge-pr" className="min-h-tap" checked={run.autoMergePr === true} disabled={completionPatch.isPending}
           aria-describedby={completionHelpId}
           onCheckedChange={(autoMergePr) => completionPatch.mutate({ autoMergePr }, { onError: error => toast(error.message, { tone: 'danger' }) })}>
           Auto-merge PR
@@ -842,7 +842,7 @@ function TaskAccessItems({ run, patch }: { run: ApiRun; patch: ReturnType<typeof
     <>
       <DropdownMenuSeparator />
       <DropdownMenuLabel className="text-xs text-muted-foreground">TASK ACCESS</DropdownMenuLabel>
-      <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-11" checked={workersAllowed(run)} disabled={patch.isPending}
+      <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-tap" checked={workersAllowed(run)} disabled={patch.isPending}
         aria-describedby={`${workersHelpId} ${sessionHelpId}`}
         onCheckedChange={(allowWorkers) => patch.mutate({ allowWorkers }, { onError })}>
         Allow Squawk workers
@@ -850,7 +850,7 @@ function TaskAccessItems({ run, patch }: { run: ApiRun; patch: ReturnType<typeof
       <p id={workersHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
         Agents in this task can start Squawk workers. Each worker is a separate paid agent session. Worker limits cap resources, not spending.
       </p>
-      <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-11" checked={messagingAllowed(run)} disabled={patch.isPending}
+      <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-tap" checked={messagingAllowed(run)} disabled={patch.isPending}
         aria-describedby={`${messagingHelpId} ${sessionHelpId}`}
         onCheckedChange={(allowMessaging) => patch.mutate({ allowMessaging }, { onError })}>
         Allow task messaging

@@ -151,7 +151,7 @@ export function FileEntryView({
     <Pane className={className}>
       <header
         data-slot="file-preview-head"
-        className={cn('flex min-h-11 items-center gap-2 border-b border-border bg-muted/40 ps-4 text-xs', code ? 'pe-2 py-1' : 'pe-4 py-2.5')}
+        className={cn('flex min-h-tap items-center gap-2 border-b border-border bg-muted/40 ps-4 text-xs', code ? 'pe-2 py-1' : 'pe-4 py-2.5')}
       >
         <span className="min-w-0 truncate font-mono font-medium text-foreground" title={shownPath}>
           {shownPath}
@@ -202,8 +202,8 @@ function PreviewActions({ snapshot, downloadUrl, source, onSource, readerHref }:
 }) {
   return <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-xs">
     {snapshot ? <span>Published snapshot · {snapshot}</span> : null}
-    {downloadUrl ? <a className="inline-flex min-h-11 items-center text-accent-text underline" href={downloadUrl}>Download</a> : null}
-    {source !== null ? <button className="min-h-11 rounded px-2 text-accent-text underline focus-visible:ring-2" onClick={onSource}>{source ? 'Preview' : 'View source'}</button> : null}
+    {downloadUrl ? <a className="inline-flex min-h-tap items-center text-accent-text underline" href={downloadUrl}>Download</a> : null}
+    {source !== null ? <button className="min-h-tap rounded px-2 text-accent-text underline focus-visible:ring-2" onClick={onSource}>{source ? 'Preview' : 'View source'}</button> : null}
     {readerHref ? <ReaderLink href={readerHref} /> : null}
   </div>
 }
@@ -212,7 +212,7 @@ function ReaderLink({ href }: { href: string }) {
   const navigate = useNavigate()
   const location = useLocation()
   const resolvedHref = useHref(href)
-  return <a className="inline-flex min-h-11 items-center px-2 text-accent-text underline focus-visible:ring-2" href={resolvedHref}
+  return <a className="inline-flex min-h-tap items-center px-2 text-accent-text underline focus-visible:ring-2" href={resolvedHref}
     onClick={event => followInApp(event, navigate, href, location)}>Open reader</a>
 }
 

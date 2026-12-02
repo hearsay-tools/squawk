@@ -17,13 +17,13 @@ export function CompletionControls({ archiveWhenDone, autoMergePr, onChange, dis
   return (
     <fieldset data-slot="completion-controls" data-embedded={embedded || undefined} className="grid min-w-0 gap-3">
       <legend className={embedded ? 'sr-only' : 'text-sm font-medium [margin-block-end:0.5rem]'}>After Done</legend>
-      <label htmlFor={`${id}-archive`} className="completion-control flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-md text-sm">
+      <label htmlFor={`${id}-archive`} className="completion-control flex min-h-tap min-w-0 items-center justify-between gap-3 rounded-md text-sm">
         <span className="min-w-0 break-words"><span id={`${id}-archive-label`}>Archive when Done</span>{embedded ? <span id={`${id}-archive-help`} className="completion-control-help">{disabledHelp ?? 'Move to Archived after Done, even without a PR. You can restore it later.'}</span> : null}</span>
         <Switch id={`${id}-archive`} className="completion-switch" checked={archiveWhenDone} disabled={disabled}
           aria-labelledby={`${id}-archive-label`} aria-describedby={`${id}-archive-help`} onCheckedChange={(value) => onChange({ archiveWhenDone: value })} />
       </label>
       {!embedded ? <p id={`${id}-archive-help`} className="text-xs break-words text-muted-foreground">{disabledHelp ?? 'Move the task to Archived after it reaches Done. You can restore it later.'}</p> : null}
-      <label htmlFor={`${id}-merge`} className="completion-control flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-md text-sm">
+      <label htmlFor={`${id}-merge`} className="completion-control flex min-h-tap min-w-0 items-center justify-between gap-3 rounded-md text-sm">
         <span className="min-w-0 break-words"><span id={`${id}-merge-label`}>Auto-merge PR</span>{embedded ? <span id={`${id}-merge-help`} className="completion-control-help">{disabledHelp ?? 'After Done, mark the PR ready and merge when current-head CI and GitHub rules allow.'}</span> : null}</span>
         <Switch id={`${id}-merge`} className="completion-switch" checked={autoMergePr} disabled={disabled}
           aria-labelledby={`${id}-merge-label`} aria-describedby={`${id}-merge-help`} onCheckedChange={(value) => onChange({ autoMergePr: value })} />

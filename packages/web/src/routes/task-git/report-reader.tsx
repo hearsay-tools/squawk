@@ -157,7 +157,7 @@ function ReportBar({ runId, file, name, source, onSource, onBack, backLabel, hid
         </p> : null}
       </div>
       {file && !file.tooLarge && !file.binary ? <Button variant="ghost" className="px-3 text-accent-text" onClick={onSource}>{source ? 'Preview' : 'Source'}</Button> : null}
-      {artifact && !hideDownload ? <a className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-accent-text underline focus-visible:ring-2" href={artifactUrl(runId, artifact.id, 'download')}>Download</a> : null}
+      {artifact && !hideDownload ? <a className="inline-flex min-h-tap items-center rounded-md px-3 text-sm text-accent-text underline focus-visible:ring-2" href={artifactUrl(runId, artifact.id, 'download')}>Download</a> : null}
     </header>
   )
 }
@@ -179,7 +179,7 @@ function ReportBody({ conflict, selected, result, source, name, fragment, pane, 
   const data: FilePreviewData | { type: 'unavailable' | 'unpublished'; path: string; reason: string } = result.data!
   if (data.type !== 'file') return <State icon={<FileXIcon />} title={data.type === 'unpublished' ? 'Report not published' : 'Report unavailable'} subtitle={data.reason} />
   if (pane && !isHtmlPath(data.path)) return <State icon={<FileQuestionIcon />} title="Not an HTML report" subtitle="Open this published file in Files."
-    action={<Link to={filesHref} className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-accent-text underline active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open in Files</Link>} />
+    action={<Link to={filesHref} className="inline-flex min-h-tap items-center rounded-md px-3 text-sm text-accent-text underline active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open in Files</Link>} />
   if (data.tooLarge) return <State icon={<FileWarningIcon />} title="Too large to preview" subtitle={`${formatFileSize(data.size)} is past the 500 kB preview limit. Download it to read it.`} />
   if (data.binary) return <State icon={<FileQuestionIcon />} title="Binary file" subtitle="This file holds binary data, not readable HTML." />
   if (source) return <div className="bg-card"><CodeLines path={data.path} text={data.content ?? ''} /></div>

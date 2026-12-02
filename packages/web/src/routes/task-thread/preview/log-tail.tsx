@@ -28,7 +28,7 @@ export function LogTail({
         </span>
         <button
           type="button"
-          className="-m-2 inline-flex min-h-11 items-center gap-1.5 rounded-sm p-2 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:m-0 md:min-h-0 md:p-0"
+          className="-m-2 inline-flex min-h-tap items-center gap-1.5 rounded-sm p-2 text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:m-0 md:min-h-0 md:p-0"
           onClick={() => onCopy(text)}
         >
           <CopyIcon className="size-3.5" aria-hidden="true" />

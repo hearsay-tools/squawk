@@ -51,7 +51,7 @@ export function PageDialog({
             value={text}
             onChange={event => setText(event.target.value)}
             onKeyDown={event => { if (event.key === 'Enter') accept() }}
-            className="mb-4 h-11 w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="mb-4 h-tap w-full rounded-md border border-border bg-background px-3 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
         ) : null}
         <div className="flex justify-end gap-2">

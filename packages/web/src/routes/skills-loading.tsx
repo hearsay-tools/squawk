@@ -16,7 +16,7 @@ export function SkillsLoading() {
         Loading skills…
       </p>
       <div aria-hidden="true" className="mt-4 flex flex-col gap-[22px] motion-safe:animate-pulse">
-        <div className="h-11 rounded-lg border border-border bg-card" />
+        <div className="h-tap rounded-lg border border-border bg-card" />
         <div className="h-80 rounded-xl border border-border bg-card" />
       </div>
     </TablePage>
