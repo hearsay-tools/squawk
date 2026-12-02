@@ -15,6 +15,7 @@ import { readTestEnvDescriptor } from '../../../.ai/scripts/test-env-inputs.mjs'
 import { defaultWaitTimeoutMs, pause, sameSample, summarize } from './wait-support'
 import { describeError } from './describe-error'
 import { bundleSegment } from './bundle-segment'
+import { addLiveTopicWatch, clearLiveTopicWatches, type LiveTopicWatch, liveTopicEvidence } from './live-topics'
 
 /**
  * The agent-browser provider seam. Every e2e spec drives the app through this module and
@@ -94,6 +95,7 @@ export function beginFailureTest(name: { spec: string; test: string }): void {
   configureFailureCapture(name)
   failureCapture.attempt += 1
   layoutEvidence.length = 0
+  clearLiveTopicWatches()
 }
 
 const layoutEvidence: unknown[] = []
@@ -302,8 +304,11 @@ export function fixtureServeEnv(
     // it would hide the account catalog and trip phone-layout assertions. Specs that exercise
     // hosted security pass CEZ_REMOTE: '1' in extra.
     CEZ_REMOTE: extra.HSQ_REMOTE ?? extra.CEZ_REMOTE ?? '0', HSQ_REMOTE: extra.HSQ_REMOTE ?? extra.CEZ_REMOTE ?? '0',
+    // The opt-in live-topic trace a failure bundle reads (`live-topics.ts`), fresh per boot.
+    HSQ_LIVE_TRACE: extra.HSQ_LIVE_TRACE ?? join(serverHome, 'live-trace.ndjson'),
   }
 }
+export { bootProjectId } from './boot-project'
 /**
  * A JSON GET that survives a RESET idle connection.
  *
@@ -322,21 +327,6 @@ export async function getJson<T>(url: string): Promise<T> {
     }
   }
 }
-/**
- * The id of the project a server booted in — the `/p/<projectId>` prefix every cockpit URL
- * carries since the multi-project spec's step 3.2.
- *
- * Specs resolve it from the live server rather than deriving it from the fixture's folder name:
- * the slug is allocated by the registry (lowercased, deduplicated), so only the server knows it.
- */
-export async function bootProjectId(baseUrl: string): Promise<string> {
-  const { bootProject } = (await (await fetch(`${baseUrl}/api/v1/projects`)).json()) as {
-    bootProject: string
-  }
-  if (!bootProject) throw new Error(`cezar e2e: ${baseUrl}/api/v1/projects named no boot project`)
-  return bootProject
-}
-
 export class AgentBrowser {
   // A unique session per run, per the descriptor's rules — never attach to a user's profile.
   private constructor(
@@ -403,6 +393,10 @@ export class AgentBrowser {
     if (layoutEvidence.length) {
       attempt('layout.json', () => writeFileSync(join(dir, 'layout.json'), JSON.stringify(layoutEvidence, null, 2)))
     }
+    attempt('live-topics.json', () => {
+      const topics = liveTopicEvidence((script) => this.run(['eval', script], 5_000).result)
+      if (topics) writeFileSync(join(dir, 'live-topics.json'), JSON.stringify(topics, null, 2))
+    })
     const probe = {
       ...reason,
       spec: failureCapture.spec,
@@ -429,6 +423,12 @@ export class AgentBrowser {
     return this.captureFailure({ kind: 'test' }, errors.length === 1 ? errors[0] : errors)
   }
 
+  /** Name a live topic this test depends on. When the test fails, its bundle gains
+   *  `live-topics.json`: the REST answer, the page's own fetch and the hub trace for the topic
+   *  (`live-topics.ts`). Declarations last until the next test starts. */
+  watchLiveTopic(watch: LiveTopicWatch): void {
+    addLiveTopicWatch(watch)
+  }
   /** Save named CSS-selector geometry immediately before layout assertions. Multiple labels
    * (e.g. folded/expanded) survive in the failure bundle; diagnostics never replace a failure. */
   recordLayout(label: string, selectors: Record<string, string>): void {

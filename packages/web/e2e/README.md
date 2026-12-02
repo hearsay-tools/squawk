@@ -306,6 +306,26 @@ they are not an atomic snapshot of an earlier `evaluate()` result. Reuse labels 
 layout file is written for tests that did not request measurements. Capture failures remain
 best-effort and never replace the assertion failure.
 
+For a test that waits on a live topic, name the topic and the REST route that answers the same
+state, before the waits:
+
+```ts
+browser.watchLiveTopic({ topic: 'home:recovery', restUrl: `${origin}/api/v1/home/recovery`, traceFile })
+```
+
+A failure bundle then also contains `live-topics.json`. For each watched topic it holds `rest`,
+the server's REST answer read from the test process; `page`, the page's own `fetch` of the same
+URL; and `trace`, the hub's last 100 lines for the topic and every `dropped` line, ordered by `seq`. The e2e servers
+write that trace because the fixtures set `HSQ_LIVE_TRACE`: the shared test env writes
+`.ai/qa/live-trace.ndjson` (the default `traceFile`), and a server from `fixtureServeEnv`
+writes `live-trace.ndjson` in its `.server-home`. Each line is one of `attach`,
+`snapshot-start`, `snapshot-sent` (with the publishes it released), `snapshot-failed`,
+`snapshot-discarded`, `publish` (with the clients it reached and those that held it),
+`detach` or `dropped` (how many lines a burst over the size limit lost), with the client number and a payload digest (`sha256`, `bytes`, a 200-character
+`preview`). Compare them: a REST answer and a trace `publish` with the new value, while the page
+shows the old one, point at the page; a `snapshot-sent` with an older digest after that
+`publish` points at the hub. Watches reset for each test.
+
 Read `probe.json` first. `target.count: 0` is a render that never happened; `count: 1` with
 `elementUnderCentre.coversTarget: true` is an overlay; `inViewport: false` is a scroll that
 did not happen; a `visibility: hidden` or `opacity: 0` in `style` is a transition mid-flight.
