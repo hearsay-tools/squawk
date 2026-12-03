@@ -46,11 +46,13 @@ const NO_REPORTS: Report[] = []
  */
 export function useTaskReports(runId: string): TaskReports {
   const availability = useReportsAvailability()
-  const result = useReports('', { runId, enabled: availability === 'available' })
+  const enabled = availability === 'available'
+  const result = useReports('', { runId, enabled })
   const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = result
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+    // `fetchNextPage` ignores `enabled`: a page that lands after Reports turned absent must not page on.
+    if (enabled && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
+  }, [enabled, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
   const reports = useMemo(() => data?.pages.flatMap(page => page.reports) ?? NO_REPORTS, [data])
   if (availability === 'absent') return { reports: NO_REPORTS, status: 'success' }
   if (availability === 'unknown') return { reports: NO_REPORTS, status: 'pending' }

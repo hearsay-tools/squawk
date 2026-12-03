@@ -92,3 +92,20 @@ it('sends nothing when Reports is absent, and waits while availability is unknow
   expect([...live.topics.keys()]).toEqual(['reports:project:P'])
   client.clear()
 })
+
+it('stops paging when Reports turns absent while the first page is in flight', async () => {
+  let resolve!: (response: Response) => void
+  const fetch = vi.fn().mockReturnValueOnce(new Promise<Response>(yes => { resolve = yes })).mockResolvedValue(body([C]))
+  vi.stubGlobal('fetch', fetch)
+  const { client, result, rerender } = mount()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  live.availability = 'absent'
+  rerender()
+  await act(async () => { resolve(body([A, B], 'next')) })
+  // bound: React must deliver the settled first page to the hook's effects.
+  await waitFor(() => expect(client.getQueryState(['P', 'reports', '', { runId }])?.fetchStatus).toBe('idle'))
+  rerender()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(result.current).toEqual({ reports: [], status: 'success' })
+  client.clear()
+})
