@@ -1,5 +1,6 @@
 // Read-only diagnosis of a PR's native CI run for the recovery cases a failed-jobs
-// rerun cannot fix: an abandoned job, a startup failure and a job stuck in the queue.
+// rerun cannot fix: a missing run, a stale event, an abandoned job, a startup failure
+// and a job stuck in the queue.
 // It runs on the agent's host, so it still works while GitHub Actions is degraded.
 // See docs/sdlc/ci.md § Re-running a failed job.
 const {execFileSync} = require('node:child_process');
@@ -8,7 +9,11 @@ const {parseArgs: nodeParseArgs} = require('node:util');
 const QUEUED_BOUND_MS = 15 * 60 * 1000;
 // Peer runs within this distance of the failed run's creation, before or after it.
 const PEER_WINDOW_MS = 60 * 60 * 1000;
+// A PR with no run, or a stale run, waits this long for another PR's run before a close and reopen.
+const DELIVERY_BOUND_MS = 60 * 60 * 1000;
 const ABANDONED = /was never created \(abandoned\)/;
+// The errors CI's PR checks raise when the event's head or base no longer matches the PR.
+const STALE_INPUT = /\bPR changed\b|pull request changed (after|during)|PR head or base changed|PR merge input moved/;
 const GATES = new Set(['Review preflight', 'Unit, build, E2E, and package']);
 
 function parseArgs(argv) {
@@ -41,12 +46,41 @@ function abandonedNeeds(gateJobs, annotationsOf) {
   return gateJobs.flatMap(job => annotationsOf(job).filter(note => ABANDONED.test(note.message)).map(note => note.message.split(' was never created')[0]));
 }
 
+// Whether GitHub delivers PR events now: another PR's CI run created after this PR's last update.
+function delivery(options, pr, request, now) {
+  const since = pr.updated_at;
+  const recent = request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=pull_request_target&per_page=20`).workflow_runs;
+  const later = recent.filter(run => run.head_sha !== pr.head.sha && Date.parse(run.created_at) > Date.parse(since));
+  const waited = ageMs(since, now);
+  const base = {since, minutes: minutes(waited)};
+  const peer = [...later].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
+  if (peer) return {state: 'delivered', ...base, peerRunId: peer.id, peerCreatedAt: peer.created_at};
+  return {state: waited > DELIVERY_BOUND_MS ? 'quiet' : 'lagging', ...base};
+}
+
+function staleMessage(run, jobs, annotationsOf) {
+  if (run.conclusion !== 'failure') return undefined;
+  for (const job of jobs.filter(job => job.conclusion === 'failure')) {
+    const note = annotationsOf(job).find(candidate => STALE_INPUT.test(candidate.message));
+    if (note) return note.message;
+  }
+  return undefined;
+}
+
+function memoize(read) {
+  const cache = new Map();
+  return job => {
+    if (!cache.has(job.id)) cache.set(job.id, read(job));
+    return cache.get(job.id);
+  };
+}
+
 function diagnose(options, {request, now = Date.now()}) {
   const pr = request(`/repos/${options.repo}/pulls/${options.pr}`);
   const runs = request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=pull_request_target&head_sha=${pr.head.sha}&per_page=20`).workflow_runs;
   const run = latestRun(runs);
   const base = {repo: options.repo, pr: options.pr, headSha: pr.head.sha};
-  if (!run) return {...base, kind: 'no-run'};
+  if (!run) return {...base, kind: 'no-run', delivery: delivery(options, pr, request, now)};
   const at = {...base, runId: run.id, attempt: run.run_attempt};
   if (run.conclusion === 'startup_failure') {
     const stamp = offset => new Date(Date.parse(run.created_at) + offset).toISOString().replace(/\.\d+Z$/, 'Z');
@@ -56,10 +90,13 @@ function diagnose(options, {request, now = Date.now()}) {
   const jobs = request(`/repos/${options.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`).jobs;
   const stuck = stuckJobs(run, jobs, now);
   if (stuck.length) return {...at, kind: 'queued', jobs: stuck.map(job => ({name: job.name, minutes: minutes(ageMs(job.created_at, now))}))};
+  const annotationsOf = memoize(job => request(`/repos/${options.repo}/check-runs/${job.id}/annotations`));
+  const message = staleMessage(run, jobs, annotationsOf);
+  if (message) return {...at, kind: 'stale-input', message, delivery: delivery(options, pr, request, now)};
   // Both gates run with `if: always()`, so a completed run without one never created it.
   const absent = run.status === 'completed' ? [...GATES].filter(name => !jobs.some(job => job.name === name)) : [];
   const gates = jobs.filter(job => GATES.has(job.name) && job.conclusion === 'failure');
-  const needs = [...absent, ...abandonedNeeds(gates, job => request(`/repos/${options.repo}/check-runs/${job.id}/annotations`))];
+  const needs = [...absent, ...abandonedNeeds(gates, annotationsOf)];
   if (needs.length) return {...at, kind: 'abandoned', needs: [...new Set(needs)]};
   return {...at, kind: 'other', status: run.status, conclusion: run.conclusion};
 }
@@ -68,15 +105,28 @@ function reopen({pr, repo}) {
   return `gh pr close ${pr} --repo ${repo} && gh pr reopen ${pr} --repo ${repo}`;
 }
 
+function deliveryCause({state, since, minutes: waited, peerRunId, peerCreatedAt}) {
+  if (state === 'delivered') return `Run ${peerRunId} for another PR was created at ${peerCreatedAt}, after this PR's last update at ${since}: GitHub delivers events.`;
+  if (state === 'quiet') return `No CI run for another PR was created in the ${waited} min since this PR's last update at ${since}, so no peer shows whether GitHub delivers events.`;
+  return `No CI run for another PR was created after this PR's last update at ${since} (${waited} min ago): GitHub is delivering events late.`;
+}
+
+function deliveryRecovery(d, alternative = '') {
+  if (d.delivery.state === 'lagging') return `Recovery: wait. Do not close and reopen the PR: that cancels the late run and leaves cancelled and failed checks. Run this script again after another PR's run starts, or after ${minutes(DELIVERY_BOUND_MS)} min.`;
+  return `Recovery: close and reopen the PR once: ${reopen(d)}${alternative}`;
+}
+
 const NOTICES = {
-  'no-run': d => [`PR #${d.pr} head ${d.headSha} has no native CI run.`,
-    `Recovery: close and reopen the PR to start one: ${reopen(d)}`],
+  'no-run': d => [`PR #${d.pr} head ${d.headSha} has no native CI run. ${deliveryCause(d.delivery)}${d.delivery.state === 'delivered' ? ' This PR\'s event was dropped.' : ''}`, deliveryRecovery(d)],
+  'stale-input': d => [`Run ${d.runId} attempt ${d.attempt} failed because the PR's head or base moved after its event: ${d.message}`,
+    `This is not a code defect. A rerun replays the same event and fails the same way. ${deliveryCause(d.delivery)}`,
+    deliveryRecovery(d, ', or push a new head. Either starts a new event.')],
   abandoned: d => [`Run ${d.runId} attempt ${d.attempt}: ${d.needs.join(', ')} was never created (abandoned). "Re-run failed jobs" cannot recreate it.`,
     `Recovery: a full rerun, without --failed: gh run rerun ${d.runId} --repo ${d.repo}. If that attempt fails the same way, push a new head.`],
   queued: d => [`Run ${d.runId} attempt ${d.attempt}: ${d.jobs.map(job => `${job.name} (queued ${job.minutes} min)`).join(', ')}. A job normally starts within seconds; the bound is ${minutes(QUEUED_BOUND_MS)} min. GitHub cannot retry a run that ends with queued jobs.`,
     `Recovery: close and reopen the PR for a fresh native run on the same head: ${reopen(d)}. Push a new head only if the new run also stays queued. Do not push an empty commit.`],
   'startup-failure': startupNotice,
-  other: d => [`Run ${d.runId} attempt ${d.attempt} is ${d.conclusion ?? d.status}: no abandoned, startup-failed or stuck-queued job.`,
+  other: d => d.conclusion === 'success' ? [`Run ${d.runId} attempt ${d.attempt} succeeded. Nothing to recover.`] : [`Run ${d.runId} attempt ${d.attempt} is ${d.conclusion ?? d.status}: no abandoned, stale-input, startup-failed or stuck-queued job.`,
     d.status === 'completed' ? `Recovery: read the failing job's log. A flaky failure uses Re-run failed jobs: gh run rerun ${d.runId} --failed --repo ${d.repo}` : 'Wait for the run to complete.'],
 };
 
@@ -109,5 +159,5 @@ function main(argv, {request = ghRequest, out = console.log, err = console.error
   }
 }
 
-module.exports = {QUEUED_BOUND_MS, PEER_WINDOW_MS, parseArgs, diagnose, recoveryNotice, main};
+module.exports = {QUEUED_BOUND_MS, PEER_WINDOW_MS, DELIVERY_BOUND_MS, parseArgs, diagnose, recoveryNotice, main};
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
