@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   paneMounts: [] as string[],
   reveals: [] as string[],
   markedUnread: [] as string[],
+  headerMounts: [] as string[],
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -90,8 +91,9 @@ vi.mock('../run-header', () => ({
     onMarkedUnread?: () => void
     sidePane?: { on: boolean; onChange: (on: boolean) => void }
     previewTab?: boolean
-  }) => (
-    <header
+  }) => {
+    useEffect(() => void state.headerMounts.push(run.id), [])
+    return <header
       data-testid="header"
       data-run={run.id}
       data-tab={typeof tab === 'string' ? tab : `${tab.kind}:${tab.number}`}
@@ -103,7 +105,7 @@ vi.mock('../run-header', () => ({
       <button type="button" onClick={onMarkedUnread}>Mark unread</button>
       {sidePane ? <button type="button" aria-pressed={sidePane.on} onClick={() => sidePane.onChange(!sidePane.on)}>Side pane</button> : null}
     </header>
-  ),
+  },
 }))
 
 import { TaskPreviewLayout } from './task-preview-layout'
@@ -239,6 +241,7 @@ beforeEach(() => {
   state.paneMounts = []
   state.reveals = []
   state.markedUnread = []
+  state.headerMounts = []
   mounts.mockClear()
   listeners.clear()
   viewport(1440)
@@ -278,12 +281,14 @@ describe('TaskPreviewLayout', () => {
     expect(screen.getByTestId('agent').textContent).toBe('false')
   })
 
-  it('another task keeps Session mounted, and the header follows it', async () => {
+  it('another task keeps Session mounted, and gets a header of its own', async () => {
     renderAt('/tasks/r1')
     await screen.findByTestId('tab')
     expect((await screen.findByTestId('header')).dataset.run).toBe('r1')
     go('/tasks/r2')
     expect(header().dataset.run).toBe('r2')
+    // A rename draft or an open menu of the first task never carries over to the second.
+    expect(state.headerMounts).toEqual(['r1', 'r2'])
     expect(screen.getByTestId('open').textContent).toBe('false')
     expect(sessionMounts()).toBe(1)
   })

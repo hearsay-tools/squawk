@@ -231,7 +231,9 @@ function TaskHeaderFrame({ run, page, item, preview, onSwitch, children }: {
   const slots = useSessionHeaderSlots()
   return <SessionHeaderContext.Provider value={slots.value}>
     {run ? <Suspense fallback={null}>
+      {/* One header per task: its rename draft and menus belong to that run, never to the next. */}
       <RunHeader
+        key={run.id}
         run={run}
         tab={headerTab(page, item)}
         sessionBeside={page.side !== null}
