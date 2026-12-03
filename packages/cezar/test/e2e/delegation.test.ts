@@ -255,7 +255,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     // parked parent holds no slot: the one busy slot is the worker's.
     const parked = store.getRun(parent.id);
     assert.equal(parked?.status, 'waiting');
-    assert.ok(parked?.waits?.some(entry => entry.kind === 'worker' && entry.phase === 'open' && entry.workerIds?.includes(workerId)), 'an open worker entry names the worker');
+    assert.ok(parked?.waits?.some(entry => entry.kind === 'task' && entry.relation === 'supervised' && entry.phase === 'open' && entry.ids.includes(workerId)), 'an open task wait entry names the worker');
     assert.equal(semaphore.busy(), 1);
     const inspection = await command(['inspect', workerId]);
     assert.equal(inspection.parentRunId, parent.id); assert.equal(inspection.status, 'running');
