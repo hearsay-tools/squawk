@@ -96,7 +96,7 @@ export function TaskPreviewLayout() {
     ? <LivePreview run={run.data} state={pane} onClose={navigation.closePreview} />
     : <p role="status" className="p-6 text-sm text-muted-foreground">Opening the preview…</p>
   const [questionSlot, setQuestionSlot] = useState<HTMLElement | null>(null)
-  const side = sidePaneContent(page, run.data, livePreview, revealRef, setQuestionSlot)
+  const side = sidePaneContent(page, run.data, livePreview, revealRef, setQuestionSlot, location.pathname)
   // A report covers the side tab until it closes. The side tab keeps its place in the tree under
   // it, so a live preview keeps its stream and Changes keeps its scroll.
   const reportShown = page.pane === 'report'
@@ -221,10 +221,14 @@ function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSes
   }), [wide, showing, setSidePane, goSession, revealRef, worktreePath])
 }
 
-/** The side tab's view. Changes and Activity scroll on their own and mark themselves the scroll
- *  root (ADR 0034); the Question view's context does. Session portals the Question view into its slot. */
-function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef, registerQuestion: (element: HTMLElement | null) => void): ReactNode {
+/** The side tab's view. Changes, Activity and a linked PR or issue scroll on their own and mark
+ *  themselves the scroll root (ADR 0034); the Question view's context does. Session portals the
+ *  Question view into its slot. A linked PR or issue is the route's own view, through the outlet,
+ *  so it reads the route's params as it does on the whole page (hearsay-tools/squawk#4727). Each
+ *  item mounts its own scroller, keyed by its path, so a move to another item starts at its top. */
+function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef, registerQuestion: (element: HTMLElement | null) => void, pathname: string): ReactNode {
   if (page.side === 'question') return <QuestionPaneSlot register={registerQuestion} />
+  if (page.side === 'pr' || page.side === 'issue') return <div key={pathname} data-slot="side-pane" data-tab={page.side} data-scroll-root className="h-full overflow-y-auto overscroll-contain"><Outlet /></div>
   if (page.side === 'preview') return <div data-slot="side-pane" data-tab="preview" className="h-full">{livePreview}</div>
   if (page.side === 'activity') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}><ActivityPane /></Suspense>
   if (page.side !== 'changes') return null
@@ -242,11 +246,12 @@ function itemTab(pathname: string): TaskItemTab | null {
   return { kind, number: Number(number) }
 }
 
-/** The header's tab: the side tab beside Session, else the route's. */
+/** The header's tab: the side tab beside Session, else the route's. A linked PR or issue is the
+ *  item the path names. */
 function headerTab(page: TaskPage, item: TaskItemTab | null): RunTab {
-  if (page.side !== null) return page.side
-  if (item) return item
-  return page.route === 'report' || page.route === 'item' ? 'session' : page.route
+  const tab = page.side ?? page.route
+  if (tab === 'pr' || tab === 'issue') return item ?? 'session'
+  return tab === 'report' ? 'session' : tab
 }
 
 /** The run header above the split, once the run has loaded (the routes show their own loading and

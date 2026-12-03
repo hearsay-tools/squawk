@@ -10,17 +10,21 @@ export const SIDE_PANE_STORAGE_KEY = 'cez-side-pane'
 /** The side tab the side pane shows at `/tasks/:id`: a fixed tab that has a side-pane layout. */
 export const SIDE_TAB_STORAGE_KEY = 'cez-side-tab'
 
-/** The tabs with a side-pane layout. Commits, Files, a PR and an issue follow in later slices. */
+/** The fixed tabs with a side-pane layout, which `cez-side-tab` can save. Commits and Files follow
+ *  in a later slice. */
 export const SIDE_TABS = ['activity', 'changes', 'preview'] as const
 export type SideTab = (typeof SIDE_TABS)[number]
 /** What the side pane shows when no usable side tab is saved. */
 export const DEFAULT_SIDE_TAB: SideTab = 'changes'
-/** What the side pane can show: a side tab, or the open tab Question, which shows only while a
- *  question waits and is never saved as the side tab (hearsay-tools/squawk#4711). */
-export type PaneTab = SideTab | 'question'
+/** A linked PR or issue: a tab of the task, never a fixed tab (hearsay-tools/squawk#4727). */
+export type LinkedItemTab = 'pr' | 'issue'
+/** What the side pane can show: a side tab; the open tab Question, which shows only while a
+ *  question waits (hearsay-tools/squawk#4711); or a linked PR or issue (hearsay-tools/squawk#4727).
+ *  Only a side tab is ever saved. */
+export type PaneTab = SideTab | 'question' | LinkedItemTab
 
-/** The tab a task route names. `item` is a linked PR or issue. */
-export type TaskRouteTab = 'session' | PaneTab | 'commits' | 'files' | 'report' | 'item'
+/** The tab a task route names. */
+export type TaskRouteTab = 'session' | PaneTab | 'commits' | 'files' | 'report'
 
 /** The router's path is `/tasks/:id/...`, or `/p/:projectId/tasks/:id/...`; a host prefix is the
  *  router's basename. Anchored, so a project named `tasks` is not read as the task route. */
@@ -33,8 +37,8 @@ const ROUTE_TABS: Record<string, TaskRouteTab> = {
   commits: 'commits',
   files: 'files',
   report: 'report',
-  pr: 'item',
-  issue: 'item',
+  pr: 'pr',
+  issue: 'issue',
 }
 
 /** The segments after the task id of a task route, without empty ones; none for another route. */
@@ -87,7 +91,7 @@ export interface TaskPage {
 }
 
 const isSideTab = (tab: string | null): tab is SideTab => (SIDE_TABS as readonly (string | null)[]).includes(tab)
-const isPaneTab = (tab: string | null): tab is PaneTab => tab === 'question' || isSideTab(tab)
+const isPaneTab = (tab: string | null): tab is PaneTab => tab === 'question' || tab === 'pr' || tab === 'issue' || isSideTab(tab)
 
 /** The saved side tab where it can show; Changes for a tab this task cannot show or an unknown string. */
 function usableSideTab(saved: string | null, preview: boolean | undefined): SideTab {
@@ -121,7 +125,7 @@ export function deriveTaskPage(input: TaskPageInput): TaskPage {
     side,
     pane: input.report ? 'report' : side,
     switch: switchState(input, sideable),
-    // Question is an open tab: it shows in the side pane but never becomes the saved side tab.
+    // Question and a linked PR or issue show in the side pane but never become the saved side tab.
     remember: on && isSideTab(routeSide) ? routeSide : null,
     preview: previewPlace(side, main, route),
   }

@@ -107,6 +107,15 @@ describe('PreviewSplit panes (hearsay-tools/squawk#4695)', () => {
     expect(screen.getByRole('separator', { name: 'Resize activity' })).toBeTruthy()
   })
 
+  it.each([
+    ['pr', 'Resize pull request'],
+    ['issue', 'Resize issue'],
+  ] as const)('names the divider after the linked %s tab in the pane (hearsay-tools/squawk#4727)', (kind, name) => {
+    render(<Split kind={kind} pane={<p>{kind} pane</p>} />)
+    expect(screen.getByText(`${kind} pane`).closest('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe(kind)
+    expect(screen.getByRole('separator', { name })).toBeTruthy()
+  })
+
   it('tells the main view no pane is open while the kind is null', () => {
     render(<Split><Kind /></Split>)
     expect(screen.getByTestId('kind').textContent).toBe('null')

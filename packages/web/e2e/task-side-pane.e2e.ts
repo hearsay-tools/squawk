@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
@@ -21,11 +21,14 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * (hearsay-tools/squawk#4726), Changes and Preview on the whole page with the switch off, Session
  * beside the side tab with it on, the two
  * saved values (`cez-side-pane`, `cez-side-tab`) across tasks and widths, and the report, which
- * keeps its pane, its takeover and its full screen until slice 6. jsdom has no layout, no media
- * queries and no mount identity across routes, so they are checked here.
+ * keeps its pane, its takeover and its full screen until slice 6. A linked PR or issue
+ * (hearsay-tools/squawk#4727) shows beside Session too, and never becomes the saved side tab.
+ * jsdom has no layout, no media queries and no mount identity across routes, so they are checked
+ * here.
  *
  * Preview needs `CEZ_PREVIEW=1` and a worktree; no server runs, so Preview shows its chooser or
- * its approval and nothing starts.
+ * its approval and nothing starts. The fixture repo carries a github.com `origin` and the boot sets
+ * `CEZ_DRY_RUN=1`, so the built-in forge mock answers PR 128 and issue 142.
  */
 let browser: AgentBrowser
 let server: ChildProcess
@@ -50,6 +53,14 @@ const FRESH = randomUUID()
 const PLAIN = randomUUID()
 /** A finished run with two subagents: the Activity tab lists them (`fixtures/subagents-run.ndjson`). */
 const AGENTS = randomUUID()
+/** Five linked items: PRs 128, 124 and 7 inline, PR 9 and issue 142 in the `+N` menu. */
+const ITEMS = randomUUID()
+const PR = 128
+const ISSUE = 142
+const PR_TITLE = 'Fix flaky auth test in CI'
+const ISSUE_BODY = 'Repro: log in, hit reload'
+const COMPOSER = '[data-slot="task-main"] [data-slot="thread-composer-slot"]:not([hidden]) textarea'
+const MORE = '[data-slot="run-tabs"] [data-slot="run-tabs-more"]'
 const TRIGGER = '[data-slot="run-status-slot"] [data-slot="run-activity-trigger"]'
 const POPOVER = '[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]'
 const SUBAGENTS = '[data-slot="run-activity-subagents"]'
@@ -79,6 +90,7 @@ beforeAll(async () => {
   writeFileSync(join(project, 'README.md'), '# side pane e2e\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
+  git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
   writeFileSync(join(project, 'README.md'), '# side pane e2e\n\nA change for the Changes tab.\n', 'utf8')
   mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
 
@@ -101,10 +113,20 @@ beforeAll(async () => {
     // No worktree: Preview cannot show.
     run(PLAIN),
     run(AGENTS, { status: RUN_STATUS.done }),
+    // Done with a session to continue, not at review: the review gate hides the composer, and
+    // without a session the composer is disabled. The walk keeps its draft.
+    run(ITEMS, {
+      ...worktree, status: RUN_STATUS.done, runner: 'claude',
+      steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: randomUUID() }],
+      markerRefs: { pr: PR }, pullRequestUrl: 'https://github.com/mock/repo/pull/124',
+      referencedPullRequestUrl: 'https://github.com/mock/repo/pull/7', prNumber: 9, issueNumber: ISSUE,
+    }),
   ])
   seedTranscript(join(project, '.ai/cezar/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
-  for (const id of [WALK, FRESH, PLAIN]) {
+  for (const id of [WALK, FRESH, PLAIN, ITEMS]) {
     const lines = [`Session of ${id}.`, ...(id === WALK ? [`The report: ${publication.markdown}`] : [])]
+    // A transcript taller than the pane, so Session has a scroll position to keep.
+    if (id === ITEMS) lines.push(...Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long session.`))
     seedTranscript(join(project, '.ai/cezar/runs', `${id}.ndjson`), lines.map((text, n) => JSON.stringify({
       seq: n + 1, ts: CREATED, type: 'item.completed', item: { kind: 'message', id: `${id}-message-${n}`, role: 'assistant', text },
     })).join('\n') + '\n')
@@ -127,7 +149,7 @@ afterAll(async () => {
 type Page = {
   path: string
   current: string[]
-  main: 'session' | 'activity' | 'changes' | 'commits' | 'preview' | null
+  main: 'session' | 'activity' | 'changes' | 'commits' | 'preview' | 'item' | null
   side: string | null
   switch: string | null
   saved: { pane: string | null; tab: string | null }
@@ -139,7 +161,8 @@ const PAGE = `(() => {
     : q('[data-slot="task-main"] [data-route="task-activity"]') ? 'activity'
     : q('[data-slot="task-main"] [data-route="task-changes"]') ? 'changes'
     : q('[data-slot="task-main"] [data-route="task-commits"]') ? 'commits'
-    : q('[data-slot="task-main"] [data-slot="preview-page"] > *') ? 'preview' : null;
+    : q('[data-slot="task-main"] [data-slot="preview-page"] > *') ? 'preview'
+    : q('[data-slot="task-main"] [data-route="task-github-item"]') ? 'item' : null;
   const side = q('aside[data-slot="preview-pane"] > [data-slot="side-pane-frame"] > [data-slot="side-pane"]');
   return {
     path: location.pathname,
@@ -161,7 +184,7 @@ const open = (id: string, width: number, saved: { pane?: string; tab?: string } 
   browser.setViewport(width, width < 768 ? 844 : 900)
   browser.goto(`${base}${path(id)}`)
   browser.evaluate(`(() => {
-    localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab');
+    localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab'); localStorage.removeItem('cez.preview.pane-width.activity');
     ${saved.pane ? `localStorage.setItem('cez-side-pane', ${JSON.stringify(saved.pane)});` : ''}
     ${saved.tab ? `localStorage.setItem('cez-side-tab', ${JSON.stringify(saved.tab)});` : ''}
   })()`)
@@ -295,13 +318,18 @@ const popoverOpens = () => {
   dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: TRIGGER })
 }
 
-/** Screenshots in the dark theme, then in the light one. */
+/** Screenshots in the dark theme, then in the light one, each once the theme's colour
+ *  transitions have ended. */
 const shoot = (name: string) => {
+  const settled = `document.getAnimations().every(animation => !(animation instanceof CSSTransition))`
   browser.evaluate(`document.documentElement.classList.remove('light')`)
+  browser.waitForFunction(settled)
   browser.screenshot(join(artifacts, `${name}-dark.png`))
   browser.evaluate(`document.documentElement.classList.add('light')`)
+  browser.waitForFunction(settled)
   browser.screenshot(join(artifacts, `${name}-light.png`))
   browser.evaluate(`document.documentElement.classList.remove('light')`)
+  browser.waitForFunction(settled)
 }
 
 /** A subagent row of the Activity tab: open the Subagents section, then click the second row. */
@@ -400,6 +428,9 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     open(WALK, 1024, { pane: 'on', tab: 'activity' }, 'activity')
     expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
     expect(pill('chip')).toBe('chip')
+    // The lazy review strip and the Activity content, before the shot.
+    browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null && document.querySelector('[data-slot="activity-page"] [data-slot="run-activity-dock"]') !== null`)
+    settleVisual(browser, '[data-slot="activity-page"]', { idle: true })
     shoot('activity-page-1024')
   })
 
@@ -477,5 +508,135 @@ describe('the report until slice 6', () => {
     browser.click(width === 1024 ? CONVERSATION : BACK)
     browser.waitForFunction(`document.querySelector('${FRAME}') === null && !new URLSearchParams(location.search).has('report')`)
     expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: width >= 1280 ? 'false' : null, saved: { pane: null, tab: null } })
+  })
+})
+
+/** What the linked item's view shows, wherever it is: its place, its text and its scroll owner. */
+type ItemView = { place: 'main' | 'side'; text: boolean; scrollRoot: boolean; overflowY: string; bounded: boolean } | null
+const itemView = (text: string) => `(() => {
+  const view = document.querySelector('[data-route="task-github-item"]');
+  if (!view || !view.textContent.includes(${JSON.stringify(text)})) return null;
+  const side = view.closest('aside[data-slot="preview-pane"] [data-slot="side-pane"]');
+  const owner = side ?? document.querySelector('[data-slot="main"]');
+  return { place: side ? 'side' : 'main', text: true, scrollRoot: side ? side.hasAttribute('data-scroll-root') : false,
+    overflowY: getComputedStyle(owner).overflowY, bounded: owner.getBoundingClientRect().bottom <= innerHeight + 0.5 };
+})()`
+/** The named boxes a failure bundle records before a layout assertion on the item. */
+const ITEM_LAYOUT = { item: '[data-route="task-github-item"]', pane: 'aside[data-slot="preview-pane"] [data-slot="side-pane"]', session: SESSION }
+const waitItem = (text: string, place: 'main' | 'side') =>
+  browser.waitForValue<ItemView>(itemView(text), value => value?.place === place)
+
+/** Session's scroll position and composer draft, read from the mounted Session. */
+const sessionState = () => browser.waitForValue<{ scrollTop: number; draft: string } | null>(`(() => {
+  const transcript = document.querySelector('${SESSION}'), composer = document.querySelector('${COMPOSER}');
+  return transcript && composer ? { scrollTop: Math.round(transcript.scrollTop), draft: composer.value } : null;
+})()`)
+
+/** Issue 142 sits in the `+N` menu until it is the current tab. */
+const openIssueFromMore = () => {
+  browser.click(MORE)
+  const item = `[role="menuitem"][href="${path(ITEMS, `issue/${ISSUE}`)}"]`
+  browser.waitForFunction(`document.querySelector('${item}') !== null`)
+  browser.click(item)
+}
+
+describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
+  it('takes the whole page with the switch off at 1440px; the switch brings Session in with no URL change, and turns off to /tasks/:id', () => {
+    open(ITEMS, 1440, {}, `pr/${PR}`)
+    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'item', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    expect(waitItem(PR_TITLE, 'main')).toMatchObject({ place: 'main', text: true })
+    shoot('pr-page-1440')
+    browser.click(SWITCH)
+    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'session', side: 'pr', switch: 'true', saved: { pane: 'on', tab: null } })
+    browser.click(SWITCH)
+    expectPage({ path: path(ITEMS), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    openIssueFromMore()
+    expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'item', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    expect(waitItem(ISSUE_BODY, 'main')).toMatchObject({ place: 'main', text: true })
+  })
+
+  it('shows the PR and the issue beside Session at 1440px; it scrolls on its own, Session keeps its scroll and draft, and the saved tab stays Changes', async () => {
+    open(ITEMS, 1440, { pane: 'on', tab: 'changes' }, `pr/${PR}`)
+    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'session', side: 'pr', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    const prView = waitItem(PR_TITLE, 'side')
+    browser.recordLayout('pr beside Session', ITEM_LAYOUT)
+    expect(prView).toEqual({ place: 'side', text: true, scrollRoot: true, overflowY: 'auto', bounded: true })
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize pull request')
+    // Session's neutral underline: marked, not current.
+    expect(browser.waitForValue(`document.querySelector('${tab(ITEMS)}')?.getAttribute('aria-current') ?? 'none'`)).toBe('none')
+    markSession()
+    browser.fill(COMPOSER, 'A draft typed beside the PR')
+    // The reader's own gesture, so Session leaves the live tail and keeps the place it scrolled to.
+    const box = browser.evaluate(`(() => { const r = document.querySelector('${SESSION}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`) as { x: number; y: number }
+    await browser.wheelAt(box.x, box.y, -1500)
+    const before = waitForSettledSample<{ scrollTop: number; draft: string } | null>(browser, `(() => {
+      const transcript = document.querySelector('${SESSION}'), composer = document.querySelector('${COMPOSER}');
+      if (!transcript || !composer || transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 2) return null;
+      return { scrollTop: Math.round(transcript.scrollTop), draft: composer.value };
+    })()`, value => value !== null)!
+    expect(before.scrollTop).toBeGreaterThan(0)
+    shoot('session-and-pr-1440')
+    browser.click(tab(ITEMS, 'changes'))
+    expectPage({ path: path(ITEMS, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    browser.click(tab(ITEMS, `pr/${PR}`))
+    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'session', side: 'pr', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    openIssueFromMore()
+    expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'session', side: 'issue', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    const issueView = waitItem(ISSUE_BODY, 'side')
+    browser.recordLayout('issue beside Session', ITEM_LAYOUT)
+    expect(issueView).toEqual({ place: 'side', text: true, scrollRoot: true, overflowY: 'auto', bounded: true })
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize issue')
+    expect(sameSession()).toBe(true)
+    expect(sessionState()).toEqual(before)
+    // Session's tab shows the saved side tab, Changes.
+    browser.click(tab(ITEMS))
+    expectPage({ path: path(ITEMS), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    browser.fill(COMPOSER, '')
+  })
+
+  it('opens another item at its top, not at the last item\'s scroll offset', async () => {
+    // PR 124 first, so its answer is cached and it renders at once on the way back.
+    open(ITEMS, 1440, { pane: 'on' }, 'pr/124')
+    expect(waitItem('Rate limit /api/runs', 'side')).toMatchObject({ place: 'side', scrollRoot: true })
+    browser.click(tab(ITEMS, `pr/${PR}`))
+    expect(waitItem(PR_TITLE, 'side')).toMatchObject({ place: 'side', scrollRoot: true })
+    const pane = `[data-slot="side-pane"][data-tab="pr"]`
+    const box = browser.evaluate(`(() => { const r = document.querySelector('${pane}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`) as { x: number; y: number }
+    await browser.wheelAt(box.x, box.y, 300)
+    const offset = waitForSettledSample<number | null>(browser, `(() => { const p = document.querySelector('${pane}'); return p && p.scrollTop > 0 ? Math.round(p.scrollTop) : null })()`, value => value !== null)!
+    browser.click(tab(ITEMS, 'pr/124'))
+    const next = waitForSettledSample<{ scrollTop: number; room: number } | null>(browser, `(() => {
+      const p = document.querySelector('${pane}');
+      if (!p || location.pathname !== '${path(ITEMS, 'pr/124')}' || !p.querySelector('[data-route="task-github-item"] h1, [data-route="task-github-item"] h2')) return null;
+      return { scrollTop: Math.round(p.scrollTop), room: p.scrollHeight - p.clientHeight };
+    })()`, value => value !== null)!
+    // The next item is tall enough to have kept the offset: a scrollTop of 0 is its own top.
+    browser.recordLayout('next item at its top', ITEM_LAYOUT)
+    expect(next.room).toBeGreaterThanOrEqual(offset)
+    expect(next.scrollTop).toBe(0)
+  })
+
+  it('shows an item opened from the +N menu beside Session', () => {
+    open(ITEMS, 1440, { pane: 'on' })
+    expectPage({ path: path(ITEMS), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: null } })
+    openIssueFromMore()
+    expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'session', side: 'issue', switch: 'true', saved: { pane: 'on', tab: null } })
+    expect(waitItem(ISSUE_BODY, 'side')).toMatchObject({ place: 'side', scrollRoot: true })
+  })
+
+  it('shows the "not linked" state in the pane for a number the task does not link', () => {
+    open(ITEMS, 1440, { pane: 'on' }, 'pr/99')
+    expectPage({ path: path(ITEMS, 'pr/99'), current: [], main: 'session', side: 'pr', switch: 'true', saved: { pane: 'on', tab: null } })
+    expect(waitItem('#99 is not linked to this task', 'side')).toMatchObject({ place: 'side', scrollRoot: true })
+  })
+
+  it.each([1024, 390] as const)('takes the whole page at %ipx with no switch, and the saved values stay', width => {
+    open(ITEMS, width, { pane: 'on', tab: 'activity' }, `pr/${PR}`)
+    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'item', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
+    expect(waitItem(PR_TITLE, 'main')).toMatchObject({ place: 'main', text: true })
+    if (width === 1024) {
+      settleVisual(browser, '[data-route="task-github-item"]', { idle: true })
+      shoot('pr-page-1024')
+    }
   })
 })

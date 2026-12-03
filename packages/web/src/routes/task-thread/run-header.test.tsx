@@ -1254,13 +1254,13 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
 describe('the side-pane switch (hearsay-tools/squawk#4695)', () => {
   const tabs: RunTab[] = ['session', 'changes', 'commits', 'files', 'preview']
 
-  function renderSwitch(tab: RunTab, sidePane?: { on: boolean; onChange: (on: boolean) => void }, sessionBeside = false) {
+  function renderSwitch(tab: RunTab, sidePane?: { on: boolean; onChange: (on: boolean) => void }, sessionBeside = false, record = run('review', { worktreePath: '/tmp/wt' })) {
     stubFetch()
     render(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter initialEntries={['/tasks/r1']}>
           <Routes>
-            <Route path="/tasks/:id" element={<RunHeader run={run('review', { worktreePath: '/tmp/wt' })} tab={tab} sidePane={sidePane} sessionBeside={sessionBeside} previewTab />} />
+            <Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} sidePane={sidePane} sessionBeside={sessionBeside} previewTab />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -1302,6 +1302,22 @@ describe('the side-pane switch (hearsay-tools/squawk#4695)', () => {
     const row = within(document.querySelector('[data-slot="run-tabs"]') as HTMLElement)
     expect(row.getByRole('link', { name: /^Changes/ }).getAttribute('aria-current')).toBe('page')
     expect(row.getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it.each([
+    [{ kind: githubItemSchema.shape.kind.enum.pr, number: 801 }, 'Pull request #801'],
+    [{ kind: githubItemSchema.shape.kind.enum.issue, number: 692 }, 'Issue #692'],
+  ] as const)('beside Session, a linked item is current, Session has the neutral underline, and the switch reads pressed (hearsay-tools/squawk#4727)', (item, name) => {
+    const onChange = vi.fn()
+    renderSwitch(item, { on: true, onChange }, true, run('review', { worktreePath: '/tmp/wt', prNumber: 801, issueNumber: 692 }))
+    const row = within(document.querySelector('[data-slot="run-tabs"]') as HTMLElement)
+    expect(row.getByRole('link', { name }).getAttribute('aria-current')).toBe('page')
+    const session = row.getByRole('link', { name: 'Session' })
+    expect(session.getAttribute('aria-current')).toBeNull()
+    expect(session.className).toContain('border-soft-foreground')
+    expect(sideSwitch()?.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(sideSwitch()!)
+    expect(onChange).toHaveBeenCalledWith(false)
   })
 
   // hearsay-tools/squawk#4665: the title row holds the same controls on every tab, so the title

@@ -120,7 +120,7 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
   })
 
   it('Side pane on, open a tab with no side-pane layout yet: that tab on the whole page, no switch, the saved tab stays', () => {
-    for (const route of ['commits', 'files', 'item'] as const) {
+    for (const route of ['commits', 'files'] as const) {
       expect(deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
         main: 'route',
         side: null,
@@ -130,6 +130,31 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
         preview: null,
       })
     }
+  })
+
+  it.each([
+    ['/tasks/:id/pr/12', 'pr'],
+    ['/tasks/:id/issue/7', 'issue'],
+  ] as const)('Open %s, side pane on, saved tab Changes: Session and the item, the saved tab stays Changes (hearsay-tools/squawk#4727)', (_path, route) => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    const page = deriveTaskPage(input({ route, sidePane: readSidePane(), savedSideTab: readSideTab() }))
+    expect(page).toEqual({ route, redirect: false, main: 'session', side: route, pane: route, switch: 'on', remember: null, preview: null })
+    expect(readSideTab()).toBe('changes')
+  })
+
+  it.each(['pr', 'issue'] as const)('Open a linked %s, side pane off: the item on the whole page, the switch off', route => {
+    expect(deriveTaskPage(input({ route }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'off', remember: null })
+  })
+
+  it.each(['pr', 'issue'] as const)('Side pane on, viewport below 1280 px, a linked %s: the item on the whole page, no switch, the saved values stay', route => {
+    expect(deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'activity', wide: false }))).toMatchObject({
+      main: 'route',
+      side: null,
+      pane: null,
+      switch: 'hidden',
+      remember: null,
+    })
   })
 
   it('Open /tasks/:id/preview; the task has no worktree: /tasks/:id, and with the side pane on and saved tab Preview, Session and Changes', () => {
@@ -262,8 +287,8 @@ describe('task page routes and saved values', () => {
     expect(taskRouteTab('/tasks/abc/commits')).toBe('commits')
     expect(taskRouteTab('/tasks/abc/files/src')).toBe('files')
     expect(taskRouteTab('/tasks/abc/report')).toBe('report')
-    expect(taskRouteTab('/tasks/abc/pr/12')).toBe('item')
-    expect(taskRouteTab('/tasks/abc/issue/7')).toBe('item')
+    expect(taskRouteTab('/tasks/abc/pr/12')).toBe('pr')
+    expect(taskRouteTab('/tasks/abc/issue/7')).toBe('issue')
     expect(taskRouteTab('/tasks/abc/unknown')).toBe('session')
     expect(taskRouteTab('/tasks/abc/activity')).toBe('activity')
     expect(taskRouteTab('/p/proj/tasks/abc//changes')).toBe('changes')
