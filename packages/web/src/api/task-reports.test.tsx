@@ -176,3 +176,25 @@ it('State restore row "the read of the report list fails": a live patch after a 
   await waitFor(() => expect(result.current).toEqual({ reports: [A, B], status: 'success' }))
   client.clear()
 })
+
+it('State restore row "a cached list refreshes": paging a partly cached list waits for the whole list\'s read and never cancels it', async () => {
+  let resolve!: (response: Response) => void
+  const fetch = vi.fn().mockReturnValueOnce(new Promise<Response>(yes => { resolve = yes })).mockResolvedValueOnce(body([C]))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // A visit left before its next page arrived: the first page and a cursor stay cached.
+  client.setQueryData(['P', 'reports', '', { runId }], { pages: [{ reports: [B], total: 2, nextCursor: 'next' }], pageParams: [undefined] })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTaskReports(runId), { wrapper })
+  // Only the first page's read runs; paging waits for it instead of cancelling it.
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(query(fetch.mock.calls[0]!).get('before')).toBeNull()
+  // oxlint-disable-next-line cez/test-enum-literal -- the hook's own read status, not a run or step status
+  expect(result.current.status).toBe('pending')
+  await act(async () => { resolve(body([A, B], 'next')) })
+  // bound: React must deliver both pages to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [A, B, C], status: 'success' }))
+  expect(fetch).toHaveBeenCalledTimes(2)
+  client.clear()
+})

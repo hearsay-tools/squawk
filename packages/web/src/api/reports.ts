@@ -56,11 +56,12 @@ export function useTaskReports(runId: string): TaskReports {
   // Before `useReports`, so it listens before the query's first read starts.
   const read = useLastReadSucceeded(reportsQueryKey(queryScope(), '', runId))
   const result = useReports('', { runId, enabled })
-  const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = result
+  const { data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = result
   useEffect(() => {
     // `fetchNextPage` ignores `enabled`: a page that lands after Reports turned absent must not page on.
-    if (enabled && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
-  }, [enabled, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+    // It waits for any running read and never cancels one: a stale cached page would stay.
+    if (enabled && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage({ cancelRefetch: false })
+  }, [enabled, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage])
   const reports = useMemo(() => data?.pages.flatMap(page => page.reports) ?? NO_REPORTS, [data])
   if (availability === 'absent') return { reports: NO_REPORTS, status: 'success' }
   if (availability === 'unknown') return { reports: NO_REPORTS, status: 'pending' }
@@ -69,16 +70,24 @@ export function useTaskReports(runId: string): TaskReports {
   return { reports, status: 'success' }
 }
 
-/** Whether the last read of `queryKey` from the server since mount succeeded. A cache write by
- *  hand (`setQueryData`, as the live fence's metadata patch) is no read and changes nothing. */
+/** Whether the last read of the whole list `queryKey` names, from its first page, succeeded since
+ *  mount. A read of a further page appends to what is there, so it proves nothing on its own; a cache
+ *  write by hand (`setQueryData`, as the live fence's metadata patch) is no read at all. */
 function useLastReadSucceeded(queryKey: readonly unknown[]): boolean {
   const client = useQueryClient()
   const hash = hashKey(queryKey)
   const [last, setLast] = useState<{ hash: string; ok: boolean } | null>(null)
-  useEffect(() => client.getQueryCache().subscribe(event => {
-    if (event.type !== 'updated' || event.query.queryHash !== hash) return
-    if (event.action.type === 'success' && !event.action.manual) setLast({ hash, ok: true })
-    else if (event.action.type === 'error') setLast({ hash, ok: false })
-  }), [client, hash])
+  useEffect(() => {
+    let whole = false
+    return client.getQueryCache().subscribe(event => {
+      if (event.type !== 'updated' || event.query.queryHash !== hash) return
+      const { action } = event
+      if (action.type === 'fetch') {
+        whole = !action.meta?.fetchMore
+        if (whole) setLast({ hash, ok: false })
+      } else if (action.type === 'success' && !action.manual && whole) setLast({ hash, ok: true })
+      else if (action.type === 'error') setLast({ hash, ok: false })
+    })
+  }, [client, hash])
   return last?.hash === hash && last.ok
 }
