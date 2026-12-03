@@ -15,7 +15,13 @@ function fake({runs = [], jobs = [], peers = [], recent = [], annotations = {}, 
   const request = endpoint => {
     calls.push(endpoint);
     if (endpoint === `/repos/${repo}/pulls/7`) return {head: {sha: head, ref: 'feature', repo: {full_name: repo}}, updated_at: updated};
-    if (endpoint.startsWith(`/repos/${repo}/actions/workflows/ci.yml/runs?`)) return {workflow_runs: endpoint.includes('head_sha=') ? runs : recent};
+    if (endpoint.startsWith(`/repos/${repo}/actions/workflows/ci.yml/runs?`)) {
+      const params = new URL(`https://api.github.com${endpoint}`).searchParams;
+      const event = params.get('event');
+      assert.ok(event === 'pull_request' || event === 'pull_request_target', endpoint);
+      const source = params.has('head_sha') ? runs : recent;
+      return {workflow_runs: source.filter(r => r.event === event)};
+    }
     if (endpoint.startsWith(`/repos/${repo}/actions/runs?`)) return {workflow_runs: peers};
     if (/\/attempts\/\d+\/jobs/.test(endpoint)) return {jobs};
     const annotated = endpoint.match(/check-runs\/(\d+)\/annotations$/);
@@ -27,7 +33,7 @@ function fake({runs = [], jobs = [], peers = [], recent = [], annotations = {}, 
   return {request, calls};
 }
 
-const run = (fields = {}) => ({id: 43093501386, run_attempt: 1, status: 'completed', conclusion: 'failure', created_at: '2026-11-11T20:07:18Z', ...fields});
+const run = (fields = {}) => ({id: 43093501386, run_attempt: 1, event: 'pull_request', status: 'completed', conclusion: 'failure', created_at: '2026-11-11T20:07:18Z', ...fields});
 const diagnosed = fixture => diagnose({repo, pr: 7}, {request: fake(fixture).request, now});
 
 test('parseArgs requires a PR number and defaults the repository', () => {
@@ -86,14 +92,18 @@ test('startup_failure on other PRs is GitHub-side; on this PR alone it is not', 
   assert.match(recoveryNotice(diagnosed({runs: [failed], peers: []})), /No other PR ran within 1 h of it, so the cause is unknown/);
 });
 
-test('the peer query covers the hour around the failed run, however late the diagnosis runs', () => {
-  const peers = `/repos/${repo}/actions/runs?event=pull_request_target&created=2026-11-11T19:07:18Z..2026-11-11T21:07:18Z&per_page=100`;
-  for (const at of [now, now + 7 * 24 * 60 * 60 * 1000]) {
-    const {request, calls} = fake({runs: [run({conclusion: 'startup_failure'})]});
-    const diagnosis = diagnose({repo, pr: 7}, {request, now: at});
-    assert.ok(calls.includes(peers), calls.join('\n'));
-    assert.equal(diagnosis.runId, 43093501386);
+test('the peer query covers the hour around the failed run for both PR CI events, however late the diagnosis runs', () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    const peers = `/repos/${repo}/actions/runs?event=${event}&created=2026-11-11T19:07:18Z..2026-11-11T21:07:18Z&per_page=100`;
+    for (const at of [now, now + 7 * 24 * 60 * 60 * 1000]) {
+      const {request, calls} = fake({runs: [run({event, conclusion: 'startup_failure'})]});
+      const diagnosis = diagnose({repo, pr: 7}, {request, now: at});
+      assert.ok(calls.includes(peers), calls.join('\n'));
+      assert.equal(diagnosis.runId, 43093501386);
+    }
   }
+  const nonPr = diagnosed({runs: [run({event: 'workflow_dispatch'}), run({event: 'push'})]});
+  assert.equal(nonPr.kind, 'no-run');
 });
 
 test('an ordinary failure keeps Re-run failed jobs, and the latest run decides', () => {
@@ -103,7 +113,7 @@ test('an ordinary failure keeps Re-run failed jobs, and the latest run decides',
   assert.match(recoveryNotice(diagnosis), /gh run rerun 43093501386 --failed --repo hearsay-tools\/squawk/);
 });
 
-const peerRun = (created_at, head_sha = 'other', head_branch = 'elsewhere') => ({id: 99, head_sha, head_branch, head_repository: {full_name: repo}, created_at});
+const peerRun = (created_at, head_sha = 'other', head_branch = 'elsewhere', event = 'pull_request') => ({id: 99, event, head_sha, head_branch, head_repository: {full_name: repo}, created_at});
 const reopenOnce = /close and reopen the PR once: gh pr close 7 --repo hearsay-tools\/squawk && gh pr reopen 7 --repo hearsay-tools\/squawk/;
 const waitNotice = /Recovery: wait\. Do not close and reopen the PR: that cancels the late run/;
 

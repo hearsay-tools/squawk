@@ -257,7 +257,21 @@ test('a PR turned draft while the job reads follows the final read', async () =>
   assert.deepEqual(cards(board), IN_PROGRESS);
 });
 
-test('ignores workflow runs that did not come from a pull request', async () => {
+test('ignores workflow runs that did not come from a pull request and accepts both pull_request and pull_request_target CI runs', async () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    const github = fakeGithub();
+    github.state.run.event = event;
+    assert.deepEqual(await discover(eventArgs({ github, eventName: 'workflow_run', payload: workflowRun(github, { event }) })), { numbers: [7] }, event);
+  }
+  const mismatched = fakeGithub();
+  mismatched.state.run.event = 'pull_request_target';
+  assert.deepEqual(await discover(eventArgs({ github: mismatched, eventName: 'workflow_run', payload: workflowRun(mismatched, { event: 'pull_request' }) })), { numbers: [] });
+  // Fork pull_request CI runs can have an empty pull_requests array; skip them cleanly since fork PRs get no board sync.
+  const forkCi = fakeGithub();
+  forkCi.state.run.event = 'pull_request';
+  forkCi.state.run.head_repository = { full_name: 'fork/r' };
+  forkCi.state.run.pull_requests = [];
+  assert.deepEqual(await discover(eventArgs({ github: forkCi, eventName: 'workflow_run', payload: workflowRun(forkCi, { event: 'pull_request' }) })), { numbers: [] });
   for (const overrides of [{ event: 'merge_group' }, { event: 'push' }, { event: 'workflow_dispatch' }, { name: 'Other' }, { id: 0 }]) {
     const github = fakeGithub();
     const board = fakeBoard({ current: 'In progress' });

@@ -153,12 +153,28 @@ function checkBaselineGrowth({ cwd = process.cwd(), base, head, allowGrowth = fa
   return reasons;
 }
 
+const PR_EVENTS = new Set(['pull_request', 'pull_request_target']);
+
+function baseTipForPull(cwd, context, base, fetched) {
+  if (context.eventName !== 'pull_request') return context.sha;
+  // On pull_request, context.sha is the PR merge commit (parent 1 = base tip, parent 2 = head).
+  try {
+    const parents = git(cwd, 'rev-list', '--parents', '-n', '1', context.sha).trim().split(' ').slice(1);
+    if (parents.length === 2 && parents[1] === fetched) return parents[0];
+  } catch { /* context.sha is absent when the job checked out the base branch directly */ }
+  const ref = context.payload.pull_request?.base?.ref;
+  if (ref) {
+    try { return git(cwd, 'rev-parse', '--verify', `refs/remotes/origin/${ref}`).trim(); } catch { /* not fetched */ }
+  }
+  return base;
+}
+
 // Called only after the workflow checks out the trusted base. The head is fetched into the
 // object store and is never checked out. Returns the live PR, the fetched head and the merge
 // base to measure from, or undefined for an event that has no PR to check.
 async function resolvePullRequest({ github, context, cwd = process.cwd() }) {
   const dispatched = context.eventName === 'workflow_dispatch';
-  if (context.eventName !== 'pull_request_target' && !dispatched) return undefined;
+  if (!PR_EVENTS.has(context.eventName) && !dispatched) return undefined;
   const number = dispatched ? Number(context.payload.inputs.pr_number) : context.payload.pull_request.number;
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid PR number');
   const expectedHead = dispatched ? context.sha : context.payload.pull_request.head.sha;
@@ -171,7 +187,8 @@ async function resolvePullRequest({ github, context, cwd = process.cwd() }) {
   if (fetched !== expectedHead || current.head.sha !== expectedHead || current.base.sha !== base) throw new Error('PR changed during fetch; rerun CI');
   // GitHub never moves the event's base.sha when the base branch advances. Measure from the
   // branch tip this workflow runs from, so commits the head took from that branch stay out.
-  const mergeBase = git(cwd, 'merge-base', dispatched ? base : context.sha, fetched).trim();
+  const baseTip = dispatched ? base : baseTipForPull(cwd, context, base, fetched);
+  const mergeBase = git(cwd, 'merge-base', baseTip, fetched).trim();
   return { pr, head: fetched, mergeBase };
 }
 

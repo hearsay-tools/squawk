@@ -15,6 +15,7 @@ const ABANDONED = /was never created \(abandoned\)/;
 // The errors CI's PR checks raise when the event's head or base no longer matches the PR.
 const STALE_INPUT = /\bPR changed\b|pull request changed (after|during)|PR head or base changed|PR merge input moved/;
 const GATES = new Set(['Review preflight', 'Unit, build, E2E, and package']);
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
 
 function parseArgs(argv) {
   const {values} = nodeParseArgs({args: argv, options: {pr: {type: 'string'}, repo: {type: 'string'}, help: {type: 'boolean'}}});
@@ -49,7 +50,9 @@ function abandonedNeeds(gateJobs, annotationsOf) {
 // Whether GitHub delivers PR events now: another PR's CI run created after this PR's last update.
 function delivery(options, pr, request, now) {
   const since = pr.updated_at;
-  const recent = request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=pull_request_target&per_page=20`).workflow_runs;
+  const recent = [...PR_CI_EVENTS].flatMap(event =>
+    (request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=${event}&per_page=20`).workflow_runs ?? [])
+      .filter(run => PR_CI_EVENTS.has(run.event)));
   const samePr = run => run.head_sha === pr.head.sha || (run.head_branch === pr.head.ref && run.head_repository?.full_name === pr.head.repo?.full_name);
   const later = recent.filter(run => !samePr(run) && Date.parse(run.created_at) > Date.parse(since));
   const waited = ageMs(since, now);
@@ -93,14 +96,16 @@ function memoize(read) {
 
 function diagnose(options, {request, now = Date.now()}) {
   const pr = request(`/repos/${options.repo}/pulls/${options.pr}`);
-  const runs = request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=pull_request_target&head_sha=${pr.head.sha}&per_page=20`).workflow_runs;
+  const runs = [...PR_CI_EVENTS].flatMap(event =>
+    (request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=${event}&head_sha=${pr.head.sha}&per_page=20`).workflow_runs ?? [])
+      .filter(run => PR_CI_EVENTS.has(run.event)));
   const run = latestRun(runs);
   const base = {repo: options.repo, pr: options.pr, headSha: pr.head.sha};
   if (!run) return {...base, kind: 'no-run', delivery: delivery(options, pr, request, now)};
   const at = {...base, runId: run.id, attempt: run.run_attempt};
   if (run.conclusion === 'startup_failure') {
     const stamp = offset => new Date(Date.parse(run.created_at) + offset).toISOString().replace(/\.\d+Z$/, 'Z');
-    const peers = request(`/repos/${options.repo}/actions/runs?event=pull_request_target&created=${stamp(-PEER_WINDOW_MS)}..${stamp(PEER_WINDOW_MS)}&per_page=100`).workflow_runs;
+    const peers = request(`/repos/${options.repo}/actions/runs?event=${run.event}&created=${stamp(-PEER_WINDOW_MS)}..${stamp(PEER_WINDOW_MS)}&per_page=100`).workflow_runs;
     return {...at, kind: 'startup-failure', peers: peerStartup(peers, pr.head.sha)};
   }
   const jobs = request(`/repos/${options.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`).jobs;

@@ -147,14 +147,69 @@ test('trusted PR gate measures from the branch tip it runs from, not the stale e
   const head = r.commit();
   r.git('remote', 'add', 'origin', r.cwd);
   r.git('update-ref', 'refs/pull/42/head', head);
-  const stale = { sha: r.base };
-  const context = { eventName: 'pull_request_target', sha: tip, repo: { owner: 'owner', repo: 'repo' },
-    payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } };
+  const stale = { sha: r.base, ref: 'main' };
   const pr = { head: { sha: head }, base: stale, labels: [] };
+  const github = { rest: { pulls: { get: async () => ({ data: pr }) } } };
   const failures = [];
   const core = { setFailed: message => failures.push(message), info: () => {} };
-  await checkPullRequest({ github: { rest: { pulls: { get: async () => ({ data: pr }) } } }, context, core, cwd: r.cwd });
+  await checkPullRequest({
+    github,
+    context: { eventName: 'pull_request_target', sha: tip, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } },
+    core, cwd: r.cwd,
+  });
   assert.deepEqual(failures, []);
+
+  // Under pull_request, context.sha is the synthetic merge commit [baseTip, head].
+  // Also prove a growth on the PR head is still caught (not masked by merge-base(merge, head) === head).
+  r.git('checkout', '--detach', head);
+  r.write('deep/space name.baseline.json', '{"max":4}');
+  const grownHead = r.commit();
+  r.git('checkout', '--detach', tip);
+  const mergeCommit = r.git('commit-tree', `${grownHead}^{tree}`, '-p', tip, '-p', grownHead, '-m', 'merge');
+  const grownPr = { head: { sha: grownHead }, base: stale, labels: [] };
+  await checkPullRequest({
+    github: { rest: { pulls: { get: async () => ({ data: grownPr }) } } },
+    context: { eventName: 'pull_request', sha: mergeCommit, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: grownHead }, base: stale } } },
+    core, cwd: r.cwd,
+  });
+  assert.equal(failures.length, 1);
+  assert.match(failures.pop(), /number grew from 3 to 4/);
+
+  // And when the PR has no growth past tip, pull_request passes even with stale base.sha.
+  const cleanMerge = r.git('commit-tree', `${head}^{tree}`, '-p', tip, '-p', head, '-m', 'merge');
+  await checkPullRequest({
+    github,
+    context: { eventName: 'pull_request', sha: cleanMerge, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } },
+    core, cwd: r.cwd,
+  });
+  assert.deepEqual(failures, []);
+
+  // Fallback 1: context.sha missing locally -> uses refs/remotes/origin/<base.ref> (tip),
+  // so no false growth against stale base.sha.
+  const missingSha = '0'.repeat(40);
+  r.git('update-ref', 'refs/remotes/origin/main', tip);
+  await checkPullRequest({
+    github,
+    context: { eventName: 'pull_request', sha: missingSha, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } },
+    core, cwd: r.cwd,
+  });
+  assert.deepEqual(failures, []);
+
+  // Fallback 2: both context.sha and refs/remotes/origin/<base.ref> missing -> falls back to base.sha,
+  // which catches the growth from r.base (2) to head (3).
+  r.git('update-ref', '-d', 'refs/remotes/origin/main');
+  await checkPullRequest({
+    github,
+    context: { eventName: 'pull_request', sha: missingSha, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } },
+    core, cwd: r.cwd,
+  });
+  assert.equal(failures.length, 1);
+  assert.match(failures.pop(), /number grew from 2 to 3/);
 });
 
 test('trusted PR gate fetches the head commit before the PR ref exists', async (t) => {

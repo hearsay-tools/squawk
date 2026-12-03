@@ -53,7 +53,11 @@ function fakeIo({ pulls = [], runs = [], artifacts = {}, report, issues = [] }) 
   const api = (path) => {
     if (/\/pulls\/\d+$/.test(path)) return pulls.find((pull) => path.endsWith(`/pulls/${pull.number}`)) ?? { merged_at: null };
     if (/\/commits\/\w+\/pulls$/.test(path)) return pulls;
-    if (path.includes('/actions/runs?')) return { workflow_runs: runs };
+    if (path.includes('/actions/runs?')) {
+      const event = new URL(`https://api.github.com/${path}`).searchParams.get('event');
+      assert.ok(event === 'pull_request' || event === 'pull_request_target', path);
+      return { workflow_runs: runs.filter((run) => run.event === event) };
+    }
     const run = /actions\/runs\/(\d+)\/artifacts/.exec(path);
     if (run) return { artifacts: artifacts[run[1]] ?? [] };
     throw new Error(`unexpected api ${path}`);
@@ -77,12 +81,13 @@ function fakeIo({ pulls = [], runs = [], artifacts = {}, report, issues = [] }) 
 }
 
 const pull = { number: 7, merged_at: '2026-11-16T00:00:00Z', merge_commit_sha: 'm1', head: { sha: 'h1' } };
-const ciRun = (id) => ({ id, path: '.github/workflows/ci.yml', status: 'completed' });
+const ciRun = (id, event = 'pull_request') => ({ id, event, path: '.github/workflows/ci.yml', status: 'completed' });
 
 test('the merge commit finds its pull request and the newest CI run that kept the report, then opens the issue', () => {
   const { io, calls } = fakeIo({
-    pulls: [pull], runs: [ciRun(1), ciRun(3), { id: 4, path: '.github/workflows/other.yml' }],
-    artifacts: { 1: [{ expired: false }], 3: [{ expired: false }] },
+    pulls: [pull],
+    runs: [ciRun(1, 'pull_request_target'), ciRun(3, 'pull_request'), { id: 4, event: 'pull_request', path: '.github/workflows/other.yml' }, ciRun(5, 'workflow_dispatch')],
+    artifacts: { 1: [{ expired: false }], 3: [{ expired: false }], 5: [{ expired: false }] },
     report: { limit: 30, functions: [over('a', 40), { ...over('b', 2), status: 'pass' }] },
   });
   const lines = followUp(io, { repo: REPO, commit: 'm1' });
