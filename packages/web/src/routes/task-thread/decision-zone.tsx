@@ -458,7 +458,8 @@ function ThreadComposer(props: ThreadComposerProps) {
   const phone = !useIsDesktop()
   const delivery = resolveComposerDelivery(props, phone)
   const allowEmpty = !hasPendingAsk && continuable && !needsAnswer
-  // The task's composer text outlives Session, so the Question view's reply field shows it too.
+  // The task's composer text and attachments outlive Session, so the Question view's reply field
+  // shows the text, and Session shows both again when it mounts.
   const draft = useComposerDraft(run.id)
 
   return (
@@ -466,6 +467,8 @@ function ThreadComposer(props: ThreadComposerProps) {
       {...threadSkillContext(run, continuable, continueAction)}
       value={draft.text}
       onValueChange={draft.setText}
+      attachments={draft.attachments}
+      onAttachmentsValueChange={draft.setAttachments}
       draftPersisted
       onPendingChange={onComposerPendingChange}
       onStop={canStop ? stopAction.stop : undefined}
@@ -485,6 +488,7 @@ function ThreadComposer(props: ThreadComposerProps) {
       onSubmit={async (text, images) => {
         await delivery.onSubmit(text, images)
         draft.clearSent(text)
+        draft.clearSentAttachments(images)
       }}
       disabled={delivery.disabled}
       disabledReason={delivery.disabledReason}
