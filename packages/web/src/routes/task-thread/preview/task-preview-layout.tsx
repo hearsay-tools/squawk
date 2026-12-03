@@ -14,7 +14,7 @@ import { showsReviewGate } from '../review-gate'
 import { useReportSource } from '../report-source'
 import { ReportCardSourcesContext, useConversationReport } from '../report-selection'
 import type { RunTab } from '../run-header'
-import { SessionHeaderContext, useSessionHeaderSlots } from '../session-header'
+import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister } from '../session-header'
 import { ThreadLoading } from '../thread-loading'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
@@ -28,7 +28,14 @@ import { SIDE_PANE_QUERY, useMediaQuery } from './use-media-query'
  *  tree, so it never remounts when the side tab changes or the side pane turns on from Session. */
 const TaskThreadRoute = lazy(() => import('../task-thread').then(module => ({ default: module.TaskThreadRoute })))
 /** The header renders Markdown (its notes panel), so it rides the thread chunk, not the main bundle. */
-const RunHeader = lazy(() => import('../run-header').then(module => ({ default: module.RunHeader })))
+/** The header's component once its chunk has loaded, which the first task page starts. */
+let LoadedRunHeader: typeof import('../run-header').RunHeader | undefined
+/** Holds the task page's Suspense boundary until the header's chunk has loaded. It renders after
+ *  the tabs, so their chunks load at the same time; it shows nothing. */
+const RunHeaderGate = lazy(() => import('../run-header').then(module => {
+  LoadedRunHeader = module.RunHeader
+  return { default: () => null }
+}))
 const ReportReader = lazy(() => import('../../task-git/report-reader').then(module => { return { default: module.ReportReader } }))
 /** Lazy like the thread chunk they share: the gate's mutations and notes box load with the first task view. */
 const ReviewStrip = lazy(() => import('../review-strip').then(module => ({ default: module.ReviewStrip })))
@@ -229,23 +236,41 @@ function TaskHeaderFrame({ run, page, item, preview, onSwitch, children }: {
   children: ReactNode
 }) {
   const slots = useSessionHeaderSlots()
+  // The header and the tab below it show together: no tab shows before its header, which would
+  // push the tab down when the header arrives.
   return <SessionHeaderContext.Provider value={slots.value}>
-    {run ? <Suspense fallback={null}>
-      {/* One header per task: its rename draft and menus belong to that run, never to the next. */}
-      <RunHeader
-        key={run.id}
-        run={run}
-        tab={headerTab(page, item)}
-        sessionBeside={page.side !== null}
-        pinned={page.main === 'session' || page.preview === 'main'}
-        activity={page.main === 'session' ? slots.register : undefined}
-        onMarkedUnread={() => slots.value.markedUnread.current?.()}
-        sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
-        previewTab={preview}
-      />
-    </Suspense> : null}
-    {children}
+    <Suspense fallback={page.main === 'session' ? <ThreadLoading /> : null}>
+      {run ? <TaskHeader run={run} page={page} item={item} preview={preview} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
+      {children}
+      <RunHeaderGate />
+    </Suspense>
   </SessionHeaderContext.Provider>
+}
+
+/** The run header, from the first render after its chunk has loaded. Its own component, so the
+ *  boundary's retry reads the loaded chunk. */
+function TaskHeader({ run, page, item, preview, onSwitch, register, onMarkedUnread }: {
+  run: ApiRun
+  page: TaskPage
+  item: TaskItemTab | null
+  preview: boolean
+  onSwitch: (on: boolean) => void
+  register: SessionHeaderRegister
+  onMarkedUnread: () => void
+}) {
+  if (!LoadedRunHeader) return null
+  // One header per task: its rename draft and menus belong to that run, never to the next.
+  return <LoadedRunHeader
+    key={run.id}
+    run={run}
+    tab={headerTab(page, item)}
+    sessionBeside={page.side !== null}
+    pinned={page.main === 'session' || page.preview === 'main'}
+    activity={page.main === 'session' ? register : undefined}
+    onMarkedUnread={onMarkedUnread}
+    sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
+    previewTab={preview}
+  />
 }
 
 /** The report a card opened (`?report=`), in the right-hand pane until slice 6 makes it a tab. */
