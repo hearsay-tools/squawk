@@ -250,8 +250,9 @@ Frames Q1 to Q4 show this section.
   closes unanswered (hearsay-tools/squawk#4797). The tab, its dot, the `/tasks/:id/question` route, `Show context` on the pinned card and the answer-draft
   drop all read it. These waits ask no question: a monitoring-line wait, a schedule gate, a
   native ask with no parsable questions, and a `cezar_ask` wait before its turn end shows the
-  card. A recovered or legacy ask shows its card in the transcript but has none on its wait:
-  its pinned card offers `Show where it was asked` instead of `Show context`. The task still needs the user and its status says Needs you
+  card. A recovered or legacy ask carries its card on its wait, as a live ask does
+  (hearsay-tools/squawk#4798): restart recovery reads the pending ask's questions and context
+  onto the wait it opens or surfaces. For a wait without a card the task still needs the user and its status says Needs you
   (`asksQuestion` is unchanged), but no Question tab shows; Session's composer answers it.
   The cockpit reads the rule from the run record, never from events. Later links to
   `/tasks/:id/question`, such as `Open task` in the Activity drawer (slices 9 and 10), use
