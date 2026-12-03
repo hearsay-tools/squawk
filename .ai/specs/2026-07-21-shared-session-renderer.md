@@ -201,7 +201,7 @@ The sheet's bespoke content-length `signature`, `stuck` ref, `onScroll` math, an
 />
 ```
 
-`SubagentSheet` retains its `Sheet`, title, agent type/status/tool count, close behavior, and empty copy. Its body becomes:
+The sub-agent surface was `SubagentSheet`; since hearsay-tools/squawk#4712 it is the agent view inside the Activity tab (`ActivityAgentView` in `activity-agent-view.tsx`, at `/tasks/:id/activity/agent/:agentId`; rules in `2026-12-02-task-page-tabs-and-side-pane.md`). It keeps the title, the agent type and status, and the empty copy, under a back row instead of a sheet header. Its body is:
 
 ```tsx
 <SessionTranscript
@@ -213,7 +213,7 @@ The sheet's bespoke content-length `signature`, `stuck` ref, `onScroll` math, an
 />
 ```
 
-`SubagentSheet` therefore gains `runId`; no network or store dependency is introduced. The two surfaces may style outer padding via the mode, but neither maps entries itself.
+The agent view therefore takes `runId`; no network or store dependency is introduced. The two surfaces may style outer padding via the mode, but neither maps entries itself.
 
 ### 6. Backend parity
 

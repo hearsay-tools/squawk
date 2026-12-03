@@ -202,20 +202,24 @@ dock's glyph language — pulsing half-disc for `running`/`pending` (stroke/fill
 sheet. Placement: rendered by `task-thread.tsx` directly above the `PlanDock`
 mount, keyed by run id.
 
-### Drill-down sheet (new `web/app/src/routes/task-thread/subagent-sheet.tsx`)
+### Drill-down sheet (replaced: the agent view inside Activity)
 
-A controlled `Sheet` (`components/ui/sheet.tsx`); open-state is one
-`useState<string | undefined>` (the selected task item id) in the task-thread
-route — no new persistence. Content: header (title, `agentType` badge, status
-pill, tool-call count) and the child entries of the selected parent (gathered by
-the collector's cross-turn relation), in stream order, rendered via the existing
-`NestedEntry` renderer (currently module-private in `thread-items.tsx` — exported
-as part of this work) inside a `ScrollArea` with the thread's follow-tail
-behavior. **Empty state** (no attributed children — a codex review row, or a
-claude agent before its first child event): a muted "No attributed output —
-see the thread card for this agent's result." Closing resets the id; the sheet
+The sheet is gone. A subagent opens inside the Activity tab at its own route,
+`/tasks/:id/activity/agent/:agentId` (hearsay-tools/squawk#4712). The rules for that view,
+its back row and its place beside Session are in
+[`2026-12-02-task-page-tabs-and-side-pane.md`](2026-12-02-task-page-tabs-and-side-pane.md),
+section "Subagents and workers in Activity". The sheet's one id in component state and its
+"no new persistence, route, or deep link" no longer hold: the URL is the one source of the
+open agent.
+
+The transcript's content rules stay. Content: the child entries of the selected
+parent (gathered by the collector's cross-turn relation, `subagentEntries`), in
+stream order, rendered by the shared transcript renderer (`SessionTranscript`)
+with the thread's follow-tail behavior. **Empty state** (no attributed children
+— a codex review row, or a claude agent before its first child event): a muted
+"No attributed output — see the thread card for this agent's result." The view
 stays open across status changes (an agent finishing while inspected simply
-flips its status pill).
+flips its state).
 
 ### Cross-backend behavior (the issue's ask 3)
 

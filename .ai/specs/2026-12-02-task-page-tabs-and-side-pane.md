@@ -155,7 +155,7 @@ beside Session when it is on; otherwise the view takes the whole page.
 | A link to a changed file, while the side pane shows Changes | Reveals the file in the pane. | No change. |
 | Any other file link | Opens Files. | Opens Files. |
 | `Show context` on the pending question (`Context` on a phone) | Opens the context in a sheet. | Slice 7: goes to `/tasks/:id/question`. |
-| A subagent row in the transcript or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. |
+| A subagent row in the Activity tab or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. The popover closes. No transcript row opens a subagent. |
 | `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: goes to `/tasks/:id/report/:reportId`, the report's tab. Before slice 6 nothing changed; see [Report until slice 6](#report-until-slice-6). |
 
 ### Preview
@@ -514,8 +514,8 @@ parallel.
    or the server read model. Build the view so that only the card changes at E5. Remove
    `AskContextSheet`, also for the routed card. Keep `RoutedAsk`.
 8. **Subagents inside Activity.** Add `/tasks/:id/activity/agent/:agentId`. The subagent rows
-   in Activity, in the Activity popover and in the Session transcript go to it. Remove
-   `SubagentSheet`.
+   in the Activity tab and in the Activity popover go to it; no transcript row opens a
+   subagent. Remove `SubagentSheet`.
 9. **Supervised tasks inside Activity.** Add `/tasks/:id/activity/task/:taskId` with the
    read-only transcript of the supervised task and `Open task`. The list comes from
    `RunRelationships`, and `listsWorkers` decides if the section shows; no component reads
