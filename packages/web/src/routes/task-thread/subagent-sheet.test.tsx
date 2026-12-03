@@ -60,7 +60,7 @@ describe('SubagentSheet — open/close', () => {
     expect(sheet()!.textContent).toContain('Audit the auth flow')
   })
 
-  it('closes the modal when its report card opens the reader', () => {
+  it('closes the modal when its report card opens the report tab', () => {
     const close = vi.fn()
     render(<MemoryRouter initialEntries={['/tasks/r1']}><SubagentSheet runId="r1" agent={agent()} entries={[
       textChild('report', '[findings](/tasks/r1/files?artifact=11111111-1111-4111-8111-111111111111)'),

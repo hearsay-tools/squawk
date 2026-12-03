@@ -67,19 +67,19 @@ describe('Reports shelf', () => {
     expect(mocks.useReports).toHaveBeenLastCalledWith('b'.repeat(REPORTS_QUERY_MAX))
   })
 
-  it('uses server titles and source-task links, and records the shelf as the reader source', async () => {
+  it('uses server titles and source-task links, and links each report to its tab (hearsay-tools/squawk#4744)', async () => {
     mocks.useReports.mockReturnValue(result({ data: { pages: [{ reports: [{ id: 'abc', runId: 'source', title: 'Income', name: 'budget.html', taskTitle: 'Prepare budget', createdAt: SAMPLE_CREATED_AT }] }] } }))
     mount('/p/shop/reports?q=income')
     expect(screen.getByRole('link', { name: 'Prepare budget' }).getAttribute('href')).toBe('/p/shop/tasks/source')
     const report = screen.getByRole('link', { name: 'Income' })
-    expect(report.getAttribute('href')).toBe('/p/shop/tasks/source/report?artifact=abc')
+    expect(report.getAttribute('href')).toBe('/p/shop/tasks/source/report/abc')
     const time = document.querySelector('[data-slot="report-row"] time')
     expect(time?.textContent).toMatch(/^Published · (?:just now|\d+[smd]|\d+h(?: \d+m)?)$/)
     expect(time?.getAttribute('data-slot')).toBe('relative-time')
     expect(time?.getAttribute('title')).toBeTruthy()
     expect(time?.getAttribute('title')).not.toBe(SAMPLE_CREATED_AT)
     fireEvent.click(report)
-    await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source/report?artifact=abc'))
+    await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source/report/abc'))
   })
 
   it('declares SplitPage template and sparse/empty/full density on the reports route', () => {
@@ -104,7 +104,7 @@ describe('Reports shelf', () => {
     expect(document.querySelector('[data-slot="page-shell-sparse-footer"]')?.textContent).toContain('1 published report')
   })
 
-  it('saves list position when opening the full reader from the preview pane', async () => {
+  it('opens the report tab from the preview pane (hearsay-tools/squawk#4744)', async () => {
     mocks.useReports.mockReturnValue(result({
       data: {
         pages: [{
@@ -120,9 +120,9 @@ describe('Reports shelf', () => {
     mount('/p/shop/reports')
     fireEvent.click(screen.getByRole('button', { name: 'Preview Summary' }))
     const openReader = document.querySelector<HTMLAnchorElement>('[data-slot="reports-preview-open"]')!
-    expect(openReader.getAttribute('href')).toBe('/p/shop/tasks/source-2/report?artifact=r2')
+    expect(openReader.getAttribute('href')).toBe('/p/shop/tasks/source-2/report/r2')
     fireEvent.click(openReader)
-    await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source-2/report?artifact=r2'))
+    await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source-2/report/r2'))
   })
 
   it('omits the split preview pane when available content width cannot fit both panes', () => {

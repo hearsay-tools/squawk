@@ -187,27 +187,6 @@ export function ThreadView({
   } = useThreadChromeState(run.id)
   // A subagent row in the Activity tab opens its sheet here (hearsay-tools/squawk#4726).
   useSessionAgentRequests(run.id, setOpenAgentId)
-  const pendingAgentFocusRef = useRef<string | undefined>(undefined)
-  const restoreAgentFocus = useCallback((agentId: string) => {
-    const existing = [...document.querySelectorAll<HTMLButtonElement>('[data-agent-id]')]
-      .find(button => button.dataset.agentId === agentId)
-    if (existing) {
-      existing.focus({ preventScroll: true })
-      return
-    }
-    pendingAgentFocusRef.current = agentId
-    setActivityOpen(true)
-  }, [setActivityOpen])
-  const handleActivityPopoverAutoFocus = useCallback((event: Event) => {
-    const agentId = pendingAgentFocusRef.current
-    if (!agentId) return
-    pendingAgentFocusRef.current = undefined
-    const target = [...document.querySelectorAll<HTMLButtonElement>('[data-agent-id]')]
-      .find(button => button.dataset.agentId === agentId)
-    if (!target) return
-    event.preventDefault()
-    target.focus({ preventScroll: true })
-  }, [])
   const { openAgent, openAgentChildren } = useOpenSubagent(openAgentId, currentThread, thread, runIsTerminal)
   const sendMessage = useSendMessage(run.id)
   const reply = useAskAnswer(run)
@@ -288,7 +267,6 @@ export function ThreadView({
     open: activityOpen,
     onOpenChange: setActivityOpen,
     keepOpen: openAgentId !== undefined,
-    onOpenAutoFocus: handleActivityPopoverAutoFocus,
   }
 
   return (
@@ -370,7 +348,6 @@ export function ThreadView({
         taskTitles={taskTitles}
         recipientBackends={recipientBackends}
         onBeforeOpenReport={closeActivityPopover}
-        onRestoreAgentFocus={restoreAgentFocus}
         onClose={() => setOpenAgentId(undefined)}
       />
     </ReadingPage>

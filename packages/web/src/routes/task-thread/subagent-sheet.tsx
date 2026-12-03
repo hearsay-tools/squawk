@@ -1,8 +1,7 @@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-import { ReportCardSourcesContext } from './report-selection'
 import { ReportOpenContext } from './report-cards'
 
 import type { SubagentSummary } from './subagent-dock'
@@ -28,7 +27,6 @@ export function SubagentSheet({
   entries,
   onClose,
   onBeforeOpenReport,
-  onRestoreAgentFocus,
   taskTitles,
   recipientBackends,
 }: {
@@ -40,30 +38,14 @@ export function SubagentSheet({
   /** That agent's child entries, in event order (`subagentEntries`). */
   entries: ThreadEntry[]
   onClose: () => void
-  /** Called right before navigating into a report reader from inside the sheet. */
+  /** Called right before a report card opens the report's tab from inside the sheet. */
   onBeforeOpenReport?: (() => void) | undefined
-  /** Restores focus to the agent row (reopening the Activity popover when needed) when the report closes. */
-  onRestoreAgentFocus?: ((agentId: string) => void) | undefined
   taskTitles?: TaskTitleMap | undefined
   recipientBackends?: RecipientBackendMap | undefined
 }) {
-  const registry = useContext(ReportCardSourcesContext)
-  const restoreCleanup = useRef<(() => void) | undefined>(undefined)
   const openingReport = useRef(false)
-  useEffect(() => {
-    return () => { restoreCleanup.current?.() }
-  }, [registry, runId])
-  const openReport = (messageKey: string) => {
-    const agentId = agent?.id
-    const trigger = [...document.querySelectorAll<HTMLButtonElement>('[data-agent-id]')].find(button => button.dataset.agentId === agentId)
-    restoreCleanup.current?.()
-    restoreCleanup.current = registry?.registerOpener(messageKey, () => {
-      if (agentId && onRestoreAgentFocus) {
-        onRestoreAgentFocus(agentId)
-        return
-      }
-      trigger?.focus({ preventScroll: true })
-    })
+  // The sheet is modal: it closes before the report's tab opens, and leaves focus to the new view.
+  const openReport = () => {
     openingReport.current = true
     onBeforeOpenReport?.()
     onClose()

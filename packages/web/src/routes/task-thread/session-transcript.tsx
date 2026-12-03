@@ -2,7 +2,6 @@ import { isSkillInputEcho } from './thread-skill-input'
 import { previewAvailable } from '@/lib/capabilities'
 import { useMemo, type ReactNode } from 'react'
 import { TaskFileScope } from './task-file-scope'
-import { useTranscriptReports } from './transcript-reports'
 import { ReportMessageKeyContext } from './report-cards'
 import { PermissionCard } from './permission-card'
 import { AskAnswers } from './ask-answers'
@@ -379,7 +378,6 @@ export function SessionTranscript({
   const rowModels = useMemo(() => buildTranscriptRows(sections, runId), [sections, runId])
   const internalScroll = useThreadScroll(`${runId}:${viewId}`, { surface: mode })
   const controls = scrollControls ?? internalScroll
-  useTranscriptReports(runId, rowModels, controls, mode)
   const navigation = useMemo(() => {
     const targets = new Map<string, ConversationTarget>()
     rowModels.forEach((row, rowIndex) => {
