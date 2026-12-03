@@ -152,9 +152,22 @@ function report(core, reasons) {
   return reasons;
 }
 
+const PR_EVENTS = new Set(['pull_request', 'pull_request_target']);
+
+function baseCommit(cwd, context, expected) {
+  if (context.eventName === 'pull_request_target') return context.sha;
+  // On pull_request, context.sha is the merge commit [baseTip, head]; otherwise use origin/<base.ref> or base.sha.
+  const line = (() => { try { return git(cwd, 'rev-list', '--parents', '-n', '1', context.sha).trim(); } catch { return ''; } })();
+  const [, parentBase, parentHead] = line.split(' ');
+  if (parentBase && parentHead === expected.head.sha) return parentBase;
+  const remote = expected.base?.ref ? `refs/remotes/origin/${expected.base.ref}` : '';
+  if (remote) { try { return git(cwd, 'rev-parse', '--verify', remote).trim(); } catch { /* not fetched */ } }
+  return expected.base.sha;
+}
+
 async function checkPullRequest({ github, context, core, cwd = process.cwd() }) {
   const expected = context.payload.pull_request;
-  if (context.eventName !== 'pull_request_target') return;
+  if (!PR_EVENTS.has(context.eventName)) return;
   const params = { ...context.repo, pull_number: expected.number };
   const { data: pr } = await github.rest.pulls.get(params);
   if (!sameRevision(pr, expected)) return report(core, ['PR head or base changed during the patch check; run CI for the current revision.']);
@@ -165,7 +178,7 @@ async function checkPullRequest({ github, context, core, cwd = process.cwd() }) 
   }
   // Disable renames so -z numstat always has one literal destination path per row.
   // Removed binary paths and binary rename destinations are both classified.
-  const mergeBase = git(cwd, 'merge-base', context.sha, expected.head.sha).trim();
+  const mergeBase = git(cwd, 'merge-base', baseCommit(cwd, context, expected), expected.head.sha).trim();
   const stats = diffStats(git(cwd, 'diff', '--no-ext-diff', '--no-textconv',
     '--no-renames', '--numstat', '-z', `${mergeBase}...${expected.head.sha}`, '--'));
   const local = files.some(file => typeof file.patch !== 'string')

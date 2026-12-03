@@ -6,20 +6,56 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { resolveSnapshot, validateArchives, publishArchives, previewCommand } = require('./pr-snapshot.cjs');
 const SHA = 'a'.repeat(40);
+const BASE_SHA = 'c'.repeat(40);
+const WORKFLOW_BLOB = 'd'.repeat(40);
 function fixture() {
   const run = { id: 42, run_attempt: 1, run_number: 15, path: '.github/workflows/ci.yml', event: 'pull_request_target', status: 'completed', conclusion: 'success', head_sha: SHA, head_branch: 'fix/example', head_repository: { full_name: 'o/n' } };
-  const pull = { number: 7, state: 'open', head: { sha: SHA, ref: run.head_branch, repo: { full_name: 'o/n' } }, base: { ref: 'main', repo: { full_name: 'o/n' } } };
-  const state = { run, pull, runs: [run], jobs: [{ name: 'Unit, build, E2E, and package', conclusion: 'success', status: 'completed' }, { name: 'Prepare PR snapshot archives', conclusion: 'success', status: 'completed' }], artifacts: [{ id: 90, name: 'pr-snapshot-1', expired: false }] };
+  const pull = { number: 7, state: 'open', head: { sha: SHA, ref: run.head_branch, repo: { full_name: 'o/n' } }, base: { ref: 'main', sha: BASE_SHA, repo: { full_name: 'o/n' } } };
+  const workflowBlobs = { [SHA]: WORKFLOW_BLOB, main: WORKFLOW_BLOB, develop: WORKFLOW_BLOB, [BASE_SHA]: WORKFLOW_BLOB };
+  const state = { run, pull, workflowBlobs, runs: [run], jobs: [{ name: 'Unit, build, E2E, and package', conclusion: 'success', status: 'completed' }, { name: 'Prepare PR snapshot archives', conclusion: 'success', status: 'completed' }], artifacts: [{ id: 90, name: 'pr-snapshot-1', expired: false }] };
   const github = {
-    request: async (route) => ({ data: route.includes('/actions/runs/') ? state.run : state.pull }),
+    request: async (route, args = {}) => {
+      if (route.includes('/contents/{path}')) {
+        assert.equal(args.path, '.github/workflows/ci.yml');
+        const sha = state.workflowBlobs[args.ref];
+        if (sha instanceof Error) throw sha;
+        return { data: sha ? { type: 'file', sha } : null };
+      }
+      return { data: route.includes('/actions/runs/') ? state.run : state.pull };
+    },
     paginate: async (route) => route.endsWith('/jobs') ? state.jobs : route.endsWith('/artifacts') ? state.artifacts : route.endsWith('/runs') ? state.runs : [state.pull],
   };
   return { state, options: { github, owner: 'o', repo: 'n', trigger: structuredClone(run) } };
 }
-test('successful current same-repo target verification permits only its attempt artifact', async () => {
-  for (const base of ['main', 'develop']) {
-    const f = fixture(); f.state.pull.base.ref = base;
-    assert.deepEqual(await resolveSnapshot(f.options), { pr: 7, head: SHA, runId: 42, runNumber: 15, attempt: 1, artifactId: 90 });
+test('successful current same-repo PR verification permits only its attempt artifact for pull_request and pull_request_target', async () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    for (const base of ['main', 'develop']) {
+      const f = fixture();
+      f.state.run.event = event;
+      f.options.trigger.event = event;
+      f.state.pull.base.ref = base;
+      assert.deepEqual(await resolveSnapshot(f.options), { pr: 7, head: SHA, runId: 42, runNumber: 15, attempt: 1, artifactId: 90 });
+    }
+  }
+});
+test('pull_request snapshot authenticates .github/workflows/ci.yml against the base branch', async () => {
+  const behindBase = fixture();
+  behindBase.state.run.event = 'pull_request';
+  behindBase.options.trigger.event = 'pull_request';
+  behindBase.state.workflowBlobs.main = 'e'.repeat(40);
+  // Head matches base.sha even though main advanced, so the PR did not edit ci.yml.
+  assert.deepEqual(await resolveSnapshot(behindBase.options), { pr: 7, head: SHA, runId: 42, runNumber: 15, attempt: 1, artifactId: 90 });
+
+  for (const [label, mutate] of Object.entries({
+    modifiedWorkflow: s => { s.workflowBlobs[SHA] = 'f'.repeat(40); },
+    deletedWorkflow: s => { s.workflowBlobs[SHA] = new Error('Not Found'); },
+    missingBaseSha: s => { s.workflowBlobs.main = 'e'.repeat(40); delete s.pull.base.sha; },
+  })) {
+    const f = fixture();
+    f.state.run.event = 'pull_request';
+    f.options.trigger.event = 'pull_request';
+    mutate(f.state);
+    assert.equal(await resolveSnapshot(f.options), null, label);
   }
 });
 test('a failed job outside verification and preparation does not block a verified, prepared snapshot', async () => {
@@ -32,7 +68,7 @@ for (const [name, mutate] of Object.entries({
   fork: s => { s.pull.head.repo.full_name = 'fork/n'; },
   stale: s => { s.pull.head.sha = 'b'.repeat(40); },
   closed: s => { s.pull.state = 'closed'; },
-  legacy: s => { s.run.event = 'pull_request'; },
+  dispatch: s => { s.run.event = 'workflow_dispatch'; },
   queue: s => { s.run.event = 'merge_group'; },
   push: s => { s.run.event = 'push'; },
   failed: s => { s.jobs[0].conclusion = 'failure'; },

@@ -12,9 +12,10 @@ function job(name, conclusion, steps = [], status = 'completed') {
 }
 
 function harness({ pr, runs, jobsByAttempt, onRerun } = {}) {
+  const withEvent = list => list.map(r => (Object.hasOwn(r, 'event') ? r : { event: 'pull_request', ...r }));
   const state = {
     pr: pr ?? { number: 42, state: 'open', head: { sha: HEAD, ref: 'feat/a', repo: { full_name: 'hearsay-tools/squawk' } }, labels: [{ name: 'baseline-growth' }] },
-    runs: runs ?? [{ id: 100, head_sha: HEAD, pull_requests: [{ number: 42 }], status: 'completed', conclusion: 'failure', run_attempt: 1 }],
+    runs: withEvent(runs ?? [{ id: 100, event: 'pull_request', head_sha: HEAD, pull_requests: [{ number: 42 }], status: 'completed', conclusion: 'failure', run_attempt: 1 }]),
     jobsByAttempt: jobsByAttempt ?? {
       1: [job('Check baseline growth and test budget', 'failure', [['Reject baseline growth', 'failure']])],
     },
@@ -27,8 +28,8 @@ function harness({ pr, runs, jobsByAttempt, onRerun } = {}) {
       if (route === 'GET /repos/{owner}/{repo}/pulls/{pull_number}') return { data: structuredClone(state.pr) };
       if (route === 'GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs') {
         assert.equal(params.workflow_id, 'ci.yml');
-        assert.equal(params.event, 'pull_request_target');
-        return { data: { workflow_runs: structuredClone(state.runs) } };
+        assert.ok(params.event === 'pull_request' || params.event === 'pull_request_target', `unexpected event ${params.event}`);
+        return { data: { workflow_runs: structuredClone(state.runs.filter(r => r.event === params.event)) } };
       }
       if (route === 'GET /repos/{owner}/{repo}/actions/runs/{run_id}') {
         const found = state.runs.find(r => r.id === params.run_id);
@@ -112,7 +113,7 @@ test('waits for an in-progress run whose label gate already failed, then re-runs
   let ticks = 0;
   const res = await h.run({
     onSleep: state => {
-      if (++ticks === 2) state.runs[0] = { id: 100, status: 'completed', conclusion: 'failure', run_attempt: 1 };
+      if (++ticks === 2) state.runs[0] = { id: 100, event: 'pull_request', status: 'completed', conclusion: 'failure', run_attempt: 1 };
     },
   });
   assert.equal(res.action, 'rerun');
@@ -164,14 +165,31 @@ test('stops waiting on head change, label removal, superseded run, or timeout', 
   const superseded = harness({ runs: [{ id: 100, status: 'in_progress', conclusion: null, run_attempt: 1 }] });
   assert.equal((await superseded.run({
     onSleep: s => {
-      s.runs[0] = { id: 100, status: 'completed', conclusion: 'failure', run_attempt: 1 };
-      s.runs.push({ id: 101, status: 'in_progress', conclusion: null, run_attempt: 1 });
+      s.runs[0] = { id: 100, event: 'pull_request', status: 'completed', conclusion: 'failure', run_attempt: 1 };
+      s.runs.push({ id: 101, event: 'pull_request', status: 'in_progress', conclusion: null, run_attempt: 1 });
     },
   })).reason, 'run-superseded');
 
   const timedOut = harness({ runs: [{ id: 100, status: 'in_progress', conclusion: null, run_attempt: 1 }] });
   assert.equal((await timedOut.run({ waitMs: 60_000, pollMs: 30_000 })).reason, 'wait-timeout');
   assert.deepEqual(timedOut.state.reruns, []);
+});
+
+test('accepts both pull_request and pull_request_target CI runs and ignores non-PR runs', async () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    const h = harness({
+      runs: [
+        { id: 100, event, head_sha: HEAD, pull_requests: [{ number: 42 }], status: 'completed', conclusion: 'failure', run_attempt: 1 },
+        { id: 110, event: 'workflow_dispatch', head_sha: HEAD, pull_requests: [{ number: 42 }], status: 'completed', conclusion: 'success', run_attempt: 1 },
+        { id: 111, event: 'merge_group', head_sha: HEAD, pull_requests: [{ number: 42 }], status: 'completed', conclusion: 'success', run_attempt: 1 },
+      ],
+    });
+    assert.equal((await h.run()).runId, 100, event);
+  }
+  const onlyDispatch = harness({
+    runs: [{ id: 110, event: 'workflow_dispatch', head_sha: HEAD, pull_requests: [{ number: 42 }], status: 'completed', conclusion: 'failure', run_attempt: 1 }],
+  });
+  assert.equal((await onlyDispatch.run()).reason, 'no-ci-run');
 });
 
 test('treats a 403/409 rerun race as already-rerunning only when the run is now active or on a newer attempt', async () => {

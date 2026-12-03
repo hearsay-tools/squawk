@@ -10,14 +10,41 @@ const positive = n => Number.isSafeInteger(n) && n > 0;
 const successful = job => job?.status === 'completed' && job.conclusion === 'success';
 
 const SNAPSHOT_JOBS = ['Unit, build, E2E, and package', 'Prepare PR snapshot archives'];
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
+const CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 function validTrigger(trigger) {
   return positive(trigger?.id) && positive(trigger?.run_attempt);
 }
 
+async function workflowBlobSha(get, ref) {
+  if (typeof ref !== 'string' || !ref) return null;
+  try {
+    const file = await get('contents/{path}', { path: CI_WORKFLOW_PATH, ref });
+    return file?.type === 'file' && typeof file.sha === 'string' && /^[a-f0-9]{40}$/.test(file.sha) ? file.sha : null;
+  } catch {
+    return null;
+  }
+}
+
+// Under pull_request, GitHub loads ci.yml from the PR merge commit. Require
+// .github/workflows/ci.yml to be unchanged from the base branch before trusting its jobs.
+async function authenticPrWorkflow(get, run, pull) {
+  if (run.event !== 'pull_request') return true;
+  const [headBlob, baseRefBlob] = await Promise.all([
+    workflowBlobSha(get, run.head_sha),
+    workflowBlobSha(get, pull.base?.ref),
+  ]);
+  if (!headBlob || !baseRefBlob) return false;
+  if (headBlob === baseRefBlob) return true;
+  if (!/^[a-f0-9]{40}$/.test(pull.base?.sha || '')) return false;
+  const baseShaBlob = await workflowBlobSha(get, pull.base.sha);
+  return Boolean(baseShaBlob && headBlob === baseShaBlob);
+}
+
 function triggeredCiRun(run, trigger, repository) {
   return run.id === trigger.id && run.run_attempt === trigger.run_attempt && run.head_sha === trigger.head_sha
-    && run.path === '.github/workflows/ci.yml' && run.event === 'pull_request_target'
+    && run.path === '.github/workflows/ci.yml' && PR_CI_EVENTS.has(run.event)
     && run.status === 'completed' && ['success', 'failure'].includes(run.conclusion)
     && positive(run.run_number) && /^[a-f0-9]{40}$/.test(run.head_sha || '')
     && run.head_repository?.full_name === repository;
@@ -35,9 +62,9 @@ function verifiedPull(pull, number, run, repository) {
     && ['main', 'develop'].includes(pull.base?.ref);
 }
 
-// The workflow run to trust is the newest pull_request_target run for this head.
+// The workflow run to trust is the newest native PR CI run for this head.
 function selectedSnapshotRun(runs, run) {
-  const selected = runs.filter(r => r.event === 'pull_request_target' && r.head_sha === run.head_sha)
+  const selected = runs.filter(r => PR_CI_EVENTS.has(r.event) && r.head_sha === run.head_sha)
     .sort((a, b) => b.id - a.id)[0];
   return selected?.id === run.id && selected.run_attempt === run.run_attempt;
 }
@@ -72,6 +99,7 @@ async function resolveSnapshot({ github, owner, repo, trigger }) {
   if (matches.length !== 1 || !positive(matches[0].number)) return null;
   const pull = await get('pulls/{pull_number}', { pull_number: matches[0].number });
   if (!verifiedPull(pull, matches[0].number, run, repository)) return null;
+  if (!(await authenticPrWorkflow(get, run, pull))) return null;
   const runs = await list('actions/workflows/{workflow_id}/runs', { workflow_id: 'ci.yml', head_sha: run.head_sha });
   if (!selectedSnapshotRun(runs, run)) return null;
   const jobs = await list('actions/runs/{run_id}/attempts/{attempt_number}/jobs', { run_id: run.id, attempt_number: run.run_attempt });
