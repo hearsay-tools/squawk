@@ -100,6 +100,14 @@ export function readTabRowRoom(row: HTMLElement, inlineKeys: readonly string[]):
 
 type Fit = { layout: string; width: number; max: number; fits: boolean }
 
+/** The width the row's parts take on one line: their boxes and the gaps between them. */
+function partsWidth(row: HTMLElement): number {
+  const parts = [...row.children]
+  const gap = Number.parseFloat(getComputedStyle(row).columnGap)
+  const boxes = parts.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0)
+  return boxes + (Number.isFinite(gap) ? gap : 0) * Math.max(0, parts.length - 1)
+}
+
 /**
  * How many linked items the desktop tab row shows inline, so the row stays on one line
  * (hearsay-tools/squawk#4799). `layout` names everything else that changes a part's width (the
@@ -108,9 +116,10 @@ type Fit = { layout: string; width: number; max: number; fits: boolean }
  * A measure is one render with every candidate item inline and the "+N" trigger, read in a layout
  * effect, then the folded render; both commit before the browser paints, so no frame shows the
  * row on two lines or past its end. A resize measures again: React renders synchronously inside
- * the ResizeObserver callback, which runs before paint. A part that grows past the row's end (a
- * status glyph that loads) and a web font that loads measure again too. Without layout (jsdom:
- * zero width) the count rule alone applies.
+ * the ResizeObserver callback, which runs before paint. So does a part that changes width while the
+ * row keeps its own (a status glyph or a web font that loads, a shorter Preview label): the
+ * folded row's parts width is kept and compared. Without layout (jsdom: zero width) the count rule
+ * alone applies.
  *
  * `scrolls`: the row does not fit even with every item folded but the active one (a narrow
  * desktop with the sidebar open). It then scrolls sideways, as the phone row does, so no tab is
@@ -140,6 +149,8 @@ export function useItemTabFit<Tab extends ItemTab>(
   })
 
   const observer = useRef<ResizeObserver | null>(null)
+  /** The folded row's parts width, read after each render that is not a measure. */
+  const folded = useRef(0)
   useLayoutEffect(() => {
     const element = row.current
     if (!enabled || !element || typeof ResizeObserver === 'undefined') return
@@ -147,23 +158,27 @@ export function useItemTabFit<Tab extends ItemTab>(
       const current = fitRef.current
       if (!current) return
       const resized = element.clientWidth !== current.width
-      const overflowing = current.fits && element.scrollWidth > element.clientWidth + 1
-      if (resized || overflowing) flushSync(() => setFit(null))
+      if (resized || Math.abs(partsWidth(element) - folded.current) > SLACK) flushSync(() => setFit(null))
     })
     observer.current = instance
     instance.observe(element)
-    // A web font that loads after the measure changes every part's width, also to narrower.
-    const fontsLoaded = () => flushSync(() => setFit(null))
-    document.fonts?.addEventListener('loadingdone', fontsLoaded)
     return () => {
       instance.disconnect()
       observer.current = null
-      document.fonts?.removeEventListener('loadingdone', fontsLoaded)
     }
   }, [enabled, row])
-  // A part that mounts later (an item that unfolds, Preview once health loads) is watched too.
+  // Each part is watched while it is in the row: one that mounts later (an item that unfolds,
+  // Preview once health loads) joins, and one a measure or a fold removed leaves.
+  const watched = useRef(new Set<Element>())
   useLayoutEffect(() => {
-    for (const child of row.current?.children ?? []) observer.current?.observe(child)
+    const element = row.current
+    const instance = observer.current
+    if (!element || !instance) return
+    const parts = new Set(element.children)
+    for (const part of watched.current) if (!parts.has(part)) instance.unobserve(part)
+    for (const part of parts) instance.observe(part)
+    watched.current = parts
+    if (!measuring) folded.current = partsWidth(element)
   })
 
   const settled = enabled && !measuring && fit !== null

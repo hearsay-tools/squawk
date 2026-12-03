@@ -80,17 +80,19 @@ function Row({ tabs, active, room, enabled = true, renders }: { tabs: ItemTab[];
 }
 
 describe('useItemTabFit', () => {
-  let observers: { callback: ResizeObserverCallback }[] = []
+  let observers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = []
   beforeEach(() => {
     observers = []
     vi.stubGlobal('ResizeObserver', class {
       callback: ResizeObserverCallback
+      targets = new Set<Element>()
       constructor(callback: ResizeObserverCallback) {
         this.callback = callback
         observers.push(this)
       }
-      observe() {}
-      disconnect() {}
+      observe(target: Element) { this.targets.add(target) }
+      unobserve(target: Element) { this.targets.delete(target) }
+      disconnect() { this.targets.clear() }
     })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       return { width: Number(this.dataset.width ?? 0) } as DOMRect
@@ -173,6 +175,28 @@ describe('useItemTabFit', () => {
     expect(renders).toEqual(['measure', '0+0'])
     rerender(<Row tabs={[]} active={t('pr', 9)} room={249} renders={renders} />)
     expect(renders.at(-1)).toBe('0+0 scrolls')
+  })
+
+  it('unfolds when a part shrinks while the row keeps its width', () => {
+    const renders: string[] = []
+    // 440: the trigger and two items fit, all three do not (490).
+    const { container } = render(<Row tabs={three} active={null} room={440} renders={renders} />)
+    expect(inlineItems(container)).toEqual(['pr#1', 'pr#2'])
+    // A shorter label: Changes takes 50 instead of 100, so all three fit in 440.
+    container.querySelector<HTMLElement>('[data-width="100"]:nth-child(2)')!.dataset.width = '50'
+    act(() => observers.at(-1)!.callback([], observers.at(-1) as unknown as ResizeObserver))
+    expect(inlineItems(container)).toEqual(['pr#1', 'pr#2', 'pr#3'])
+    expect(more(container)).toBeNull()
+  })
+
+  it('stops watching the parts a measure or a fold removed', () => {
+    const renders: string[] = []
+    const { getByTestId } = render(<Row tabs={three} active={null} room={360} renders={renders} />)
+    const row = getByTestId('row')
+    const { targets } = observers.at(-1)!
+    expect(row.children).toHaveLength(5)
+    expect([...targets]).toEqual(expect.arrayContaining([row, ...row.children]))
+    expect(targets.size).toBe(row.children.length + 1)
   })
 
   it('keeps the count rule without layout or off desktop', () => {
