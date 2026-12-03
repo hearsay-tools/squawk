@@ -101,7 +101,7 @@ export function TaskPreviewLayout() {
     <SplitWorkbenchContext.Provider value={workbench}>
       <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
         <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
-          <TaskHeaderFrame run={readerRoute ? undefined : run.data} page={page} item={itemTab(location.pathname)} preview={preview === true} onSwitch={workbench.setOn}>
+          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} preview={preview === true} onSwitch={workbench.setOn}>
             <PreviewSplit kind={page.pane} pane={paneContent} percent={pane.percent} setPercent={pane.setPercent} sessionLayout={locked}>
               {main}
             </PreviewSplit>
@@ -236,13 +236,17 @@ function TaskHeaderFrame({ run, page, item, preview, onSwitch, children }: {
   children: ReactNode
 }) {
   const slots = useSessionHeaderSlots()
+  // The full-screen report reader has its own Back bar and no header, so it waits for no header.
+  // The route decides, not the run: the gate mounts with the boundary's first render, before the
+  // run loads, so no tab shows before its header.
+  const header = page.route !== 'report'
   // The header and the tab below it show together: no tab shows before its header, which would
   // push the tab down when the header arrives.
   return <SessionHeaderContext.Provider value={slots.value}>
     <Suspense fallback={page.main === 'session' ? <ThreadLoading /> : null}>
-      {run ? <TaskHeader run={run} page={page} item={item} preview={preview} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
+      {header && run ? <TaskHeader run={run} page={page} item={item} preview={preview} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
       {children}
-      <RunHeaderGate />
+      {header ? <RunHeaderGate /> : null}
     </Suspense>
   </SessionHeaderContext.Provider>
 }

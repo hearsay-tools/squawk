@@ -38,6 +38,7 @@ function renderAt(path: string) {
         <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
           <Route index />
           <Route path="changes" element={<p>changes body</p>} />
+          <Route path="report" element={<p>report body</p>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -51,6 +52,11 @@ async function settle() {
 
 describe('the task header and the tab below it (hearsay-tools/squawk#4719)', () => {
   it('show together on a cold load: no tab shows before its header', async () => {
+    // The full-screen report reader has no header, so it waits for none.
+    renderAt('/tasks/r1/report')
+    expect(await screen.findByText('report body')).toBeTruthy()
+    cleanup()
+
     renderAt('/tasks/r1/changes')
     await settle()
     expect(screen.queryByText('changes body')).toBeNull()
