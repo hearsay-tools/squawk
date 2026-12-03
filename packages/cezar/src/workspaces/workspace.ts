@@ -251,13 +251,43 @@ async function verifyRematerializeBranch(repoRoot: string, workspace: OwnedWorke
   }
 }
 
-async function attachReclaimedWorktree(repoRoot: string, workspace: OwnedWorkerWorkspace, mutationGit: WorktreeGit): Promise<void> {
-  await mkdir(dirname(workspace.path), { recursive: true });
-  await mkdir(workspace.path);
-  const attached = await mutationGit(repoRoot, ['--no-replace-objects', 'worktree', 'add', '--quiet', workspace.path, workspace.branch]);
-  if (attached.ok) return;
-  if (!attached.childrenRunning) await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit);
-  throw new Error(`Owned workspace rematerialize failed: ${attached.stderr.trim() || 'git worktree add failed'}`);
+async function rematerializeFreshCheckout(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  baseReceipt: Receipt,
+  receiptPath: string,
+  mutationGit: WorktreeGit,
+  assertCurrent?: () => void,
+): Promise<void> {
+  // Record rematerialize intent durably before attaching so crash recovery can distinguish
+  // an interrupted Squawk attach from a manually recreated checkout on the retained branch.
+  await replaceIdentityFile(receiptPath, JSON.stringify({ ...baseReceipt, rematerializing: true }), assertCurrent);
+  let reserved = false;
+  let rollbackAllowed = false;
+  try {
+    await mkdir(dirname(workspace.path), { recursive: true });
+    // Exclusive directory creation proves this attempt owns workspace.path; EEXIST propagates without touching it.
+    await mkdir(workspace.path);
+    reserved = true;
+    rollbackAllowed = true;
+    const attached = await mutationGit(repoRoot, ['--no-replace-objects', 'worktree', 'add', '--quiet', workspace.path, workspace.branch]);
+    if (!attached.ok) {
+      if (attached.childrenRunning) rollbackAllowed = false;
+      throw new Error(`Owned workspace rematerialize failed: ${attached.stderr.trim() || 'git worktree add failed'}`);
+    }
+    const gitDir = await liveGitDir(repoRoot, workspace);
+    await writeIdentityFile(join(gitDir, 'cezar-owned-resource'), workspace.resourceId, false);
+    await replaceIdentityFile(receiptPath, JSON.stringify(finalizeReceiptFields(baseReceipt, gitDir)), assertCurrent);
+  } catch (error) {
+    if (!reserved) {
+      // Never created workspace.path (e.g. concurrent EEXIST): leave path untouched and clear rematerializing intent.
+      await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
+    } else if (rollbackAllowed) {
+      const rolledBack = await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit).catch(() => false);
+      if (rolledBack) await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
+    }
+    throw error;
+  }
 }
 
 /** Reattach a reclaimed receipted plain task's surviving branch, write the new admin marker, and
@@ -286,20 +316,8 @@ export async function rematerializeOwnedWorkspace(
     await assertRematerializeSlotFree(repoRoot, workspace, mutationGit);
     await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
     assertCurrent?.();
-    // Record rematerialize intent durably before attaching so crash recovery can distinguish
-    // an interrupted Squawk attach from a manually recreated checkout on the retained branch.
     const { rematerializing: _prevRemat, ...baseReceipt } = receipt;
-    await replaceIdentityFile(receiptPath, JSON.stringify({ ...baseReceipt, rematerializing: true }), assertCurrent);
-    try {
-      await attachReclaimedWorktree(repoRoot, workspace, mutationGit);
-      const gitDir = await liveGitDir(repoRoot, workspace);
-      await writeIdentityFile(join(gitDir, 'cezar-owned-resource'), workspace.resourceId, false);
-      await replaceIdentityFile(receiptPath, JSON.stringify(finalizeReceiptFields(baseReceipt, gitDir)), assertCurrent);
-    } catch (error) {
-      const rolledBack = await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit).catch(() => false);
-      if (rolledBack) await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
-      throw error;
-    }
+    await rematerializeFreshCheckout(repoRoot, workspace, baseReceipt, receiptPath, mutationGit, assertCurrent);
     return workspace;
   }, { label: { operation: 'task-worktree-rematerialize', owner: run.id } });
 }

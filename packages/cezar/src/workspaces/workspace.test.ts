@@ -377,6 +377,26 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       expect(await readFile(join(owned.path, 'private.txt'), 'utf8')).toBe('operator private edit\n');
       git(root, 'worktree', 'remove', '--force', owned.path);
 
+      // C2 negative: a concurrent external git worktree add + private edit inserted between slot check
+      // and exclusive mkdir reservation fails with EEXIST without invoking forced rollback or keeping rematerializing.
+      const storeImpl = identityFileStore();
+      const realReplace = storeImpl.replace.bind(storeImpl);
+      const replaceSpy = vi.spyOn(storeImpl, 'replace').mockImplementationOnce(async (path, content, cap, assertCurrent) => {
+        await realReplace(path, content, cap, assertCurrent);
+        git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+        await writeFile(join(owned.path, 'private-race.txt'), 'do not delete\n');
+      });
+      try {
+        await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/EEXIST/);
+      } finally {
+        replaceSpy.mockRestore();
+      }
+      expect(await readFile(join(owned.path, 'private-race.txt'), 'utf8')).toBe('do not delete\n');
+      expect(existsSync(join(await liveGitDir(root, owned), 'cezar-owned-resource'))).toBe(false);
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
+      expect((await readReceipt(loc))?.reclaimedAt).toBe(stamp);
+      git(root, 'worktree', 'remove', '--force', owned.path);
+
       // 1. Crash right after rematerializing intent + git worktree add (no marker yet, receipt has rematerializing: true).
       const reclaimedReceipt = (await readReceipt(loc))!;
       await writeFile(loc, JSON.stringify({ ...reclaimedReceipt, rematerializing: true }), { mode: 0o600 });
