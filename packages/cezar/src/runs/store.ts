@@ -180,10 +180,9 @@ export class RunStore {
    *  first use by the factory this process registered; throws when none is registered. */
   get workerExecutions(): WorkerExecutions & WorkerExecutionRecords {
     return this.executions ??= workerExecutionsFactory()(this.dataDir, {
-      peek: (id) => this.rows.peek(id), getRun: (id) => this.getRun(id), writeDir: (id) => this.claims.writeDir(id),
-      sourceDataDir: (id) => this.claims.sourceDataDir(id), commitIndex: (input) => this.persistence.commitIndex(input),
-      publishExecutionEnded: (id, opts) => this.publishExecutionEnded(id, opts),
-      published: this.published, workerResults: this.workerResults, taskExecutions: this.taskExecutions,
+      peek: (id) => this.rows.peek(id),
+      workerResults: this.workerResults,
+      taskExecutions: this.taskExecutions,
     });
   }
   private readonly liveItems = new LiveItemSnapshots();
