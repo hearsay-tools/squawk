@@ -1,3 +1,4 @@
+import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
 import { createRunDraftStore, pageDraftStore } from './run-draft-store'
@@ -60,10 +61,10 @@ export function useAnswerDraft(runId: string, askId: string | undefined) {
 }
 
 /**
- * Drop the run's draft once the run has no pending question. `pending` must come from the
- * authoritative state (the run's open human wait, or the compact current context), not from the
- * loaded history, which may not hold the question. This covers a reply sent from the composer
- * and an answer given in another browser.
+ * Drop the run's draft once the run has no pending question card. `pending` must come from the
+ * authoritative state (the pinned ask, or the run's open wait on a card), not from the loaded
+ * history, which may not hold the question. A later gate without a card does not keep the draft.
+ * This covers a reply sent from the composer and an answer given in another browser.
  */
 export function useDropAnsweredDraft(runId: string, pending: boolean) {
   const store = useAnswerDraftStore()
@@ -71,6 +72,12 @@ export function useDropAnsweredDraft(runId: string, pending: boolean) {
     const askId = store.key(runId)
     if (!pending && askId !== undefined) store.drop(runId, askId)
   }, [store, runId, pending])
+}
+
+/** The run waits on an answer card: an open human wait with questions. A gate without a card,
+ *  such as a plain "your turn", does not count. */
+export function waitsOnQuestionCard(run: Pick<ApiRun, 'waits'>): boolean {
+  return run.waits?.some((wait) => wait.kind === 'human' && wait.phase === 'open' && (wait.questions?.length ?? 0) > 0) ?? false
 }
 
 /** Drop the draft of a question that is answered or closed. */

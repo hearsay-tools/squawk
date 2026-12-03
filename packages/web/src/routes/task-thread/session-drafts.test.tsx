@@ -102,6 +102,20 @@ describe('Session drafts (hearsay-tools/squawk#4730)', () => {
     expect(hasUnsentInput()).toBe(false)
   })
 
+  it('drops an answered question\'s draft when Session returns to a later gate without a card', async () => {
+    stubServer()
+    const client = seedRunners(createQueryClient())
+    const waiting = taskRun({ status: RUN_STATUS.waiting, waits: [openHumanWait(2)] } as Partial<ApiRun>)
+    const view = render(session(client, waiting, asked))
+    await pickNewest()
+    expect(hasUnsentInput()).toBe(true)
+    // Another tab of the task: meanwhile another browser answers, and the agent opens a plain "your turn".
+    view.rerender(<QueryClientProvider client={client}><MemoryRouter /></QueryClientProvider>)
+    const gate = taskRun({ status: RUN_STATUS.waiting, waits: [openHumanWait()] } as Partial<ApiRun>)
+    view.rerender(session(client, gate, [...asked, event(3, 'user-message', { text: 'Keep both rows' })]))
+    expect(hasUnsentInput()).toBe(false)
+  })
+
   it('drops the answer draft of a question whose turn is outside the loaded history once it is answered', async () => {
     stubServer()
     const client = seedRunners(createQueryClient())

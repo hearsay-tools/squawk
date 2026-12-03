@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { AskCard, type AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
-import { useAnswerDraft, useDropAnsweredDraft, type AskMode } from './answer-draft'
+import { useAnswerDraft, useDropAnsweredDraft, waitsOnQuestionCard, type AskMode } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
 import { useComposerDraft } from './composer-draft'
 import type { useContinueAction } from './follow-up-engine'
@@ -139,7 +139,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   // The pinned question's answer draft holds its mode, so the composer below follows the card.
   const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
-  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || needsAnswer)
+  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || waitsOnQuestionCard(run))
   const [composerPending, setComposerPending] = useState(false)
 
   const {
