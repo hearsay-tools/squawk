@@ -139,7 +139,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   // The pinned question's answer draft holds its mode, so the composer below follows the card.
   const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
-  useDropAnsweredDraft(run.id, thread)
+  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || needsAnswer)
   const [composerPending, setComposerPending] = useState(false)
 
   const {

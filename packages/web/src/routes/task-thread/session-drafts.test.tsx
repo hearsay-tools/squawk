@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import type { RunHistoryState } from '@/api/run-history'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
@@ -57,16 +58,28 @@ const asked = [
   }),
 ]
 
-function session(client: ReturnType<typeof createQueryClient>, run: ApiRun, events: RunEvent[]) {
+/** Session over `events`; with `current`, the loaded history holds only `events` and the
+ *  compact current context holds `current`, as when the question's turn is not loaded. */
+function session(client: ReturnType<typeof createQueryClient>, run: ApiRun, events: RunEvent[], current?: RunEvent[]) {
+  const history: RunHistoryState | undefined = current && {
+    visibleEvents: events, currentEvents: current, currentComplete: true, isPending: false, contextPending: false, fallback: false,
+    hasOlder: true, isFetchingOlder: false, olderError: undefined, loadOlder: async () => {}, jumpToLatest: async () => {}, retainedPages: 1,
+  }
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SessionHeaderHarness run={run} pinned>
-          <ThreadView run={run} thread={reduceThread(events)} />
+          <ThreadView run={run} thread={reduceThread(events)} currentThread={reduceThread(current ?? events)} history={history} />
         </SessionHeaderHarness>
       </MemoryRouter>
     </QueryClientProvider>
   )
+}
+
+async function pickNewest() {
+  const newest = screen.getByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
+  await waitFor(() => expect(newest.disabled).toBe(false))
+  fireEvent.click(newest)
 }
 
 beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} })) })
@@ -82,12 +95,24 @@ describe('Session drafts (hearsay-tools/squawk#4730)', () => {
     const client = seedRunners(createQueryClient())
     const waiting = taskRun({ status: RUN_STATUS.waiting, waits: [openHumanWait(2)] } as Partial<ApiRun>)
     const view = render(session(client, waiting, asked))
-    const newest = screen.getByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
-    await waitFor(() => expect(newest.disabled).toBe(false))
-    fireEvent.click(newest)
+    await pickNewest()
     expect(hasUnsentInput()).toBe(true)
     // The reply reaches the agent; no answered card mounts for the question.
     view.rerender(session(client, taskRun({}), [...asked, event(3, 'user-message', { text: 'Keep both rows' })]))
+    expect(hasUnsentInput()).toBe(false)
+  })
+
+  it('drops the answer draft of a question whose turn is outside the loaded history once it is answered', async () => {
+    stubServer()
+    const client = seedRunners(createQueryClient())
+    const later = [event(50, 'note', { message: 'later work' })]
+    const waiting = taskRun({ status: RUN_STATUS.waiting, waits: [openHumanWait(2)] } as Partial<ApiRun>)
+    const view = render(session(client, waiting, later, [...asked, ...later]))
+    await pickNewest()
+    expect(hasUnsentInput()).toBe(true)
+    // The compact context drops a delivered ask, and the loaded history never held it.
+    const answered = [...later, event(51, 'user-message', { text: 'Keep both rows' })]
+    view.rerender(session(client, taskRun({}), answered, [...started, ...answered]))
     expect(hasUnsentInput()).toBe(false)
   })
 

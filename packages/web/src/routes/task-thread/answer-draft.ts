@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
 import { createRunDraftStore, pageDraftStore } from './run-draft-store'
-import type { ThreadState } from './thread-state'
 
 export type AskMode = 'options' | 'reply'
 
@@ -61,19 +60,17 @@ export function useAnswerDraft(runId: string, askId: string | undefined) {
 }
 
 /**
- * Drop the run's draft once the thread shows its question answered or closed. Session holds the
- * thread, so this covers a reply sent from the composer and an answer given in another browser.
+ * Drop the run's draft once the run has no pending question. `pending` must come from the
+ * authoritative state (the run's open human wait, or the compact current context), not from the
+ * loaded history, which may not hold the question. This covers a reply sent from the composer
+ * and an answer given in another browser.
  */
-export function useDropAnsweredDraft(runId: string, thread: ThreadState) {
+export function useDropAnsweredDraft(runId: string, pending: boolean) {
   const store = useAnswerDraftStore()
   useEffect(() => {
     const askId = store.key(runId)
-    if (askId !== undefined && threadAskResolved(thread, askId)) store.drop(runId, askId)
-  }, [store, runId, thread])
-}
-
-function threadAskResolved(thread: ThreadState, askId: string): boolean {
-  return thread.turns.some((turn) => turn.items.some((item) => item.kind === 'ask' && item.id === askId && item.resolved))
+    if (!pending && askId !== undefined) store.drop(runId, askId)
+  }, [store, runId, pending])
 }
 
 /** Drop the draft of a question that is answered or closed. */
