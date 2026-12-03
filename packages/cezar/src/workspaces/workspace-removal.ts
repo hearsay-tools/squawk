@@ -5,7 +5,7 @@ import { entryExists as exists } from './entry-exists.ts';
 import { readdir, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WorkerDestroyResult, WorkerDestroyWork, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { describeMutationHolder, withWorktreeMutation, WorktreeMutationLockTimeout, type MutationHolder } from '../git-worktree-lock.ts';
+import { describeMutationHolder, withWorktreeMutation, WorktreeMutationLockTimeout, type MutationHolder, type WorktreeGit } from '../git-worktree-lock.ts';
 import { branchLog, checkedGit, gitCommonDir, liveGitDir, worktreeEntries } from './workspace-git.ts';
 import { cleanupSchema, hash, readIdentityFile, readReceipt, RECEIPT_CAP, receiptLocation, replaceIdentityFile, validateIntent, type Cleanup, type Receipt } from './workspace-record.ts';
 import { describeWork, keepingRefs, uncommittedFiles, unlandedCommits, type BranchState } from './workspace-work.ts';
@@ -465,4 +465,14 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
     else refuse(`a destroy check failed: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
   }
   return result();
+}
+
+/** Undo a just-attached worktree registration or empty directory under an already-held mutation lock. */
+export async function rollBackAttachedWorktree(repoRoot: string, worktreePath: string, mutationGit: WorktreeGit): Promise<void> {
+  const listed = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
+  if (listed.ok && worktreeEntries(listed.stdout).includes(`worktree ${worktreePath}`)) {
+    await mutationGit(repoRoot, ['worktree', 'remove', '--force', worktreePath], 30_000);
+  } else {
+    await rmdir(worktreePath).catch(() => undefined);
+  }
 }

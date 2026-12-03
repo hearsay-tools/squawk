@@ -76,6 +76,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
 
     // Real active-manager state drives `settled`: active run stays unsettled even in a terminal status.
@@ -132,6 +133,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
 
     expect(await reclaimWorktree(repoRoot, store, store.getRun(rec.id)!)).toEqual(expect.any(String));
@@ -163,6 +165,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
 
     const removed = await apiRequest(app, `/api/v1/runs/${rec.id}/remove-worktree`, { method: 'POST' });

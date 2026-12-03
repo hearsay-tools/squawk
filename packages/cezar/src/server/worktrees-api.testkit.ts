@@ -44,11 +44,11 @@ export function removeWorktreesRepo(paths: { repoRoot: string; cezHome: string }
   rmSync(paths.cezHome, { recursive: true, force: true });
 }
 
-/** A run with a real worktree of its own, in `status`. */
+/** A pre-E4 legacy run with a bare worktree (no E4 `workspace` or receipt), in `status`. */
 export async function seedWorktreeRun(repoRoot: string, store: RunStore, id: string, status: 'done' | 'review' | 'running', finishedAt?: string): Promise<string> {
   const rec = store.createRun({ title: `run ${id.slice(0, 4)}`, workflow: 'w', task: 't', steps: [] });
   const wt = await createWorktree(repoRoot, rec.id, 'main');
-  setRunStatus(store, rec.id, status, { finishedAt, worktreePath: wt.path, branch: wt.branch });
+  setRunStatus(store, rec.id, status, { finishedAt, worktreePath: wt.path, branch: wt.branch, workspace: undefined });
   return rec.id;
 }
 

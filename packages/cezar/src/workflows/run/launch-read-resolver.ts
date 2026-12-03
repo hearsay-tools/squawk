@@ -557,6 +557,7 @@ function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiv
       // Persist the explicit opt-out so queued-run restart recovery and the
       // session Git routes can distinguish it from a removed isolated worktree.
       worktree: input.worktree === false ? false : undefined,
+      ...(input.worktree === false ? { workspace: { kind: 'project' as const } } : {}),
       clientRequestId: clientRequest?.id,
       clientRequestHash: clientRequest?.hash,
       automation: input.automation,

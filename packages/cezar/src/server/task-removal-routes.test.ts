@@ -65,7 +65,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
   async function seedPlainWorktreeTask() {
     const rec = store.createRun({ title: 'plain wt', workflow: 'quick-task', task: 'work', steps: [] });
     const wt = await createWorktree(repoRoot, rec.id, 'main');
-    setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
+    setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main', workspace: undefined });
     return { rec: store.getRun(rec.id)!, wt };
   }
 
@@ -191,7 +191,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     const branch = `cez/${rec.id.slice(0, 8)}`;
     execFileSync('git', ['branch', branch, 'main'], { cwd: repoRoot });
     setRunStatus(store, rec.id, RUN_STATUS.done, {
-      finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: join('/nonexistent-old-repo', '.ai/cezar/worktrees', rec.id), branch,
+      finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: join('/nonexistent-old-repo', '.ai/cezar/worktrees', rec.id), branch, workspace: undefined,
     });
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);

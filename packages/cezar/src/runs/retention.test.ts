@@ -1,8 +1,18 @@
+import '../built-in-run-slots.testkit.ts';
+import { execFileSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { RunRecord, RunStatus } from './store.ts';
-import { isReclaimable, selectReclaimableWorktrees } from './retention.ts';
+import { createWorktree } from '../git-worktree.ts';
+import { projectPaths } from '../project-paths.ts';
+import { createOwnedWorkspace, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { liveGitDir } from '../workspaces/workspace-git.ts';
+import { readIdentityFile, readReceipt, receiptLocation } from '../workspaces/workspace-record.ts';
+import { setRunStatus } from './run-store.testkit.ts';
+import { RunStore, type RunRecord, type RunStatus } from './store.ts';
+import { isReclaimable, reclaimWorktree, rematerializeReclaimedWorktree, selectReclaimableWorktrees } from './retention.ts';
 
 /**
  * The pure retention selector (#483). It only reads a handful of fields, so the
@@ -220,5 +230,119 @@ describe('selectReclaimableWorktrees (#483)', () => {
     expect(reclaimed.every((id) => id.startsWith('w'))).toBe(true);
     expect(reclaimed).not.toContain('w22');
     expect(parents.every((p) => !reclaimed.includes(p.id))).toBe(true);
+  });
+});
+
+describe('rematerializeReclaimedWorktree for receipted plain tasks (E4 S4)', { timeout: 30_000 }, () => {
+  const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
+  const tempRoots: string[] = [];
+  const openStores: RunStore[] = [];
+
+  afterEach(() => {
+    for (const s of openStores.splice(0)) s.close();
+    for (const dir of tempRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function initRepo() {
+    const root = mkdtempSync(join(tmpdir(), 'cez-retention-s4-'));
+    tempRoots.push(root);
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+    execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
+    execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
+    writeFileSync(join(root, 'base.txt'), 'base\n');
+    execFileSync('git', ['add', '-A'], { cwd: root });
+    execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: root });
+    const baseSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+    mkdirSync(join(root, '.ai', 'squawk'), { recursive: true });
+    const store = RunStore.open(projectPaths(root).write);
+    openStores.push(store);
+    return { root, baseSha, store };
+  }
+
+  it('writes the admin marker and atomically replaces receipt.gitDir while clearing reclaimedAt and keeping branchIdentity', async () => {
+    const { root, baseSha, store } = initRepo();
+    const rec = store.createRun({ title: 'plain owned', workflow: 'quick-task', task: 'work', steps: [] });
+    const planned = rec.workspace!;
+    if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+    const owned = await createOwnedWorkspace(root, rec.id, baseSha, {
+      ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+      path: planned.path, branch: planned.branch, baselineSha: baseSha,
+    });
+    writeFileSync(join(owned.path, 'work.txt'), 'commit on branch\n');
+    execFileSync('git', ['add', 'work.txt'], { cwd: owned.path });
+    execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'task commit'], { cwd: owned.path });
+    setRunStatus(store, rec.id, RUN_STATUS.done, {
+      worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+      workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+    });
+
+    const stamp = await reclaimWorktree(root, store, store.getRun(rec.id)!);
+    expect(stamp).toEqual(expect.any(String));
+    expect(existsSync(owned.path)).toBe(false);
+    const loc = await receiptLocation(root, owned);
+    const beforeReceipt = (await readReceipt(loc))!;
+    const beforeIno = lstatSync(loc).ino;
+    expect(beforeReceipt.reclaimedAt).toBe(stamp);
+    expect(beforeReceipt.branchIdentity).toBeTruthy();
+
+    // Refuses while workspaceRemoval exists.
+    store.updateRun(rec.id, { workspaceRemoval: { mode: 'reclaim' } });
+    expect(await rematerializeReclaimedWorktree(root, store, rec.id)).toBe(false);
+    expect(existsSync(owned.path)).toBe(false);
+    store.updateRun(rec.id, { workspaceRemoval: undefined });
+
+    // Rematerializes cleanly, writes marker, and atomically replaces receipt.
+    expect(await rematerializeReclaimedWorktree(root, store, rec.id)).toBe(true);
+    expect(existsSync(join(owned.path, 'work.txt'))).toBe(true);
+    expect(store.getRun(rec.id)?.worktreeReclaimedAt).toBeUndefined();
+    const newGitDir = await liveGitDir(root, owned);
+    expect(await readIdentityFile(join(newGitDir, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
+    const afterReceipt = (await readReceipt(loc))!;
+    expect(afterReceipt.gitDir).toBe(newGitDir);
+    expect(afterReceipt.reclaimedAt).toBeUndefined();
+    expect(afterReceipt.branchIdentity).toEqual(beforeReceipt.branchIdentity);
+    expect(lstatSync(loc).ino).not.toBe(beforeIno);
+    expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+  });
+
+  it('fails closed on missing or symlinked receipt and keeps pre-E4 plain tasks receipt-free', async () => {
+    const { root, baseSha, store } = initRepo();
+    const rec = store.createRun({ title: 'tampered', workflow: 'quick-task', task: 'work', steps: [] });
+    const planned = rec.workspace!;
+    if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+    const owned = await createOwnedWorkspace(root, rec.id, baseSha, {
+      ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+      path: planned.path, branch: planned.branch, baselineSha: baseSha,
+    });
+    setRunStatus(store, rec.id, RUN_STATUS.done, {
+      worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+      workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+    });
+    expect(await reclaimWorktree(root, store, store.getRun(rec.id)!)).toEqual(expect.any(String));
+
+    const loc = await receiptLocation(root, owned);
+    const copy = join(root, 'receipt-copy.json');
+    writeFileSync(copy, JSON.stringify(await readReceipt(loc)));
+    unlinkSync(loc);
+    // Missing receipt fails closed.
+    expect(await rematerializeReclaimedWorktree(root, store, rec.id)).toBe(false);
+    expect(existsSync(owned.path)).toBe(false);
+    // Symlinked receipt fails closed.
+    symlinkSync(copy, loc);
+    expect(await rematerializeReclaimedWorktree(root, store, rec.id)).toBe(false);
+    expect(existsSync(owned.path)).toBe(false);
+
+    // Pre-E4 legacy plain task (no workspace field) in a clean repo rematerializes without forging a receipt.
+    const legacyRepo = initRepo();
+    const legacy = legacyRepo.store.createRun({ title: 'legacy', workflow: 'quick-task', task: 'work', steps: [] });
+    const legacyWt = await createWorktree(legacyRepo.root, legacy.id, 'main');
+    setRunStatus(legacyRepo.store, legacy.id, RUN_STATUS.done, {
+      worktreePath: legacyWt.path, branch: legacyWt.branch, baseBranch: 'main', workspace: undefined,
+    });
+    expect(await reclaimWorktree(legacyRepo.root, legacyRepo.store, legacyRepo.store.getRun(legacy.id)!)).toEqual(expect.any(String));
+    expect(await rematerializeReclaimedWorktree(legacyRepo.root, legacyRepo.store, legacy.id)).toBe(true);
+    expect(existsSync(legacyWt.path)).toBe(true);
+    expect(legacyRepo.store.getRun(legacy.id)?.workspace).toBeUndefined();
+    expect(existsSync(join(legacyRepo.root, '.git', 'cezar-owned-workspaces'))).toBe(false);
   });
 });

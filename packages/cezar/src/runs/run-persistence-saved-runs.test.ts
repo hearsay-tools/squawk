@@ -173,9 +173,17 @@ describe('saved runs with optional E4 workspace fields', () => {
       expect(salvaged.workspace).toBeUndefined();
       expect(salvaged.workspaceRemoval).toBeUndefined();
 
-      // Plain tasks created in S1 still write no `workspace` field.
+      // S4: new plain tasks emit top-level `workspace` (`owned` by default without `baselineSha`, `project` for `--no-worktree`).
       const createdPlain = store.createRun({ title: 'plain', task: 't', workflow: 'quick-task', steps: [] });
-      expect(createdPlain.workspace).toBeUndefined();
+      expect(createdPlain.workspace).toEqual({
+        kind: 'owned',
+        resourceId: expect.any(String),
+        path: expect.stringMatching(/worktrees[/\\]/),
+        branch: `cez/${createdPlain.id.slice(0, 8)}`,
+      });
+      expect(createdPlain.workspace && 'baselineSha' in createdPlain.workspace ? createdPlain.workspace.baselineSha : undefined).toBeUndefined();
+      const createdProject = store.createRun({ title: 'project', task: 't', workflow: 'quick-task', worktree: false, steps: [] });
+      expect(createdProject.workspace).toEqual({ kind: 'project' });
     } finally {
       store.close();
     }

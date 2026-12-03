@@ -63,6 +63,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
 
     const stamp = await reclaimWorktree(root, store, store.getRun(run.id)!, {
@@ -104,6 +105,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
 
     const stamp = await reclaimWorktree(root, store, store.getRun(run.id)!);
@@ -128,6 +130,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       worktreePath: commitFailWt.path,
       branch: commitFailWt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
     const commitSpy = vi.spyOn(store.taskResults, 'commitTaskResult').mockImplementationOnce(() => {
       throw new Error('disk full');
@@ -145,6 +148,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       worktreePath: brokenWt.path,
       branch: brokenWt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
     rmSync(join(brokenWt.path, '.git'), { force: true });
 
@@ -223,6 +227,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
     writeFileSync(join(wt.path, 'dirty.txt'), 'uncommitted v1\n');
 

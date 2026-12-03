@@ -1,3 +1,4 @@
+// real-clock: tests drive real git worktrees and static fixture timestamps without wall-clock calendar math.
 import { projectPaths } from '../project-paths.ts';
 import { copyWorkspaceSeed, workspaceSeed } from './workspace-seed.testkit.ts';
 import { randomUUID } from 'node:crypto';
@@ -7,9 +8,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
-import { createWorktree } from '../git-worktree.ts';
+import { createWorktree, ownedCleanupProtection } from '../git-worktree.ts';
 import { autosaveCommit } from '../autosave-commit.ts';
-import { createOwnedWorkspace, ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
+import { createOwnedWorkspace, ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, rematerializeOwnedWorkspace, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
+import { liveGitDir } from './workspace-git.ts';
+import { readIdentityFile, readReceipt } from './workspace-record.ts';
+import { removeOwnedWorkspace } from './workspace-removal.ts';
 import { roots, fixture, durableRun, git, receiptPath, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
 
 function repositoryState(root: string) {
@@ -196,5 +200,107 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
     expect(existsSync(workspace.path)).toBe(true);
     expect(git(root, 'branch', '--list', workspace.branch)).toContain(workspace.branch);
     await expect(ensureOwnedWorkspace(root, run)).rejects.toThrow();
+  });
+
+  it('verifies receipted plain owned tasks and rejects reclaimed, tampered, or symlinked receipts and markers (E4 S4)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const queued = store.createRun({ title: 'plain owned', workflow: 'quick-task', task: 'work', steps: [] });
+      expect(queued.workspace).toMatchObject({ kind: 'owned', branch: `cez/${queued.id.slice(0, 8)}` });
+      expect(queued.workspace?.kind === 'owned' ? queued.workspace.baselineSha : 'wrong').toBeUndefined();
+      const planned = queued.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+
+      const owned = await createOwnedWorkspace(root, queued.id, second, {
+        ownerRunId: queued.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(queued.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      expect(await verifyOwnedWorkspace(root, store.getRun(queued.id)!)).toEqual(owned);
+      // Root delegation keeps plain-task workspace verification working too.
+      store.updateRun(queued.id, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
+      expect(await verifyOwnedWorkspace(root, store.getRun(queued.id)!)).toEqual(owned);
+
+      // Generic guard keeps uncertain: false because plain receipts use kind: 'owned-isolated'.
+      const protection = await ownedCleanupProtection(root);
+      expect(protection.uncertain).toBe(false);
+      expect(protection.paths.has(owned.path)).toBe(true);
+      expect(protection.branches.has(owned.branch)).toBe(true);
+
+      // A receipt still stamped reclaimedAt fails verification.
+      const loc = receiptPath(root, owned);
+      const original = await readReceipt(loc);
+      await writeFile(loc, JSON.stringify({ ...original, reclaimedAt: '2026-12-03T12:00:00.000Z' }), { mode: 0o600 });
+      await expect(verifyOwnedWorkspace(root, store.getRun(queued.id)!)).rejects.toThrow(/marked reclaimed/);
+
+      // Restoring receipt passes again; symlinked marker fails closed.
+      await writeFile(loc, JSON.stringify(original), { mode: 0o600 });
+      expect(await verifyOwnedWorkspace(root, store.getRun(queued.id)!)).toEqual(owned);
+      const marker = join(await liveGitDir(root, owned), 'cezar-owned-resource');
+      const decoy = join(root, 'plain-marker-decoy');
+      await writeFile(decoy, owned.resourceId, { mode: 0o600 });
+      await rm(marker);
+      await symlink(decoy, marker);
+      await expect(verifyOwnedWorkspace(root, store.getRun(queued.id)!)).rejects.toThrow();
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rematerializes a reclaimed plain owned workspace atomically, writes the new marker, keeps branchIdentity, and resists refs/replace', async () => {
+    const { root, first, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const rec = store.createRun({ title: 'remat plain', workflow: 'quick-task', task: 'work', steps: [] });
+      const planned = rec.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const owned = await createOwnedWorkspace(root, rec.id, second, {
+        ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      await writeFile(join(owned.path, 'saved.txt'), 'kept across reclaim\n');
+      git(owned.path, 'add', 'saved.txt');
+      git(owned.path, 'commit', '-q', '-m', 'plain commit');
+      const tipSha = git(owned.path, 'rev-parse', 'HEAD');
+      store.updateRun(rec.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      const reclaimStamp = '2026-12-03T12:10:00.000Z';
+      const reclaimed = await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: reclaimStamp });
+      expect(reclaimed.state).toBe('complete');
+      store.updateRun(rec.id, { worktreeReclaimedAt: reclaimStamp });
+      const loc = receiptPath(root, owned);
+      const beforeReceipt = (await readReceipt(loc))!;
+      const beforeIno = (await lstat(loc)).ino;
+      expect(beforeReceipt.reclaimedAt).toBe(reclaimStamp);
+      expect(beforeReceipt.branchIdentity).toBeTruthy();
+
+      // Refuses while workspaceRemoval intent exists.
+      store.updateRun(rec.id, { workspaceRemoval: { mode: 'remove', requestedAt: '2026-12-03T12:11:00.000Z' } });
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/removal has begun/);
+      store.updateRun(rec.id, { workspaceRemoval: undefined });
+
+      // refs/replace substituting the branch tip with an earlier commit must not break --no-replace-objects proof.
+      git(root, 'replace', tipSha, first);
+      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      const newGitDir = await liveGitDir(root, owned);
+      expect(await readIdentityFile(join(newGitDir, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
+      const afterReceipt = (await readReceipt(loc))!;
+      expect(afterReceipt.gitDir).toBe(newGitDir);
+      expect(afterReceipt.reclaimedAt).toBeUndefined();
+      expect(afterReceipt.branchIdentity).toEqual(beforeReceipt.branchIdentity);
+      expect((await lstat(loc)).ino).not.toBe(beforeIno);
+      expect(await readFile(join(owned.path, 'saved.txt'), 'utf8')).toBe('kept across reclaim\n');
+      expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+    } finally {
+      store.close();
+    }
   });
 });

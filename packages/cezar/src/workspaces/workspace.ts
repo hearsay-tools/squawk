@@ -2,19 +2,21 @@
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { entryExists as exists } from './entry-exists.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { copyGitIndex } from '../git-index-copy.ts';
 import { delegationStateSchema, ownedWorkspaceSchema, ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import type { WorkerDiff, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { branchFor, createWorktree, DIFF_CAP, worktreePathFor } from '../git-worktree.ts';
+import { branchFor, createWorktree, DIFF_CAP, OWNED_WORKTREE_ADD_TIMEOUT_MS, worktreePathFor } from '../git-worktree.ts';
+import { withWorktreeMutation, type WorktreeGit } from '../git-worktree-lock.ts';
 import { resolveTaskDiffBase } from '../git-diff-base.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { branchLog, checkedGit, gitCommonDir, liveGitDir, workspaceGit } from './workspace-git.ts';
-import { hash, readIdentityFile, readReceipt, receiptLocation, validateIntent, writeIdentityFile } from './workspace-record.ts';
+import { branchLog, checkedGit, gitCommonDir, liveGitDir, workspaceGit, worktreeEntries } from './workspace-git.ts';
+import { hash, readIdentityFile, readReceipt, receiptLocation, replaceIdentityFile, validateIntent, writeIdentityFile, type Receipt } from './workspace-record.ts';
+import { rollBackAttachedWorktree } from './workspace-removal.ts';
 
 /** Reads only committed state in the server-known parent cwd; never flushes its edits. */
 export async function resolveWorkerBaseline(repoRoot: string, parentCwd: string, baseline: string): Promise<string> {
@@ -42,10 +44,24 @@ export async function planOwnedWorkspace(repoRoot: string, workerId: string, bas
   return workspace;
 }
 
-function workerWorkspace(run: RunRecord): OwnedWorkerWorkspace {
-  const delegation = delegationStateSchema.parse(run.delegation);
-  if (delegation.role !== 'worker' || delegation.workspace.ownerRunId !== run.id || !ownsDirectory(delegation.workspace)) throw new Error('Missing worker ownership');
-  return delegation.workspace;
+function ownedWorkspaceOf(run: RunRecord): OwnedWorkerWorkspace {
+  if (run.delegation?.role === 'worker') {
+    const delegation = delegationStateSchema.parse(run.delegation);
+    if (delegation.role !== 'worker' || delegation.workspace.ownerRunId !== run.id || !ownsDirectory(delegation.workspace)) {
+      throw new Error('Missing worker ownership');
+    }
+    return delegation.workspace;
+  }
+  if (run.delegation?.role === 'invalid') throw new Error('Missing worker ownership');
+  if (run.workspace?.kind !== 'owned' || !run.workspace.baselineSha) throw new Error('Missing owned workspace ownership');
+  return ownedWorkspaceSchema.parse({
+    ownerRunId: run.id,
+    resourceId: run.workspace.resourceId,
+    kind: 'owned-isolated',
+    path: run.workspace.path,
+    branch: run.workspace.branch,
+    baselineSha: run.workspace.baselineSha,
+  });
 }
 
 /** Fresh-only primitive. Runtime callers supply the already-durable preallocated intent. */
@@ -73,9 +89,10 @@ export async function createOwnedWorkspace(repoRoot: string, workerId: string, b
 
 /** Resource identity only, not caller authorization or permission to delete a repurposed branch. */
 export async function verifyOwnedWorkspace(repoRoot: string, run: RunRecord): Promise<OwnedWorkerWorkspace> {
-  const workspace = await validateIntent(repoRoot, workerWorkspace(run));
+  const workspace = await validateIntent(repoRoot, ownedWorkspaceOf(run));
   const receipt = await readReceipt(await receiptLocation(repoRoot, workspace));
   if (!receipt || JSON.stringify(receipt.workspace) !== JSON.stringify(workspace)) throw new Error('Owned workspace provisioning receipt missing or mismatched');
+  if (receipt.reclaimedAt) throw new Error('Owned workspace is marked reclaimed');
   if (await liveGitDir(repoRoot, workspace) !== receipt.gitDir ||
       await readIdentityFile(join(receipt.gitDir, 'cezar-owned-resource'), 36, false) !== workspace.resourceId) {
     throw new Error('Owned workspace Git identity changed');
@@ -85,13 +102,87 @@ export async function verifyOwnedWorkspace(repoRoot: string, run: RunRecord): Pr
 
 /** Reuse only proven resources. No reattachment/replacement after resource loss or ambiguous provisioning. */
 export async function ensureOwnedWorkspace(repoRoot: string, run: RunRecord): Promise<OwnedWorkerWorkspace> {
-  const workspace = await validateIntent(repoRoot, workerWorkspace(run));
+  const workspace = await validateIntent(repoRoot, ownedWorkspaceOf(run));
   const refusal = fallbackProjectWriteError(workspace.path);
   if (refusal) throw new Error(refusal);
   if (run.delegation?.role === 'worker' && run.delegation.destroy) throw new Error('Worker destruction has begun');
+  if (run.workspaceRemoval) throw new Error('Workspace removal has begun');
   const path = await receiptLocation(repoRoot, workspace);
   if (await exists(path)) return verifyOwnedWorkspace(repoRoot, run);
   return createOwnedWorkspace(repoRoot, run.id, workspace.baselineSha, workspace);
+}
+
+async function assertRematerializeSlotFree(repoRoot: string, workspace: OwnedWorkerWorkspace, mutationGit: WorktreeGit): Promise<void> {
+  const pathExists = await lstat(workspace.path).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  if (pathExists) throw new Error('Owned workspace path already exists');
+  const listed = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
+  if (!listed.ok) throw new Error('Cannot verify existing worktree registrations');
+  const entries = worktreeEntries(listed.stdout);
+  if (entries.includes(`worktree ${workspace.path}`)) throw new Error('Owned workspace registration already exists');
+  if (entries.includes(`branch refs/heads/${workspace.branch}`)) throw new Error('Owned workspace branch is already checked out');
+}
+
+async function verifyRematerializeBranch(repoRoot: string, workspace: OwnedWorkerWorkspace, receipt: Receipt, mutationGit: WorktreeGit): Promise<void> {
+  if (!receipt.branchIdentity) throw new Error('Branch creation identity absent');
+  const branchRef = `refs/heads/${workspace.branch}`;
+  const refs = await mutationGit(repoRoot, ['--no-replace-objects', 'for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', branchRef], 30_000);
+  if (!refs.ok) throw new Error('Cannot verify owned workspace branch');
+  const entry = refs.stdout.split('\n').map(line => line.split('\0')).find(([ref]) => ref === branchRef);
+  if (!entry || entry[1] || !entry[2]) throw new Error('Owned workspace branch is missing');
+  const log = await branchLog(repoRoot, workspace);
+  const initial = receipt.branchIdentity;
+  if (log.content.length < initial.prefixBytes ||
+      hash(log.content.subarray(0, initial.prefixBytes)) !== initial.prefixHash) {
+    throw new Error('Branch ownership changed');
+  }
+}
+
+async function attachReclaimedWorktree(repoRoot: string, workspace: OwnedWorkerWorkspace, mutationGit: WorktreeGit): Promise<void> {
+  await mkdir(dirname(workspace.path), { recursive: true });
+  await mkdir(workspace.path);
+  const attached = await mutationGit(repoRoot, ['--no-replace-objects', 'worktree', 'add', '--quiet', workspace.path, workspace.branch], OWNED_WORKTREE_ADD_TIMEOUT_MS);
+  if (attached.ok) return;
+  if (!attached.childrenRunning) await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit);
+  throw new Error(`Owned workspace rematerialize failed: ${attached.stderr.trim() || 'git worktree add failed'}`);
+}
+
+/** Reattach a reclaimed receipted plain task's surviving branch, write the new admin marker, and
+ *  atomically replace `receipt.gitDir` while clearing `reclaimedAt` and keeping `branchIdentity`. */
+export async function rematerializeOwnedWorkspace(
+  repoRoot: string,
+  run: RunRecord,
+  assertCurrent?: () => void,
+): Promise<OwnedWorkerWorkspace> {
+  if (run.delegation?.role === 'worker' || run.delegation?.role === 'invalid') throw new Error('Workers cannot rematerialize');
+  if (run.workspaceRemoval) throw new Error('Workspace removal has begun');
+  const workspace = await validateIntent(repoRoot, ownedWorkspaceOf(run));
+  const refusal = fallbackProjectWriteError(workspace.path);
+  if (refusal) throw new Error(refusal);
+  if (run.worktreePath && run.worktreePath !== workspace.path) throw new Error('Owned workspace path mismatch');
+  return withWorktreeMutation(repoRoot, async mutationGit => {
+    assertCurrent?.();
+    const receiptPath = await receiptLocation(repoRoot, workspace);
+    if (await exists(receiptPath.replace(/\.json$/, '.cleanup.json'))) throw new Error('Owned workspace cleanup checkpoint already exists');
+    const receipt = await readReceipt(receiptPath);
+    if (!receipt || JSON.stringify(receipt.workspace) !== JSON.stringify(workspace)) throw new Error('Owned workspace provisioning receipt missing or mismatched');
+    await assertRematerializeSlotFree(repoRoot, workspace, mutationGit);
+    await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+    assertCurrent?.();
+    await attachReclaimedWorktree(repoRoot, workspace, mutationGit);
+    try {
+      const gitDir = await liveGitDir(repoRoot, workspace);
+      await writeIdentityFile(join(gitDir, 'cezar-owned-resource'), workspace.resourceId, false);
+      const { reclaimedAt: _reclaimedAt, ...kept } = receipt;
+      await replaceIdentityFile(receiptPath, JSON.stringify({ ...kept, gitDir }), assertCurrent);
+    } catch (error) {
+      await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit).catch(() => undefined);
+      throw error;
+    }
+    return workspace;
+  }, { label: { operation: 'task-worktree-rematerialize', owner: run.id } });
 }
 
 export async function readOwnedHead(repoRoot: string, run: RunRecord): Promise<string> {

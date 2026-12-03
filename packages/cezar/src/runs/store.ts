@@ -9,8 +9,8 @@ import type { WorkerExecutionRecords, WorkerExecutions } from './ports.ts';
 import { workerExecutionsFactory } from './worker-executions-registry.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
   delegationStateSchema,
@@ -20,7 +20,7 @@ import { agentInputSchema, inboxClaimSchema } from '@open-mercato/cezar-contract
 import { queuedMessageSchema } from '@open-mercato/cezar-contract/queued-messages';
 import type { WaitRegistrationReceipt } from '@open-mercato/cezar-contract/waits';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
-import type { ConversationState, AgentInput, InboxClaim, DelegationState, Wait, WorkerDestroyRetry } from '@open-mercato/cezar-contract';
+import type { ConversationState, AgentInput, InboxClaim, DelegationState, TaskWorkspace, Wait, WorkerDestroyRetry } from '@open-mercato/cezar-contract';
 import { LiveItemSnapshots } from './live-item-snapshots.ts';
 import { RunTranscriptFacts } from './transcript-facts-topic.ts';
 import { restoreHistory } from './history-file.ts';
@@ -406,6 +406,7 @@ export class RunStore {
     /** Task webhook opt-in (#589), set at creation so the first transition is already covered. */
     notify?: boolean | undefined;
     worktree?: false | undefined;
+    workspace?: TaskWorkspace | undefined;
     groupId?: string;
     variant?: string;
     clientRequestId?: string | undefined;
@@ -450,6 +451,7 @@ export class RunStore {
       autoMergePr: input.autoMergePr, allowWorkers: input.allowWorkers, allowMessaging: input.allowMessaging,
       ...(input.notify ? { notify: true } : {}),
       worktree: input.worktree,
+      workspace: input.workspace ?? this.defaultWorkspace(input.worktree, id),
       groupId: input.groupId,
       variant: input.variant,
       ...(input.clientRequestId === undefined ? {} : { clientRequestId: input.clientRequestId, clientRequestHash: input.clientRequestHash }),
@@ -472,6 +474,29 @@ export class RunStore {
     trackReferencedPrs(run, input.task, this.repoScope.repoHandle);
     trackReferencedIssues(run, input.task, this.repoScope.repoHandle);
     return run;
+  }
+
+  private defaultWorkspace(worktree: false | undefined, id: string): TaskWorkspace {
+    if (worktree === false) return { kind: 'project' };
+    return {
+      kind: 'owned',
+      resourceId: randomUUID(),
+      path: this.plannedWorktreePath(id),
+      branch: `cez/${id.slice(0, 8)}`,
+    };
+  }
+
+  private plannedWorktreePath(id: string): string {
+    let base = this.dataDir;
+    try {
+      base = realpathSync(this.dataDir);
+    } catch {
+      const parent = dirname(this.dataDir);
+      if (basename(parent) === '.ai' && (basename(this.dataDir) === 'cezar' || basename(this.dataDir) === 'squawk')) {
+        try { base = join(realpathSync(dirname(parent)), '.ai', basename(this.dataDir)); } catch { /* keep dataDir */ }
+      }
+    }
+    return join(base, 'worktrees', id);
   }
 
   /** Accept the family ledger and its recipient queue in a single durable index replacement. A new
@@ -823,7 +848,9 @@ export class RunStore {
     if (!run) return undefined;
     const committed = (patch.status === 'done' && doneCommits(run)) || patch.handoffRecords !== undefined ||
       patch.executionEnded !== undefined ||
+      'workspace' in patch ||
       'workspaceRemoval' in patch ||
+      'worktreeReclaimedAt' in patch ||
       [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging].some(value => value !== undefined);
     return this.writeRun(id, run, patch, committed ? 'committed' : 'debounced');
   }

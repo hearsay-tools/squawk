@@ -49,6 +49,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}/remove-worktree`, { method: 'POST' });
@@ -86,6 +87,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
       worktreePath: wt.path,
       branch: wt.branch,
       baseBranch: 'main',
+      workspace: undefined,
     });
     rmSync(join(wt.path, '.git'), { force: true });
 
@@ -103,7 +105,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
   it('refuses manual worktree removal with 409 when live Git fails even if an earlier snapshot exists', async () => {
     const rec = store.createRun({ title: 'stale-manual', workflow: 'quick-task', task: 'edit', steps: [] });
     const wt = await createWorktree(repoRoot, rec.id, 'main');
-    setRunStatus(store, rec.id, RUN_STATUS.done, { worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
+    setRunStatus(store, rec.id, RUN_STATUS.done, { worktreePath: wt.path, branch: wt.branch, baseBranch: 'main', workspace: undefined });
     writeFileSync(join(wt.path, 'work.txt'), 'v1\n');
     await captureTaskResultBeforeRemoval(repoRoot, store, store.getRun(rec.id)!);
 

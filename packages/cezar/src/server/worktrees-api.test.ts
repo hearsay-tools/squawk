@@ -521,7 +521,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
       // The checkout under the run's OWN id, as a real task has it — what re-materializing rebuilds.
       const id = store.createRun({ title: 'reclaimed', workflow: 'w', task: 't', steps: [] }).id;
       const wt = await createWorktree(repoRoot, id, 'main');
-      setRunStatus(store, id, RUN_STATUS.done, { finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
+      setRunStatus(store, id, RUN_STATUS.done, { finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main', workspace: undefined });
       const { worktreePath, branch } = store.getRun(id)!;
       writeFileSync(join(worktreePath!, 'work.txt'), 'task work\n');
       await run('git', ['add', '-A'], { cwd: worktreePath! });
@@ -543,7 +543,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
       const id = store.createRun({ title: 'reclaimed', workflow: 'w', task: 't', steps: [] }).id;
       const wt = await createWorktree(repoRoot, id, 'main');
       setRunStatus(store, id, RUN_STATUS.done, {
-        finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main',
+        finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main', workspace: undefined,
       });
       expect((await reclaimOne(id)).status).toBe(200);
       expect(existsSync(wt.path)).toBe(false);
