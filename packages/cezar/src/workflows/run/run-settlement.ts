@@ -116,7 +116,11 @@ export class RunSettlement {
   private async enforceRetentionWork(): Promise<void> {
     try {
       const keep = await resolveWorktreeRetention(this.context.repoRoot, this.context.home);
-      await reclaimWorktrees(this.context.repoRoot, this.context.store, keep, { claim: (run) => this.host.claimWorktreeReclaim(run.id), previewHost: this.host.preview });
+      await reclaimWorktrees(this.context.repoRoot, this.context.store, keep, {
+        claim: (run) => this.host.claimWorktreeReclaim(run.id),
+        previewHost: this.host.preview,
+        home: this.context.home,
+      });
       if (!this.context.store.unavailable) this.context.sweepBranches?.(keep);
     } catch {
       // retention is best-effort; swallow so terminal transitions never break.

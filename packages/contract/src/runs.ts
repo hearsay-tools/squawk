@@ -834,8 +834,12 @@ export const markAllReadResponseSchema = z.object({ read: z.number() });
 export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
 
 /** `DELETE /runs/:id` — an active run is a 409 and an unknown one a 404, so this only ever
- *  reports success. */
-export const deleteRunResponseSchema = z.object({ deleted: z.literal(true) });
+ *  reports success. Optional `teardownWarning` surfaces a failed `worktreeTeardown` after
+ *  deletion proceeds (E4 Decision 3, D3). */
+export const deleteRunResponseSchema = z.object({
+  deleted: z.literal(true),
+  teardownWarning: z.string().min(1).optional(),
+});
 export type DeleteRunResponse = z.infer<typeof deleteRunResponseSchema>;
 
 /** `POST /runs/:id/finish` — "no open session" is a 409. */

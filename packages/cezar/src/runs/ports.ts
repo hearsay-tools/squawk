@@ -217,7 +217,7 @@ export interface WorkerExecutionRecords {
 
 /** Whether a run may go, and its deletion (`runs/run-retention.ts`, `store.retention`). */
 export interface RunRetention {
-  canDeleteRun(id: string, kind?: 'record' | 'worktree'): boolean;
+  canDeleteRun(id: string, kind?: 'record' | 'worktree', opts?: { allowPopulatedPlainScope?: boolean }): boolean;
   deleteRun(id: string): boolean;
   fallbackDeleteError(id: string, kind?: 'record' | 'worktree'): string | undefined;
 }

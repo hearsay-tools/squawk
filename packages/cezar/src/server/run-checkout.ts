@@ -9,9 +9,10 @@ import { supervisedWorkers } from '../runs/supervised.ts';
 import { inspectWorktreeReclaimBlocker } from '../git-worktree.ts';
 import { existsSync } from 'node:fs';
 import { autosaveCleanupBlocker } from '../autosave-cleanup.ts';
+import { isUuid } from '../workspaces/task-removal.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { RunAccess, RunFamilyReads, RunLookup, RunRetention, RunWrites } from '../runs/ports.ts';
+import type { RunAccess, RunFamilyReads, RunLookup, RunRetention, RunWrites, TaskExecutions } from '../runs/ports.ts';
 
 // ---- session git view (redesign R5 Step 1.2 — §"Git/session API additions").
 // Structured sibling of the text-blob /diff route in server.ts.
@@ -21,13 +22,17 @@ import type { RunAccess, RunFamilyReads, RunLookup, RunRetention, RunWrites } fr
 /** The directory a run's files are read from: its own worktree, or for a worker in its host's
  *  directory, the directory its workspace record names. */
 const recordedDirectoryOf = (run: RunRecord): string | undefined =>
-  run.worktreePath ?? (run.delegation?.role === 'worker' && !ownsDirectory(run.delegation.workspace) ? run.delegation.workspace.path : undefined);
+  run.worktreePath
+    ?? (run.workspace?.kind === 'shared' ? run.workspace.path : undefined)
+    ?? (run.delegation?.role === 'worker' && !ownsDirectory(run.delegation.workspace) ? run.delegation.workspace.path : undefined);
 const worktreeOf = (run: RunRecord): string | null => {
   const directory = recordedDirectoryOf(run);
   return directory && existsSync(directory) ? directory : null;
 };
+/** Only explicit `--no-worktree` (`worktree === false`) or `workspace.kind === 'project'` routes
+ *  to `repoRoot`; a removed pre-E4 worktree stays `null` / `409 NO_WORKTREE` (E4 Decision 1). */
 const workingDirectoryOf = (run: RunRecord, repoRoot: string): string | null =>
-  run.worktree === false
+  run.worktree === false || run.workspace?.kind === 'project'
     ? repoRoot
     : worktreeOf(run);
 const NO_WORKTREE = 'no worktree — this task ran directly in the repo working tree';
@@ -36,8 +41,9 @@ const SHARED_REFUSALS = {
   publish: `${SHARED_WORKSPACE_REFUSAL} — open the pull request from the parent task`,
   remove: `${SHARED_WORKSPACE_REFUSAL} — it has no worktree or branch to remove`,
 } as const;
-/** A worker that works in its parent's worktree has no checkout of its own to commit, publish or remove. It reads the host's. */
+/** A task that works in its host's worktree has no checkout of its own to commit, publish or remove. It reads the host's. */
 function sharedWorkspaceRefusal(run: RunRecord, intent: keyof typeof SHARED_REFUSALS): CheckoutRefusal | undefined {
+  if (run.workspace?.kind === 'shared') return { status: 409, body: { error: SHARED_REFUSALS[intent] } };
   if (run.delegation?.role !== 'worker' || ownsDirectory(run.delegation.workspace)) return undefined;
   return { status: 409, body: { error: SHARED_REFUSALS[intent] } };
 }
@@ -170,12 +176,16 @@ export async function preparePublishCheckout({ root, store }: RunCheckoutHost, i
 function removalRefusal(store: RunCheckoutHost['store'], run: RunRecord, id: string, deletion: RemoveOptions['deletion']): string | undefined {
   if (deletion === 'inline') return store.retention.fallbackDeleteError(run.id, 'worktree') ?? store.claims.writeRefusal(run.id);
   if (deletion === 'worktree') {
-    if (!store.retention.canDeleteRun(id, 'worktree') || run.delegation?.role === 'worker') return 'owned resources require verified worker cleanup';
+    if (!store.retention.canDeleteRun(id, 'worktree', { allowPopulatedPlainScope: true }) || run.delegation?.role === 'worker') {
+      return 'owned resources require verified worker cleanup';
+    }
   } else {
     // Delete cleans up after itself: worktree + branch go with the run (spec 006).
     const started = supervisedWorkers(store.queries, run).map(worker => worker.id);
     if (run.delegation?.role === 'worker' && started.length) return `this worker started workers whose history still exists — delete their history first: ${started.join(', ')}`;
-    if (!store.retention.canDeleteRun(id)) return 'owned resources require verified worker cleanup and explicit child history deletion first';
+    if (!store.retention.canDeleteRun(id, 'record', { allowPopulatedPlainScope: true })) {
+      return 'owned resources require verified worker cleanup and explicit child history deletion first';
+    }
   }
   return undefined;
 }
@@ -198,9 +208,16 @@ function removeCheckout({ store, manager }: RunCheckoutHost, id: string, options
 }
 
 /** Reclaim calls this only after reclaimWorktree(...).finally(release) settles. */
-export async function reclaimCheckoutError(repoRoot: string, run: RunRecord): Promise<string> {
-  // Reclaim keeps only what is committed, so it leaves a dirty or detached checkout alone; say which case this was.
+export async function reclaimCheckoutError(
+  repoRoot: string,
+  run: RunRecord,
+  store?: { readonly taskExecutions?: Pick<TaskExecutions, 'scopes'> | undefined },
+): Promise<string> {
+  // Reclaim keeps only what is committed, so it leaves a dirty, detached, or active-scope checkout alone; say which case this was.
   if (!run.worktreePath || !existsSync(run.worktreePath)) return 'the worktree directory could not be removed';
+  if (isUuid(run.id) && store?.taskExecutions && !store.taskExecutions.scopes.empty(run.id)) {
+    return 'task processes are still running in this worktree — stop them or delete the task first';
+  }
   const blocker = await inspectWorktreeReclaimBlocker(repoRoot, run.worktreePath).catch(() => null);
   if (blocker?.kind === 'dirty') {
     const n = blocker.uncommittedFiles;

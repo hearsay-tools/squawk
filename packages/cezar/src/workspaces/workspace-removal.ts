@@ -66,13 +66,47 @@ async function emptyDirectory(path: string): Promise<boolean> {
   try { return (await stat(path)).isDirectory() && (await readdir(path)).length === 0; } catch { return false; }
 }
 
-/** How long the removal waits for the worktree mutation lock, and whether it may delete work. */
+/** How long the removal waits for the worktree mutation lock, and how it handles work, HEAD and branch. */
 export interface RemovalOptions {
   waitMs?: number;
-  /** Delete uncommitted changes and unlanded commits instead of refusing (hearsay-tools/squawk#3553). */
+  /** Delete uncommitted changes and (when removing the branch) unlanded commits instead of refusing (hearsay-tools/squawk#3553). */
   discardWork?: boolean;
   /** Prove landed commits by content too (`WorkspaceRemoval.landedContent`, hearsay-tools/squawk#4659). */
   landedContent?: boolean;
+  /** Allow HEAD to be detached or on another branch without refusing (`D1`); never deletes another branch,
+   *  and still CAS-deletes `cez/<id8>` only when not checked out elsewhere. */
+  allowHeadOffTaskBranch?: boolean;
+  /** Whether to delete the task branch as well as the directory. `false` performs a reversible directory-only
+   *  reclaim: keeps the branch, writes no `.cleanup.json` checkpoint, and stamps `reclaimedAt` on the receipt. */
+  removeBranch?: boolean;
+  /** ISO timestamp stamped onto the receipt's `reclaimedAt` field during directory-only reclaim. */
+  reclaimedAt?: string;
+}
+
+/** Whether the worktree's HEAD commit is reachable from any local or remote-tracking branch.
+ *  Uses plumbing with `--no-replace-objects` (docs/areas/git-worktree.md). */
+async function headKeptByRef(
+  mutationGit: (cwd: string, args: string[]) => Promise<{ ok: boolean; stdout: string }>,
+  repoRoot: string,
+  worktreePath: string,
+): Promise<boolean> {
+  const head = await mutationGit(worktreePath, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+  const sha = head.stdout.trim();
+  if (!head.ok || !sha) return false;
+  const kept = await mutationGit(repoRoot, ['--no-replace-objects', 'for-each-ref', '--contains', sha, '--count=1', '--format=%(refname)', 'refs/heads', 'refs/remotes']);
+  return kept.ok && kept.stdout.trim() !== '';
+}
+
+/** Verify the live linked worktree's admin directory and marker still match its receipt. */
+async function verifyOwnedCheckoutIdentity(repoRoot: string, workspace: OwnedWorkerWorkspace, receipt: Receipt): Promise<boolean> {
+  return await liveGitDir(repoRoot, workspace) === receipt.gitDir &&
+    await readIdentityFile(join(receipt.gitDir, 'cezar-owned-resource'), 36, false) === workspace.resourceId;
+}
+
+/** Format Git's first error line when removing an owned worktree fails. */
+function formatRemoveFailure(path: string, stderr: string, suffix = ''): string {
+  const detail = stderr.trim().split('\n')[0]?.slice(0, 300) || 'git worktree remove failed';
+  return `Owned worktree ${path} could not be removed: ${detail}${suffix}`;
 }
 
 /**
@@ -84,9 +118,10 @@ export interface RemovalOptions {
  */
 export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerWorkspace, assertCurrent?: () => void,
   beforeRemove?: () => Promise<void>, assertUnheld?: () => void, options: RemovalOptions = {}): Promise<WorkerDestroyResult> {
+  const directoryOnly = options.removeBranch === false;
   const refusal = fallbackProjectWriteError(value.path);
-  if (refusal) return { workerId: value.ownerRunId, state: 'incomplete', remaining: ['worktree', 'branch'], error: refusal };
-  let remaining: Array<'worktree' | 'branch'> = ['worktree', 'branch'];
+  if (refusal) return { workerId: value.ownerRunId, state: 'incomplete', remaining: directoryOnly ? ['worktree'] : ['worktree', 'branch'], error: refusal };
+  let remaining: Array<'worktree' | 'branch'> = directoryOnly ? ['worktree'] : ['worktree', 'branch'];
   let provisioned = false; let lockBusy: { holder?: MutationHolder } | undefined;
   // A refusal that names its blocker and the step that clears it.
   let named: string | undefined;
@@ -122,6 +157,10 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
       }
       if (!same(receipt.workspace, workspace)) { refuse(`the ownership receipt does not match worker ${workspace.ownerRunId}'s workspace record`); return result(); }
       provisioned = true;
+      if (directoryOnly) {
+        await reclaimOwnedDirectory(receipt, path);
+        return result();
+      }
       const checkpointPath = path.replace(/\.json$/, '.cleanup.json');
       let checkpoint = await exists(checkpointPath) ? cleanupSchema.parse(JSON.parse(await readIdentityFile(checkpointPath, RECEIPT_CAP))) : undefined;
       if (checkpoint && (!same(checkpoint.workspace, workspace) || checkpoint.gitDir !== receipt.gitDir)) { refuse('the cleanup checkpoint does not match the ownership receipt'); return result(); }
@@ -130,12 +169,69 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         return result();
       }
       if (await exists(workspace.path) && !await removePresentWorktree(receipt)) return result();
+      if (!remaining.length) return result();
       if (!checkpoint) {
         checkpoint = await prepareMissingWorktree(receipt);
         if (!checkpoint) return result();
       }
       await removeBranch(receipt, checkpoint);
       return result();
+
+      async function checkReclaimCheckout(receipt: Receipt): Promise<boolean> {
+        if (!await verifyOwnedCheckoutIdentity(repoRoot, workspace, receipt)) {
+          refuse(`the Git admin directory or identity marker of ${workspace.path} changed since the workspace was made`);
+          return false;
+        }
+        if (!options.allowHeadOffTaskBranch) {
+          named = await headLeftTaskBranch(workspace.path, workspace.branch);
+          if (named) return false;
+        }
+        if (options.discardWork) return true;
+        if (!await headKeptByRef(mutationGit, repoRoot, workspace.path)) {
+          refuse(`worktree ${workspace.path} is on a detached HEAD whose commit is on no branch`);
+          return false;
+        }
+        const files = await uncommittedFiles(workspace.path);
+        if (files) { refuseWork({ uncommittedFiles: files, commits: 0 }); return false; }
+        return true;
+      }
+
+      /** Reversible directory-only reclaim (E4 Decision 3): removes only the directory, keeps the branch,
+       *  writes no `.cleanup.json` destroy checkpoint, and stamps `reclaimedAt` on the receipt. */
+      async function reclaimOwnedDirectory(receipt: Receipt, receiptPath: string): Promise<void> {
+        if (await exists(receiptPath.replace(/\.json$/, '.cleanup.json'))) {
+          refuse('a workspace removal checkpoint already exists');
+          return;
+        }
+        const stamp = options.reclaimedAt ?? new Date().toISOString();
+        if (!await exists(workspace.path)) {
+          if (await exists(receipt.gitDir) || (await registered()).includes(`worktree ${workspace.path}`)) {
+            refuse(`worktree path ${workspace.path} is gone, but its Git registration or admin directory remains`);
+            return;
+          }
+          if (!receipt.reclaimedAt) await replaceIdentityFile(receiptPath, JSON.stringify({ ...receipt, reclaimedAt: stamp }), assertCurrent);
+          remaining = [];
+          return;
+        }
+        if (!await checkReclaimCheckout(receipt)) return;
+        assertCurrent?.();
+        await beforeRemove?.();
+        assertCurrent?.();
+        assertUnheld?.();
+        const removeArgs = options.discardWork
+          ? ['worktree', 'remove', '--force', '--force', workspace.path]
+          : ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', workspace.path];
+        const removed = await mutationGit(repoRoot, removeArgs);
+        if (!removed.ok) {
+          const files = options.discardWork ? 0 : await uncommittedFiles(workspace.path).catch(() => 0);
+          if (files) refuseWork({ uncommittedFiles: files, commits: 0 });
+          else named = formatRemoveFailure(workspace.path, removed.stderr);
+          return;
+        }
+        if (await exists(workspace.path)) { refuse(`worktree path ${workspace.path} still exists after removal`); return; }
+        await replaceIdentityFile(receiptPath, JSON.stringify({ ...receipt, reclaimedAt: stamp }), assertCurrent);
+        remaining = [];
+      }
 
       function keepBranch(state: string): string {
         return `Owned branch ${workspace.branch} ${state}; keep what you need, delete the branch, then retry destroy`;
@@ -186,8 +282,10 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
           refuse(`the Git admin directory or identity marker of ${workspace.path} changed since the worker was made`);
           return undefined;
         }
-        named = await headLeftTaskBranch(workspace.path, workspace.branch);
-        if (named) return undefined;
+        if (!options.allowHeadOffTaskBranch) {
+          named = await headLeftTaskBranch(workspace.path, workspace.branch);
+          if (named) return undefined;
+        }
         // Git permits duplicate checkouts with --force. Preserve both resources
         // before the first removal if another registered path uses this branch.
         let registeredPath: string | undefined;
@@ -215,7 +313,29 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         return checkpoint;
       }
 
+      /** Operator removal when `allowHeadOffTaskBranch` is set and the task branch was already deleted externally. */
+      async function removePresentWithoutBranch(receipt: Receipt): Promise<boolean> {
+        if (!await verifyOwnedCheckoutIdentity(repoRoot, workspace, receipt)) {
+          refuse(`the Git admin directory or identity marker of ${workspace.path} changed since the worker was made`);
+          return false;
+        }
+        assertCurrent?.();
+        await beforeRemove?.();
+        assertCurrent?.();
+        assertUnheld?.();
+        const removed = await removeCheckout();
+        if (!removed?.ok) {
+          if (removed) named = formatRemoveFailure(workspace.path, removed.stderr, '; retry destroy after it is released');
+          return false;
+        }
+        remaining = [];
+        return true;
+      }
+
       async function removePresentWorktree(receipt: Receipt): Promise<boolean> {
+        if (options.allowHeadOffTaskBranch && !checkpoint && !await branchExists()) {
+          return removePresentWithoutBranch(receipt);
+        }
         const prepared = await preparePresentWorktree(receipt);
         if (!prepared) return false;
         await writeCleanup(checkpointPath, prepared, assertCurrent);
@@ -228,7 +348,7 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         if (!removed.ok) {
           // Windows refuses while another process holds a file open there; that process is never
           // signalled (ADR 0032), so the refusal names the path and Git's reason.
-          named = `Owned worktree ${workspace.path} could not be removed: ${removed.stderr.trim().split('\n')[0]?.slice(0, 300) || 'git worktree remove failed'}; retry destroy after it is released`;
+          named = formatRemoveFailure(workspace.path, removed.stderr, '; retry destroy after it is released');
           return false;
         }
         remaining = ['branch'];

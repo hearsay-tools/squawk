@@ -74,6 +74,7 @@ export class TaskScopes {
     const assertNotDestroying = (): void => {
       const run = this.store.getRun(workerId);
       if (run?.delegation?.role === 'worker' && run.delegation.destroy) throw new Error('Worker destruction has begun; nothing new starts in its scope');
+      if (run?.workspaceRemoval) throw new Error(`Task workspace ${run.workspaceRemoval.mode} has begun; nothing new starts in its scope`);
     };
     const prepareCgroup = (base: string): string => {
       const path = workerCgroupPath(base, workerId);
@@ -187,12 +188,19 @@ export class TaskScopes {
     const closed = new Set(record.jobs.filter(job => !jobs.includes(job)));
     const ended = new Set(record.groups.filter(group => !groups.some(left => key(left) === key(group))).map(key));
     let late = false;
-    this.update(workerId, current => {
+    if (!removed.size && !closed.size && !ended.size) {
+      let current: ScopeRecord;
+      try { current = this.read(workerId); } catch (error) { return { stopped: false, error: (error as Error).message }; }
       late = current.cgroups.some(path => !record.cgroups.includes(path)) || current.jobs.some(job => !record.jobs.includes(job)) ||
         current.groups.some(group => !record.groups.some(known => key(known) === key(group)));
-      return { ...current, cgroups: current.cgroups.filter(path => !removed.has(path)), jobs: current.jobs.filter(job => !closed.has(job)),
-        groups: current.groups.filter(group => !ended.has(key(group))) };
-    });
+    } else {
+      this.update(workerId, current => {
+        late = current.cgroups.some(path => !record.cgroups.includes(path)) || current.jobs.some(job => !record.jobs.includes(job)) ||
+          current.groups.some(group => !record.groups.some(known => key(known) === key(group)));
+        return { ...current, cgroups: current.cgroups.filter(path => !removed.has(path)), jobs: current.jobs.filter(job => !closed.has(job)),
+          groups: current.groups.filter(group => !ended.has(key(group))) };
+      });
+    }
     if (late) return 'late';
     if (!jobs.length && !cgroups.length && !groups.length) return { stopped: true };
     return { stopped: false, error: `worker processes did not stop within ${Math.round(timeoutMs / 1000)}s: ${

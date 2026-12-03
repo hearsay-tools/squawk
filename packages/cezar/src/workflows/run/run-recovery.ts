@@ -21,6 +21,7 @@ import type { FamilyReconciler } from './family-reconciler.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import { isTerminalStatus } from './task-execution-ended.ts';
+import { recoverInterruptedReclaims } from '../../workspaces/task-removal.ts';
 
 interface RunRecoveryHost {
   waitEngine: WaitEngine;
@@ -120,7 +121,10 @@ export class RunRecovery {
       const settling = this.recoverLiveRun(run);
       if (settling) await settling;
     }
-    if (familyRootId === undefined) await this.familyReconciler.reconcileRecoveryWorkerFamilies();
+    if (familyRootId === undefined) {
+      await recoverInterruptedReclaims(this.context.repoRoot, this.context.store).catch(() => undefined);
+      await this.familyReconciler.reconcileRecoveryWorkerFamilies();
+    }
     if (this.context.disposed()) return;
     } finally {
       this.familyReconciler.setRecoveryFactsPending(false);

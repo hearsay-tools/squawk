@@ -42,7 +42,7 @@ export async function reconcileServeWorktrees(
     // the keep-limit (directory only — `cez/<id8>` branch kept, so recoverable).
     // Best-effort; never blocks boot.
     const keep = await steps.resolveWorktreeRetention(repoRoot, home).catch(() => DEFAULT_WORKTREE_RETENTION);
-    const reclaimed = await steps.reclaimWorktrees(repoRoot, store, keep, { previewHost }).catch(() => [] as string[]);
+    const reclaimed = await steps.reclaimWorktrees(repoRoot, store, keep, { previewHost, home }).catch(() => [] as string[]);
     if (reclaimed.length > 0) {
       steps.log(`  reclaimed ${reclaimed.length} old worktree(s), branch kept: ${reclaimed.map((id) => id.slice(0, 8)).join(', ')}`);
     }
