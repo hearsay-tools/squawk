@@ -17,11 +17,14 @@ const human = (body, minutes, login = 'wjarka') => ({ author: { __typename: 'Use
 const coderabbit = (body, minutes) => ({ author: { __typename: 'Bot', login: 'coderabbitai' }, createdAt: at(minutes), body, url: 'https://example.test/cr' });
 const FINDING = codex('**P2** Distinguish missing worktrees', -30);
 
-function thread(comments, { isResolved = false, number = PR, repo = REPO } = {}) {
-  return { id: THREAD, isResolved, pullRequest: { number, repository: { nameWithOwner: repo } }, comments: { pageInfo: { hasNextPage: false }, nodes: comments } };
+function thread(comments, { isResolved = false, number = PR, repo = REPO, forcePushes = [] } = {}) {
+  return { id: THREAD, isResolved,
+    pullRequest: { number, repository: { nameWithOwner: repo }, timelineItems: { filteredCount: forcePushes.length, nodes: forcePushes } },
+    comments: { pageInfo: { hasNextPage: false }, nodes: comments } };
 }
+const forcePush = (oid, minutes) => ({ createdAt: at(minutes), afterCommit: oid ? { oid } : null });
 const suites = [{ created_at: at(5) }, { created_at: PUSHED }];
-const decide = (comments, options) => decideResolution({ thread: thread(comments, options), pullNumber: PR, fullName: REPO, suites });
+const decide = (comments, options) => decideResolution({ thread: thread(comments, options), pullNumber: PR, fullName: REPO, head: HEAD, suites });
 
 test('a Codex thread with a single 👍 after the question on the current head may be resolved', () => {
   const decision = decide([FINDING, human('Fixed in the head.', 1), human(QUESTION, 2), codex('👍\n\n [View task →](https://chatgpt.com/s/x)', 3)]);
@@ -40,12 +43,23 @@ test('a review receipt is not a confirmation, though it says no major issues or 
   }
 });
 
-test('a force-push after the question dates the head: A, B, A does not reuse the answer on B', () => {
+test('a force-push back to the head dates its push: A, B, force-push to A does not reuse the answer on B', () => {
   const confirmed = [FINDING, human(QUESTION, 2), codex('👍', 3)];
-  const forced = (minutes) => ({ event: 'head_ref_force_pushed', created_at: at(minutes) });
-  const withEvents = (events) => decideResolution({ thread: thread(confirmed), pullNumber: PR, fullName: REPO, suites, events });
-  assert.match(withEvents([forced(4)]).reason, /no one asked the question after the head was pushed/);
-  assert.equal(withEvents([forced(1), { event: 'labeled', created_at: at(4) }]).outcome, 'resolve');
+  assert.match(decide(confirmed, { forcePushes: [forcePush(HEAD, 4)] }).reason, /no one asked the question after the head was pushed/);
+  assert.equal(decide(confirmed, { forcePushes: [forcePush(HEAD, 1)] }).outcome, 'resolve');
+});
+
+test('a head pushed before a later force-push to another commit is refused: A, force-push to B, fast-forward to A', () => {
+  const confirmed = [FINDING, human(QUESTION, 2), codex('👍', 3)];
+  for (const away of [forcePush('b'.repeat(40), 1), forcePush(null, 1)]) {
+    assert.match(decide(confirmed, { forcePushes: [away] }).reason, /later force-push to another commit/);
+  }
+  assert.match(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), 1), forcePush(HEAD, -1)] }).reason, /later force-push to another commit/);
+});
+
+test('force-pushes to other commits before the head was pushed do not matter: a normal rebase', () => {
+  const confirmed = [FINDING, human(QUESTION, 2), codex('👍', 3)];
+  assert.equal(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), -20), forcePush(HEAD, 0)] }).outcome, 'resolve');
 });
 
 test('any answer but a bare 👍 is refused and hands back the reply', () => {
@@ -94,11 +108,11 @@ test('a resolved thread, a thread on another PR and a head with no check suite a
   assert.match(decide(confirmed, { isResolved: true }).reason, /already resolved/);
   assert.match(decide(confirmed, { number: PR + 1 }).reason, /not on hearsay-tools\/squawk#4651/);
   assert.match(decide(confirmed, { repo: 'other/repo' }).reason, /not on hearsay-tools\/squawk#4651/);
-  const noSuite = decideResolution({ thread: thread(confirmed), pullNumber: PR, fullName: REPO, suites: [] });
+  const noSuite = decideResolution({ thread: thread(confirmed), pullNumber: PR, fullName: REPO, head: HEAD, suites: [] });
   assert.match(noSuite.reason, /no check suite yet/);
 });
 
-function fakes({ comments = [FINDING, human(QUESTION, 2), codex('👍\n\n [View task →](https://chatgpt.com/s/cd_1)', 3)], heads = [HEAD, HEAD], node, events = [] } = {}) {
+function fakes({ comments = [FINDING, human(QUESTION, 2), codex('👍\n\n [View task →](https://chatgpt.com/s/cd_1)', 3)], heads = [HEAD, HEAD], node } = {}) {
   const calls = [];
   const github = {
     async graphql(query, variables) {
@@ -110,7 +124,7 @@ function fakes({ comments = [FINDING, human(QUESTION, 2), codex('👍\n\n [View 
   };
   const queue = [...heads];
   const read = { pull: async () => ({ head: queue.length > 1 ? queue.shift() : queue[0] }), suites: async (sha) => { assert.equal(sha, HEAD); return suites; },
-    events: async () => events };
+  };
   return { github, read, calls };
 }
 const run = (state) => resolveCodexThread({ github: state.github, read: state.read, fullName: REPO, pullNumber: PR, threadId: THREAD });
@@ -123,8 +137,8 @@ test('the confirmed thread is resolved through GitHub once', async () => {
   assert.equal(state.calls.filter((query) => query === RESOLVE_MUTATION).length, 1);
 });
 
-test('a force-push read from the PR events refuses an old answer', async () => {
-  const state = fakes({ events: [{ event: 'head_ref_force_pushed', created_at: at(4) }] });
+test('a force-push read with the thread refuses an old answer', async () => {
+  const state = fakes({ node: thread([FINDING, human(QUESTION, 2), codex('👍', 3)], { forcePushes: [forcePush('b'.repeat(40), 1)] }) });
   assert.equal((await run(state)).outcome, 'refused');
   assert.equal(state.calls.includes(RESOLVE_MUTATION), false);
 });
@@ -148,4 +162,7 @@ test('a node that is not a review thread, or a thread with more comments than on
   const long = thread([FINDING]);
   long.comments.pageInfo.hasNextPage = true;
   await assert.rejects(run(fakes({ node: long })), /more than 100 comments/);
+  const truncated = thread([FINDING]);
+  truncated.pullRequest.timelineItems.filteredCount = 101;
+  await assert.rejects(run(fakes({ node: truncated })), /Incomplete force-push history/);
 });

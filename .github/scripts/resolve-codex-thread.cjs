@@ -13,8 +13,9 @@
 // An error exits 2. It resolves only when every condition holds:
 //   - Codex wrote the thread's first comment;
 //   - the thread is unresolved;
-//   - after the current head was pushed (its first check suite, or a later force-push),
-//     another author asked QUESTION in the thread;
+//   - after the current head was pushed (its first check suite, or a later force-push to
+//     it), another author asked QUESTION in the thread, and no force-push to another
+//     commit came after that push;
 //   - Codex's first reply after that question is a bare 👍 (only its task link may follow);
 //   - the head did not move during the check.
 const { parseArgs } = require('node:util');
@@ -33,7 +34,13 @@ const THREAD_QUERY = `query($id: ID!) {
   node(id: $id) {
     ... on PullRequestReviewThread {
       id isResolved
-      pullRequest { number repository { nameWithOwner } }
+      pullRequest {
+        number repository { nameWithOwner }
+        timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 100) {
+          filteredCount
+          nodes { ... on HeadRefForcePushedEvent { createdAt afterCommit { oid } } }
+        }
+      }
       comments(first: 100) {
         pageInfo { hasNextPage }
         nodes { author { __typename login } createdAt body url }
@@ -52,15 +59,19 @@ const answerText = (body) => String(body ?? '').split('\n').map((line) => line.t
 const refuse = (reason, reply = null) => ({ outcome: 'refused', reason, reply });
 
 /**
- * The time the head was pushed: its first check suite, as review-apps.cjs reads it, or
- * the latest force-push when that is later. A head pushed again after another head
- * (A, B, A) keeps its first suite, so only the force-push dates the second push.
+ * When the head was pushed: its first check suite, as review-apps.cjs reads it, or the
+ * latest force-push to the head when that is later. A head that was pushed again after
+ * a force-push to another commit keeps its first suite, and a fast-forward back to it
+ * leaves no event (A, force-push to B, fast-forward to A): its push time is unknown,
+ * so `reused` is true and no answer counts.
  */
-function pushedAt(suites, events) {
+function headPush(head, suites, forcePushes) {
   const times = suites.map((suite) => Date.parse(suite?.created_at)).filter(Number.isFinite);
   if (times.length === 0) return null;
-  const forced = events.filter((event) => event?.event === 'head_ref_force_pushed').map((event) => Date.parse(event.created_at)).filter(Number.isFinite);
-  return Math.max(Math.min(...times), ...forced);
+  const toHead = forcePushes.filter((push) => push?.afterCommit?.oid === head).map((push) => Date.parse(push.createdAt));
+  const at = Math.max(Math.min(...times), ...toHead.filter(Number.isFinite));
+  const reused = forcePushes.some((push) => push?.afterCommit?.oid !== head && !(Date.parse(push?.createdAt) <= at));
+  return { at, reused };
 }
 
 /** The latest QUESTION that another author asked after `since`, or null. */
@@ -71,16 +82,17 @@ function lastQuestion(comments, since) {
 }
 
 /** Whether the thread may be resolved. Pure: `thread` is the THREAD_QUERY node. */
-function decideResolution({ thread, pullNumber, fullName, suites, events = [] }) {
+function decideResolution({ thread, pullNumber, fullName, head, suites }) {
   if (thread.pullRequest?.number !== pullNumber || thread.pullRequest?.repository?.nameWithOwner !== fullName) {
     return refuse(`the thread is not on ${fullName}#${pullNumber}`);
   }
   if (thread.isResolved) return refuse('the thread is already resolved');
   const comments = thread.comments.nodes;
   if (!isCodex(comments[0])) return refuse('Codex did not open this thread: only its author or the owner resolves it');
-  const pushed = pushedAt(suites, events);
+  const pushed = headPush(head, suites, thread.pullRequest.timelineItems.nodes);
   if (pushed === null) return refuse('the head has no check suite yet, so its push time is unknown: run it again in a minute');
-  const question = lastQuestion(comments, pushed);
+  if (pushed.reused) return refuse('the head was pushed before a later force-push to another commit, so its push time is unknown: push a new commit and ask again');
+  const question = lastQuestion(comments, pushed.at);
   if (!question) return refuse('no one asked the question after the head was pushed: post the --question text in the thread');
   const reply = comments.find((comment) => isCodex(comment) && Date.parse(comment.createdAt) > Date.parse(question.createdAt));
   if (!reply) return refuse('Codex has not answered the question yet: check again in a minute');
@@ -96,14 +108,16 @@ async function readThread(github, threadId) {
   const thread = data?.node;
   if (typeof thread?.isResolved !== 'boolean' || !Array.isArray(thread.comments?.nodes)) throw new Error('Not a review thread');
   if (thread.comments.pageInfo?.hasNextPage !== false) throw new Error('The thread has more than 100 comments');
+  const pushes = thread.pullRequest?.timelineItems;
+  if (!Array.isArray(pushes?.nodes) || pushes.filteredCount !== pushes.nodes.length) throw new Error('Incomplete force-push history');
   return thread;
 }
 
 /** Reads the PR and the thread, decides, and resolves the thread when every condition holds. */
 async function resolveCodexThread({ github, read, fullName, pullNumber, threadId }) {
   const before = await read.pull();
-  const [suites, events, thread] = await Promise.all([read.suites(before.head), read.events(), readThread(github, threadId)]);
-  const decision = decideResolution({ thread, pullNumber, fullName, suites, events });
+  const [suites, thread] = await Promise.all([read.suites(before.head), readThread(github, threadId)]);
+  const decision = decideResolution({ thread, pullNumber, fullName, head: before.head, suites });
   if (decision.outcome !== 'resolve') return { ...decision, head: before.head };
   const after = await read.pull();
   if (after.head !== before.head) return { ...refuse(`the head moved from ${before.head} to ${after.head} during the check: ask again on the new head`), head: after.head };
