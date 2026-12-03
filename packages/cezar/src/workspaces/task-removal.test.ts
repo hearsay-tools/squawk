@@ -456,7 +456,14 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(outcome.error, label).toContain(expectedError);
     }
 
-    // 3. Queued owned target whose receipt unexpectedly exists on disk.
+    // Forced reclaim (discardWork: true) must also refuse an unregistered replaced directory.
+    const forcedUnreg = await removeTaskWorkspace(root, store, unregRun.id, {
+      mode: 'reclaim', home, stopActive: false, stopScope: false, discardWork: true, removeBranch: false, runTeardown: teardownSpy,
+    });
+    expect(forcedUnreg.state).toBe('incomplete');
+    expect(forcedUnreg.error).toContain('not a registered Git worktree');
+
+    // 3. Queued owned target whose receipt unexpectedly exists, or whose Git/receipt discovery fails closed.
     const queuedRun = store.createRun({ title: 'queued-with-receipt', workflow: 'quick-task', task: 't', steps: [] });
     const queuedResId = randomUUID();
     const receiptDir = join(root, '.git', 'cezar-owned-workspaces');
@@ -468,6 +475,12 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     const queuedOutcome = await removeTaskWorkspace(root, store, queuedRun.id, removeOpts({ runTeardown: teardownSpy }));
     expect(queuedOutcome.state).toBe('incomplete');
     expect(queuedOutcome.error).toContain(`unexpectedly has receipt ${queuedResId}`);
+    const badGitDir = join(homeDir, 'bad-git');
+    mkdirSync(badGitDir, { recursive: true });
+    writeFileSync(join(badGitDir, '.git'), 'gitdir: /nonexistent\n');
+    const badGitOutcome = await removeTaskWorkspace(badGitDir, store, queuedRun.id, removeOpts({ runTeardown: teardownSpy }));
+    expect(badGitOutcome.state).toBe('incomplete');
+    expect(badGitOutcome.error).toContain('could not be verified');
 
     expect(teardownSpy).not.toHaveBeenCalled();
     expect(existsSync(join(unregDir, 'keep.txt'))).toBe(true);

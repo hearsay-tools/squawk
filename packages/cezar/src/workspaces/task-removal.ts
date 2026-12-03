@@ -312,13 +312,12 @@ async function verifyQueuedOwnedAbsent(repoRoot: string, target: Extract<Removal
     return `Unmaterialized owned workspace path ${target.path} unexpectedly exists on disk`;
   }
   if (!target.resourceId) return undefined;
-  let common: string;
-  try {
-    common = await checkedGit(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  } catch {
-    return undefined; /* non-Git repo has no receipt directory */
+  const commonRes = await workspaceGit(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!commonRes.ok) {
+    if (/not a git repository \(or any/i.test(commonRes.stderr)) return undefined;
+    return `Unmaterialized owned workspace receipt evidence could not be verified: ${commonRes.stderr.trim() || 'git rev-parse failed'}`;
   }
-  const receiptPath = join(canonicalPath(common), 'cezar-owned-workspaces', `${target.resourceId}.json`);
+  const receiptPath = join(canonicalPath(commonRes.stdout.trim()), 'cezar-owned-workspaces', `${target.resourceId}.json`);
   try {
     if (await entryExists(receiptPath)) {
       return `Unmaterialized owned workspace unexpectedly has receipt ${target.resourceId}`;
@@ -354,11 +353,17 @@ function isManagedLegacyWorktreePath(repoRoot: string, runId: string, worktreePa
   }
 }
 
-async function isRegisteredLegacyWorktree(repoRoot: string, worktreePath: string): Promise<boolean> {
+async function isRegisteredLegacyWorktree(
+  repoRoot: string,
+  worktreePath: string,
+  requireCheckoutGitDir = true,
+): Promise<boolean> {
   try {
     const root = realpathSync(repoRoot);
-    const rootCommon = await gitCommonDir(root);
-    if (await gitCommonDir(worktreePath) !== rootCommon) return false;
+    if (requireCheckoutGitDir) {
+      const rootCommon = await gitCommonDir(root);
+      if (await gitCommonDir(worktreePath) !== rootCommon) return false;
+    }
     const listed = await checkedGit(root, ['worktree', 'list', '--porcelain', '-z']);
     const targetReal = canonicalPath(worktreePath);
     return worktreeEntries(listed).some(entry =>
@@ -385,7 +390,7 @@ async function checkLegacyProtection(
     return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is outside the managed worktrees directory` };
   }
   const allowBrokenDiscard = options.mode === 'reclaim' && options.discardWork === true;
-  if (target.path && existsSync(target.path) && !allowBrokenDiscard && !await isRegisteredLegacyWorktree(repoRoot, target.path)) {
+  if (target.path && existsSync(target.path) && !await isRegisteredLegacyWorktree(repoRoot, target.path, !allowBrokenDiscard)) {
     return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is not a registered Git worktree of this repository` };
   }
   if (options.mode !== 'remove') return undefined;
@@ -859,6 +864,8 @@ async function runRemovalPhases(
   if (options.stopActive) {
     ctx.persist('terminating', ['process', ...resources]);
     options.stopExecution?.(runId);
+    const gateBlocked = await proveRemovalGate(ctx);
+    if (gateBlocked) return gateBlocked;
     teardownWarning = await runPhase4AndRecord(ctx);
     const termBlocked = await runPhase3Termination(ctx);
     if (termBlocked) return withWarning(termBlocked, teardownWarning);
