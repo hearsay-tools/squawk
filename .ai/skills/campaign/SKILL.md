@@ -68,7 +68,10 @@ by the id the list returns.
 When a skill is missing, prefer a runner and account that lists it. Otherwise
 give the worker your own installed copy: put its `SKILL.md` path in the brief,
 and tell the worker to read and follow it and to find the skills it names in
-the sibling folders. Take the path from your own runner's list (`path`), or,
+the sibling folders. Say in the brief that a skill read from that folder counts
+as installed and listed in the session: skills stop when a skill they need is
+missing from the session, and a read file does not join the runner's list.
+Every other check in the skill still applies. Take the path from your own runner's list (`path`), or,
 when your runner's list has no paths, from the base directory your runner shows
 when it loads the skill. Never copy a skill's steps into a brief: the copy
 drifts. Only a worker on this host can read the path. Record each item's
