@@ -384,7 +384,9 @@ describe('the Files tab route', () => {
   it.each([
     ['/tasks/r1', '/tasks/r1/report?path=report.html'],
     ['/p/demo/tasks/r1', '/p/demo/tasks/r1/report?path=report.html'],
-  ])('links the reader from the task path when the side pane shows Files at the bare task URL %s (hearsay-tools/squawk#4729)', async (at, reader) => {
+    ['/p/tasks/tasks/r1', '/p/tasks/tasks/r1/report?path=report.html'],
+    ['/p/tasks/tasks/r1/files', '/p/tasks/tasks/r1/report?path=report.html'],
+  ])('links the reader from the task path at %s, whatever the project is named, as the side pane shows Files at the bare task URL (hearsay-tools/squawk#4729)', async (at, reader) => {
     stubFetch()
     render(
       <QueryClientProvider client={createQueryClient()}>
@@ -393,6 +395,7 @@ describe('the Files tab route', () => {
             <Routes>
               <Route path="/tasks/:id" element={<TaskFilesRoute />} />
               <Route path="/p/:projectId/tasks/:id" element={<TaskFilesRoute />} />
+              <Route path="/p/:projectId/tasks/:id/files" element={<TaskFilesRoute />} />
             </Routes>
           </ShellMain>
         </MemoryRouter>
