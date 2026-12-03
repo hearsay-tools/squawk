@@ -128,7 +128,7 @@ export interface TaskRemovalOptions {
   landedContent?: boolean | undefined;
   recordSurvives?: boolean | undefined;
   previewHost?: { release(runId: string): Promise<void> } | undefined;
-  waitMs?: number | undefined;
+  waitMs?: number | (() => number) | undefined;
   terminationTimeoutMs?: number | undefined;
   now?: (() => string) | undefined;
   /** Injected legacy directory remover (used by `reclaimWorktree` tests). */
@@ -390,6 +390,7 @@ async function executeGitRemoval(
     return { runId, state: 'complete', remaining: [], deleted: [] };
   }
   if (target.kind === 'receipted-owned') {
+    const waitMs = typeof options.waitMs === 'function' ? options.waitMs() : options.waitMs;
     const removed = await releaseThenRemoveOwnedWorkspace(
       { previewHost: options.previewHost },
       repoRoot,
@@ -397,7 +398,7 @@ async function executeGitRemoval(
       assertCurrent,
       assertUnheld,
       {
-        ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+        ...(waitMs === undefined ? {} : { waitMs }),
         ...(options.discardWork ? { discardWork: true } : {}),
         ...(options.landedContent ? { landedContent: true } : {}),
         ...(options.allowHeadOffTaskBranch ? { allowHeadOffTaskBranch: true } : {}),

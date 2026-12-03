@@ -426,7 +426,7 @@ export class WorkerCleanup {
         landedContent: true,
         recordSurvives: true,
         previewHost: project.manager.previewHost,
-        ...(mode === 'manual' ? { waitMs: this.manualLockWait(startedAt) } : {}),
+        ...(mode === 'manual' ? { waitMs: () => this.manualLockWait(startedAt) } : {}),
         terminationTimeoutMs: this.terminationTimeoutMs,
         skipPreWorkCheck: true,
         checkRun: check,
