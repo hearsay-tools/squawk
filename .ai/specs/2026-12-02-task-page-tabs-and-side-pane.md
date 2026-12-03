@@ -139,9 +139,10 @@ With the side pane on:
 Below 1280 px the switch does not render and the side pane does not show. The saved choice
 stays as it is. Every tab takes the whole page.
 
-A tab that has no side-pane layout yet takes the whole page in both modes, and the switch
-does not render on it. This is today's rule for `Split view` on Commits and Files. The
-[plan](#plan) removes the case slice by slice.
+Until slice 6, a tab that had no side-pane layout yet took the whole page in both modes, and
+the switch did not render on it. The [plan](#plan) removed the case slice by slice; after
+slice 6 (hearsay-tools/squawk#4744) every tab has a side-pane layout. The full-screen reader of
+a worktree HTML file (`/tasks/:id/report?path=…`) is not a tab and shows alone.
 
 ### What opens a view from the transcript
 
@@ -155,7 +156,7 @@ beside Session when it is on; otherwise the view takes the whole page.
 | Any other file link | Opens Files. | Opens Files. |
 | `Show context` on the pending question (`Context` on a phone) | Opens the context in a sheet. | Slice 7: goes to `/tasks/:id/question`. |
 | A subagent row in the transcript or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. |
-| `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: goes to `/tasks/:id/report/:reportId`, the report's tab. Until then, no change; see [Report until slice 6](#report-until-slice-6). |
+| `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: goes to `/tasks/:id/report/:reportId`, the report's tab. Before slice 6 nothing changed; see [Report until slice 6](#report-until-slice-6). |
 
 ### Preview
 
@@ -175,16 +176,15 @@ beside Session when it is on; otherwise the view takes the whole page.
 
 ### Report until slice 6
 
-Slices 2 to 5 do not change the report. `Read report` opens the report in the right-hand
-pane through `?report=`, as today:
+This rule ended with slice 6 (hearsay-tools/squawk#4744), which made each report a tab and
+removed `?report=`, the report's pane, its takeover, its `Conversation` back control and
+`PREVIEW_DOCK_QUERY`. Until then, slices 2 to 5 did not change the report: `Read report`
+opened the report in the right-hand pane through `?report=`:
 
-- From 1180 px (`PREVIEW_DOCK_QUERY`) the report shows beside Session. This holds with the
-  side pane off too. With the side pane on, the report covers the side tab until it closes.
-- Below 1180 px the report takes the page under the header, and `Conversation` leads back.
-  On a phone it fills the screen.
-
-`PREVIEW_DOCK_QUERY` and the report's takeover stay in the code until slice 6, which removes
-both.
+- From 1180 px (`PREVIEW_DOCK_QUERY`) the report showed beside Session. This held with the
+  side pane off too. With the side pane on, the report covered the side tab until it closed.
+- Below 1180 px the report took the page under the header, and `Conversation` led back.
+  On a phone it filled the screen.
 
 ### Reports
 
@@ -210,6 +210,12 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
 - A route that names a report the task does not have goes to `/tasks/:id` and replaces the
   history entry. It waits until the report list has loaded. A failed read of the list does
   not count as loaded, and the page does not move.
+- When the Reports feature is absent, the list never loads: no report tab shows, no reports
+  request is sent, and the route does not move. The report's own read decides what shows
+  (coordinator decision of 2026-12-03 on hearsay-tools/squawk#4744).
+- An old publication link (`/tasks/:id/report?artifact=…`) goes to the report's tab when the
+  artifact is a report by the Reports index's rule (its name ends in `.html` or `.htm`), and
+  to Files otherwise. Each replaces the history entry.
 
 ### Activity
 
@@ -543,13 +549,14 @@ and the run; no component masks the result.
 | Saved tab is a string that names no fixed tab | on, unknown | Session and Changes. |
 | Side pane on, viewport below 1280 px | on | The route's tab on the whole page. No switch. The saved values stay. |
 | The viewport grows past 1280 px at `/tasks/:id/changes`, side pane on | on | Session and Changes, with no navigation. |
-| Side pane on, open a tab with no side-pane layout yet (the report before slice 6) | on | That tab on the whole page. No switch. The saved tab stays. |
 | Open `/tasks/:id/preview`; the task has no worktree | any | The page goes to `/tasks/:id` with a replaced history entry. With the side pane on and saved tab Preview: Session and Changes. |
 | Open `/tasks/:id/preview`; the host cannot preview (for example under a host prefix) | any | The same: `/tasks/:id`. No Preview tab shows. |
 | The worktree is removed while `/tasks/:id/preview` shows | any | The same: `/tasks/:id`. The saved target stays, for a Continue that restores the worktree. |
 | Open `/tasks/:id/report/:reportId`, side pane off | any | The report, whole page. |
 | Open `/tasks/:id/report/:reportId`, side pane on, saved tab Changes | on, Changes | Session and the report. The saved tab stays Changes. |
 | Open `/tasks/:id/report/:reportId`; the task has no report with that id | any | The page goes to `/tasks/:id` with a replaced history entry. It waits until the report list has loaded. |
+| Open `/tasks/:id/report/:reportId`; the read of the report list fails | any | No move. The report's own read decides what shows. |
+| Open `/tasks/:id/report/:reportId`; the Reports feature is absent | any | No move, no report tab, no reports request. The report's own read decides what shows. |
 | A saved preview target names a server that is no longer registered | the target | The Preview chooser. Nothing starts: a restored target never carries `run`. |
 | An old `cez-preview-tasks` entry has `open: true` | the entry | The field is not read. The route decides if Preview shows. |
 | `cez-split-workbench` is `on` from an older version | not read | Side pane off. |
