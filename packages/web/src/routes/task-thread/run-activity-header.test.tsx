@@ -84,7 +84,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         thread={thread}
         currentThread={thread}
         currentComplete
-        onOpenWorker={() => {}}
         open={false}
         onOpenChange={onOpenChange}
       />,
@@ -112,7 +111,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         thread={thread}
         currentThread={thread}
         currentComplete
-        onOpenWorker={() => {}}
         open
         onOpenChange={onOpenChange}
       />,
@@ -141,7 +139,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         thread={thread}
         currentThread={thread}
         currentComplete
-        onOpenWorker={() => {}}
         open={false}
         onOpenChange={() => {}}
       />,
@@ -150,9 +147,8 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(document.querySelector('[data-slot="run-activity-step"]')?.textContent).toBe('Do the task')
   })
 
-  it('keeps the Activity popover open while a child subagent sheet owns focus (keepOpen)', () => {
+  it("a subagent row goes to the agent's view inside Activity and closes the popover (hearsay-tools/squawk#4712)", () => {
     const onOpenChange = vi.fn()
-    const onOpenWorker = vi.fn()
     const thread = reduceThread(subagentEvents)
     render(wrap(
       <DesktopActivityHeaderControl
@@ -160,15 +156,23 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         thread={thread}
         currentThread={thread}
         currentComplete
-        onOpenWorker={onOpenWorker}
         open
-        keepOpen
         onOpenChange={onOpenChange}
       />,
     ))
-    expect(document.querySelector('[data-slot="run-activity-popover"]')).not.toBeNull()
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-slot="run-activity-subagents"] > button')!)
+    const row = document.querySelector<HTMLAnchorElement>('[data-slot="run-activity-popover"] a[data-agent-id="agent_1"]')!
+    expect(row.getAttribute('href')).toBe('/tasks/r-activity/activity/agent/agent_1')
+    fireEvent.click(row)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('closes the popover on Escape', () => {
+    const onOpenChange = vi.fn()
+    const thread = reduceThread(subagentEvents)
+    render(wrap(<DesktopActivityHeaderControl run={makeRun()} thread={thread} currentThread={thread} currentComplete open onOpenChange={onOpenChange} />))
     fireEvent.keyDown(document.querySelector('[data-slot="run-activity-popover"]')!, { key: 'Escape' })
-    expect(onOpenChange).not.toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
   it('renders the phone status line: the status pill, the short facts by priority, a chevron (hearsay-tools/squawk#4581)', () => {
@@ -180,7 +184,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         thread={thread}
         currentThread={thread}
         currentComplete
-        onOpenWorker={() => {}}
         open={false}
         onOpenChange={onOpenChange}
       />,

@@ -19,13 +19,8 @@ export interface ThreadActivityProps {
   thread: ThreadState
   currentThread: ThreadState
   currentComplete: boolean
-  onOpenWorker: (id: string) => void
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Keep the popover open while a child sheet (SubagentSheet) owns focus above it. */
-  keepOpen?: boolean | undefined
-  /** Optional custom auto-focus handler when the popover opens (e.g., restoring focus to a subagent row). */
-  onOpenAutoFocus?: ((event: Event) => void) | undefined
 }
 
 function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread: ThreadState, currentComplete: boolean) {
@@ -81,12 +76,9 @@ function ActivityPopover({
   contentClassName: string
   children: ReactNode
 }) {
-  const { run, thread, currentThread, currentComplete, onOpenWorker, open, onOpenChange, keepOpen = false, onOpenAutoFocus } = props
-  const suppressWhileChildOpen = (event: Event) => {
-    if (keepOpen) event.preventDefault()
-  }
+  const { run, thread, currentThread, currentComplete, open, onOpenChange } = props
   return (
-    <Popover open={open} onOpenChange={(next) => { if (!next && keepOpen) return; onOpenChange(next) }}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
         align={align}
@@ -94,19 +86,16 @@ function ActivityPopover({
         collisionPadding={collisionPadding}
         data-slot="run-activity-popover"
         className={contentClassName}
-        onOpenAutoFocus={onOpenAutoFocus}
-        onInteractOutside={suppressWhileChildOpen}
-        onPointerDownOutside={suppressWhileChildOpen}
-        onFocusOutside={suppressWhileChildOpen}
-        onEscapeKeyDown={suppressWhileChildOpen}
       >
+        {/* A subagent row goes to the agent's view inside the Activity tab, and the popover closes
+            (hearsay-tools/squawk#4712). */}
         <RunActivityDock
           presentation="panel"
           run={run}
           thread={thread}
           currentThread={currentThread}
           currentComplete={currentComplete}
-          onOpenWorker={onOpenWorker}
+          onOpenAgent={() => onOpenChange(false)}
         />
       </PopoverContent>
     </Popover>

@@ -1,15 +1,13 @@
-import { useCallback, useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 
 import { useRun } from '@/api/queries'
 import { useRunHistory, type RunHistoryState } from '@/api/run-history'
 import { ReadingPage } from '@/components/page-shell'
-import { useNavigate } from '@/lib/project-router'
-import type { ApiRun } from '@open-mercato/cezar-api-client'
 
-import { taskRouteTab } from './preview/task-page'
+import { ActivityAgent, findActivityAgent } from './activity-agent-view'
+import { activityView } from './activity-route'
 import { RunActivityDock } from './run-activity-dock'
-import { useRequestSessionAgent } from './session-header'
 import { reduceThread, type ThreadState } from './thread-state'
 
 /** The task's transcript, reduced: what Session and the Activity tab read. Each caller reduces it
@@ -32,48 +30,55 @@ export function useTaskThreads(id: string | undefined): {
  * The Activity tab (hearsay-tools/squawk#4726): `RunActivityDock` in its `panel` presentation, the
  * content the status pill's popover shows. `page` is the whole page under the task header (switch
  * off, below 1280 px and on a phone); `side` is the side pane's content beside Session. The route
- * is `/tasks/:id/activity/*`: slices 8 and 9 read the sub-path here for an agent's view, so the
- * routes and the layout need no edit then.
+ * is `/tasks/:id/activity/*`; the sub-path picks the view (`activityView`). At
+ * `/tasks/:id/activity/agent/:agentId` the list gives way to that subagent under a back row
+ * (hearsay-tools/squawk#4712). A route that names no agent of the task shows the list, once the
+ * history that can hold the agent has loaded; the URL does not change.
  */
 export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) {
   const { id } = useParams<{ id: string }>()
+  const view = activityView(useLocation().pathname)
   const { run, history, thread, currentThread } = useTaskThreads(id)
-  const openAgent = useOpenAgentInSession(id)
-  const content = run.data && !history.isPending
-    ? <ActivityContent run={run.data} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} onOpenWorker={openAgent} />
-    : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : 'Loading activity…'}</p>
-  if (placement === 'side') {
-    // The side pane scrolls on its own and marks itself the scroll root (ADR 0034).
-    return <div data-slot="side-pane" data-tab="activity" data-scroll-root className="h-full overflow-y-auto overscroll-contain">{content}</div>
+  const loaded = history.isPending ? undefined : run.data
+  const agent = loaded && view.kind === 'agent'
+    ? findActivityAgent(loaded, view.agentId, thread, currentThread, history.currentComplete)
+    : undefined
+  if (loaded && agent?.state === 'found') {
+    return <AgentPlacement placement={placement}><ActivityAgent key={agent.agent.id} run={loaded} agent={agent.agent} thread={thread} currentThread={currentThread} /></AgentPlacement>
   }
+  const content = loaded && agent?.state !== 'loading'
+    ? <RunActivityDock presentation="panel" run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
+    : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : view.kind === 'agent' ? 'Loading the agent…' : 'Loading activity…'}</p>
+  return <ListPlacement placement={placement} agentRoute={view.kind === 'agent'}>{content}</ListPlacement>
+}
+
+/** An agent: its transcript owns the view's one vertical scroll (ADR 0034), under the back row.
+ *  On the whole page the layout holds the page to the viewport (`boundedPage`). */
+function AgentPlacement({ placement, children }: { placement: 'page' | 'side'; children: ReactNode }) {
+  if (placement === 'side') return <div data-slot="side-pane" data-tab="activity" className="flex h-full min-h-0 flex-col">{children}</div>
   return (
-    <ReadingPage route="task-activity" density="full" flushPadding>
-      <div data-slot="activity-page" className="mx-auto w-full max-w-[760px] px-4 py-4 md:px-9 md:py-6">
-        <div className="overflow-clip rounded-xl border border-border">{content}</div>
-      </div>
+    <ReadingPage route="task-activity" density="full" fillHeight flushPadding className="overflow-clip">
+      <div data-slot="activity-page" className="flex min-h-0 flex-1 flex-col">{children}</div>
     </ReadingPage>
   )
 }
 
-function ActivityContent({ run, thread, currentThread, currentComplete, onOpenWorker }: {
-  run: ApiRun
-  thread: ThreadState
-  currentThread: ThreadState
-  currentComplete: boolean
-  onOpenWorker: (agentId: string) => void
-}) {
-  return <RunActivityDock presentation="panel" run={run} thread={thread} currentThread={currentThread} currentComplete={currentComplete} onOpenWorker={onOpenWorker} />
-}
-
-/** A subagent row: go to Session at `/tasks/:id` and open the subagent's sheet there, as a row in
- *  the Activity popover does. Slice 8 (hearsay-tools/squawk#4712) opens it inside this tab. */
-function useOpenAgentInSession(id: string | undefined): (agentId: string) => void {
-  const requestAgent = useRequestSessionAgent(id)
-  const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const onSession = taskRouteTab(pathname) === 'session'
-  return useCallback((agentId: string) => {
-    requestAgent(agentId)
-    if (!onSession && id !== undefined) void navigate(`/tasks/${id}`)
-  }, [requestAgent, onSession, id, navigate])
+/** The list, or its loading row. The side pane scrolls on its own and marks itself the scroll root
+ *  (ADR 0034). On the whole page the shell's main scrolls it, except on an agent route, which the
+ *  layout holds to the viewport: there the list scrolls in a scroll root of its own. */
+function ListPlacement({ placement, agentRoute, children }: { placement: 'page' | 'side'; agentRoute: boolean; children: ReactNode }) {
+  if (placement === 'side') {
+    return <div data-slot="side-pane" data-tab="activity" data-scroll-root className="h-full overflow-y-auto overscroll-contain">{children}</div>
+  }
+  const list = (
+    <div data-slot="activity-page" className="mx-auto w-full max-w-[760px] px-4 py-4 md:px-9 md:py-6">
+      <div className="overflow-clip rounded-xl border border-border">{children}</div>
+    </div>
+  )
+  if (!agentRoute) return <ReadingPage route="task-activity" density="full" flushPadding>{list}</ReadingPage>
+  return (
+    <ReadingPage route="task-activity" density="full" fillHeight flushPadding className="overflow-clip">
+      <div data-scroll-root className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{list}</div>
+    </ReadingPage>
+  )
 }

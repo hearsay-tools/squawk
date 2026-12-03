@@ -14,8 +14,6 @@ export interface SessionHeaderSlots {
   mobile: HTMLElement | null
   /** Session's handler for "Mark unread", set while Session is mounted. */
   markedUnread: { current: (() => void) | null }
-  /** A subagent row outside Session asked for that agent's sheet (hearsay-tools/squawk#4726). */
-  openAgent: SessionRequest<string>
   /** The Question view's `Show where it was asked` (hearsay-tools/squawk#4711): Session reveals
    *  the pending question's place in its transcript. */
   revealAsk: SessionRequest<true>
@@ -36,8 +34,7 @@ export interface SessionHeaderRegister {
 }
 
 const NO_SLOTS: SessionHeaderSlots = {
-  desktop: null, mobile: null, markedUnread: { current: null },
-  openAgent: { current: null, pending: undefined }, revealAsk: { current: null, pending: undefined },
+  desktop: null, mobile: null, markedUnread: { current: null }, revealAsk: { current: null, pending: undefined },
 }
 
 export const SessionHeaderContext = createContext<SessionHeaderSlots>(NO_SLOTS)
@@ -47,10 +44,9 @@ export function useSessionHeaderSlots(): { register: SessionHeaderRegister; valu
   const [desktop, setDesktop] = useState<HTMLElement | null>(null)
   const [mobile, setMobile] = useState<HTMLElement | null>(null)
   const markedUnread = useRef<(() => void) | null>(null)
-  const openAgent = useRef<SessionHeaderSlots['openAgent']>({ current: null, pending: undefined }).current
   const revealAsk = useRef<SessionHeaderSlots['revealAsk']>({ current: null, pending: undefined }).current
   const register = useMemo(() => ({ desktop: setDesktop, mobile: setMobile }), [])
-  const value = useMemo(() => ({ desktop, mobile, markedUnread, openAgent, revealAsk }), [desktop, mobile, openAgent, revealAsk])
+  const value = useMemo(() => ({ desktop, mobile, markedUnread, revealAsk }), [desktop, mobile, revealAsk])
   return { register, value }
 }
 
@@ -93,18 +89,6 @@ function useSessionRequests<T>(request: SessionRequest<T>, runId: string, handle
       if (request.current === call) request.current = null
     }
   }, [request, runId])
-}
-
-/** Ask Session for a subagent's sheet. Until slice 8 (hearsay-tools/squawk#4712) Session owns
- *  the sheet, so the Activity tab's rows go to `/tasks/:id` and open it there, as a row in the
- *  Activity popover does. */
-export function useRequestSessionAgent(runId: string | undefined): (agentId: string) => void {
-  return useRequestSession(useContext(SessionHeaderContext).openAgent, runId)
-}
-
-/** Session's opener for an agent sheet that a row outside Session asks for. */
-export function useSessionAgentRequests(runId: string, open: (agentId: string) => void): void {
-  useSessionRequests(useContext(SessionHeaderContext).openAgent, runId, open)
 }
 
 /** Ask Session to reveal the pending question's place in its transcript: the Question view on

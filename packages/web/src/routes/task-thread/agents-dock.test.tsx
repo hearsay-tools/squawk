@@ -1,6 +1,7 @@
 import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AgentList } from './agents-dock'
 import type { SubagentSummary } from './subagent-dock'
@@ -96,17 +97,19 @@ describe('AgentList — rows', () => {
 })
 
 describe('AgentList — row interaction', () => {
-  it('rows are static display when no handler is passed (Phase 1)', () => {
+  it('rows are static display when no route is passed', () => {
     render(<AgentList agents={[agent()]} />)
-    expect(rows()[0]!.querySelector('button')).toBeNull()
+    expect(rows()[0]!.querySelector('a, button')).toBeNull()
   })
 
-  it('rows become dialog-opening buttons once a handler is passed (Phase 2)', () => {
-    const opened: string[] = []
-    render(<AgentList agents={[agent({ id: 'agent-42' })]} onSelect={(id) => opened.push(id)} />)
-    const button = rows()[0]!.querySelector('button')!
-    expect(button.getAttribute('aria-haspopup')).toBe('dialog')
-    fireEvent.click(button)
-    expect(opened).toEqual(['agent-42'])
+  it("rows link to the agent's view inside Activity once a route is passed (hearsay-tools/squawk#4712)", () => {
+    const onOpen = vi.fn()
+    render(<MemoryRouter><AgentList agents={[agent({ id: 'agent 42' })]} agentHref={(id) => `/tasks/r1/activity/agent/${encodeURIComponent(id)}`} onOpen={onOpen} /></MemoryRouter>)
+    const link = rows()[0]!.querySelector('a')!
+    expect(link.getAttribute('href')).toBe('/tasks/r1/activity/agent/agent%2042')
+    // A link to a view, not a control that opens a dialog.
+    expect(link.hasAttribute('aria-haspopup')).toBe(false)
+    fireEvent.click(link)
+    expect(onOpen).toHaveBeenCalledOnce()
   })
 })

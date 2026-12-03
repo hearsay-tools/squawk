@@ -1,4 +1,5 @@
 import type { ToolStatus } from '@open-mercato/cezar-api-client'
+import { Link } from '@/lib/project-router'
 
 import { subagentActivityText, type SubagentSummary } from './subagent-dock'
 
@@ -18,18 +19,22 @@ import { subagentActivityText, type SubagentSummary } from './subagent-dock'
  */
 export function AgentList({
   agents,
-  onSelect,
+  agentHref,
+  onOpen,
 }: {
   agents: SubagentSummary[]
-  /** Phase 2: opens the drill-down sheet. Absent ⇒ rows are static display. */
-  onSelect?: ((id: string) => void) | undefined
+  /** The agent's view inside the Activity tab (hearsay-tools/squawk#4712): each row links to it.
+   *  Absent ⇒ rows are static display. */
+  agentHref?: ((id: string) => string) | undefined
+  /** Called when a row's link is followed: the Activity popover closes. */
+  onOpen?: (() => void) | undefined
 }) {
   // No fan-out to show — the overwhelming majority of runs never mount this at all.
   if (agents.length === 0) return null
   return (
     <ul data-slot="agents-list" className="flex min-w-0 flex-col gap-[7px]">
       {agents.map((agent) => (
-        <AgentRow key={agent.id} agent={agent} onSelect={onSelect} />
+        <AgentRow key={agent.id} agent={agent} href={agentHref?.(agent.id)} onOpen={onOpen} />
       ))}
     </ul>
   )
@@ -37,7 +42,7 @@ export function AgentList({
 
 /** Rows keep stream order and never re-sort on completion — a finishing agent must not make
  *  the row the user is reading jump somewhere else (spec §Edge Cases). */
-function AgentRow({ agent, onSelect }: { agent: SubagentSummary; onSelect?: ((id: string) => void) | undefined }) {
+function AgentRow({ agent, href, onOpen }: { agent: SubagentSummary; href: string | undefined; onOpen: (() => void) | undefined }) {
   const body = (
     <>
       <AgentIcon status={agent.status} stalled={agent.stalled === true} />
@@ -61,16 +66,15 @@ function AgentRow({ agent, onSelect }: { agent: SubagentSummary; onSelect?: ((id
 
   return (
     <li data-slot="agent-item" data-status={agent.status} className="min-w-0 text-[13px]">
-      {onSelect ? (
-        <button
-          type="button"
+      {href !== undefined ? (
+        <Link
+          to={href}
           data-agent-id={agent.id}
-          onClick={() => onSelect(agent.id)}
-          aria-haspopup="dialog"
-          className="flex min-h-5 w-full min-w-0 items-center gap-2.5 rounded-sm text-left hover:bg-muted/50"
+          onClick={onOpen}
+          className="flex min-h-5 w-full min-w-0 items-center gap-2.5 rounded-sm text-left text-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {body}
-        </button>
+        </Link>
       ) : (
         <div className="flex min-h-5 min-w-0 items-center gap-2.5">{body}</div>
       )}
