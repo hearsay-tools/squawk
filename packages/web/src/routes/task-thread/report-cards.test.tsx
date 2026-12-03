@@ -69,6 +69,17 @@ describe('report cards', () => {
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
   })
 
+  it('closes the containing sheet from the fallback link too, when the metadata read failed', () => {
+    metadata.mockReturnValue({ isError: true, error: { status: 500 } })
+    const close = vi.fn(() => expect(screen.getByRole('status').textContent).toBe('/p/project-1/tasks/run-1'))
+    render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
+      <ReportOpenContext.Provider value={close}><ReportCards text={text} messageKey="message-1" /></ReportOpenContext.Provider><Location />
+    </TaskFileContext.Provider></MemoryRouter>)
+    fireEvent.click(screen.getByRole('link', { name: 'findings.html' }))
+    expect(close).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
+  })
+
   it('copies the message as plain HTML links without card controls', async () => {
     metadata.mockReturnValue({ isPending: false, data: { artifact: { name: 'findings.html', title: 'Findings' } } })
     const write = vi.fn(async (_items: unknown[]) => {})
