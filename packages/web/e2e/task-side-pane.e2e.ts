@@ -521,6 +521,8 @@ const itemView = (text: string) => `(() => {
   return { place: side ? 'side' : 'main', text: true, scrollRoot: side ? side.hasAttribute('data-scroll-root') : false,
     overflowY: getComputedStyle(owner).overflowY, bounded: owner.getBoundingClientRect().bottom <= innerHeight + 0.5 };
 })()`
+/** The named boxes a failure bundle records before a layout assertion on the item. */
+const ITEM_LAYOUT = { item: '[data-route="task-github-item"]', pane: 'aside[data-slot="preview-pane"] [data-slot="side-pane"]', session: SESSION }
 const waitItem = (text: string, place: 'main' | 'side') =>
   browser.waitForValue<ItemView>(itemView(text), value => value?.place === place)
 
@@ -556,7 +558,9 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
   it('shows the PR and the issue beside Session at 1440px; it scrolls on its own, Session keeps its scroll and draft, and the saved tab stays Changes', async () => {
     open(ITEMS, 1440, { pane: 'on', tab: 'changes' }, `pr/${PR}`)
     expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'session', side: 'pr', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
-    expect(waitItem(PR_TITLE, 'side')).toEqual({ place: 'side', text: true, scrollRoot: true, overflowY: 'auto', bounded: true })
+    const prView = waitItem(PR_TITLE, 'side')
+    browser.recordLayout('pr beside Session', ITEM_LAYOUT)
+    expect(prView).toEqual({ place: 'side', text: true, scrollRoot: true, overflowY: 'auto', bounded: true })
     expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize pull request')
     // Session's neutral underline: marked, not current.
     expect(browser.waitForValue(`document.querySelector('${tab(ITEMS)}')?.getAttribute('aria-current') ?? 'none'`)).toBe('none')
@@ -578,7 +582,9 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'session', side: 'pr', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
     openIssueFromMore()
     expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'session', side: 'issue', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
-    expect(waitItem(ISSUE_BODY, 'side')).toEqual({ place: 'side', text: true, scrollRoot: true, overflowY: 'auto', bounded: true })
+    const issueView = waitItem(ISSUE_BODY, 'side')
+    browser.recordLayout('issue beside Session', ITEM_LAYOUT)
+    expect(issueView).toEqual({ place: 'side', text: true, scrollRoot: true, overflowY: 'auto', bounded: true })
     expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize issue')
     expect(sameSession()).toBe(true)
     expect(sessionState()).toEqual(before)
@@ -605,6 +611,7 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
       return { scrollTop: Math.round(p.scrollTop), room: p.scrollHeight - p.clientHeight };
     })()`, value => value !== null)!
     // The next item is tall enough to have kept the offset: a scrollTop of 0 is its own top.
+    browser.recordLayout('next item at its top', ITEM_LAYOUT)
     expect(next.room).toBeGreaterThanOrEqual(offset)
     expect(next.scrollTop).toBe(0)
   })
