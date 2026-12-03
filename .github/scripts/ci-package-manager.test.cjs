@@ -12,6 +12,9 @@ const yaml = createRequire(path.join(__dirname, '../../packages/cezar/package.js
 const workflow = yaml.parse(fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'), 'utf8'));
 const jobs = ['typecheck', 'unit-tests', 'build-and-package', 'vitest', 'cockpit-browser', 'publish-snapshot', 'prepare-pr-snapshot'];
 
+// `npm ci`, or ci.yml's bounded pnpm install body.
+const isInstall = step => /^npm ci$|\bpnpm install --frozen-lockfile\b/m.test(step.run || '');
+
 function evaluate(value, root, steps = {}) {
   if (!value) return true;
   const expression = value.startsWith('${{') ? value.slice(3, -2) : value;
@@ -39,7 +42,7 @@ for (const jobName of jobs) {
         const selected = steps.filter(step => (
           step.uses?.startsWith('actions/setup-node@') ||
           step.uses?.startsWith('pnpm/action-setup@') ||
-          /^(?:npm ci|pnpm install)/.test(step.run || '')
+          isInstall(step)
         ) && evaluate(step.if, root, succeeded));
         const nodes = selected.filter(step => step.uses?.startsWith('actions/setup-node@'));
         const [node] = nodes;
@@ -63,7 +66,7 @@ for (const jobName of jobs) {
         }
         // Execute the workflow's real install command, replacing only the external installer.
         // The cockpit delegates installation to its existing E2E script.
-        const installs = selected.filter(step => /^(?:npm ci|pnpm install)/.test(step.run || ''));
+        const installs = selected.filter(step => isInstall(step));
         assert.equal(installs.length, jobName === 'cockpit-browser' ? 0 : 1);
         if (!installs.length) return;
         const log = path.join(root, 'installer.log');
@@ -75,6 +78,8 @@ process.exit(Number(process.env.TASK_INSTALL_EXIT || 0));
 `;
           fs.writeFileSync(path.join(root, command), stub, { mode: 0o755 });
         }
+        // The pnpm install body pauses before its second attempt; the test does not wait.
+        fs.writeFileSync(path.join(root, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
         const env = { ...process.env, PATH: `${root}${path.delimiter}${process.env.PATH}`, TASK_INSTALL_LOG: log };
         const result = spawnSync('bash', ['-e', '-c', installs[0].run], { cwd: root, env, encoding: 'utf8' });
         assert.equal(result.status, 0, result.stderr);

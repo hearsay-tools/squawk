@@ -61,7 +61,7 @@ The agent asks you with `cezar_ask`, a card of one to four questions in the ask
 format. A question with two to four options shows them as choices; a question without
 options is open, and the card shows a text box for your answer. The task reads Needs
 you once the turn ends, and your next message answers it. `cezar_wait` takes PR, task, request,
-process and timer waits only (`kind: "task"` waits on supervised workers or peer tasks with `ids`, `mode` and `for`), and points an agent that asks it for a human wait to `cezar_ask`. A run
+process and timer waits only (`kind: "task"` waits on supervised workers or peer tasks with `ids`, `mode` and `for`), and points an agent that asks it for a human wait to `cezar_ask`. External clients wait on tasks through the server-held `POST /api/v1/p/:projectId/runs/wait` route (`for`: `attention` and/or `settled`; `mode`: `one`, `any` or `all`), which evaluates targets with the same `matchTaskWait` rules. A run
 has one question to you at a time, and the agent cannot cancel it once you have seen
 it. A native question opens the same kind of wait. When the work is
 done and verified, the agent calls `cezar_done` (an optional `summary`), and the task

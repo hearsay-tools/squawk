@@ -130,3 +130,21 @@ checks and observed queued minutes, then gives the close-and-reopen recovery.
 The clock starts at first observation and resets after a cockpit restart. Head changes
 and conflicts retain precedence. Merge waits and in-progress checks do not use
 this outcome. The result uses the existing bounded diagnostic and checks fields.
+
+## Server-held task waits
+
+`POST /api/v1/p/:projectId/runs/wait` (mirrored at `/api/v1/runs/wait`) holds client task waits
+on the server (`packages/cezar/src/server/task-wait.ts`, contract in
+`packages/contract/src/task-wait.ts`, hearsay-tools/squawk#4705). The request takes `ids` (1–32),
+`mode` (`one` | `any` | `all`, default `any`), `for` (non-empty unique subset of `attention` and
+`settled`, default `['attention']`; `message` is refused with `400`), `timeoutSeconds` (1–1800,
+default 120), and `holdSeconds` (1–60, default 25). Every target is evaluated solely through
+`matchTaskWait` and `combineTaskWaitMode` (`workflows/run/task-wait-match.ts`), matching agent
+`cezar_wait` `kind: 'task'` semantics. If not immediately satisfied, the handler subscribes to
+`store.lifecycle` (`run.attention-changed`, `run.execution-ended`, `run.deleted`, `store.closed`)
+for up to `min(timeoutSeconds, holdSeconds)` seconds, answering `{ done: false, timedOut: false }`
+on an intermediate chunk, `{ done: false, timedOut: true }` at the final timeout, and `503` on
+`store.closed`. Client aborts unsubscribe and clear timers at once. Local tasks arm zero poll
+timers; only requests naming at least one foreign-owned task (`runOwnership(id) === 'foreign'`)
+arm a 5 s cold-recheck timer. The route sits behind the global `/api/*` Host/Origin guard (`403`)
+and project scope/admission middleware.

@@ -46,6 +46,7 @@ function sums(archive) {
 }
 
 const quiet = () => {};
+const noWait = async () => {};
 
 test('installs a checked release into the layout setup-node looks up, then reuses it without a request', async (t) => {
   const work = tempDir(t);
@@ -69,7 +70,7 @@ test('installs a checked release into the layout setup-node looks up, then reuse
   assert.equal(requests.length, 2, 'a version already in the tool cache needs no download');
 });
 
-test('an archive whose SHA-256 differs from SHASUMS256.txt is retried once and never installed', async (t) => {
+test('an archive whose SHA-256 differs from SHASUMS256.txt is retried and never installed', async (t) => {
   const work = tempDir(t);
   const archive = fakeArchive(work);
   const { distUrl, requests } = await serve(t, {
@@ -79,14 +80,14 @@ test('an archive whose SHA-256 differs from SHASUMS256.txt is retried once and n
   const toolCache = path.join(work, 'toolcache');
 
   await assert.rejects(
-    action.install({ version: VERSION, platform: 'linux', arch: 'x64', toolCache, tempDir: work, distUrl, log: quiet }),
+    action.install({ version: VERSION, platform: 'linux', arch: 'x64', toolCache, tempDir: work, distUrl, log: quiet, sleep: noWait }),
     /SHA-256 of .* SHASUMS256\.txt says/,
   );
-  assert.equal(requests.filter((url) => url.endsWith(FILE)).length, 2);
+  assert.equal(requests.filter((url) => url.endsWith(FILE)).length, action.ATTEMPTS);
   assert.equal(fs.existsSync(path.join(toolCache, 'node', VERSION)), false);
 });
 
-test('a stalled download is aborted after the attempt timeout and retried once', async (t) => {
+test('a stalled download is aborted after the attempt timeout and retried', async (t) => {
   const work = tempDir(t);
   const requests = [];
   const stalled = [];
@@ -101,11 +102,43 @@ test('a stalled download is aborted after the attempt timeout and retried once',
   const distUrl = `http://127.0.0.1:${server.address().port}/dist`;
 
   await assert.rejects(
-    action.install({ version: VERSION, platform: 'linux', arch: 'x64', toolCache: path.join(work, 'tc'), tempDir: work, distUrl, timeoutMs: 50, log: quiet }),
+    action.install({ version: VERSION, platform: 'linux', arch: 'x64', toolCache: path.join(work, 'tc'), tempDir: work, distUrl, timeoutMs: 50, log: quiet, sleep: noWait }),
     { name: 'TimeoutError' },
   );
-  assert.deepEqual(requests, [`/dist/v${VERSION}/SHASUMS256.txt`, `/dist/v${VERSION}/SHASUMS256.txt`]);
-  assert.equal(action.ATTEMPTS, 2, 'one retry, as the former setup-node retry step (hearsay-tools/cezarion#1214)');
+  assert.deepEqual(requests, Array(action.ATTEMPTS).fill(`/dist/v${VERSION}/SHASUMS256.txt`));
+});
+
+// A `fetch failed` on SHASUMS256.txt needed a manual job rerun (hearsay-tools/squawk#4735).
+test('a transient fetch error is retried with a growing pause, and the third failure fails', async (t) => {
+  const work = tempDir(t);
+  const archive = fakeArchive(work);
+  const files = { [`/dist/v${VERSION}/SHASUMS256.txt`]: sums(archive), [`/dist/v${VERSION}/${FILE}`]: archive };
+  const run = async (failures) => {
+    const pauses = [];
+    let calls = 0;
+    const fetchImpl = async (url) => {
+      calls += 1;
+      if (calls <= failures) throw new TypeError('fetch failed');
+      const body = files[new URL(url).pathname];
+      return { ok: true, status: 200, arrayBuffer: async () => body };
+    };
+    const toolCache = path.join(work, `tc-${failures}`);
+    const result = action.install({
+      version: VERSION, platform: 'linux', arch: 'x64', toolCache, tempDir: work,
+      distUrl: 'http://dist.invalid/dist', fetchImpl, log: quiet, sleep: async (ms) => { pauses.push(ms); },
+    });
+    return { result, pauses: () => pauses };
+  };
+
+  const recovered = await run(2);
+  assert.equal(await recovered.result, path.join(work, 'tc-2', 'node', VERSION, 'x64'));
+  assert.deepEqual(recovered.pauses(), [5_000, 10_000]);
+
+  const failed = await run(3);
+  await assert.rejects(failed.result, /fetch failed/);
+  assert.deepEqual(failed.pauses(), [5_000, 10_000], 'no pause after the last attempt');
+  assert.equal(action.ATTEMPTS, 3);
+  assert.deepEqual(action.RETRY_PAUSES_MS, [5_000, 10_000]);
 });
 
 test('a release missing from SHASUMS256.txt fails before any archive download', async (t) => {

@@ -110,13 +110,29 @@ thread is unresolved, then one line for each app.
 - On `PENDING`, register a 5-minute timer wait, then run it again.
 - On `THREADS`, answer every thread you have not answered. A thread that repeats a
   finding of the local review, which the same fix closed, still needs its own reply. The
-  reviewer or the owner resolves a thread, so `THREADS` with every thread answered does
-  not stop a hand-off.
+  owner resolves a thread, so `THREADS` with every thread answered does not stop a
+  hand-off. A Codex thread is the one exception, below.
 - After you push the fix for a Codex thread and reply, post `@codex, is this addressed?`
-  as a second reply in the same thread. Codex reacts 👀 on that comment and answers in
-  about a minute, with links to the lines. Ask once for each fix. Codex cannot resolve the
-  thread, even when you ask it to, so the owner still resolves it. Its answer is the
-  evidence for the hand-off.
+  (exactly this text) as a second reply in the same thread. Codex reacts 👀 on that
+  comment and answers in about a minute. Ask once for each fix. A bare `👍` confirms the
+  fix. Codex sometimes re-reviews the PR instead, and posts a receipt that says
+  "Didn't find any major issues". A receipt is not a confirmation: in a live probe it said
+  so on heads where the finding was not fixed. Do not add an answer format to the
+  question: Codex then re-reviews instead of answering. Codex cannot resolve the thread,
+  even when you ask it to.
+- A task with merge authority resolves a Codex thread that Codex answered `👍`:
+  an explicit owner merge grant ([land-pr](../../.ai/skills/land-pr/SKILL.md)), or a PR
+  that the task opened and follows with the
+  [auto-merge](../../.ai/skills/auto-merge/SKILL.md) skill. Run
+  `node .github/scripts/resolve-codex-thread.cjs --pr <n> --thread <id>`. It resolves the
+  thread only when Codex opened it, the question was asked after the current head was
+  pushed (or force-pushed), and Codex's first answer after it is a bare `👍`. Otherwise
+  it prints `REFUSED` and the reason: check the original finding against your fix, and
+  leave the thread for the owner. Every thread that another author
+  opened, a human included, stays for the owner. Record the link of Codex's answer that
+  the script prints in the PR body or campaign state, then dispatch **PR Readiness** as
+  it says. The owner can unresolve the thread on GitHub to undo it. Without merge
+  authority, leave the answered thread for the owner.
 - Arm auto-merge only when `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints
   `ARM <sha>`. It reads the same app signals and threads, and prints `WAIT` while an app
   can still post ([auto-merge](../../.ai/skills/auto-merge/SKILL.md#arm-it-only-after-the-review)).
@@ -380,7 +396,7 @@ itself took 30 seconds on Blacksmith versus 22 seconds on the same-head GitHub
 control, so no execution-speed gain is claimed. Rounding and other organization
 usage are unknown; this is an allocation estimate, not a guaranteed free bill. See the [allocation report](../benchmarks/ci-runner-allocation-2026-10.md).
 
-On merge groups and manual dispatches, the full Vitest suite runs once across the eight `.node-version` shards. Main pushes reuse eligible exact-SHA queue proof or run full CI as a fallback. PRs select tests as described above. There is no second full-suite floor matrix. The build/package job checks compatibility at the minimum version; it does not claim full Vitest coverage there once `.node-version` moves on. Its Node download keeps a bounded time and one retry for stalled downloads (hearsay-tools/cezarion#1214), now inside the node-dist action. The Vitest sequencer keeps its measured weights, upper-quartile fallback for new files and complete test inventory. Individual test timeouts remain unchanged.
+On merge groups and manual dispatches, the full Vitest suite runs once across the eight `.node-version` shards. Main pushes reuse eligible exact-SHA queue proof or run full CI as a fallback. PRs select tests as described above. There is no second full-suite floor matrix. The build/package job checks compatibility at the minimum version; it does not claim full Vitest coverage there once `.node-version` moves on. Its Node download keeps a bounded time and retries for stalled downloads (hearsay-tools/cezarion#1214), now inside the node-dist action (§ Transient setup failures). The Vitest sequencer keeps its measured weights, upper-quartile fallback for new files and complete test inventory. Individual test timeouts remain unchanged.
 
 The [four-shard measurement](../benchmarks/vitest-four-shards.md) records the fixed-source
 comparison, runner cost, failures and coverage investigation. Four workers per shard,
@@ -645,6 +661,26 @@ matrix (`release-candidate-tests.yml`, run by Nightly and Release). It keeps `ch
 and the token, because resolving `lts/*` needs the manifest. When it shows a newer LTS line
 than `.node-version`, the maintainer who bumps `.node-version` moves the Vitest and browser
 shards and the other `.node-version` jobs with it.
+
+### Transient setup failures
+
+A network or registry fault in a setup step used to fail or hang a job before any test ran,
+and only a manual rerun cleared it (hearsay-tools/squawk#4735). `ci.yml` bounds and retries
+these steps:
+
+| Step | First attempt | Retry |
+| --- | --- | --- |
+| `Set up pnpm` | 2 min, `continue-on-error` | `Retry pnpm setup`, 2 min |
+| `Set up Node.js` with a `cache` (it runs `pnpm store path`) | 3 min, `continue-on-error` | `Retry Node.js setup`, 3 min |
+| `Install pnpm dependencies` | `timeout 4m`, in the step | A second `timeout 4m` attempt after 10 s, in the same step; the step has 10 min |
+| `Install Node.js from nodejs.org` (node-dist) | 45 s per file | 2 more attempts after 5 s and 10 s, 5 min at most for both files |
+
+The retry step runs only when the first attempt's `outcome` is not `success`, and it has no
+`continue-on-error`, so a second failure fails the job. A green install takes at most about
+2 min, so a 4-min attempt fails only on a hang. `full-suite.yml` runs the same install body.
+`.ai/scripts/test-env-up.sh` retries the agent-browser download on every error,
+refused connections included. No step caches a toolchain or binary (§ Node setup without
+GitHub API calls). `.github/scripts/ci.workflow.test.cjs` checks each pair and the install body.
 
 ### Checking issue citations
 
@@ -1039,10 +1075,14 @@ Under GitHub degradation, CI can fail in ways that Re-run failed jobs cannot fix
 node .github/scripts/ci-recovery.cjs --pr <number>
 ```
 
-The script makes read-only `gh` calls from your host, so it works while Actions is degraded. It reads the PR head's latest `pull_request_target` CI run and prints the case and its recovery command:
+The script makes read-only `gh` calls from your host, so it works while Actions is degraded. It reads the PR head's latest `pull_request_target` CI run and prints the case and its recovery command. A close and reopen starts a new event, and `cancel-in-progress` cancels every run of the PR that is still pending. GitHub can deliver events late during an incident, so close and reopen only when the table says so:
 
 | Case | Check that confirms it | Recovery |
 | --- | --- | --- |
+| No CI run exists on the live head | `gh run list --workflow ci.yml --event pull_request_target --limit 20 --json databaseId,headSha,createdAt,status,displayTitle`: no run for another PR was created after this PR's last update (`gh pr view <number> --json updatedAt`). GitHub is delivering events late | Wait. Do not close and reopen: that cancels the late run and leaves cancelled and failed checks beside the green run. Run the script again after another PR's run starts |
+| No CI run exists on the live head, and GitHub delivers events | The same list shows a run for another PR created after this PR's last update, or no run for another PR in the 60 min since that update | The event was dropped. Close and reopen once: `gh pr close <number> && gh pr reopen <number>` |
+| A run on the live head failed only with `PR changed; rerun CI for the current head/base`, `The pull request changed after this run started`, `PR head or base changed during the patch check` or `PR merge input moved` | The failed jobs' annotations. The event was delivered late, and the PR's head or base moved before the run started. It is not a code defect | A rerun replays the same event and fails the same way. When GitHub delivers events (the two rows above), close and reopen once, or push a new head. Merging `main` is not necessary. While events arrive late, wait for the newer event |
+| A run on an older head failed | The run's `headSha` differs from `gh pr view <number> --json headRefOid` | That run does not decide this PR. Diagnose the live head |
 | A flaky job failed | The failing job's log | `gh run rerun <run-id> --failed` (Re-run failed jobs) |
 | A needed job ended `abandoned` | A gate job's error names a job that `was never created (abandoned)`, or a completed run has no `Review preflight` or `Unit, build, E2E, and package` job | A full rerun, without `--failed`: `gh run rerun <run-id>`. If that attempt fails the same way, push a new head |
 | `startup_failure` with 0 jobs on `pull_request_target` | `gh run list --event pull_request_target --limit 20`: other PRs' runs created within an hour of the failed run also ended `startup_failure`. The cause is GitHub-side; do not change the PR. If no other PR failed, the cause is this PR or a repository setting | GitHub cannot re-run it. Wait until another PR's run starts, then `gh pr close <number> && gh pr reopen <number>` |
@@ -1297,7 +1337,9 @@ A selected PR run never serves as full-suite proof for the queue.
 Queue runs have no model keys, npm credentials, publishing jobs or OIDC permission.
 
 Queue admission reads the PR's review threads and refuses an entry while any
-thread is unresolved. `land-pr` reads the same threads before it enqueues.
+thread is unresolved. `land-pr` reads the same threads before it enqueues. A
+Codex-confirmed thread counts only after it is resolved on GitHub
+([Review apps](#review-apps)), because the ruleset reads GitHub's resolution state.
 
 ### Rerun of a failed queue shard
 

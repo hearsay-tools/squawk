@@ -14,6 +14,9 @@ function workflow() {
   return yaml.parse(fs.readFileSync(workflowPath, 'utf8'));
 }
 
+// The first command of an install step: `npm ci`, or the shared bounded pnpm install body.
+const INSTALL_RUN = /^npm ci$|\bpnpm install --frozen-lockfile\b/m;
+
 function stepsText(job) {
   return JSON.stringify(job.steps);
 }
@@ -582,28 +585,34 @@ test('build and package verifies the engines minimum without a second full unit 
   }
 });
 
-test('a stalled minimum Node download is bounded and retried once inside the job budget (#1214)', () => {
+test('a stalled minimum Node download is bounded and retried inside the job budget (#1214)', () => {
   const { runInNewContext } = require('node:vm');
-  const { ATTEMPTS, ATTEMPT_TIMEOUT_MS } = require('../actions/node-dist/index.cjs');
+  const { ATTEMPTS, ATTEMPT_TIMEOUT_MS, RETRY_PAUSES_MS } = require('../actions/node-dist/index.cjs');
   const guard = "hashFiles('.github/actions/node-dist/action.yml') != ''";
   const fallback = "hashFiles('.github/actions/node-dist/action.yml') == ''";
   for (const id of ['typecheck', 'unit-tests', 'build-and-package']) {
     const job = workflow().jobs[id];
     assert.equal(job['timeout-minutes'], 15, id);
     const setups = job.steps.filter(s => s.uses?.startsWith('actions/setup-node@'));
-    const firstInstall = job.steps.findIndex(s => /^(?:npm ci|pnpm install)/.test(s.run || ''));
+    const firstInstall = job.steps.findIndex(s => INSTALL_RUN.test(s.run || ''));
     // With node-dist in the checked-out tree: its download holds the retry, setup-node downloads nothing.
     const install = job.steps.findIndex(s => s.uses === './.github/actions/node-dist');
-    const [primary, setup, retry] = setups;
-    assert.equal(setups.length, 3, `${id}: setup-node, then the fallback setup and its one retry`);
+    const [primary, primaryRetry, setup, retry] = setups;
+    assert.equal(setups.length, 4, `${id}: setup-node and its retry, then the fallback setup and its one retry`);
+    assert.equal(primaryRetry.if, `${guard} && steps['node-dist-setup'].outcome != 'success'`, id);
     assert.equal(job.steps[install].if, guard, id);
     assert.equal(primary.if, guard, id);
     assert.ok(install < job.steps.indexOf(primary), `${id}: the download happens before setup-node looks it up`);
     assert.equal(job.steps[install].with['node-version'], primary.with['node-version'], id);
-    for (const step of [job.steps[install], primary]) assert.equal(step['continue-on-error'], undefined, `${id}: a failed download fails the job`);
-    assert.equal(ATTEMPTS, 2, 'one retry');
-    // SHASUMS256.txt and the archive each get ATTEMPTS tries of at most ATTEMPT_TIMEOUT_MS.
-    assert.ok(2 * ATTEMPTS * ATTEMPT_TIMEOUT_MS <= 5 * 60_000, 'a stalled download must not spend the job budget');
+    // A failed setup-node attempt hands over to its retry; a failed retry fails the job.
+    assert.equal(primary['continue-on-error'], true, id);
+    for (const step of [job.steps[install], primaryRetry]) assert.equal(step['continue-on-error'], undefined, `${id}: a failed download fails the job`);
+    assert.equal(ATTEMPTS, 3, 'two retries');
+    assert.equal(RETRY_PAUSES_MS.length, ATTEMPTS - 1, 'a pause before each retry');
+    // SHASUMS256.txt and the archive each get ATTEMPTS tries of at most ATTEMPT_TIMEOUT_MS,
+    // with the pauses between them.
+    const perFile = ATTEMPTS * ATTEMPT_TIMEOUT_MS + RETRY_PAUSES_MS.reduce((sum, ms) => sum + ms, 0);
+    assert.ok(2 * perFile <= 5 * 60_000, 'a stalled download must not spend the job budget');
     // A checked-out merge ref without node-dist: the previous setup and its bounded retry.
     assert.equal(setup.if, fallback, id);
     for (const step of [setup, retry]) {
@@ -632,6 +641,86 @@ test('a stalled minimum Node download is bounded and retried once inside the job
     assert.equal(runs(false, 'failure'), true, id);
     assert.equal(runs(false, 'cancelled'), true, id);
     assert.equal(runs(false, 'skipped', false), false, id);
+  }
+});
+
+// A transient pnpm or Node setup failure, or a hung install, used to need a manual rerun
+// (hearsay-tools/squawk#4735). Each such step is bounded and retried once.
+test('pnpm setup, cached Node setup and pnpm install are bounded and retried once', () => {
+  const { runInNewContext } = require('node:vm');
+  const jobs = Object.entries(workflow().jobs);
+  const installs = jobs.flatMap(([id, job]) => (job.steps || []).filter(s => s.name === 'Install pnpm dependencies').map(s => [id, s]));
+  assert.equal(installs.length, 8);
+  const [[, first]] = installs;
+  for (const [id, step] of installs) {
+    assert.equal(step.run, first.run, `${id}: one install body`);
+    assert.equal(step['timeout-minutes'], 10, `${id}: two 4.5-min attempts and the pause fit`);
+  }
+  assert.match(first.run, /^ {2}timeout --kill-after=30s 4m pnpm install --frozen-lockfile \|\| status=\$\?$/m);
+  const pairs = { 'pnpm/action-setup@': ['setup-pnpm', 'Retry pnpm setup', 2], 'actions/setup-node@': ['node-dist-setup', 'Retry Node.js setup', 3] };
+  let checked = 0;
+  for (const [id, job] of jobs) {
+    const steps = job.steps || [];
+    steps.forEach((step, at) => {
+      const kind = Object.keys(pairs).find(prefix => step.uses?.startsWith(prefix));
+      if (!kind || !step.id || step.id !== pairs[kind][0]) {
+        if (kind === 'pnpm/action-setup@') assert.ok(step.name === 'Retry pnpm setup', `${id}: ${step.name} has a retry`);
+        if (kind === 'actions/setup-node@' && step.with?.cache !== undefined && !String(step.if).includes("== ''")) {
+          assert.ok(step.name === 'Retry Node.js setup', `${id}: ${step.name} restores a cache and has a retry`);
+        }
+        return;
+      }
+      const [sid, name, minutes] = pairs[kind];
+      const retry = steps[at + 1];
+      checked += 1;
+      assert.equal(step['continue-on-error'], true, `${id}: a failed first attempt hands over to the retry`);
+      assert.equal(step['timeout-minutes'], minutes, id);
+      assert.equal(retry.name, name, id);
+      assert.equal(retry.uses, step.uses, id);
+      assert.deepEqual(retry.with, step.with, id);
+      assert.equal(retry['timeout-minutes'], minutes, id);
+      assert.equal(retry['continue-on-error'], undefined, `${id}: a second failure fails the job`);
+      assert.equal(retry.if, [step.if, `steps['${sid}'].outcome != 'success'`].filter(Boolean).join(' && '), id);
+      const runs = (outcome, present = true) => runInNewContext(`success() && (${retry.if})`, {
+        hashFiles: () => (present ? 'abc' : ''), success: () => true,
+        steps: { [sid]: { outcome, conclusion: outcome === 'skipped' ? 'skipped' : 'success' } },
+      });
+      assert.equal(runs('success'), false, id);
+      assert.equal(runs('failure'), true, id);
+      assert.equal(runs('cancelled'), true, `${id}: a timed-out first attempt retries`);
+      if (step.if) assert.equal(runs('skipped', false), false, `${id}: no retry when the first attempt's condition is false`);
+    });
+  }
+  assert.equal(checked, 21, 'eleven pnpm setups and ten cached Node setups');
+});
+
+test('the shared pnpm install body retries a failed or hung attempt once', () => {
+  const install = workflow().jobs.typecheck.steps.find(s => s.name === 'Install pnpm dependencies');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-pnpm-install-'));
+  try {
+    const log = path.join(dir, 'calls');
+    // `timeout` runs the real command; pnpm fails with each listed exit code in turn.
+    fs.writeFileSync(path.join(dir, 'pnpm'), [
+      '#!/bin/sh',
+      `echo "$*" >> '${log}'`,
+      `exit "$(echo "$EXITS" | cut -d' ' -f"$(($(wc -l < '${log}')))")"`,
+    ].join('\n'), { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const run = (exits) => {
+      fs.rmSync(log, { force: true });
+      const result = spawnSync('bash', ['-e', '-c', install.run], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EXITS: exits } });
+      return { status: result.status, calls: fs.readFileSync(log, 'utf8').trim().split('\n'), out: result.stdout };
+    };
+    assert.deepEqual(run('0'), { status: 0, calls: ['install --frozen-lockfile'], out: '' });
+    const recovered = run('124 0');
+    assert.equal(recovered.status, 0);
+    assert.equal(recovered.calls.length, 2);
+    assert.match(recovered.out, /::warning::pnpm install attempt 1 of 2 failed with exit 124/);
+    const failed = run('1 23');
+    assert.equal(failed.status, 23, 'the second failure fails the step with its exit code');
+    assert.equal(failed.calls.length, 2, 'no third attempt');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

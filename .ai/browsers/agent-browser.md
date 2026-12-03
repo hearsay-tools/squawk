@@ -51,8 +51,8 @@ else
   if [ ! -x "$AGENT_BROWSER_BIN" ]; then
     URL="https://github.com/vercel-labs/agent-browser/releases/latest/download/$ASSET"
     TMP="$AGENT_BROWSER_BIN.tmp.$$"
-    if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 --connect-timeout 30 --max-time 600 -o "$TMP" "$URL"
-    elif command -v wget >/dev/null 2>&1; then wget -T 30 -t 3 -O "$TMP" "$URL"
+    if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o "$TMP" "$URL"
+    elif command -v wget >/dev/null 2>&1; then wget -T 30 -t 3 --retry-connrefused --waitretry=5 -O "$TMP" "$URL"
     else echo "No built-in HTTP downloader is available" >&2; exit 1
     fi
     chmod 755 "$TMP"

@@ -69,6 +69,8 @@ test('the node-dist action installs the same exact version into the tool cache f
     if (version === '${{ steps.node.outputs.node-version }}') assert.equal(install.id, 'node', name);
     else assert.equal(versionOf(install), version, name);
     if (name === LTS_JOB) assert.equal(install.if, "matrix.node != 'lts/*'");
+    // The retry runs only after a failed first setup-node attempt (hearsay-tools/squawk#4735).
+    else if (step.name === 'Retry Node.js setup') assert.equal(step.if, [install.if, "steps['node-dist-setup'].outcome != 'success'"].filter(Boolean).join(' && '), name);
     else assert.equal(install.if, step.if, `${name}: setup-node runs exactly when the install does`);
   }
   const publish = setups.find(({ name }) => name === NO_REPO_CODE);
