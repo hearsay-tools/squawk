@@ -87,8 +87,8 @@ interface RunActivityDockProps {
    *  Absent: it does. */
   pendingAsk?: boolean | undefined
   currentComplete?: boolean | undefined
-  /** Called when a subagent row's link to its view inside Activity is followed: the Activity
-   *  popover closes (hearsay-tools/squawk#4712). */
+  /** Called when a subagent row's or a supervised task's row's link to its view inside Activity
+   *  is followed: the Activity popover closes (hearsay-tools/squawk#4712, hearsay-tools/squawk#4713). */
   onOpenAgent?: (() => void) | undefined
   /** The transcript's reader scroll signals (`useThreadScroll().subscribeReaderScroll`). */
   readerScroll?: ((listener: ReaderScrollListener) => () => void) | undefined
@@ -156,7 +156,7 @@ function SessionActivityCard({
       <StatusSection run={run} activity={activity} {...disclosure('status')} />
       <WorkflowSection run={run} desktop={desktop} automations={activity.automations} {...disclosure('workflow')} />
       <SubagentsSection runId={run.id} activity={activity} desktop={desktop} onOpenAgent={onOpenAgent} {...disclosure('subagents')} />
-      <WorkersSection run={run} {...disclosure('workers')} />
+      <WorkersSection run={run} onOpenTask={onOpenAgent} {...disclosure('workers')} />
       <PlanSection activity={activity} desktop={desktop} {...disclosure('plan')} />
       <UsageSection run={run} identity={identity} activity={activity} {...disclosure('usage')} />
       <WorkspaceSection
@@ -518,9 +518,9 @@ function SubagentsSection({
 
 /** A root lists its family; a worker that may start a worker lists the ones it started. A worker's
  *  parent link is always visible in the task header. */
-function WorkersSection({ run, open, onToggle }: { run: ApiRun } & SectionDisclosure) {
+function WorkersSection({ run, onOpenTask, open, onToggle }: { run: ApiRun; onOpenTask?: (() => void) | undefined } & SectionDisclosure) {
   if (!listsWorkers(run)) return null
-  return <WorkerActivitySection run={run} open={open} onToggle={onToggle} />
+  return <WorkerActivitySection run={run} open={open} onToggle={onToggle} onOpenTask={onOpenTask} />
 }
 
 function PlanSection({ activity, desktop, open, onToggle }: { activity: SessionActivity; desktop: boolean } & SectionDisclosure) {

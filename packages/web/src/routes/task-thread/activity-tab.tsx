@@ -1,12 +1,15 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+
 import { useRun } from '@/api/queries'
 import { MAX_HISTORY_PAGES, useRunHistory, type RunHistoryState } from '@/api/run-history'
 import { ReadingPage } from '@/components/page-shell'
 
 import { ActivityAgent, findActivityAgent } from './activity-agent-view'
-import { activityView } from './activity-route'
+import { activityView, type ActivityView } from './activity-route'
+import { ActivityTaskView, useActivityTask } from './activity-task-view'
 import { RunActivityDock } from './run-activity-dock'
 import { reduceThread, type ThreadState } from './thread-state'
 
@@ -33,13 +36,32 @@ export function useTaskThreads(id: string | undefined): {
  * is `/tasks/:id/activity/*`; the sub-path picks the view (`activityView`). At
  * `/tasks/:id/activity/agent/:agentId` the list gives way to that subagent under a back row
  * (hearsay-tools/squawk#4712). A route that names no agent of the task shows the list, once the
- * history that can hold the agent has loaded (`canLoadOlderPage`); the URL does not change.
+ * history that can hold the agent has loaded (`canLoadOlderPage`); the URL does not change. At
+ * `/tasks/:id/activity/task/:taskId` it gives way to a supervised task's read-only transcript
+ * (hearsay-tools/squawk#4713); an id that `RunRelationships` does not list as supervised by this
+ * task shows the list, once the relationships have loaded.
  */
 export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) {
   const { id } = useParams<{ id: string }>()
   const view = activityView(useLocation().pathname)
   const { run, history, thread, currentThread } = useTaskThreads(id)
   const loaded = history.isPending ? undefined : run.data
+  const agent = useActivityAgent(loaded, view, history, thread, currentThread)
+  const task = useActivityTask(loaded, view.kind === 'task' ? view.taskId : undefined)
+  if (loaded && agent?.state === 'found') {
+    return <AgentPlacement placement={placement}><ActivityAgent key={agent.agent.id} run={loaded} agent={agent.agent} thread={thread} currentThread={currentThread} /></AgentPlacement>
+  }
+  if (task.state === 'found') {
+    return <AgentPlacement placement={placement}><ActivityTaskView key={task.task.workerId} supervisorId={task.supervisorId} task={task.task} relationships={task.relationships} /></AgentPlacement>
+  }
+  const content = loaded && agent?.state !== 'loading' && task.state !== 'loading'
+    ? <RunActivityDock presentation="panel" run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
+    : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : LOADING[view.kind]}</p>
+  return <ListPlacement placement={placement} agentRoute={view.kind !== 'list'}>{content}</ListPlacement>
+}
+
+/** The subagent an agent route names; it loads older pages, one at a time, while one may hold it. */
+function useActivityAgent(loaded: ApiRun | undefined, view: ActivityView, history: RunHistoryState, thread: ThreadState, currentThread: ThreadState) {
   const canLoadOlder = canLoadOlderPage(history)
   const agent = loaded && view.kind === 'agent'
     ? findActivityAgent(loaded, view.agentId, thread, currentThread, { currentComplete: history.currentComplete, canLoadOlder })
@@ -49,14 +71,10 @@ export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) 
   useEffect(() => {
     if (loadOlder) void history.loadOlder()
   }, [loadOlder, history.loadOlder, history.retainedPages])
-  if (loaded && agent?.state === 'found') {
-    return <AgentPlacement placement={placement}><ActivityAgent key={agent.agent.id} run={loaded} agent={agent.agent} thread={thread} currentThread={currentThread} /></AgentPlacement>
-  }
-  const content = loaded && agent?.state !== 'loading'
-    ? <RunActivityDock presentation="panel" run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
-    : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : view.kind === 'agent' ? 'Loading the agent…' : 'Loading activity…'}</p>
-  return <ListPlacement placement={placement} agentRoute={view.kind === 'agent'}>{content}</ListPlacement>
+  return agent
 }
+
+const LOADING: Record<ActivityView['kind'], string> = { list: 'Loading activity…', agent: 'Loading the agent…', task: 'Loading the task…' }
 
 /** An older page may hold the agent a route names. The history keeps `MAX_HISTORY_PAGES` pages and
  *  drops the newest one for each older page past that, which would move Session beside the tab
@@ -65,7 +83,8 @@ function canLoadOlderPage(history: RunHistoryState): boolean {
   return history.hasOlder && history.olderError === undefined && history.retainedPages < MAX_HISTORY_PAGES
 }
 
-/** An agent: its transcript owns the view's one vertical scroll (ADR 0034), under the back row.
+/** An agent or a supervised task: its transcript owns the view's one vertical scroll (ADR 0034),
+ *  under the back row.
  *  On the whole page the layout holds the page to the viewport (`boundedPage`). */
 function AgentPlacement({ placement, children }: { placement: 'page' | 'side'; children: ReactNode }) {
   if (placement === 'side') return <div data-slot="side-pane" data-tab="activity" className="flex h-full min-h-0 flex-col">{children}</div>
@@ -77,7 +96,7 @@ function AgentPlacement({ placement, children }: { placement: 'page' | 'side'; c
 }
 
 /** The list, or its loading row. The side pane scrolls on its own and marks itself the scroll root
- *  (ADR 0034). On the whole page the shell's main scrolls it, except on an agent route, which the
+ *  (ADR 0034). On the whole page the shell's main scrolls it, except on an agent or task route, which the
  *  layout holds to the viewport: there the list scrolls in a scroll root of its own. */
 function ListPlacement({ placement, agentRoute, children }: { placement: 'page' | 'side'; agentRoute: boolean; children: ReactNode }) {
   if (placement === 'side') {

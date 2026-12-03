@@ -887,3 +887,46 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
   })
 })
+
+// hearsay-tools/squawk#4713: a supervised task's transcript inside its supervisor's Activity tab.
+describe('AskCard — read only', () => {
+  const parentId = '11111111-2222-4333-8444-555555555555'
+  const readOnly = (ask: ThreadAsk, extra: { surface?: 'transcript' | 'question' } = {}) => render(withRunners(
+    <MemoryRouter initialEntries={['/p/acme/tasks/parent/activity/task/r1']}>
+      <AskCard ask={ask} run={activeRun} readOnly {...extra} />
+    </MemoryRouter>,
+  ))
+
+  it('a routed ask keeps the routed body: its questions and the link to the parent, with no answer controls', () => {
+    readOnly({ ...singleAsk, routedToParent: true, parentRunId: parentId })
+    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-routed')).toBe('parent')
+    expect(screen.getByText('Which date library should I standardize on?')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'parent task' }).getAttribute('href')).toBe(`/p/acme/tasks/${parentId}`)
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('any other pending ask shows its questions and options as text and a link to the task\'s own page, with no controls', () => {
+    readOnly(twoQuestionAsk, { surface: 'question' })
+    const card = document.querySelector('[data-slot="ask-card"]')!
+    expect(card.getAttribute('data-read-only')).toBe('true')
+    expect(screen.getByText('Which library?')).toBeTruthy()
+    expect(screen.getByText('Which style?')).toBeTruthy()
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['date-fns', 'Luxon', 'ISO', 'Relative'])
+    expect(screen.getByRole('link', { name: 'task\'s own page' }).getAttribute('href')).toBe('/p/acme/tasks/r1')
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('an open question with no options says it is answered in words', () => {
+    readOnly({ ...singleAsk, questions: [{ header: 'Name', question: 'What should it be called?' }] })
+    expect(document.querySelector('[data-slot="ask-open-routed"]')?.textContent).toContain('answered in words')
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('in the transcript it keeps the context the agent sent above the card', () => {
+    readOnly({ ...singleAsk, context: 'The parser plan.' })
+    expect(screen.getByRole('region', { name: 'Context' }).textContent).toContain('The parser plan.')
+  })
+})

@@ -107,8 +107,9 @@ function renderDock(
   relationships: 'ok' | 'error' = 'ok',
   overrides: Record<string, () => Response> = {},
   // Activity starts folded (hearsay-tools/cezarion#1601); most cases read the open card.
-  { open = true, readerScroll, sticky = false, currentComplete, pendingAsk }: {
+  { open = true, readerScroll, sticky = false, currentComplete, pendingAsk, onOpenAgent }: {
     open?: boolean
+    onOpenAgent?: () => void
     currentComplete?: boolean
     pendingAsk?: boolean
     readerScroll?: ((listener: ReaderScrollListener) => () => void) | undefined
@@ -141,7 +142,7 @@ function renderDock(
       <ProjectScopeProvider projectId="sample">
         <MemoryRouter initialEntries={[`/p/sample/tasks/${record.id}`]}>
           <div data-slot="thread-dock" style={sticky ? { position: 'sticky' } : undefined}>
-            <RunActivityDock pendingAsk={pendingAsk} run={current} currentThread={reduceThread(events)} currentComplete={currentComplete} readerScroll={readerScroll} />
+            <RunActivityDock pendingAsk={pendingAsk} run={current} currentThread={reduceThread(events)} currentComplete={currentComplete} readerScroll={readerScroll} onOpenAgent={onOpenAgent} />
           </div>
         </MemoryRouter>
       </ProjectScopeProvider>
@@ -304,9 +305,18 @@ describe('RunActivityDock — the workers section', () => {
     expect(rows[0]!.textContent).toContain('auditing stale roles')
     expect(rows[0]!.textContent?.toLowerCase()).toContain('done')
     expect(rows[1]!.textContent?.toLowerCase()).toContain('cancelled')
+    // A supervised task opens inside Activity (hearsay-tools/squawk#4713).
     expect(screen.getByRole('link', { name: `Worker task ${doneWorkerId}` }).getAttribute('href')).toBe(
-      `/p/sample/tasks/${doneWorkerId}`,
+      `/p/sample/tasks/${root.id}/activity/task/${doneWorkerId}`,
     )
+  })
+
+  it('closes the popover when a supervised task\'s row opens it inside Activity (hearsay-tools/squawk#4713)', async () => {
+    const onOpenAgent = vi.fn()
+    renderDock(root, EVENTS, workers, 'ok', {}, { onOpenAgent })
+    const row = await screen.findByRole('link', { name: `Worker task ${doneWorkerId}` })
+    fireEvent.click(row)
+    expect(onOpenAgent).toHaveBeenCalledTimes(1)
   })
 
   it('omits the Workers section and its verdict lookup for a finished worker', async () => {

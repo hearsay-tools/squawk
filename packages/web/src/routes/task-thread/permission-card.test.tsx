@@ -76,4 +76,22 @@ describe('PermissionCard', () => {
     expect(screen.getByRole('status').textContent).toContain('Allow for session')
     expect((screen.getByRole('button', { name: 'Allow for session' }) as HTMLButtonElement).disabled).toBe(true)
   })
+  // hearsay-tools/squawk#4713: a supervised task's request inside its supervisor's Activity tab.
+  it('read only: a pending request shows its title, details and options as text, with no buttons', () => {
+    render(<PermissionCard permission={permission} runId="r1" sessionOpen readOnly />)
+    expect(screen.getByRole('heading', { name: 'Run this command?' })).toBeTruthy()
+    expect(screen.getByText(permission.details!, { normalizer: text => text })).toBeTruthy()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(permission.options.map(option => option.label))
+    expect(screen.getByRole('status').textContent).toBe('Decided on the task\'s own page.')
+    expect(decide).not.toHaveBeenCalled()
+  })
+  it('read only: a resolved or expired request keeps its own render', () => {
+    const { unmount } = render(<PermissionCard permission={{ ...permission, status: PERMISSION_STATUS.resolved, optionId: 'once' }} runId="r1" readOnly />)
+    expect(screen.getByRole('status').textContent).toContain('Decision sent: Allow once.')
+    expect(screen.getAllByRole('button')).toHaveLength(5)
+    unmount()
+    render(<PermissionCard permission={{ ...permission, status: PERMISSION_STATUS.expired }} runId="r1" readOnly />)
+    expect(screen.getByRole('status').textContent).toContain('Approval expired')
+  })
 })

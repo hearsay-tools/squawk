@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import { relativeIn } from '@/lib/automation-format'
 import { useNow } from '@/lib/use-now'
 
+import { activityTaskPath } from './activity-route'
 import { ActivityRow } from './run-activity-row'
 import { listsWorkers as recordListsWorkers, ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 
@@ -36,6 +37,27 @@ function workerIdsOf(metadata: Delegation | undefined, data: RunRelationships | 
   const known = metadata?.role === 'root' ? metadata.receipts.map(receipt => receipt.workerId).reverse() : []
   // #816: receipts are bounded by the 1,024 creation ceiling, so nothing is sliced away here.
   return [...new Set([...known, ...(data?.workers ?? []).map(worker => worker.workerId)])]
+}
+
+/** Whether the relationships answer lists this worker as supervised by `runId`: a root's family
+ *  also holds the workers that its workers started, which their own supervisor's page lists. */
+export function supervisedBy(worker: WorkerInspection, runId: string): boolean {
+  return (worker.supervisorRunId ?? worker.parentRunId) === runId
+}
+
+/** A supervised task of `runId` that the relationships answer lists (hearsay-tools/squawk#4713). */
+export function findSupervisedTask(data: RunRelationships, runId: string, taskId: string): WorkerInspection | undefined {
+  return data.workers.find(worker => worker.workerId === taskId && supervisedBy(worker, runId))
+}
+
+/** A related run's title from the run list or the relationships answer, which names the runs the
+ *  run list leaves out (#864). */
+export function useRelatedRunTitle(data: RunRelationships | undefined): (id: string) => string | undefined {
+  const runs = useRuns()
+  return (id: string) => {
+    const record = runs.data?.find(candidate => candidate.id === id) ?? data?.titles?.find(candidate => candidate.id === id)
+    return record ? runTitle(record) : undefined
+  }
 }
 
 /**
@@ -95,9 +117,16 @@ export function useWorkersLive(run: ApiRun): boolean {
  * the head is fetched data: only the component holding the query knows it. The dock still owns
  * the open state, so one map remembers every section of a run.
  */
-export function WorkerActivitySection({ run, open, onToggle }: { run: ApiRun; open: boolean; onToggle: () => void }) {
+export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
+  run: ApiRun
+  open: boolean
+  onToggle: () => void
+  /** Called when a supervised task's row is followed to its view inside Activity: the Activity
+   *  popover closes (hearsay-tools/squawk#4713). */
+  onOpenTask?: (() => void) | undefined
+}) {
   const query = useRunRelationships(run.id)
-  const runs = useRuns()
+  const titleOfRun = useRelatedRunTitle(query.data)
   const desktop = useIsDesktop()
   const metadata = run.delegation
   const workers = new Map(query.data?.workers.map(worker => [worker.workerId, worker]))
@@ -106,9 +135,7 @@ export function WorkerActivitySection({ run, open, onToggle }: { run: ApiRun; op
   // has no deadline, comes first, as it did from `delegation.wait` (hearsay-tools/cezarion#1301).
   const wait = completionWaitView(run) ?? workerWaitView(run)
   const dependencyLabel = wait ? workerDependencyLabel(run, wait) : undefined
-  // The run list carries only the newest archived runs (#864); the answer names the rest.
-  const recordOf = (id: string) => runs.data?.find(candidate => candidate.id === id) ?? query.data?.titles?.find(candidate => candidate.id === id)
-  const titleOf = (id: string) => { const record = recordOf(id); return record ? runTitle(record) : `worker ${id.slice(0, 8)}` }
+  const titleOf = (id: string) => titleOfRun(id) ?? `worker ${id.slice(0, 8)}`
   return (
     <ActivityRow
       slot="workers"
@@ -127,22 +154,25 @@ export function WorkerActivitySection({ run, open, onToggle }: { run: ApiRun; op
           <ul className="grid max-h-64 min-w-0 gap-0.5 overflow-y-auto">
             {ids.map(id => {
               const worker = workers.get(id)
-              const record = recordOf(id)
               const status = worker ? workerStatusLabel(worker.status) : query.isSuccess ? 'Record unavailable or deleted' : 'Status unavailable'
+              // A supervised task opens inside Activity; a sub-worker, and a receipt the answer does
+              // not list, keep their link to their own page (hearsay-tools/squawk#4713).
+              const inPlace = worker !== undefined && supervisedBy(worker, run.id)
               return (
                 <li key={id} data-slot="worker-item" data-status={worker?.status} className="min-w-0">
                   <Link
-                    to={`/tasks/${id}`}
+                    to={inPlace ? activityTaskPath(run.id, id) : `/tasks/${id}`}
                     aria-label={`Worker task ${id}`}
+                    onClick={inPlace ? onOpenTask : undefined}
                     className="group flex min-h-tap min-w-0 items-center gap-2.5 rounded-md px-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <WorkerGlyph status={worker?.status} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate">{record ? runTitle(record) : `Worker ${id.slice(0, 8)}`}</span>
+                      <span className="block truncate">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
                       {worker?.supervisorRunId && worker.supervisorRunId !== run.id ? <span data-slot="worker-supervisor" className="block truncate text-xs text-muted-foreground">Started by {titleOf(worker.supervisorRunId)}</span> : null}
                     </span>
                     <span className={cn('max-w-[45%] shrink-0 truncate text-xs', statusTone(worker?.status))}>{status}</span>
-                    <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />
+                    {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
                   </Link>
                   {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} /> : null}
                   {worker?.destroy ? <Cleanup state={worker.destroy} /> : null}
@@ -202,7 +232,7 @@ function workerMeta({
 }
 
 /** The worker row's glyph — shape first, color second, matching the canonical status model. */
-function WorkerGlyph({ status }: { status?: WorkerInspection['status'] | undefined }) {
+export function WorkerGlyph({ status }: { status?: WorkerInspection['status'] | undefined }) {
   const base = 'size-[15px] shrink-0'
   if (status === 'done') return <CircleCheckIcon aria-hidden className={cn(base, 'text-semantic-green')} />
   if (status === 'failed') return <CircleXIcon aria-hidden className={cn(base, 'text-semantic-red')} />
@@ -221,7 +251,7 @@ function WorkerGlyph({ status }: { status?: WorkerInspection['status'] | undefin
   return <CircleIcon aria-hidden className={cn(base, 'text-soft-foreground')} />
 }
 
-function workerStatusLabel(status: WorkerInspection['status']): string {
+export function workerStatusLabel(status: WorkerInspection['status']): string {
   return rawRunStatusLabel(status)
 }
 

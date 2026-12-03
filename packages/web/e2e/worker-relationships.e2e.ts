@@ -191,6 +191,10 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     expect(facts.theme).toBe(true); expect(facts.reducedMotion).toBe(true); expect(facts.focusRing).not.toBe('none')
     browser.screenshot(join(artifacts, `workers-${width}-${theme}.png`), { viewport: true })
     browser.press('Enter')
+    // A supervised task opens inside Activity (hearsay-tools/squawk#4713); its back row's Open task
+    // leads to the worker's own page.
+    browser.waitForFunction(`location.pathname === '${route(parentId)}/activity/task/${ids[0]!}' && document.querySelector('[data-slot="activity-open-task"]') !== null`)
+    browser.click('[data-slot="activity-open-task"]')
     // Parent navigation is available without opening either activity disclosure.
     browser.waitForFunction(`location.pathname === '${route(ids[0]!)}'`)
     reveal(`Owned worker 1`)
