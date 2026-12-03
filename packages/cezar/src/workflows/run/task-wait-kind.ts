@@ -3,7 +3,6 @@ import type {
   BuiltInSquawkWaitRequest as SquawkWaitRequest,
   DeadlinedTaskWaitEntry,
   TaskWaitEntry,
-  TaskWaitFor,
   TaskWaitRelation,
   Wait,
 } from '@open-mercato/cezar-contract';
@@ -35,6 +34,7 @@ import {
   waitSelectors,
   type BuiltInWaitKindRow,
   type TaskListRequest,
+  type TaskWaitEntryRequest,
 } from './wait-kinds.ts';
 import { repeatRegistration, type RegistrationIdentity } from './wait-registration.ts';
 
@@ -50,14 +50,7 @@ type TaskListVia = 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait';
 const TASK_ENDS_WAITS = ['cezar_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
 
 function taskWaitBuilder(
-  request: {
-    ids: string[];
-    mode: 'one' | 'any' | 'all';
-    for: TaskWaitFor[];
-    relation: TaskWaitRelation;
-    revisions: { taskId: string; revision: number }[];
-    timeoutSeconds: number;
-  },
+  request: TaskWaitEntryRequest,
   via: TaskListVia,
   now: number,
   turnId: string,
@@ -241,9 +234,10 @@ function registerTaskRequest(request: TaskWaitRequest, context: WaitRequestConte
   }
 }
 
-function armSupervisedDeadline(context: WaitWatchContext, firstDelay?: number): void {
-  const wait = context.wait as TaskWaitEntry;
-  if (firstDelay === undefined && wait.deadline === undefined) return;
+/** Arm a family-reconcile deadline timer for a supervised `task` or `request` wait. */
+export function armFamilyWaitDeadline(context: WaitWatchContext, firstDelay?: number): void {
+  const deadline = 'deadline' in context.wait ? context.wait.deadline : undefined;
+  if (firstDelay === undefined && deadline === undefined) return;
   const run = context.store.getRun(context.runId);
   if (!run) return;
   const family = familyOf(run);
@@ -253,10 +247,10 @@ function armSupervisedDeadline(context: WaitWatchContext, firstDelay?: number): 
     catch {
       if (!warned) console.warn('[hsq] worker wait checkpoint failed; retrying in 1 second');
       warned = true;
-      if (!context.disposed() && context.store.getRun(context.runId)?.waits?.some((entry) => entry.id === wait.id && entry.phase === 'open')) arm(1_000);
+      if (!context.disposed() && context.store.getRun(context.runId)?.waits?.some((entry) => entry.id === context.wait.id && entry.phase === 'open')) arm(1_000);
     }
   });
-  arm(Math.max(0, firstDelay ?? Date.parse(wait.deadline!) - Date.now()));
+  arm(Math.max(0, firstDelay ?? Date.parse(deadline!) - Date.now()));
 }
 
 /** Re-observe one open peer `task` wait. True when the wait is no longer open. */
@@ -295,11 +289,11 @@ const taskWatch: WaitLifecycle = {
       if (!context.deadlineArmed() && !resolvePeerTaskNow(context)) context.armDeadline();
       return;
     }
-    if (!context.deadlineArmed()) armSupervisedDeadline(context);
+    if (!context.deadlineArmed()) armFamilyWaitDeadline(context);
   },
   rearm(context, delay) {
     const wait = context.wait as TaskWaitEntry;
-    if (wait.relation === 'supervised') armSupervisedDeadline(context, delay);
+    if (wait.relation === 'supervised') armFamilyWaitDeadline(context, delay);
   },
   reconcile(context) {
     const wait = context.wait as TaskWaitEntry;

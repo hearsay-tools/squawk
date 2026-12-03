@@ -8,7 +8,7 @@ import type {
 import { hasRequestDeadline } from '@open-mercato/cezar-contract/waits';
 import { isUserAnsweredKind, waitInputId } from '../runs/wait-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
-import { assertCanRegisterTaskWait } from '../workflows/run/task-wait-kind.ts';
+import { armFamilyWaitDeadline, assertCanRegisterTaskWait } from '../workflows/run/task-wait-kind.ts';
 import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
 import {
   registerWaitKind,
@@ -16,7 +16,6 @@ import {
   type WaitLifecycle,
   type WaitRegistryPort,
   type WaitRequestContext,
-  type WaitWatchContext,
 } from '../workflows/run/wait-kind-registry.ts';
 import {
   ENDS_WAITS,
@@ -163,32 +162,14 @@ function registerRequest(request: RequestWaitRequest, context: WaitRequestContex
   }
 }
 
-function armRequestDeadline(context: WaitWatchContext, firstDelay?: number): void {
-  const wait = context.wait as RequestWaitEntry;
-  if (firstDelay === undefined && wait.deadline === undefined) return;
-  const run = context.store.getRun(context.runId);
-  if (!run) return;
-  const family = familyOf(run);
-  let warned = false;
-  const arm = (delay: number) => context.armTimer(delay, () => {
-    try { context.host.reconcileWorkerWaits(family); }
-    catch {
-      if (!warned) console.warn('[hsq] worker wait checkpoint failed; retrying in 1 second');
-      warned = true;
-      if (!context.disposed() && context.store.getRun(context.runId)?.waits?.some((entry) => entry.id === wait.id && entry.phase === 'open')) arm(1_000);
-    }
-  });
-  arm(Math.max(0, firstDelay ?? Date.parse(wait.deadline!) - Date.now()));
-}
-
 const requestWatch: WaitLifecycle = {
   open(context) {
     const run = context.store.getRun(context.runId)!;
     context.host.reconcileWorkerWaits(familyOf(run));
     context.host.noticeParkedWorkers(context.wait.source === 'cezar' ? context.runId : familyOf(run));
   },
-  arm(context) { if (!context.deadlineArmed()) armRequestDeadline(context); },
-  rearm: armRequestDeadline,
+  arm(context) { if (!context.deadlineArmed()) armFamilyWaitDeadline(context); },
+  rearm: armFamilyWaitDeadline,
   parkOnlyWhileListed: true,
   openedEntry: (wait, waits) => waits.find((entry) => entry.id === wait.id && hasRequestDeadline(entry as RequestWaitEntry)) ?? wait,
 };

@@ -7,7 +7,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { CommitSource } from '../../runs/run-persistence.ts';
 import type { RunLifecycleEvents } from '../../runs/lifecycle.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RequestWaitEntry, TaskWaitOutcome } from '@open-mercato/cezar-contract/waits';
+import type { RequestWaitEntry, TaskWaitEntry, TaskWaitOutcome } from '@open-mercato/cezar-contract/waits';
 import type { RequestOutcome, WorkerOutcome } from '@open-mercato/cezar-contract';
 import { historyDeletionPending, executionBlockedByRootFinish, familyOf } from './run-guards.ts';
 import { repairFailedRootFinish } from '../completion-policy.ts';
@@ -334,13 +334,22 @@ export class FamilyReconciler {
       });
       if (reason && allSupervisedTargetsDestroyed(parent, next, this.context.store, isExecuting)) {
         this.host.waitEngine.cancel(parent.id, [entry.id]);
-      } else if (reason) {
-        if (!this.host.waitEngine.resolveWorkerWait(parent.id, entry, { ...next, result: { reason } })) continue;
-      } else {
-        this.host.waitEngine.refresh(parent.id, entry, next);
+      } else if (!this.applyWaitReconcile(parent.id, entry, next, reason)) {
+        continue;
       }
       this.recordWorkerOutcomeEvents(parent.id, entry.id, next.outcomes);
     }
+  }
+
+  private applyWaitReconcile<T extends TaskWaitEntry | RequestWaitEntry>(
+    parentId: string,
+    entry: T,
+    next: T,
+    reason: 'outcome' | 'timeout' | undefined,
+  ): boolean {
+    if (reason) return this.host.waitEngine.resolveWorkerWait(parentId, entry, { ...next, result: { reason } });
+    this.host.waitEngine.refresh(parentId, entry, next);
+    return true;
   }
 
   private recordWorkerOutcomeEvents(parentId: string, waitId: string, outcomes: readonly TaskWaitOutcome[]): void {
@@ -360,11 +369,7 @@ export class FamilyReconciler {
     const entries = requestRow.selectOpen(parent.waits ?? []);
     for (const entry of entries) {
       const { entry: next, reason } = requestRow.reconcileEntry(entry, this.requestOutcomesOf(parent, entry), now);
-      if (reason) {
-        if (!this.host.waitEngine.resolveWorkerWait(parent.id, entry, { ...next, result: { reason } })) continue;
-      } else {
-        this.host.waitEngine.refresh(parent.id, entry, next);
-      }
+      this.applyWaitReconcile(parent.id, entry, next, reason);
     }
   }
 

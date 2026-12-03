@@ -102,6 +102,34 @@ function toStoredWorkerOutcome(outcome: TaskWaitOutcome): WorkerOutcome | undefi
   };
 }
 
+function copyStoredWorkerBase(entry: TaskWaitEntry | RequestWaitEntry) {
+  return {
+    ...copyWaitBase(entry),
+    kind: 'worker' as const,
+    ...(entry.deadline !== undefined ? { deadline: entry.deadline } : {}),
+    ...(entry.timeoutSeconds !== undefined ? { timeoutSeconds: entry.timeoutSeconds } : {}),
+    ...(entry.result !== undefined ? { result: entry.result } : {}),
+    ...(entry.wakeInputId !== undefined ? { wakeInputId: entry.wakeInputId } : {}),
+  };
+}
+
+function buildTaskWaitExtra(
+  waitId: string,
+  location: 'wait' | 'receipt',
+  operationId: string | undefined,
+  stored: unknown,
+  fields: Omit<TaskWaitExtra, 'waitId' | 'location' | 'operationId' | 'basis'>,
+): TaskWaitExtra | undefined {
+  if (Object.keys(fields).length === 0) return undefined;
+  return {
+    waitId,
+    location,
+    ...(location === 'receipt' && operationId !== undefined ? { operationId } : {}),
+    basis: entryBasis(stored),
+    ...fields,
+  };
+}
+
 function encodeSupervisedTaskWait(
   entry: TaskWaitEntry,
   location: 'wait' | 'receipt',
@@ -112,31 +140,17 @@ function encodeSupervisedTaskWait(
     return mapped ? [mapped] : [];
   });
   const stored: StoredWorkerWaitEntry = {
-    ...copyWaitBase(entry),
-    kind: 'worker',
-    ...(entry.deadline !== undefined ? { deadline: entry.deadline } : {}),
-    ...(entry.timeoutSeconds !== undefined ? { timeoutSeconds: entry.timeoutSeconds } : {}),
+    ...copyStoredWorkerBase(entry),
     mode: entry.mode,
     workerIds: entry.ids,
     revisions: entry.revisions.map(({ taskId, revision }) => ({ workerId: taskId, revision })),
     outcomes,
-    ...(entry.result !== undefined ? { result: entry.result } : {}),
-    ...(entry.wakeInputId !== undefined ? { wakeInputId: entry.wakeInputId } : {}),
   };
-  const needsFor = !isStandardSupervisedFor(entry.for);
-  const needsOutcomes = entry.outcomes.some((outcome) => !isLosslessSupervisedOutcome(outcome));
-  if (!needsFor && !needsOutcomes) return { stored };
-  return {
-    stored,
-    extra: {
-      waitId: entry.id,
-      location,
-      ...(location === 'receipt' && operationId !== undefined ? { operationId } : {}),
-      basis: entryBasis(stored),
-      ...(needsFor ? { for: entry.for } : {}),
-      ...(needsOutcomes ? { outcomes: entry.outcomes } : {}),
-    },
-  };
+  const extra = buildTaskWaitExtra(entry.id, location, operationId, stored, {
+    ...(!isStandardSupervisedFor(entry.for) ? { for: entry.for } : {}),
+    ...(entry.outcomes.some((outcome) => !isLosslessSupervisedOutcome(outcome)) ? { outcomes: entry.outcomes } : {}),
+  });
+  return extra ? { stored, extra } : { stored };
 }
 
 function defaultPeerOutcomes(stored: StoredPeerWaitEntry): TaskWaitOutcome[] {
@@ -186,39 +200,22 @@ function encodePeerTaskWait(
     peerIds: entry.ids,
     ...(result !== undefined ? { result } : {}),
   };
-  const needsFor = !isStandardPeerFor(entry.for);
-  const needsMode = entry.mode !== 'any';
-  const needsRevisions = !hasDefaultPeerRevisions(entry.ids, entry.revisions);
-  const needsOutcomes = !peerOutcomesEqual(entry.outcomes, defaultPeerOutcomes(stored));
-  const needsWakeInput = entry.wakeInputId !== undefined;
-  if (!needsFor && !needsMode && !needsRevisions && !needsOutcomes && !needsWakeInput) return { stored };
-  return {
-    stored,
-    extra: {
-      waitId: entry.id,
-      location,
-      ...(location === 'receipt' && operationId !== undefined ? { operationId } : {}),
-      basis: entryBasis(stored),
-      ...(needsFor ? { for: entry.for } : {}),
-      ...(needsMode ? { mode: entry.mode } : {}),
-      ...(needsRevisions ? { revisions: entry.revisions } : {}),
-      ...(needsOutcomes ? { outcomes: entry.outcomes } : {}),
-      ...(needsWakeInput ? { wakeInputId: entry.wakeInputId } : {}),
-    },
-  };
+  const extra = buildTaskWaitExtra(entry.id, location, operationId, stored, {
+    ...(!isStandardPeerFor(entry.for) ? { for: entry.for } : {}),
+    ...(entry.mode !== 'any' ? { mode: entry.mode } : {}),
+    ...(!hasDefaultPeerRevisions(entry.ids, entry.revisions) ? { revisions: entry.revisions } : {}),
+    ...(!peerOutcomesEqual(entry.outcomes, defaultPeerOutcomes(stored)) ? { outcomes: entry.outcomes } : {}),
+    ...(entry.wakeInputId !== undefined ? { wakeInputId: entry.wakeInputId } : {}),
+  });
+  return extra ? { stored, extra } : { stored };
 }
 
 function encodeRequestWait(entry: RequestWaitEntry): StoredWorkerWaitEntry {
   return {
-    ...copyWaitBase(entry),
-    kind: 'worker',
-    ...(entry.deadline !== undefined ? { deadline: entry.deadline } : {}),
-    ...(entry.timeoutSeconds !== undefined ? { timeoutSeconds: entry.timeoutSeconds } : {}),
+    ...copyStoredWorkerBase(entry),
     ...(entry.mode !== undefined ? { mode: entry.mode } : {}),
     requestIds: entry.requestIds,
     requestOutcomes: entry.requestOutcomes,
-    ...(entry.result !== undefined ? { result: entry.result } : {}),
-    ...(entry.wakeInputId !== undefined ? { wakeInputId: entry.wakeInputId } : {}),
   };
 }
 

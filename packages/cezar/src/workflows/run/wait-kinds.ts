@@ -58,6 +58,15 @@ export type RequestListRequest = { requestIds: string[]; mode?: WorkerWaitReques
 type TaskListVia = 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait';
 type RequestListVia = 'cezar_wait' | 'cez-worker-wait';
 
+export type TaskWaitEntryRequest = {
+  ids: string[];
+  mode: 'one' | 'any' | 'all';
+  for: TaskWaitFor[];
+  relation: TaskWaitRelation;
+  revisions: { taskId: string; revision: number }[];
+  timeoutSeconds: number;
+};
+
 export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   is: (wait: Wait) => wait is Extract<Wait, { kind: K }>;
   select: (waits: readonly Wait[]) => Extract<Wait, { kind: K }>[];
@@ -78,14 +87,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
 
   entry: {
     pr: (...args: never[]) => PrWaitEntry; timer: typeof timerWaitEntry; process: typeof processWaitEntry;
-    task: (request: {
-      ids: string[];
-      mode: 'one' | 'any' | 'all';
-      for: TaskWaitFor[];
-      relation: TaskWaitRelation;
-      revisions: { taskId: string; revision: number }[];
-      timeoutSeconds: number;
-    }, via: TaskListVia, now: number, turnId: string) => DeadlinedTaskWaitEntry;
+    task: (request: TaskWaitEntryRequest, via: TaskListVia, now: number, turnId: string) => DeadlinedTaskWaitEntry;
     request: (request: RequestListRequest, via: RequestListVia, now: number, turnId: string) => DeadlinedRequestWaitEntry;
     human: typeof askWaitEntry; subagent: typeof subagentWaitEntry; plugin: undefined;
   }[K];
