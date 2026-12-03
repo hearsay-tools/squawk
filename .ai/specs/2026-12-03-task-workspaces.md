@@ -326,9 +326,13 @@ Move 15 workspace modules from `delegation/` to core `workspaces/` (`lint/layers
 
 **Pre-E4 plain tasks (no `resourceId`, no receipt):** Never forge a retroactive receipt. Continue
 and publish stay unchanged. Removal (S3) runs `worktreeTeardown` only after bounded legacy proof
-(`realpath(worktreePath) === worktreePath`, path equals `<writeDataDir>/worktrees/<runId>`, never
-`.ai/cezar` or `repoRoot`, `isWorktreeRoot`, registered in `git worktree list`, unclaimed in
-`ownedCleanupProtection`), then stops `.scope.json`, captures E2 result (on `remove-worktree` and
+(`realpath(worktreePath) === worktreePath`; path equals
+`<runDataDir(projectPaths(root).write, runId)>/worktrees/<runId>` (`legacy-runs.ts:95`), which is
+`.ai/cezar/worktrees/<runId>` for a task that a project move left in `.ai/cezar/` and
+`<writeDataDir>/worktrees/<runId>` otherwise; never `repoRoot` or a data directory itself;
+`isWorktreeRoot`; registered in `git worktree list`; unclaimed in `ownedCleanupProtection`).
+Test case (S3): in a moved project, a kept legacy task is deleted, has its worktree removed and is
+reclaimed, with every other ownership check in place. Then stops `.scope.json`, captures E2 result (on `remove-worktree` and
 `reclaimWorktree`), and calls `releaseThenRemoveWorktree`.
 
 ### 3. One verified removal for every `owned` workspace
