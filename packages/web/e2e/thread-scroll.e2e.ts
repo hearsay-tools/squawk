@@ -364,9 +364,9 @@ describe('thread virtualization on a 1,000-row transcript', () => {
   }, 90_000)
 })
 
-// hearsay-tools/squawk#4374: Activity lives in the header trigger (popover < 1600px, collapsible
-// right sidebar >= 1600px) so it never sits inside the bottom dock or covers reading history.
-describe('Activity header popover and ultra-wide sidebar (hearsay-tools/squawk#4374)', () => {
+// hearsay-tools/squawk#4374: Activity lives in the header trigger, a popover at every desktop width
+// (hearsay-tools/squawk#4726), so it never sits inside the bottom dock or covers reading history.
+describe('Activity header popover (hearsay-tools/squawk#4374)', () => {
   const TRIGGER = '[data-slot="run-activity-trigger"]'
 
   it('opens Activity from the header on 1280px without shifting the transcript or bottom dock', () => {
@@ -395,32 +395,25 @@ describe('Activity header popover and ultra-wide sidebar (hearsay-tools/squawk#4
     browser.setViewport(1440, 900)
   }, 90_000)
 
-  it('renders a collapsible right-hand Activity sidebar on ultra-wide viewports (>= 1600px)', () => {
+  it('opens the popover from the pill at 1720px, with the switch off and on, and renders no sidebar (hearsay-tools/squawk#4726)', () => {
     browser.setViewport(1720, 900)
     openThread()
-    browser.waitForFunction(`document.querySelector('[data-slot="thread-activity-sidebar"] [data-slot="run-activity-dock"]') !== null`)
-    expect(browser.evaluate(`document.querySelector('${TRIGGER}')?.getAttribute('aria-expanded')`)).toBe('true')
-    browser.click(TRIGGER)
-    browser.waitForFunction(`document.querySelector('[data-slot="thread-activity-sidebar"]') === null`)
-    browser.click(TRIGGER)
-    browser.waitForFunction(`document.querySelector('[data-slot="thread-activity-sidebar"]') !== null`)
-    // The sidebar leaves room for the side pane (hearsay-tools/squawk#4695): with the switch on,
-    // Activity moves to the header popover, and it comes back open when the switch turns off.
     const SWITCH = '[data-slot="run-tab-actions"] [data-slot="side-pane-switch"]'
+    const opens = (pressed: 'true' | 'false') => {
+      browser.waitForFunction(`document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') === '${pressed}' && document.querySelector('${TRIGGER}')?.getAttribute('aria-expanded') === 'false'`)
+      expect(browser.evaluate(`document.querySelector('[data-slot="run-activity-dock"]') === null`)).toBe(true)
+      browser.click(TRIGGER)
+      browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]') !== null`)
+      expect(browser.evaluate(`document.querySelectorAll('[data-slot="run-activity-dock"]').length`)).toBe(1)
+      dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: TRIGGER })
+    }
+    opens('false')
+    // With the side pane on Changes, the pill still opens the popover.
     browser.click(SWITCH)
-    const beside = browser.waitForValue<{ sidebar: boolean; mode: string | null; expanded: string | null } | null>(`(() => {
-      if (document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') !== 'true' || !document.querySelector('[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="changes"]')) return null
-      const trigger = document.querySelector('${TRIGGER}')
-      return { sidebar: document.querySelector('[data-slot="thread-activity-sidebar"]') !== null, mode: trigger?.getAttribute('data-activity-mode') ?? null, expanded: trigger?.getAttribute('aria-expanded') ?? null }
-    })()`, value => value !== null && value.sidebar === false)
-    expect(beside).toEqual({ sidebar: false, mode: 'popover', expanded: 'false' })
+    browser.waitForFunction(`document.querySelector('[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="changes"]') !== null`)
+    opens('true')
     browser.click(SWITCH)
-    const alone = browser.waitForValue<{ path: string; sidebar: boolean; mode: string | null; expanded: string | null } | null>(`(() => {
-      if (document.querySelector('${SWITCH}')?.getAttribute('aria-pressed') !== 'false' || document.querySelector('[data-slot="preview-pane"]')) return null
-      const trigger = document.querySelector('${TRIGGER}')
-      return { path: location.pathname, sidebar: document.querySelector('[data-slot="thread-activity-sidebar"] [data-slot="run-activity-dock"]') !== null, mode: trigger?.getAttribute('data-activity-mode') ?? null, expanded: trigger?.getAttribute('aria-expanded') ?? null }
-    })()`, value => value !== null && value.sidebar)
-    expect(alone).toEqual({ path: scoped(`/tasks/${RUN_ID}`), sidebar: true, mode: 'sidebar', expanded: 'true' })
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(`/tasks/${RUN_ID}`))} && document.querySelector('[data-slot="preview-pane"]') === null`)
     browser.setViewport(1440, 900)
   }, 90_000)
 })

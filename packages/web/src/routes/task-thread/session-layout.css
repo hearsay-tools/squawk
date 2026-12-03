@@ -49,16 +49,6 @@
   }
 }
 
-/* Ultra-wide Activity sidebar (>= 1600px when preview/report split is closed). */
-[data-route='task-thread'] [data-slot='thread-activity-sidebar'] {
-  flex: 0 0 320px;
-  min-block-size: 0;
-  overflow-y: auto;
-  overscroll-behavior-block: contain;
-  border-inline-start: 1px solid var(--border);
-  background: var(--card);
-}
-
 .session-composer [data-slot='composer-editor'] { border-color: var(--ring); border-radius: 12px; }
 .session-composer [data-slot='session-controls'] { padding-block: 0 10px; padding-inline: 12px; }
 /* Keep Runner and Effort values visible beside their labels, icons and chevrons. */

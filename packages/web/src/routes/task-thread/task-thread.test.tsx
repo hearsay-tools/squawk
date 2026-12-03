@@ -2184,7 +2184,7 @@ describe('folded provider failure in thread (hearsay-tools/squawk#4018)', () => 
 })
 
 describe('Session beside the side pane (hearsay-tools/squawk#4695)', () => {
-  /** 1600 px and up: wide enough for the Activity sidebar and for a docked pane. */
+  /** A wide desktop (1720 px): wide enough for a docked pane. */
   function ultrawide() {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('min-width'),
@@ -2202,17 +2202,19 @@ describe('Session beside the side pane (hearsay-tools/squawk#4695)', () => {
     )
   }
 
-  it('demotes the Activity sidebar to its popover while the side pane shows', () => {
+  it('opens the Activity popover from the pill at 1720 px, with or without the side pane, and renders no sidebar (hearsay-tools/squawk#4726)', () => {
     ultrawide()
     const record = run(RUN_STATUS.waiting)
-    const view = renderView(<SplitSession changes={false} record={record} />, undefined, undefined, record)
-    expect(document.querySelector('[data-slot="thread-activity-sidebar"]')).not.toBeNull()
-    view.unmount()
-    renderView(<SplitSession changes record={record} />, undefined, undefined, record)
-    expect(screen.getByText('changes pane')).toBeTruthy()
-    expect(document.querySelector('[data-slot="thread-activity-sidebar"]')).toBeNull()
-    // The popover trigger still reaches the header.
-    expect(screen.getByRole('button', { name: /^Session activity/ }).getAttribute('aria-expanded')).toBe('false')
+    for (const changes of [false, true]) {
+      const view = renderView(<SplitSession changes={changes} record={record} />, undefined, undefined, record)
+      const trigger = screen.getByRole('button', { name: /^Session activity/ })
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(document.querySelector('[data-slot="run-activity-dock"]')).toBeNull()
+      fireEvent.click(trigger)
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+      expect(document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]')).not.toBeNull()
+      view.unmount()
+    }
   })
 
   it('drops the inline review diff while the side pane shows Changes beside the transcript', () => {

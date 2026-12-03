@@ -268,8 +268,8 @@ describe('task thread', () => {
     browser.setViewport(1440, 900)
   })
 
-  // hearsay-tools/squawk#4374: Session activity lives in the header trigger (popover < 1600px,
-  // collapsible right sidebar >= 1600px) so opening it never reshapes the composer or transcript.
+  // hearsay-tools/squawk#4374: Session activity lives in the header trigger, a popover at every
+  // width (hearsay-tools/squawk#4726), so opening it never reshapes the composer or transcript.
   it.each([[320, 640], [360, 640], [390, 844], [1280, 900]] as const)('Session activity fits %ipx closed and open without shifting composer or transcript', (width, height) => {
     browser.setViewport(width, height)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)

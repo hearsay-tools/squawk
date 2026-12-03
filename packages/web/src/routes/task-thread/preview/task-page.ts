@@ -10,8 +10,8 @@ export const SIDE_PANE_STORAGE_KEY = 'cez-side-pane'
 /** The side tab the side pane shows at `/tasks/:id`: a fixed tab that has a side-pane layout. */
 export const SIDE_TAB_STORAGE_KEY = 'cez-side-tab'
 
-/** The tabs with a side-pane layout. Activity, Commits, Files, a PR and an issue follow in later slices. */
-export const SIDE_TABS = ['changes', 'preview'] as const
+/** The tabs with a side-pane layout. Commits, Files, a PR and an issue follow in later slices. */
+export const SIDE_TABS = ['activity', 'changes', 'preview'] as const
 export type SideTab = (typeof SIDE_TABS)[number]
 /** What the side pane shows when no usable side tab is saved. */
 export const DEFAULT_SIDE_TAB: SideTab = 'changes'
@@ -23,6 +23,7 @@ export type TaskRouteTab = 'session' | SideTab | 'commits' | 'files' | 'report' 
  *  router's basename. Anchored, so a project named `tasks` is not read as the task route. */
 const TASK_ROUTE = /^(?:\/p\/[^/]+)?\/tasks\/[^/]+((?:\/[^/]*)*)$/i
 const ROUTE_TABS: Record<string, TaskRouteTab> = {
+  activity: 'activity',
   changes: 'changes',
   preview: 'preview',
   commits: 'commits',

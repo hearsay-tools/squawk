@@ -15,14 +15,13 @@ import {
   useMarkRunSeen,
   usePatchRun,
   useRemoveQueuedMessage,
-  useRun,
   useProjectRepoBase,
   useRuns,
   queryKeys,
   useRunRelationships,
   useSendMessage,
 } from '@/api/queries'
-import { useRunHistory, type RunHistoryState } from '@/api/run-history'
+import type { RunHistoryState } from '@/api/run-history'
 import { pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { removedRunnerMessage } from '@open-mercato/cezar-api-client/contract/runner'
 import { asksQuestion } from '@open-mercato/cezar-api-client/contract/waits'
@@ -46,13 +45,8 @@ import { SubagentSheet } from './subagent-sheet'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { SessionHeaderPortal, useSessionMarkedUnread } from './session-header'
-import { RunActivityDock } from './run-activity-dock'
-import {
-  DesktopActivityHeaderControl,
-  MobileActivityHeaderControl,
-  ULTRAWIDE_ACTIVITY_QUERY,
-} from './run-activity-header'
+import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread } from './session-header'
+import { DesktopActivityHeaderControl, MobileActivityHeaderControl } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
 import { useAskAnswer } from './ask-answer'
@@ -65,8 +59,8 @@ import { AskOriginMarker, pinnedAnswerControl, pinnedAskFocus } from './pending-
 import { useRevealAskOrigin } from './use-reveal-ask-origin'
 import { useSessionViewport } from './session-viewport'
 import { ThreadDecisionZone, usePendingAskFold } from './decision-zone'
-import { useSplitPaneKind, useSplitPaneOpen } from './preview/preview-split'
-import { useMediaQuery } from './preview/use-media-query'
+import { useSplitPaneKind } from './preview/preview-split'
+import { useTaskThreads } from './activity-tab'
 import {
   SessionTranscript,
   buildTranscriptRows,
@@ -76,7 +70,6 @@ import {
 } from './session-transcript'
 import { recipientBackendsFromRuns, titlesFromRuns } from './conversation-presentation'
 import {
-  reduceThread,
   threadFooter,
   type ThreadAsk,
   type ThreadPermission,
@@ -85,25 +78,14 @@ import {
 
 /**
  * Session (spec, "Task thread", viewport-locked in hearsay-tools/squawk#4374): an independently
- * scrollable transcript region, an optional ultra-wide Activity right sidebar, and a fixed bottom
- * decision zone rendering the single active human action for the current task state. The task
+ * scrollable transcript region and a fixed bottom decision zone rendering the single active human action for the current task state. The task
  * layout renders it at `/tasks/:id`, and beside the side tab while the side pane shows
  * (hearsay-tools/squawk#4695). The run header above it is the layout's; Session portals its
  * Activity trigger into the header (`session-header.tsx`).
  */
 export function TaskThreadRoute() {
   const { id } = useParams<{ id: string }>()
-  const run = useRun(id)
-  const history = useRunHistory(id)
-  const runStatus = run.data?.status
-  const thread = useMemo(
-    () => reduceThread(history.visibleEvents, { activeTurn: runStatus === 'running' }),
-    [history.visibleEvents, runStatus],
-  )
-  const currentThread = useMemo(
-    () => reduceThread(history.currentEvents, { activeTurn: runStatus === 'running' }),
-    [history.currentEvents, runStatus],
-  )
+  const { run, history, thread, currentThread } = useTaskThreads(id)
 
   const suppressAutoRead = useRef<string | undefined>(undefined)
   // Registered before the loading returns below: the header above the split offers Mark unread
@@ -201,9 +183,10 @@ export function ThreadView({
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
 
   const {
-    openAgentId, setOpenAgentId, activityMode, activityOpen, setActivityOpen,
-    showActivitySidebar, closeActivityPopover,
+    openAgentId, setOpenAgentId, activityOpen, setActivityOpen, closeActivityPopover,
   } = useThreadChromeState(run.id)
+  // A subagent row in the Activity tab opens its sheet here (hearsay-tools/squawk#4726).
+  useSessionAgentRequests(run.id, setOpenAgentId)
   const pendingAgentFocusRef = useRef<string | undefined>(undefined)
   const restoreAgentFocus = useCallback((agentId: string) => {
     const existing = [...document.querySelectorAll<HTMLButtonElement>('[data-agent-id]')]
@@ -298,7 +281,6 @@ export function ThreadView({
     currentThread,
     currentComplete,
     onOpenWorker: setOpenAgentId,
-    mode: activityMode,
     open: activityOpen,
     onOpenChange: setActivityOpen,
     keepOpen: openAgentId !== undefined,
@@ -372,19 +354,6 @@ export function ThreadView({
             fold={askFold}
           />
         </div>
-
-        {showActivitySidebar ? (
-          <aside data-slot="thread-activity-sidebar" aria-label="Session activity">
-            <RunActivityDock
-              presentation="panel"
-              run={run}
-              thread={thread}
-              currentThread={currentThread}
-              currentComplete={currentComplete}
-              onOpenWorker={setOpenAgentId}
-            />
-          </aside>
-        ) : null}
       </div>
 
       <SubagentSheet
@@ -442,23 +411,15 @@ function useThreadTaskMetadata(
 
 function useThreadChromeState(runId: string) {
   const [openAgentId, setOpenAgentId] = useState<string | undefined>(undefined)
-  const [activityPopoverOpen, setActivityPopoverOpen] = useState(false)
-  const [activitySidebarOpen, setActivitySidebarOpen] = useState(true)
+  const [activityOpen, setActivityOpen] = useState(false)
   const [selectionRunId, setSelectionRunId] = useState(runId)
   if (selectionRunId !== runId) {
     setSelectionRunId(runId)
     setOpenAgentId(undefined)
-    setActivityPopoverOpen(false)
+    setActivityOpen(false)
   }
-  // The sidebar leaves room for the right-hand pane (a side tab or a report) while it shows.
-  const splitPaneOpen = useSplitPaneOpen()
-  const ultrawide = useMediaQuery(ULTRAWIDE_ACTIVITY_QUERY, false)
-  const activityMode: 'popover' | 'sidebar' = ultrawide && !splitPaneOpen ? 'sidebar' : 'popover'
-  const activityOpen = activityMode === 'sidebar' ? activitySidebarOpen : activityPopoverOpen
-  const setActivityOpen = activityMode === 'sidebar' ? setActivitySidebarOpen : setActivityPopoverOpen
-  const showActivitySidebar = activityMode === 'sidebar' && activitySidebarOpen
-  const closeActivityPopover = useCallback(() => setActivityPopoverOpen(false), [])
-  return { openAgentId, setOpenAgentId, activityMode, activityOpen, setActivityOpen, showActivitySidebar, closeActivityPopover }
+  const closeActivityPopover = useCallback(() => setActivityOpen(false), [])
+  return { openAgentId, setOpenAgentId, activityOpen, setActivityOpen, closeActivityPopover }
 }
 
 function useQueuedMessageActions(

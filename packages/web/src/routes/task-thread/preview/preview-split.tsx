@@ -22,11 +22,6 @@ const KEY_STEP = 2
 
 const SplitPaneKindContext = createContext<SplitPaneKind | null>(null)
 
-/** True whenever the right-hand pane is open (a side tab or the report reader). */
-export function useSplitPaneOpen(): boolean {
-  return useContext(SplitPaneKindContext) !== null
-}
-
 /** What the right-hand pane shows, or `null` when it is closed. */
 export function useSplitPaneKind(): SplitPaneKind | null {
   return useContext(SplitPaneKindContext)
@@ -93,7 +88,7 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
       </div>
       {showPane ? (
         <>
-          {docked ? <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={kind === 'changes' ? 'Resize changes' : 'Resize preview'} /> : null}
+          {docked ? <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={dividerLabel(kind)} /> : null}
           <aside data-slot="preview-pane" data-kind={kind} data-phone={dataFlag(phone)} className="preview-pane">
             {pane}
           </aside>
@@ -102,6 +97,10 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
     </div>
   )
 }
+
+/** The divider's name comes from what the pane shows, so a new side tab needs no edit here. The
+ *  report keeps the name it had beside Session before it became a side tab's cover. */
+const dividerLabel = (kind: SplitPaneKind): string => `Resize ${kind === 'report' ? 'preview' : kind}`
 
 /** The draggable divider between the task view and the pane; ←/→ move it by `KEY_STEP` percent. */
 function PaneDivider({ wrapper, percent, setPercent, label }: {

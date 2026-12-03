@@ -225,9 +225,9 @@ describe('RunHeader below md on a pushed task screen', () => {
     const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
     const links = within(tabs).getAllByRole('link')
     // `prNumber: 451` is an own-repo reference, so it adds its tab after Files (#692).
-    expect(links.map((a) => a.textContent)).toEqual(['Session', 'Changes12', 'Commits', 'Files', 'Pull request #451'])
+    expect(links.map((a) => a.textContent)).toEqual(['Session', 'Activity', 'Changes12', 'Commits', 'Files', 'Pull request #451'])
     // Commits has no count on the record; none is invented.
-    expect(links[2]!.querySelector('[data-slot="tab-count"]')).toBeNull()
+    expect(links[3]!.querySelector('[data-slot="tab-count"]')).toBeNull()
   })
 
 

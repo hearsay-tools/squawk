@@ -19,7 +19,7 @@ import { ThreadLoading } from '../thread-loading'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { PreviewSplit } from './preview-split'
-import { PreviewPaneContext, SplitWorkbenchContext, usePreviewPaneState, worktreeRemoved, type PreviewOpenRequest, type PreviewPaneState, type SplitWorkbench } from './preview-state'
+import { PreviewPaneContext, SplitWorkbenchContext, usePreviewPaneState, useTabPaneWidth, worktreeRemoved, type PreviewOpenRequest, type PreviewPaneState, type SplitWorkbench } from './preview-state'
 import { deriveTaskPage, readSidePane, readSideTab, rememberSidePane, rememberSideTab, taskRouteSegments, taskRouteTab, type SideTab, type TaskPage } from './task-page'
 import { useAgentPageLive } from './use-agent-page-live'
 import { SIDE_PANE_QUERY, useMediaQuery } from './use-media-query'
@@ -42,6 +42,8 @@ const ReviewStrip = lazy(() => import('../review-strip').then(module => ({ defau
 const AcceptCelebration = lazy(() => import('../review-panel').then(module => ({ default: module.AcceptCelebration })))
 /** The Changes tab's own chunk: only the side pane loads it beside Session. */
 const ChangesPane = lazy(() => import('../../task-git/task-changes').then(module => ({ default: module.ChangesPane })))
+/** The Activity tab's view, from the thread chunk: the side pane shows it beside Session. */
+const ActivityPane = lazy(() => import('../activity-tab').then(module => ({ default: () => <module.TaskActivityView placement="side" /> })))
 /** Lazy ON PURPOSE: live preview is experimental and off by default, so the pane (toolbar, states,
  *  menus) is a chunk only an owner who opens it pays for. */
 const PreviewPane = lazy(() => import('./preview-pane-connected').then(module => ({ default: module.ConnectedPreviewPane })))
@@ -74,6 +76,9 @@ export function TaskPreviewLayout() {
     report: report.selection !== null,
   })
   const pane = usePreviewPaneState(id, page.preview)
+  // Activity keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
+  const activityWidth = useTabPaneWidth('activity')
+  const width = page.pane === 'activity' ? activityWidth : pane
   const sessionPath = `/tasks/${id ?? ''}`
   const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
   const locked = page.main === 'session' || page.preview === 'main'
@@ -102,7 +107,7 @@ export function TaskPreviewLayout() {
       <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
         <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
           <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} preview={preview === true} onSwitch={workbench.setOn}>
-            <PreviewSplit kind={page.pane} pane={paneContent} percent={pane.percent} setPercent={pane.setPercent} sessionLayout={locked}>
+            <PreviewSplit kind={page.pane} pane={paneContent} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
               {main}
             </PreviewSplit>
           </TaskHeaderFrame>
@@ -200,9 +205,11 @@ function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSes
   }), [wide, showing, setSidePane, goSession, revealRef, worktreePath])
 }
 
-/** The side tab's view. Changes scrolls on its own and marks itself the scroll root (ADR 0034). */
+/** The side tab's view. Changes and Activity scroll on their own and mark themselves the scroll
+ *  root (ADR 0034). */
 function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef): ReactNode {
   if (page.side === 'preview') return <div data-slot="side-pane" data-tab="preview" className="h-full">{livePreview}</div>
+  if (page.side === 'activity') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}><ActivityPane /></Suspense>
   if (page.side !== 'changes') return null
   return <div data-slot="side-pane" data-tab="changes" data-scroll-root className="h-full overflow-y-auto overscroll-contain pt-4">
     {run ? <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading changes…</p>}>
@@ -270,7 +277,9 @@ function TaskHeader({ run, page, item, preview, onSwitch, register, onMarkedUnre
     tab={headerTab(page, item)}
     sessionBeside={page.side !== null}
     pinned={page.main === 'session' || page.preview === 'main'}
-    activity={page.main === 'session' ? register : undefined}
+    // The pill opens the Activity popover where Session is mounted; while the side pane shows
+    // Activity it is the static chip (hearsay-tools/squawk#4726).
+    activity={page.main === 'session' && page.pane !== 'activity' ? register : undefined}
     onMarkedUnread={onMarkedUnread}
     sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
     previewTab={preview}

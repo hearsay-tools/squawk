@@ -201,6 +201,7 @@ describe('the Changes tab route', () => {
     }))
     expect(tabs).toEqual([
       { text: 'Session', href: '/tasks/r1', current: null },
+      { text: 'Activity', href: '/tasks/r1/activity', current: null },
       { text: 'Changes', href: '/tasks/r1/changes', current: 'page' },
       { text: 'Commits', href: '/tasks/r1/commits', current: null },
       { text: 'Files', href: '/tasks/r1/files', current: null },

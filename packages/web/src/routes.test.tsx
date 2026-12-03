@@ -11,7 +11,7 @@ import { AppearanceProvider } from './components/appearance-provider'
 import { ListViewProvider } from './components/list-view'
 import { ThemeProvider } from './components/theme-provider'
 import { LAST_LOCATION_STORAGE_KEY } from './lib/last-location'
-import { AppRoutes, pageTitleContext } from './routes'
+import { AppRoutes, matchProjectRoute, pageTitleContext } from './routes'
 import { resetDraft } from './routes/new-task-draft'
 
 // The `/` overview fetches `/api/v1/run-summaries` on mount. A never-answering fetch keeps every route
@@ -287,6 +287,14 @@ describe('scoped route map (/p/:projectId)', () => {
     renderAt(`/p/${BOOT}/tasks/abc123/changes`)
     expect(document.querySelector('[data-route="task-thread"]')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Loading task…' })).toBeNull()
+  })
+
+  // hearsay-tools/squawk#4726: the Activity tab owns every sub-path, so slices 8 and 9 add their
+  // agent views without a route of their own.
+  it('the Activity tab route accepts sub-paths', () => {
+    for (const path of ['/tasks/abc123/activity', '/tasks/abc123/activity/agent/x', '/tasks/abc123/activity/worker/w1']) {
+      expect(matchProjectRoute(`/p/${BOOT}${path}`)?.pattern).toBe('/tasks/:id/activity/*')
+    }
   })
 
   // MCP lives inside Agent config; Keyboard has no settings page.

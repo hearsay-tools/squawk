@@ -5,7 +5,7 @@ import type { StatusDotTone } from '@/components/status-dot'
 import { shortAge } from '@/lib/format'
 
 import type { ThreadPreviewServer } from '../thread-state'
-import { readPanePercent, readPreviewMemory, rememberPanePercent, rememberPreview, type PreviewTarget } from './preview-memory'
+import { readPanePercent, readPreviewMemory, readTabPanePercent, rememberPanePercent, rememberPreview, rememberTabPanePercent, type OwnWidthTab, type PreviewTarget } from './preview-memory'
 
 /**
  * Where the task view and the preview meet (#781). The server cards and the pane itself speak
@@ -238,4 +238,15 @@ function savedTarget(scope: string | undefined): PreviewTarget | undefined {
  */
 export function restoredRequest(target: PreviewTarget | undefined): PreviewOpenRequest | undefined {
   return target ? { ...target, restored: true } : undefined
+}
+
+/** The width of a side tab that keeps its own (hearsay-tools/squawk#4726): read once per mount,
+ *  written through on each change. */
+export function useTabPaneWidth(tab: OwnWidthTab): { percent: number; setPercent(percent: number): void } {
+  const [percent, setPercentState] = useState(() => readTabPanePercent(tab))
+  const setPercent = useCallback((next: number) => {
+    setPercentState(next)
+    rememberTabPanePercent(tab, next)
+  }, [tab])
+  return useMemo(() => ({ percent, setPercent }), [percent, setPercent])
 }
