@@ -20,7 +20,7 @@ import { ThreadLoading } from '../thread-loading'
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { PreviewSplit } from './preview-split'
 import { PreviewPaneContext, SplitWorkbenchContext, usePreviewPaneState, worktreeRemoved, type PreviewOpenRequest, type PreviewPaneState, type SplitWorkbench } from './preview-state'
-import { deriveTaskPage, readSidePane, readSideTab, rememberSidePane, rememberSideTab, taskRouteTab, type SideTab, type TaskPage } from './task-page'
+import { deriveTaskPage, readSidePane, readSideTab, rememberSidePane, rememberSideTab, taskRouteSegments, taskRouteTab, type SideTab, type TaskPage } from './task-page'
 import { useAgentPageLive } from './use-agent-page-live'
 import { SIDE_PANE_QUERY, useMediaQuery } from './use-media-query'
 
@@ -204,12 +204,11 @@ function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: R
   </div>
 }
 
-const ITEM_ROUTE = /\/tasks\/[^/]+\/(pr|issue)\/(\d+)/i
-
 /** The linked PR or issue a route names, for the tab row's underline. */
 function itemTab(pathname: string): TaskItemTab | null {
-  const match = ITEM_ROUTE.exec(pathname)
-  return match ? { kind: match[1]!.toLowerCase() as TaskItemTab['kind'], number: Number(match[2]) } : null
+  const [kind, number] = taskRouteSegments(pathname).map(segment => segment.toLowerCase())
+  if ((kind !== 'pr' && kind !== 'issue') || number === undefined || !/^\d+$/.test(number)) return null
+  return { kind, number: Number(number) }
 }
 
 /** The header's tab: the side tab beside Session, else the route's. */

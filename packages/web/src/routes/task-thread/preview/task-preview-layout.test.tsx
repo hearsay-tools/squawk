@@ -403,6 +403,15 @@ describe('the run header above the split (hearsay-tools/squawk#4695)', () => {
     expect(screen.getAllByTestId('header')).toHaveLength(1)
   })
 
+  it.each([
+    ['/p/tasks/tasks/r1/changes', 'changes', 'changes'],
+    ['/p/tasks/tasks/r1/pr/12', 'pr', 'pr:12'],
+  ])('reads %s under a project named tasks as its own tab', async (path, view, tab) => {
+    renderAt(path)
+    expect((await screen.findByTestId('tab')).textContent).toBe(view)
+    expect((await screen.findByTestId('header')).dataset.tab).toBe(tab)
+  })
+
   it("puts Session's Activity trigger in the header's status slot; another tab shows the static chip", async () => {
     renderAt('/tasks/r1')
     const slot = await screen.findByTestId('status-slot')

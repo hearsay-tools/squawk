@@ -10,6 +10,7 @@ import {
   rememberSideTab,
   SIDE_PANE_STORAGE_KEY,
   SIDE_TAB_STORAGE_KEY,
+  taskRouteSegments,
   taskRouteTab,
   type TaskPageInput,
 } from './task-page'
@@ -198,6 +199,16 @@ describe('task page routes and saved values', () => {
     expect(taskRouteTab('/tasks/abc/pr/12')).toBe('item')
     expect(taskRouteTab('/tasks/abc/issue/7')).toBe('item')
     expect(taskRouteTab('/tasks/abc/unknown')).toBe('session')
+    expect(taskRouteTab('/p/proj/tasks/abc//changes')).toBe('changes')
+  })
+
+  it('reads the task route from the start, so a project named tasks is not the task route', () => {
+    expect(taskRouteTab('/p/tasks/tasks/abc/changes')).toBe('changes')
+    expect(taskRouteTab('/p/tasks/tasks/abc/preview')).toBe('preview')
+    expect(taskRouteTab('/p/tasks/tasks/abc')).toBe('session')
+    expect(taskRouteSegments('/p/tasks/tasks/abc/pr/12')).toEqual(['pr', '12'])
+    expect(taskRouteSegments('/tasks/abc')).toEqual([])
+    expect(taskRouteSegments('/settings/tasks/abc/changes')).toEqual([])
   })
 
   it('saves the switch as on or nothing, and the side tab as given', () => {

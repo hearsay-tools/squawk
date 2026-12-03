@@ -19,7 +19,9 @@ export const DEFAULT_SIDE_TAB: SideTab = 'changes'
 /** The tab a task route names. `item` is a linked PR or issue. */
 export type TaskRouteTab = 'session' | SideTab | 'commits' | 'files' | 'report' | 'item'
 
-const TASK_ROUTE = /\/tasks\/[^/]+(?:\/([^/]+))?/i
+/** The router's path is `/tasks/:id/...`, or `/p/:projectId/tasks/:id/...`; a host prefix is the
+ *  router's basename. Anchored, so a project named `tasks` is not read as the task route. */
+const TASK_ROUTE = /^(?:\/p\/[^/]+)?\/tasks\/[^/]+((?:\/[^/]*)*)$/i
 const ROUTE_TABS: Record<string, TaskRouteTab> = {
   changes: 'changes',
   preview: 'preview',
@@ -30,10 +32,15 @@ const ROUTE_TABS: Record<string, TaskRouteTab> = {
   issue: 'item',
 }
 
+/** The segments after the task id of a task route, without empty ones; none for another route. */
+export function taskRouteSegments(pathname: string): string[] {
+  const rest = TASK_ROUTE.exec(pathname)?.[1] ?? ''
+  return rest.split('/').filter(segment => segment !== '')
+}
+
 /** The tab of a `/tasks/:id/...` pathname, with or without the `/p/:projectId` prefix. */
 export function taskRouteTab(pathname: string): TaskRouteTab {
-  const match = TASK_ROUTE.exec(pathname)
-  const segment = match?.[1]?.toLowerCase()
+  const segment = taskRouteSegments(pathname)[0]?.toLowerCase()
   return segment === undefined ? 'session' : (ROUTE_TABS[segment] ?? 'session')
 }
 
