@@ -392,8 +392,11 @@ reclaim never writes terminal removal state:
   phase 7.
 - Rematerialization (S4) refuses while any `workspaceRemoval` exists. In one atomic receipt write
   it replaces `receipt.gitDir`, writes the new marker and clears `reclaimedAt`.
-- A later `remove` captures its own checkpoint (tip, reflog, `gitDir`) at its own phase 2 and
-  validates the current receipt. The terminal checks of `delegation/workspace-removal.ts:125-130,
+- A later `remove` captures its own checkpoint (tip, reflog, `gitDir`) at the start of phase 6,
+  after phase 3 stopped execution (including the final autosave of `settleExecution`), phase 4 ran
+  teardown and phase 5 proved the container empty. This keeps today's order in
+  `delegation/worker-cleanup.ts:442-461`: no writer runs after the snapshot, so the tip and reflog
+  checks cannot block cleanup. It validates the current receipt. The terminal checks of `delegation/workspace-removal.ts:125-130,
   174-183, 202-204` (receipt `gitDir` mismatch, recreated checkout after `complete`, advanced tip
   against an old checkpoint) apply only to a `remove` checkpoint, never to a reclaim.
 
