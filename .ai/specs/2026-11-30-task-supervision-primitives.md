@@ -7,7 +7,7 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) and the
 [orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
-Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627. E3: hearsay-tools/squawk#4702. E4: hearsay-tools/squawk#4760. E5: hearsay-tools/squawk#4774.
+Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627. E3: hearsay-tools/squawk#4702. E4: hearsay-tools/squawk#4760. E5: hearsay-tools/squawk#4774. E6: hearsay-tools/squawk#4804.
 Baseline: `main` at `b546e98c4` (2026-11-30). The owner approved the direction on 2026-11-30
 (task `78ea27fd`). Paths are under `packages/cezar/src/` unless noted.
 
