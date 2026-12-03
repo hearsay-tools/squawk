@@ -65,30 +65,18 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
   async function seedPlainWorktreeTask() {
     const rec = store.createRun({ title: 'plain wt', workflow: 'quick-task', task: 'work', steps: [] });
     const wt = await createWorktree(repoRoot, rec.id, 'main');
-    setRunStatus(store, rec.id, RUN_STATUS.done, {
-      finishedAt: '2026-12-01T10:00:00.000Z',
-      worktreePath: wt.path,
-      branch: wt.branch,
-      baseBranch: 'main',
-    });
+    setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
     return { rec: store.getRun(rec.id)!, wt };
   }
 
   it('DELETE /runs/:id runs failing worktreeTeardown, warns, returns 200 { deleted: true, teardownWarning }, and removes history (D3)', async () => {
     const { rec, wt } = await seedPlainWorktreeTask();
-    writeFileSync(
-      join(repoRoot, '.ai/cezar/config.json'),
-      JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(7)"'] } }),
-    );
+    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(7)"'] } }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toEqual({
-      deleted: true,
-      teardownWarning: expect.stringMatching(/^worktree teardown failed:.*exited 7/),
-    });
+    expect(await res.json()).toEqual({ deleted: true, teardownWarning: expect.stringMatching(/^worktree teardown failed:.*exited 7/) });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('worktree teardown failed:'));
     expect(existsSync(wt.path)).toBe(false);
     expect(store.getRun(rec.id)).toBeUndefined();
@@ -96,10 +84,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
   it('POST /runs/:id/remove-worktree records worktree teardown failed lifecycle event and still removes worktree', async () => {
     const { rec, wt } = await seedPlainWorktreeTask();
-    writeFileSync(
-      join(repoRoot, '.ai/cezar/config.json'),
-      JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(4)"'] } }),
-    );
+    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(4)"'] } }));
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}/remove-worktree`, { method: 'POST' });
     expect(res.status).toBe(200);
@@ -140,14 +125,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     const procFile = join(runsDir, `${rec.id}.processes.json`);
     const token = processStartToken(foreign.pid!);
     writeFileSync(execFile, JSON.stringify({ generation, phase: 'complete' }));
-    writeFileSync(
-      procFile,
-      JSON.stringify({
-        generation,
-        controller: { pid: foreign.pid!, ...(token ? { startToken: token } : {}) },
-        processes: [],
-      }),
-    );
+    writeFileSync(procFile, JSON.stringify({ generation, controller: { pid: foreign.pid!, ...(token ? { startToken: token } : {}) }, processes: [] }));
     chmodSync(execFile, 0o600);
     chmodSync(procFile, 0o600);
 
@@ -206,6 +184,20 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     expect(await res.json()).toEqual({ deleted: true });
     expect(existsSync(wt.path)).toBe(false);
     expect(store.getRun(rec.id)).toBeUndefined();
+  });
+
+  it('DELETE /runs/:id deletes a legacy task whose recorded worktreePath no longer exists (moved repo)', async () => {
+    const rec = store.createRun({ title: 'moved legacy', workflow: 'quick-task', task: 'work', steps: [] });
+    const branch = `cez/${rec.id.slice(0, 8)}`;
+    execFileSync('git', ['branch', branch, 'main'], { cwd: repoRoot });
+    setRunStatus(store, rec.id, RUN_STATUS.done, {
+      finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: join('/nonexistent-old-repo', '.ai/cezar/worktrees', rec.id), branch,
+    });
+    const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true });
+    expect(store.getRun(rec.id)).toBeUndefined();
+    expect(() => execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: repoRoot })).toThrow();
   });
 
   it('DELETE /runs/:id returns 409 UNREADABLE_RUN_ERROR when the row is unreadable', async () => {

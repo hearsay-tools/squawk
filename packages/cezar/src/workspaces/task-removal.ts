@@ -4,8 +4,8 @@
  * Implements E4 Decision 2 (pre-E4 legacy proof), Decision 3 (seven phases + reversible reclaim),
  * and ADR 0032 (prove ownership and process stop before destructive removal).
  */
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type {
   OwnedWorkerWorkspace,
@@ -16,11 +16,9 @@ import type {
 } from '@open-mercato/cezar-contract';
 import { loadConfig, readRawConfig } from '../config.ts';
 import { describeProcesses, isCurrentProcess, recordedProcessLive } from '../core/process-stat.ts';
-import { branchesInUse, inspectWorktreeReclaimBlocker, ownedCleanupProtection } from '../git-worktree.ts';
-import { withWorktreeMutation } from '../git-worktree-lock.ts';
-import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
+import { inspectWorktreeReclaimBlocker } from '../git-worktree.ts';
 import type { Home } from '../home/home.ts';
-import { fallbackProjectWriteError, isFallbackProjectPath, projectPaths, runDataDir } from '../project-paths.ts';
+import { fallbackProjectWriteError, isFallbackProjectPath, projectPaths } from '../project-paths.ts';
 import type {
   RunAccess,
   RunEventLog,
@@ -40,7 +38,8 @@ import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { WorkerTerminationBlocker } from '../workflows/run/types.ts';
 import { entryExists } from './entry-exists.ts';
 import { releaseThenRemoveOwnedWorkspace } from './owned-workspace-release.ts';
-import { checkedGit, gitCommonDir, workspaceGit, worktreeEntries } from './workspace-git.ts';
+import { checkLegacyProtection, removeLegacyOwned } from './task-removal-legacy.ts';
+import { checkedGit, workspaceGit, worktreeEntries } from './workspace-git.ts';
 import { readReceipt, receiptLocation, replaceIdentityFile } from './workspace-record.ts';
 import { headKeptByRef } from './workspace-removal.ts';
 import { describeWork, workspaceWork } from './workspace-work.ts';
@@ -326,179 +325,6 @@ async function verifyQueuedOwnedAbsent(repoRoot: string, target: Extract<Removal
     return `Unmaterialized owned workspace receipt evidence is unreadable: ${cause instanceof Error ? cause.message : String(cause)}`;
   }
   return undefined;
-}
-
-function isManagedLegacyWorktreePath(repoRoot: string, runId: string, worktreePath: string): boolean {
-  if (!runId || runId === '.' || runId === '..' || runId.includes('/') || runId.includes('\\')) return false;
-  try {
-    const root = realpathSync(repoRoot);
-    const expectedWorktreesDir = join(runDataDir(projectPaths(root).write, runId), 'worktrees');
-    if (worktreePath !== join(expectedWorktreesDir, runId)) return false;
-    let prefix = expectedWorktreesDir;
-    while (prefix !== root) {
-      if (existsSync(prefix) && realpathSync(prefix) !== prefix) return false;
-      const next = dirname(prefix);
-      if (next === prefix) return false;
-      prefix = next;
-    }
-    try {
-      if (lstatSync(worktreePath).isSymbolicLink()) return false;
-      if (realpathSync(worktreePath) !== worktreePath) return false;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function isRegisteredLegacyWorktree(
-  repoRoot: string,
-  worktreePath: string,
-  requireCheckoutGitDir = true,
-): Promise<boolean> {
-  try {
-    const root = realpathSync(repoRoot);
-    if (requireCheckoutGitDir) {
-      const rootCommon = await gitCommonDir(root);
-      if (await gitCommonDir(worktreePath) !== rootCommon) return false;
-    }
-    const listed = await checkedGit(root, ['worktree', 'list', '--porcelain', '-z']);
-    const targetReal = canonicalPath(worktreePath);
-    return worktreeEntries(listed).some(entry =>
-      entry.startsWith('worktree ') && canonicalPath(entry.slice('worktree '.length)) === targetReal,
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function checkLegacyProtection(
-  repoRoot: string,
-  runId: string,
-  target: Extract<RemovalTarget, { kind: 'legacy-owned' }>,
-  options: TaskRemovalOptions,
-  removeBranch: boolean,
-  resources: Array<'worktree' | 'branch'>,
-): Promise<TaskRemovalResult | undefined> {
-  const protection = await ownedCleanupProtection(repoRoot);
-  if (protection.uncertain) {
-    return { runId, state: 'incomplete', remaining: resources, error: 'Owned workspace receipt evidence is unreadable or tampered' };
-  }
-  if (target.path && !isManagedLegacyWorktreePath(repoRoot, runId, target.path)) {
-    return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is outside the managed worktrees directory` };
-  }
-  const allowBrokenDiscard = options.mode === 'reclaim' && options.discardWork === true;
-  if (target.path && existsSync(target.path) && !await isRegisteredLegacyWorktree(repoRoot, target.path, !allowBrokenDiscard)) {
-    return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is not a registered Git worktree of this repository` };
-  }
-  if (options.mode !== 'remove') return undefined;
-  if (target.path && protection.paths.has(target.path)) {
-    return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is protected by an owned workspace receipt` };
-  }
-  if (removeBranch && target.branch && protection.branches.has(target.branch)) {
-    return { runId, state: 'incomplete', remaining: resources, error: `Branch ${target.branch} is protected by an owned workspace receipt` };
-  }
-  return undefined;
-}
-
-async function branchRefSha(repoRoot: string, branch: string): Promise<string | undefined> {
-  const res = await workspaceGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]);
-  const sha = res.ok ? res.stdout.trim() : '';
-  return sha || undefined;
-}
-
-const LEGACY_BRANCH_GIT_TIMEOUT_MS = 30_000;
-
-async function deleteUncheckedLegacyBranch(
-  repoRoot: string,
-  branch: string,
-  assertCurrent?: () => void,
-): Promise<string | undefined> {
-  return withWorktreeMutation(repoRoot, async mutationGit => {
-    assertCurrent?.();
-    const protection = await ownedCleanupProtection(repoRoot);
-    if (protection.uncertain || protection.branches.has(branch)) {
-      return `branch ${branch} is protected by an owned workspace receipt`;
-    }
-    const ref = `refs/heads/${branch}`;
-    const tip = await mutationGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], LEGACY_BRANCH_GIT_TIMEOUT_MS);
-    if (tip.timedOut) return `branch ${branch} tip lookup timed out`;
-    const sha = tip.ok ? tip.stdout.trim() : '';
-    if (!sha) return undefined;
-    const inUse = await branchesInUse(args => mutationGit(repoRoot, args, LEGACY_BRANCH_GIT_TIMEOUT_MS));
-    if (!inUse) return `branch ${branch} checkout state could not be verified`;
-    if (inUse.has(branch)) return `branch ${branch} is checked out or reserved by another worktree`;
-    assertCurrent?.();
-    const del = await mutationGit(repoRoot, ['--no-replace-objects', 'update-ref', '--no-deref', '-d', ref, sha], LEGACY_BRANCH_GIT_TIMEOUT_MS);
-    return del.ok ? undefined : `branch ${branch} could not be deleted`;
-  }, { label: { operation: 'branch-delete' } });
-}
-
-async function verifyLegacyOutcome(
-  repoRoot: string,
-  runId: string,
-  target: Extract<RemovalTarget, { kind: 'legacy-owned' }>,
-  removeBranch: boolean,
-  hadWorktree: boolean,
-  hadBranch: boolean,
-  branchError?: string,
-): Promise<TaskRemovalResult> {
-  const remaining: RemovalResource[] = [];
-  if (target.path && existsSync(target.path)) remaining.push('worktree');
-  const branchStillPresent = removeBranch && target.branch ? Boolean(await branchRefSha(repoRoot, target.branch)) : false;
-  if (branchStillPresent) remaining.push('branch');
-  const deleted: NonNullable<TaskRemovalResult['deleted']> = [
-    ...(hadWorktree && target.path && !remaining.includes('worktree') ? [{ kind: 'worktree' as const, path: target.path }] : []),
-    ...(removeBranch && hadBranch && target.branch && !remaining.includes('branch')
-      ? [{ kind: 'branch' as const, ref: `refs/heads/${target.branch}` }]
-      : []),
-  ];
-  if (remaining.length > 0) {
-    const error = remaining.includes('worktree')
-      ? 'the worktree directory could not be removed'
-      : (branchError ?? `branch ${target.branch ?? ''} could not be deleted`);
-    return { runId, state: 'incomplete', remaining, deleted, error };
-  }
-  return { runId, state: 'complete', remaining: [], deleted };
-}
-
-async function removeLegacyOwned(
-  repoRoot: string,
-  runId: string,
-  target: Extract<RemovalTarget, { kind: 'legacy-owned' }>,
-  options: TaskRemovalOptions,
-  removeBranch: boolean,
-  assertCurrent?: () => void,
-): Promise<TaskRemovalResult> {
-  const resources = targetResources(target, removeBranch);
-  const hadWorktree = Boolean(target.path && existsSync(target.path));
-  const hadBranch = removeBranch && target.branch ? Boolean(await branchRefSha(repoRoot, target.branch)) : false;
-  let branchError: string | undefined;
-  if (options.legacyRemove && target.path) {
-    assertCurrent?.();
-    await options.legacyRemove(repoRoot, target.path);
-  } else {
-    const blocked = await checkLegacyProtection(repoRoot, runId, target, options, removeBranch, resources);
-    if (blocked) return blocked;
-    if (target.path) {
-      await releaseThenRemoveWorktree(
-        { previewHost: options.previewHost },
-        runId,
-        repoRoot,
-        target.path,
-        removeBranch ? target.branch : undefined,
-        {
-          ...(options.mode === 'reclaim' ? { reclaimOwnedDirectory: true, onlyClean: !options.discardWork } : {}),
-          ...(assertCurrent ? { assertCurrent } : {}),
-        },
-      );
-    } else if (removeBranch && target.branch) {
-      branchError = await deleteUncheckedLegacyBranch(repoRoot, target.branch, assertCurrent);
-    }
-  }
-  return verifyLegacyOutcome(repoRoot, runId, target, removeBranch, hadWorktree, hadBranch, branchError);
 }
 
 async function executeGitRemoval(
