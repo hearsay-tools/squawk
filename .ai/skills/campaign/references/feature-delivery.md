@@ -48,7 +48,8 @@ evidence; request release and
 open only after an explicit reply for that head. A changed head or base
 invalidates release: request a fresh check under campaign/references/hot-file-release.md.
 
-Use implement-issue from its current approved Plan handoff. Follow its
+Use <implement-issue id, or: read and follow <SKILL.md path>; the skills it
+names are in the sibling folders> from its current approved Plan handoff. Follow its
 verification, code-quality, PR-body and PR-checks rules. The coordinator owns
 the issue claim, board, labels, landing and friction posts. Send required label
 requests to it before the first push that needs them. Open the PR ready, not
