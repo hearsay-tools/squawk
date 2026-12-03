@@ -63,14 +63,19 @@ const refuse = (reason, reply = null) => ({ outcome: 'refused', reason, reply })
  * latest force-push to the head when that is later. A head that was pushed again after
  * a force-push to another commit keeps its first suite, and a fast-forward back to it
  * leaves no event (A, force-push to B, fast-forward to A): its push time is unknown,
- * so `reused` is true and no answer counts.
+ * so `reused` is true and no answer counts. So is a force-push to another commit up to
+ * ORDER_MARGIN_MS before that time.
  */
+// GitHub dates events to the second, and a check suite can open seconds after its push,
+// so a force-push to another commit this close to the head's push time has no known
+// order: it counts as reuse.
+const ORDER_MARGIN_MS = 60 * 1000;
 function headPush(head, suites, forcePushes) {
   const times = suites.map((suite) => Date.parse(suite?.created_at)).filter(Number.isFinite);
   if (times.length === 0) return null;
   const toHead = forcePushes.filter((push) => push?.afterCommit?.oid === head).map((push) => Date.parse(push.createdAt));
   const at = Math.max(Math.min(...times), ...toHead.filter(Number.isFinite));
-  const reused = forcePushes.some((push) => push?.afterCommit?.oid !== head && !(Date.parse(push?.createdAt) <= at));
+  const reused = forcePushes.some((push) => push?.afterCommit?.oid !== head && !(Date.parse(push?.createdAt) < at - ORDER_MARGIN_MS));
   return { at, reused };
 }
 

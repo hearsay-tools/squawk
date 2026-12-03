@@ -57,6 +57,15 @@ test('a head pushed before a later force-push to another commit is refused: A, f
   assert.match(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), 1), forcePush(HEAD, -1)] }).reason, /later force-push to another commit/);
 });
 
+test('a force-push to another commit within a minute of the head push has no known order and counts as reuse', () => {
+  const confirmed = [FINDING, human(QUESTION, 2), codex('👍', 3)];
+  // Same second: force-push to the head, then to its ancestor B; both read 10:00:00Z.
+  assert.match(decide(confirmed, { forcePushes: [forcePush(HEAD, 0), forcePush('b'.repeat(40), 0)] }).reason, /later force-push to another commit/);
+  // A check suite that opened late, after a force-push away from the head.
+  assert.match(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), -0.5)] }).reason, /later force-push to another commit/);
+  assert.equal(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), -1.5)] }).outcome, 'resolve');
+});
+
 test('force-pushes to other commits before the head was pushed do not matter: a normal rebase', () => {
   const confirmed = [FINDING, human(QUESTION, 2), codex('👍', 3)];
   assert.equal(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), -20), forcePush(HEAD, 0)] }).outcome, 'resolve');
