@@ -77,12 +77,33 @@ function foldWorkerOutcome(facts: TranscriptFacts, event: RunEvent): boolean {
   return true;
 }
 
+/** A Set beside each facts object's `projectionIds`, which stays the sidecar's array form. Built
+ *  again when the array length moved without `foldEvent` (a facts object built elsewhere). */
+const projectionSets = new WeakMap<Readonly<TranscriptFacts>, { ids: Set<string>; length: number }>();
+
+function projectionSet(facts: Readonly<TranscriptFacts>): { ids: Set<string>; length: number } {
+  let set = projectionSets.get(facts);
+  if (set?.length !== facts.projectionIds.length) {
+    set = { ids: new Set(facts.projectionIds), length: facts.projectionIds.length };
+    projectionSets.set(facts, set);
+  }
+  return set;
+}
+
+/** Whether the facts hold `projectionId`, in constant time: a transcript holds thousands. */
+export function hasProjectionId(facts: Readonly<TranscriptFacts>, projectionId: string): boolean {
+  return projectionSet(facts).ids.has(projectionId);
+}
+
 /** Fold one event. True when a fact other than `bytes`/`lastSeq` changed, i.e. worth persisting. */
 export function foldEvent(facts: TranscriptFacts, event: RunEvent): boolean {
   if (typeof event.seq === 'number' && event.seq > facts.lastSeq) facts.lastSeq = event.seq;
   let changed = false;
-  if (typeof event.projectionId === 'string' && !facts.projectionIds.includes(event.projectionId)) {
+  if (typeof event.projectionId === 'string' && !hasProjectionId(facts, event.projectionId)) {
+    const set = projectionSet(facts);
     facts.projectionIds.push(event.projectionId);
+    set.ids.add(event.projectionId);
+    set.length = facts.projectionIds.length;
     changed = true;
   }
   if (foldPendingAsk(facts, event)) changed = true;
