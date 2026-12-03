@@ -13,7 +13,11 @@ function fake({runs = [], jobs = [], peers = [], annotations = {}}) {
   const request = endpoint => {
     calls.push(endpoint);
     if (endpoint === `/repos/${repo}/pulls/7`) return {head: {sha: head}};
-    if (endpoint.startsWith(`/repos/${repo}/actions/workflows/ci.yml/runs?`)) return {workflow_runs: runs};
+    if (endpoint.startsWith(`/repos/${repo}/actions/workflows/ci.yml/runs?`)) {
+      const event = new URL(`https://api.github.com${endpoint}`).searchParams.get('event');
+      assert.ok(event === 'pull_request' || event === 'pull_request_target', endpoint);
+      return {workflow_runs: runs.filter(r => r.event === event)};
+    }
     if (endpoint.startsWith(`/repos/${repo}/actions/runs?`)) return {workflow_runs: peers};
     if (/\/attempts\/\d+\/jobs/.test(endpoint)) return {jobs};
     const annotated = endpoint.match(/check-runs\/(\d+)\/annotations$/);

@@ -194,7 +194,8 @@ async function workflowTarget(read, payload, fullName) {
   const run = await read('GET /repos/{owner}/{repo}/actions/runs/{run_id}', { run_id: source.id });
   if (run.id !== source.id || run.run_attempt !== source.run_attempt || run.status !== 'completed'
     || !PR_CI_EVENTS.has(run.event) || run.event !== source.event || run.path !== '.github/workflows/ci.yml'
-    || run.repository?.full_name !== fullName || run.head_sha !== source.head_sha) return [];
+    || run.repository?.full_name !== fullName || run.head_repository?.full_name !== fullName
+    || run.head_sha !== source.head_sha) return [];
   const numbers = associationNumbers(run.pull_requests);
   if (!numbers.length) throw recovery('Missing native CI PR association');
   return numbers;

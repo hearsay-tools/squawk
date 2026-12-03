@@ -44,8 +44,9 @@ function abandonedNeeds(gateJobs, annotationsOf) {
 
 function diagnose(options, {request, now = Date.now()}) {
   const pr = request(`/repos/${options.repo}/pulls/${options.pr}`);
-  const runs = (request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?head_sha=${pr.head.sha}&per_page=20`).workflow_runs ?? [])
-    .filter(run => PR_CI_EVENTS.has(run.event));
+  const runs = [...PR_CI_EVENTS].flatMap(event =>
+    (request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=${event}&head_sha=${pr.head.sha}&per_page=20`).workflow_runs ?? [])
+      .filter(run => PR_CI_EVENTS.has(run.event)));
   const run = latestRun(runs);
   const base = {repo: options.repo, pr: options.pr, headSha: pr.head.sha};
   if (!run) return {...base, kind: 'no-run'};

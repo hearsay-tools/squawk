@@ -86,8 +86,11 @@ const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
  */
 function downloadReport(io, repo, head) {
   for (let attempt = 1; ; attempt++) {
-    const ci = (io.api(`repos/${repo}/actions/runs?head_sha=${head}&per_page=30`).workflow_runs ?? [])
-      .filter((run) => run.path === '.github/workflows/ci.yml' && PR_CI_EVENTS.has(run.event))
+    const seen = new Set();
+    const ci = [...PR_CI_EVENTS].flatMap((event) =>
+      (io.api(`repos/${repo}/actions/runs?head_sha=${head}&event=${event}&per_page=30`).workflow_runs ?? [])
+        .filter((run) => run.path === '.github/workflows/ci.yml' && PR_CI_EVENTS.has(run.event)))
+      .filter((run) => !seen.has(run.id) && seen.add(run.id))
       .sort((a, b) => b.id - a.id);
     const found = reportFrom(io, repo, head, ci);
     if (found) return found;

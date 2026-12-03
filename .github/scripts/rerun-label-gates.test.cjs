@@ -28,8 +28,8 @@ function harness({ pr, runs, jobsByAttempt, onRerun } = {}) {
       if (route === 'GET /repos/{owner}/{repo}/pulls/{pull_number}') return { data: structuredClone(state.pr) };
       if (route === 'GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs') {
         assert.equal(params.workflow_id, 'ci.yml');
-        assert.equal(params.event, undefined);
-        return { data: { workflow_runs: structuredClone(state.runs) } };
+        assert.ok(params.event === 'pull_request' || params.event === 'pull_request_target', `unexpected event ${params.event}`);
+        return { data: { workflow_runs: structuredClone(state.runs.filter(r => r.event === params.event)) } };
       }
       if (route === 'GET /repos/{owner}/{repo}/actions/runs/{run_id}') {
         const found = state.runs.find(r => r.id === params.run_id);

@@ -53,7 +53,11 @@ function fakeIo({ pulls = [], runs = [], artifacts = {}, report, issues = [] }) 
   const api = (path) => {
     if (/\/pulls\/\d+$/.test(path)) return pulls.find((pull) => path.endsWith(`/pulls/${pull.number}`)) ?? { merged_at: null };
     if (/\/commits\/\w+\/pulls$/.test(path)) return pulls;
-    if (path.includes('/actions/runs?')) return { workflow_runs: runs };
+    if (path.includes('/actions/runs?')) {
+      const event = new URL(`https://api.github.com/${path}`).searchParams.get('event');
+      assert.ok(event === 'pull_request' || event === 'pull_request_target', path);
+      return { workflow_runs: runs.filter((run) => run.event === event) };
+    }
     const run = /actions\/runs\/(\d+)\/artifacts/.exec(path);
     if (run) return { artifacts: artifacts[run[1]] ?? [] };
     throw new Error(`unexpected api ${path}`);

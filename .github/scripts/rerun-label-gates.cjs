@@ -61,13 +61,17 @@ async function listAttemptJobs(github, repo, runId, attempt) {
 }
 
 async function latestCiRun(github, repo, pr) {
-  const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs', {
-    ...repo, workflow_id: CI_WORKFLOW, head_sha: pr.head.sha, per_page: 20,
-  });
-  const matching = (data?.workflow_runs ?? []).filter(run =>
-    PR_CI_EVENTS.has(run.event)
-    && (!run.head_sha || run.head_sha === pr.head.sha)
-    && matchesPull(run, pr));
+  const matching = [];
+  for (const event of PR_CI_EVENTS) {
+    const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs', {
+      ...repo, workflow_id: CI_WORKFLOW, event, head_sha: pr.head.sha, per_page: 20,
+    });
+    for (const run of data?.workflow_runs ?? []) {
+      if (PR_CI_EVENTS.has(run.event) && (!run.head_sha || run.head_sha === pr.head.sha) && matchesPull(run, pr)) {
+        matching.push(run);
+      }
+    }
+  }
   return newestRun(matching);
 }
 
