@@ -205,6 +205,8 @@ describe('cez task watching', () => {
       expect(await waiting).toBe(0);
       expect(out).toHaveLength(1);
       expect(last()).toMatchObject({ created: true, status: RUN_STATUS.done, timedOut: false, for: ['attention'], attention: 'none', attentionLabel: 'done' });
+      expect('matched' in last()).toBe(false);
+      expect('reason' in last()).toBe(false);
     });
 
     it('returns promptly, exit 0, once an interactive task parks for follow-up (#553)', async () => {
@@ -696,35 +698,16 @@ describe('abortedPoll', () => {
   });
 });
 
-/**
- * E3 S4 (hearsay-tools/squawk#4706): `waitForRuns` over `POST /runs/wait` with fake timers.
- * Covers immediate wake, chunked long-poll timeout (25 s CLI / 15 s heartbeat, `holdSeconds * 1000 + 10_000`
- * per-request timeout), `heartbeatMs` refreshes, `AbortSignal` cancel, exit code from `matched` entries
- * only, transient `503` / network drop reconnect backoff (`500 -> 1_000 -> 2_000` ms), and persistent
- * unavailability exit `2`.
- */
+/** E3 S4 (hearsay-tools/squawk#4706): `waitForRuns` over `POST /runs/wait` with fake timers. */
 describe('waitForRuns over POST /runs/wait (fake timers)', () => {
   const BASE_TIME = Date.parse('2026-12-03T12:00:00.000Z');
+  beforeEach(() => { vi.useFakeTimers({ now: BASE_TIME }); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-  beforeEach(() => {
-    vi.useFakeTimers({ now: BASE_TIME });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  const makeCockpit = (fetchImpl: typeof fetch): Cockpit => ({
-    origin: 'http://127.0.0.1:4321',
-    projectId: 'proj',
-    api: 'http://127.0.0.1:4321/api/v1/p/proj',
-    fetch: fetchImpl,
-  });
-
+  const makeCockpit = (fetchImpl: typeof fetch): Cockpit =>
+    ({ origin: 'http://127.0.0.1:4321', projectId: 'proj', api: 'http://127.0.0.1:4321/api/v1/p/proj', fetch: fetchImpl });
   const jsonResponse = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
   const runningRun = (id = 'r1') => ({ id, status: RUN_STATUS.running, attention: 'running', attentionLabel: 'running', matched: false });
   const doneRun = (id = 'r1') => ({ id, status: RUN_STATUS.done, attention: 'none', attentionLabel: 'done', matched: true, reason: 'settled' });
   const waitRes = (opts: { done: boolean; timedOut?: boolean; for?: WaitFor[]; mode?: 'one' | 'any' | 'all'; runs: unknown[] }) =>
@@ -747,20 +730,10 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       expect(String(input)).toBe('http://127.0.0.1:4321/api/v1/p/proj/runs/wait');
       expect(init?.method).toBe('POST');
       seenBodies.push(JSON.parse(String(init?.body)));
-      // Under `any`, a `done` task still in execution (`matched: false`) alongside a settled
-      // `failed` task (`matched: true`) must exit 1 because only the failure matched (Decision 3).
       return waitRes({ done: true, for: ['settled'], mode: 'any', runs: expectedRuns });
     });
-
     const res = await waitForRuns(cockpit, ['r-done-live', 'r-failed'], { mode: 'any', for: ['settled'], timeoutMs: 120_000 });
-
-    expect(seenBodies).toEqual([{
-      ids: ['r-done-live', 'r-failed'],
-      mode: 'any',
-      for: ['settled'],
-      timeoutSeconds: 120,
-      holdSeconds: CLI_WAIT_CHUNK_SECONDS,
-    }]);
+    expect(seenBodies).toEqual([{ ids: ['r-done-live', 'r-failed'], mode: 'any', for: ['settled'], timeoutSeconds: 120, holdSeconds: CLI_WAIT_CHUNK_SECONDS }]);
     expect(res).toEqual({ exitCode: 1, for: ['settled'], timedOut: false, runs: expectedRuns });
   });
 
@@ -770,25 +743,16 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       const body = JSON.parse(String(init?.body)) as { timeoutSeconds: number; holdSeconds: number };
       requests.push({ timeoutSeconds: body.timeoutSeconds, holdSeconds: body.holdSeconds });
       const isFinal = body.holdSeconds >= body.timeoutSeconds;
-      return new Promise<Response>((resolve) => {
-        setTimeout(() => resolve(waitRes({ done: false, timedOut: isFinal, runs: [runningRun()] })), body.holdSeconds * 1_000);
-      });
+      return new Promise<Response>((resolve) => setTimeout(() => resolve(waitRes({ done: false, timedOut: isFinal, runs: [runningRun()] })), body.holdSeconds * 1_000));
     });
-
     const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
-
     await vi.advanceTimersByTimeAsync(24_999);
     expect(requests).toEqual([{ timeoutSeconds: 60, holdSeconds: 25 }]);
     await vi.advanceTimersByTimeAsync(1);
     expect(requests).toEqual([{ timeoutSeconds: 60, holdSeconds: 25 }, { timeoutSeconds: 35, holdSeconds: 25 }]);
     await vi.advanceTimersByTimeAsync(25_000);
-    expect(requests).toEqual([
-      { timeoutSeconds: 60, holdSeconds: 25 },
-      { timeoutSeconds: 35, holdSeconds: 25 },
-      { timeoutSeconds: 10, holdSeconds: 10 },
-    ]);
+    expect(requests).toEqual([{ timeoutSeconds: 60, holdSeconds: 25 }, { timeoutSeconds: 35, holdSeconds: 25 }, { timeoutSeconds: 10, holdSeconds: 10 }]);
     await vi.advanceTimersByTimeAsync(10_000);
-
     expect(await promise).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [runningRun()] });
   });
 
@@ -796,91 +760,50 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     const requests: Array<{ timeoutSeconds: number; holdSeconds: number }> = [];
     const heartbeats: Array<{ elapsedMs: number; statuses: string[] }> = [];
     let chunk = 0;
-
     const cockpit = makeCockpit(async (_input, init) => {
       const body = JSON.parse(String(init?.body)) as { timeoutSeconds: number; holdSeconds: number };
       requests.push({ timeoutSeconds: body.timeoutSeconds, holdSeconds: body.holdSeconds });
       const currentChunk = ++chunk;
-      return new Promise<Response>((resolve) => {
-        setTimeout(() => {
-          resolve(currentChunk === 1
-            ? waitRes({ done: false, mode: 'any', runs: [runningRun()] })
-            : waitRes({
-              done: true,
-              mode: 'any',
-              runs: [{ id: 'r1', status: RUN_STATUS.waiting, attention: 'waiting', attentionLabel: 'needs you', matched: true, reason: 'attention' }],
-            }));
-        }, currentChunk === 1 ? HEARTBEAT_WAIT_CHUNK_SECONDS * 1_000 : 10_000);
-      });
+      return new Promise<Response>((resolve) => setTimeout(() => resolve(currentChunk === 1
+        ? waitRes({ done: false, mode: 'any', runs: [runningRun()] })
+        : waitRes({ done: true, mode: 'any', runs: [{ id: 'r1', status: RUN_STATUS.waiting, attention: 'waiting', attentionLabel: 'needs you', matched: true, reason: 'attention' }] })),
+        currentChunk === 1 ? HEARTBEAT_WAIT_CHUNK_SECONDS * 1_000 : 10_000));
     });
-
     const promise = waitForRuns(cockpit, ['r1'], {
-      mode: 'any',
-      for: ['attention'],
-      timeoutMs: 40_000,
-      heartbeatMs: 5_000,
-      onHeartbeat: (elapsedMs, entries: readonly WaitEntry[]) => {
-        heartbeats.push({ elapsedMs, statuses: entries.map((e) => e.status) });
-      },
+      mode: 'any', for: ['attention'], timeoutMs: 40_000, heartbeatMs: 5_000,
+      onHeartbeat: (elapsedMs, entries: readonly WaitEntry[]) => { heartbeats.push({ elapsedMs, statuses: entries.map((e) => e.status) }); },
     });
-
     await vi.advanceTimersByTimeAsync(25_000);
     const result = await promise;
-
     expect(result.exitCode).toBe(0);
     expect(result.timedOut).toBe(false);
-    expect(requests).toEqual([
-      { timeoutSeconds: 40, holdSeconds: HEARTBEAT_WAIT_CHUNK_SECONDS },
-      { timeoutSeconds: 25, holdSeconds: HEARTBEAT_WAIT_CHUNK_SECONDS },
-    ]);
-    // Heartbeats at 5s and 10s saw initial `unknown`; after chunk 1 answered at 15s, the 20s heartbeat saw `running`.
+    expect(requests).toEqual([{ timeoutSeconds: 40, holdSeconds: HEARTBEAT_WAIT_CHUNK_SECONDS }, { timeoutSeconds: 25, holdSeconds: HEARTBEAT_WAIT_CHUNK_SECONDS }]);
     expect(heartbeats.some((h) => h.statuses[0] === 'unknown')).toBe(true);
     expect(heartbeats.some((h) => h.statuses[0] === RUN_STATUS.running)).toBe(true);
   });
 
   it('enforces the overall deadline on stalled requests and late matches while keeping intermediate chunk headroom', async () => {
-    // 1. Stalled final chunk on a 5 s wait aborts at deadline + WAIT_DEADLINE_GRACE_MS (6 s, not 15 s).
     let aborted = false;
-    const stalledPromise = waitForRuns(
-      makeCockpit((_input, init) => hangUntilAbort(init, () => { aborted = true; })),
-      ['r1'],
-      { mode: 'one', for: ['attention'], timeoutMs: 5_000 },
-    );
+    const stalledPromise = waitForRuns(makeCockpit((_input, init) => hangUntilAbort(init, () => { aborted = true; })), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 5_000 });
     await vi.advanceTimersByTimeAsync(5_000 + WAIT_DEADLINE_GRACE_MS - 1);
     expect(aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(aborted).toBe(true);
-    expect(await stalledPromise).toEqual({
-      exitCode: 3,
-      for: ['attention'],
-      timedOut: true,
-      runs: [{ id: 'r1', status: 'unknown', matched: false }],
-    });
+    expect(await stalledPromise).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [{ id: 'r1', status: 'unknown', matched: false }] });
 
-    // 2. Intermediate 25 s chunk on a 60 s wait keeps full holdSeconds * 1000 + 10_000 (35 s) headroom.
     let intermediateAborted = false;
     let intermediateCalls = 0;
-    const intermediatePromise = waitForRuns(
-      makeCockpit((_input, init) => (++intermediateCalls === 1
-        ? hangUntilAbort(init, () => { intermediateAborted = true; })
-        : Promise.resolve(waitRes({ done: true, runs: [doneRun()] })))),
-      ['r1'],
-      { mode: 'one', for: ['attention'], timeoutMs: 60_000 },
-    );
+    const intermediatePromise = waitForRuns(makeCockpit((_input, init) => (++intermediateCalls === 1
+      ? hangUntilAbort(init, () => { intermediateAborted = true; })
+      : Promise.resolve(waitRes({ done: true, runs: [doneRun()] })))), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
     await vi.advanceTimersByTimeAsync(CLI_WAIT_CHUNK_SECONDS * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS - 1);
     expect(intermediateAborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1 + RECONNECT_BACKOFF_MS[0]!);
     expect(intermediateAborted).toBe(true);
     expect(await intermediatePromise).toMatchObject({ exitCode: 0, timedOut: false });
 
-    // 3. A late `{ done: true }` response arriving after the overall deadline still returns timedOut (exit 3).
-    const latePromise = waitForRuns(
-      makeCockpit(() => new Promise<Response>((resolve) => {
-        setTimeout(() => resolve(waitRes({ done: true, runs: [doneRun()] })), 5_200);
-      })),
-      ['r1'],
-      { mode: 'one', for: ['attention'], timeoutMs: 5_000 },
-    );
+    const latePromise = waitForRuns(makeCockpit(() => new Promise<Response>((resolve) =>
+      setTimeout(() => resolve(waitRes({ done: true, runs: [doneRun()] })), 5_200))), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 5_000 });
     await vi.advanceTimersByTimeAsync(5_200);
     expect(await latePromise).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [doneRun()] });
   });
@@ -961,5 +884,32 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     await expect(waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 })).rejects.toSatisfy((error: unknown) =>
       error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'refused' && error.body.status === 403);
     expect(attempts).toBe(1);
+  });
+
+  it('enforces deadline over exhausted 503, preserves grace past rounded final hold, and fails fast on invalid JSON', async () => {
+    // 1. Exhausted 4th 503 arriving after the 5 s deadline returns timedOut (exit 3), not exit 2.
+    let attempt503 = 0;
+    const slow503 = waitForRuns(makeCockpit(() => {
+      attempt503 += 1;
+      if (attempt503 <= 3) return Promise.resolve(jsonResponse({ error: 'closed' }, 503));
+      return new Promise<Response>((r) => setTimeout(() => r(jsonResponse({ error: 'closed' }, 503)), 1_700));
+    }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 5_000 });
+    await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000 + 1_700);
+    expect(await slow503).toMatchObject({ exitCode: 3, timedOut: true });
+
+    // 2. Sub-second remaining (9_001 ms -> holdSeconds: 10) keeps full WAIT_DEADLINE_GRACE_MS past 10 s hold.
+    const rounded = waitForRuns(makeCockpit(() => new Promise<Response>((r) =>
+      setTimeout(() => r(waitRes({ done: false, timedOut: true, runs: [runningRun()] })), 10_500))), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 9_001 });
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(await rounded).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [runningRun()] });
+
+    // 3. HTTP 200 with malformed JSON propagates immediately without retrying.
+    let jsonAttempts = 0;
+    await expect(waitForRuns(makeCockpit(async () => {
+      jsonAttempts += 1;
+      return new Response('{bad-json', { status: 200, headers: { 'content-type': 'application/json' } });
+    }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 })).rejects.toSatisfy((error: unknown) =>
+      error instanceof TaskCliError && error.exitCode === 2 && error.body.error === 'cockpit returned invalid JSON');
+    expect(jsonAttempts).toBe(1);
   });
 });

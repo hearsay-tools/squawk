@@ -12,7 +12,12 @@ export const REQUEST_TIMEOUT_MS = 45_000;
 
 /** Every failure carries its exit code and the JSON body the CLI prints. */
 export class TaskCliError extends Error {
-  constructor(readonly exitCode: number, readonly body: Record<string, unknown>) {
+  constructor(
+    readonly exitCode: number,
+    readonly body: Record<string, unknown>,
+    /** True only for transient transport/read failures that callers may retry with backoff. */
+    readonly retryable: boolean = false,
+  ) {
     super(typeof body.error === 'string' ? body.error : commandText('cez task: the request failed'));
   }
 }
@@ -102,7 +107,7 @@ export async function fetchJson(url: string, init: FetchJsonInit = {}): Promise<
     });
     text = await boundedText(response, response.ok ? (init.responseLimitBytes ?? RESPONSE_BYTES) : RESPONSE_BYTES);
   } catch (error) {
-    throw new TaskCliError(2, { code: 'unavailable', error: `cockpit request failed: ${error instanceof Error ? error.message : String(error)}` });
+    throw new TaskCliError(2, { code: 'unavailable', error: `cockpit request failed: ${error instanceof Error ? error.message : String(error)}` }, true);
   } finally {
     clearTimeout(timeoutHandle);
   }

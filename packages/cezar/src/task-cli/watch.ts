@@ -121,11 +121,11 @@ async function waitReconnectBackoff(
   consecutiveFailures: number,
   signal: AbortSignal | undefined,
 ): Promise<number | 'timed-out'> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return 'timed-out';
   const nextFailures = consecutiveFailures + 1;
   const delayMs = RECONNECT_BACKOFF_MS[nextFailures - 1];
   if (delayMs === undefined) throw error;
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) return 'timed-out';
   await sleep(Math.min(delayMs, remaining), signal);
   throwIfAborted(signal, 'wait');
   if (Date.now() >= deadline) return 'timed-out';
@@ -220,6 +220,25 @@ export interface WaitForRunsOptions {
   heartbeatMs?: number | undefined;
 }
 
+function computeWaitChunk(remainingMs: number, chunkSeconds: number) {
+  const remainingSeconds = Math.min(TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, Math.max(1, Math.ceil(remainingMs / 1_000)));
+  const holdSeconds = Math.min(chunkSeconds, remainingSeconds);
+  // Never cut off a request before the server's hold plus grace (whole-second ceiling must not
+  // eat WAIT_DEADLINE_GRACE_MS), while keeping intermediate-chunk headroom bounded by deadline.
+  const requestTimeoutMs = Math.max(
+    holdSeconds * 1_000 + WAIT_DEADLINE_GRACE_MS,
+    Math.min(holdSeconds * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS, remainingMs + WAIT_DEADLINE_GRACE_MS),
+  );
+  return { remainingSeconds, holdSeconds, requestTimeoutMs };
+}
+
+function parseWaitChunk(result: HttpResult) {
+  if (result.status !== 200) refuse(result);
+  const parsed = taskWaitHttpResponseSchema.safeParse(result.data);
+  if (!parsed.success) invalidResponse('wait');
+  return parsed.data;
+}
+
 /**
  * Holds a client wait on the server via `POST /runs/wait` in proxy-safe bounded long-poll chunks
  * (E3 S4, spec `.ai/specs/2026-12-02-task-waits.md` Decision 3): 15 s chunks when `onHeartbeat` is
@@ -250,12 +269,7 @@ export async function waitForRuns(
       throwIfAborted(options.signal, 'wait');
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) return timedOut();
-      const remainingSeconds = Math.min(TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, Math.max(1, Math.ceil(remainingMs / 1_000)));
-      const holdSeconds = Math.min(chunkSeconds, remainingSeconds);
-      const requestTimeoutMs = Math.min(
-        holdSeconds * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS,
-        remainingMs + WAIT_DEADLINE_GRACE_MS,
-      );
+      const { remainingSeconds, holdSeconds, requestTimeoutMs } = computeWaitChunk(remainingMs, chunkSeconds);
       const chunkStart = Date.now();
       let result: HttpResult;
       try {
@@ -267,8 +281,8 @@ export async function waitForRuns(
         });
       } catch (error) {
         throwIfAborted(options.signal, 'wait');
-        if (Date.now() >= deadline) return timedOut();
-        if (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs)) return timedOut();
+        if (error instanceof TaskCliError && !error.retryable) throw error;
+        if (Date.now() >= deadline || (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs))) return timedOut();
         const next = await waitReconnectBackoff(error, deadline, consecutiveFailures, options.signal);
         if (next === 'timed-out') return timedOut();
         consecutiveFailures = next;
@@ -280,14 +294,12 @@ export async function waitForRuns(
         consecutiveFailures = next;
         continue;
       }
-      if (result.status !== 200) refuse(result);
-      const parsed = taskWaitHttpResponseSchema.safeParse(result.data);
-      if (!parsed.success) invalidResponse('wait');
+      const chunk = parseWaitChunk(result);
       consecutiveFailures = 0;
-      entries = parsed.data.runs;
-      if (parsed.data.timedOut || Date.now() >= deadline) return timedOut();
-      if (parsed.data.done) {
-        return { exitCode: waitExitCode(entries, options.mode), for: [...parsed.data.for], runs: entries, timedOut: false };
+      entries = chunk.runs;
+      if (chunk.timedOut || Date.now() >= deadline) return timedOut();
+      if (chunk.done) {
+        return { exitCode: waitExitCode(entries, options.mode), for: [...chunk.for], runs: entries, timedOut: false };
       }
     }
   } finally {

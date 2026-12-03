@@ -198,6 +198,45 @@ describe('holdTaskWait (unit)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('contains cold-read errors in microtask, foreign-interval, and hold-timer evaluations', async () => {
+    for (const trigger of ['microtask', 'foreign', 'timer'] as const) {
+      const running = makeRunRecord({ id: 'r1', status: RUN_STATUS.running });
+      const fake = makeFakeStore({ runs: { r1: running }, ownership: trigger === 'foreign' ? { r1: 'foreign' } : {} });
+      let failReads = false;
+      const baseGetRun = fake.store.getRun;
+      fake.store.getRun = (id) => { if (failReads) throw new Error('db read boom'); return baseGetRun(id); };
+      const pending = holdTaskWait(fake.store, () => true, { ids: ['r1'], mode: 'one', for: ['attention'], timeoutSeconds: 10, holdSeconds: 10 });
+      failReads = true;
+      if (trigger === 'microtask') publishRunWrite(fake.lifecycle, makeRunRecord({ id: 'r1', status: RUN_STATUS.waiting, waits: [makeHumanWait()] }), snapshotRun(running));
+      else await vi.advanceTimersByTimeAsync(trigger === 'foreign' ? FOREIGN_RECHECK_MS : 10_000);
+      expect(await pending).toEqual({ ok: false, error: 'db read boom' });
+      expect(fake.counts().active).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  it('includes usage-limit and provider-error resume timestamps in timeout attentionLabel', async () => {
+    const resumeAt = '2026-12-03T13:00:00.000Z';
+    const fake = makeFakeStore({
+      runs: {
+        u1: makeRunRecord({ id: 'u1', status: RUN_STATUS.waiting, autoResumeAt: resumeAt }),
+        p1: makeRunRecord({ id: 'p1', status: RUN_STATUS.waiting, autoResumeAt: resumeAt, autoResumeReason: 'provider-error' }),
+      },
+    });
+    const pending = holdTaskWait(fake.store, () => false, { ids: ['u1', 'p1'], mode: 'any', for: ['attention'], timeoutSeconds: 5, holdSeconds: 5 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await pending).toMatchObject({
+      ok: true,
+      response: {
+        timedOut: true,
+        runs: [
+          { id: 'u1', attention: 'none', attentionLabel: `usage limit, resumes ${resumeAt}`, matched: false },
+          { id: 'p1', attention: 'none', attentionLabel: `provider error, resumes ${resumeAt}`, matched: false },
+        ],
+      },
+    });
+  });
+
   it('waits for run.execution-ended under for: [settled] even after status becomes done', async () => {
     const running = makeRunRecord({ id: 'r1', status: RUN_STATUS.running });
     const fake = makeFakeStore({ runs: { r1: running } });

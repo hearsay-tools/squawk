@@ -534,7 +534,7 @@ async function start(cockpit: Cockpit, values: Values, task: string, print: Prin
     for: waitFor(values),
     timeoutMs: waitMs,
   });
-  const final = waited.runs[0]!;
+  const { matched: _matched, reason: _reason, ...final } = waited.runs[0]!;
   print({ ...started, ...final, for: waited.for, timedOut: waited.timedOut });
   return waited.exitCode;
 }

@@ -1,5 +1,7 @@
 import type { TaskWaitHttpEntry, TaskWaitHttpRequest, TaskWaitHttpResponse } from '@open-mercato/cezar-contract';
+import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunLifecycleSource, RunReads } from '../runs/ports.ts';
+import type { RunRecord } from '../runs/store.ts';
 import { isTaskExecutionEnded, type TaskExecutionEndedStore } from '../workflows/run/task-execution-ended.ts';
 import { combineTaskWaitMode, matchTaskWait, type TaskWaitMatchResult } from '../workflows/run/task-wait-match.ts';
 
@@ -14,7 +16,17 @@ export type HoldTaskWaitResult =
   | { ok: true; response: TaskWaitHttpResponse }
   | { ok: false; error: string };
 
-function toHttpEntry(id: string, match: TaskWaitMatchResult): TaskWaitHttpEntry {
+/** Match `task-cli/projections.ts` `attentionFields`: a usage-limit or provider-error hold names its resume instant. */
+function formatAttentionLabel(
+  run: RunRecord | undefined,
+  attention: TaskWaitHttpEntry['attention'],
+  label: string,
+): string {
+  const hold = run && attention === 'none' && label === 'usage limit' ? usageLimitHoldOf(run) : undefined;
+  return hold ? `${hold.reason === 'provider-error' ? 'provider error' : 'usage limit'}, resumes ${hold.resumeAt}` : label;
+}
+
+function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatchResult): TaskWaitHttpEntry {
   if (match.state === 'missing') {
     return { id, status: 'missing', matched: true, reason: 'deleted' };
   }
@@ -26,7 +38,7 @@ function toHttpEntry(id: string, match: TaskWaitMatchResult): TaskWaitHttpEntry 
       id,
       status: match.status,
       attention: match.attention,
-      attentionLabel: match.attentionLabel,
+      attentionLabel: formatAttentionLabel(run, match.attention, match.attentionLabel),
       matched: false,
     };
   }
@@ -38,7 +50,7 @@ function toHttpEntry(id: string, match: TaskWaitMatchResult): TaskWaitHttpEntry 
     id,
     status: match.status,
     attention: match.attention,
-    attentionLabel: match.attentionLabel,
+    attentionLabel: formatAttentionLabel(run, match.attention, match.attentionLabel),
     matched: true,
     reason: match.reason,
   };
@@ -58,7 +70,7 @@ function evaluateSnapshot(
     const executionEnded = run ? isTaskExecutionEnded(run, store, isActive) : false;
     const match = matchTaskWait({ run, unreadable, executionEnded }, request.for);
     results.push(match);
-    runs.push(toHttpEntry(id, match));
+    runs.push(toHttpEntry(id, run, match));
   }
   return { matched: combineTaskWaitMode(results, request.mode), runs };
 }
@@ -122,11 +134,20 @@ export function holdTaskWait(
       resolve(result);
     };
 
+    const safeEvaluate = (): { matched: boolean; runs: TaskWaitHttpEntry[] } | undefined => {
+      try {
+        return evaluateSnapshot(store, isActive, request);
+      } catch (error) {
+        finish({ ok: false, error: error instanceof Error ? error.message : 'task wait evaluation failed' });
+        return undefined;
+      }
+    };
+
     const recheck = () => {
       recheckQueued = false;
       if (settled) return;
-      const next = evaluateSnapshot(store, isActive, request);
-      if (next.matched) finish(buildResponse(request, next.runs, true, false));
+      const next = safeEvaluate();
+      if (next?.matched) finish(buildResponse(request, next.runs, true, false));
     };
 
     // Defer lifecycle rechecks by one microtask so synchronous multi-write transitions (such as
@@ -152,8 +173,8 @@ export function holdTaskWait(
     }
 
     holdTimer = setTimeout(() => {
-      const next = evaluateSnapshot(store, isActive, request);
-      finish(buildResponse(request, next.runs, next.matched, !next.matched && isFinalTimeout));
+      const next = safeEvaluate();
+      if (next) finish(buildResponse(request, next.runs, next.matched, !next.matched && isFinalTimeout));
     }, holdMs);
   });
 }

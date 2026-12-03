@@ -351,8 +351,10 @@ hsq task log "$id" --follow --for settled                  # streams until done/
 ```
 
 Each run in `wait` output (`{"for", "runs", "timedOut"}`, exit code computed from `matched: true`
-entries only) and `start --wait` carries `attention`, `attentionLabel`, `matched`, and `reason`
-when matched, and the top-level `for` array states which conditions were in force, so a caller
+entries only) carries `attention`, `attentionLabel`, `matched`, and `reason` when matched;
+`start --wait` keeps its started fields plus `status`, `attention`, `attentionLabel`, `for`, and
+`timedOut` (omitting `matched` and `reason`), and the top-level `for` array states which conditions
+were in force, so a caller
 can tell "parked for follow-up" (`status: waiting`, `attention: waiting`) from "finished"
 (`status: done`, `attention: none`) without knowing Squawk's status vocabulary.
 
