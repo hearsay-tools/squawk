@@ -112,7 +112,7 @@ describe('report cards', () => {
     fireEvent.click(read)
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
     // The link carries only the title the card shows, for the notice on a deleted report
-    // (hearsay-tools/squawk#4800); no return entry or scroll position, which went with #4793.
+    // (hearsay-tools/squawk#4800); no return entry or scroll position, which went with hearsay-tools/squawk#4793.
     expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'findings.html' })
   })
   it('a worker’s report goes to the worker’s report tab, and says that it leaves this task', () => {
