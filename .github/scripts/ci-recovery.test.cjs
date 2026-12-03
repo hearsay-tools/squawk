@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {parseArgs, diagnose, recoveryNotice, main} = require('./ci-recovery.cjs');
+const {parseArgs, diagnose, recoveryNotice, main, ghRequest} = require('./ci-recovery.cjs');
 
 const repo = 'hearsay-tools/squawk';
 const now = Date.parse('2026-11-11T21:10:00Z');
@@ -197,4 +197,20 @@ test('main prints the notice and reports a failed lookup', () => {
   assert.match(out[0], /no abandoned, stale-input, startup-failed or stuck-queued job/);
   assert.equal(main(['--pr', '7'], {request: () => { throw new Error('gh failed'); }, out: line => out.push(line), err: line => err.push(line)}), 1);
   assert.deepEqual(err, ['ci-recovery: gh failed']);
+});
+
+test('a job log uses the escape-sequence flag only when gh refuses without it', () => {
+  const refusing = [];
+  const newer = (file, args) => {
+    refusing.push(args);
+    if (!args.includes('--allow-escape-sequences')) throw Object.assign(new Error('Command failed'), {stderr: 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n'});
+    return 'log';
+  };
+  assert.equal(ghRequest('/repos/a/b/actions/jobs/1/logs', newer), 'log');
+  assert.deepEqual(refusing, [['api', '/repos/a/b/actions/jobs/1/logs'], ['api', '--allow-escape-sequences', '/repos/a/b/actions/jobs/1/logs']]);
+  const older = [];
+  assert.equal(ghRequest('/repos/a/b/actions/jobs/1/logs', (file, args) => { older.push(args); return 'log'; }), 'log');
+  assert.deepEqual(older, [['api', '/repos/a/b/actions/jobs/1/logs']]);
+  assert.throws(() => ghRequest('/repos/a/b/actions/jobs/1/logs', () => { throw Object.assign(new Error('HTTP 404'), {stderr: 'Not Found'}); }), /HTTP 404/);
+  assert.deepEqual(ghRequest('/repos/a/b/pulls/1', () => '{"number":1}'), {number: 1});
 });

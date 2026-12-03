@@ -159,11 +159,19 @@ function startupNotice(d) {
 
 const recoveryNotice = diagnosis => NOTICES[diagnosis.kind](diagnosis).join('\n');
 
-function ghRequest(endpoint) {
-  const log = endpoint.endsWith('/logs');
-  // Job logs hold ANSI colour codes, which gh refuses to print without this flag.
-  const body = execFileSync('gh', ['api', ...(log ? ['--allow-escape-sequences'] : []), endpoint], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
-  return log ? body : JSON.parse(body);
+const REFUSED_ESCAPES = /--allow-escape-sequences/;
+
+// Newer gh refuses a job log's ANSI colour codes without --allow-escape-sequences;
+// older gh prints them and has no such flag. Add the flag only after a refusal.
+function ghRequest(endpoint, exec = execFileSync) {
+  const run = flags => exec('gh', ['api', ...flags, endpoint], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe']});
+  if (!endpoint.endsWith('/logs')) return JSON.parse(run([]));
+  try {
+    return run([]);
+  } catch (error) {
+    if (!REFUSED_ESCAPES.test(String(error.stderr ?? ''))) throw error;
+    return run(['--allow-escape-sequences']);
+  }
 }
 
 function main(argv, {request = ghRequest, out = console.log, err = console.error} = {}) {
