@@ -299,7 +299,7 @@ export class CiWatcherSupervisor {
     const observe = (result: CiWaitResult['outcome'], extra: Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic'>> = {}) =>
       observation(wait, result, rows, { ...mergeability(metadata), ...extra });
     const queued = new QueuedCheckClock();
-    const required = new RequiredChecks(signal => reads.requiredContexts(wait, signal));
+    const required = new RequiredChecks();
     // A PR the agent does not own may conflict without ending its wait (hearsay-tools/cezarion#1425).
     const conflict = () => wait.wakeOnConflict !== false && metadata?.mergeable === 'CONFLICTING'
       ? observe('conflicting', {diagnostic: 'The pull request conflicts with its base. Inspect the PR; this observation does not authorize a repair or merge.'})
@@ -335,7 +335,7 @@ export class CiWatcherSupervisor {
         return awaitingHead() ? undefined : observe('head_changed', { observedHeadSha: seen.headSha });
       }
       headSeen = true;
-      rows = await required.mark(seen.checks, signal);
+      rows = await required.mark(seen.checks, read => reads.requiredContexts(wait, read), signal);
       signal.throwIfAborted();
       this.progress.publish(wait.id, [...rows, ...required.pendingRows()]);
       const conflicting = conflict();
