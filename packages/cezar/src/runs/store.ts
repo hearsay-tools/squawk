@@ -247,9 +247,13 @@ export class RunStore {
       commitDelegation: (patches) => this.commitDelegation(patches), applyArchived: (run, archived) => this.archive.applyArchived(run, archived),
       workerDeletionEvidence: (id) => this.workerExecutions.workerDeletionEvidence(id),
       workerResults: this.workerResults,
-      readWorkerExecution: (id) => this.workerExecutions.readWorkerExecution(id), identityPath: (id) => this.workerExecutions.identityPath(id),
-      processesPath: (id) => this.workerExecutions.processesPath(id), scopePath: (id) => this.workerExecutions.scopePath(id),
-      executionPath: (id) => this.workerExecutions.executionPath(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
+      readTaskExecution: (id) => this.taskExecutions.readTaskExecution(id),
+      readTaskExecutionState: (id) => this.taskExecutions.readTaskExecutionState(id),
+      readTaskProcesses: (id, generation) => this.taskExecutions.readTaskProcesses(id, generation),
+      taskScopeEmpty: (id) => this.taskExecutions.scopes.empty(id),
+      identityPath: (id) => this.workerExecutions.identityPath(id),
+      processesPath: (id) => this.taskExecutions.processesPath(id), scopePath: (id) => this.taskExecutions.scopePath(id),
+      executionPath: (id) => this.taskExecutions.executionPath(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
     });
     this.archive = new RunArchiveTopic(dataDir, {
       db: () => this.db, held: this.held, deleted: this.deleted, quarantined: this.quarantined, pins: this.pins,

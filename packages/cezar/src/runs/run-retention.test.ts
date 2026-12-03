@@ -1,9 +1,10 @@
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { processStartToken } from '../core/process-stat.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
 import { readPersistedRuns, seedRuns } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
@@ -154,5 +155,194 @@ describe('RunRetentionTopic.archiveSettledFamily publish re-entrancy (hearsay-to
 
     expect(persisted(rootId)?.archived).toBe(true);
     expect(persisted(workerId)).toMatchObject({ archived: false, pinned: true });
+  });
+});
+
+describe('RunRetentionTopic non-worker sidecar rules (E4 Decision 4)', () => {
+  let dataDir: string;
+  let store: RunStore;
+
+  const sidecarPath = (id: string, kind: 'identity' | 'execution' | 'processes' | 'scope') =>
+    join(dataDir, 'runs', `${id}.${kind}.json`);
+
+  const writeSidecar = (id: string, kind: 'identity' | 'execution' | 'processes' | 'scope', value: unknown, mode = 0o600) => {
+    mkdirSync(join(dataDir, 'runs'), { recursive: true });
+    const path = sidecarPath(id, kind);
+    writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value), { mode });
+    chmodSync(path, mode);
+    return path;
+  };
+
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), 'cez-run-retention-sidecars-'));
+    store = RunStore.open(dataDir);
+  });
+
+  afterEach(() => {
+    store.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('refuses deletion when a non-worker (plain or root) has an orphan .identity.json', () => {
+    const plain = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    writeSidecar(plain.id, 'identity', { kind: 'internal' });
+    expect(store.retention.canDeleteRun(plain.id)).toBe(false);
+    expect(store.retention.deleteRun(plain.id)).toBe(false);
+    expect(store.getRun(plain.id)).toBeDefined();
+
+    const root = store.createRun({ title: 'root', workflow: 'quick-task', task: 'root work', steps: [] });
+    store.commitDelegation([{ id: root.id, delegation: { role: 'root', permissions: ['spawn'], receipts: [] } }]);
+    writeSidecar(root.id, 'identity', { kind: 'internal' });
+    expect(store.retention.canDeleteRun(root.id)).toBe(false);
+    expect(store.retention.deleteRun(root.id)).toBe(false);
+    expect(store.getRun(root.id)).toBeDefined();
+  });
+
+  it('refuses plain-task deletion while .execution.json is non-complete, unreadable, or wrongly permissioned', () => {
+    const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    const generation = randomUUID();
+
+    writeSidecar(run.id, 'execution', { generation, phase: 'starting' });
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+
+    writeSidecar(run.id, 'execution', { generation, phase: 'queued' });
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+
+    writeSidecar(run.id, 'execution', '{corrupt');
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+
+    writeSidecar(run.id, 'execution', { generation, phase: 'complete' }, 0o644);
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+  });
+
+  it('refuses plain-task deletion when scope is non-empty/unreadable or .processes.json is live/unreadable', () => {
+    const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    const generation = randomUUID();
+    const token = processStartToken(process.pid);
+    writeSidecar(run.id, 'execution', { generation, phase: 'complete' });
+
+    // Non-empty scope (current process recorded without pgid so startToken check matches on all POSIX hosts)
+    if (token !== undefined) {
+      writeSidecar(run.id, 'scope', { workerId: run.id, cgroups: [], jobs: [], groups: [{ pid: process.pid, startToken: token }] });
+      expect(store.retention.canDeleteRun(run.id)).toBe(false);
+      expect(store.retention.deleteRun(run.id)).toBe(false);
+    }
+
+    // Unreadable scope
+    writeSidecar(run.id, 'scope', '{corrupt');
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+
+    // Empty scope, but unreadable / mismatched .processes.json
+    writeSidecar(run.id, 'scope', { workerId: run.id, cgroups: [], jobs: [], groups: [] });
+    writeSidecar(run.id, 'processes', '{corrupt');
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+
+    writeSidecar(run.id, 'processes', {
+      generation: randomUUID(),
+      controller: { pid: process.pid, ...(token === undefined ? {} : { startToken: token }) },
+      processes: [],
+    });
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+
+    // Live recorded process in .processes.json
+    if (token !== undefined) {
+      writeSidecar(run.id, 'processes', {
+        generation,
+        controller: { pid: process.pid, startToken: token },
+        processes: [{ pid: process.pid, startToken: token }],
+      });
+      expect(store.retention.canDeleteRun(run.id)).toBe(false);
+      expect(store.retention.deleteRun(run.id)).toBe(false);
+    }
+  });
+
+  it('allows plain-task deletion with complete .execution.json, safe .processes.json, and empty scope, and deletes all three sidecars on flush', () => {
+    const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    const generation = randomUUID();
+    const token = processStartToken(process.pid);
+    writeSidecar(run.id, 'execution', { generation, phase: 'complete' });
+    writeSidecar(run.id, 'processes', {
+      generation,
+      controller: { pid: process.pid, ...(token === undefined ? {} : { startToken: token }) },
+      processes: [],
+    });
+    writeSidecar(run.id, 'scope', { workerId: run.id, cgroups: [], jobs: [], groups: [] });
+
+    expect(store.retention.canDeleteRun(run.id)).toBe(true);
+    expect(store.retention.deleteRun(run.id)).toBe(true);
+    store.persistence.flush();
+
+    expect(store.getRun(run.id)).toBeUndefined();
+    expect(existsSync(sidecarPath(run.id, 'execution'))).toBe(false);
+    expect(existsSync(sidecarPath(run.id, 'processes'))).toBe(false);
+    expect(existsSync(sidecarPath(run.id, 'scope'))).toBe(false);
+  });
+
+  it('allows deletion when .execution.json is absent and scope is empty, and removes empty .scope.json', () => {
+    const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    writeSidecar(run.id, 'scope', '{corrupt');
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+
+    writeSidecar(run.id, 'scope', { workerId: run.id, cgroups: [], jobs: [], groups: [] });
+    expect(store.retention.canDeleteRun(run.id)).toBe(true);
+    expect(store.retention.deleteRun(run.id)).toBe(true);
+    store.persistence.flush();
+
+    expect(existsSync(sidecarPath(run.id, 'scope'))).toBe(false);
+  });
+
+  it('checks and deletes .execution.json, .processes.json, and .scope.json in deleteDelegatedRun for role === root', () => {
+    const root = store.createRun({ title: 'root', workflow: 'quick-task', task: 'root work', steps: [] });
+    store.commitDelegation([{ id: root.id, delegation: { role: 'root', permissions: ['spawn'], receipts: [] } }]);
+    const generation = randomUUID();
+    const token = processStartToken(process.pid);
+
+    writeSidecar(root.id, 'execution', { generation, phase: 'starting' });
+    expect(store.retention.canDeleteRun(root.id)).toBe(false);
+    expect(store.retention.deleteRun(root.id)).toBe(false);
+
+    writeSidecar(root.id, 'execution', { generation, phase: 'complete' });
+    writeSidecar(root.id, 'processes', {
+      generation,
+      controller: { pid: process.pid, ...(token === undefined ? {} : { startToken: token }) },
+      processes: [],
+    });
+    writeSidecar(root.id, 'scope', { workerId: root.id, cgroups: [], jobs: [], groups: [] });
+
+    expect(store.retention.canDeleteRun(root.id)).toBe(true);
+    expect(store.retention.deleteRun(root.id)).toBe(true);
+
+    expect(store.getRun(root.id)).toBeUndefined();
+    expect(existsSync(sidecarPath(root.id, 'execution'))).toBe(false);
+    expect(existsSync(sidecarPath(root.id, 'processes'))).toBe(false);
+    expect(existsSync(sidecarPath(root.id, 'scope'))).toBe(false);
+  });
+
+  it('deletes legacy non-UUID plain runs without failing UUID sidecar checks', () => {
+    store.close();
+    seedRuns(dataDir, [{
+      id: 'legacy-plain',
+      title: 'legacy',
+      workflow: 'quick-task',
+      task: 'legacy task',
+      status: RUN_STATUS.done,
+      createdAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+    }]);
+    store = RunStore.open(dataDir);
+
+    expect(store.retention.canDeleteRun('legacy-plain')).toBe(true);
+    expect(store.retention.deleteRun('legacy-plain')).toBe(true);
+    store.persistence.flush();
+    expect(store.getRun('legacy-plain')).toBeUndefined();
   });
 });
