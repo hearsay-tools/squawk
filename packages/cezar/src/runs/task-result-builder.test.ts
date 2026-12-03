@@ -77,6 +77,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       baseBranch: 'main',
       startedAt: '2026-12-01T10:00:00.000Z',
     });
+    // The settled run leaves memory at the save, so every read below decodes its runs.db row.
+    store.persistence.flush();
     writeFileSync(join(wt.path, 'feature.ts'), 'export const answer = 42;\n');
     execFileSync('git', ['add', 'feature.ts'], { cwd: wt.path });
     execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'add feature'], { cwd: wt.path });
