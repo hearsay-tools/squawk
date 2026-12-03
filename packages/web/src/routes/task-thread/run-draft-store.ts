@@ -16,6 +16,8 @@ interface Slot<T> {
 export interface RunDraftStore<T> {
   /** The draft of `key` in this run, or the empty draft when the slot holds another key. */
   read: (runId: string, key: string) => T
+  /** The key the run's slot holds, if any. */
+  key: (runId: string) => string | undefined
   /** Replace the slot with `key`'s next draft; the draft of another key in the slot is dropped. */
   write: (runId: string, key: string, update: (previous: T) => T) => void
   /** Drop the run's slot when it holds `key`. */
@@ -40,6 +42,7 @@ export function createRunDraftStore<T>(empty: T, unsent: (value: T) => boolean):
   }
   return {
     read,
+    key: (runId) => slots.get(runId)?.key,
     write: (runId, key, update) => {
       const previous = read(runId, key)
       const value = update(previous)

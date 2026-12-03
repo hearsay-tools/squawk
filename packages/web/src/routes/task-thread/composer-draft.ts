@@ -16,5 +16,10 @@ export function useComposerDraft(runId: string) {
   const snapshot = () => store.read(runId, TEXT_KEY)
   const text = useSyncExternalStore(store.subscribe, snapshot, snapshot)
   const setText = useCallback((next: string) => store.write(runId, TEXT_KEY, () => next), [store, runId])
-  return { text, setText }
+  /** After a send succeeds: clear the text unless it changed meanwhile. The composer does this
+   *  itself only while it is mounted; Session may unmount while the send is in flight. */
+  const clearSent = useCallback((sent: string) => {
+    store.write(runId, TEXT_KEY, (current) => (current.trim() === sent.trim() ? '' : current))
+  }, [store, runId])
+  return { text, setText, clearSent }
 }

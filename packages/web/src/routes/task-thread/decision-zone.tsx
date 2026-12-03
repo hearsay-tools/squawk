@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { AskCard, type AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
-import { useAnswerDraft, type AskMode } from './answer-draft'
+import { useAnswerDraft, useDropAnsweredDraft, type AskMode } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
 import { useComposerDraft } from './composer-draft'
 import type { useContinueAction } from './follow-up-engine'
@@ -139,6 +139,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   // The pinned question's answer draft holds its mode, so the composer below follows the card.
   const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
+  useDropAnsweredDraft(run.id, thread)
   const [composerPending, setComposerPending] = useState(false)
 
   const {
@@ -433,7 +434,10 @@ function ThreadComposer(props: ThreadComposerProps) {
       pendingLabel={delivery.pendingLabel}
       failureHint="Your draft is kept. Check the task status and connection, then retry."
       sessionControls={!hasPendingAsk && continuable ? continueAction.pills : undefined}
-      onSubmit={delivery.onSubmit}
+      onSubmit={async (text, images) => {
+        await delivery.onSubmit(text, images)
+        draft.clearSent(text)
+      }}
       disabled={delivery.disabled}
       disabledReason={delivery.disabledReason}
       footerEnd={
