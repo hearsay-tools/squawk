@@ -12,7 +12,9 @@ import { cn } from '@/lib/utils'
 
 import { AskCard, type AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
+import { useAnswerDraft, type AskMode } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
+import { useComposerDraft } from './composer-draft'
 import type { useContinueAction } from './follow-up-engine'
 import { showsReviewGate } from './review-gate'
 import { offersComposerFinish, runActionFlags } from './run-actions'
@@ -85,21 +87,20 @@ function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null
 function resolveDecisionZoneView({
   pinnedAskId,
   run,
-  askModeState,
+  askMode,
   replyPending,
   composerPending,
   folded,
 }: {
   pinnedAskId: string | undefined
   run: Pick<ApiRun, 'status' | 'waits'>
-  askModeState: { askId: string | undefined; mode: 'options' | 'reply' }
+  askMode: AskMode
   replyPending: boolean
   composerPending: boolean
   folded: boolean
 }) {
   const hasPendingAsk = pinnedAskId !== undefined
   const isReviewGate = showsReviewGate(run, hasPendingAsk)
-  const askMode: 'options' | 'reply' = askModeState.askId === pinnedAskId ? askModeState.mode : 'options'
   const unifiedReplyActive = hasPendingAsk && askMode === 'reply' && !folded
   // A folded card hides the reply field too; it stays mounted, so its draft is kept.
   const composerHidden = isReviewGate || (hasPendingAsk && (askMode === 'options' || folded))
@@ -108,7 +109,6 @@ function resolveDecisionZoneView({
   return {
     hasPendingAsk,
     isReviewGate,
-    askMode,
     decisionMode,
     unifiedReplyActive,
     composerHidden,
@@ -137,17 +137,13 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const workersLive = useWorkersLive(run)
   const canStop = runActionFlags(run, workersLive).cancel
 
-  const [askModeState, setAskModeState] = useState<{ askId: string | undefined; mode: 'options' | 'reply' }>({
-    askId: pinnedAsk?.id,
-    mode: 'options',
-  })
+  // The pinned question's answer draft holds its mode, so the composer below follows the card.
+  const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
   const [composerPending, setComposerPending] = useState(false)
-  const setAskMode = (mode: 'options' | 'reply') => setAskModeState({ askId: pinnedAsk?.id, mode })
 
   const {
     hasPendingAsk,
     isReviewGate,
-    askMode,
     decisionMode,
     unifiedReplyActive,
     composerHidden,
@@ -155,7 +151,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   } = resolveDecisionZoneView({
     pinnedAskId: pinnedAsk?.id,
     run,
-    askModeState,
+    askMode,
     replyPending: reply.isPending,
     composerPending,
     folded: fold.folded,
@@ -213,8 +209,6 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             ask={{ ...pinnedAsk, placement: 'pinned' }}
             run={run}
             surface="decision-zone"
-            mode={askMode}
-            onModeChange={setAskMode}
             hideReplyBody
             delivery={reply}
             onShowOrigin={onShowOrigin}
@@ -415,10 +409,15 @@ function ThreadComposer(props: ThreadComposerProps) {
   const phone = !useIsDesktop()
   const delivery = resolveComposerDelivery(props, phone)
   const allowEmpty = !hasPendingAsk && continuable && !needsAnswer
+  // The task's composer text outlives Session, so the Question view's reply field shows it too.
+  const draft = useComposerDraft(run.id)
 
   return (
     <Composer
       {...threadSkillContext(run, continuable, continueAction)}
+      value={draft.text}
+      onValueChange={draft.setText}
+      draftPersisted
       onPendingChange={onComposerPendingChange}
       onStop={canStop ? stopAction.stop : undefined}
       onFinish={
