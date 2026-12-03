@@ -144,7 +144,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const disk = before.map(record => record.id === settles.id ? after.find(next => next.id === settles.id)! : record);
     expect(disk.find(record => record.id === p.id)).toMatchObject({ waits: expect.arrayContaining([expect.objectContaining({ id: observed.id, phase: WAIT_PHASE.open })]) });
     const deadlineClock = observationClock(delay => delay !== undefined && delay > 0 &&
-      /\bat (?:[^ (\n]+\.)?armSupervisedDeadline \(/.test(new Error().stack ?? ''));
+      /\bat (?:[^ (\n]+\.)?armFamilyWaitDeadline \(/.test(new Error().stack ?? ''));
     await restart(false, disk);
     expect(entryOf(p.id, deadline.id)).toMatchObject({ phase: WAIT_PHASE.open, deadline: deadline.deadline });
     await until(() => settledOf(p.id, observed.id)?.phase === 'delivered');

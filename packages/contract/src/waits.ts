@@ -681,7 +681,9 @@ export function workerWaitEntryToLegacy(entry: DeadlinedTaskWaitEntry | Deadline
     id: entry.id,
     workerIds: entry.ids,
     deadline: entry.deadline,
-    mode: entry.mode,
+    // An upgraded legacy wait with no stored mode defaulted to 'any' on decode; the legacy shape had none.
+    ...(entry.turnId === 'upgraded' && entry.mode === 'any' && revisions.length === 0 ? {} : { mode: entry.mode }),
+    // An upgraded wait that never recorded revisions carries an empty list; the legacy shape had none.
     ...(revisions.length ? { revisions } : {}),
     ...(reason === undefined ? {} : { reason }),
     phase: entry.phase === 'open' ? 'registered' : 'wake-pending',
