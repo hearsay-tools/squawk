@@ -85,6 +85,10 @@ export class WorkerCleanup {
     this.unsubscribe = project.store.lifecycle.subscribe({
       'run.created': ({ run }) => this.onRun(project.store.getRun(run.id) ?? run),
       'run.updated': ({ run, source }) => this.onRun(source === 'conflict' ? run : project.store.getRun(run.id) ?? run),
+      'run.execution-ended': ({ runId, run }) => {
+        const current = project.store.getRun(runId) ?? run;
+        if (current) this.onRun(current);
+      },
     });
   }
 

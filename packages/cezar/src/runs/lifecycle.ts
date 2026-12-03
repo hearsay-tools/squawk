@@ -10,10 +10,20 @@
  * a listener is delivered at once, before the outer delivery continues, as `EventEmitter` does.
  * There is no replay: a listener gets no current runs when it subscribes.
  */
-import type { RunStatus } from '@open-mercato/cezar-contract';
+import type { Attention, RunStatus, WaitingOn, WebhookTrigger } from '@open-mercato/cezar-contract';
+import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import { asksQuestion, resolveWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunExitId } from './run-exits.ts';
 import type { CommitSource } from './run-persistence.ts';
 import type { RunEvent, RunRecord } from './store.ts';
+
+/** Derived attention facts snapshotted once per run write (E3 S1). */
+export interface AttentionSnapshot {
+  attention: Attention;
+  waitingOnKind: WaitingOn['kind'] | undefined;
+  webhookState: WebhookTrigger | undefined;
+  asksQuestion: boolean;
+}
 
 /** Why a `run.updated` fired beside the write itself: today's `CommitSource`, or `conflict` when
  *  another writer's row replaced the record. */
@@ -36,6 +46,26 @@ export interface RunLifecycleEvents {
   /** Follows the `run.updated` of the same write, with the same `run`; `from` and `to` are this
    *  write's. */
   'run.status-changed': { run: RunRecord; exit: RunStatusCause; from: RunStatus; to: RunStatus };
+  /** Follows `run.updated` (and `run.status-changed`) on an update when the attention rung,
+   *  webhook state, or `asksQuestion` changed; never on `run.created` or `live-release`. */
+  'run.attention-changed': {
+    run: RunRecord;
+    before: Readonly<RunRecord>;
+    previous: AttentionSnapshot;
+    current: AttentionSnapshot;
+    source?: RunUpdateSource;
+  };
+  /** Published once per execution end, after worker private completion proof commits or after a
+   *  non-worker task's final autosave and `executionEnded` marker write. */
+  'run.execution-ended': {
+    runId: string;
+    run: RunRecord | undefined;
+    revision: number;
+    status: RunStatus | undefined;
+    /** True when execution ended and run.status is review, done, failed, or cancelled. */
+    settled: boolean;
+    generation?: string | undefined;
+  };
   'run.deleted': { runId: string };
   'run.event': { runId: string; event: RunEvent };
   'store.closed': Record<string, never>;
@@ -88,21 +118,42 @@ export function snapshotRun(run: RunRecord | undefined): Readonly<RunRecord> | u
   return run && Object.freeze({ ...run });
 }
 
+/** Derive the canonical attention snapshot of `run` once at the write boundary. */
+export function deriveAttentionSnapshot(run: Readonly<RunRecord>): AttentionSnapshot {
+  const attention = deriveAttention(run);
+  const waitingOnKind = resolveWaitingOn(run)?.kind;
+  const webhookState = deriveWebhookState(run);
+  return { attention, waitingOnKind, webhookState, asksQuestion: asksQuestion(run) };
+}
+
+function attentionSnapshotChanged(previous: AttentionSnapshot, current: AttentionSnapshot): boolean {
+  return previous.attention.rung !== current.attention.rung
+    || previous.webhookState !== current.webhookState
+    || previous.asksQuestion !== current.asksQuestion;
+}
+
 /**
  * Publish one record write: `run.created` when there was no record before it, else `run.updated`,
- * then `run.status-changed` when the status moved. `exit` is the exit the write applied; a status
- * no exit wrote is a `patch`.
+ * then `run.status-changed` when the status moved, then `run.attention-changed` when the derived
+ * attention snapshot changed (never on `live-release`). `exit` is the exit the write applied; a
+ * status no exit wrote is a `patch`.
  */
 export function publishRunWrite(lifecycle: RunLifecycle, run: RunRecord, before: Readonly<RunRecord> | undefined,
   source?: RunUpdateSource, exit?: RunExitId): void {
   if (!before) { lifecycle.publish('run.created', { run }); return; }
-  // `to` is read before any listener runs: a nested write may change a held record, and publishes
-  // its own change.
+  // `to` and the attention snapshots are read before any listener runs: a nested write may change
+  // a held record, and publishes its own change.
   const to = run.status;
+  const previous = source === 'live-release' ? undefined : deriveAttentionSnapshot(before);
+  const current = source === 'live-release' ? undefined : deriveAttentionSnapshot(run);
   lifecycle.publish('run.updated', { run, before, ...(source ? { source } : {}) });
-  if (before.status === to) return;
-  const cause = source === 'conflict' ? 'conflict' : exit ?? 'patch';
-  lifecycle.publish('run.status-changed', { run, exit: cause, from: before.status, to });
+  if (before.status !== to) {
+    const cause = source === 'conflict' ? 'conflict' : exit ?? 'patch';
+    lifecycle.publish('run.status-changed', { run, exit: cause, from: before.status, to });
+  }
+  if (previous && current && attentionSnapshotChanged(previous, current)) {
+    lifecycle.publish('run.attention-changed', { run, before, previous, current, ...(source ? { source } : {}) });
+  }
 }
 
 function runIdOf(payload: unknown): string | undefined {

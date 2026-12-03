@@ -31,7 +31,6 @@ import type { WorktreeAutosave } from './worktree-autosave.ts';
 import type { RunLine } from './run-line.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import type { WorkerExecutions } from './worker-executions.ts';
-import { settledRunFamilies } from '../../delegation/conversations.ts';
 
 interface RunSettlementHost {
   active: Map<string, ActiveRun>;
@@ -48,7 +47,6 @@ interface RunSettlementHost {
   preserveRunAfterDisposal(id: string, state: ActiveRun): boolean;
   isDisposedDelegatedRun(id: string): boolean;
   queueWaitWake(id: string): void;
-  reconcileWorkerWaits(id?: string): void;
   releaseSlot(): void;
   workerScratchCleanup: WorkerScratchCleanup;
   hasClaim(id: string): boolean;
@@ -548,17 +546,6 @@ export class RunSettlement {
     this.host.forgetExecutionMemory(runId);
   }
 
-  /** Closed-session success may have parked a completion wait without a live wire. The global
-   *  pass covers the families still in memory (#779); this run's own family may have just left
-   *  the live set with it, so it is reconciled by name first. */
-  private reconcileSettledFamilies(runId: string): void {
-    const settled = this.context.store.getRun(runId);
-    if (!settled?.delegation) return;
-    for (const id of settledRunFamilies(this.context.store, settled)) this.host.reconcileWorkerWaits(id);
-    // Then every other family still in memory (hearsay-tools/cezarion#779).
-    this.host.reconcileWorkerWaits();
-  }
-
   afterDropActive(runId: string): void {
     this.afterSessionClosed(runId);
     if (this.host.isDisposedDelegatedRun(runId)) return; // teardown above, no autonomous durable side effects
@@ -575,7 +562,6 @@ export class RunSettlement {
     // left a window — measured as exactly one extra task — where the queue saw a free slot and
     // an account that looked healthy, and started work that was already doomed.
     this.autoResumeScheduler.armHeldResume(runId);
-    this.reconcileSettledFamilies(runId);
     try {
       this.workerQuestions.noticeParkedWorker(runId);
     } catch (err) {

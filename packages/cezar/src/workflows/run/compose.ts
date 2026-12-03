@@ -160,6 +160,7 @@ export interface FacadeHost {
   continueRun(runId: string, opts?: ContinueRunOptions, deferForCapacity?: boolean, conversation?: Parameters<RunWrites['commitWorkerContinuation']>[4]): { ok: boolean; error?: string };
   recover(familyRootId?: string): Promise<void>;
   dropActive(runId: string): void;
+  finishNonWorkerExecution(runId: string): void;
   runContinuation(runId: string, stepId: string, sessionId: string | undefined, backend: string, prompt: string, images?: PastedContent[], persistedImages?: ContentBlock[], persistedAttachments?: PersistedAttachment[]): Promise<void>;
   startRun(workflow: WorkflowDef, input: StartRunInput, clientRequest?: { id: string; hash: string }): RunRecord;
   execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt?: number): Promise<void>;
@@ -447,6 +448,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       settleRequestedRootFinish: (...args) => modules.runFinish.settleRequestedRootFinish(...args),
       settleSuccess: (...args) => modules.runSettlement.settleSuccess(...args),
       reconcileWorkerWaits: (...args) => host.reconcileWorkerWaits(...args),
+      finishNonWorkerExecution: (...args) => host.finishNonWorkerExecution(...args),
       pump: (...args) => modules.line.pump(...args),
       recover: (...args) => host.recover(...args),
     }, RESTART_CONTINUATION_PROMPT);
@@ -457,7 +459,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     isActive: id => host.isActive(id), move: (...args) => host.move(...args),
     recoveringRun: run => modules.recovery.recoveringRun(run),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
-    reconcileWorkerWaits: id => host.reconcileWorkerWaits(id), releaseSlot: () => modules.line.releaseSlot(),
+    releaseSlot: () => modules.line.releaseSlot(),
     parkForUser: (id, state, step) => modules.turnSettler.parkForUser(id, state, step), armIdleTimer: (id, state) => modules.turnSettler.armIdleTimer(id, state),
     flushAgentInputs: id => modules.inputDelivery.flushAgentInputs(id), answerRoutedQuestion: (id, flush) => modules.inputDelivery.answerRoutedQuestion(id, flush),
     queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id), retryWaitAdmission: id => modules.retries.retryWaitAdmission(id),
@@ -486,7 +488,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       closingWakeDecision: (id, holds, cancelled, error) => modules.wakeAdmission.closingWakeDecision(id, holds, cancelled, error),
       cleanCloseFailsDelivery: (id, state) => modules.wakeAdmission.cleanCloseFailsDelivery(id, state), preserveRunAfterDisposal: (id, state) => preserveRunAfterDisposal(context.store, () => context.disposed(), id, state),
       isDisposedDelegatedRun: id => isDisposedDelegatedRun(context.store, () => context.disposed(), id), queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id),
-      reconcileWorkerWaits: id => host.reconcileWorkerWaits(id), releaseSlot: () => modules.line.releaseSlot(),
+      releaseSlot: () => modules.line.releaseSlot(),
       workerScratchCleanup: modules.workerScratchCleanup, hasClaim: id => modules.claims.has(id),
       autosaveCleanupBlocker: id => host.autosaveCleanupBlocker(id),
       claimWorktreeReclaim: id => host.claimWorktreeReclaim(id), preview: host.preview,

@@ -49,6 +49,7 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   result: contractRunRecordSchema.shape.result.catch(undefined),
   executionRevision: contractRunRecordSchema.shape.executionRevision.catch(undefined),
   executionStartSeq: contractRunRecordSchema.shape.executionStartSeq.catch(undefined),
+  executionEnded: contractRunRecordSchema.shape.executionEnded.catch(undefined),
   workerAcknowledgements: z.preprocess((value) => Array.isArray(value)
     ? value.flatMap((entry) => {
         const parsed = workerAcknowledgementSchema.safeParse(entry);

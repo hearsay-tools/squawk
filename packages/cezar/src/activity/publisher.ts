@@ -104,7 +104,7 @@ export function createActivityPublisher(scope: ActivityScope, deps: ActivityPubl
       // first check empties the list, and that change must count.
       run.foreignSeen.set(projectId, claimsKey(store.claims.listForeignClaimedRunIds()));
       const onChange = () => schedule(run);
-      const unsubscribe = store.lifecycle.subscribe({ 'run.created': onChange, 'run.updated': onChange, 'run.deleted': onChange });
+      const unsubscribe = store.lifecycle.subscribe({ 'run.created': onChange, 'run.updated': onChange, 'run.execution-ended': onChange, 'run.deleted': onChange });
       run.stores.set(store, { projectId, dataDir, unsubscribe });
     }
   };

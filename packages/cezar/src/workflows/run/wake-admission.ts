@@ -7,12 +7,10 @@ import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunOutcome } from '../../runs/outcome-commit.ts';
-import { rootsAwaitingPeer } from '../../delegation/conversations.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitResultText } from '../waits.ts';
-import { runsAwaitingPeer } from '../wait-scope.ts';
 import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -39,7 +37,7 @@ interface WakeAdmissionHost {
   isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch, call?: ExitCall): unknown;
   recoveringRun(run: RunRecord | string | undefined): boolean;
   continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
-  reconcileWorkerWaits(id?: string): void; releaseSlot(): void;
+  releaseSlot(): void;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
   armIdleTimer(id: string, state: ActiveRun): void; flushAgentInputs(id: string): void;
   answerRoutedQuestion(id: string, flush: boolean): void; queueWaitWake(id: string): void;
@@ -383,11 +381,6 @@ export class WakeAdmission {
   /** A deleted run's row is gone with its waits; only what they armed in memory is left. */
   readonly onRunDeleted = (runId: string): void => {
     this.host.waitEngine.forgetRun(runId);
-    if (!this.context.disposed()) this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(runId, () => this.context.store.queries.listRuns()));
-    // A peer's open requests to the deleted run settle `deleted` (spec 2026-10-27 § 5): each ledger
-    // that holds one is reconciled, live or settled.
-    if (this.context.disposed()) return;
-    try { for (const id of rootsAwaitingPeer(this.context.store, runId)) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
   };
 
   /** A lost runner boundary requeues the wake and ends this pass instead of spinning. */

@@ -5,7 +5,6 @@ import { z } from 'zod';
 import type { DelegationState } from '@open-mercato/cezar-contract';
 import { startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import { agentTmpDirMayExist, agentTmpDirOwnershipProven } from '../runs/agent-tmpdir.ts';
-import { snapshotRun } from '../runs/lifecycle.ts';
 import type { WorkerExecutionRecords, WorkerExecutions } from '../runs/ports.ts';
 import { deletionRefusal } from '../runs/removal-slots.ts';
 import type { RunRecord } from '../runs/store.ts';
@@ -204,8 +203,7 @@ export class WorkerExecutionsTopic implements WorkerExecutions, WorkerExecutionR
           resourceId: run.delegation.workspace.resourceId, path: run.delegation.workspace.path } } : {}) });
       // The earlier index event cannot attest exit: subscribers must observe the
       // durable private proof before a terminal worker can satisfy a lifecycle wait.
-      const settled = this.state.peek(id)!;
-      this.state.published.publish('run.updated', { run: settled, before: snapshotRun(settled) });
+      this.state.publishExecutionEnded(id, { generation });
       return true;
     } catch { return false; }
   }

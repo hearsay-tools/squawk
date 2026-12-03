@@ -22,6 +22,7 @@ export interface WorkerExecutionsState {
   writeDir(id: string): string;
   sourceDataDir(id: string): string;
   commitIndex(input: ReadonlyMap<string, RunRecord | null>): void;
+  publishExecutionEnded(id: string, opts?: { generation?: string | undefined }): void;
   readonly published: RunLifecycle;
   readonly workerResults: WorkerResults;
 }

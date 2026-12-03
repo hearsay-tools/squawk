@@ -5,18 +5,20 @@ import { runsAwaitingPeer } from '../wait-scope.ts';
 import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { CommitSource } from '../../runs/run-persistence.ts';
+import type { RunLifecycleEvents } from '../../runs/lifecycle.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { WorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { RequestOutcome } from '@open-mercato/cezar-contract';
 import { historyDeletionPending, executionBlockedByRootFinish } from './run-guards.ts';
 import { repairFailedRootFinish } from '../completion-policy.ts';
-import { reconcileConversationState, projectConversationEvents, settledRunFamilies } from '../../delegation/conversations.ts';
+import { reconcileConversationState, projectConversationEvents, rootsAwaitingPeer, settledRunFamilies } from '../../delegation/conversations.ts';
 import { reconcileWorkerEntry } from '../../delegation/wait.ts';
 import { workerOutcome } from '../../runs/delegation-state.ts';
 import { workerOutcomeKey } from '../../runs/transcript-facts.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/supervised.ts';
 import { familyRecordOf, isFamilyRecord, receiptsOf } from '../../runs/task-rights.ts';
+import { isTaskExecutionEnded } from './task-execution-ended.ts';
 
 interface FamilyReconcilerHost {
   reapTerminalScratch(id: string): void;
@@ -52,6 +54,42 @@ export class FamilyReconciler {
       for (const id of settledRunFamilies(this.context.store, run)) this.host.reconcileWorkerWaits(id);
     }
     this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(run, () => this.context.store.queries.listRuns())); // never in recovery: an interrupted peer fails, then continues
+  };
+
+  readonly onExecutionEnded = ({ runId, run }: RunLifecycleEvents['run.execution-ended']): void => {
+    if (this.context.disposed()) return;
+    const current = this.context.store.getRun(runId) ?? run;
+    if (!current) return;
+    if (this.host.recoveringRun(current)) {
+      this.deferredReaps.add(runId);
+      return;
+    }
+    try {
+      this.host.reapTerminalScratch(runId);
+    } catch (err) {
+      console.warn(`[hsq] terminal scratch reap failed for ${runId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (current.delegation && current.delegation.role !== 'invalid') {
+      const reconciled = new Set<string>();
+      for (const id of settledRunFamilies(this.context.store, current)) {
+        reconciled.add(id);
+        this.host.reconcileWorkerWaits(id);
+      }
+      // Then every other family still in memory (hearsay-tools/cezarion#779), skipping families
+      // already reconciled above so a failed checkpoint retries via its timer instead of firing twice.
+      for (const rootId of this.liveFamilyRootIds()) {
+        if (!reconciled.has(rootId)) this.host.reconcileWorkerWaits(rootId);
+      }
+    }
+    this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(current, () => this.context.store.queries.listRuns()));
+  };
+
+  readonly onRunDeleted = (runId: string): void => {
+    if (this.context.disposed()) return;
+    this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(runId, () => this.context.store.queries.listRuns()));
+    // A peer's open requests to the deleted run settle `deleted` (spec 2026-10-27 § 5): each ledger
+    // that holds one is reconciled, live or settled.
+    try { for (const id of rootsAwaitingPeer(this.context.store, runId)) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
   };
 
   /** Runs whose scratch reap waits for the recovery that holds them. */
@@ -90,7 +128,7 @@ export class FamilyReconciler {
     for (const root of family) {
       if (root.delegation?.role !== 'root' || !root.delegation.conversation) continue;
       const next = reconcileConversationState(root, (id) => this.context.store.getRun(id), now, run =>
-        run.delegation?.role === 'worker' ? this.context.store.workerExecutions.readWorkerExecution(run.id)?.phase === 'complete' : !this.host.isActive(run.id), id => this.context.store.isUnreadable(id));
+        isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)), id => this.context.store.isUnreadable(id));
       if (next && next !== root.delegation.conversation) this.context.store.commitConversation(root.id, next);
       projectConversationEvents(this.context.store, this.context.store.getRun(root.id)!);
       this.host.retireSettledQuestions(root.id);
@@ -122,15 +160,20 @@ export class FamilyReconciler {
     return [...(root ? [root] : []), ...this.context.store.queries.listWorkersOf(rootId)];
   }
 
-  /** Every member of every family with a live member, each once: the families the store holds
-   *  in memory (#779), which is where every delegation sweep that is not about one family looks. */
-  liveFamilyMembers(): RunRecord[] {
+  /** Family roots with at least one member held in memory (hearsay-tools/cezarion#779). */
+  private liveFamilyRootIds(): Set<string> {
     const roots = new Set<string>();
     for (const run of this.context.store.queries.listRuns()) {
       if (run.delegation?.role === 'root') roots.add(run.id);
       else if (run.delegation?.role === 'worker') roots.add(run.delegation.parentRunId);
     }
-    return [...roots].flatMap(rootId => this.familyMembers(rootId));
+    return roots;
+  }
+
+  /** Every member of every family with a live member, each once: the families the store holds
+   *  in memory (#779), which is where every delegation sweep that is not about one family looks. */
+  liveFamilyMembers(): RunRecord[] {
+    return [...this.liveFamilyRootIds()].flatMap(rootId => this.familyMembers(rootId));
   }
 
   /**

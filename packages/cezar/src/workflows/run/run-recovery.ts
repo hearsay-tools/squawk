@@ -20,6 +20,7 @@ import { familyOf, rootFinishRequested } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
+import { isTerminalStatus } from './task-execution-ended.ts';
 
 interface RunRecoveryHost {
   waitEngine: WaitEngine;
@@ -36,6 +37,7 @@ interface RunRecoveryHost {
   queueWaitWake(id: string): void; owesWake(run: RunRecord): boolean;
   settleOrphanedWorkerExecution(id: string): boolean; settleRequestedRootFinish(id: string): Promise<void>;
   settleSuccess(id: string): Promise<void>; reconcileWorkerWaits(family?: string): void;
+  finishNonWorkerExecution(id: string): void;
   pump(): Promise<void>; recover(family?: string): Promise<void>;
 }
 
@@ -78,6 +80,7 @@ export class RunRecovery {
     let settled!: () => void;
     this.recoveryInFlight = new Promise<void>((resolve) => { settled = resolve; });
     const inScope = (run: RunRecord) => familyRootId === undefined || familyOf(run) === familyRootId;
+    let recoveredNonWorkerIds: string[] = [];
     try {
     this.familyReconciler.setRecoveryFactsPending(true);
     await this.context.store.transcriptFacts.prepareRecoveryFacts(familyRootId);
@@ -106,6 +109,7 @@ export class RunRecovery {
       .queries.listRuns()
       .filter((r) => inScope(r) && ['queued', 'waiting', 'running'].includes(r.status))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    recoveredNonWorkerIds = live.filter((r) => r.delegation?.role !== 'worker').map((r) => r.id);
     // Scratch cleanup discovers private evidence independently of the salvageable run index.
     // Terminal worker cleanup/retries and the generic orphan sweep share this boundary. An
     // adopted family only schedules its own members: the sweep belongs to restart.
@@ -125,6 +129,12 @@ export class RunRecovery {
       settled();
     }
     this.familyReconciler.reapDeferredScratch();
+    for (const id of recoveredNonWorkerIds) {
+      const current = this.context.store.getRun(id);
+      if (current && isTerminalStatus(current.status) && !this.host.isActive(id)) {
+        this.host.finishNonWorkerExecution(id);
+      }
+    }
     // Only a family with a live member has anyone left to route to or fall back from.
     this.workerQuestions.recoverWorkerMessages(familyRootId === undefined ? this.familyReconciler.liveFamilyMembers() : this.familyReconciler.familyMembers(familyRootId), familyRootId);
     // A parent reply accepted just before the crash still answers its worker (#505), and only a
