@@ -11,9 +11,35 @@ const successful = job => job?.status === 'completed' && job.conclusion === 'suc
 
 const SNAPSHOT_JOBS = ['Unit, build, E2E, and package', 'Prepare PR snapshot archives'];
 const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
+const CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 function validTrigger(trigger) {
   return positive(trigger?.id) && positive(trigger?.run_attempt);
+}
+
+async function workflowBlobSha(get, ref) {
+  if (typeof ref !== 'string' || !ref) return null;
+  try {
+    const file = await get('contents/{path}', { path: CI_WORKFLOW_PATH, ref });
+    return file?.type === 'file' && typeof file.sha === 'string' && /^[a-f0-9]{40}$/.test(file.sha) ? file.sha : null;
+  } catch {
+    return null;
+  }
+}
+
+// Under pull_request, GitHub loads ci.yml from the PR merge commit. Require
+// .github/workflows/ci.yml to be unchanged from the base branch before trusting its jobs.
+async function authenticPrWorkflow(get, run, pull) {
+  if (run.event !== 'pull_request') return true;
+  const [headBlob, baseRefBlob] = await Promise.all([
+    workflowBlobSha(get, run.head_sha),
+    workflowBlobSha(get, pull.base?.ref),
+  ]);
+  if (!headBlob || !baseRefBlob) return false;
+  if (headBlob === baseRefBlob) return true;
+  if (!/^[a-f0-9]{40}$/.test(pull.base?.sha || '')) return false;
+  const baseShaBlob = await workflowBlobSha(get, pull.base.sha);
+  return Boolean(baseShaBlob && headBlob === baseShaBlob);
 }
 
 function triggeredCiRun(run, trigger, repository) {
@@ -73,6 +99,7 @@ async function resolveSnapshot({ github, owner, repo, trigger }) {
   if (matches.length !== 1 || !positive(matches[0].number)) return null;
   const pull = await get('pulls/{pull_number}', { pull_number: matches[0].number });
   if (!verifiedPull(pull, matches[0].number, run, repository)) return null;
+  if (!(await authenticPrWorkflow(get, run, pull))) return null;
   const runs = await list('actions/workflows/{workflow_id}/runs', { workflow_id: 'ci.yml', head_sha: run.head_sha });
   if (!selectedSnapshotRun(runs, run)) return null;
   const jobs = await list('actions/runs/{run_id}/attempts/{attempt_number}/jobs', { run_id: run.id, attempt_number: run.run_attempt });

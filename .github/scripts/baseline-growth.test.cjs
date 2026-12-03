@@ -186,6 +186,30 @@ test('trusted PR gate measures from the branch tip it runs from, not the stale e
     core, cwd: r.cwd,
   });
   assert.deepEqual(failures, []);
+
+  // Fallback 1: context.sha missing locally -> uses refs/remotes/origin/<base.ref> (tip),
+  // so no false growth against stale base.sha.
+  const missingSha = '0'.repeat(40);
+  r.git('update-ref', 'refs/remotes/origin/main', tip);
+  await checkPullRequest({
+    github,
+    context: { eventName: 'pull_request', sha: missingSha, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } },
+    core, cwd: r.cwd,
+  });
+  assert.deepEqual(failures, []);
+
+  // Fallback 2: both context.sha and refs/remotes/origin/<base.ref> missing -> falls back to base.sha,
+  // which catches the growth from r.base (2) to head (3).
+  r.git('update-ref', '-d', 'refs/remotes/origin/main');
+  await checkPullRequest({
+    github,
+    context: { eventName: 'pull_request', sha: missingSha, repo: { owner: 'owner', repo: 'repo' },
+      payload: { pull_request: { number: 42, head: { sha: head }, base: stale } } },
+    core, cwd: r.cwd,
+  });
+  assert.equal(failures.length, 1);
+  assert.match(failures.pop(), /number grew from 2 to 3/);
 });
 
 test('trusted PR gate fetches the head commit before the PR ref exists', async (t) => {

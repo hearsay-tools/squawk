@@ -150,6 +150,27 @@ test('PR check accepts the real binary fixture before the PR ref exists across d
     assert.deepEqual(await checkPullRequest({ github, context, core: { info: line => messages.push(line) }, cwd }), [], eventName);
     assert.match(messages[0], /every changed text file/, eventName);
   }
+  // Fallback 1: missing merge commit sha -> refs/remotes/origin/main.
+  git('update-ref', 'refs/remotes/origin/main', base);
+  const missingSha = '0'.repeat(40);
+  const remoteMessages = [];
+  assert.deepEqual(await checkPullRequest({
+    github,
+    context: { sha: missingSha, eventName: 'pull_request', repo: { owner: 'test', repo: 'repo' }, payload: { pull_request: pr } },
+    core: { info: line => remoteMessages.push(line) },
+    cwd,
+  }), []);
+  assert.match(remoteMessages[0], /every changed text file/);
+  // Fallback 2: neither merge commit nor remote ref exists -> falls back to expected.base.sha.
+  git('update-ref', '-d', 'refs/remotes/origin/main');
+  const baseMessages = [];
+  assert.deepEqual(await checkPullRequest({
+    github,
+    context: { sha: missingSha, eventName: 'pull_request', repo: { owner: 'test', repo: 'repo' }, payload: { pull_request: pr } },
+    core: { info: line => baseMessages.push(line) },
+    cwd,
+  }), []);
+  assert.match(baseMessages[0], /every changed text file/);
 });
 
 test('PR check classifies each file with no API patch from the local diff', async t => {
