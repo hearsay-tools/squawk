@@ -198,3 +198,21 @@ it('State restore row "a cached list refreshes": paging a partly cached list wai
   expect(fetch).toHaveBeenCalledTimes(2)
   client.clear()
 })
+
+it('State restore row "the read of the report list fails": a failed further page holds the list, and its retry loads it', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(body([A, B], 'next'))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'store unavailable' }), { status: 409 }))
+    .mockResolvedValueOnce(body([C]))
+  vi.stubGlobal('fetch', fetch)
+  const { client, result } = mount()
+  // bound: React must deliver the failed further page to the hook.
+  await waitFor(() => expect(result.current.status).toBe('error'))
+  // A metadata frame patches the cache by hand and clears the error, so paging retries the page.
+  const key = ['P', 'reports', '', { runId }]
+  act(() => { client.setQueryData(key, (cached: unknown) => cached) })
+  // bound: React must deliver the retried page to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [A, B, C], status: 'success' }))
+  expect(fetch).toHaveBeenCalledTimes(3)
+  client.clear()
+})

@@ -86,7 +86,9 @@ function useLastReadSucceeded(queryKey: readonly unknown[]): boolean {
         whole = !action.meta?.fetchMore
         if (whole) setLast({ hash, ok: false })
       } else if (action.type === 'success' && !action.manual && whole) setLast({ hash, ok: true })
-      else if (action.type === 'error') setLast({ hash, ok: false })
+      // A further page's failure leaves the whole-list read standing: the query's error holds the
+      // list until that page's retry succeeds.
+      else if (action.type === 'error' && whole) setLast({ hash, ok: false })
     })
   }, [client, hash])
   return last?.hash === hash && last.ok
