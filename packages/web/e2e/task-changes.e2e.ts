@@ -42,6 +42,15 @@ let bootProject: string
  *  every cockpit link is scoped, and every legacy flat URL redirects onto its scoped twin. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
+/** The slots of every visible 'Draft PR' button or link, sampled only once the lazy review
+ *  strip shows its own Draft PR; null until then. */
+const VISIBLE_DRAFT_PR_SLOTS = `(() => {
+  if (!document.querySelector('[data-slot="review-draft-pr"]')?.checkVisibility()) return null
+  return [...document.querySelectorAll('button, a')]
+    .filter((el) => el.checkVisibility() && el.textContent.trim() === 'Draft PR')
+    .map((el) => el.dataset.slot)
+})()`
+
 let runId: string
 let worktreePath: string
 
@@ -164,8 +173,9 @@ describe('the Changes tab against a live dry run', () => {
       { id: 'push', disabled: false },
       { id: 'commit', disabled: false },
     ])
-    expect(browser.evaluate(`[...document.querySelectorAll('button, a')].filter((el) => el.checkVisibility() && el.textContent.trim() === 'Draft PR').map((el) => el.dataset.slot)`))
-      .toEqual(['review-draft-pr'])
+    // The review strip is a lazy chunk: wait for its visible Draft PR, then count every visible
+    // Draft PR control on the same sample.
+    expect(browser.waitForValue(VISIBLE_DRAFT_PR_SLOTS)).toEqual(['review-draft-pr'])
     // Terminal handoff is capability-gated and covered against both states in component tests;
     // this fixture pins only the primary policy actions.
     // The branch chip names the run's real branch.
@@ -283,7 +293,7 @@ describe('the Changes tab against a live dry run', () => {
     expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
 
     // One Draft PR on a phone too: the review strip's (hearsay-tools/squawk#4665).
-    expect(browser.evaluate(`[...document.querySelectorAll('button, a')].filter((el) => el.checkVisibility() && el.textContent.trim() === 'Draft PR').length`)).toBe(1)
+    expect(browser.waitForValue(VISIBLE_DRAFT_PR_SLOTS)).toEqual(['review-draft-pr'])
 
     browser.screenshot(`${artifactsDir}/changes-mobile.png`)
     browser.setViewport(1440, 900)
