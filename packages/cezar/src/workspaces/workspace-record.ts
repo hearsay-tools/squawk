@@ -18,7 +18,12 @@ export const RECEIPT_CAP = 16_384;
 // Keep file/logFile fields for older strict checkpoint readers.
 const fileIdentitySchema = z.object({ dev: z.number(), ino: z.number(), birthtimeMs: z.number() }).strict();
 const branchIdentitySchema = z.object({ file: fileIdentitySchema, prefixBytes: z.number().int().min(1).max(4096), prefixHash: z.string().length(64) }).strict();
-const receiptSchema = z.object({ workspace: ownedWorkspaceSchema, gitDir: z.string().min(1), branchIdentity: branchIdentitySchema.optional() }).strict();
+const receiptSchema = z.object({
+  workspace: ownedWorkspaceSchema,
+  gitDir: z.string().min(1),
+  branchIdentity: branchIdentitySchema.optional(),
+  reclaimedAt: z.iso.datetime().optional(),
+}).strict();
 // `forced`: the branch goes at `sha` whatever it holds (hearsay-tools/squawk#911): the destroy that
 // wrote it was allowed to discard the work (hearsay-tools/squawk#3553). Without it, every attempt
 // proves no work is lost.

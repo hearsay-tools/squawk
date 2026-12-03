@@ -111,6 +111,7 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
       const reclaimed = await reclaimWorktrees(repoRoot, store, await resolveWorktreeRetention(repoRoot, deps.home), {
         claim: (run) => manager.claimWorktreeReclaim(run.id),
         previewHost: deps.previewHost,
+        home: deps.home,
         ...(body.discardWork ? { discardWork: true, runIds: body.runIds } : {}),
       });
       if (reclaimed.length > 0) {
@@ -137,10 +138,11 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
         const { run, release } = checkout;
         const worktreeReclaimedAt = await reclaimWorktree(repoRoot, store, run, {
           previewHost: deps.previewHost,
+          home: deps.home,
           discardWork,
         }).finally(release);
         if (!worktreeReclaimedAt) {
-          return c.json({ error: await reclaimCheckoutError(repoRoot, run) }, 409);
+          return c.json({ error: await reclaimCheckoutError(repoRoot, run, store) }, 409);
         }
         forgetRepoBranches(repoRoot);
         forgetRepoRead(repoRoot);

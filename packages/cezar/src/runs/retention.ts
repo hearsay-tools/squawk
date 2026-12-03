@@ -6,14 +6,15 @@ import { isFallbackProjectPath, projectPaths } from '../project-paths.ts';
 // recoverable) and the thin I/O enforcer that performs the reclaim. The selector
 // is pure and unit-testable; the enforcer never throws (helper discipline).
 import { existsSync } from 'node:fs';
+import type { TaskWorkspaceRemoval } from '@open-mercato/cezar-contract';
+import type { Home } from '../home/home.ts';
 import { assertRunSlotsSealed, deletionRefusal, prepareReclaim, type ReclaimStore } from './removal-slots.ts';
-import { markTaskResultWorktreeDeleted } from './task-result-preparation.ts';
 import { hostsLiveSharedWorker } from './shared-hosts.ts';
 import { createWorktree } from '../git-worktree.ts';
-import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
 import { isEndedRoot, isLiveRecord } from './run-row.ts';
-import type { RunPins, RunAccess, RunFamilyReads, RunQueries, WorkerExecutions } from './ports.ts';
+import type { RunPins, RunAccess, RunFamilyReads, RunQueries, TaskExecutions, WorkerExecutions } from './ports.ts';
 import type { RunRecord, RunStatus } from './store.ts';
+import { isUuid, removeTaskWorkspace } from '../workspaces/task-removal.ts';
 
 /** The "finished" status set — mirrors the statuses `RunStore.archiveFinished` sweeps. A run at the
  *  `review` gate is deliberately excluded: it still needs its worktree to render
@@ -48,6 +49,7 @@ export function isReclaimable(run: RunRecord, lookup: (id: string) => RunRecord 
   if (run.delegation?.role === 'invalid') return false;
   if (workersOf && hostsLiveSharedWorker(run, workersOf)) return false;
   if (run.delegation?.role === 'worker' && run.delegation.destroy) return false;
+  if (run.workspaceRemoval) return false;
   // The record's own fields first: a store lookup decodes the parent's whole record.
   if (!FINISHED.has(run.status) && run.status !== 'review') return false;
   if (!run.worktreePath || run.worktreeReclaimedAt || !existsSync(run.worktreePath)) return false;
@@ -97,7 +99,13 @@ export function selectReclaimableWorktrees(
 }
 
 /** The store members a real store has and a structural test store may lack: each use checks for it. */
-type RealStoreMembers = Partial<{ readonly queries: Partial<RunFamilyReads>; readonly claims: Partial<RunAccess>; readonly runPins: Partial<RunPins>; readonly workerExecutions: Partial<WorkerExecutions> }>;
+type RealStoreMembers = Partial<{
+  readonly queries: Partial<RunFamilyReads>;
+  readonly claims: Partial<RunAccess>;
+  readonly runPins: Partial<RunPins>;
+  readonly taskExecutions: Partial<TaskExecutions>;
+  readonly workerExecutions: Partial<WorkerExecutions>;
+}>;
 
 /** The slice of the runs store the enforcer and its reclaim preparations need. Kept structural so
  *  the enforcer stays easy to test and never imports the concrete store. */
@@ -105,7 +113,7 @@ export interface RetentionStore extends ReclaimStore {
   /** The candidates: runs with a materialized worktree (an indexed query, #779). */
   readonly queries: Pick<RunQueries, 'listRunsWithWorktree'>;
   getRun(id: string): RunRecord | undefined;
-  updateRun(id: string, patch: { worktreeReclaimedAt?: string }): unknown;
+  updateRun(id: string, patch: { worktreeReclaimedAt?: string | undefined; workspaceRemoval?: TaskWorkspaceRemoval | undefined }): unknown;
 }
 
 /** The slice of the store the re-materializer needs. */
@@ -133,6 +141,7 @@ export async function rematerializeReclaimedWorktree(
 ): Promise<boolean> {
   const run = store.getRun(runId);
   if (run?.delegation?.role === 'worker' || run?.delegation?.role === 'invalid') return false;
+  if (run?.workspaceRemoval) return false;
   if (!run?.worktreePath || !run.worktreeReclaimedAt || existsSync(run.worktreePath)) return false;
   try {
     await createWorktree(repoRoot, runId, run.baseBranch ?? 'HEAD');
@@ -176,22 +185,42 @@ export interface ReclaimOptions {
   /** Restrict bulk reclaim to these confirmed run ids (required when `discardWork` is true so a
    *  task finishing between confirmation and submission cannot widen a destructive discard). */
   runIds?: readonly string[] | undefined;
+  /** Home used to load `worktreeTeardown` config fresh before directory removal (D5). */
+  home?: Home | undefined;
+}
+
+function assertNonWorkerScopeSafe(store: RealStoreMembers, run: RunRecord): void {
+  const exec = store.taskExecutions;
+  if (!exec || !isUuid(run.id)) return;
+  if (exec.scopes && !exec.scopes.empty(run.id)) {
+    throw Error('Task processes are still running in this worktree');
+  }
+  const state = exec.readTaskExecutionState?.(run.id) ?? 'absent';
+  if (state === 'unknown') throw Error('Task execution record is unreadable');
+  if (state === 'absent') return;
+  if (state.phase !== 'complete') throw Error('Task execution has not completed');
+  const resourceId = run.workspace && 'resourceId' in run.workspace ? run.workspace.resourceId : undefined;
+  if (typeof exec.taskResourcesSafe === 'function' && !exec.taskResourcesSafe(run.id, state.generation, resourceId)) {
+    throw Error('Task resources are not safe to reclaim');
+  }
 }
 
 /**
  * The proof a destructive step on `run`'s resources re-checks right before each step, as a
  * function that throws when it fails. Startup has no manager claim, and a terminal execution can
  * still have a retained autosave writer, so the deletion gates (`runs/removal-slots.ts`) are asked
- * each time. An
- * owned worker's generation and fresh resource holders must also be safe, including after async
- * evidence or preview work. Structural test stores have no execution machinery and skip that part.
+ * each time. Every task checks `scopes.empty(id)` (D5); workers also check their generation and
+ * resource holders. Structural test stores have no execution machinery and skip that part.
  */
 export function cleanupSafety(repoRoot: string, store: RealStoreMembers, run: RunRecord): () => void {
   const execution = store.workerExecutions?.readWorkerExecution?.(run.id);
   return () => {
     const refusal = deletionRefusal(run.id, 'worktree', store.claims?.sourceDataDir?.(run.id) ?? projectPaths(repoRoot).write);
     if (refusal) throw Error(refusal);
-    if (run.delegation?.role !== 'worker') return;
+    if (run.delegation?.role !== 'worker') {
+      assertNonWorkerScopeSafe(store, run);
+      return;
+    }
     if (typeof store.workerExecutions?.workerResourcesSafe === 'function' && (!execution ||
       !store.workerExecutions.workerResourcesSafe(run.id, execution.generation, run.delegation.workspace.resourceId))) throw Error('Worker resources are not safe to reclaim');
   };
@@ -245,14 +274,8 @@ export async function reclaimWorktree(
   assertRunSlotsSealed();
   if (readOnlyWorktree(repoRoot, store, run)) return null;
   const now = opts.now ?? (() => new Date().toISOString());
-  // Branch kept, and only a clean checkout goes: uncommitted work lives only in the directory. An
-  // owned worker's evidence is snapshotted first, but a diff snapshot drops binary content and
-  // caps its size, so it does not stand in for the directory (hearsay-tools/squawk#2987).
   const real = store as RealStoreMembers;
   const assertSafe = cleanupSafety(repoRoot, real, run);
-  const remove = opts.remove ?? ((root, path) =>
-    releaseThenRemoveWorktree({ previewHost: opts.previewHost }, run.id, root, path, undefined,
-      { reclaimOwnedDirectory: true, onlyClean: !opts.discardWork, assertCurrent: assertSafe }));
   if (!run.worktreePath) return null;
   const release = opts.claim ? opts.claim(run) : () => undefined;
   if (!release) return null; // in use since it was selected
@@ -263,17 +286,26 @@ export async function reclaimWorktree(
   try { pinned ||= real.runPins!.pin!(run.id, 'cleanup') !== undefined; } catch { /* busy: not claimed */ }
   if (!pinned) { release(); return null; }
   try {
-    assertSafe();
-    if (!(await prepareReclaim(run, { repoRoot, store, discardWork: opts.discardWork }).then(() => true, () => false))) return null;
-    if (opts.remove) assertSafe(); // injected reclaimer has no final callback
-    await remove(repoRoot, run.worktreePath);
-    if (existsSync(run.worktreePath)) return null; // reclaim failed; retry next pass
-    const stamp = now();
-    store.updateRun(run.id, { worktreeReclaimedAt: stamp });
-    try {
-      markTaskResultWorktreeDeleted(store, store.getRun(run.id) ?? run, stamp);
-    } catch { /* pre-removal snapshot is already durable; best-effort state update */ }
-    return stamp;
+    const outcome = await removeTaskWorkspace(repoRoot, store, run.id, {
+      mode: 'reclaim',
+      ...(opts.home ? { home: opts.home } : {}),
+      stopActive: false,
+      stopScope: false,
+      discardWork: opts.discardWork === true,
+      allowHeadOffTaskBranch: opts.discardWork === true,
+      removeBranch: false,
+      captureResult: true,
+      recordSurvives: true,
+      previewHost: opts.previewHost,
+      now,
+      ...(opts.remove ? { legacyRemove: opts.remove } : {}),
+      assertCurrent: assertSafe,
+      beforeGitRemoval: async current => {
+        await prepareReclaim(current, { repoRoot, store, discardWork: opts.discardWork });
+        return { assertCurrent: assertSafe };
+      },
+    });
+    return outcome.state === 'complete' ? (outcome.reclaimedAt ?? now()) : null;
   } catch {
     // best-effort: never let retention crash a terminal transition or startup.
     return null;

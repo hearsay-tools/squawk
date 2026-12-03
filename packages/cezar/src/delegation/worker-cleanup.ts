@@ -5,15 +5,19 @@ import { hostsLiveSharedWorker, SHARED_HOST_REFUSAL } from '../runs/shared-hosts
 import { supervisedWorkers } from '../runs/supervised.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { collectWorkerEvidence } from './results.ts';
-import { controllerRefusal } from '../runs/worker-execution.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { describeProcesses, isCurrentProcess, recordedProcessLive } from '../core/process-stat.ts';
-import { workspaceDirectoryRemoved, workspaceKind, type WorkspaceResource } from './workspace-kinds.ts';
+import { workspaceDirectoryRemoved, workspaceKind } from './workspace-kinds.ts';
 import { loadConfig } from '../config.ts';
 import { DESTROY_ATTENTION_ATTEMPTS, DESTROY_BACKOFF, retryDelayMs, type Backoff } from '../core/retry-backoff.ts';
 import { WORKTREE_LOCK_BUSY_PREFIX } from '../workspaces/workspace-removal.ts';
 import { describeWork } from '../workspaces/workspace-work.ts';
-import { workerExecutionsOf } from './worker-executions.ts';
+import {
+  removeTaskWorkspace,
+  serializeTaskRemoval,
+  taskRemovalLockKey,
+  type RemovalGitContext,
+  type TaskRemovalResult,
+} from '../workspaces/task-removal.ts';
 
 /** Destroy is idempotent, so a worker that moved under one attempt only needs another. */
 const changedDuringCleanup = (workerId: string) => new DelegationPolicyError('incompatible_state', `Worker changed during cleanup; run worker destroy ${workerId} again`);
@@ -26,14 +30,15 @@ export const MANUAL_DESTROY_LOCK_WAIT_MS = 30_000;
 export const MANUAL_DESTROY_ANSWER_BY_MS = 40_000;
 import type { DelegationProject, DestroyOptions, WorkerCleanupFactory } from './service.ts';
 
-/** Why the worker's scope is not this controller's to stop: its current generation's record names
- * another live Squawk, or cannot be read. Undefined when it is ours. */
-function foreignControl(store: DelegationProject['store'], workerId: string): string | undefined {
-  const generation = store.workerExecutions.readWorkerExecution(workerId)?.generation;
-  const record = generation ? store.workerExecutions.readWorkerProcesses(workerId, generation) : 'absent';
-  if (record === 'unknown') return 'worker process record is unreadable';
-  if (record === 'absent' || isCurrentProcess(record.controller) || !recordedProcessLive(record.controller)) return undefined;
-  return controllerRefusal(record.controller.pid).message;
+function toWorkerDestroyResult(result: TaskRemovalResult): WorkerDestroyResult {
+  return {
+    workerId: result.runId,
+    state: result.state,
+    remaining: result.remaining,
+    ...(result.deleted ? { deleted: result.deleted } : {}),
+    ...(result.work ? { work: result.work } : {}),
+    ...(result.error ? { error: result.error } : {}),
+  };
 }
 
 /** A worker that failed before any step started: no agent ran in it, so it holds no work, and its
@@ -118,10 +123,12 @@ export class WorkerCleanup {
     };
     // Off the store's emit: the attempt writes runs itself.
     setImmediate(() => {
-      void this.serialized(`worker:${project.id}:${workerId}`, async () => {
-        if (!failedBeforeFirstStep(project.store, check())) return;
-        await this.serialized(`destroy-retries:${project.id}`, () => this.destroyAttempt(project, workerId, check, 'scheduled', this.now()));
-      }).catch(() => undefined).finally(() => {
+      void this.serialized(`worker:${project.id}:${workerId}`, () =>
+        serializeTaskRemoval(taskRemovalLockKey(project.root, workerId), async () => {
+          if (!failedBeforeFirstStep(project.store, check())) return;
+          await this.serialized(`destroy-retries:${project.id}`, () => this.destroyAttempt(project, workerId, check, 'scheduled', this.now()));
+        }),
+      ).catch(() => undefined).finally(() => {
         this.failStartReleases.delete(workerId);
         this.scheduleDestroyRetry(project, workerId);
       });
@@ -206,7 +213,8 @@ export class WorkerCleanup {
   /** One automatic attempt. It records the attempt and when the next is due, and from the attention
    * threshold on the cockpit says the cleanup needs attention. */
   private destroyTick(project: DelegationProject, workerId: string) {
-    return this.serialized(`worker:${project.id}:${workerId}`, async () => {
+    return this.serialized(`worker:${project.id}:${workerId}`, () =>
+      serializeTaskRemoval(taskRemovalLockKey(project.root, workerId), async () => {
       const check = () => {
         if (this.projects.get(project.id) !== project) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
         const current = project.store.getRun(workerId);
@@ -226,7 +234,7 @@ export class WorkerCleanup {
       const retry = { attempts, nextAt: new Date(this.now() + retryDelayMs(attempts, this.destroyBackoff)).toISOString(),
         ...(attempts >= this.destroyAttentionAttempts ? { needsAttention: true as const } : {}) };
       project.store.commitDestroyRetry(workerId, retry);
-    });
+    }));
   }
   /** An explicit destroy's lock wait: what is left of its answer budget after termination, at least 1 s. */
   private manualLockWait(startedAt: number): number {
@@ -251,8 +259,9 @@ export class WorkerCleanup {
     // The answer budget starts when the request arrives, so time queued behind another attempt counts.
     const requestedAt = this.now();
     try {
-      result = await this.serialized(`worker:${project.id}:${workerId}`, async () =>
-        await this.workRefusal(project, workerId, check, options) ?? this.destroyAttempt(project, workerId, check, 'manual', requestedAt, options));
+      result = await this.serialized(`worker:${project.id}:${workerId}`, () =>
+        serializeTaskRemoval(taskRemovalLockKey(project.root, workerId), async () =>
+          await this.workRefusal(project, workerId, check, options) ?? this.destroyAttempt(project, workerId, check, 'manual', requestedAt, options)));
     }
     finally { rearm(); }
     // A busy lock clears by itself: say when the next automatic attempt runs (hearsay-tools/squawk#3817).
@@ -304,15 +313,16 @@ export class WorkerCleanup {
         if (current?.delegation?.role !== 'worker' || supervisorIdOf(current) !== workerId) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
         return current;
       };
-      const result = await this.serialized(`worker:${project.id}:${child.id}`, () => this.destroyAttempt(project, child.id, check, mode, startedAt));
+      const result = await this.serialized(`worker:${project.id}:${child.id}`, () =>
+        serializeTaskRemoval(taskRemovalLockKey(project.root, child.id), () => this.destroyAttempt(project, child.id, check, mode, startedAt)));
       if (result.state !== 'complete') return held(result.error);
     }
     const current = project.store.getRun(workerId);
     return current && hostsLiveSharedWorker(current, rootId => project.store.queries.listWorkersOf(rootId)) ? SHARED_HOST_REFUSAL : undefined;
   }
 
-  /** One full destroy attempt; the caller holds the worker's serialization key. A manual attempt
-   * clears the run's `destroyRetry`, which resets the backoff; a completed destroy drops it. */
+  /** One full destroy attempt; the caller holds the worker's `task-remove:<projectId>:<workerId>` key.
+   *  Delegates the seven verified-removal phases to core `workspaces/task-removal.ts`. */
   private async destroyAttempt(project: DelegationProject, workerId: string, check: () => RunRecord, mode: 'manual' | 'scheduled',
     startedAt: number, options?: DestroyOptions): Promise<WorkerDestroyResult> {
     const assertAttached = () => {
@@ -330,39 +340,21 @@ export class WorkerCleanup {
     worker = check();
     if (worker.delegation?.role !== 'worker') throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
     const workspace = worker.delegation.workspace;
-    const kind = workspaceKind(workspace);
     const requestedAt = worker.delegation.destroy?.requestedAt ?? new Date().toISOString();
-    const resources = (worker.delegation.destroy?.remaining ?? kind.destroyResources).filter((resource): resource is WorkspaceResource => resource !== 'process');
     const discardWork = discardsWork(worker, options);
     const persist = (phase: WorkerDestroy['phase'], remaining: WorkerDestroy['remaining'], error?: string) => {
       assertAttached();
       worker = project.store.getRun(workerId)!;
       if (worker.delegation?.role !== 'worker') throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
-      project.store.commitDelegation([{ id: workerId, delegation: { ...worker.delegation, destroy: { requestedAt, phase, remaining,
+      const nextRemaining = phase === 'requested' && worker.delegation.destroy?.remaining
+        ? worker.delegation.destroy.remaining
+        : remaining;
+      project.store.commitDelegation([{ id: workerId, delegation: { ...worker.delegation, destroy: { requestedAt, phase, remaining: nextRemaining,
         ...(error ? { error: error.slice(0, 2_000) } : {}), ...(discardWork ? { discardWork: true as const } : {}) } } }]);
       // The retry state lives beside the delegation: an explicit destroy and a completed one both drop it.
       if (worker.destroyRetry && (phase === 'complete' || (mode === 'manual' && phase === 'requested'))) project.store.commitDestroyRetry(workerId, undefined);
     };
-    const terminationFailure = (): WorkerDestroyResult => {
-      // #469: name what blocks a crashed generation; other causes keep the generic message.
-      const taken = project.manager.takeWorkerTerminationBlocker(workerId);
-      const reason = taken && (taken.blocker.kind === 'unreadable' ? 'worker process record is unreadable; termination cannot be proven'
-        : taken.blocker.kind === 'controller' ? controllerRefusal(taken.blocker.pid).message
-        : `the previous execution's ${taken.blocker.pids.length === 1 ? 'process' : 'processes'} ${describeProcesses(taken.blocker.pids)} still ${taken.blocker.pids.length === 1 ? 'runs' : 'run'}`);
-      if (taken?.changed) project.store.eventLog.appendEvent(workerId, { type: 'lifecycle', message: `destroy blocked: ${reason}` });
-      const result: WorkerDestroyResult = { workerId, state: 'incomplete', remaining: ['process', ...resources], error: !taken ? 'Worker termination is not proven; retry cleanup later'
-        : taken.blocker.kind === 'unreadable' ? reason! : `Worker termination is not proven: ${reason}; retry cleanup later` };
-      persist(result.state, result.remaining, result.error);
-      return result;
-    };
-    const scopeFailure = (error: string): WorkerDestroyResult => {
-      const result: WorkerDestroyResult = { workerId, state: 'incomplete', remaining: ['process', ...resources], error: `Worker processes were not stopped: ${error}; retry cleanup later` };
-      persist(result.state, result.remaining, result.error);
-      return result;
-    };
-    const cleanWorkspace = async (): Promise<WorkerDestroyResult> => {
-      persist('cleaning', resources);
-      let result: WorkerDestroyResult;
+    const beforeGitRemoval = async (): Promise<RemovalGitContext> => {
       const snapshot = structuredClone(check());
       const proof = project.store.workerExecutions.readWorkerExecution(workerId);
       const evidence = await collectWorkerEvidence(project.root, project.store, snapshot);
@@ -379,43 +371,35 @@ export class WorkerCleanup {
       const release = project.manager.claimWorkerCleanup(workerId);
       const assertCurrent = () => {
         assertAttached();
-        const current = check();
-        if (!release || current.delegation?.role !== 'worker' ||
-          JSON.stringify(current.delegation.workspace) !== JSON.stringify(workspace) ||
+        const latest = check();
+        if (!release || latest.delegation?.role !== 'worker' ||
+          JSON.stringify(latest.delegation.workspace) !== JSON.stringify(workspace) ||
           project.store.workerExecutions.readWorkerExecution(workerId)?.generation !== proof.generation ||
           project.store.workerExecutions.readWorkerExecution(workerId)?.phase !== 'complete') {
           throw changedDuringCleanup(workerId);
         }
       };
       // The worker's recorded processes ended with its scope; one still live is a new execution.
-      const assertSafe = () => {
+      const assertUnheld = () => {
         assertCurrent();
-        if (project.store.workerExecutions.workerResourceHolders(workerId, proof.generation, workspace.resourceId) !== 'safe') throw new Error('Worker processes still run; cleanup will retry');
+        if (project.store.workerExecutions.workerResourceHolders(workerId, proof.generation, workspace.resourceId) !== 'safe') {
+          throw new Error('Worker processes still run; cleanup will retry');
+        }
       };
-      try {
-        assertCurrent();
-        // #781: release preview before the final check immediately preceding removal.
-        result = await kind.remove(project.root, workspace, { previewHost: project.manager.previewHost, assertCurrent, assertUnheld: assertSafe,
-          ...(mode === 'manual' ? { waitMs: this.manualLockWait(startedAt) } : {}), ...(discardWork ? { discardWork } : {}), landedContent: true });
-      } catch (error) {
-        result = { workerId, state: 'incomplete', remaining: resources,
-          error: `Worker resources could not be verified: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}; cleanup will retry` };
-      } finally { release?.(); }
-      // An already-started checked Git operation may finish after detach. Its
-      // checkpoint makes a new controller's retry safe; the old store must not
-      // publish a result after ownership of the project has moved.
-      assertAttached();
-      persist(result.state, result.remaining, result.error);
-      // Preserve the captured bytes even if Git removal was only partially successful.
-      const removed = workspaceDirectoryRemoved(workspace, result.remaining);
-      project.store.workerResults.commitWorkerResult(evidence.result.parentRunId, { ...evidence.result, observedAt: new Date().toISOString(),
-        cleanup: result.state, outcome: result.state === 'complete' ? 'destroyed' : evidence.result.lastExecutionOutcome,
-        workspace: { ...workspace, state: removed ? 'deleted' : evidence.result.workspace.state },
-        head: removed ? { state: 'deleted', reason: 'missing', ...('sha' in evidence.result.head ? { sha: evidence.result.head.sha } : {}) } : evidence.result.head,
-        diff: evidence.result.diff.state === 'available' ? { ...evidence.result.diff, snapshotId: randomUUID() } : evidence.result.diff,
-      }, evidence.diffSnapshot, { acknowledge: result.state === 'complete', retainOnParent: result.state === 'complete' });
-      project.manager.reconcileWorkerWaits(evidence.result.parentRunId);
-      return result;
+      const onPostRemoval = (result: TaskRemovalResult) => {
+        assertAttached();
+        persist(result.state, result.remaining, result.error);
+        // Preserve the captured bytes even if Git removal was only partially successful.
+        const removed = workspaceDirectoryRemoved(workspace, result.remaining);
+        project.store.workerResults.commitWorkerResult(evidence.result.parentRunId, { ...evidence.result, observedAt: new Date().toISOString(),
+          cleanup: result.state, outcome: result.state === 'complete' ? 'destroyed' : evidence.result.lastExecutionOutcome,
+          workspace: { ...workspace, state: removed ? 'deleted' : evidence.result.workspace.state },
+          head: removed ? { state: 'deleted', reason: 'missing', ...('sha' in evidence.result.head ? { sha: evidence.result.head.sha } : {}) } : evidence.result.head,
+          diff: evidence.result.diff.state === 'available' ? { ...evidence.result.diff, snapshotId: randomUUID() } : evidence.result.diff,
+        }, evidence.diffSnapshot, { acknowledge: result.state === 'complete', retainOnParent: result.state === 'complete' });
+        project.manager.reconcileWorkerWaits(evidence.result.parentRunId);
+      };
+      return { release, assertCurrent, assertUnheld, onPostRemoval };
     };
     const recordFailure = (error: unknown) => {
       // hearsay-tools/cezarion#879: an attempt that throws says why, instead of leaving an
@@ -427,37 +411,35 @@ export class WorkerCleanup {
         }
       } catch { /* the attempt's own error is the one to report */ }
     };
-    // The recorded destroy keeps this worker from starting another one; the ones it started go first.
-    const heldBySupervised = async (): Promise<WorkerDestroyResult | undefined> => {
-      persist('requested', worker.delegation?.role === 'worker' && worker.delegation.destroy?.remaining || ['process', ...kind.destroyResources]);
-      const held = await this.destroySupervised(project, workerId, mode, startedAt);
-      assertAttached();
-      if (!held) return undefined;
-      persist('incomplete', ['process', ...resources], held);
-      return { workerId, state: 'incomplete', remaining: ['process', ...resources], error: held };
-    };
-    const held = await heldBySupervised();
-    if (held) return held;
     try {
-      persist('terminating', ['process', ...resources]);
-      project.manager.requestWorkerStop(workerId);
-      // Registered services stop gracefully while the worktree they run in still exists.
-      const teardownError = await kind.teardown(project.root, teardown, workspace);
-      // A project replaced during the teardown keeps its old manager alive: never reap through it.
-      assertAttached();
-      if (teardownError) project.store.eventLog.appendEvent(workerId, { type: 'lifecycle', message: `worktree teardown failed: ${teardownError}` });
-      const terminated = await project.manager.awaitRunTermination(workerId, this.terminationTimeoutMs, { reapOrphans: true });
-      assertAttached();
-      if (!terminated) return terminationFailure();
-      // A worker another live Squawk still controls is not ours to stop, settled or not.
-      const foreign = foreignControl(project.store, workerId);
-      if (foreign) return scopeFailure(foreign);
-      // Everything else the worker started, detached descendants included where the host contains
-      // them, ends with its scope (ADR 0032).
-      const stopped = await workerExecutionsOf(project.store).scopes.stop(workerId, this.terminationTimeoutMs);
-      assertAttached();
-      if (!stopped.stopped) return scopeFailure(stopped.error);
-      return await cleanWorkspace();
+      const outcome = await removeTaskWorkspace(project.root, project.store, workerId, {
+        alreadySerialized: true,
+        mode: 'remove',
+        teardownConfig: teardown,
+        hasTeardownConfig: true,
+        stopActive: true,
+        stopScope: true,
+        discardWork,
+        allowHeadOffTaskBranch: false,
+        removeBranch: workspace.kind === 'owned-isolated',
+        captureResult: true,
+        landedContent: true,
+        recordSurvives: true,
+        previewHost: project.manager.previewHost,
+        ...(mode === 'manual' ? { waitMs: () => this.manualLockWait(startedAt) } : {}),
+        terminationTimeoutMs: this.terminationTimeoutMs,
+        skipPreWorkCheck: true,
+        checkRun: check,
+        assertAttached,
+        persistIntent: persist,
+        beforeTerminate: () => this.destroySupervised(project, workerId, mode, startedAt),
+        runTeardown: (root, raw) => workspaceKind(workspace).teardown(root, raw, workspace),
+        stopExecution: id => project.manager.requestWorkerStop(id),
+        awaitTermination: (id, timeoutMs) => project.manager.awaitRunTermination(id, timeoutMs, { reapOrphans: true }),
+        takeTerminationBlocker: id => project.manager.takeWorkerTerminationBlocker(id),
+        beforeGitRemoval,
+      });
+      return toWorkerDestroyResult(outcome);
     } catch (error) {
       recordFailure(error);
       throw error;

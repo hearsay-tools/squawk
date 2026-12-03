@@ -823,6 +823,7 @@ export class RunStore {
     if (!run) return undefined;
     const committed = (patch.status === 'done' && doneCommits(run)) || patch.handoffRecords !== undefined ||
       patch.executionEnded !== undefined ||
+      'workspaceRemoval' in patch ||
       [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging].some(value => value !== undefined);
     return this.writeRun(id, run, patch, committed ? 'committed' : 'debounced');
   }

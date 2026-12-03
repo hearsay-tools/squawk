@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { branchFor, createWorktree } from '../git-worktree.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { clearAutosaveCleanup, retainAutosaveCleanup } from '../autosave-cleanup.ts';
 import { reclaimWorktrees, type RetentionStore } from './retention.ts';
 import type { RunRecord } from './store.ts';
@@ -236,13 +237,24 @@ describe('reclaimWorktrees (real git, #483)', () => {
 
   it('reclaims an over-limit finished worker worktree (#575)', async () => {
     const repo = await fixtureRepo();
+    const sha = (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim();
     const oldId = '77777777-7777-4777-8777-777777777777';
     const newId = '88888888-8888-4888-8888-888888888888';
-    const oldWt = await createWorktree(repo, oldId, 'main');
-    const newWt = await createWorktree(repo, newId, 'main');
+    const oldWorkspace = await createOwnedWorkspace(repo, oldId, sha);
+    const newWorkspace = await createOwnedWorkspace(repo, newId, sha);
+    const workerRun = (id: string, workspace: typeof oldWorkspace, finishedAt: string): RunRecord => ({
+      id,
+      status: RUN_STATUS.done,
+      createdAt: finishedAt,
+      finishedAt,
+      worktreePath: workspace.path,
+      branch: workspace.branch,
+      steps: [],
+      delegation: { role: 'worker', parentRunId: 'parent', permissions: [], workspace },
+    }) as unknown as RunRecord;
     const store = fakeStore(repo, [
-      finishedRun(oldId, oldWt.path, '2026-07-01T00:00:00.000Z', 'worker'),
-      finishedRun(newId, newWt.path, '2026-07-09T00:00:00.000Z', 'worker'),
+      workerRun(oldId, oldWorkspace, '2026-07-01T00:00:00.000Z'),
+      workerRun(newId, newWorkspace, '2026-07-09T00:00:00.000Z'),
     ]);
 
     const reclaimed = await reclaimWorktrees(repo, store, 1, {
@@ -250,11 +262,11 @@ describe('reclaimWorktrees (real git, #483)', () => {
     });
 
     expect(reclaimed).toEqual([oldId]);
-    expect(existsSync(oldWt.path)).toBe(false);
+    expect(existsSync(oldWorkspace.path)).toBe(false);
     expect(await branchExists(repo, oldId)).toBe(true);
     expect(store.runs.find((r) => r.id === oldId)?.worktreeReclaimedAt).toBe(
       '2026-07-18T00:00:00.000Z',
     );
-    expect(existsSync(newWt.path)).toBe(true);
+    expect(existsSync(newWorkspace.path)).toBe(true);
   });
 });

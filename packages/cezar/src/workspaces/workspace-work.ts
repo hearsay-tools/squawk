@@ -66,18 +66,29 @@ export async function unlandedCommits(git: RepoGit, workspace: OwnedWorkerWorksp
 }
 
 /** Files with uncommitted changes in a worker directory: staged, modified, deleted or untracked;
- * ignored files do not count. Throws when Git cannot read the directory. */
+ * ignored files do not count. Passes `--no-replace-objects` and `--ignore-submodules=none` so repo
+ * config cannot hide dirty or modified submodules (docs/areas/git-worktree.md). Throws when Git
+ * cannot read the directory. */
 export async function uncommittedFiles(path: string): Promise<number> {
-  const status = await workspaceGit(path, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  const status = await workspaceGit(path, ['--no-replace-objects', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none']);
   if (!status.ok) throw new Error('Owned workspace Git status failed');
   return countPorcelainEntries(status.stdout);
 }
 
-/** The work an explicit destroy would delete now, or undefined when there is none. Reads only;
- * the checked removal repeats it under the worktree mutation lock. Throws when Git cannot answer. */
-export async function workspaceWork(repoRoot: string, workspace: OwnedWorkerWorkspace): Promise<WorkerDestroyWork | undefined> {
+/** The work an explicit destroy or reclaim would delete now, or undefined when there is none.
+ * With `removeBranch: false` (directory-only reclaim), checks uncommitted files only because the
+ * kept branch holds commits (E4 Decision 3). Reads only; the checked removal repeats it under the
+ * worktree mutation lock. Throws when Git cannot answer. */
+export async function workspaceWork(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  options: { removeBranch?: boolean } = {},
+): Promise<WorkerDestroyWork | undefined> {
   const files = await entryExists(workspace.path) ? await uncommittedFiles(workspace.path) : 0;
-  const tip = await workspaceGit(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${workspace.branch}^{commit}`]);
+  if (options.removeBranch === false) {
+    return files ? { uncommittedFiles: files, commits: 0 } : undefined;
+  }
+  const tip = await workspaceGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `refs/heads/${workspace.branch}^{commit}`]);
   const sha = tip.ok ? tip.stdout.trim() : '';
   const commits = sha ? await unlandedCommits(args => workspaceGit(repoRoot, args), workspace, { sha, log: await branchLog(repoRoot, workspace) }, { content: true }) : { commits: 0 };
   return files || commits.commits ? { uncommittedFiles: files, ...commits } : undefined;

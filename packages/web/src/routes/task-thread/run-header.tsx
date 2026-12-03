@@ -631,7 +631,8 @@ function useRunActions(run: ApiRun, onMarkedUnread?: () => void) {
   }
   const deleteMutation = useMutation({
     mutationFn: () => deleteRun(run.id),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.teardownWarning) toast(result.teardownWarning, { tone: 'danger' })
       invalidate()
       // The run is gone — so is this page. Home is the only honest destination.
       void navigate('/')

@@ -46,8 +46,8 @@ export function removeWorktreesRepo(paths: { repoRoot: string; cezHome: string }
 
 /** A run with a real worktree of its own, in `status`. */
 export async function seedWorktreeRun(repoRoot: string, store: RunStore, id: string, status: 'done' | 'review' | 'running', finishedAt?: string): Promise<string> {
-  const wt = await createWorktree(repoRoot, id, 'main');
   const rec = store.createRun({ title: `run ${id.slice(0, 4)}`, workflow: 'w', task: 't', steps: [] });
+  const wt = await createWorktree(repoRoot, rec.id, 'main');
   setRunStatus(store, rec.id, status, { finishedAt, worktreePath: wt.path, branch: wt.branch });
   return rec.id;
 }

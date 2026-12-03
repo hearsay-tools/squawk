@@ -46,7 +46,7 @@ describe('reconcileServeWorktrees', () => {
     steps.sweepMergedBranches.mockReturnValue(new Promise(() => {}));
     await reconcileServeWorktrees('/repo', repo, store, manager, previewHost, steps, home);
     expect(steps.pruneOrphans).toHaveBeenCalledWith('/repo', new Set(['live-run']));
-    expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, 7, { previewHost });
+    expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, 7, { previewHost, home });
     expect(steps.sweepMergedBranches).toHaveBeenCalledWith({ root: '/repo', store, manager, home }, { keep: 7 });
     expect(steps.log.mock.calls).toEqual([
       ['  cleaned 2 orphaned worktree(s): 12345678, abcdefgh'],
@@ -61,7 +61,7 @@ describe('reconcileServeWorktrees', () => {
       steps[failedStep].mockRejectedValue(new Error('unavailable'));
       await reconcileServeWorktrees('/repo', repo, store, manager, undefined, steps, home);
       const keep = failedStep === 'resolveWorktreeRetention' ? DEFAULT_WORKTREE_RETENTION : 7;
-      expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, keep, { previewHost: undefined });
+      expect(steps.reclaimWorktrees).toHaveBeenCalledWith('/repo', store, keep, { previewHost: undefined, home });
       expect(steps.sweepMergedBranches).toHaveBeenCalledWith({ root: '/repo', store, manager, home }, { keep });
       expect(steps.log).not.toHaveBeenCalled();
     },

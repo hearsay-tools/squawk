@@ -523,6 +523,26 @@ describe('actions hit their endpoints', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-slot="home-probe"]')).not.toBeNull()
     })
+    expect(document.querySelector('[data-slot="toast"]')).toBeNull()
+  })
+
+  it('Delete surfaces teardownWarning as a danger toast while navigating home (E4 D3)', async () => {
+    const warning = 'worktree teardown failed: `docker compose down` exited 1'
+    stubFetch({
+      '/api/v1/runs/r1': () => jsonResponse({ deleted: true, teardownWarning: warning }),
+    })
+    renderHeader(run('done'))
+    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete task' }))
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="home-probe"]')).not.toBeNull()
+    })
+    const status = await screen.findByRole('status')
+    expect(status.getAttribute('data-tone')).toBe('danger')
+    expect(status.textContent).toContain(warning)
   })
 
   it('the delete confirm button stays "Delete task" even for a long task name, which appears in the description instead (#403)', async () => {

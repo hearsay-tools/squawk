@@ -3,7 +3,7 @@
 // parent's branch, or an amend whose new tip another branch keeps. Work nothing holds still refuses.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -158,6 +158,7 @@ describe('worker destroy recognizes landed content', { timeout: WORKSPACE_TEST_T
     const { root, first, workspace } = await workerWithCommits();
     git(workspace.path, 'reset', '-q', '--hard', first);
     git(workspace.path, 'update-index', '--add', '--cacheinfo', `160000,${first},vendored`);
+    await mkdir(join(workspace.path, 'vendored'), { recursive: true });
     git(workspace.path, 'commit', '-qm', 'pin vendored');
     git(root, 'config', 'diff.ignoreSubmodules', 'all');
     expect(await workspaceWork(root, workspace)).toMatchObject({ uncommittedFiles: 0 });

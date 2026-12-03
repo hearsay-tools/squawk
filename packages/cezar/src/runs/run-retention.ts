@@ -73,7 +73,7 @@ export class RunRetentionTopic implements RunRetention {
 
   fallbackDeleteError(id: string, kind: 'record' | 'worktree' = 'record'): string | undefined { return fallbackRunDeleteError(this.dataDir, kind === 'record' ? this.state.hasFallbackRun(id) : this.state.isFallbackRun(id), this.state.peek(id)?.worktreePath); }
 
-  canDeleteRun(id: string, kind: 'record' | 'worktree' = 'record'): boolean {
+  canDeleteRun(id: string, kind: 'record' | 'worktree' = 'record', opts: { allowPopulatedPlainScope?: boolean } = {}): boolean {
     if (this.fallbackDeleteError(id, kind)) return false;
     if (deletionRefusal(id, kind === 'record' ? 'history' : 'worktree', this.dataDir)) return false;
     const run = this.state.peek(id);
@@ -81,7 +81,9 @@ export class RunRetentionTopic implements RunRetention {
     if (run?.delegation?.role === 'worker') return supervisedWorkers(this.state, run).length === 0 && this.state.workerDeletionEvidence(id);
     const identityWorkers = workerIdentityRunIds(this.dataDir);
     if (!identityWorkers || identityWorkers.includes(id)) return false;
-    if (!this.plainTaskSidecarsSafe(id)) return false;
+    // Pre-removal admission allows populated plain-task scopes so phase 5 (`workspaces/task-removal.ts`)
+    // can stop them; final `deleteRun(id)` still requires readable complete execution and an empty scope.
+    if (!opts.allowPopulatedPlainScope && !this.plainTaskSidecarsSafe(id)) return false;
     if (run?.delegation?.role === 'root') return this.canDeleteRootRun(id, run.status, run.delegation);
     return this.state.listWorkersOf(id).length === 0;
   }

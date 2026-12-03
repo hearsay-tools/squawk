@@ -121,4 +121,25 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     expect(delay).toBe(1_000);
     await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBe(1), { timeout: 10_000, interval: 20 });
   });
+
+  it('recomputes the manual Git lock wait after teardown and termination instead of caching the pre-shutdown budget', async () => {
+    let clock = 1_000_000;
+    const service = new DelegationService(workerCleanups({ now: () => clock, manualLockWaitMs: 30_000 }));
+    const detach = service.registerProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: f.manager });
+    try {
+      const { workerId } = await settled(false);
+      const [cleanup] = workerCleanupInternals(service);
+      const lockWait = vi.spyOn(cleanup as unknown as { manualLockWait(startedAt: number): number }, 'manualLockWait');
+      const originalAwait = f.manager.awaitRunTermination.bind(f.manager);
+      vi.spyOn(f.manager, 'awaitRunTermination').mockImplementation(async (...args) => {
+        clock += 25_000;
+        return originalAwait(...args);
+      });
+      expect(await service.destroy(f.caller, { workerId })).toMatchObject({ state: 'complete', remaining: [] });
+      expect(lockWait).toHaveBeenCalledOnce();
+      expect(lockWait.mock.results[0]?.value).toBe(15_000);
+    } finally {
+      detach();
+    }
+  });
 });

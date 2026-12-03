@@ -226,8 +226,11 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
     });
     writeFileSync(join(wt.path, 'dirty.txt'), 'uncommitted v1\n');
 
-    // First reclaim snapshots dirty.txt, then refuses because the worktree is dirty (onlyClean: true).
-    expect(await reclaimWorktree(root, store, store.getRun(run.id)!)).toBeNull();
+    // First reclaim snapshots dirty.txt during phase 6 preparation, then fails at Git removal.
+    expect(await reclaimWorktree(root, store, store.getRun(run.id)!, {
+      discardWork: true,
+      remove: async () => { throw new Error('removal refused'); },
+    })).toBeNull();
     expect(existsSync(wt.path)).toBe(true);
     expect(store.taskResults.readTaskResultDiff(run.id)).toContain('uncommitted v1');
 
