@@ -1,6 +1,7 @@
 import type { AutomationsAppType, HostsAppType, ReportsAppType, WebhooksAppType } from '@open-mercato/cezar-api-client';
 import type { reportsQuerySchema } from '@open-mercato/cezar-contract/reports';
 import type { artifactParamsSchema } from '@open-mercato/cezar-contract/artifacts';
+import type { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
 import type { ExtractSchema } from 'hono/types';
 import { describe, expect, it } from 'vitest';
 import { archiveFinishedRequestSchema, createRunInputSchema, pinRunInputSchema } from '@open-mercato/cezar-contract/runs';
@@ -85,6 +86,7 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedBody<'/api/v1/runs/:id/archive', '$post'>>,
     Assert<HasTypedBody<'/api/v1/runs/:id/pin', '$post'>>,
     Assert<HasTypedBody<'/api/v1/runs/archive-finished', '$post'>>,
+    Assert<HasTypedBody<'/api/v1/runs/wait', '$post'>>,
     Assert<HasTypedBody<'/api/v1/runs/:id/continue', '$post'>>,
     Assert<HasTypedBody<'/api/v1/runs/:id/messages', '$post'>>,
     Assert<HasTypedBody<'/api/v1/runs/:id/permissions', '$post'>>,
@@ -116,6 +118,11 @@ describe('every mutating route carries a typed body into AppType', () => {
   type _ArchiveFinishedInputChecks = [
     Assert<Mutual<z.infer<typeof archiveFinishedRequestSchema>, Schema['/api/v1/runs/archive-finished']['$post']['input']['json']>>,
     Assert<Mutual<z.infer<typeof archiveFinishedRequestSchema>, Schema['/api/v1/p/:projectId/runs/archive-finished']['$post']['input']['json']>>,
+  ];
+
+  type _RunsWaitInputChecks = [
+    Assert<Mutual<z.input<typeof taskWaitHttpRequestSchema>, Schema['/api/v1/runs/wait']['$post']['input']['json']>>,
+    Assert<Mutual<z.input<typeof taskWaitHttpRequestSchema>, Schema['/api/v1/p/:projectId/runs/wait']['$post']['input']['json']>>,
   ];
 
   /** Same idea for the routes that validate a path param or the query string. */
