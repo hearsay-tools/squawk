@@ -1,0 +1,193 @@
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import { seedRunners } from '@/test/runners.testkit'
+import { AskCard } from './ask-card'
+import type { ThreadAsk } from './thread-state'
+
+/** Live tokens the answer draft holder took from the reload guard. */
+const holds = vi.hoisted(() => ({ active: 0 }))
+vi.mock('@/lib/version-reload', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/version-reload')>()
+  return {
+    ...actual,
+    holdUnsentDraft: () => {
+      holds.active += 1
+      const release = actual.holdUnsentDraft()
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        holds.active -= 1
+        release()
+      }
+    },
+  }
+})
+
+const mutateAsync = vi.fn().mockResolvedValue({})
+vi.mock('@/api/queries', () => ({
+  useSendMessage: () => ({ mutateAsync, isPending: false }),
+  useContinueRun: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useProviderStatus: () => ({ data: { providers: [{ provider: 'claude', status: 'connected', enabled: true }] }, isSuccess: true }),
+}))
+vi.mock('@/api/agent-accounts', () => ({ useAgentAccounts: () => ({ accounts: [], repoAccount: undefined }) }))
+
+afterEach(cleanup)
+beforeEach(() => {
+  mutateAsync.mockClear().mockResolvedValue({})
+})
+
+// real-clock: createdAt is a fixed label; no check reads the date.
+const run = { id: 'r1', title: 'Task', workflow: 'quick-task', task: 'Task', status: RUN_STATUS.waiting, createdAt: '2026-12-03T00:00:00.000Z', tokensUsed: 0, archived: false, runner: 'claude', steps: [] } satisfies ApiRun
+
+const askA: ThreadAsk = {
+  kind: 'ask',
+  id: 'ask_a',
+  resolved: false,
+  placement: 'pinned',
+  questions: [
+    { header: 'Library', question: 'Which library?', options: [{ label: 'date-fns' }, { label: 'Luxon' }] },
+    { header: 'Style', question: 'Which style?', options: [{ label: 'ISO' }, { label: 'Relative' }] },
+  ],
+}
+const askB: ThreadAsk = { ...askA, id: 'ask_b' }
+const singleAsk: ThreadAsk = {
+  kind: 'ask',
+  id: 'ask_single',
+  resolved: false,
+  placement: 'pinned',
+  questions: [{ header: 'Library', question: 'Which library?', options: [{ label: 'date-fns' }, { label: 'Luxon' }] }],
+}
+
+function page(client: QueryClient, ui: ReactNode) {
+  return <QueryClientProvider client={client}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>
+}
+
+const pinned = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="decision-zone" hideReplyBody />
+const viewCard = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="question" replyMode />
+
+function cards() {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="ask-card"]'))
+}
+const pressed = (card: HTMLElement, name: RegExp) => within(card).getByRole('button', { name }).getAttribute('aria-pressed')
+
+describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
+  it('two cards for the same question share the options, other answers, comment, mode and step', () => {
+    render(page(seedRunners(createQueryClient()), <>{pinned(askA)}{viewCard(askA)}</>))
+    const [first, second] = cards() as [HTMLElement, HTMLElement]
+    fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
+    expect(pressed(second, /date-fns/)).toBe('true')
+
+    fireEvent.click(within(second).getByRole('button', { name: 'Next' }))
+    expect(first.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
+    fireEvent.click(within(first).getByRole('button', { name: 'Other' }))
+    fireEvent.change(within(first).getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Calendar dates' } })
+    expect(within(second).getByRole('textbox', { name: 'Your answer' })).toHaveProperty('value', 'Calendar dates')
+
+    fireEvent.click(within(second).getByRole('button', { name: '+ Comment' }))
+    expect(first.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('Comment (optional)')
+    fireEvent.change(within(second).getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
+    expect(within(first).getByRole('textbox', { name: 'Additional comments (optional)' })).toHaveProperty('value', 'Keep UTC.')
+
+    fireEvent.click(within(first).getByRole('button', { name: 'Write a reply' }))
+    expect(second.getAttribute('data-ask-mode')).toBe('reply')
+    fireEvent.click(within(second).getByRole('button', { name: 'Options' }))
+    expect(first.getAttribute('data-ask-mode')).toBe('options')
+
+    fireEvent.click(within(first).getByRole('button', { name: 'Send answer' }))
+    expect(mutateAsync).toHaveBeenCalledOnce()
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns\nStyle: Calendar dates\n\nAdditional comments:\nKeep UTC.' })
+  })
+
+  it('shares the open comment of a single question', () => {
+    render(page(seedRunners(createQueryClient()), <>{pinned(singleAsk)}{viewCard(singleAsk)}</>))
+    const [first, second] = cards() as [HTMLElement, HTMLElement]
+    fireEvent.click(within(first).getByRole('button', { name: '+ Add comment' }))
+    fireEvent.change(within(second).getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Prefer v4.' } })
+    expect(within(first).getByRole('textbox', { name: 'Additional comments (optional)' })).toHaveProperty('value', 'Prefer v4.')
+  })
+
+  it('a card that unmounts and mounts again for the same question shows the same draft', () => {
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, pinned(askA)))
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    view.rerender(page(client, null))
+    expect(cards()).toHaveLength(0)
+    view.rerender(page(client, viewCard(askA)))
+    expect(document.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a card for another question starts with an empty draft', () => {
+    const client = seedRunners(createQueryClient())
+    render(page(client, <>{pinned(askA)}<AskCard ask={askB} run={{ ...run, id: 'r2' }} surface="decision-zone" hideReplyBody /></>))
+    const [first, second] = cards() as [HTMLElement, HTMLElement]
+    fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
+    expect(pressed(second, /date-fns/)).toBe('false')
+    expect(second.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('1 of 2')
+  })
+
+  it('A draft exists for question A; question A is answered elsewhere and question B arrives: B opens empty and A\'s draft is dropped', () => {
+    holds.active = 0
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, pinned(askA)))
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    expect(holds.active).toBe(1)
+    view.rerender(page(client, pinned(askB)))
+    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(holds.active).toBe(0)
+    view.rerender(page(client, pinned(askA)))
+    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('drops the draft when the card shows its question answered', () => {
+    holds.active = 0
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, pinned(askA)))
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    expect(holds.active).toBe(1)
+    view.rerender(page(client, <AskCard ask={{ ...askA, resolved: true, answer: 'Library: Luxon' }} run={run} />))
+    expect(holds.active).toBe(0)
+  })
+
+  it('reports an unsent answer draft once, with one card and with two cards on the same question', () => {
+    holds.active = 0
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, pinned(askA)))
+    expect(holds.active).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    expect(holds.active).toBe(1)
+
+    view.rerender(page(client, <>{pinned(askA)}{viewCard(askA)}</>))
+    const [, second] = cards() as [HTMLElement, HTMLElement]
+    fireEvent.click(within(second).getByRole('button', { name: /Luxon/ }))
+    expect(holds.active).toBe(1)
+
+    // Unselecting the only option leaves nothing a reload would lose.
+    fireEvent.click(within(second).getByRole('button', { name: 'Other' }))
+    expect(holds.active).toBe(0)
+  })
+
+  it('a delivered answer drops the draft', async () => {
+    holds.active = 0
+    const client = seedRunners(createQueryClient())
+    render(page(client, <>{pinned(askA)}{viewCard(askA)}</>))
+    const [first] = cards() as [HTMLElement]
+    fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(first).getByRole('button', { name: /ISO/ }))
+    // The mocked send resolves at once; act settles the delivery before the checks.
+    await act(async () => { fireEvent.click(within(first).getByRole('button', { name: 'Send answer' })) })
+    expect(holds.active).toBe(0)
+    expect(cards().every((card) => card.querySelector('[data-slot="ask-step-indicator"]')?.textContent === '1 of 2')).toBe(true)
+  })
+})

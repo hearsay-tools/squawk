@@ -1,0 +1,162 @@
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import { seedRunners } from '@/test/runners.testkit'
+import { useComposerDraft } from './composer-draft'
+import { QuestionView } from './question-view'
+import type { ThreadAsk } from './thread-state'
+
+const mutateAsync = vi.fn().mockResolvedValue({})
+vi.mock('@/api/queries', () => ({
+  useSendMessage: () => ({ mutateAsync, isPending: false }),
+  useContinueRun: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useProviderStatus: () => ({ data: { providers: [{ provider: 'claude', status: 'connected', enabled: true }] }, isSuccess: true }),
+}))
+vi.mock('@/api/agent-accounts', () => ({ useAgentAccounts: () => ({ accounts: [], repoAccount: undefined }) }))
+
+afterEach(cleanup)
+beforeEach(() => {
+  mutateAsync.mockClear().mockResolvedValue({})
+})
+
+// real-clock: createdAt is a fixed label; no check reads the date.
+const run = { id: 'r1', title: 'Task', workflow: 'quick-task', task: 'Task', status: RUN_STATUS.waiting, createdAt: '2026-12-03T00:00:00.000Z', tokensUsed: 0, archived: false, runner: 'claude', steps: [] } satisfies ApiRun
+
+const ask: ThreadAsk = {
+  kind: 'ask',
+  id: 'ask_q',
+  resolved: false,
+  questions: [{ header: 'Import', question: 'Which rows should the import keep?', options: [{ label: 'Keep the newest' }, { label: 'Keep the first' }] }],
+}
+const longContext = Array.from({ length: 80 }, (_, line) => `Finding ${line + 1}: 212 emails appear twice.`).join('\n\n')
+
+function page(client: QueryClient, ui: ReactNode) {
+  return <QueryClientProvider client={client}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>
+}
+
+/** Session's composer binds the same holder; this stands in for it. */
+function SessionComposerText({ runId }: { runId: string }) {
+  const draft = useComposerDraft(runId)
+  return <textarea aria-label="Session composer" value={draft.text} onChange={(event) => draft.setText(event.target.value)} />
+}
+
+const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+
+describe('QuestionView (hearsay-tools/squawk#4730)', () => {
+  it('scrolls a context taller than the view and keeps the card pinned under it', () => {
+    render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={{ ...ask, context: longContext }} />))
+    const view = slot('question-view')!
+    const context = slot('question-view-context')!
+    const card = slot('question-view-card')!
+    expect(view.className).toContain('flex-col')
+    expect(view.className).toContain('min-h-0')
+    // The context takes the height left over and scrolls in itself.
+    expect(context.className).toEqual(expect.stringContaining('overflow-y-auto'))
+    expect(context.className).toEqual(expect.stringContaining('min-h-0'))
+    expect(context.className).toEqual(expect.stringContaining('flex-1'))
+    expect(context.textContent).toContain('Finding 80')
+    // The card sits after the context, outside its scroller, and never shrinks.
+    expect(Array.from(view.children)).toEqual([context, card])
+    expect(context.contains(card)).toBe(false)
+    expect(card.className).toContain('shrink-0')
+    expect(card.querySelector('[data-slot="ask-card"]')).not.toBeNull()
+    expect(card.querySelector('[data-slot="ask-context"]')).toBeNull()
+  })
+
+  it('with no context shows the card alone, at the top', () => {
+    render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={ask} />))
+    const view = slot('question-view')!
+    expect(slot('question-view-context')).toBeNull()
+    expect(view.firstElementChild).toBe(slot('question-view-card'))
+    expect(view.children).toHaveLength(1)
+  })
+
+  it('has the pinned card\'s controls, with Show where it was asked in place of Show context', () => {
+    const onShowOrigin = vi.fn()
+    const onStop = vi.fn()
+    const onFinish = vi.fn()
+    render(page(seedRunners(createQueryClient()), (
+      <QuestionView run={run} ask={{ ...ask, context: 'Why' }} onShowOrigin={onShowOrigin} onStop={onStop} onFinish={onFinish} />
+    )))
+    expect(screen.getByRole('button', { name: /Keep the newest/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Write a reply' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '+ Add comment' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Show context/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show where it was asked' }))
+    expect(onShowOrigin).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onStop).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(onFinish).toHaveBeenCalledOnce()
+  })
+
+  it('turns Write a reply off where the page holds no composer', () => {
+    render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={ask} allowReply={false} />))
+    expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    expect(slot('ask-card')?.getAttribute('data-ask-mode')).toBe('options')
+  })
+
+  it('Write a reply shows the task\'s composer draft, and text typed there is in the composer afterwards', () => {
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, <SessionComposerText runId={run.id} />))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'Keep both rows' } })
+    // Show context: Session unmounts, the Question view mounts.
+    view.rerender(page(client, <QuestionView run={run} ask={ask} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    const reply = screen.getByRole('textbox', { name: 'Reply to the agent' })
+    expect(reply).toHaveProperty('value', 'Keep both rows')
+    fireEvent.change(reply, { target: { value: 'Keep both rows and log them' } })
+    view.rerender(page(client, <SessionComposerText runId={run.id} />))
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Keep both rows and log them')
+  })
+
+  it('Send reply delivers the composer text and clears it', async () => {
+    const client = seedRunners(createQueryClient())
+    render(page(client, <><QuestionView run={run} ask={ask} /><SessionComposerText runId={run.id} /></>))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Ask per file' } })
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'Ask per file')
+    // The mocked send resolves at once; act settles the delivery before the checks.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send reply' })) })
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', '')
+  })
+
+  it('keeps newer composer text when a reply sent from the view succeeds after the view unmounted', async () => {
+    let deliver = () => {}
+    mutateAsync.mockImplementationOnce(() => new Promise((resolve) => { deliver = () => resolve({}) }))
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, <QuestionView run={run} ask={ask} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Ask per file' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
+    // Back to Session while the reply is in flight; the user types a new message there.
+    view.rerender(page(client, <SessionComposerText runId={run.id} />))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'One more thing' } })
+    await act(async () => { deliver() })
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'One more thing')
+  })
+})
+
+describe('useComposerDraft (hearsay-tools/squawk#4730)', () => {
+  it('keeps the composer text when Session unmounts and mounts again for the same run; another run starts empty', () => {
+    const client = createQueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const first = renderHook(({ runId }) => useComposerDraft(runId), { wrapper, initialProps: { runId: 'r1' } })
+    act(() => first.result.current.setText('Half a reply'))
+    first.unmount()
+    const again = renderHook(({ runId }) => useComposerDraft(runId), { wrapper, initialProps: { runId: 'r1' } })
+    expect(again.result.current.text).toBe('Half a reply')
+    again.rerender({ runId: 'r2' })
+    expect(again.result.current.text).toBe('')
+    again.rerender({ runId: 'r1' })
+    expect(again.result.current.text).toBe('Half a reply')
+  })
+})

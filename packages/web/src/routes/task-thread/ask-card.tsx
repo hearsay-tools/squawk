@@ -10,6 +10,7 @@ import { useUnsentDraft } from '@/lib/version-reload'
 
 import { useAskAnswer, type AskAnswerDelivery } from './ask-answer'
 import { AskAnswers } from './ask-answers'
+import { useAnswerDraft, useDropAnswerDraft, type AnswerDraft, type AskMode } from './answer-draft'
 import {
   AskCommentStep,
   AskContextSheet,
@@ -29,6 +30,19 @@ import { ConversationMessage } from './thread-items'
 import type { AskClosedReason, ThreadAsk } from './thread-state'
 
 export type { FreeTextReplyRenderProps }
+
+/** Where a card shows: the transcript (context inline), Session's pinned card (context in a sheet),
+ *  or the Question view (the view shows the context above the card). */
+export type AskCardSurface = 'transcript' | 'decision-zone' | 'question'
+
+/** The reply text a host keeps for the task (its composer draft), bound into `Write a reply`. */
+export interface AskReplyDraft {
+  value: string
+  onValueChange: (next: string) => void
+  /** After a send succeeds: clear the sent text unless it changed meanwhile. The card may have
+   *  unmounted by then, and the host's composer may hold newer text. */
+  clearSent: (sent: string) => void
+}
 
 /** The phone fold of the pinned card (hearsay-tools/squawk#4584); the host owns the state. */
 export interface AskCardFold {
@@ -68,7 +82,9 @@ export function formatAskPayload(
  * The AskUser card (#473, unified decision surface in hearsay-tools/squawk#4374):
  * renders structured options (stepped `1 of N` for multi-question asks with an optional
  * trailing comment step), embeds free-text reply as a mode inside the same surface with one
- * send path, and opens long context in a non-destructive sheet without losing drafts.
+ * send path, and opens long context in a non-destructive sheet without losing drafts. The
+ * answer draft belongs to the question id (`useAnswerDraft`), so every card of one question
+ * shows the same draft (hearsay-tools/squawk#4730).
  */
 export function AskCard({
   ask,
@@ -81,8 +97,8 @@ export function AskCard({
   stopping = false,
   onFinish,
   finishing = false,
-  mode,
-  onModeChange,
+  replyMode,
+  replyDraft,
   hideReplyBody = false,
   delivery,
   surface = 'transcript',
@@ -104,18 +120,21 @@ export function AskCard({
   /** Optional Finish action kept reachable in Options mode when the waiting run can close cleanly. */
   onFinish?: (() => void | Promise<unknown>) | undefined
   finishing?: boolean | undefined
-  /** Controlled Options / Write a reply mode for hosts keeping a persistent composer mounted. */
-  mode?: 'options' | 'reply' | undefined
-  onModeChange?: ((next: 'options' | 'reply') => void) | undefined
+  /** Offer `Write a reply` beside the options. Default: on the pinned card, or with `renderFreeTextReply`. */
+  replyMode?: boolean | undefined
+  /** The task's composer draft, shown and edited by the `Write a reply` field. Default: a field of the card's own. */
+  replyDraft?: AskReplyDraft | undefined
   /** Omit inner reply body when the host renders its persistent composer directly beneath the header. */
   hideReplyBody?: boolean | undefined
   /** Optional shared delivery hook so option clicks and the reply composer share one in-flight guard. */
   delivery?: AskAnswerDelivery | undefined
-  /** `decision-zone` pins the card at the viewport bottom and opens context in a sheet. */
-  surface?: 'transcript' | 'decision-zone' | undefined
+  /** `decision-zone` pins the card at the viewport bottom and opens context in a sheet; `question`
+   *  leaves the context to the Question view and always offers `Show where it was asked`. */
+  surface?: AskCardSurface | undefined
   /** Given only for the pinned card on a phone: a one-row header with a fold control. */
   fold?: AskCardFold | undefined
 }) {
+  useDropAnswerDraft(run.id, ask.id, ask.resolved)
   const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} /> : null
   if (ask.resolved) {
     return (
@@ -130,7 +149,7 @@ export function AskCard({
       </div>
     )
   }
-  const showOrigin = ask.placement === 'pinned' && onShowOrigin ? onShowOrigin : undefined
+  const showOrigin = (ask.placement === 'pinned' || surface === 'question') && onShowOrigin ? onShowOrigin : undefined
   if (ask.routedToParent) {
     return (
       <div className="flex flex-col gap-3">
@@ -154,8 +173,8 @@ export function AskCard({
         stopping={stopping}
         onFinish={onFinish}
         finishing={finishing}
-        controlledMode={mode}
-        onModeChange={onModeChange}
+        replyMode={replyMode}
+        replyDraft={replyDraft}
         hideReplyBody={hideReplyBody}
         delivery={delivery}
         fold={fold}
@@ -192,7 +211,7 @@ function RoutedAsk({
 }: {
   ask: ThreadAsk
   runId: string
-  surface: 'transcript' | 'decision-zone'
+  surface: AskCardSurface
   onShowOrigin: (() => void) | undefined
 }) {
   const [contextOpen, setContextOpen] = useState(false)
@@ -277,29 +296,42 @@ function RoutedAsk({
   )
 }
 
+type StepUpdate = number | ((previous: number) => number)
+
+/** The card's answer state: the question's shared draft, plus what only this card holds. */
 function usePendingAskState(
   ask: ThreadAsk,
+  runId: string,
   delivery: AskAnswerDelivery,
-  controlledMode?: 'options' | 'reply',
-  onModeChange?: (next: 'options' | 'reply') => void,
+  showModeSwitch: boolean,
+  replyDraft: AskReplyDraft | undefined,
   onAnswered?: () => void,
 ) {
   const blocked = delivery.blockedBy !== undefined
   const questions = ask.questions
   const stepped = questions.length > 1
   const commentStepIndex = questions.length
-  const [uncontrolledMode, setUncontrolledMode] = useState<'options' | 'reply'>('options')
-  const mode = controlledMode ?? uncontrolledMode
-  const setMode = (next: 'options' | 'reply') => {
-    setUncontrolledMode(next)
-    onModeChange?.(next)
-  }
-  const [stepIndex, setStepIndex] = useState(0)
-  const [selections, setSelections] = useState<Record<number, string[]>>({})
-  const [otherAnswers, setOtherAnswers] = useState<Record<number, string>>({})
-  const [additionalComment, setAdditionalComment] = useState('')
-  const [singleCommentOpen, setSingleCommentOpen] = useState(false)
-  const [freeTextDraft, setFreeTextDraft] = useState('')
+  const { draft, update, clear } = useAnswerDraft(runId, ask.id)
+  const patch = (next: Partial<AnswerDraft>) => update((previous) => ({ ...previous, ...next }))
+  // A card that offers no `Write a reply` shows the options, whatever mode another card chose.
+  const mode: AskMode = showModeSwitch ? draft.mode : 'options'
+  const setMode = (next: AskMode) => patch({ mode: next })
+  const stepIndex = draft.stepIndex
+  const setStepIndex = (next: StepUpdate) =>
+    update((previous) => ({ ...previous, stepIndex: typeof next === 'function' ? next(previous.stepIndex) : next }))
+  const { selections, otherAnswers, additionalComment } = draft
+  const setOtherAnswers = (next: (previous: AnswerDraft['otherAnswers']) => AnswerDraft['otherAnswers']) =>
+    update((previous) => ({ ...previous, otherAnswers: next(previous.otherAnswers) }))
+  const setAdditionalComment = (text: string) => patch({ additionalComment: text })
+  const singleCommentOpen = draft.commentOpen
+  const setSingleCommentOpen = (next: (open: boolean) => boolean) =>
+    update((previous) => ({ ...previous, commentOpen: next(previous.commentOpen) }))
+  // The card's own reply field, used only when the host binds no composer draft.
+  const [ownFreeText, setOwnFreeText] = useState('')
+  const freeTextDraft = replyDraft?.value ?? ownFreeText
+  const setFreeTextDraft = replyDraft?.onValueChange ?? setOwnFreeText
+  const clearSentFreeText = replyDraft?.clearSent ?? (() => setOwnFreeText(''))
+  useUnsentDraft(replyDraft === undefined && ownFreeText.trim() !== '')
   const [contextOpen, setContextOpen] = useState(false)
 
   const onCommentStep = stepped && stepIndex === commentStepIndex
@@ -310,15 +342,8 @@ function usePendingAskState(
     !singleCommentOpen &&
     additionalComment.trim() === ''
 
-  const hasDraft =
-    Object.values(selections).some((labels) => labels.length > 0) ||
-    Object.values(otherAnswers).some((text) => text.trim() !== '') ||
-    additionalComment.trim() !== '' ||
-    freeTextDraft.trim() !== ''
-  useUnsentDraft(hasDraft)
-
   const setQuestion = (index: number, labels: string[]) =>
-    setSelections((prev) => ({ ...prev, [index]: labels }))
+    update((previous) => ({ ...previous, selections: { ...previous.selections, [index]: labels } }))
 
   const clearOtherAnswer = (index: number) =>
     setOtherAnswers((prev) => {
@@ -338,7 +363,10 @@ function usePendingAskState(
   const allAnswered = answeredCount === questions.length
   const deliver = async (text: string) => {
     const error = await delivery.send(text)
-    if (error === undefined) onAnswered?.()
+    if (error === undefined) {
+      clear()
+      onAnswered?.()
+    }
     return error
   }
   const sendAll = () =>
@@ -347,7 +375,7 @@ function usePendingAskState(
     const trimmed = freeTextDraft.trim()
     if (!trimmed) return
     void deliver(trimmed).then((err) => {
-      if (err === undefined) setFreeTextDraft('')
+      if (err === undefined) clearSentFreeText(trimmed)
     })
   }
 
@@ -445,7 +473,7 @@ interface PendingAskProps {
   ask: ThreadAsk
   run: ApiRun
   projectId: string | undefined
-  surface: 'transcript' | 'decision-zone'
+  surface: AskCardSurface
   onShowOrigin: (() => void) | undefined
   onAnswered: (() => void) | undefined
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
@@ -453,8 +481,8 @@ interface PendingAskProps {
   stopping: boolean
   onFinish: (() => void | Promise<unknown>) | undefined
   finishing: boolean
-  controlledMode: 'options' | 'reply' | undefined
-  onModeChange: ((next: 'options' | 'reply') => void) | undefined
+  replyMode: boolean | undefined
+  replyDraft: AskReplyDraft | undefined
   hideReplyBody: boolean
   delivery: AskAnswerDelivery | undefined
   fold: AskCardFold | undefined
@@ -539,20 +567,20 @@ function PendingAskContent({
   stopping,
   onFinish,
   finishing,
-  controlledMode,
-  onModeChange,
+  replyMode,
+  replyDraft,
   hideReplyBody,
   delivery,
   fold,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
-  const state = usePendingAskState(ask, delivery, controlledMode, onModeChange, onAnswered)
+  const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
+  const state = usePendingAskState(ask, run.id, delivery, showModeSwitch, replyDraft, onAnswered)
   const [actionErrorState, setActionErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | undefined>(undefined)
   const actionError = actionErrorState?.message
   useOnHostRecover(() => {
     setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
   })
   const contextButtonRef = useRef<HTMLButtonElement>(null)
-  const showModeSwitch = surface === 'decision-zone' || renderFreeTextReply !== undefined
   const hasSheetContext = surface === 'decision-zone' && Boolean(ask.context)
   const replyDockedOutside = state.mode === 'reply' && hideReplyBody
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
