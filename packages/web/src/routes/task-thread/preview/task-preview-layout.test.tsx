@@ -200,6 +200,15 @@ function Tab({ name }: { name: string }) {
   )
 }
 
+/** A linked PR or issue as its route renders it: the number comes from the route's params. */
+function ItemRoute({ kind }: { kind: 'pr' | 'issue' }) {
+  const { id, n } = useParams()
+  return <>
+    <Tab name={kind} />
+    <p data-testid="item">{`${kind} #${n ?? '?'} of ${id ?? '?'}`}</p>
+  </>
+}
+
 /** Outside the layout, so it stays mounted on every tab: the URL, how it got there, and links. */
 function Probe() {
   const location = useLocation()
@@ -209,7 +218,7 @@ function Probe() {
   return <nav>
     <span data-testid="path">{location.pathname}</span>
     <span data-testid="nav">{type}</span>
-    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/question')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r2')}
+    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/question')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -223,7 +232,8 @@ function taskRoutes(path: string) {
     <Route path="question" element={<Tab name="question" />} />
     <Route path="commits" element={<Tab name="commits" />} />
     <Route path="report" element={<Tab name="report" />} />
-    <Route path="pr/:number" element={<Tab name="pr" />} />
+    <Route path="pr/:n" element={<ItemRoute kind="pr" />} />
+    <Route path="issue/:n" element={<ItemRoute kind="issue" />} />
   </Route>
 }
 
@@ -1083,3 +1093,73 @@ async function waitForQuestionSlot() {
   expect(sidePane()?.dataset.tab).toBe('question')
 }
 
+describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
+  const item = () => screen.getByTestId('item')
+  const divider = () => document.querySelector('[data-slot="preview-divider"]')
+
+  it.each([
+    ['/tasks/r1/pr/12', 'pr', 'pr:12', 'pr #12 of r1', 'Resize pull request'],
+    ['/tasks/r1/issue/7', 'issue', 'issue:7', 'issue #7 of r1', 'Resize issue'],
+  ])('Open %s, side pane on, saved tab Changes: Session and the item, which scrolls on its own; the saved tab stays Changes', async (at, kind, tab, text, dividerName) => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    renderAt(at)
+    expect((await screen.findByTestId('item')).textContent).toBe(text)
+    expect(item().closest('[data-slot="side-pane"]')?.getAttribute('data-tab')).toBe(kind)
+    expect(sidePane()?.hasAttribute('data-scroll-root')).toBe(true)
+    expect(sidePane()?.className).toContain('overflow-y-auto')
+    expect(screen.getAllByTestId('tab').map(node => node.textContent)).toEqual(['session', kind])
+    expect(header().dataset.tab).toBe(tab)
+    expect(header().dataset.beside).toBe('true')
+    expect(divider()?.getAttribute('aria-label')).toBe(dividerName)
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
+    expect(path()).toBe(at)
+  })
+
+  it.each(['/tasks/r1/pr/12', '/tasks/r1/issue/7'])('switch off: %s takes the whole page, and the switch turns the side pane on with no URL change, then off to /tasks/:id', async (at) => {
+    renderAt(at)
+    await screen.findByTestId('item')
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(header().dataset.beside).toBe('false')
+    fireEvent.click(switchButton()!)
+    expect(item().closest('[data-slot="side-pane"]')).not.toBeNull()
+    expect(path()).toBe(at)
+    expect(sessionMounts()).toBe(1)
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBeNull()
+    fireEvent.click(switchButton()!)
+    expect(path()).toBe('/tasks/r1')
+    expect(sidePane()).toBeNull()
+    expect(screen.queryByTestId('item')).toBeNull()
+  })
+
+  it('a move from the PR to Changes and back keeps Session mounted', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/pr/12')
+    await screen.findByTestId('item')
+    go('/tasks/r1/changes')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(screen.queryByTestId('item')).toBeNull()
+    go('/tasks/r1/pr/12')
+    expect((await screen.findByTestId('item')).textContent).toBe('pr #12 of r1')
+    go('/tasks/r1/issue/7')
+    expect((await screen.findByTestId('item')).textContent).toBe('issue #7 of r1')
+    expect(sessionMounts()).toBe(1)
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
+  })
+
+  it('below 1280 px the item takes the whole page with no switch, and the saved values stay', async () => {
+    viewport(1024)
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    renderAt('/tasks/r1/pr/12')
+    await screen.findByTestId('item')
+    await screen.findByTestId('header')
+    expect(sidePane()).toBeNull()
+    expect(switchButton()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+  })
+})

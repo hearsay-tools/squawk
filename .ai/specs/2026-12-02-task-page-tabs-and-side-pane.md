@@ -543,7 +543,7 @@ and the run; no component masks the result.
 | Saved tab is a string that names no fixed tab | on, unknown | Session and Changes. |
 | Side pane on, viewport below 1280 px | on | The route's tab on the whole page. No switch. The saved values stay. |
 | The viewport grows past 1280 px at `/tasks/:id/changes`, side pane on | on | Session and Changes, with no navigation. |
-| Side pane on, open a tab with no side-pane layout yet (before slices 4 to 6) | on | That tab on the whole page. No switch. The saved tab stays. |
+| Side pane on, open a tab with no side-pane layout yet (Commits and Files before slice 5, the report before slice 6) | on | That tab on the whole page. No switch. The saved tab stays. |
 | Open `/tasks/:id/preview`; the task has no worktree | any | The page goes to `/tasks/:id` with a replaced history entry. With the side pane on and saved tab Preview: Session and Changes. |
 | Open `/tasks/:id/preview`; the host cannot preview (for example under a host prefix) | any | The same: `/tasks/:id`. No Preview tab shows. |
 | The worktree is removed while `/tasks/:id/preview` shows | any | The same: `/tasks/:id`. The saved target stays, for a Continue that restores the worktree. |

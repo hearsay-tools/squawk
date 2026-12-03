@@ -15,7 +15,8 @@ import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from './use-me
  * live stream survive a report and every change of the side tab.
  */
 
-/** What the right-hand pane shows: a side tab, the Question view, or the report over it. */
+/** What the right-hand pane shows: a side tab, the Question view, a linked PR or issue, or the
+ *  report over it. */
 export type SplitPaneKind = 'report' | PaneTab
 
 const KEY_STEP = 2
@@ -99,8 +100,10 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
 }
 
 /** The divider's name comes from what the pane shows, so a new side tab needs no edit here. The
- *  report keeps the name it had beside Session before it became a side tab's cover. */
-const dividerLabel = (kind: SplitPaneKind): string => `Resize ${kind === 'report' ? 'preview' : kind}`
+ *  report keeps the name it had beside Session before it became a side tab's cover; a linked PR
+ *  takes its tab's word. */
+const PANE_NAMES: Partial<Record<SplitPaneKind, string>> = { report: 'preview', pr: 'pull request' }
+const dividerLabel = (kind: SplitPaneKind): string => `Resize ${PANE_NAMES[kind] ?? kind}`
 
 /** The draggable divider between the task view and the pane; ←/→ move it by `KEY_STEP` percent. */
 function PaneDivider({ wrapper, percent, setPercent, label }: {
