@@ -357,8 +357,11 @@ export class CiWatcherSupervisor {
       if (workflowActive) return undefined;
       const forced = runsOutcome(runs);
       if (forced && (forced.outcome === 'startup_failure' || (rows.length && !narrowed))) return observe(forced.outcome, noted(forced.diagnostic));
-      // A required check the head has not shown yet keeps the wait open (hearsay-tools/squawk#4736).
-      return rows.length && !required.holds() ? observe(settledOutcome(scoped), noted()) : undefined;
+      if (!rows.length) return undefined;
+      // A required check the head has not shown yet holds success open; a failure or a cancellation
+      // still ends the wait (hearsay-tools/squawk#4736).
+      const outcome = settledOutcome(scoped);
+      return required.holds() && (outcome === 'passed' || outcome === 'skipped') ? undefined : observe(outcome, noted());
     };
     try {
       release = await this.slots.acquire(signal);

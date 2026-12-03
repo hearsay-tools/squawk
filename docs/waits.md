@@ -43,7 +43,7 @@ the base branch's rulesets and branch protection require. While no check that Gi
 marks required carries one of those names on the head, the wait does not report `passed`, `skipped` or `no_checks`,
 for `checks: "required"` and `"all"` alike. It reads again every 30 seconds. At its
 deadline it ends as `deadline`, and the `diagnostic` names each required check the
-head never reported. A failing check still ends it at once. A repository whose base
+head never reported. A failed or cancelled check still ends it at once. A repository whose base
 branch requires no check, or whose rules the token cannot read, keeps the 60-second
 `no_checks` result (hearsay-tools/squawk#4736).
 

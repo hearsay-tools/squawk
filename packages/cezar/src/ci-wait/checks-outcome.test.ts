@@ -345,6 +345,13 @@ describe('a required check the head has not reported yet (hearsay-tools/squawk#4
     expect(await result).toMatchObject({outcome: 'passed'});
   });
 
+  it.each(['required', 'all'] as const)('checks "%s": a cancelled required check ends the wait while another required check is missing', async checks => {
+    // Review of hearsay-tools/squawk#4786: a run cancelled after "build" appeared never creates "deploy".
+    const github = new Github(); github.required = ['build', 'deploy'];
+    github.rows = [check('build', 'cancel', {required: true}), check('Macroscope', 'pass')];
+    expect(await start(github, {checks}).result).toMatchObject({outcome: 'cancelled'});
+  });
+
   it('a same-name check GitHub marks not required stays out of a required wait', async () => {
     // Review of hearsay-tools/squawk#4786: a required check may name one app; another app's check of that name is optional.
     const github = new Github(); github.required = ['build'];
