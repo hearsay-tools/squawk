@@ -44,6 +44,7 @@ export function PendingAskHeader({
   stepLabel,
   contextRunId,
   onShowOrigin,
+  compact,
   onFold,
 }: {
   stepped: boolean
@@ -54,10 +55,12 @@ export function PendingAskHeader({
   /** Offer `Show context`, a link to this task's Question tab. */
   contextRunId: string | undefined
   onShowOrigin: (() => void) | undefined
-  /** The phone's pinned card (hearsay-tools/squawk#4584): one row of mode switch, Context and fold. */
+  /** A phone (hearsay-tools/squawk#4584): one row of mode switch, Context or the origin icon, and
+   *  the fold control when the card folds. */
+  compact: boolean
+  /** The pinned card's fold control. The Question view's card never folds. */
   onFold?: (() => void) | undefined
 }) {
-  const compact = onFold !== undefined
   const contextControl = contextRunId !== undefined ? (
     <ShowContextLink runId={contextRunId} compact={compact} className={compact ? 'ms-auto' : undefined} />
   ) : onShowOrigin && compact ? (
@@ -93,18 +96,20 @@ export function PendingAskHeader({
         ) : null}
         {modeSwitch}
         {contextControl}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          data-slot="ask-fold"
-          aria-label="Fold the question"
-          aria-expanded="true"
-          className={cn('shrink-0 text-muted-foreground', !contextControl && 'ms-auto')}
-          onClick={onFold}
-        >
-          <ChevronDownIcon aria-hidden="true" className="size-4" />
-        </Button>
+        {onFold ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            data-slot="ask-fold"
+            aria-label="Fold the question"
+            aria-expanded="true"
+            className={cn('shrink-0 text-muted-foreground', !contextControl && 'ms-auto')}
+            onClick={onFold}
+          >
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        ) : null}
       </div>
     )
   }

@@ -104,6 +104,7 @@ export function AskCard({
   delivery,
   surface = 'transcript',
   fold,
+  compact = false,
 }: {
   ask: ThreadAsk
   run: ApiRun
@@ -136,6 +137,9 @@ export function AskCard({
   /** Given only for the pinned card: on a phone a one-row header with a fold control; beside the
    *  side pane's Question view, folded. */
   fold?: AskCardFold | undefined
+  /** The phone's one-row header and footer without a fold: the Question view on a phone. The
+   *  pinned card gets them with `fold`. */
+  compact?: boolean | undefined
 }) {
   useDropAnswerDraft(run.id, ask.id, ask.resolved)
   const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} /> : null
@@ -181,6 +185,7 @@ export function AskCard({
         hideReplyBody={hideReplyBody}
         delivery={delivery}
         fold={fold}
+        compact={compact || fold !== undefined}
       />
     </div>
   )
@@ -466,6 +471,7 @@ interface PendingAskProps {
   hideReplyBody: boolean
   delivery: AskAnswerDelivery | undefined
   fold: AskCardFold | undefined
+  compact: boolean
 }
 
 function PendingAskSecondaryActions({
@@ -552,6 +558,7 @@ function PendingAskContent({
   hideReplyBody,
   delivery,
   fold,
+  compact,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
   const state = usePendingAskState(ask, run.id, delivery, showModeSwitch, replyDraft, onAnswered)
@@ -599,6 +606,7 @@ function PendingAskContent({
           showModeSwitch={showModeSwitch}
           contextRunId={contextRunId}
           onShowOrigin={onShowOrigin}
+          compact={compact}
           onFold={fold ? () => fold.onFoldChange(true) : undefined}
           replyDockedOutside={replyDockedOutside}
           renderFreeTextReply={renderFreeTextReply}
@@ -617,6 +625,7 @@ function OpenPendingAsk({
   showModeSwitch,
   contextRunId,
   onShowOrigin,
+  compact,
   onFold,
   replyDockedOutside,
   renderFreeTextReply,
@@ -628,6 +637,7 @@ function OpenPendingAsk({
   showModeSwitch: boolean
   contextRunId: string | undefined
   onShowOrigin: (() => void) | undefined
+  compact: boolean
   onFold: (() => void) | undefined
   replyDockedOutside: boolean
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
@@ -645,6 +655,7 @@ function OpenPendingAsk({
         stepLabel={stepLabel}
         contextRunId={contextRunId}
         onShowOrigin={contextRunId === undefined ? onShowOrigin : undefined}
+        compact={compact}
         onFold={onFold}
       />
 
@@ -675,7 +686,7 @@ function OpenPendingAsk({
               resuming={state.delivery.mode === 'resume'}
               hasCustomReply={renderFreeTextReply !== undefined}
               stopControl={stopControl}
-              compact={onFold !== undefined}
+              compact={compact}
             />
             <AskDeliveryNotices
               blockedBy={state.delivery.blockedBy}

@@ -849,6 +849,20 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(onShowOrigin).toHaveBeenCalledOnce()
   })
 
+  // hearsay-tools/squawk#4711, spec frame P7: the Question view on a phone.
+  it('gives the Question view card on a phone the one-row header with no fold control', () => {
+    const onShowOrigin = vi.fn()
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...singleAsk, placement: 'pinned', context: 'Why it matters.' }} run={activeRun} surface="question" onShowOrigin={onShowOrigin} replyMode compact />
+    </MemoryRouter>))
+    expect(document.querySelector('[data-slot="ask-header"]')?.getAttribute('data-compact')).toBe('true')
+    expect(document.querySelector('[data-slot="ask-card"]')?.hasAttribute('data-folded')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Show where it was asked' }).textContent).toBe('')
+    expect(document.querySelector('[data-slot="ask-hint"]')).toBeNull()
+  })
+
   it('has no fold control without the fold prop', () => {
     renderAsk({ ...singleAsk, placement: 'pinned' })
     expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()

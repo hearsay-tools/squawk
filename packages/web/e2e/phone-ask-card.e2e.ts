@@ -173,10 +173,10 @@ const cardSample = `(() => {
     transcript: main.getBoundingClientRect().height,
     viewport: innerHeight,
     bodyScrolls: body ? body.scrollHeight > body.clientHeight + 1 : false,
-    headerRows: rows('[data-slot="ask-header"] > :is(button, div)'),
+    headerRows: rows('[data-slot="ask-header"] > :is(a, button, div)'),
     footerRows: rows('[data-slot="ask-footer"] button'),
     rowsFit: [...card.querySelectorAll('[data-slot="ask-header"], [data-slot="ask-footer"]')].every(el => el.scrollWidth <= el.clientWidth),
-    controls: [...card.querySelectorAll('button, textarea')].filter(el => el.checkVisibility())
+    controls: [...card.querySelectorAll('a, button, textarea')].filter(el => el.checkVisibility())
       .map(el => { const box = el.getBoundingClientRect(); return { name: el.getAttribute('aria-label') ?? el.textContent.trim().slice(0, 24), width: box.width, height: box.height } }),
   };
 })()`
