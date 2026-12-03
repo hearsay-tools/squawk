@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { DelegationState, RunRecord } from '@open-mercato/cezar-contract';
 import { delegationStateSchema, ownsDirectory, workerCreationReceiptSchema } from '@open-mercato/cezar-contract/delegation';
 import { receiptSupervisorId, supervisedReceipts, supervisorIdOf, type Lookup } from './task-rights.ts';
+import { taskWorkspaceFromWorker } from './task-workspace.ts';
 import type { WorkerExecution } from './worker-execution.ts';
 
 type RootDelegation = Extract<DelegationState, { role: 'root' }>;
@@ -179,7 +180,11 @@ function publishOwnedRun<TInput extends { worktree?: false | undefined }>(
     receipts: [...authority.receipts, { ...identity, workerId: workspace.ownerRunId,
       ...(metadata.supervisorRunId === undefined ? {} : { supervisorRunId: metadata.supervisorRunId }) }],
   });
-  const run = { ...state.buildRun(input, workspace.ownerRunId), delegation: metadata };
+  const run = {
+    ...state.buildRun(input, workspace.ownerRunId),
+    delegation: metadata,
+    workspace: taskWorkspaceFromWorker(workspace),
+  };
   // This transaction precedes materialization. Every launch must rotate this
   // generation to starting before touching the workspace or a session.
   state.writeWorkerIdentity(run.id, executionIdentity);

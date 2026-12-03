@@ -19,6 +19,7 @@ import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.
 import { handoffRecordsSchema } from './handoff.ts';
 import { completionControlsShape, taskAccessShape } from './task-options.ts';
 import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
+import { taskWorkspaceRemovalSchema, taskWorkspaceSchema } from './task-workspace.ts';
 
 export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, stepKindSchema, type StepKind } from './run-status.ts';
 
@@ -373,6 +374,11 @@ export const runRecordSchema = z.object({
   /** Explicit execution policy. `false` means the run intentionally uses the repo root;
    *  absent on older runs and for the default isolated-worktree mode. */
   worktree: z.literal(false).optional(),
+  /** Additive workspace descriptor (`owned`, `shared`, or `project`; E4 Decision 1).
+   *  Absent on pre-E4 runs; salvaged on decode if malformed. */
+  workspace: taskWorkspaceSchema.optional(),
+  /** Durable removal intent for non-worker workspaces (`remove` or `reclaim`; E4 Decision 3). */
+  workspaceRemoval: taskWorkspaceRemovalSchema.optional(),
   /** Absent for in-place runs and after an isolated worktree is removed. */
   worktreePath: z.string().optional(),
   branch: z.string().optional(),
