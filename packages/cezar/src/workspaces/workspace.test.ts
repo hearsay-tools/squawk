@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
+import { openExecutionWorktree } from '../workflows/run/run-workspace.ts';
 import { createWorktree, ownedCleanupProtection } from '../git-worktree.ts';
 import { autosaveCommit } from '../autosave-commit.ts';
 import { createOwnedWorkspace, deletePlainWorkspaceReceipts, ensureOwnedWorkspace, plainReceiptReflogReadable, planOwnedWorkspace, readOwnedDiff, rematerializeOwnedWorkspace, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
@@ -25,6 +26,25 @@ function repositoryState(root: string) {
     index: git(root, 'ls-files', '--stage'),
     status: git(root, 'status', '--porcelain'),
   };
+}
+
+async function initReftableDegradeRepo(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'cez-reftable-'));
+  roots.push(dir);
+  let realReftable = true;
+  try {
+    git(dir, 'init', '-q', '--ref-format=reftable', '-b', 'main');
+  } catch {
+    realReftable = false;
+    git(dir, 'init', '-q', '-b', 'main');
+  }
+  git(dir, 'config', 'gc.auto', '0');
+  git(dir, 'config', 'maintenance.auto', 'false');
+  await writeFile(join(dir, 'base.txt'), 'base\n');
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-q', '-m', 'base');
+  if (!realReftable) git(dir, 'config', 'extensions.refStorage', 'reftable');
+  return dir;
 }
 
 it('copies seed repositories without sharing Git files or working files', async () => {
@@ -305,7 +325,7 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
     }
   });
 
-  it('detects unreadable plain reflogs (core.logAllRefUpdates=false and reftable config) and rolls back on proof failure (A1)', async () => {
+  it('detects unreadable plain reflogs (core.logAllRefUpdates=false and reftable) and rolls back on proof failure (A1)', async () => {
     const { root, second } = await fixture();
     expect(await plainReceiptReflogReadable(root)).toEqual({ ok: true });
 
@@ -341,8 +361,27 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       git(root, 'worktree', 'unlock', lockedIntent.path);
     }
 
-    git(root, 'config', 'extensions.refStorage', 'reftable');
-    expect(await plainReceiptReflogReadable(root)).toEqual({ ok: false, reason: 'ref storage format is "reftable" (not files)' });
+    const reftableRoot = await initReftableDegradeRepo();
+    expect(await plainReceiptReflogReadable(reftableRoot)).toEqual({ ok: false, reason: expect.any(String) });
+    const reftableStore = RunStore.open(projectPaths(reftableRoot).write);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const rec = reftableStore.createRun({ title: 'reftable plain', workflow: 'quick-task', task: 'work', steps: [] });
+      const opened = await openExecutionWorktree(
+        reftableStore, reftableRoot, projectPaths(reftableRoot).write,
+        { runId: rec.id, startAt: 0 } as never,
+        { ownedRun: rec } as never,
+        'main', undefined,
+      );
+      expect(opened.workspace).toBeUndefined();
+      expect(existsSync(opened.path)).toBe(true);
+      expect(reftableStore.getRun(rec.id)?.workspace).toBeUndefined();
+      expect(existsSync(join(reftableRoot, '.git', 'cezar-owned-workspaces'))).toBe(false);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      reftableStore.close();
+    }
   });
 
   it('recovers crash-interrupted rematerialize only with rematerializing proof and refuses manually recreated checkouts (B3/C1)', async () => {
