@@ -1003,7 +1003,7 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
   const waiting = (wait: ReturnType<typeof makeHumanWait>) => { state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], waits: [wait] } }
   const asking = () => waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card }))
 
-  it('switch off: /tasks/:id/question shows the Question view on the whole page, bounded like Session, under the Question tab', async () => {
+  it('Open /tasks/:id/question, a question waits, side pane off: the Question view on the whole page, bounded like Session, under the Question tab', async () => {
     asking()
     const setOwner = vi.fn()
     renderAt('/tasks/r1/question', setOwner)
@@ -1016,32 +1016,22 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     expect(sessionMounts()).toBe(0)
   })
 
-  it('shows the tab on every task tab while a question waits, and none without one', async () => {
+  it('shows the tab on every task tab while a question waits', async () => {
     asking()
     renderAt('/tasks/r1/changes')
     await screen.findByTestId('tab')
     expect(header().dataset.questionTab).toBe('true')
-    cleanup()
-    state.runs = {}
-    renderAt('/tasks/r1/changes')
-    await screen.findByTestId('tab')
-    expect(header().dataset.questionTab).toBe('false')
-  })
-
-  it('/tasks/:id/question with no pending question goes to /tasks/:id and replaces the entry', async () => {
-    renderAt('/tasks/r1/question')
-    expect((await screen.findByTestId('tab')).textContent).toBe('session')
-    expect(path()).toBe('/tasks/r1')
-    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
   })
 
   // Planner decision 2026-12-03 on hearsay-tools/squawk#4759: an open human wait without a card asks
   // no question. The task still needs the user, and Session's composer answers it.
   it.each([
+    { name: 'no open wait', wait: null },
     { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'] } },
     { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'] } },
-  ])('Open /tasks/:id/question, no question waits: $name shows no tab, and the route goes to /tasks/:id', async ({ wait }) => {
-    waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
+    { name: 'a cezar_ask wait before its card arrives', wait: { askSeq: 2 } },
+  ])('Open /tasks/:id/question; no question waits ($name): no tab, and the page goes to /tasks/:id with a replaced entry', async ({ wait }) => {
+    if (wait) waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
     renderAt('/tasks/r1/question')
     expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(path()).toBe('/tasks/r1')
@@ -1056,19 +1046,19 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     expect(path()).toBe('/tasks/r1/question')
   })
 
-  it('switch on: the Question view beside Session, with the saved side tab unchanged; answered, the side pane shows the saved side tab at /tasks/:id', async () => {
+  it('Open /tasks/:id/question, a question waits, side pane on, saved tab Changes: the Question view beside Session; the saved tab stays Changes. Answered while it shows: /tasks/:id with Changes', async () => {
     asking()
     rememberSidePane(true)
-    rememberSideTab('activity')
+    rememberSideTab('changes')
     const view = renderAt('/tasks/r1/question')
     expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(sidePane()?.dataset.tab).toBe('question')
     expect(header().dataset.tab).toBe('question')
     expect(header().dataset.beside).toBe('true')
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
     state.runs = {}
     view.rerenderAt()
-    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
     expect(path()).toBe('/tasks/r1')
     expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
     expect(sessionMounts()).toBe(1)

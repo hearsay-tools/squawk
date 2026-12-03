@@ -193,57 +193,10 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
   })
 })
 
-/** The Question rows of the State restore table (hearsay-tools/squawk#4711). The folded row, the
- *  drafts and the routed card are pinned in `question-tab.test.tsx`. */
+/** The Question rows of the State restore table (hearsay-tools/squawk#4711) that the derivation
+ *  proves whole. The navigation, the replaced entry and the mounts are pinned in
+ *  `task-preview-layout.test.tsx`; the folded row, the drafts and the cards in `question-tab.test.tsx`. */
 describe('task page state restore: the Question tab (hearsay-tools/squawk#4711)', () => {
-  it('Open /tasks/:id/question, a question waits, side pane off: the Question view, whole page', () => {
-    expect(deriveTaskPage(input({ route: 'question', question: true }))).toEqual({
-      route: 'question',
-      redirect: false,
-      main: 'route',
-      side: null,
-      pane: null,
-      switch: 'off',
-      remember: null,
-      preview: null,
-    })
-  })
-
-  it('Open /tasks/:id/question, a question waits, side pane on, saved tab Changes: Session and the Question view; the saved tab stays Changes', () => {
-    expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true, savedSideTab: 'changes' }))).toMatchObject({
-      route: 'question',
-      main: 'session',
-      side: 'question',
-      pane: 'question',
-      switch: 'on',
-      remember: null,
-    })
-  })
-
-  it('Open /tasks/:id/question; no question waits: /tasks/:id with a replaced entry, after the run loads; with the side pane on, Session and the saved side tab', () => {
-    expect(deriveTaskPage(input({ route: 'question', question: undefined }))).toMatchObject({ route: 'question', redirect: false, main: 'route' })
-    expect(deriveTaskPage(input({ route: 'question', question: false }))).toMatchObject({ route: 'session', redirect: true, main: 'session', side: null })
-    expect(deriveTaskPage(input({ route: 'question', question: false, sidePane: true, savedSideTab: 'activity' }))).toMatchObject({
-      route: 'session',
-      redirect: true,
-      main: 'session',
-      side: 'activity',
-      remember: null,
-    })
-  })
-
-  it('The question is answered while /tasks/:id/question shows: the same, /tasks/:id', () => {
-    const before = deriveTaskPage(input({ route: 'question', question: true, sidePane: true, savedSideTab: 'preview' }))
-    const after = deriveTaskPage(input({ route: 'question', question: false, sidePane: true, savedSideTab: 'preview' }))
-    expect(before).toMatchObject({ redirect: false, side: 'question' })
-    expect(after).toMatchObject({ redirect: true, route: 'session', side: 'preview' })
-  })
-
-  it('A second question arrives while /tasks/:id/question shows the first, now answered: no navigation', () => {
-    // The record still asks, for the new question: the route stays and the view shows it.
-    expect(deriveTaskPage(input({ route: 'question', question: true }))).toMatchObject({ route: 'question', redirect: false })
-  })
-
   it('Open /tasks/:id/question below 1280 px, side pane on: the Question view, whole page; Session is not mounted', () => {
     expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true, wide: false }))).toMatchObject({
       main: 'route',

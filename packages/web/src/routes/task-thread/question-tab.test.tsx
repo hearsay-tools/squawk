@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { RunHistoryState } from '@/api/run-history'
-import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
+import { openQuestionWait } from '@/test/run-summary-fixture'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 
 /** What the whole-page Question tab reads: the run record and its history. */
@@ -25,9 +25,7 @@ vi.mock('@/api/live-workspace-source', () => ({
   LiveWorkspaceSource: class { readyState = 2; addEventListener() {} close() {} },
 }))
 
-import { deriveTaskPage } from './preview/task-page'
 import { PreviewSplit } from './preview/preview-split'
-import { questionCapability } from './preview/task-preview-layout'
 import { QuestionPaneContext, QuestionPaneSlot } from './question-pane'
 import { TaskQuestionRoute } from './question-tab'
 import { resetActivityDisclosureForTests } from './run-activity-dock'
@@ -147,7 +145,7 @@ afterEach(() => {
 
 /** Rows of the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
 describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
-  it('Open /tasks/:id/question, a question waits, side pane on, saved tab Changes: Session with the folded row, and the Question view', async () => {
+  it('Beside Session: Session\'s pinned card is the folded row, the view holds the one answer form, and the row moves focus to it', async () => {
     const run = taskRun()
     render(page(<SidePane run={run} events={oneQuestion} />, '/tasks/r1/question'))
     await waitFor(() => expect(view()).not.toBeNull())
@@ -177,7 +175,9 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(dock().querySelector('[data-slot="ask-folded-row"]')).toBeNull()
     const card = sidePane().querySelector<HTMLElement>('[data-slot="ask-card"]')!
     expect(card.dataset.routed).toBe('parent')
+    expect(within(card).getByRole('link', { name: 'parent task' })).toBeTruthy()
     expect(within(card).queryAllByRole('button', { name: /Keep the newest/ })).toHaveLength(0)
+    expect(within(sidePane()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
     const context = within(sidePane()).getByRole('region', { name: 'Context' })
     expect(context.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -214,7 +214,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
   })
 
   // Show context on the whole page unmounts Session; the old sheet left its composer mounted.
-  it('An attachment staged in Session\'s reply; then Show context and back: the attachment is still staged and goes with the reply', async () => {
+  it('An attachment staged in Session\'s reply survives Show context and back; the view\'s reply shows it, sends it with the text, and clears it on success', async () => {
     const run = taskRun()
     serve(run, oneQuestion)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
@@ -226,30 +226,11 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     await screen.findByLabelText('Remove rows.png')
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
     await waitFor(() => expect(view()).not.toBeNull())
+    // Show where it was asked: Session mounts again with the text and the file still staged.
     fireEvent.click(within(view()).getByRole('button', { name: 'Show where it was asked' }))
     expect(where()).toBe('/tasks/r1')
     await screen.findByLabelText('Remove rows.png')
-    const back = screen.getByRole('textbox', { name: 'Reply to the agent' })
-    expect(back).toHaveProperty('value', 'Keep both rows')
-    const send = screen.getByRole('button', { name: 'Send' })
-    await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false))
-    fireEvent.click(send)
-    await waitFor(() => expect(sentMessages()).toHaveLength(1))
-    const body = JSON.parse(String(sentMessages()[0]![1]!.body)) as { text: string; images?: { mediaType: string; data: string }[] }
-    expect(body.text).toContain('Keep both rows')
-    expect(body.images).toEqual([{ mediaType: 'image/png', data: btoa(String.fromCharCode(9, 9)) }])
-  })
-
-  it('An attachment staged in Session\'s reply; then Show context: the view\'s reply shows it, sends it with the text, and clears it on success', async () => {
-    const run = taskRun()
-    serve(run, oneQuestion)
-    render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Write a reply' }))
-    const field = screen.getByRole('textbox', { name: 'Reply to the agent' })
-    fireEvent.change(field, { target: { value: 'Keep both rows' } })
-    const file = new File([new Uint8Array([9, 9])], 'rows.png', { type: 'image/png' })
-    fireEvent.paste(field, { clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } })
-    await screen.findByLabelText('Remove rows.png')
+    expect(screen.getByRole('textbox', { name: 'Reply to the agent' })).toHaveProperty('value', 'Keep both rows')
     fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(within(view()).getByLabelText('Remove rows.png')).toBeTruthy()
@@ -266,19 +247,6 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     await waitFor(() => expect(dock().querySelector('textarea')).not.toBeNull())
     expect(dock().querySelector('textarea')).toHaveProperty('value', '')
     expect(screen.queryByLabelText('Remove rows.png')).toBeNull()
-  })
-
-  it('A routed question waits: the Question view shows the context above the read-only RoutedAsk card, with no answer controls', async () => {
-    const run = taskRun()
-    serve(run, routed)
-    render(page(<WholePage run={run} events={routed} />, '/tasks/r1/question'))
-    await waitFor(() => expect(view()).not.toBeNull())
-    const card = view().querySelector<HTMLElement>('[data-slot="ask-card"]')!
-    expect(card.dataset.routed).toBe('parent')
-    expect(within(card).getByRole('link', { name: 'parent task' })).toBeTruthy()
-    expect(within(view()).queryByRole('button', { name: /Keep the newest/ })).toBeNull()
-    expect(within(view()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
-    expect(within(view()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
   })
 
   it('A second question arrives while /tasks/:id/question shows the first, now answered: the new question with an empty draft, no navigation', async () => {
@@ -305,32 +273,11 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     expect(where()).toBe('/tasks/r1/question')
   })
 
-  it('Show where it was asked goes to Session at /tasks/:id', async () => {
-    const run = taskRun()
-    serve(run, oneQuestion)
-    render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1/question'))
-    await waitFor(() => expect(view()).not.toBeNull())
-    fireEvent.click(within(view()).getByRole('button', { name: 'Show where it was asked' }))
-    expect(where()).toBe('/tasks/r1')
-  })
 })
 
-describe('the tab, the route and the answer draft read one rule: questionWaits (hearsay-tools/squawk#4711)', () => {
-  const routePage = (run: ApiRun) => deriveTaskPage({ route: 'question', sidePane: false, savedSideTab: null, wide: true, preview: true, report: false, question: questionCapability(run, false) })
-
-  it('a wait with no card yet shows no tab, and the route goes to /tasks/:id', () => {
-    // The record's open wait names the question by `askSeq` only: the card is not attached yet.
-    const run = taskRun({ waits: [openHumanWait(2)] })
-    expect(questionCapability(run, false)).toBe(false)
-    expect(routePage(run)).toMatchObject({ redirect: true, route: 'session' })
-  })
-
-  it('keeps the Question tab, the route and the answer draft while Session\'s context loads', async () => {
+describe('the answer draft reads the Question tab\'s rule, questionWaits (hearsay-tools/squawk#4711)', () => {
+  it('keeps the answer draft while Session\'s context loads and the record\'s wait carries the card', async () => {
     const run = taskRun()
-    expect(run.waits?.[0]).toHaveProperty('questions')
-    expect(questionCapability(run, false)).toBe(true)
-    expect(routePage(run)).toMatchObject({ redirect: false, route: 'question' })
-
     const client = seedRunners(createQueryClient())
     const session = (state: RunHistoryState, record: ApiRun) => (
       <QueryClientProvider client={client}>
@@ -355,7 +302,6 @@ describe('the tab, the route and the answer draft read one rule: questionWaits (
     // global to the file, so the card shows the drop: the same question again opens empty.)
     await act(async () => { view.rerender(session(history([...oneQuestion, ...answer(3)]), taskRun({ waits: [] }))) })
     expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
-    expect(questionCapability(taskRun({ waits: [] }), false)).toBe(false)
     view.rerender(session(history(oneQuestion), run))
     expect(screen.queryByRole('textbox', { name: 'Additional comments (optional)' })).toBeNull()
   })
