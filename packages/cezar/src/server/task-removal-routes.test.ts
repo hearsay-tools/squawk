@@ -105,8 +105,28 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ removed: true });
     expect(existsSync(wt.path)).toBe(false);
+    // Successful remove-worktree clears workspaceRemoval so later scoped starts (Continue) remain allowed.
+    expect(store.getRun(rec.id)?.workspaceRemoval).toBeUndefined();
+    expect(store.taskExecutions.scopes.spawnScope(rec.id).command('echo', ['ok'])).toEqual(['echo', ['ok']]);
     const events = store.eventLog.readEvents(rec.id);
     expect(events.some(e => e.type === 'lifecycle' && String(e.message).startsWith('worktree teardown failed:'))).toBe(true);
+  });
+
+  it('POST /runs/:id/remove-worktree on a project task stops its scoped process without touching repoRoot', async () => {
+    const rec = store.createRun({ title: 'project remove-wt', workflow: 'quick-task', task: 'run', steps: [] });
+    setRunStatus(store, rec.id, RUN_STATUS.done, { worktree: false, workspace: { kind: 'project' } });
+    const child = spawnHoldProcess();
+    const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+    liveChildren.push(child);
+    store.taskExecutions.scopes.spawnScope(rec.id).started(child.pid!);
+
+    const res = await apiRequest(app, `/api/v1/runs/${rec.id}/remove-worktree`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ removed: true });
+    await exited;
+    expect(isPidAlive(child.pid!)).toBe(false);
+    expect(existsSync(join(repoRoot, 'base.txt'))).toBe(true);
+    expect(store.getRun(rec.id)?.workspaceRemoval).toBeUndefined();
   });
 
   it('DELETE /runs/:id and remove-worktree return 409 naming blocker and keep worktree + record on foreign controller (D2)', async () => {

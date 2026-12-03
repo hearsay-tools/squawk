@@ -4,8 +4,8 @@
  * Implements E4 Decision 2 (pre-E4 legacy proof), Decision 3 (seven phases + reversible reclaim),
  * and ADR 0032 (prove ownership and process stop before destructive removal).
  */
-import { existsSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type {
   OwnedWorkerWorkspace,
@@ -19,7 +19,7 @@ import { describeProcesses, isCurrentProcess, recordedProcessLive } from '../cor
 import { inspectWorktreeReclaimBlocker, ownedCleanupProtection } from '../git-worktree.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
 import type { Home } from '../home/home.ts';
-import { fallbackProjectWriteError, isFallbackProjectPath, projectPaths } from '../project-paths.ts';
+import { fallbackProjectWriteError, isFallbackProjectPath, projectPaths, runDataDir } from '../project-paths.ts';
 import type {
   RunAccess,
   RunEventLog,
@@ -39,7 +39,7 @@ import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { WorkerTerminationBlocker } from '../workflows/run/types.ts';
 import { entryExists } from './entry-exists.ts';
 import { releaseThenRemoveOwnedWorkspace } from './owned-workspace-release.ts';
-import { checkedGit, workspaceGit, worktreeEntries } from './workspace-git.ts';
+import { checkedGit, gitCommonDir, workspaceGit, worktreeEntries } from './workspace-git.ts';
 import { readReceipt, receiptLocation, replaceIdentityFile } from './workspace-record.ts';
 import { headKeptByRef } from './workspace-removal.ts';
 import { describeWork, workspaceWork } from './workspace-work.ts';
@@ -292,12 +292,17 @@ async function runPhase4Teardown(
   options: TaskRemovalOptions,
 ): Promise<string | undefined> {
   if (target.kind !== 'receipted-owned' && target.kind !== 'legacy-owned') return undefined;
-  const raw = await loadRawTeardownConfig(repoRoot, options);
-  const error = options.runTeardown
-    ? await options.runTeardown(repoRoot, raw)
-    : target.kind === 'receipted-owned'
-      ? await runWorktreeTeardown(repoRoot, raw, target.owned)
-      : target.path ? await runLegacyWorktreeTeardown(repoRoot, raw, runId, target.path) : undefined;
+  let error: string | undefined;
+  try {
+    const raw = await loadRawTeardownConfig(repoRoot, options);
+    error = options.runTeardown
+      ? await options.runTeardown(repoRoot, raw)
+      : target.kind === 'receipted-owned'
+        ? await runWorktreeTeardown(repoRoot, raw, target.owned)
+        : target.path ? await runLegacyWorktreeTeardown(repoRoot, raw, runId, target.path) : undefined;
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause);
+  }
   return error ? `worktree teardown failed: ${error}` : undefined;
 }
 
@@ -306,14 +311,139 @@ async function verifyQueuedOwnedAbsent(repoRoot: string, target: Extract<Removal
     return `Unmaterialized owned workspace path ${target.path} unexpectedly exists on disk`;
   }
   if (!target.resourceId) return undefined;
+  let common: string;
   try {
-    const common = await checkedGit(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    const receiptPath = join(canonicalPath(common), 'cezar-owned-workspaces', `${target.resourceId}.json`);
+    common = await checkedGit(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  } catch {
+    return undefined; /* non-Git repo has no receipt directory */
+  }
+  const receiptPath = join(canonicalPath(common), 'cezar-owned-workspaces', `${target.resourceId}.json`);
+  try {
     if (await entryExists(receiptPath)) {
       return `Unmaterialized owned workspace unexpectedly has receipt ${target.resourceId}`;
     }
-  } catch { /* non-Git repo has no receipt directory */ }
+  } catch (cause) {
+    return `Unmaterialized owned workspace receipt evidence is unreadable: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
   return undefined;
+}
+
+function isManagedLegacyWorktreePath(repoRoot: string, runId: string, worktreePath: string): boolean {
+  try {
+    const root = realpathSync(repoRoot);
+    const expectedWorktreesDir = join(runDataDir(projectPaths(root).write, runId), 'worktrees');
+    const name = basename(worktreePath);
+    if (!name || name === '.' || name === '..' || dirname(worktreePath) !== expectedWorktreesDir) return false;
+    let prefix = expectedWorktreesDir;
+    while (prefix !== root) {
+      if (existsSync(prefix) && realpathSync(prefix) !== prefix) return false;
+      const next = dirname(prefix);
+      if (next === prefix) return false;
+      prefix = next;
+    }
+    try {
+      if (lstatSync(worktreePath).isSymbolicLink()) return false;
+      if (realpathSync(worktreePath) !== worktreePath) return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function isRegisteredLegacyWorktree(repoRoot: string, worktreePath: string): Promise<boolean> {
+  try {
+    const root = realpathSync(repoRoot);
+    const rootCommon = await gitCommonDir(root);
+    if (await gitCommonDir(worktreePath) !== rootCommon) return false;
+    const listed = await checkedGit(root, ['worktree', 'list', '--porcelain', '-z']);
+    const targetReal = canonicalPath(worktreePath);
+    return worktreeEntries(listed).some(entry =>
+      entry.startsWith('worktree ') && canonicalPath(entry.slice('worktree '.length)) === targetReal,
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function checkLegacyProtection(
+  repoRoot: string,
+  runId: string,
+  target: Extract<RemovalTarget, { kind: 'legacy-owned' }>,
+  options: TaskRemovalOptions,
+  removeBranch: boolean,
+  resources: Array<'worktree' | 'branch'>,
+): Promise<TaskRemovalResult | undefined> {
+  const protection = await ownedCleanupProtection(repoRoot);
+  if (protection.uncertain) {
+    return { runId, state: 'incomplete', remaining: resources, error: 'Owned workspace receipt evidence is unreadable or tampered' };
+  }
+  if (target.path && !isManagedLegacyWorktreePath(repoRoot, runId, target.path)) {
+    return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is outside the managed worktrees directory` };
+  }
+  const allowBrokenDiscard = options.mode === 'reclaim' && options.discardWork === true;
+  if (target.path && existsSync(target.path) && !allowBrokenDiscard && !await isRegisteredLegacyWorktree(repoRoot, target.path)) {
+    return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is not a registered Git worktree of this repository` };
+  }
+  if (options.mode !== 'remove') return undefined;
+  if (target.path && protection.paths.has(target.path)) {
+    return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is protected by an owned workspace receipt` };
+  }
+  if (removeBranch && target.branch && protection.branches.has(target.branch)) {
+    return { runId, state: 'incomplete', remaining: resources, error: `Branch ${target.branch} is protected by an owned workspace receipt` };
+  }
+  return undefined;
+}
+
+async function branchRefSha(repoRoot: string, branch: string): Promise<string | undefined> {
+  const res = await workspaceGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]);
+  const sha = res.ok ? res.stdout.trim() : '';
+  return sha || undefined;
+}
+
+async function deleteUncheckedLegacyBranch(repoRoot: string, branch: string): Promise<string | undefined> {
+  const sha = await branchRefSha(repoRoot, branch);
+  if (!sha) return undefined;
+  try {
+    const listed = await checkedGit(repoRoot, ['worktree', 'list', '--porcelain', '-z']);
+    if (worktreeEntries(listed).includes(`branch refs/heads/${branch}`)) {
+      return `branch ${branch} is checked out at another worktree`;
+    }
+  } catch {
+    return `branch ${branch} checkout state could not be verified`;
+  }
+  const del = await workspaceGit(repoRoot, ['--no-replace-objects', 'update-ref', '--no-deref', '-d', `refs/heads/${branch}`, sha]);
+  return del.ok ? undefined : `branch ${branch} could not be deleted`;
+}
+
+async function verifyLegacyOutcome(
+  repoRoot: string,
+  runId: string,
+  target: Extract<RemovalTarget, { kind: 'legacy-owned' }>,
+  removeBranch: boolean,
+  hadWorktree: boolean,
+  hadBranch: boolean,
+  branchError?: string,
+): Promise<TaskRemovalResult> {
+  const remaining: RemovalResource[] = [];
+  if (target.path && existsSync(target.path)) remaining.push('worktree');
+  const branchStillPresent = removeBranch && target.branch ? Boolean(await branchRefSha(repoRoot, target.branch)) : false;
+  if (branchStillPresent) remaining.push('branch');
+  const deleted: NonNullable<TaskRemovalResult['deleted']> = [
+    ...(hadWorktree && target.path && !remaining.includes('worktree') ? [{ kind: 'worktree' as const, path: target.path }] : []),
+    ...(removeBranch && hadBranch && target.branch && !remaining.includes('branch')
+      ? [{ kind: 'branch' as const, ref: `refs/heads/${target.branch}` }]
+      : []),
+  ];
+  if (remaining.length > 0) {
+    const error = remaining.includes('worktree')
+      ? 'the worktree directory could not be removed'
+      : (branchError ?? `branch ${target.branch ?? ''} could not be deleted`);
+    return { runId, state: 'incomplete', remaining, deleted, error };
+  }
+  return { runId, state: 'complete', remaining: [], deleted };
 }
 
 async function removeLegacyOwned(
@@ -325,22 +455,15 @@ async function removeLegacyOwned(
   assertCurrent?: () => void,
 ): Promise<TaskRemovalResult> {
   const resources = targetResources(target, removeBranch);
+  const hadWorktree = Boolean(target.path && existsSync(target.path));
+  const hadBranch = removeBranch && target.branch ? Boolean(await branchRefSha(repoRoot, target.branch)) : false;
+  let branchError: string | undefined;
   if (options.legacyRemove && target.path) {
     assertCurrent?.();
     await options.legacyRemove(repoRoot, target.path);
   } else {
-    const protection = await ownedCleanupProtection(repoRoot);
-    if (protection.uncertain) {
-      return { runId, state: 'incomplete', remaining: resources, error: 'Owned workspace receipt evidence is unreadable or tampered' };
-    }
-    if (options.mode === 'remove') {
-      if (target.path && protection.paths.has(target.path)) {
-        return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is protected by an owned workspace receipt` };
-      }
-      if (removeBranch && target.branch && protection.branches.has(target.branch)) {
-        return { runId, state: 'incomplete', remaining: resources, error: `Branch ${target.branch} is protected by an owned workspace receipt` };
-      }
-    }
+    const blocked = await checkLegacyProtection(repoRoot, runId, target, options, removeBranch, resources);
+    if (blocked) return blocked;
     if (target.path) {
       await releaseThenRemoveWorktree(
         { previewHost: options.previewHost },
@@ -353,20 +476,12 @@ async function removeLegacyOwned(
           ...(assertCurrent ? { assertCurrent } : {}),
         },
       );
+    } else if (removeBranch && target.branch) {
+      assertCurrent?.();
+      branchError = await deleteUncheckedLegacyBranch(repoRoot, target.branch);
     }
   }
-  if (target.path && existsSync(target.path)) {
-    return { runId, state: 'incomplete', remaining: resources, error: 'the worktree directory could not be removed' };
-  }
-  return {
-    runId,
-    state: 'complete',
-    remaining: [],
-    deleted: [
-      ...(target.path ? [{ kind: 'worktree' as const, path: target.path }] : []),
-      ...(removeBranch && target.branch ? [{ kind: 'branch' as const, ref: `refs/heads/${target.branch}` }] : []),
-    ],
-  };
+  return verifyLegacyOutcome(repoRoot, runId, target, removeBranch, hadWorktree, hadBranch, branchError);
 }
 
 async function executeGitRemoval(
@@ -521,21 +636,29 @@ async function runPhase3Termination(ctx: PhaseContext): Promise<TaskRemovalResul
   return error ? { runId, state: 'incomplete', remaining: ['process', ...resources], error } : undefined;
 }
 
+function checkForeignScope(ctx: PhaseContext): TaskRemovalResult | undefined {
+  const { store, runId, isWorker, resources, options, persist } = ctx;
+  if (!options.stopScope) return undefined;
+  const foreign = foreignControl(store, runId, isWorker);
+  if (!foreign) return undefined;
+  const prefix = isWorker ? 'Worker processes were not stopped' : 'Task processes were not stopped';
+  const suffix = isWorker ? '; retry cleanup later' : '';
+  const error = `${prefix}: ${foreign}${suffix}`;
+  persist('incomplete', ['process', ...resources], error);
+  return { runId, state: 'incomplete', remaining: ['process', ...resources], error };
+}
+
 async function runPhase5StopScope(ctx: PhaseContext): Promise<TaskRemovalResult | undefined> {
   const { store, runId, isWorker, resources, timeoutMs, options, persist } = ctx;
   if (!options.stopScope) return undefined;
-  const prefix = isWorker ? 'Worker processes were not stopped' : 'Task processes were not stopped';
-  const suffix = isWorker ? '; retry cleanup later' : '';
-  const foreign = foreignControl(store, runId, isWorker);
-  if (foreign) {
-    const error = `${prefix}: ${foreign}${suffix}`;
-    persist('incomplete', ['process', ...resources], error);
-    return { runId, state: 'incomplete', remaining: ['process', ...resources], error };
-  }
+  const foreignBlocked = checkForeignScope(ctx);
+  if (foreignBlocked) return foreignBlocked;
   if (!isUuid(runId) || !store.taskExecutions?.scopes) return undefined;
   const stopped = await store.taskExecutions.scopes.stop(runId, timeoutMs);
   options.assertAttached?.();
   if (stopped.stopped) return undefined;
+  const prefix = isWorker ? 'Worker processes were not stopped' : 'Task processes were not stopped';
+  const suffix = isWorker ? '; retry cleanup later' : '';
   const error = `${prefix}: ${stopped.error}${suffix}`;
   persist('incomplete', ['process', ...resources], error);
   return { runId, state: 'incomplete', remaining: ['process', ...resources], error };
@@ -599,7 +722,7 @@ function applyPhase7State(
         try { markTaskResultWorktreeDeleted(reclaimStore, store.getRun(runId) ?? currentRun, stamp); } catch { /* best-effort */ }
       }
     } else {
-      store.updateRun(runId, { worktreePath: undefined, branch: undefined });
+      store.updateRun(runId, { worktreePath: undefined, branch: undefined, workspaceRemoval: undefined });
       if (reclaimStore && hadWorktree) {
         try { markTaskResultWorktreeDeleted(reclaimStore, store.getRun(runId) ?? currentRun); } catch { /* best-effort */ }
       }
@@ -678,6 +801,23 @@ function targetResources(target: RemovalTarget, removeBranch: boolean): Array<'w
   return removeBranch ? ['worktree', 'branch'] : ['worktree'];
 }
 
+/** Unified pre-destructive admission gate (Class A): runs after phase 3 and before phase-4
+ *  teardown and any Git call across all target kinds. */
+async function proveRemovalGate(ctx: PhaseContext): Promise<TaskRemovalResult | undefined> {
+  const { repoRoot, runId, target, resources, removeBranch, options } = ctx;
+  const foreignBlocked = checkForeignScope(ctx);
+  if (foreignBlocked) return foreignBlocked;
+  if (target.kind === 'queued-owned') {
+    const unexpected = await verifyQueuedOwnedAbsent(repoRoot, target);
+    if (unexpected) return { runId, state: 'incomplete', remaining: ['worktree'], error: unexpected };
+    return undefined;
+  }
+  if (target.kind === 'legacy-owned' && !options.legacyRemove) {
+    return checkLegacyProtection(repoRoot, runId, target, options, removeBranch, resources);
+  }
+  return undefined;
+}
+
 async function runRemovalPhases(
   repoRoot: string,
   store: TaskRemovalStore,
@@ -712,7 +852,15 @@ async function runRemovalPhases(
     if (termBlocked) return withWarning(termBlocked, teardownWarning);
   } else {
     const termBlocked = await runPhase3Termination(ctx);
-    if (termBlocked) return termBlocked;
+    if (termBlocked) {
+      if (options.mode === 'reclaim') clearReclaimIntentIfPresent(store, runId, target);
+      return termBlocked;
+    }
+    const gateBlocked = await proveRemovalGate(ctx);
+    if (gateBlocked) {
+      if (options.mode === 'reclaim') clearReclaimIntentIfPresent(store, runId, target);
+      return gateBlocked;
+    }
     teardownWarning = await runPhase4AndRecord(ctx);
   }
   const scopeBlocked = await runPhase5StopScope(ctx);
@@ -742,16 +890,18 @@ export interface ReclaimRecoveryStore {
   readonly workerResults?: ReclaimStore['workerResults'] | undefined;
 }
 
-async function finishReclaimedReceipt(repoRoot: string, run: RunRecord, stamp: string): Promise<void> {
+async function finishReclaimedReceipt(repoRoot: string, run: RunRecord, fallbackStamp: string): Promise<string> {
   const target = resolveTarget(run);
-  if (target.kind !== 'receipted-owned') return;
+  if (target.kind !== 'receipted-owned') return fallbackStamp;
   try {
     const path = await receiptLocation(repoRoot, target.owned);
     const receipt = await readReceipt(path);
-    if (receipt && !receipt.reclaimedAt) {
-      await replaceIdentityFile(path, JSON.stringify({ ...receipt, reclaimedAt: stamp }));
+    if (receipt?.reclaimedAt) return receipt.reclaimedAt;
+    if (receipt) {
+      await replaceIdentityFile(path, JSON.stringify({ ...receipt, reclaimedAt: fallbackStamp }));
     }
   } catch { /* best-effort recovery; run record still finishes phase 7 */ }
+  return fallbackStamp;
 }
 
 async function listRegisteredWorktreePaths(repoRoot: string): Promise<Set<string> | undefined> {
@@ -783,8 +933,7 @@ async function recoverOneReclaim(
     store.updateRun(run.id, { workspaceRemoval: undefined });
     return { runId: run.id, action: 'cleared' };
   }
-  const stamp = now();
-  await finishReclaimedReceipt(repoRoot, run, stamp);
+  const stamp = await finishReclaimedReceipt(repoRoot, run, now());
   store.updateRun(run.id, { worktreeReclaimedAt: stamp, workspaceRemoval: undefined });
   if (store.taskResults && store.workerResults) {
     try {

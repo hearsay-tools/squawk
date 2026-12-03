@@ -59,7 +59,6 @@ import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { readPublicTaskResult } from '../runs/task-result-builder.ts';
-import { taskWorkspaceOf } from '../runs/task-workspace.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
@@ -929,12 +928,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const id = c.req.param('id');
       const checkout = admitOperatorRemoval(project, id, 'worktree');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
-      const { run, release } = checkout;
+      const { release } = checkout;
       try {
-        if (taskWorkspaceOf(run).kind === 'project') {
-          project.store.updateRun(id, { worktreePath: undefined, branch: undefined });
-          return c.json({ removed: true as const });
-        }
         const outcome = await removeOperatorWorkspace(project, id, { captureResult: true, recordSurvives: true });
         if (outcome.state !== 'complete') {
           return c.json({ error: outcome.error ?? 'the worktree directory could not be removed' }, 409);

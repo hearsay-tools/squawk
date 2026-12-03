@@ -133,7 +133,7 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
       : named ?? 'Owned resources remain: resource identity or Git cleanup could not be verified. Check the worker worktree, Git lock and ownership receipt, then retry destroy after correcting the blocker' } : {}),
     ...(provisioned ? { deleted: [
       ...(!remaining.includes('worktree') ? [{ kind: 'worktree' as const, path: value.path }] : []),
-      ...(!remaining.includes('branch') ? [{ kind: 'branch' as const, ref: `refs/heads/${value.branch}` }] : []),
+      ...(!directoryOnly && !remaining.includes('branch') ? [{ kind: 'branch' as const, ref: `refs/heads/${value.branch}` }] : []),
     ] } : {}),
   });
   // Each early return names the check that stopped it (hearsay-tools/squawk#3817).
@@ -218,6 +218,10 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
         await beforeRemove?.();
         assertCurrent?.();
         assertUnheld?.();
+        if (!options.discardWork && !await headKeptByRef(mutationGit, repoRoot, workspace.path)) {
+          refuse(`worktree ${workspace.path} is on a detached HEAD whose commit is on no branch`);
+          return;
+        }
         const removeArgs = options.discardWork
           ? ['worktree', 'remove', '--force', '--force', workspace.path]
           : ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', workspace.path];
