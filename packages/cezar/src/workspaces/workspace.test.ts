@@ -6,12 +6,13 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { createWorktree, ownedCleanupProtection } from '../git-worktree.ts';
 import { autosaveCommit } from '../autosave-commit.ts';
 import { createOwnedWorkspace, deletePlainWorkspaceReceipts, ensureOwnedWorkspace, plainReceiptReflogReadable, planOwnedWorkspace, readOwnedDiff, rematerializeOwnedWorkspace, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
 import { liveGitDir } from './workspace-git.ts';
+import { identityFileStore } from './identity-file-store.ts';
 import { readIdentityFile, readReceipt } from './workspace-record.ts';
 import { removeOwnedWorkspace } from './workspace-removal.ts';
 import { roots, fixture, durableRun, git, receiptPath, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
@@ -321,11 +322,30 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
     expect(git(root, 'branch', '--list', intent.branch)).toBe('');
 
     git(root, 'config', '--unset', 'core.logAllRefUpdates');
+    // D1: when post-creation proof fails and worktree rollback is refused (e.g. locked worktree),
+    // the still-checked-out branch must be preserved rather than deleted by update-ref.
+    const lockedId = randomUUID();
+    const lockedIntent = await planOwnedWorkspace(root, lockedId, second);
+    const writeSpy = vi.spyOn(identityFileStore(), 'write').mockImplementationOnce(async () => {
+      git(root, 'worktree', 'lock', lockedIntent.path);
+      throw new Error('injected proof failure');
+    });
+    try {
+      await expect(createOwnedWorkspace(root, lockedId, second, lockedIntent, {
+        addTimeoutMs: null, retryFreshAdd: false, rollbackOnProofFailure: true,
+      })).rejects.toThrow('injected proof failure');
+      expect(existsSync(lockedIntent.path)).toBe(true);
+      expect(git(root, 'rev-parse', '--verify', `refs/heads/${lockedIntent.branch}`)).toBe(second);
+    } finally {
+      writeSpy.mockRestore();
+      git(root, 'worktree', 'unlock', lockedIntent.path);
+    }
+
     git(root, 'config', 'extensions.refStorage', 'reftable');
     expect(await plainReceiptReflogReadable(root)).toEqual({ ok: false, reason: 'ref storage format is "reftable" (not files)' });
   });
 
-  it('recovers crash-interrupted rematerialize after git worktree add before marker or receipt replace, and refuses foreign paths (B3)', async () => {
+  it('recovers crash-interrupted rematerialize only with rematerializing proof and refuses manually recreated checkouts (B3/C1)', async () => {
     const { root, second } = await fixture();
     const store = RunStore.open(projectPaths(root).write);
     try {
@@ -346,21 +366,42 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       store.updateRun(rec.id, { worktreeReclaimedAt: stamp });
       const loc = receiptPath(root, owned);
 
-      // 1. Crash right after git worktree add (checkout exists on cez/<id8>, no marker yet, receipt still reclaimedAt).
+      // C1 negative: a manually recreated registered checkout on the retained branch (no rematerializing proof)
+      // MUST NOT be adopted or given a marker; private edits stay untouched.
       git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      await writeFile(join(owned.path, 'private.txt'), 'operator private edit\n');
+      const manualGitDir = await liveGitDir(root, owned);
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/already exists/);
+      expect(existsSync(join(manualGitDir, 'cezar-owned-resource'))).toBe(false);
+      expect((await readReceipt(loc))?.reclaimedAt).toBe(stamp);
+      expect(await readFile(join(owned.path, 'private.txt'), 'utf8')).toBe('operator private edit\n');
+      git(root, 'worktree', 'remove', '--force', owned.path);
+
+      // 1. Crash right after rematerializing intent + git worktree add (no marker yet, receipt has rematerializing: true).
+      const reclaimedReceipt = (await readReceipt(loc))!;
+      await writeFile(loc, JSON.stringify({ ...reclaimedReceipt, rematerializing: true }), { mode: 0o600 });
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      // Even with rematerializing: true, uncommitted edits block adoption.
+      await writeFile(join(owned.path, 'stray.txt'), 'dirty\n');
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/uncommitted changes/);
+      await rm(join(owned.path, 'stray.txt'));
       expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
       const gitDir1 = await liveGitDir(root, owned);
       expect(await readIdentityFile(join(gitDir1, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
       expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
       expect((await readReceipt(loc))?.gitDir).toBe(gitDir1);
 
-      // 2. Crash after marker write but before atomic receipt replace (marker exists, receipt still reclaimedAt with old gitDir).
+      // 2. Crash after marker write but before atomic receipt replace (marker exists, receipt still rematerializing + reclaimedAt).
       expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      const reclaimed2 = (await readReceipt(loc))!;
+      await writeFile(loc, JSON.stringify({ ...reclaimed2, rematerializing: true }), { mode: 0o600 });
       git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
       const gitDir2 = await liveGitDir(root, owned);
       await writeFile(join(gitDir2, 'cezar-owned-resource'), owned.resourceId, { mode: 0o600 });
       expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
       expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
       expect((await readReceipt(loc))?.gitDir).toBe(gitDir2);
 
       // 3. Negative: an unregistered foreign directory at workspace.path while receipt is reclaimed fails closed.

@@ -1020,16 +1020,33 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(deletedA2).toMatchObject({ state: 'complete', remaining: [] });
       expect(existsSync(opened.path)).toBe(false);
 
-      // B3 & B4: Continue recovers a crash right after git worktree add (no marker, receipt still reclaimedAt)
-      // AND clears a stale worktreeReclaimedAt when verification passes on a receipt without reclaimedAt.
+      // B3 & B4 & C1: Continue refuses a manually recreated checkout on the retained branch (no rematerializing proof),
+      // recovers a genuine crash right after rematerializing intent + git worktree add, and clears stale worktreeReclaimedAt.
       const started = manager.startRun(workflow, { task: 'mock:cezar-done b3 b4 c' });
       const run = await waitUntilSettled(manager, store, started.id);
       const owned = await verifyOwnedWorkspace(root, run);
+      const loc = await receiptLocation(root, owned);
       expect(await reclaimWorktree(root, store, store.getRun(run.id)!, { home })).toEqual(expect.any(String));
-      // Simulate crash right after git worktree add (B3).
+
+      // C1 negative on Continue + DELETE: manually recreated checkout on retained branch without rematerializing proof.
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      writeFileSync(join(owned.path, 'operator.txt'), 'keep private edit\n');
+      expect(manager.continueRun(run.id, { text: 'mock:cezar-done should refuse manual checkout' })).toMatchObject({ ok: true });
+      const refusedManual = await waitUntilSettled(manager, store, run.id, 2);
+      expect(refusedManual.status).toBe('failed');
+      expect(refusedManual.error).toContain('owned workspace unavailable');
+      const refusedDel = await removeTaskWorkspace(root, store, run.id, removeOpts({ discardWork: true, recordSurvives: false, skipRecordUpdate: true }));
+      expect(refusedDel.state).toBe('incomplete');
+      expect(readFileSync(join(owned.path, 'operator.txt'), 'utf8')).toBe('keep private edit\n');
+      git(root, 'worktree', 'remove', '--force', owned.path);
+      store.updateRun(run.id, { workspaceRemoval: undefined });
+
+      // Simulate genuine Squawk crash right after rematerializing intent + git worktree add (B3).
+      const reclaimedReceipt = (await readReceipt(loc))!;
+      writeFileSync(loc, JSON.stringify({ ...reclaimedReceipt, rematerializing: true }), { mode: 0o600 });
       git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
       expect(manager.continueRun(run.id, { text: 'mock:cezar-done recover b3' })).toMatchObject({ ok: true });
-      const afterB3 = await waitUntilSettled(manager, store, run.id, 2);
+      const afterB3 = await waitUntilSettled(manager, store, run.id, 3);
       expect(afterB3.status).toBe('done');
       expect(afterB3.worktreeReclaimedAt).toBeUndefined();
       expect(await verifyOwnedWorkspace(root, afterB3)).toEqual(owned);
@@ -1037,7 +1054,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       // Simulate crash after receipt replace cleared reclaimedAt, leaving stale worktreeReclaimedAt on the run (B4).
       store.updateRun(run.id, { worktreeReclaimedAt: '2026-12-03T12:30:00.000Z' });
       expect(manager.continueRun(run.id, { text: 'mock:cezar-done recover b4' })).toMatchObject({ ok: true });
-      const afterB4 = await waitUntilSettled(manager, store, run.id, 3);
+      const afterB4 = await waitUntilSettled(manager, store, run.id, 4);
       expect(afterB4.status).toBe('done');
       expect(afterB4.worktreeReclaimedAt).toBeUndefined();
 
@@ -1045,7 +1062,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const rmRes = await removeTaskWorkspace(root, store, run.id, removeOpts({ captureResult: true, recordSurvives: true }));
       expect(rmRes).toMatchObject({ state: 'complete', remaining: [] });
       expect(manager.continueRun(run.id, { text: 'mock:cezar-done after remove' })).toMatchObject({ ok: true });
-      const afterRemove = await waitUntilSettled(manager, store, run.id, 4);
+      const afterRemove = await waitUntilSettled(manager, store, run.id, 5);
       expect(afterRemove.status).toBe('failed');
       expect(afterRemove.error).toBe("the task's worktree was removed; Continue is not possible");
     });

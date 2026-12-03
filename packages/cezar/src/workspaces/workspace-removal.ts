@@ -467,31 +467,49 @@ export async function removeOwnedWorkspace(repoRoot: string, value: OwnedWorkerW
   return result();
 }
 
-/** Undo a just-attached worktree registration or empty directory under an already-held mutation lock. */
-export async function rollBackAttachedWorktree(repoRoot: string, worktreePath: string, mutationGit: WorktreeGit): Promise<void> {
+/** Undo a just-attached worktree registration or empty directory under an already-held mutation lock.
+ *  Returns true only when the registration and directory are proven gone. */
+export async function rollBackAttachedWorktree(repoRoot: string, worktreePath: string, mutationGit: WorktreeGit): Promise<boolean> {
   const listed = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
-  if (listed.ok && worktreeEntries(listed.stdout).includes(`worktree ${worktreePath}`)) {
-    await mutationGit(repoRoot, ['worktree', 'remove', '--force', worktreePath], 30_000);
+  if (!listed.ok) return false;
+  if (worktreeEntries(listed.stdout).includes(`worktree ${worktreePath}`)) {
+    const removed = await mutationGit(repoRoot, ['worktree', 'remove', '--force', worktreePath], 30_000);
+    if (!removed.ok) return false;
   } else {
-    await rmdir(worktreePath).catch(() => undefined);
+    try {
+      await rmdir(worktreePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+    }
   }
+  return !await exists(worktreePath);
 }
 
-/** Undo a brand-new owned worktree and its new branch (only at `baselineSha`) when proof fails after creation. */
+/** Undo a brand-new owned worktree and its new branch (only at `baselineSha`) when proof fails after creation.
+ *  Preserves the branch whenever worktree removal fails or its registration or checkout remains. */
 export async function rollBackFreshOwnedWorktree(
   repoRoot: string,
   worktreePath: string,
   branch: string,
   baselineSha: string,
   ownerRunId: string,
-): Promise<void> {
-  await withWorktreeMutation(repoRoot, async mutationGit => {
-    await rollBackAttachedWorktree(repoRoot, worktreePath, mutationGit).catch(() => undefined);
+): Promise<boolean> {
+  return withWorktreeMutation(repoRoot, async mutationGit => {
+    const worktreeGone = await rollBackAttachedWorktree(repoRoot, worktreePath, mutationGit);
+    if (!worktreeGone) return false;
+    const recheck = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
+    if (!recheck.ok) return false;
+    const entries = worktreeEntries(recheck.stdout);
     const branchRef = `refs/heads/${branch}`;
+    if (entries.includes(`worktree ${worktreePath}`) || entries.includes(`branch ${branchRef}`) || await exists(worktreePath)) {
+      return false;
+    }
     const refs = await mutationGit(repoRoot, ['--no-replace-objects', 'for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', branchRef], 30_000);
-    if (!refs.ok) return;
+    if (!refs.ok) return false;
     const entry = refs.stdout.split('\n').map(line => line.split('\0')).find(([ref]) => ref === branchRef);
-    if (!entry || entry[1]) return;
-    await mutationGit(repoRoot, ['update-ref', '--no-deref', '-d', branchRef, baselineSha], 30_000).catch(() => undefined);
-  }, { label: { operation: 'task-worktree-rollback', owner: ownerRunId } }).catch(() => undefined);
+    if (!entry) return true;
+    if (entry[1]) return false;
+    const deleted = await mutationGit(repoRoot, ['update-ref', '--no-deref', '-d', branchRef, baselineSha], 30_000);
+    return deleted.ok;
+  }, { label: { operation: 'task-worktree-rollback', owner: ownerRunId } }).catch(() => false);
 }

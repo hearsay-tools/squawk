@@ -17,6 +17,7 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { branchLog, checkedGit, gitCommonDir, liveGitDir, workspaceGit, worktreeEntries } from './workspace-git.ts';
 import { cleanupSchema, hash, readIdentityFile, readReceipt, RECEIPT_CAP, receiptLocation, replaceIdentityFile, validateIntent, writeIdentityFile, type Receipt } from './workspace-record.ts';
 import { rollBackAttachedWorktree, rollBackFreshOwnedWorktree } from './workspace-removal.ts';
+import { uncommittedFiles } from './workspace-work.ts';
 
 /** Reads only committed state in the server-known parent cwd; never flushes its edits. */
 export async function resolveWorkerBaseline(repoRoot: string, parentCwd: string, baseline: string): Promise<string> {
@@ -148,7 +149,7 @@ export async function verifyOwnedWorkspace(repoRoot: string, run: RunRecord): Pr
   const workspace = await validateIntent(repoRoot, ownedWorkspaceOf(run));
   const receipt = await readReceipt(await receiptLocation(repoRoot, workspace));
   if (!receipt || JSON.stringify(receipt.workspace) !== JSON.stringify(workspace)) throw new Error('Owned workspace provisioning receipt missing or mismatched');
-  if (receipt.reclaimedAt) throw new Error('Owned workspace is marked reclaimed');
+  if (receipt.reclaimedAt || receipt.rematerializing) throw new Error('Owned workspace is marked reclaimed');
   if (await liveGitDir(repoRoot, workspace) !== receipt.gitDir ||
       await readIdentityFile(join(receipt.gitDir, 'cezar-owned-resource'), 36, false) !== workspace.resourceId) {
     throw new Error('Owned workspace Git identity changed');
@@ -193,6 +194,11 @@ function registeredBranchFor(entries: readonly string[], worktreePath: string): 
   return currentPath === worktreePath ? currentBranch : undefined;
 }
 
+function finalizeReceiptFields(receipt: Receipt, gitDir: string): Receipt {
+  const { reclaimedAt: _reclaimedAt, rematerializing: _rematerializing, ...kept } = receipt;
+  return { ...kept, gitDir };
+}
+
 async function finishCrashInterruptedRematerialize(
   repoRoot: string,
   workspace: OwnedWorkerWorkspace,
@@ -201,7 +207,7 @@ async function finishCrashInterruptedRematerialize(
   mutationGit: WorktreeGit,
   assertCurrent?: () => void,
 ): Promise<void> {
-  if (!receipt.reclaimedAt) {
+  if (!receipt.reclaimedAt && !receipt.rematerializing) {
     // Crash occurred after atomic receipt replace and before run.worktreeReclaimedAt was cleared.
     if (await liveGitDir(repoRoot, workspace) !== receipt.gitDir ||
         await readIdentityFile(join(receipt.gitDir, 'cezar-owned-resource'), 36, false) !== workspace.resourceId) {
@@ -209,12 +215,15 @@ async function finishCrashInterruptedRematerialize(
     }
     return;
   }
+  // Never adopt a checkout recreated outside an in-progress Squawk rematerialize transaction.
+  if (!receipt.rematerializing) throw new Error('Owned workspace path already exists');
   const listed = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
   if (!listed.ok) throw new Error('Cannot verify existing worktree registrations');
   if (registeredBranchFor(worktreeEntries(listed.stdout), workspace.path) !== `refs/heads/${workspace.branch}`) {
     throw new Error('Owned workspace path already exists');
   }
   await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+  if (await uncommittedFiles(workspace.path) > 0) throw new Error('Owned workspace path has uncommitted changes');
   const gitDir = await liveGitDir(repoRoot, workspace);
   const markerPath = join(gitDir, 'cezar-owned-resource');
   if (await exists(markerPath)) {
@@ -224,8 +233,7 @@ async function finishCrashInterruptedRematerialize(
   } else {
     await writeIdentityFile(markerPath, workspace.resourceId, false);
   }
-  const { reclaimedAt: _reclaimedAt, ...kept } = receipt;
-  await replaceIdentityFile(receiptPath, JSON.stringify({ ...kept, gitDir }), assertCurrent);
+  await replaceIdentityFile(receiptPath, JSON.stringify(finalizeReceiptFields(receipt, gitDir)), assertCurrent);
 }
 
 async function verifyRematerializeBranch(repoRoot: string, workspace: OwnedWorkerWorkspace, receipt: Receipt, mutationGit: WorktreeGit): Promise<void> {
@@ -278,14 +286,18 @@ export async function rematerializeOwnedWorkspace(
     await assertRematerializeSlotFree(repoRoot, workspace, mutationGit);
     await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
     assertCurrent?.();
-    await attachReclaimedWorktree(repoRoot, workspace, mutationGit);
+    // Record rematerialize intent durably before attaching so crash recovery can distinguish
+    // an interrupted Squawk attach from a manually recreated checkout on the retained branch.
+    const { rematerializing: _prevRemat, ...baseReceipt } = receipt;
+    await replaceIdentityFile(receiptPath, JSON.stringify({ ...baseReceipt, rematerializing: true }), assertCurrent);
     try {
+      await attachReclaimedWorktree(repoRoot, workspace, mutationGit);
       const gitDir = await liveGitDir(repoRoot, workspace);
       await writeIdentityFile(join(gitDir, 'cezar-owned-resource'), workspace.resourceId, false);
-      const { reclaimedAt: _reclaimedAt, ...kept } = receipt;
-      await replaceIdentityFile(receiptPath, JSON.stringify({ ...kept, gitDir }), assertCurrent);
+      await replaceIdentityFile(receiptPath, JSON.stringify(finalizeReceiptFields(baseReceipt, gitDir)), assertCurrent);
     } catch (error) {
-      await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit).catch(() => undefined);
+      const rolledBack = await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit).catch(() => false);
+      if (rolledBack) await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
       throw error;
     }
     return workspace;
