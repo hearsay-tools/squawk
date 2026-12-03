@@ -3,6 +3,7 @@ import type { CiPrIdentity, CiWait } from '@open-mercato/cezar-contract';
 import { CiGithubError, GithubCiClient, type GithubCheck, type GithubChecksObservation, type GithubWorkflowRuns } from '../features/github/ci-wait/github.ts';
 import { CI_DISCOVERY_MS, CI_PROBE_MS, CiWatcherSupervisor } from './supervisor.ts';
 import { CI_QUEUED_BOUND_MS } from './queued-checks.ts';
+import { CiProgressRegistry } from './progress.ts';
 
 /**
  * What a checks wait reports for the head's real state (hearsay-tools/squawk#3972): only required
@@ -34,9 +35,20 @@ class Github extends GithubCiClient {
   rows: GithubCheck[] = [];
   runs: GithubWorkflowRuns = {active: false, failures: []};
   reads = 0;
+  /** The checks the base branch requires, and the failures its reads throw first. */
+  required: string[] = [];
+  requiredFailures: Error[] = [];
+  requiredReads = 0;
+  mergeable: 'MERGEABLE' | 'CONFLICTING' = 'MERGEABLE';
+  override async requiredContexts(): Promise<string[]> {
+    this.requiredReads++;
+    const failure = this.requiredFailures.shift();
+    if (failure) throw failure;
+    return this.required;
+  }
   override async observe(): Promise<GithubChecksObservation> {
     const headSha = this.heads[Math.min(this.reads++, this.heads.length - 1)]!;
-    return {headSha, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks: this.rows};
+    return {headSha, mergeable: this.mergeable, mergeStateStatus: 'CLEAN', checks: this.rows};
   }
   override async workflowRuns(): Promise<GithubWorkflowRuns> { return this.runs; }
   override watch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
@@ -266,5 +278,132 @@ describe('the checks scope (hearsay-tools/squawk#4392)', () => {
     const observed = await start(github, required).result;
     expect(observed.diagnostic).toMatch(/^Not waited on, because they are not required: .* more\.$/);
     expect(Buffer.byteLength(observed.diagnostic!)).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe('a required check the head has not reported yet (hearsay-tools/squawk#4736)', () => {
+  it.each(['required', 'all'] as const)('checks "%s": side checks alone never settle, the required check decides once it appears', async checks => {
+    vi.useFakeTimers();
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('Macroscope', 'pass'), check('side', 'skipping')];
+    const {result, state} = start(github, {checks});
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    github.rows = [...github.rows, check('build', 'pass', {required: true})];
+    await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
+    expect(await result).toMatchObject({outcome: 'passed', totalChecks: 3});
+  });
+
+  it('a head with no check keeps waiting past discovery while a required check is expected', async () => {
+    vi.useFakeTimers();
+    const github = new Github(); github.required = ['build'];
+    const {result, state} = start(github);
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + 2 * CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    github.rows = [check('build', 'pass', {required: true})];
+    await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
+    expect(await result).toMatchObject({outcome: 'passed', totalChecks: 1});
+    expect(github.requiredReads).toBe(1);
+  });
+
+  it('a deadline names each required check the head never reported', async () => {
+    vi.useFakeTimers();
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const github = new Github(); github.required = ['build', 'e2e'];
+    github.rows = [check('Macroscope', 'pass')];
+    const {result} = start(github);
+    await vi.advanceTimersByTimeAsync(1);
+    deadline.abort();
+    expect(await result).toMatchObject({outcome: 'deadline', diagnostic: 'Required checks not reported on this head: build; e2e.'});
+  });
+
+  it('a failing check still ends the wait at once while a required check is missing', async () => {
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('lint', 'fail')];
+    expect(await start(github).result).toMatchObject({outcome: 'failed'});
+  });
+
+  it('a required-check list the forge refuses to read keeps the outcome of the checks the head has', async () => {
+    const github = new Github(); github.requiredFailures = [new CiGithubError('authentication', 'GitHub authentication failed.')];
+    github.rows = [check('Macroscope', 'pass')];
+    expect(await start(github).result).toMatchObject({outcome: 'passed'});
+    expect(github.requiredReads).toBe(1);
+  });
+
+  it('a failed read of the required-check list is retried before anything settles', async () => {
+    vi.useFakeTimers();
+    const github = new Github(); github.required = ['build'];
+    github.requiredFailures = [new CiGithubError('command_failed', 'GitHub query failed.', true)];
+    github.rows = [check('Macroscope', 'pass')];
+    const {result, state} = start(github);
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    expect(github.requiredReads).toBe(2);
+    github.rows = [...github.rows, check('build', 'pass', {required: true})];
+    await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
+    expect(await result).toMatchObject({outcome: 'passed'});
+  });
+
+  it.each(['required', 'all'] as const)('checks "%s": a cancelled required check ends the wait while another required check is missing', async checks => {
+    // Review of hearsay-tools/squawk#4786: a run cancelled after "build" appeared never creates "deploy".
+    const github = new Github(); github.required = ['build', 'deploy'];
+    github.rows = [check('build', 'cancel', {required: true}), check('Macroscope', 'pass')];
+    expect(await start(github, {checks}).result).toMatchObject({outcome: 'cancelled'});
+  });
+
+  it('a same-name check GitHub marks not required stays out of a required wait', async () => {
+    // Review of hearsay-tools/squawk#4786: a required check may name one app; another app's check of that name is optional.
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('build', 'pass', {required: true}), check('build', 'fail')];
+    expect(await start(github, {checks: 'required'}).result).toMatchObject({outcome: 'passed'});
+  });
+
+  it('a same-name check GitHub marks not required does not stand in for the required one before it appears', async () => {
+    // Review of hearsay-tools/squawk#4786: only GitHub's flag says which app's check the rule requires.
+    vi.useFakeTimers();
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('build', 'pass')];
+    const {result, state} = start(github, {checks: 'required'});
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    github.rows = [check('build', 'pass'), check('build', 'pass', {required: true})];
+    await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
+    expect(await result).toMatchObject({outcome: 'passed', totalChecks: 2});
+  });
+
+  it.each([
+    ['a failing required check', [check('build', 'fail', {required: true})], 'MERGEABLE', 'failed'],
+    ['a conflict', [check('build', 'pending', {required: true})], 'CONFLICTING', 'conflicting'],
+  ] as const)('a required-check list that keeps failing to load still lets %s end the wait', async (_name, rows, mergeable, outcome) => {
+    const github = new Github(); github.rows = [...rows]; github.mergeable = mergeable;
+    github.requiredFailures = Array.from({length: 50}, () => new CiGithubError('query_timeout', 'GitHub query exceeded ten seconds.', true));
+    expect(await start(github).result).toMatchObject({outcome});
+  });
+
+  it('a required-check list that keeps failing to load holds green checks open, and the deadline names the read error', async () => {
+    vi.useFakeTimers();
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const github = new Github(); github.rows = [check('Macroscope', 'pass')];
+    github.requiredFailures = Array.from({length: 50}, () => new CiGithubError('command_failed', 'GitHub query failed.', true));
+    const {result, state} = start(github);
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    deadline.abort();
+    expect(await result).toMatchObject({outcome: 'deadline', diagnostic: 'command_failed: GitHub query failed.'});
+  });
+
+  it('the activity progress lists a missing required check as pending', async () => {
+    vi.useFakeTimers();
+    const progress = new CiProgressRegistry();
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('Macroscope', 'pass')];
+    const service = new CiWatcherSupervisor({port: github, progress}); services.push(service);
+    const controller = new AbortController(); controllers.push(controller);
+    const item = wait();
+    void service.watch(item, controller.signal);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(progress.read(item.id)).toMatchObject({counts: {pass: 1, pending: 1}, checks: [{name: 'Macroscope', bucket: 'pass'}, {name: 'build', bucket: 'pending'}]});
   });
 });

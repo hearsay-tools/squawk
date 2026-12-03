@@ -24,6 +24,8 @@ class ScriptedGithub extends GithubCiClient {
  headReads=0; snapshots=0; watchers=0; active=0; peak=0; failures=0; changedAt=Infinity;
  workflowActive=false;
  override async workflowRuns() {return {active:this.workflowActive,failures:[]};}
+ /** The base branch requires no check. */
+ override async requiredContexts():Promise<string[]> {return [];}
  mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN' = 'MERGEABLE'; conflictAt=Infinity;
  rows: GithubCheck[]=[];
  /** One checks query: the head, mergeability and the rows, as one read. */

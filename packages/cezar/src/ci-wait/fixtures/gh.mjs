@@ -1,5 +1,6 @@
 // Wire fixture: gh pr view --json url,number,headRefOid,mergeable,mergeStateStatus, gh pr checks --watch,
 // the Actions runs query and the checks GraphQL query, each answered as its --jq program prints it.
+// The required-checks GraphQL query prints CI_FIXTURE_REQUIRED (a JSON array of names), default [].
 // CI_FIXTURE_CHECKS (JSON) replaces the scripted check tuples: [type,id,name,workflow,status,conclusion,startedAt,link,required,event].
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { ignoreTermUntilOwnerExits } from '../../stubborn-child.testkit.ts';
@@ -15,7 +16,9 @@ if (mode === 'auth') { console.error('HTTP 401: authentication required secret-t
 if (mode === 'overflow') { process.stdout.write('x'.repeat(70*1024)); process.exit(0); }
 if (mode === 'malformed') { console.log('{bad'); process.exit(0); }
 const mergeable = conflicting || phase === 'conflicting' ? 'CONFLICTING' : 'MERGEABLE';
-if (args[0] === 'api' && args[1] === 'graphql') {
+if (args[0] === 'api' && args[1] === 'graphql' && args.some(arg => arg.includes('RequiredStatusChecksParameters'))) {
+ console.log(process.env.CI_FIXTURE_REQUIRED || '[]');
+} else if (args[0] === 'api' && args[1] === 'graphql') {
  if (process.env.CI_FIXTURE_API_ERROR) { console.error(process.env.CI_FIXTURE_API_ERROR); process.exit(1); }
  const tuple = (row, index) => { const done = row.bucket !== 'pending'; return ['c', index + 1, row.name, 'CI', done ? 'COMPLETED' : row.state === 'QUEUED' ? 'QUEUED' : 'IN_PROGRESS', done ? row.state : '', '', row.link, false, 'pull_request']; };
  const contexts = process.env.CI_FIXTURE_CHECKS ? JSON.parse(process.env.CI_FIXTURE_CHECKS) : checkRows().map(tuple);

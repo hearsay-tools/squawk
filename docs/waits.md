@@ -37,6 +37,16 @@ nor decides its outcome; the result's `diagnostic` names each one still pending 
 failed. A PR with no required check has every check in scope, and the result says
 so. `checks: "all"` waits on every check (hearsay-tools/squawk#4392).
 
+GitHub marks a check as required only once it exists, so before CI starts a head
+shows no required check. A checks wait therefore also reads, once, the check names
+the base branch's rulesets and branch protection require. While no check that GitHub
+marks required carries one of those names on the head, the wait does not report `passed`, `skipped` or `no_checks`,
+for `checks: "required"` and `"all"` alike. It reads again every 30 seconds. At its
+deadline it ends as `deadline`, and the `diagnostic` names each required check the
+head never reported. A failed or cancelled check still ends it at once. A repository whose base
+branch requires no check, or whose rules the token cannot read, keeps the 60-second
+`no_checks` result (hearsay-tools/squawk#4736).
+
 A CI wait stays pending while any check in scope is pending. With every check in
 scope, it also stays pending while any GitHub Actions workflow run on its captured
 head commit is incomplete, even when a rerun temporarily hides that run's checks.

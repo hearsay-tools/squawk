@@ -23,6 +23,8 @@ const wait = (over: Partial<CiWait> = {}): CiWait => ({...identity, id: crypto.r
   until: 'merge', wakeOnConflict: true, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 1_800_000).toISOString(), phase: 'registered', ...over});
 
 class ScriptedGithub extends GithubCiClient {
+  /** The base branch requires no check. */
+  override async requiredContexts(): Promise<string[]> { return []; }
   reads = 0; checksCalls = 0; watchCalls = 0; failures = 0;
   fatal: CiGithubError | undefined;
   /** The state each read returns, by read number; the last one repeats. */

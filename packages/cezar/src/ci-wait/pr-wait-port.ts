@@ -10,7 +10,7 @@ import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type ForgePrWaitMetho
 import { stripTerminal } from './text.ts';
 
 /** The optional reads a port passes on from its forge unchanged. */
-type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress'>;
+type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts'>;
 
 /** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
 export interface PrWaitPort extends PassedReads {
@@ -73,7 +73,7 @@ async function mergeStateByRead(forge: ForgeDefinition, pr: CiPrIdentity, signal
 
 /** The PR wait port of one forge definition. */
 export function prWaitPortOf(forge: ForgeDefinition): PrWaitPort {
-  const { resolvePullRequest, readMergeState, readChecks, watchChecks, workflowRuns, mergeProgress } = forge;
+  const { resolvePullRequest, readMergeState, readChecks, watchChecks, workflowRuns, mergeProgress, requiredContexts } = forge;
   return {
     forge: forge.id,
     label: forge.label,
@@ -83,6 +83,7 @@ export function prWaitPortOf(forge: ForgeDefinition): PrWaitPort {
     ...(watchChecks ? { watchChecks: guarded(forge, watchChecks.bind(forge)) } : {}),
     ...(workflowRuns ? { workflowRuns: guarded(forge, workflowRuns.bind(forge)) } : {}),
     ...(mergeProgress ? { mergeProgress: guarded(forge, mergeProgress.bind(forge)) } : {}),
+    ...(requiredContexts ? { requiredContexts: guarded(forge, requiredContexts.bind(forge)) } : {}),
   };
 }
 
@@ -101,9 +102,10 @@ export function forgePrWaitPort(url: string): PrWaitPort {
 /**
  * The reads of a checks wait, with the defaults of the members a forge leaves out: without
  * `watchChecks` the watch resolves only when its signal aborts, so the wait reads every probe
- * interval; without `workflowRuns` none runs and none failed.
+ * interval; without `workflowRuns` none runs and none failed; without `requiredContexts` the base
+ * branch requires no check.
  */
-export type PrChecksReads = Required<Pick<PassedReads, 'readChecks' | 'watchChecks' | 'workflowRuns'>>;
+export type PrChecksReads = Required<Pick<PassedReads, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'requiredContexts'>>;
 
 function idleWatch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
   return new Promise(resolve => {
@@ -113,12 +115,14 @@ function idleWatch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
 }
 
 const noRuns = async (): Promise<ForgeWorkflowRuns> => ({ active: false, failures: [] });
+const noneRequired = async (): Promise<string[]> => [];
 
 /** The reads of a checks wait on `port`; undefined for a merge wait or a port without `readChecks`. */
 export function checksReads(port: PrWaitPort, until: PrWaitUntil): PrChecksReads | undefined {
-  const { readChecks, watchChecks, workflowRuns } = port;
+  const { readChecks, watchChecks, workflowRuns, requiredContexts } = port;
   if (until !== 'checks' || !readChecks) return undefined;
-  return { readChecks: readChecks.bind(port), watchChecks: watchChecks?.bind(port) ?? idleWatch, workflowRuns: workflowRuns?.bind(port) ?? noRuns };
+  return { readChecks: readChecks.bind(port), watchChecks: watchChecks?.bind(port) ?? idleWatch, workflowRuns: workflowRuns?.bind(port) ?? noRuns,
+    requiredContexts: requiredContexts?.bind(port) ?? noneRequired };
 }
 
 /** The port that serves a stored wait, or the failure that ends it: no forge, or the method is gone. */

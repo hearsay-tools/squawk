@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { checksQueryArgs, GithubCiClient } from './github.ts';
+import { checksQueryArgs, GithubCiClient, requiredContextsArgs } from './github.ts';
 const pr = {prUrl:'https://github.com/org/repo/pull/12',repository:'org/repo',prNumber:12,headSha:'a'.repeat(40)};
 function client(fields: Record<string, unknown>) {
  const body = {url:pr.prUrl,number:12,headRefOid:pr.headSha,...fields};
@@ -55,4 +55,25 @@ it.each([
  [{state:'FUTURE'},{state:'OPEN'}],
 ] as const)('normalizes external PR state %j', async (fields, expected) => {
  expect(await client(fields).mergeState(pr,new AbortController().signal)).toEqual({headSha:pr.headSha,mergeable:'UNKNOWN',mergeStateStatus:'UNKNOWN',...expected});
+});
+
+// hearsay-tools/squawk#4736: the names the base branch requires, from its rulesets and branch protection.
+it('reads the check names the base branch requires in one bounded query', async () => {
+ const expected = JSON.stringify(requiredContextsArgs(pr));
+ const source = `if(JSON.stringify(process.argv.slice(1)) !== ${JSON.stringify(expected)})process.exit(2); process.stdout.write('["build","e2e","build"]');`;
+ const github = new GithubCiClient({command:{file:process.execPath,args:['-e',source]}});
+ expect(await github.requiredContexts(pr,new AbortController().signal)).toEqual(['build','e2e']);
+ const args = requiredContextsArgs(pr);
+ for (const variable of ['owner=org','repo=repo','number=12']) expect(args).toContain(variable);
+ const query = args.find(arg => arg.startsWith('query='));
+ expect(query).toContain('requiredStatusCheckContexts');
+ expect(query).toContain('RequiredStatusChecksParameters');
+});
+it.each(['{}', '[1]', '[""]'])('rejects a malformed required-check list %s', async text => {
+ const github = new GithubCiClient({command:{file:process.execPath,args:['-e',`process.stdout.write(${JSON.stringify(text)})`]}});
+ await expect(github.requiredContexts(pr,new AbortController().signal)).rejects.toMatchObject({code:'malformed_data'});
+});
+it('reads no required check in a dry run', async () => {
+ const github = new GithubCiClient({command:{file:process.execPath,args:['-e','process.exit(3)']},env:{...process.env,HSQ_DRY_RUN:'1'}});
+ expect(await github.requiredContexts(pr,new AbortController().signal)).toEqual([]);
 });

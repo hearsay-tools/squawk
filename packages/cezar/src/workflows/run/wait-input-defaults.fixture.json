@@ -46,7 +46,7 @@
         "required",
         "all"
       ],
-      "description": "kind \"pr\" with until \"checks\": \"required\" (default) waits on the checks GitHub requires for this PR (branch protection or rulesets) and takes the outcome from them; with no required check on the PR it waits on every check, and the result says so. \"all\" waits on every check. The result names each check outside the scope that is still pending or failed."
+      "description": "kind \"pr\" with until \"checks\": \"required\" (default) waits on the checks GitHub requires for this PR (branch protection or rulesets) and takes the outcome from them; with no required check on the PR it waits on every check, and the result says so. A check the base branch requires that has not started on the head keeps either mode waiting. \"all\" waits on every check. The result names each check outside the scope that is still pending or failed."
     },
     "head_sha": {
       "type": "string",

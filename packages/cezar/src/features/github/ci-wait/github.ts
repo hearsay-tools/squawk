@@ -190,6 +190,24 @@ export function checksQueryArgs(pr: Pick<CiPrIdentity, 'repository' | 'prNumber'
   return ['api', 'graphql', '--hostname', 'github.com', '--paginate', '-f', `query=${CHECKS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
     '-F', `number=${pr.prNumber}`, '-f', `sha=${pr.headSha}`, '--jq', CHECKS_JQ];
 }
+const REQUIRED_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){baseRef{
+refUpdateRule{requiredStatusCheckContexts}
+rules(first:100){nodes{type parameters{...on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}}}}}`;
+const REQUIRED_JQ = '[.data.repository.pullRequest.baseRef // {} | (.refUpdateRule.requiredStatusCheckContexts // [])[], '
+  + '(.rules.nodes // [] | .[] | select(.type == "REQUIRED_STATUS_CHECKS") | .parameters.requiredStatusChecks // [] | .[].context)] | @json';
+/**
+ * The check names the PR's base branch requires (hearsay-tools/squawk#4736): its rulesets'
+ * required status checks and the branch protection a reader of the repository may see. GitHub
+ * names these before any check of the head exists.
+ */
+export function requiredContextsArgs(pr: Pick<CiPrIdentity, 'repository' | 'prNumber'>): string[] {
+  const [owner, repo] = pr.repository.split('/');
+  return ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${REQUIRED_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
+    '-F', `number=${pr.prNumber}`, '--jq', REQUIRED_JQ];
+}
+export function parseRequiredContexts(text: string): string[] {
+  return [...new Set(parseJson(text, z.array(z.string().min(1))))];
+}
 /** gh's buckets (pkg/cmd/pr/checks/aggregate.go), applied to the conclusion when there is one. */
 function bucketOf(state: string): GithubCheck['bucket'] {
   switch (state) {
@@ -304,6 +322,13 @@ export class GithubCiClient implements PrWaitPort {
     if (result.code !== 0) throw commandError(result);
     return parseWorkflowRuns(result.stdout);
   }
+  /** The check names the PR's base branch requires; none in a dry run. */
+  async requiredContexts(pr: CiPrIdentity, signal: AbortSignal): Promise<string[]> {
+    if (productEnv('DRY_RUN', this.env) === '1') return [];
+    const result = await this.query(requiredContextsArgs(pr), signal);
+    if (result.code !== 0) throw commandError(result);
+    return parseRequiredContexts(result.stdout);
+  }
   /** The PR's head and mergeability, and the checks of the watched commit, in one query. */
   async observe(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubChecksObservation> {
     const result = await this.query(checksQueryArgs(pr), signal);
@@ -336,5 +361,6 @@ export function githubPrWaitMethods(client: () => GithubCiClient): Required<Forg
     watchChecks: (pr, signal) => client().watch(pr, signal),
     workflowRuns: (pr, signal) => client().workflowRuns(pr, signal),
     mergeProgress: (pr, signal) => client().mergeProgress(pr, signal),
+    requiredContexts: (pr, signal) => client().requiredContexts(pr, signal),
   };
 }

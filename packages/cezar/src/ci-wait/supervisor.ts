@@ -5,6 +5,7 @@ import { PrWaitError, type ForgeCheck, type ForgeMergeProgress, type ForgeMergeR
 import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
 import { CiProgressRegistry } from './progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
+import { RequiredChecks } from './required-checks.ts';
 import { stripTerminal } from './text.ts';
 
 export const CI_WATCHER_LIMIT = 4;
@@ -91,10 +92,11 @@ function nameList(prefix: string, items: string[], budget: number): string | und
 /**
  * The checks a checks wait waits on (hearsay-tools/squawk#4392). `narrowed` is true when the wait
  * covers only the required checks and leaves others out; `required` on a PR with no required check
- * covers every check, as `all` does.
+ * covers every check, as `all` does. A required check the head has not shown yet (`missing`) also
+ * narrows it (hearsay-tools/squawk#4736).
  */
-function checksScope(wait: CiWait, rows: ForgeCheck[]): { scoped: ForgeCheck[]; narrowed: boolean } {
-  const narrowed = wait.checks === 'required' && rows.some(c => c.required);
+function checksScope(wait: CiWait, rows: ForgeCheck[], missing: readonly string[]): { scoped: ForgeCheck[]; narrowed: boolean } {
+  const narrowed = wait.checks === 'required' && (missing.length > 0 || rows.some(c => c.required));
   return { scoped: narrowed ? rows.filter(c => c.required) : rows, narrowed };
 }
 /**
@@ -115,6 +117,15 @@ function scopeDiagnostic(wait: CiWait, rows: ForgeCheck[], narrowed: boolean, bu
   const open = rows.filter(c => !c.required && c.bucket !== 'pass' && c.bucket !== 'skipping')
     .map(c => `${clean(c.name, 256)} (${clean(c.state, 256)})`);
   return nameList('Not waited on, because they are not required: ', open, budget);
+}
+/**
+ * How long a head with no check waits for the next read, or undefined once discovery has ended and
+ * nothing holds it: no required check is missing or unknown (hearsay-tools/squawk#4736).
+ */
+function noChecksDelay(held: boolean, discoveryDeadline: number): number | undefined {
+  if (held) return CI_PROBE_MS;
+  const left = discoveryDeadline - Date.now();
+  return left > 0 ? Math.min(CI_PROBE_MS, left) : undefined;
 }
 type ObservationExtra = Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic' | 'mergeable' | 'mergeStateStatus' | 'mergedAt' | 'mergeCommitSha' | 'mergeBlock'>>;
 /** The queue removed the PR because it merged; GitHub can still read the PR as `OPEN` for a moment. */
@@ -288,6 +299,7 @@ export class CiWatcherSupervisor {
     const observe = (result: CiWaitResult['outcome'], extra: Partial<Pick<CiWaitResult, 'observedHeadSha' | 'diagnostic'>> = {}) =>
       observation(wait, result, rows, { ...mergeability(metadata), ...extra });
     const queued = new QueuedCheckClock();
+    const required = new RequiredChecks();
     // A PR the agent does not own may conflict without ending its wait (hearsay-tools/cezarion#1425).
     const conflict = () => wait.wakeOnConflict !== false && metadata?.mergeable === 'CONFLICTING'
       ? observe('conflicting', {diagnostic: 'The pull request conflicts with its base. Inspect the PR; this observation does not authorize a repair or merge.'})
@@ -295,9 +307,12 @@ export class CiWatcherSupervisor {
     const stopped = () => {
       const cancelled = caller.aborted || this.lifetime.signal.aborted;
       if (cancelled) return observe('cancelled');
-      const queryError = lastQueryError ? `${lastQueryError.code}: ${lastQueryError.message}` : '';
+      const readError = lastQueryError ?? required.readError;
+      const queryError = readError ? `${readError.code}: ${readError.message}` : '';
+      const unreported = nameList('Required checks not reported on this head: ', required.missing.map(name => clean(name, 256)), 1500) ?? '';
       // 4000 leaves room for the "N more." tail and the joining space under 4096 bytes.
-      const diagnostic = [queryError, staleDiagnostic(rows, 4000 - Buffer.byteLength(queryError))].filter(Boolean).join(' ');
+      const lead = [queryError, unreported].filter(Boolean).join(' ');
+      const diagnostic = [lead, staleDiagnostic(rows, 4000 - Buffer.byteLength(lead))].filter(Boolean).join(' ');
       return observe('deadline', diagnostic ? { diagnostic } : {});
     };
     // A head the caller pushed may reach GitHub after the registration (hearsay-tools/squawk#3972).
@@ -322,10 +337,12 @@ export class CiWatcherSupervisor {
       }
       headSeen = true;
       rows = seen.checks;
-      this.progress.publish(wait.id, rows);
+      await required.observe(rows, read => reads.requiredContexts(wait, read), signal);
+      signal.throwIfAborted();
+      this.progress.publish(wait.id, [...rows, ...required.pendingRows()]);
       const conflicting = conflict();
       if (conflicting) return conflicting;
-      const { scoped, narrowed } = checksScope(wait, rows);
+      const { scoped, narrowed } = checksScope(wait, rows, required.missing);
       const noted = (text = '') => scopeNoted(wait, rows, narrowed, text);
       queued.observe(scoped);
       const diagnostic = queued.diagnostic();
@@ -340,7 +357,11 @@ export class CiWatcherSupervisor {
       if (workflowActive) return undefined;
       const forced = runsOutcome(runs);
       if (forced && (forced.outcome === 'startup_failure' || (rows.length && !narrowed))) return observe(forced.outcome, noted(forced.diagnostic));
-      return rows.length ? observe(settledOutcome(scoped), noted()) : undefined;
+      if (!rows.length) return undefined;
+      // A required check the head has not shown yet holds success open; a failure or a cancellation
+      // still ends the wait (hearsay-tools/squawk#4736).
+      const outcome = settledOutcome(scoped);
+      return required.holds() && (outcome === 'passed' || outcome === 'skipped') ? undefined : observe(outcome, noted());
     };
     try {
       release = await this.slots.acquire(signal);
@@ -357,8 +378,9 @@ export class CiWatcherSupervisor {
             continue;
           }
           if (!rows.length) {
-            if (Date.now() >= discoveryDeadline) return observe('no_checks');
-            await delay(Math.min(CI_PROBE_MS, discoveryDeadline - Date.now()), undefined, { signal });
+            const wake = noChecksDelay(required.holds(), discoveryDeadline);
+            if (wake === undefined) return observe('no_checks');
+            await delay(wake, undefined, { signal });
             continue;
           }
           const final = await this.watchChecks(wait, reads, signal, snapshot, queued.deadline());
