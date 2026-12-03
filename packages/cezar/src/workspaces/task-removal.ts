@@ -404,6 +404,8 @@ async function branchRefSha(repoRoot: string, branch: string): Promise<string | 
   return sha || undefined;
 }
 
+const LEGACY_BRANCH_GIT_TIMEOUT_MS = 30_000;
+
 async function deleteUncheckedLegacyBranch(
   repoRoot: string,
   branch: string,
@@ -416,14 +418,15 @@ async function deleteUncheckedLegacyBranch(
       return `branch ${branch} is protected by an owned workspace receipt`;
     }
     const ref = `refs/heads/${branch}`;
-    const tip = await mutationGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+    const tip = await mutationGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], LEGACY_BRANCH_GIT_TIMEOUT_MS);
+    if (tip.timedOut) return `branch ${branch} tip lookup timed out`;
     const sha = tip.ok ? tip.stdout.trim() : '';
     if (!sha) return undefined;
-    const inUse = await branchesInUse(args => mutationGit(repoRoot, args));
+    const inUse = await branchesInUse(args => mutationGit(repoRoot, args, LEGACY_BRANCH_GIT_TIMEOUT_MS));
     if (!inUse) return `branch ${branch} checkout state could not be verified`;
     if (inUse.has(branch)) return `branch ${branch} is checked out or reserved by another worktree`;
     assertCurrent?.();
-    const del = await mutationGit(repoRoot, ['--no-replace-objects', 'update-ref', '--no-deref', '-d', ref, sha]);
+    const del = await mutationGit(repoRoot, ['--no-replace-objects', 'update-ref', '--no-deref', '-d', ref, sha], LEGACY_BRANCH_GIT_TIMEOUT_MS);
     return del.ok ? undefined : `branch ${branch} could not be deleted`;
   }, { label: { operation: 'branch-delete' } });
 }
