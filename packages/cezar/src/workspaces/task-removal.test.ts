@@ -33,36 +33,19 @@ import { WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', [...GIT_ID, ...args], {
-    cwd,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).trim();
+  return execFileSync('git', [...GIT_ID, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
 function branchExists(root: string, branch: string): boolean {
-  try {
-    execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: root });
-    return true;
-  } catch {
-    return false;
-  }
+  try { execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: root }); return true; } catch { return false; }
 }
 
 function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
 function spawnHoldProcess(): ChildProcess {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60_000)'], {
-    detached: true,
-    stdio: 'ignore',
-  });
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60_000)'], { detached: true, stdio: 'ignore' });
   child.unref();
   return child;
 }
@@ -392,12 +375,21 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     const existingReceipt = await readReceipt(secondReceiptPath);
     writeFileSync(secondReceiptPath, JSON.stringify({ ...existingReceipt, reclaimedAt: priorStamp }));
     store.updateRun(second.run.id, { workspaceRemoval: { mode: 'reclaim', requestedAt: '2026-12-03T12:05:00.000Z' } });
-    const recovered2 = await recoverInterruptedReclaims(root, store, { now: () => '2026-12-03T12:06:00.000Z' });
-    expect(recovered2).toEqual([{ runId: second.run.id, action: 'completed' }]);
+    expect(await recoverInterruptedReclaims(root, store, { now: () => '2026-12-03T12:06:00.000Z' })).toEqual([{ runId: second.run.id, action: 'completed' }]);
     expect(store.getRun(second.run.id)?.workspaceRemoval).toBeUndefined();
     expect(store.getRun(second.run.id)?.worktreeReclaimedAt).toBe(priorStamp);
-    const receipt = await readReceipt(secondReceiptPath);
-    expect(receipt?.reclaimedAt).toBe(priorStamp);
+    expect((await readReceipt(secondReceiptPath))?.reclaimedAt).toBe(priorStamp);
+
+    // Mismatched receipt identity during recovery keeps pending intent and does not mark reclaimed.
+    const third = await seedOwnedTask();
+    git(root, 'worktree', 'remove', '--force', third.workspace.path);
+    const thirdReceiptPath = await receiptLocation(root, third.workspace);
+    writeFileSync(thirdReceiptPath, JSON.stringify({ ...(await readReceipt(thirdReceiptPath)), workspace: { ...third.workspace, ownerRunId: randomUUID() } }));
+    const mismatchIntent = { mode: 'reclaim' as const, requestedAt: '2026-12-03T12:07:00.000Z' };
+    store.updateRun(third.run.id, { workspaceRemoval: mismatchIntent });
+    expect(await recoverInterruptedReclaims(root, store)).toEqual([]);
+    expect(store.getRun(third.run.id)?.workspaceRemoval).toEqual(mismatchIntent);
+    expect(store.getRun(third.run.id)?.worktreeReclaimedAt).toBeUndefined();
   });
 
   it('refuses legacy removal outside the managed worktrees directory and converts synchronous teardown throws to warnings', async () => {
@@ -405,11 +397,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     mkdirSync(outsideDir, { recursive: true });
     writeFileSync(join(outsideDir, 'keep.txt'), 'important\n');
     const outsideRun = store.createRun({ title: 'outside', workflow: 'quick-task', task: 't', steps: [] });
-    setRunStatus(store, outsideRun.id, RUN_STATUS.done, {
-      finishedAt: '2026-12-01T10:00:00.000Z',
-      worktreePath: outsideDir,
-      branch: 'main',
-    });
+    setRunStatus(store, outsideRun.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: outsideDir, branch: 'main' });
     const blocked = await removeTaskWorkspace(root, store, outsideRun.id, removeOpts());
     expect(blocked.state).toBe('incomplete');
     expect(blocked.error).toContain('outside the managed worktrees directory');
@@ -420,10 +408,15 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       mode: 'reclaim', home, stopActive: false, stopScope: false, discardWork: false, removeBranch: false,
       runTeardown: async () => { throw new Error('sync spawn failure'); },
     });
-    expect(res.state).toBe('complete');
-    expect(res.teardownWarning).toBe('worktree teardown failed: sync spawn failure');
-    expect(res.deleted).toEqual([{ kind: 'worktree', path: workspace.path }]);
+    expect(res).toMatchObject({ state: 'complete', teardownWarning: 'worktree teardown failed: sync spawn failure', deleted: [{ kind: 'worktree', path: workspace.path }] });
     expect(branchExists(root, workspace.branch)).toBe(true);
+
+    // Locked missing legacy worktree stays incomplete on directory-only reclaim while Git keeps its registration.
+    const { run: lockedRun, wt: lockedWt } = await seedLegacyTask('locked-legacy');
+    git(root, 'worktree', 'lock', lockedWt.path);
+    rmSync(lockedWt.path, { recursive: true, force: true });
+    const lockedRes = await removeTaskWorkspace(root, store, lockedRun.id, { mode: 'reclaim', home, stopActive: false, stopScope: false, discardWork: false, removeBranch: false });
+    expect(lockedRes).toMatchObject({ state: 'incomplete', remaining: ['worktree'], error: 'the worktree is still registered in Git' });
   });
 
   it('Class A admission gate refuses before teardown or Git mutation across target kinds', async () => {
@@ -478,9 +471,10 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     const badGitDir = join(homeDir, 'bad-git');
     mkdirSync(badGitDir, { recursive: true });
     writeFileSync(join(badGitDir, '.git'), 'gitdir: /nonexistent\n');
-    const badGitOutcome = await removeTaskWorkspace(badGitDir, store, queuedRun.id, removeOpts({ runTeardown: teardownSpy }));
-    expect(badGitOutcome.state).toBe('incomplete');
-    expect(badGitOutcome.error).toContain('could not be verified');
+    expect(await removeTaskWorkspace(badGitDir, store, queuedRun.id, removeOpts({ runTeardown: teardownSpy }))).toMatchObject({ state: 'incomplete', error: expect.stringContaining('could not be verified') });
+    const badPathRun = store.createRun({ title: 'queued-unreadable-path', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, badPathRun.id, RUN_STATUS.cancelled, { workspace: { kind: 'owned', resourceId: randomUUID(), path: join(root, 'base.txt', 'child'), branch: `cez/${badPathRun.id.slice(0, 8)}` } });
+    expect(await removeTaskWorkspace(root, store, badPathRun.id, removeOpts({ runTeardown: teardownSpy }))).toMatchObject({ state: 'incomplete', error: expect.stringContaining('is unreadable') });
 
     expect(teardownSpy).not.toHaveBeenCalled();
     expect(existsSync(join(unregDir, 'keep.txt'))).toBe(true);
@@ -594,12 +588,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const wtPath = join(legacyDir, 'worktrees', rec.id);
       const branch = `cez/${rec.id.slice(0, 8)}`;
       git(root, 'worktree', 'add', '-q', '-b', branch, wtPath, 'main');
-      setRunStatus(store, rec.id, RUN_STATUS.done, {
-        finishedAt: '2026-12-01T10:00:00.000Z',
-        worktreePath: wtPath,
-        branch,
-        baseBranch: 'main',
-      });
+      setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: wtPath, branch, baseBranch: 'main' });
       return { rec: store.getRun(rec.id)!, wtPath, branch, listed };
     };
 
@@ -607,11 +596,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     const forRemove = makeLegacy('legacy-remove', true);
     const forReclaim = makeLegacy('legacy-reclaim', true);
     const unlisted = makeLegacy('legacy-unlisted', false);
-
-    writeFileSync(
-      join(movedDir, LEGACY_RUNS_FILE),
-      JSON.stringify({ version: 1, runs: [forDelete.rec.id, forRemove.rec.id, forReclaim.rec.id] }),
-    );
+    writeFileSync(join(movedDir, LEGACY_RUNS_FILE), JSON.stringify({ version: 1, runs: [forDelete.rec.id, forRemove.rec.id, forReclaim.rec.id] }));
     forgetLegacyRunIds(movedDir);
 
     // Unlisted fallback path in .ai/cezar/ is refused before teardown.

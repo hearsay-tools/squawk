@@ -307,8 +307,14 @@ async function runPhase4Teardown(
 }
 
 async function verifyQueuedOwnedAbsent(repoRoot: string, target: Extract<RemovalTarget, { kind: 'queued-owned' }>): Promise<string | undefined> {
-  if (target.path && await entryExists(target.path)) {
-    return `Unmaterialized owned workspace path ${target.path} unexpectedly exists on disk`;
+  if (target.path) {
+    try {
+      if (await entryExists(target.path)) {
+        return `Unmaterialized owned workspace path ${target.path} unexpectedly exists on disk`;
+      }
+    } catch (cause) {
+      return `Unmaterialized owned workspace path ${target.path} is unreadable: ${cause instanceof Error ? cause.message : String(cause)}`;
+    }
   }
   if (!target.resourceId) return undefined;
   const commonRes = await workspaceGit(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -737,18 +743,29 @@ export interface ReclaimRecoveryStore {
   readonly workerResults?: ReclaimStore['workerResults'] | undefined;
 }
 
-async function finishReclaimedReceipt(repoRoot: string, run: RunRecord, fallbackStamp: string): Promise<string> {
+function ownedWorkspaceMatches(a: OwnedWorkerWorkspace, b: OwnedWorkerWorkspace): boolean {
+  return a.ownerRunId === b.ownerRunId
+    && a.resourceId === b.resourceId
+    && a.kind === b.kind
+    && a.path === b.path
+    && a.branch === b.branch
+    && a.baselineSha === b.baselineSha;
+}
+
+async function finishReclaimedReceipt(repoRoot: string, run: RunRecord, fallbackStamp: string): Promise<string | undefined> {
   const target = resolveTarget(run);
   if (target.kind !== 'receipted-owned') return fallbackStamp;
   try {
     const path = await receiptLocation(repoRoot, target.owned);
     const receipt = await readReceipt(path);
-    if (receipt?.reclaimedAt) return receipt.reclaimedAt;
-    if (receipt) {
-      await replaceIdentityFile(path, JSON.stringify({ ...receipt, reclaimedAt: fallbackStamp }));
-    }
-  } catch { /* best-effort recovery; run record still finishes phase 7 */ }
-  return fallbackStamp;
+    if (!receipt) return fallbackStamp;
+    if (!ownedWorkspaceMatches(receipt.workspace, target.owned)) return undefined;
+    if (receipt.reclaimedAt) return receipt.reclaimedAt;
+    await replaceIdentityFile(path, JSON.stringify({ ...receipt, reclaimedAt: fallbackStamp }));
+    return fallbackStamp;
+  } catch {
+    return undefined;
+  }
 }
 
 async function listRegisteredWorktreePaths(repoRoot: string): Promise<Set<string> | undefined> {
@@ -781,6 +798,7 @@ async function recoverOneReclaim(
     return { runId: run.id, action: 'cleared' };
   }
   const stamp = await finishReclaimedReceipt(repoRoot, run, now());
+  if (!stamp) return undefined;
   store.updateRun(run.id, { worktreeReclaimedAt: stamp, workspaceRemoval: undefined });
   if (store.taskResults && store.workerResults) {
     try {

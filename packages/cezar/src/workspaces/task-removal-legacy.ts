@@ -66,22 +66,34 @@ function isManagedLegacyWorktreePath(repoRoot: string, runId: string, worktreePa
   }
 }
 
+async function legacyWorktreeRegistrationState(
+  repoRoot: string,
+  worktreePath: string,
+): Promise<'absent' | 'registered' | 'unverifiable'> {
+  try {
+    const root = realpathSync(repoRoot);
+    const listed = await checkedGit(root, ['worktree', 'list', '--porcelain', '-z']);
+    const targetReal = canonicalPath(worktreePath);
+    const present = worktreeEntries(listed).some(entry =>
+      entry.startsWith('worktree ') && canonicalPath(entry.slice('worktree '.length)) === targetReal,
+    );
+    return present ? 'registered' : 'absent';
+  } catch {
+    return 'unverifiable';
+  }
+}
+
 async function isRegisteredLegacyWorktree(
   repoRoot: string,
   worktreePath: string,
   requireCheckoutGitDir = true,
 ): Promise<boolean> {
   try {
-    const root = realpathSync(repoRoot);
     if (requireCheckoutGitDir) {
-      const rootCommon = await gitCommonDir(root);
+      const rootCommon = await gitCommonDir(realpathSync(repoRoot));
       if (await gitCommonDir(worktreePath) !== rootCommon) return false;
     }
-    const listed = await checkedGit(root, ['worktree', 'list', '--porcelain', '-z']);
-    const targetReal = canonicalPath(worktreePath);
-    return worktreeEntries(listed).some(entry =>
-      entry.startsWith('worktree ') && canonicalPath(entry.slice('worktree '.length)) === targetReal,
-    );
+    return await legacyWorktreeRegistrationState(repoRoot, worktreePath) === 'registered';
   } catch {
     return false;
   }
@@ -165,6 +177,21 @@ async function pruneAndDeleteLegacyBranch(
   }, { label: { operation: 'branch-delete' } });
 }
 
+async function legacyWorktreeRemainingError(
+  repoRoot: string,
+  worktreePath: string | undefined,
+  checkRegistration: boolean,
+): Promise<string | undefined> {
+  if (!worktreePath) return undefined;
+  if (!isPathAbsent(worktreePath)) return 'the worktree directory could not be removed';
+  if (!checkRegistration) return undefined;
+  const regState = await legacyWorktreeRegistrationState(repoRoot, worktreePath);
+  if (regState === 'absent') return undefined;
+  return regState === 'registered'
+    ? 'the worktree is still registered in Git'
+    : 'Git worktree registration state could not be verified';
+}
+
 async function verifyLegacyOutcome(
   repoRoot: string,
   runId: string,
@@ -172,10 +199,12 @@ async function verifyLegacyOutcome(
   removeBranch: boolean,
   hadWorktree: boolean,
   hadBranch: boolean,
+  checkRegistration: boolean,
   branchError?: string,
 ): Promise<LegacyRemovalResult> {
+  const worktreeError = await legacyWorktreeRemainingError(repoRoot, target.path, checkRegistration);
   const remaining: LegacyRemovalResource[] = [];
-  if (target.path && !isPathAbsent(target.path)) remaining.push('worktree');
+  if (worktreeError) remaining.push('worktree');
   const branchStillPresent = removeBranch && target.branch ? Boolean(await branchRefSha(repoRoot, target.branch)) : false;
   if (branchStillPresent) remaining.push('branch');
   const deleted: NonNullable<LegacyRemovalResult['deleted']> = [
@@ -185,10 +214,13 @@ async function verifyLegacyOutcome(
       : []),
   ];
   if (remaining.length > 0) {
-    const error = remaining.includes('worktree')
-      ? 'the worktree directory could not be removed'
-      : (branchError ?? `branch ${target.branch ?? ''} could not be deleted`);
-    return { runId, state: 'incomplete', remaining, deleted, error };
+    return {
+      runId,
+      state: 'incomplete',
+      remaining,
+      deleted,
+      error: worktreeError ?? branchError ?? `branch ${target.branch ?? ''} could not be deleted`,
+    };
   }
   return { runId, state: 'complete', remaining: [], deleted };
 }
@@ -234,5 +266,14 @@ export async function removeLegacyOwned(
       );
     }
   }
-  return verifyLegacyOutcome(repoRoot, runId, target, removeBranch, hadWorktree, hadBranch, branchError);
+  return verifyLegacyOutcome(
+    repoRoot,
+    runId,
+    target,
+    removeBranch,
+    hadWorktree,
+    hadBranch,
+    options.mode === 'reclaim' && !options.legacyRemove,
+    branchError,
+  );
 }
