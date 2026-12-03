@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+
 import { createQueryClient } from '@/api/query-client'
 import { jsonResponse } from '@/test/fetch-routes'
 import { seedRunners } from '@/test/runners.testkit'
@@ -25,6 +27,20 @@ afterEach(() => {
 const ASK_RUN_ID = 'run-ask-1'
 const REVIEW_RUN_ID = 'run-rev-1'
 const FAILED_RUN_ID = 'run-fail-1'
+const CARD_RUN_ID = 'run-card-1'
+const RESPOND_RUN_ID = 'run-respond-1'
+const LONG_CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}.`).join('\n\n')
+const CARD_QUESTIONS = [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal' }, { label: 'Expanded' }] }]
+const taskHref = (runId: string) => `/p/acme/tasks/${runId}`
+
+const ASK_HISTORY_CONTEXT = () => jsonResponse({
+  asOfSeq: 5,
+  contextEvents: [{
+    seq: 5, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-req-1',
+    context: 'Stripe retries duplicate webhook events.',
+    questions: [{ header: 'HTTP status', question: 'Return 200 or 409?', options: [{ label: '200 OK' }, { label: '409 Conflict' }] }],
+  }],
+})
 
 const MOCK_ROUTES: Record<string, () => Response> = {
   'GET /api/v1/providers/status': () => jsonResponse({ claude: { installed: true, authenticated: true } }),
@@ -36,14 +52,7 @@ const MOCK_ROUTES: Record<string, () => Response> = {
     runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [],
     sessionActive: true, finishBlocked: null,
   }),
-  [`GET /api/v1/p/acme/runs/${ASK_RUN_ID}/history-context`]: () => jsonResponse({
-    asOfSeq: 5,
-    contextEvents: [{
-      seq: 5, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-req-1',
-      context: 'Stripe retries duplicate webhook events.',
-      questions: [{ header: 'HTTP status', question: 'Return 200 or 409?', options: [{ label: '200 OK' }, { label: '409 Conflict' }] }],
-    }],
-  }),
+  [`GET /api/v1/p/acme/runs/${ASK_RUN_ID}/history-context`]: ASK_HISTORY_CONTEXT,
   [`POST /api/v1/p/acme/runs/${ASK_RUN_ID}/messages`]: () => jsonResponse({ ok: true }),
   [`GET /api/v1/p/acme/runs/${REVIEW_RUN_ID}`]: () => jsonResponse({
     id: REVIEW_RUN_ID, title: 'Fix drawer padding', task: 'Fix drawer padding', workflow: 'quick-task',
@@ -59,6 +68,23 @@ const MOCK_ROUTES: Record<string, () => Response> = {
     createdAt: iso(-120_000), tokensUsed: 0, steps: [], sessionActive: false, finishBlocked: null,
   }),
   [`POST /api/v1/p/acme/runs/${FAILED_RUN_ID}/archive`]: () => jsonResponse({ id: FAILED_RUN_ID, archived: true }),
+  // The run's open wait carries the card (`questionWaits`): the task shows its Question tab.
+  [`GET /api/v1/p/acme/runs/${CARD_RUN_ID}`]: () => jsonResponse({
+    id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task',
+    runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [],
+    sessionActive: true, finishBlocked: null,
+    waits: [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, context: LONG_CONTEXT, questions: CARD_QUESTIONS })],
+  }),
+  [`GET /api/v1/p/acme/runs/${CARD_RUN_ID}/history-context`]: () => jsonResponse({
+    asOfSeq: 7,
+    contextEvents: [{ seq: 7, ts: iso(-30_000), type: 'ask.requested', requestId: 'ask-card-1', context: LONG_CONTEXT, questions: CARD_QUESTIONS }],
+  }),
+  [`POST /api/v1/p/acme/runs/${CARD_RUN_ID}/messages`]: () => jsonResponse({ ok: true }),
+  [`GET /api/v1/p/acme/runs/${RESPOND_RUN_ID}`]: () => jsonResponse({
+    id: RESPOND_RUN_ID, title: 'Tidy the changelog', task: 'Tidy', workflow: 'quick-task',
+    runner: 'claude', status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [],
+    sessionActive: true, finishBlocked: null,
+  }),
 }
 
 function mockApi() {
@@ -73,7 +99,7 @@ function mockApi() {
   return calls
 }
 
-function renderView() {
+function renderView(extraTasks: ReturnType<typeof run>[] = []) {
   const client = createQueryClient()
   seedRunners(client)
   const proj = project({
@@ -88,6 +114,7 @@ function renderView() {
       run({ runId: REVIEW_RUN_ID, title: 'Fix drawer padding', status: RUN_STATUS.review, rung: 'needs-review', finishedAt: iso(-40_000) }),
       run({ runId: FAILED_RUN_ID, title: 'Sync OpenAPI docs', status: RUN_STATUS.failed, rung: 'failed', error: 'Schema mismatch', finishedAt: iso(-50_000) }),
       run({ runId: 'run-work-1', title: 'Migrate queries', status: RUN_STATUS.running, rung: 'running', currentStepId: 'implement' }),
+      ...extraTasks,
     ],
   })
   return render(
@@ -120,7 +147,11 @@ describe('ActivityTriageDrawer inline resolution', () => {
     const drawer = await screen.findByRole('dialog')
     expect(within(drawer).getByText('Webhook idempotency')).toBeTruthy()
     expect(await within(drawer).findByText('Return 200 or 409?')).toBeTruthy()
-    expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(`/p/acme/tasks/${ASK_RUN_ID}`)
+    // The drawer body is the Question view: the context above the pinned card.
+    expect(drawer.querySelector('[data-slot="question-view"] [data-slot="ask-context"]')?.textContent).toContain('Stripe retries duplicate webhook events.')
+    expect(drawer.querySelector('[data-slot="question-view-card"] [data-slot="ask-card"]')).not.toBeNull()
+    // The run's wait carries no card (`questionWaits` is false): no Question tab, so the task.
+    expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(taskHref(ASK_RUN_ID))
 
     // Single-select one-tap answer posts directly to the target project's run messages endpoint.
     fireEvent.click(within(drawer).getByRole('button', { name: '200 OK' }))
@@ -135,6 +166,8 @@ describe('ActivityTriageDrawer inline resolution', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review' }))
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText('Review the changes before anything lands.')).toBeTruthy()
+    expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(taskHref(REVIEW_RUN_ID))
+    expect(drawer.querySelector('[data-slot="activity-triage-scroll"] [data-slot="question-view"]')).toBeNull()
     fireEvent.click(within(drawer).getByRole('button', { name: 'Accept' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls).toContain(`POST /api/v1/p/acme/runs/${REVIEW_RUN_ID}/finish`)
@@ -147,9 +180,70 @@ describe('ActivityTriageDrawer inline resolution', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
     const drawer = await screen.findByRole('dialog')
     expect(await within(drawer).findByText('Schema mismatch at /v1/activity')).toBeTruthy()
+    expect(within(drawer).getByText('Failure details')).toBeTruthy()
+    expect(within(drawer).getByRole('button', { name: 'Archive' })).toBeTruthy()
+    expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(taskHref(FAILED_RUN_ID))
     fireEvent.click(within(drawer).getByRole('button', { name: 'Archive' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls).toContain(`POST /api/v1/p/acme/runs/${FAILED_RUN_ID}/archive`)
+  })
+
+  it('shows the Question view for a Needs answer row whose run shows the Question tab, and Open task opens that tab', async () => {
+    const calls = mockApi()
+    renderView([run({
+      runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
+      wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which approach should I take?' } },
+    })])
+
+    fireEvent.click(within(document.querySelector(`[data-activity-card="${CARD_RUN_ID}"]`) as HTMLElement).getByRole('button', { name: 'Answer' }))
+    const drawer = await screen.findByRole('dialog')
+    expect(await within(drawer).findByText('Which approach should I take?')).toBeTruthy()
+    await waitFor(() => expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(`${taskHref(CARD_RUN_ID)}/question`))
+
+    // The context scrolls in its own region and the card sits in the pinned slot under it.
+    const view = drawer.querySelector('[data-slot="question-view"]')
+    expect(view?.querySelector('[data-slot="question-view-context"] [data-slot="ask-context"]')?.textContent).toContain('Context paragraph 40.')
+    expect(view?.querySelector('[data-slot="question-view-card"] [data-slot="ask-card"]')).not.toBeNull()
+    // The drawer's own body never scrolls the Question view: no padded scroller holds it.
+    expect(drawer.querySelector('[data-slot="activity-triage-scroll"]')).toBeNull()
+    expect(drawer.querySelector('[data-slot="activity-triage-body"]')?.className).not.toMatch(/overflow-y-auto/)
+    // The card keeps today's controls: the options, and no `Write a reply` mode.
+    expect(within(drawer).getByRole('button', { name: 'Minimal' })).toBeTruthy()
+    expect(drawer.querySelector('[data-slot="ask-mode-reply"]')).toBeNull()
+    expect(within(drawer).queryByRole('textbox', { name: /reply/i })).toBeNull()
+
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Minimal' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls).toContain(`POST /api/v1/p/acme/runs/${CARD_RUN_ID}/messages`)
+  })
+
+  it('keeps the quick reply body for a Needs you row and for a question with no card, and Open task opens the task', async () => {
+    mockApi()
+    MOCK_ROUTES[`GET /api/v1/p/acme/runs/${ASK_RUN_ID}/history-context`] = () => jsonResponse({ asOfSeq: 1, contextEvents: [] })
+    try {
+      renderView([run({ runId: RESPOND_RUN_ID, title: 'Tidy the changelog', status: RUN_STATUS.waiting, rung: 'needs-you' })])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Respond' }))
+      let drawer = await screen.findByRole('dialog')
+      const respond = await within(drawer).findByLabelText('Reply to task')
+      expect(respond.closest('[data-slot="activity-quick-reply"]')?.textContent).toContain('Your turn to reply or finish the task.')
+      expect(within(drawer).getByRole('button', { name: 'Send reply' })).toBeTruthy()
+      expect(within(drawer).getByRole('button', { name: 'Finish task' })).toBeTruthy()
+      expect(drawer.querySelector('[data-slot="activity-triage-scroll"] [data-slot="activity-quick-reply"]')).not.toBeNull()
+      expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(taskHref(RESPOND_RUN_ID))
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Close triage drawer' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+      // A question whose card the transcript does not hold: the quick reply, with the question as its prompt.
+      fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
+      drawer = await screen.findByRole('dialog')
+      const fallback = await within(drawer).findByLabelText('Reply to task')
+      expect(fallback.closest('[data-slot="activity-quick-reply"]')?.textContent).toContain('Return 200 or 409?')
+      expect(drawer.querySelector('[data-slot="question-view"]')).toBeNull()
+      expect(within(drawer).getByRole('link', { name: /Open task/ }).getAttribute('href')).toBe(taskHref(ASK_RUN_ID))
+    } finally {
+      MOCK_ROUTES[`GET /api/v1/p/acme/runs/${ASK_RUN_ID}/history-context`] = ASK_HISTORY_CONTEXT
+    }
   })
 
   it('preserves live worker rows on Attention roots, refetches Q2 after Q1, and marks externally resolved tasks', async () => {

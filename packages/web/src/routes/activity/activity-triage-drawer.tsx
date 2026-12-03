@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLinkIcon, RotateCcwIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router'
 
 import type { ApiRun, RunEvent, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { archiveRun, getRunHistoryContext } from '@/api/client'
 import { onLiveReconcile } from '@/api/live-coordinator'
@@ -18,8 +19,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
 
-import { AskCard } from '@/routes/task-thread/ask-card'
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
+import { QuestionView } from '@/routes/task-thread/question-view'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
@@ -30,9 +31,10 @@ import { TONE_INK } from './activity-tone'
 
 /**
  * Right-hand supervision triage drawer for Live Activity (hearsay-tools/squawk#4376):
- * opens the live `AskCard`, `ReviewPanel`, failure inspection/retry, or quick reply
+ * opens the Question view, `ReviewPanel`, failure inspection/retry, or quick reply
  * without leaving Activity or losing queue scroll position. Uses explicit `projectId`
  * addressing so global `/activity` can triage any project without mutating global API scope.
+ * It is 576 px wide, the cockpit's one sheet width (spec 2026-12-02 "The sheet on the Activity pages").
  */
 
 export interface ActivityTriageDrawerProps {
@@ -49,6 +51,31 @@ export interface ActivityTriageDrawerProps {
 
 function fullTaskHref(record: Pick<DecisionRecord, 'projectId' | 'runId'>): string {
   return `/p/${encodeURIComponent(record.projectId)}/tasks/${encodeURIComponent(record.runId)}`
+}
+
+/** `Open task`: the Question tab for a `Needs answer` row whose run shows that tab (`questionWaits`),
+ *  else the task. While the run loads, the task. */
+function openTaskHref(record: Pick<DecisionRecord, 'projectId' | 'runId' | 'kind'>, run: ApiRun | undefined): string {
+  const href = fullTaskHref(record)
+  return record.kind === 'answer' && run !== undefined && questionWaits(run) ? `${href}/question` : href
+}
+
+/** The padded scroller of every drawer body but the Question view, which owns its own scrolling. */
+function DrawerScroller({ children }: { children: ReactNode }) {
+  return <div data-slot="activity-triage-scroll" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+}
+
+function OpenTaskLink({ record }: { record: DecisionRecord }) {
+  // Shares the body's run detail query; only a `Needs answer` row reads it.
+  const runQuery = useProjectRun(record.projectId, record.runId, record.kind === 'answer')
+  return (
+    <Button asChild size="sm" variant="ghost" className="px-2.5 text-xs">
+      <RouterLink to={openTaskHref(record, record.kind === 'answer' ? runQuery.data : undefined)}>
+        Open task
+        <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+      </RouterLink>
+    </Button>
+  )
 }
 
 function toUiQuestion(question: ReturnType<typeof askCardOf> extends infer T ? T extends { questions: (infer Q)[] } ? Q : never : never): UiAskQuestion {
@@ -167,19 +194,27 @@ function AskDrawerBody({
   })
 
   if (contextQuery.isPending) {
-    return <p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p>
+    return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>
   }
   const ask = contextQuery.data ? toThreadAsk(run, contextQuery.data.contextEvents as RunEvent[]) : undefined
   if (ask) {
-    return <AskCard ask={ask} run={run} projectId={record.projectId} onAnswered={onResolved} />
+    // The Question view fills the drawer's body: the context scrolls, the card stays pinned. The
+    // Activity pages hold no composer for the task, so the card offers no `Write a reply`.
+    return (
+      <div data-slot="activity-triage-question" className="min-h-0 flex-1">
+        <QuestionView ask={ask} run={run} projectId={record.projectId} allowReply={false} onAnswered={onResolved} />
+      </div>
+    )
   }
   return (
-    <QuickReplyFallback
-      run={run}
-      projectId={record.projectId}
-      prompt={record.blockingReason}
-      onResolved={onResolved}
-    />
+    <DrawerScroller>
+      <QuickReplyFallback
+        run={run}
+        projectId={record.projectId}
+        prompt={record.blockingReason}
+        onResolved={onResolved}
+      />
+    </DrawerScroller>
   )
 }
 
@@ -316,16 +351,18 @@ function DrawerContentBody({
   }, [queryClient, record.projectId, record.runId])
 
   if (runQuery.isPending) {
-    return <p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading task details…</p>
+    return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading task details…</p></DrawerScroller>
   }
   if (runQuery.isError || !runQuery.data) {
     return (
-      <div role="alert" className="flex flex-col gap-2 text-xs text-semantic-red">
-        <p>Could not load task details: {runQuery.error?.message ?? 'task unavailable'}.</p>
-        <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => void runQuery.refetch()}>
-          Retry
-        </Button>
-      </div>
+      <DrawerScroller>
+        <div role="alert" className="flex flex-col gap-2 text-xs text-semantic-red">
+          <p>Could not load task details: {runQuery.error?.message ?? 'task unavailable'}.</p>
+          <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => void runQuery.refetch()}>
+            Retry
+          </Button>
+        </div>
+      </DrawerScroller>
     )
   }
   // Never expose a cached pre-reconcile finishBlocked verdict while a mount or live refetch is
@@ -334,15 +371,21 @@ function DrawerContentBody({
     ? { ...runQuery.data, finishBlocked: undefined }
     : runQuery.data
   if (record.kind === 'answer') return <AskDrawerBody record={record} run={run} onResolved={onResolved} />
-  if (record.kind === 'review') return <ReviewPanel run={run} projectId={record.projectId} onResolved={onResolved} />
-  if (record.kind === 'failed') return <FailedDrawerBody record={record} run={run} onResolved={onResolved} />
   return (
-    <QuickReplyFallback
-      run={run}
-      projectId={record.projectId}
-      prompt={record.blockingReason}
-      onResolved={onResolved}
-    />
+    <DrawerScroller>
+      {record.kind === 'review' ? (
+        <ReviewPanel run={run} projectId={record.projectId} onResolved={onResolved} />
+      ) : record.kind === 'failed' ? (
+        <FailedDrawerBody record={record} run={run} onResolved={onResolved} />
+      ) : (
+        <QuickReplyFallback
+          run={run}
+          projectId={record.projectId}
+          prompt={record.blockingReason}
+          onResolved={onResolved}
+        />
+      )}
+    </DrawerScroller>
   )
 }
 
@@ -375,7 +418,7 @@ export function ActivityTriageDrawer({
             onRestoreFocus()
           }
         }}
-        className="flex h-full w-full flex-col gap-0 p-0 data-[state=closed]:duration-150 data-[state=open]:duration-200 sm:max-w-lg"
+        className="flex h-full w-full flex-col gap-0 p-0 data-[state=closed]:duration-150 data-[state=open]:duration-200 sm:max-w-xl"
       >
         {record ? (
           <>
@@ -398,12 +441,7 @@ export function ActivityTriageDrawer({
                 </SheetDescription>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Button asChild size="sm" variant="ghost" className="px-2.5 text-xs">
-                  <RouterLink to={fullTaskHref(record)}>
-                    Open task
-                    <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
-                  </RouterLink>
-                </Button>
+                <OpenTaskLink record={record} />
                 <Button
                   type="button"
                   size="icon"
@@ -415,14 +453,17 @@ export function ActivityTriageDrawer({
                 </Button>
               </div>
             </SheetHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+            {/* No scroller here: each body brings its own, so the Question view's card stays pinned. */}
+            <div data-slot="activity-triage-body" className="flex min-h-0 flex-1 flex-col">
               {resolved ? (
-                <div data-slot="activity-triage-resolved" role="status" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px] text-muted-foreground">
-                  <p className="text-foreground">This task no longer needs your decision.</p>
-                  <Button type="button" size="sm" variant="outline" className="self-start" onClick={onClose}>
-                    Close
-                  </Button>
-                </div>
+                <DrawerScroller>
+                  <div data-slot="activity-triage-resolved" role="status" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px] text-muted-foreground">
+                    <p className="text-foreground">This task no longer needs your decision.</p>
+                    <Button type="button" size="sm" variant="outline" className="self-start" onClick={onClose}>
+                      Close
+                    </Button>
+                  </div>
+                </DrawerScroller>
               ) : (
                 <DrawerContentBody
                   key={`${record.projectId}:${record.runId}:${record.kind}:${selectionToken ?? 0}`}
