@@ -39,6 +39,9 @@ export type AskCardSurface = 'transcript' | 'decision-zone' | 'question'
 export interface AskReplyDraft {
   value: string
   onValueChange: (next: string) => void
+  /** After a send succeeds: clear the sent text unless it changed meanwhile. The card may have
+   *  unmounted by then, and the host's composer may hold newer text. */
+  clearSent: (sent: string) => void
 }
 
 /** The phone fold of the pinned card (hearsay-tools/squawk#4584); the host owns the state. */
@@ -327,6 +330,7 @@ function usePendingAskState(
   const [ownFreeText, setOwnFreeText] = useState('')
   const freeTextDraft = replyDraft?.value ?? ownFreeText
   const setFreeTextDraft = replyDraft?.onValueChange ?? setOwnFreeText
+  const clearSentFreeText = replyDraft?.clearSent ?? (() => setOwnFreeText(''))
   useUnsentDraft(replyDraft === undefined && ownFreeText.trim() !== '')
   const [contextOpen, setContextOpen] = useState(false)
 
@@ -371,7 +375,7 @@ function usePendingAskState(
     const trimmed = freeTextDraft.trim()
     if (!trimmed) return
     void deliver(trimmed).then((err) => {
-      if (err === undefined) setFreeTextDraft('')
+      if (err === undefined) clearSentFreeText(trimmed)
     })
   }
 

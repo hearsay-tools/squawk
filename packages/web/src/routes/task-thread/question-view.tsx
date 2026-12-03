@@ -96,7 +96,7 @@ function QuestionViewCard({
       projectId={projectId}
       surface="question"
       replyMode={allowReply}
-      replyDraft={allowReply ? { value: composerDraft.text, onValueChange: composerDraft.setText } : undefined}
+      replyDraft={allowReply ? { value: composerDraft.text, onValueChange: composerDraft.setText, clearSent: composerDraft.clearSent } : undefined}
       renderFreeTextReply={allowReply ? renderFreeTextReply : undefined}
       onShowOrigin={onShowOrigin}
       onStop={onStop}

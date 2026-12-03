@@ -127,6 +127,22 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
     expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', '')
   })
+
+  it('keeps newer composer text when a reply sent from the view succeeds after the view unmounted', async () => {
+    let deliver = () => {}
+    mutateAsync.mockImplementationOnce(() => new Promise((resolve) => { deliver = () => resolve({}) }))
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, <QuestionView run={run} ask={ask} />))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reply to the agent' }), { target: { value: 'Ask per file' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
+    // Back to Session while the reply is in flight; the user types a new message there.
+    view.rerender(page(client, <SessionComposerText runId={run.id} />))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Session composer' }), { target: { value: 'One more thing' } })
+    await act(async () => { deliver() })
+    expect(screen.getByRole('textbox', { name: 'Session composer' })).toHaveProperty('value', 'One more thing')
+  })
 })
 
 describe('useComposerDraft (hearsay-tools/squawk#4730)', () => {
