@@ -186,7 +186,7 @@ export function ThreadView({
     openAgentId, setOpenAgentId, activityOpen, setActivityOpen, closeActivityPopover,
   } = useThreadChromeState(run.id)
   // A subagent row in the Activity tab opens its sheet here (hearsay-tools/squawk#4726).
-  useSessionAgentRequests(setOpenAgentId)
+  useSessionAgentRequests(run.id, setOpenAgentId)
   const pendingAgentFocusRef = useRef<string | undefined>(undefined)
   const restoreAgentFocus = useCallback((agentId: string) => {
     const existing = [...document.querySelectorAll<HTMLButtonElement>('[data-agent-id]')]

@@ -4,7 +4,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useContext, useEffect, useLayoutEffect } from 'react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
@@ -167,7 +167,7 @@ const sessionMounts = () => mounts.mock.calls.filter(([name]) => name === 'sessi
 
 function SessionTab() {
   useSessionMarkedUnread(() => state.markedUnread.push('session'))
-  useSessionAgentRequests((agentId) => state.openedAgents.push(agentId))
+  useSessionAgentRequests(useParams().id ?? '', (agentId) => state.openedAgents.push(agentId))
   return <>
     <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} />
     <Tab name="session" />

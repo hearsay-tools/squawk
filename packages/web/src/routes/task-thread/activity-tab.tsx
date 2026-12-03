@@ -68,7 +68,7 @@ function ActivityContent({ run, thread, currentThread, currentComplete, onOpenWo
 /** A subagent row: go to Session at `/tasks/:id` and open the subagent's sheet there, as a row in
  *  the Activity popover does. Slice 8 (hearsay-tools/squawk#4712) opens it inside this tab. */
 function useOpenAgentInSession(id: string | undefined): (agentId: string) => void {
-  const requestAgent = useRequestSessionAgent()
+  const requestAgent = useRequestSessionAgent(id)
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const onSession = taskRouteTab(pathname) === 'session'

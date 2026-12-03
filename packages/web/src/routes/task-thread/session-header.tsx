@@ -15,8 +15,9 @@ export interface SessionHeaderSlots {
   /** Session's handler for "Mark unread", set while Session is mounted. */
   markedUnread: { current: (() => void) | null }
   /** A subagent row outside Session asked for that agent's sheet (hearsay-tools/squawk#4726):
-   *  Session's opener while it is mounted, else the agent it opens when it mounts. */
-  openAgent: { current: ((agentId: string) => void) | null; pending: string | undefined }
+   *  Session's opener while it is mounted, else the task and agent it opens when it mounts. The
+   *  layout outlives a task switch, so the request names its task. */
+  openAgent: { current: ((agentId: string) => void) | null; pending: { runId: string; agentId: string } | undefined }
 }
 
 /** The callback refs the header puts on its two status slots. */
@@ -58,31 +59,31 @@ export function useSessionMarkedUnread(onMarkedUnread: () => void): void {
 /** Ask Session for a subagent's sheet: now while Session is mounted, else when it mounts. Until
  *  slice 8 (hearsay-tools/squawk#4712) Session owns the sheet, so the Activity tab's rows go
  *  to `/tasks/:id` and open it there, as a row in the Activity popover does. */
-export function useRequestSessionAgent(): (agentId: string) => void {
+export function useRequestSessionAgent(runId: string | undefined): (agentId: string) => void {
   const { openAgent } = useContext(SessionHeaderContext)
   return useMemo(() => (agentId: string) => {
     if (openAgent.current) openAgent.current(agentId)
-    else openAgent.pending = agentId
-  }, [openAgent])
+    else if (runId !== undefined) openAgent.pending = { runId, agentId }
+  }, [openAgent, runId])
 }
 
 /** Session's opener for an agent sheet that a row outside Session asks for, from its mount: it
- *  takes the agent asked for before it mounted. The request is gone once Session took it. */
-export function useSessionAgentRequests(open: (agentId: string) => void): void {
+ *  takes the agent asked for before it mounted, when the request names this task. Session's
+ *  mount ends any request, so another task's request never opens a sheet later. */
+export function useSessionAgentRequests(runId: string, open: (agentId: string) => void): void {
   const { openAgent } = useContext(SessionHeaderContext)
   const handler = useRef(open)
   handler.current = open
   useEffect(() => {
     const call = (agentId: string) => handler.current(agentId)
     openAgent.current = call
-    if (openAgent.pending !== undefined) {
-      call(openAgent.pending)
-      openAgent.pending = undefined
-    }
+    const pending = openAgent.pending
+    openAgent.pending = undefined
+    if (pending?.runId === runId) call(pending.agentId)
     return () => {
       if (openAgent.current === call) openAgent.current = null
     }
-  }, [openAgent])
+  }, [openAgent, runId])
 }
 
 /** Session's half: its triggers, rendered into whichever header slot exists. */
