@@ -80,8 +80,22 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     }
   })
 
-  it('Saved tab activity (a later slice) falls back like an unknown string: Session and Changes', () => {
-    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'activity' }))).toMatchObject({ side: 'changes', remember: null })
+  it('Open /tasks/:id, side pane on, saved tab Activity: Session and Activity', () => {
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    const page = deriveTaskPage(input({ sidePane: readSidePane(), savedSideTab: readSideTab() }))
+    expect(page).toMatchObject({ route: 'session', main: 'session', side: 'activity', pane: 'activity', switch: 'on', remember: null, preview: null })
+  })
+
+  it('Open /tasks/:id/activity: Activity on the whole page with the switch off, beside Session with it on, and on the whole page below 1280 px', () => {
+    expect(deriveTaskPage(input({ route: 'activity' }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'off', remember: null })
+    expect(deriveTaskPage(input({ route: 'activity', sidePane: true, savedSideTab: 'changes' }))).toMatchObject({
+      main: 'session',
+      side: 'activity',
+      switch: 'on',
+      remember: 'activity',
+    })
+    expect(deriveTaskPage(input({ route: 'activity', sidePane: true, wide: false }))).toMatchObject({ main: 'route', side: null, switch: 'hidden', remember: null })
   })
 
   it('Side pane on, viewport below 1280 px: the route’s tab on the whole page, no switch, the saved values stay', () => {
@@ -199,7 +213,14 @@ describe('task page routes and saved values', () => {
     expect(taskRouteTab('/tasks/abc/pr/12')).toBe('item')
     expect(taskRouteTab('/tasks/abc/issue/7')).toBe('item')
     expect(taskRouteTab('/tasks/abc/unknown')).toBe('session')
+    expect(taskRouteTab('/tasks/abc/activity')).toBe('activity')
     expect(taskRouteTab('/p/proj/tasks/abc//changes')).toBe('changes')
+  })
+
+  it('reads every sub-path of /tasks/:id/activity as the Activity tab, so its agent views keep the tab', () => {
+    expect(taskRouteTab('/tasks/abc/activity/agent/x')).toBe('activity')
+    expect(taskRouteTab('/p/proj/tasks/abc/activity/worker/w1')).toBe('activity')
+    expect(deriveTaskPage(input({ route: taskRouteTab('/tasks/abc/activity/agent/x'), sidePane: true }))).toMatchObject({ side: 'activity', remember: 'activity' })
   })
 
   it('reads the task route from the start, so a project named tasks is not the task route', () => {

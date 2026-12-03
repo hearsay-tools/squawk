@@ -792,6 +792,17 @@ describe('header layout, tabs, pill and resume hint', () => {
     expect(tabs.getByRole('link', { name: 'Files' }).getAttribute('href')).toBe('/tasks/r1/files')
   })
 
+  it('the Activity tab follows Session, links to /tasks/:id/activity and is current on that tab (hearsay-tools/squawk#4726)', () => {
+    stubFetch()
+    renderHeader(run('done'), undefined, 'activity')
+    const tabs = within(document.querySelector('[data-slot="run-tabs"]') as HTMLElement)
+    const activity = tabs.getByRole('link', { name: 'Activity' })
+    expect(activity.getAttribute('href')).toBe('/tasks/r1/activity')
+    expect(activity.getAttribute('aria-current')).toBe('page')
+    expect(tabs.getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
+    expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
+  })
+
   it('a queued run shows its position in the pill, from the shared runs list', async () => {
     stubFetch({
       '/api/v1/run-summaries': () =>
@@ -976,7 +987,7 @@ describe('linked issue and PR tabs (#692)', () => {
     renderHeader(run('done', { prNumber: 801, issueNumber: 692 }))
     const tabs = within(tabRow())
     expect(tabs.getAllByRole('link').map((link) => link.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      'Session', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692',
+      'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692',
     ])
     expect(tabs.getByRole('link', { name: 'Pull request #801' }).getAttribute('href')).toBe('/tasks/r1/pr/801')
     expect(tabs.getByRole('link', { name: 'Issue #692' }).getAttribute('href')).toBe('/tasks/r1/issue/692')
@@ -1014,11 +1025,11 @@ describe('linked issue and PR tabs (#692)', () => {
     expect(tabs.queryByRole('link', { name: 'Pull request #3' })).toBeNull()
   })
 
-  it('a task with no own-repo references keeps exactly the four tabs', () => {
+  it('a task with no own-repo references keeps exactly the five fixed tabs', () => {
     stubFetch()
     // Without a repo base, a URL reference cannot be proven own, so it gets no tab.
     renderHeader(run('done', { pullRequestUrl: 'https://github.com/other/repo/pull/9' }))
-    expect(tabNames()).toEqual(['Session', 'Changes', 'Commits', 'Files'])
+    expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
     expect(within(tabRow()).queryByRole('button')).toBeNull()
   })
 
@@ -1090,7 +1101,7 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
   it('links to /tasks/:id/preview after Files, current only on the Preview tab', () => {
     renderPreviewTab(withWorktree([5173]))
     expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
-      'Session', 'Changes', 'Commits', 'Files', 'Preview :5173',
+      'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173',
     ])
     expect(previewLink()?.getAttribute('href')).toMatch(/\/tasks\/r1\/preview$/)
     expect(previewLink()?.getAttribute('aria-current')).toBeNull()

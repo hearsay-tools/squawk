@@ -85,7 +85,7 @@ import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegatio
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
  *  is one of the task's linked issue/PR tabs (#692). */
-export type RunTab = 'session' | 'changes' | 'commits' | 'files' | 'preview' | TaskItemTab
+export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | TaskItemTab
 
 /** How many item tabs fit inline before the rest go into the "+N" menu (spec #692). */
 const MAX_INLINE_ITEM_TABS = 3
@@ -286,7 +286,7 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
   )
 }
 
-/** The Session | Changes | Commits | Files tab row plus the linked item tabs
+/** The Session | Activity | Changes | Commits | Files | Preview tab row plus the linked item tabs
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
  *  which can sit past the right edge of the sideways-scrolling row. */
@@ -353,6 +353,9 @@ function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTa
           overlap — the underline then sits ON the divider exactly as it does on desktop. */}
       <TabLink to={`/tasks/${run.id}`} active={tab === 'session'} replace={phoneBar} className={sessionBeside ? 'border-soft-foreground text-foreground' : undefined}>
         Session
+      </TabLink>
+      <TabLink to={`/tasks/${run.id}/activity`} active={tab === 'activity'} replace={phoneBar}>
+        Activity
       </TabLink>
       <TabLink to={`/tasks/${run.id}/changes`} active={tab === 'changes'} replace={phoneBar} count={run.diffStat && run.diffStat.files > 0 ? run.diffStat.files : undefined}>
         Changes

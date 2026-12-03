@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   reveals: [] as string[],
   markedUnread: [] as string[],
   headerMounts: [] as string[],
+  openedAgents: [] as string[],
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -32,6 +33,19 @@ vi.mock('@/api/queries', () => ({
 }))
 
 vi.mock('../report-source', () => ({ useReportSource: (runId: string, artifactId?: string, knownSource?: string) => ({ data: artifactId ? knownSource ?? runId : undefined, isPending: false, isError: false, error: null }) }))
+
+/** The Activity tab's data: one loaded history, and a dock with one subagent row. */
+vi.mock('@/api/run-history', () => ({
+  useRunHistory: () => ({ isPending: false, visibleEvents: [], currentEvents: [], currentComplete: true }),
+}))
+vi.mock('../run-activity-dock', () => ({
+  RunActivityDock: ({ run, presentation, onOpenWorker }: { run: { id: string }; presentation?: string; onOpenWorker?: (id: string) => void }) => (
+    <section data-slot="run-activity-dock" data-presentation={presentation}>
+      activity for {run.id}
+      <button type="button" onClick={() => onOpenWorker?.('agent-1')}>subagent row</button>
+    </section>
+  ),
+}))
 
 vi.mock('./use-preview-server-states', () => ({ usePreviewServerStates: () => new Map() }))
 vi.mock('./use-agent-page-live', () => ({
@@ -55,7 +69,8 @@ vi.mock('./preview-pane', () => ({
 }))
 
 import { ReportCardSourcesContext } from '../report-selection'
-import { SessionHeaderPortal, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
+import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
+import { TaskActivityView } from '../activity-tab'
 
 vi.mock('../review-strip', () => ({
   ReviewStrip: ({ run }: { run: { id: string } }) => <section data-slot="review-strip">review strip for {run.id}</section>,
@@ -110,7 +125,7 @@ vi.mock('../run-header', () => ({
 
 import { previewCapability, TaskPreviewLayout } from './task-preview-layout'
 import { usePreviewPane, useSplitWorkbench } from './preview-state'
-import { PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview } from './preview-memory'
+import { MIN_PANE_PERCENT, PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview, tabPaneWidthKey } from './preview-memory'
 import { SIDE_PANE_STORAGE_KEY, SIDE_TAB_STORAGE_KEY, rememberSidePane, rememberSideTab } from './task-page'
 
 /** The split view's saved choice before hearsay-tools/squawk#4695, built from parts so the
@@ -152,6 +167,7 @@ const sessionMounts = () => mounts.mock.calls.filter(([name]) => name === 'sessi
 
 function SessionTab() {
   useSessionMarkedUnread(() => state.markedUnread.push('session'))
+  useSessionAgentRequests((agentId) => state.openedAgents.push(agentId))
   return <>
     <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} />
     <Tab name="session" />
@@ -191,7 +207,7 @@ function Probe() {
   return <nav>
     <span data-testid="path">{location.pathname}</span>
     <span data-testid="nav">{type}</span>
-    {go('/tasks/r1')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r2')}
+    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -199,6 +215,7 @@ function taskRoutes(path: string) {
   return <Route path={path} element={<TaskPreviewLayout />}>
     <Route index />
     <Route path="preview" />
+    <Route path="activity/*" element={<TaskActivityView placement="page" />} />
     <Route path="changes" element={<Tab name="changes" />} />
     <Route path="files" element={<Tab name="files" />} />
     <Route path="commits" element={<Tab name="commits" />} />
@@ -243,6 +260,7 @@ beforeEach(() => {
   state.reveals = []
   state.markedUnread = []
   state.headerMounts = []
+  state.openedAgents = []
   mounts.mockClear()
   listeners.clear()
   viewport(1440)
@@ -605,6 +623,121 @@ describe('the side pane (hearsay-tools/squawk#4695)', () => {
     fireEvent.click(screen.getByText('reveal other'))
     expect(screen.getByText('reveal other').dataset.revealed).toBe('false')
     expect(state.reveals).toEqual(['src/a.ts', 'docs/other.md'])
+  })
+})
+
+describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
+  const activityPage = () => document.querySelector('[data-slot="activity-page"]')
+  const divider = () => document.querySelector('[data-slot="preview-divider"]')
+
+  it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the static chip', async () => {
+    renderAt('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(activityPage()?.querySelector('[data-presentation="panel"]')).not.toBeNull()
+    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.beside).toBe('false')
+    expect(screen.getByTestId('static-chip')).toBeTruthy()
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+  })
+
+  it('switch on: Activity beside Session becomes the saved side tab; Session never remounts, and the pill is the static chip only while Activity shows', async () => {
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Side pane' }))
+    await screen.findByText('changes pane for r1')
+    expect(screen.getByTestId('status-slot')).toBeTruthy()
+
+    go('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.hasAttribute('data-scroll-root')).toBe(true)
+    expect(activityPage()).toBeNull()
+    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.beside).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(screen.getByTestId('static-chip')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Session activity' })).toBeNull()
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+
+    go('/tasks/r1/changes')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Session activity' })).toBeTruthy()
+    go('/tasks/r1/activity')
+    await screen.findByText('activity for r1')
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('Open /tasks/:id, side pane on, saved tab Activity: Session and Activity', async () => {
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    renderAt('/tasks/r1')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+  })
+
+  it('/tasks/:id/activity/agent/x shows the Activity tab with its list', async () => {
+    renderAt('/tasks/r1/activity/agent/x')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(header().dataset.tab).toBe('activity')
+    expect(path()).toBe('/tasks/r1/activity/agent/x')
+  })
+
+  it('below 1280 px shows /tasks/:id/activity on the whole page with the saved choice on, and no switch', async () => {
+    viewport(1024)
+    rememberSidePane(true)
+    renderAt('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(activityPage()).not.toBeNull()
+    expect(sidePane()).toBeNull()
+    expect(switchButton()).toBeNull()
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+  })
+
+  it('keeps its own width: first at the pane minimum, apart from Changes and Preview, and after a reload', async () => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    const first = renderAt('/tasks/r1/activity')
+    await screen.findByText('activity for r1')
+    expect(divider()?.getAttribute('aria-label')).toBe('Resize activity')
+    expect(divider()?.getAttribute('aria-valuenow')).toBe(String(MIN_PANE_PERCENT))
+    fireEvent.keyDown(divider()!, { key: 'ArrowLeft' })
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
+    expect(localStorage.getItem(tabPaneWidthKey('activity'))).toBe('32')
+
+    go('/tasks/r1/changes')
+    await screen.findByText('changes pane for r1')
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('58')
+    fireEvent.keyDown(divider()!, { key: 'ArrowRight' })
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('56')
+    go('/tasks/r1/activity')
+    await screen.findByText('activity for r1')
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
+
+    first.unmount()
+    renderAt('/tasks/r1/activity')
+    await screen.findByText('activity for r1')
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
+  })
+
+  it('a subagent row goes to /tasks/:id and opens the subagent there, with the switch off', async () => {
+    renderAt('/tasks/r1/activity')
+    fireEvent.click(await screen.findByRole('button', { name: 'subagent row' }))
+    expect(path()).toBe('/tasks/r1')
+    await screen.findByTestId('tab')
+    expect(state.openedAgents).toEqual(['agent-1'])
+  })
+
+  it('a subagent row goes to /tasks/:id and opens the subagent there, with the switch on and Session mounted once', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/activity')
+    fireEvent.click(await screen.findByRole('button', { name: 'subagent row' }))
+    expect(path()).toBe('/tasks/r1')
+    expect(state.openedAgents).toEqual(['agent-1'])
+    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sessionMounts()).toBe(1)
   })
 })
 

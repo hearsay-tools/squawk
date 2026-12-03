@@ -14,16 +14,12 @@ import { listsWorkers } from './run-relationships'
 import { activeStepIndex, railSteps, stepGlyph } from './step-rail'
 import type { ThreadState } from './thread-state'
 
-export const ULTRAWIDE_ACTIVITY_QUERY = '(min-width: 1600px)'
-
 export interface ThreadActivityProps {
   run: ApiRun
   thread: ThreadState
   currentThread: ThreadState
   currentComplete: boolean
   onOpenWorker: (id: string) => void
-  /** Popover on mobile/standard desktop (or while the right-hand pane shows); sidebar on ultra-wide. */
-  mode: 'popover' | 'sidebar'
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Keep the popover open while a child sheet (SubagentSheet) owns focus above it. */
@@ -60,14 +56,13 @@ function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread:
   }
 }
 
-function triggerAriaLabel(facts: ReturnType<typeof useHeaderActivityFacts>, mode: 'popover' | 'sidebar'): string {
+function triggerAriaLabel(facts: ReturnType<typeof useHeaderActivityFacts>): string {
   const parts = [`Session activity: ${facts.statusText}`]
   if (facts.nextCheckText) parts.push(`Next check ${facts.nextCheckText}`)
   if (facts.activeStepName) parts.push(`step ${facts.activeStepName}`)
   if (facts.workerCount > 0) parts.push(`${facts.workerCount} ${facts.workerCount === 1 ? 'worker' : 'workers'}`)
   if (facts.agentCounts.total > 0) parts.push(`${facts.agentCounts.done}/${facts.agentCounts.total} subagents`)
   if (facts.cost) parts.push(`cost ${facts.cost}`)
-  if (mode === 'sidebar') parts.push('toggle activity sidebar')
   return parts.join('; ')
 }
 
@@ -134,28 +129,26 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, short = 
 }
 
 /**
- * Desktop header Activity trigger (hearsay-tools/squawk#4374): Session portals it into `RunHeader`'s status slot,
- * opening the Activity popover on standard desktop (`< 1600px` or while the right-hand pane shows) or
- * toggling the ultra-wide right-hand Activity sidebar (`>= 1600px`).
+ * Desktop header Activity trigger (hearsay-tools/squawk#4374): Session portals it into `RunHeader`'s
+ * status slot, and it opens the Activity popover at every desktop width. While the side pane shows
+ * the Activity tab, the header shows the static chip instead (hearsay-tools/squawk#4726).
  *
  * The slot takes the width the title leaves (`run-header.css`), and the button takes the width of
  * what it shows. The status and the chevron always show; the summary shows the facts that fit in
  * the slot.
  */
 export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
-  const { run, thread, currentThread, currentComplete, mode, open, onOpenChange } = props
+  const { run, thread, currentThread, currentComplete, open } = props
   const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
-  const label = triggerAriaLabel(facts, mode)
+  const label = triggerAriaLabel(facts)
   const statusColor = facts.allComplete ? 'text-semantic-green' : facts.failed ? 'text-semantic-red' : 'text-foreground'
 
   const button = (
     <button
       type="button"
       data-slot="run-activity-trigger"
-      data-activity-mode={mode}
       aria-expanded={open}
       aria-label={label}
-      onClick={mode === 'sidebar' ? () => onOpenChange(!open) : undefined}
       className={cn(
         'inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[12px] font-medium text-foreground shadow-xs transition-colors',
         'pointer-hover:bg-muted/60 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
@@ -186,7 +179,7 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
   )
 
   // The header's `run-status-slot` holds it (`session-header.tsx`).
-  return mode === 'sidebar' ? button : (
+  return (
     <ActivityPopover
       props={props}
       align="end"
@@ -214,7 +207,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
   const { run, thread, currentThread, currentComplete, open } = props
   const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
   const hostOffline = useHostOffline()
-  const label = triggerAriaLabel(facts, 'popover')
+  const label = triggerAriaLabel(facts)
   const { attention } = facts.line
 
   return (

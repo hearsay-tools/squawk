@@ -1,7 +1,7 @@
 import { Home } from '../../cezar/src/home/home.ts'
 import { execFileSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -9,6 +9,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { dismissWithEscape } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
@@ -16,8 +17,9 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 /**
- * The task page's tabs and the side-pane switch (hearsay-tools/squawk#4695): Session, Changes and
- * Preview on the whole page with the switch off, Session beside the side tab with it on, the two
+ * The task page's tabs and the side-pane switch (hearsay-tools/squawk#4695): Session, Activity
+ * (hearsay-tools/squawk#4726), Changes and Preview on the whole page with the switch off, Session
+ * beside the side tab with it on, the two
  * saved values (`cez-side-pane`, `cez-side-tab`) across tasks and widths, and the report, which
  * keeps its pane, its takeover and its full screen until slice 6. jsdom has no layout, no media
  * queries and no mount identity across routes, so they are checked here.
@@ -46,6 +48,13 @@ const CONVERSATION = '[data-slot="report-bar"] button[aria-label="Conversation"]
 const WALK = randomUUID()
 const FRESH = randomUUID()
 const PLAIN = randomUUID()
+/** A finished run with two subagents: the Activity tab lists them (`fixtures/subagents-run.ndjson`). */
+const AGENTS = randomUUID()
+const TRIGGER = '[data-slot="run-status-slot"] [data-slot="run-activity-trigger"]'
+const POPOVER = '[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]'
+const SUBAGENTS = '[data-slot="run-activity-subagents"]'
+const AGENT_ROW = '[data-slot="agent-item"] button'
+const DIVIDER = '[data-slot="preview-divider"]'
 
 const path = (id: string, tab = '') => `/p/${projectId}/tasks/${id}${tab ? `/${tab}` : ''}`
 const tab = (id: string, name = '') => `[data-slot="run-tabs"] > a[href="${path(id, name)}"]`
@@ -91,7 +100,9 @@ beforeAll(async () => {
     run(FRESH, worktree),
     // No worktree: Preview cannot show.
     run(PLAIN),
+    run(AGENTS, { status: RUN_STATUS.done }),
   ])
+  seedTranscript(join(project, '.ai/cezar/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
   for (const id of [WALK, FRESH, PLAIN]) {
     const lines = [`Session of ${id}.`, ...(id === WALK ? [`The report: ${publication.markdown}`] : [])]
     seedTranscript(join(project, '.ai/cezar/runs', `${id}.ndjson`), lines.map((text, n) => JSON.stringify({
@@ -116,7 +127,7 @@ afterAll(async () => {
 type Page = {
   path: string
   current: string[]
-  main: 'session' | 'changes' | 'commits' | 'preview' | null
+  main: 'session' | 'activity' | 'changes' | 'commits' | 'preview' | null
   side: string | null
   switch: string | null
   saved: { pane: string | null; tab: string | null }
@@ -125,6 +136,7 @@ type Page = {
 const PAGE = `(() => {
   const q = s => document.querySelector(s);
   const main = q('[data-slot="task-main"] [data-route="task-thread"]') ? 'session'
+    : q('[data-slot="task-main"] [data-route="task-activity"]') ? 'activity'
     : q('[data-slot="task-main"] [data-route="task-changes"]') ? 'changes'
     : q('[data-slot="task-main"] [data-route="task-commits"]') ? 'commits'
     : q('[data-slot="task-main"] [data-slot="preview-page"] > *') ? 'preview' : null;
@@ -265,6 +277,148 @@ describe('below the side pane', () => {
     expect(layout.tabsTop).toBeGreaterThanOrEqual(layout.bar - 0.5)
     expect(layout.preview).toBeGreaterThanOrEqual(layout.tabs - 0.5)
     browser.screenshot(join(artifacts, 'preview-page-390.png'))
+  })
+})
+
+/** Wait for the status to be `expected`: the Activity trigger (Session mounted, the pill opens the
+ *  popover) or the static chip. A timeout names the last one seen. */
+const pill = (expected: 'trigger' | 'chip') => browser.waitForValue<'trigger' | 'chip' | null>(`(() => {
+  const slot = document.querySelector('[data-slot="run-title-row"] [data-slot="run-status-slot"]');
+  if (!slot) return null;
+  return slot.querySelector('[data-slot="run-activity-trigger"]') ? 'trigger' : slot.querySelector('[data-slot="run-status-chevron-room"]') ? 'chip' : null;
+})()`, value => value === expected)
+
+/** The pill opens the Activity popover, and Escape closes it again. */
+const popoverOpens = () => {
+  browser.click(TRIGGER)
+  browser.waitForFunction(`document.querySelector('${POPOVER}') !== null`)
+  dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: TRIGGER })
+}
+
+/** Screenshots in the dark theme, then in the light one. */
+const shoot = (name: string) => {
+  browser.evaluate(`document.documentElement.classList.remove('light')`)
+  browser.screenshot(join(artifacts, `${name}-dark.png`))
+  browser.evaluate(`document.documentElement.classList.add('light')`)
+  browser.screenshot(join(artifacts, `${name}-light.png`))
+  browser.evaluate(`document.documentElement.classList.remove('light')`)
+}
+
+/** A subagent row of the Activity tab: open the Subagents section, then click the second row. */
+const clickSubagentRow = () => {
+  browser.waitForFunction(`document.querySelector('${SUBAGENTS} > button') !== null`)
+  if (browser.evaluate(`document.querySelector('${SUBAGENTS} > button').getAttribute('aria-expanded')`) === 'false') browser.click(`${SUBAGENTS} > button`)
+  browser.waitForFunction(`document.querySelectorAll('${AGENT_ROW}').length === 2`)
+  browser.evaluate(`document.querySelectorAll('${AGENT_ROW}')[1].scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  browser.click(`[data-slot="agent-item"]:nth-of-type(2) button`)
+}
+
+const sheetOpen = () => browser.waitForValue<string | null>(`document.querySelector('[data-slot="subagent-sheet"]')?.textContent ?? null`)
+
+describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
+  it('lists Activity after Session at 1440px, and shows it on the whole page with the switch off', () => {
+    open(WALK, 1440)
+    expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    const names = browser.waitForValue<string[] | null>(`(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.getAttribute('aria-label') ?? a.textContent.trim()) : null })()`)
+    expect(names).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173'])
+    // On Session the pill opens the popover.
+    expect(pill('trigger')).toBe('trigger')
+    popoverOpens()
+    browser.click(tab(WALK, 'activity'))
+    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    expect(pill('chip')).toBe('chip')
+    expect(browser.waitForValue(`document.querySelector('[data-slot="activity-page"] [data-slot="run-activity-dock"][data-presentation="panel"]') !== null`)).toBe(true)
+    shoot('activity-page-1440')
+    // A sub-path is the Activity tab with its list.
+    browser.goto(`${base}${path(WALK, 'activity/agent/x')}`)
+    expectPage({ path: path(WALK, 'activity/agent/x'), current: ['activity'], main: 'activity', side: null, switch: 'false', saved: { pane: null, tab: null } })
+  })
+
+  it('shows Activity beside Session with the switch on, keeps Session mounted, and the pill is the static chip only while Activity shows', () => {
+    open(WALK, 1440, { pane: 'on' })
+    expectPage({ path: path(WALK), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: null } })
+    markSession()
+    expect(pill('trigger')).toBe('trigger')
+    popoverOpens()
+    browser.click(tab(WALK, 'activity'))
+    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    expect(sameSession()).toBe(true)
+    expect(pill('chip')).toBe('chip')
+    expect(browser.waitForValue(`document.querySelector('[data-slot="side-pane"][data-tab="activity"]')?.hasAttribute('data-scroll-root') ?? null`)).toBe(true)
+    // Activity first opens at the pane's minimum width.
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize activity')
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-valuenow') ?? null`)).toBe('30')
+    shoot('session-and-activity-1440')
+    // Session's tab shows the saved side tab, Activity.
+    browser.click(tab(WALK))
+    expectPage({ path: path(WALK), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    expect(sameSession()).toBe(true)
+    browser.click(tab(WALK, 'changes'))
+    expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    expect(sameSession()).toBe(true)
+    expect(pill('trigger')).toBe('trigger')
+    popoverOpens()
+  })
+
+  it('keeps the width of Activity apart from Changes and Preview, and across a reload', () => {
+    open(WALK, 1440, { pane: 'on', tab: 'activity' })
+    expectPage({ path: path(WALK), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    const width = () => browser.waitForValue<string | null>(`document.querySelector('${DIVIDER}')?.getAttribute('aria-valuenow') ?? null`, value => value !== null)
+    const start = Number(width())
+    browser.evaluate(`document.querySelector('${DIVIDER}').focus()`)
+    browser.press('ArrowLeft')
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-valuenow')`, value => value === String(start + 2))).toBe(String(start + 2))
+    browser.click(tab(WALK, 'changes'))
+    expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    const changes = width()
+    expect(changes).not.toBe(String(start + 2))
+    browser.click(tab(WALK, 'preview'))
+    expectPage({ path: path(WALK, 'preview'), current: ['preview'], main: 'session', side: 'preview', switch: 'true', saved: { pane: 'on', tab: 'preview' } })
+    expect(width()).toBe(changes)
+    browser.goto(`${base}${path(WALK, 'activity')}`)
+    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    expect(width()).toBe(String(start + 2))
+    browser.click(tab(WALK, 'changes'))
+    expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    expect(width()).toBe(changes)
+  })
+
+  it.each(['off', 'on'] as const)('a subagent row goes to /tasks/:id and opens the subagent sheet there, with the switch %s', mode => {
+    open(AGENTS, 1440, mode === 'on' ? { pane: 'on' } : {}, 'activity')
+    expectPage({
+      path: path(AGENTS, 'activity'), current: ['activity'], main: mode === 'on' ? 'session' : 'activity', side: mode === 'on' ? 'activity' : null,
+      switch: mode === 'on' ? 'true' : 'false', saved: { pane: mode === 'on' ? 'on' : null, tab: mode === 'on' ? 'activity' : null },
+    })
+    clickSubagentRow()
+    expect(sheetOpen()).toContain('Review the store layer')
+    const landed = { path: path(AGENTS), session: true, side: mode === 'on' ? 'activity' : 'none' }
+    expect(browser.waitForValue(`({ path: location.pathname, session: document.querySelector('[data-slot="task-main"] [data-route="task-thread"]') !== null,
+      side: document.querySelector('[data-slot="side-pane"]')?.dataset.tab ?? 'none' })`, value => isDeepStrictEqual(value, landed))).toEqual(landed)
+  })
+
+  it('shows /tasks/:id/activity on the whole page at 1024px with the saved choice on, and no switch', () => {
+    open(WALK, 1024, { pane: 'on', tab: 'activity' }, 'activity')
+    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
+    expect(pill('chip')).toBe('chip')
+    shoot('activity-page-1024')
+  })
+
+  it('at 390px lists Activity, shows it as a page under the header, and the Session status line opens the popover', () => {
+    open(WALK, 390)
+    expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: null, saved: { pane: null, tab: null } })
+    browser.click('[data-slot="run-activity-trigger-mobile"]')
+    browser.waitForFunction(`document.querySelector('${POPOVER}') !== null`)
+    dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: '[data-slot="run-activity-trigger-mobile"]' })
+    browser.click(tab(WALK, 'activity'))
+    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: null, tab: null } })
+    const layout = waitForSettledSample<{ tabs: number; page: number } | null>(browser, `(() => {
+      const tabs = document.querySelector('[data-slot="run-tabs"]'), page = document.querySelector('[data-slot="activity-page"]');
+      if (!tabs || !page || !page.querySelector('[data-slot="run-activity-dock"]')) return null;
+      return { tabs: tabs.getBoundingClientRect().bottom, page: page.getBoundingClientRect().top };
+    })()`, value => value !== null)!
+    expect(layout.page).toBeGreaterThanOrEqual(layout.tabs - 0.5)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="run-activity-trigger-mobile"]') === null`)).toBe(true)
+    shoot('activity-page-390')
   })
 })
 

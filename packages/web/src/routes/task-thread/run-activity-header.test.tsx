@@ -12,7 +12,6 @@ import { seedRunners } from '@/test/runners.testkit'
 import {
   DesktopActivityHeaderControl,
   MobileActivityHeaderControl,
-  ULTRAWIDE_ACTIVITY_QUERY,
 } from './run-activity-header'
 import { reduceThread } from './thread-state'
 
@@ -86,14 +85,12 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         currentThread={thread}
         currentComplete
         onOpenWorker={() => {}}
-        mode="popover"
         open={false}
         onOpenChange={onOpenChange}
       />,
     ))
     const trigger = screen.getByRole('button', { name: /^Session activity: Running/ })
     expect(trigger.dataset.slot).toBe('run-activity-trigger')
-    expect(trigger.dataset.activityMode).toBe('popover')
     expect(trigger.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Running')
     expect(trigger.querySelector('[data-slot="activity-subagents-badge"]')?.textContent).toBe('0/1 agents')
     expect(trigger.querySelector('[data-slot="run-activity-step"]')?.textContent).toBe('Implement changes')
@@ -106,7 +103,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(onOpenChange).toHaveBeenCalledWith(true)
   })
 
-  it('toggles ultra-wide sidebar directly without rendering a popover wrapper', () => {
+  it('opens the popover at every desktop width: the trigger has no sidebar mode (hearsay-tools/squawk#4726)', () => {
     const onOpenChange = vi.fn()
     const thread = reduceThread([])
     const { container } = render(wrap(
@@ -116,19 +113,19 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         currentThread={thread}
         currentComplete
         onOpenWorker={() => {}}
-        mode="sidebar"
         open
         onOpenChange={onOpenChange}
       />,
     ))
-    expect(ULTRAWIDE_ACTIVITY_QUERY).toBe('(min-width: 1600px)')
-    const trigger = screen.getByRole('button', { name: /All complete.*toggle activity sidebar/ })
+    const trigger = screen.getByRole('button', { name: /^Session activity: All complete/ })
+    expect(trigger.getAttribute('aria-label')).not.toContain('sidebar')
+    expect(trigger.hasAttribute('data-activity-mode')).toBe(false)
     // A finished step adds nothing beside "All complete"; the accessible name keeps it.
     expect(trigger.querySelector('[data-slot="run-activity-step"]')).toBeNull()
     expect(trigger.getAttribute('aria-label')).toContain('step Done')
     expect(trigger.parentElement).toBe(container)
-    expect(container.children).toHaveLength(1)
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]')).not.toBeNull()
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
@@ -145,7 +142,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         currentThread={thread}
         currentComplete
         onOpenWorker={() => {}}
-        mode="popover"
         open={false}
         onOpenChange={() => {}}
       />,
@@ -165,7 +161,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         currentThread={thread}
         currentComplete
         onOpenWorker={onOpenWorker}
-        mode="popover"
         open
         keepOpen
         onOpenChange={onOpenChange}
@@ -186,7 +181,6 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
         currentThread={thread}
         currentComplete
         onOpenWorker={() => {}}
-        mode="popover"
         open={false}
         onOpenChange={onOpenChange}
       />,

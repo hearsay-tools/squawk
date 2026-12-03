@@ -48,6 +48,10 @@ const TaskChangesRoute = lazy(() =>
 const TaskFilesRoute = lazy(() =>
   import('./routes/task-git/task-files').then((m) => ({ default: m.TaskFilesRoute })),
 )
+/** The Activity tab's whole-page view (hearsay-tools/squawk#4726), from the thread chunk. */
+const TaskActivityRoute = lazy(() =>
+  import('./routes/task-thread/activity-tab').then((m) => ({ default: () => <m.TaskActivityView placement="page" /> })),
+)
 const TaskReportRoute = lazy(async () => {
   const { TaskReportRoute: route } = await import('./routes/task-git/report-reader')
   return { default: route }
@@ -396,6 +400,15 @@ function projectScopeRoute() {
       <Route path="tasks/:id" element={<TaskPreviewLayout />}>
         <Route index />
         <Route path="preview" />
+        {/* Every sub-path is the Activity tab: slices 8 and 9 read their agent views from it. */}
+        <Route
+          path="activity/*"
+          element={
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}>
+              <TaskActivityRoute />
+            </Suspense>
+          }
+        />
         <Route
           path="changes"
           element={

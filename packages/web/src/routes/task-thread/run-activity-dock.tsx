@@ -90,7 +90,7 @@ interface RunActivityDockProps {
   /** The transcript's reader scroll signals (`useThreadScroll().subscribeReaderScroll`). */
   readerScroll?: ((listener: ReaderScrollListener) => () => void) | undefined
   /** `card` is the standalone collapsible accordion; `panel` renders expanded sections inside
-   *  the header popover or ultra-wide Activity sidebar (hearsay-tools/squawk#4374). */
+   *  the header popover (hearsay-tools/squawk#4374) and the Activity tab (hearsay-tools/squawk#4726). */
   presentation?: 'card' | 'panel' | undefined
 }
 

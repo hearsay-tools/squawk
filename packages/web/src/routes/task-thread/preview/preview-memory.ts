@@ -125,3 +125,30 @@ export function rememberPanePercent(runId: string | undefined, percent: number):
   }
   if (runId !== undefined) rememberPreview(runId, { percent })
 }
+
+/** The side tabs that keep a width of their own (hearsay-tools/squawk#4726). Changes, Preview and
+ *  the report share the task's width above; Activity is a narrow list, so it keeps one width per
+ *  browser and starts at the pane's minimum. */
+export type OwnWidthTab = 'activity'
+
+/** The per-browser width key, keyed by the side tab: `cez.preview.pane-width.activity`. */
+export const tabPaneWidthKey = (tab: OwnWidthTab): string => `${PANE_WIDTH_STORAGE_KEY}.${tab}`
+
+/** The tab's saved width, else the pane's minimum; always in the limits. */
+export function readTabPanePercent(tab: OwnWidthTab): number {
+  try {
+    const stored = Number(localStorage.getItem(tabPaneWidthKey(tab)))
+    return stored > 0 ? clampPanePercent(stored) : MIN_PANE_PERCENT
+  } catch {
+    return MIN_PANE_PERCENT
+  }
+}
+
+/** Save the tab's width. It changes no task's width and no other tab's. */
+export function rememberTabPanePercent(tab: OwnWidthTab, percent: number): void {
+  try {
+    localStorage.setItem(tabPaneWidthKey(tab), String(percent))
+  } catch {
+    /* a private window keeps the width for this visit only */
+  }
+}
