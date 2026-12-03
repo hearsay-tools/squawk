@@ -32,7 +32,7 @@ describe('the GitHub forge definition (hearsay-tools/squawk#4471)', () => {
   });
 
   it('supplies every optional PR wait member (hearsay-tools/squawk#4474)', () => {
-    for (const member of ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress'] as const) {
+    for (const member of ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress', 'requiredContexts'] as const) {
       expect(githubForge[member], member).toBeTypeOf('function');
     }
   });

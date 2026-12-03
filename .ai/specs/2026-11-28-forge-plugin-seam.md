@@ -175,6 +175,7 @@ request. The GitHub part of the branch ref status is `features/github/github-bra
 | `watchChecks(pr)` | Resolves when the checks may have changed | The wait reads the checks every 30 s |
 | `workflowRuns(pr)` | Workflow runs of the head: still running, failed | None runs and none failed |
 | `mergeProgress(pr)` | Merge state with queue and auto-merge state | `until: "merge_or_blocked"` is refused |
+| `requiredContexts(pr)` | Check names the base branch requires, before they run (hearsay-tools/squawk#4736) | The base branch requires no check |
 
 S4 added `resolvePullRequest` and `readMergeState` to the four methods this spec first named, so
 `github.com` waits keep their `gh` calls, canonical URL and error codes. GitHub supplies all six

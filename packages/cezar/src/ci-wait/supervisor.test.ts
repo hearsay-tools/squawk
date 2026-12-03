@@ -94,11 +94,12 @@ it('reports a conflict from real gh metadata with unchanged canonical identity',
  expect(result).toMatchObject({outcome:'conflicting',mergeable:'CONFLICTING',mergeStateStatus:'DIRTY',headSha:'a'.repeat(40)});
 });
 
-it('settles in two reads: the head with its checks, then the workflow runs of the settled head', async () => {
+it('settles in three reads: the head with its checks, the check names the base branch requires, then the workflow runs of the settled head', async () => {
  const dir=await mkdtemp(join(tmpdir(),'ci-budget-'));dirs.push(dir);const log=join(dir,'calls');
  expect((await supervisor('passed',{CI_FIXTURE_LOG:log}).watch(wait(),new AbortController().signal)).outcome).toBe('passed');
  const calls=(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line) as {args:string[]});
- expect(calls.map(call=>call.args.slice(0,2))).toEqual([['api','graphql'],['api','--hostname']]);
+ expect(calls.map(call=>call.args.slice(0,2))).toEqual([['api','graphql'],['api','graphql'],['api','--hostname']]);
  expect(calls[0]!.args).toContain('sha='+'a'.repeat(40));
- expect(calls[1]!.args).toContain('repos/org/repo/actions/runs?head_sha='+ 'a'.repeat(40)+'&per_page=100');
+ expect(calls[1]!.args.find(arg=>arg.startsWith('query='))).toContain('RequiredStatusChecksParameters');
+ expect(calls[2]!.args).toContain('repos/org/repo/actions/runs?head_sha='+ 'a'.repeat(40)+'&per_page=100');
 });

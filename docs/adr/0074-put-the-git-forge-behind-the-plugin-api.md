@@ -47,7 +47,7 @@ forge for another host. Paths below are under `packages/cezar/` unless noted.
   search, item views, comment counts, checks, ref status, branch PRs, PR diff, merge state, ready
   and merge) and the PR wait methods on the definition (`ForgePrWaitMethods` in
   `core/forge-pr-wait.ts`: `resolvePullRequest`, `readMergeState`, `readChecks`, `watchChecks`,
-  `workflowRuns`, `mergeProgress`). A read route or poller that needs a missing member
+  `workflowRuns`, `mergeProgress`, `requiredContexts`). A read route or poller that needs a missing member
   answers `{ available: false, reason }` in its own response shape; the merge route answers HTTP
   409 with `{ error }`.
 - The plugin kit (`@hearsay-tools/squawk/plugin`) exports the definition types and three

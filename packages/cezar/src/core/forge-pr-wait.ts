@@ -84,9 +84,14 @@ export interface ForgePrWaitMethods {
   workflowRuns?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeWorkflowRuns>;
   /** The merge state with the pending merge. `until: "merge_or_blocked"` needs it. */
   mergeProgress?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeProgress>;
+  /**
+   * The check names the PR's base branch requires, whether or not they ran on the head yet
+   * (hearsay-tools/squawk#4736). A checks wait keeps waiting while one is missing. Default: none.
+   */
+  requiredContexts?(pr: CiPrIdentity, signal: AbortSignal): Promise<string[]>;
 }
 
-export const PR_WAIT_METHODS = ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress'] as const satisfies readonly (keyof ForgePrWaitMethods)[];
+export const PR_WAIT_METHODS = ['resolvePullRequest', 'readMergeState', 'readChecks', 'watchChecks', 'workflowRuns', 'mergeProgress', 'requiredContexts'] as const satisfies readonly (keyof ForgePrWaitMethods)[];
 
 /**
  * A PR wait failure with its wait error code. A forge throws it to choose the code. The code alone

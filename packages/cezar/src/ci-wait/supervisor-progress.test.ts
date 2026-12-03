@@ -43,6 +43,8 @@ class ScriptedGithub extends GithubCiClient {
     return {headSha: this.next(this.heads, 'observe'), mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks: read};
   }
   override async workflowRuns() { this.calls.push('runs'); return {active: this.next(this.active, 'runs'), failures: []}; }
+  /** The base branch requires no check. */
+  override async requiredContexts(): Promise<string[]> { return []; }
   override watch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
     this.calls.push('watch');
     return new Promise((resolve, reject) => {
