@@ -71,7 +71,7 @@ function AgentRow({ agent, href, onOpen }: { agent: SubagentSummary; href: strin
           to={href}
           data-agent-id={agent.id}
           onClick={onOpen}
-          className="flex min-h-5 w-full min-w-0 items-center gap-2.5 rounded-sm text-left text-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="flex min-h-5 w-full min-w-0 items-center gap-2.5 rounded-sm text-left touch:min-h-tap text-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {body}
         </Link>

@@ -362,13 +362,16 @@ const shoot = (name: string) => {
   browser.waitForFunction(settled)
 }
 
-/** A subagent row of the Activity tab: open the Subagents section, then click the second row. */
-const clickSubagentRow = () => {
+/** A subagent row of the Activity tab: open the Subagents section, then click the second row.
+ *  Returns the rows' heights before the click. */
+const clickSubagentRow = (): number[] => {
   browser.waitForFunction(`document.querySelector('${SUBAGENTS} > button') !== null`)
   if (browser.evaluate(`document.querySelector('${SUBAGENTS} > button').getAttribute('aria-expanded')`) === 'false') browser.click(`${SUBAGENTS} > button`)
   browser.waitForFunction(`document.querySelectorAll('${AGENT_ROW}').length === 2`)
   browser.evaluate(`document.querySelectorAll('${AGENT_ROW}')[1].scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  const heights = browser.evaluate(`Array.from(document.querySelectorAll('${AGENT_ROW}'), row => row.getBoundingClientRect().height)`) as number[]
   browser.click(`[data-slot="agent-item"]:nth-of-type(2) a`)
+  return heights
 }
 
 /** Where the agent view shows (the whole page or the side pane) and the agent it names. */
@@ -523,7 +526,8 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('at 390px a subagent row opens the agent as a page under the header, with the back row (hearsay-tools/squawk#4712)', () => {
     open(AGENTS, 390, {}, 'activity')
     const agent: Page = { path: path(AGENTS, `activity/agent/${SECOND_AGENT}`), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: null, tab: null } }
-    clickSubagentRow()
+    // A row is a tap target: at least 44 px tall on a phone (`touch:min-h-tap`).
+    for (const height of clickSubagentRow()) expect(height).toBeGreaterThanOrEqual(44)
     expectPage(agent)
     agentShown('main')
     const layout = waitForSettledSample<{ tabs: number; back: number; transcript: number; viewport: number } | null>(browser, `(() => {
