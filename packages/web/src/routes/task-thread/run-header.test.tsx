@@ -22,7 +22,7 @@ import type { ApiRun, RunStatus, StepState } from '@open-mercato/cezar-api-clien
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
-import { previewTabLabel, RunHeader, visibleItemTabs, type RunTab } from './run-header'
+import { previewTabLabel, RunHeader, type RunTab } from './run-header'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
@@ -976,8 +976,6 @@ describe('the promoted actions, per tab (#281)', () => {
 })
 
 describe('linked issue and PR tabs (#692)', () => {
-  const t = (kind: 'issue' | 'pr', number: number) => ({ kind, number })
-  const five = [t('pr', 1), t('pr', 2), t('pr', 3), t('pr', 4), t('issue', 5)]
   const tabRow = () => document.querySelector('[data-slot="run-tabs"]') as HTMLElement
   const tabNames = () => within(tabRow()).getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)
   const fiveRefs = (): Partial<ApiRun> => ({
@@ -988,19 +986,6 @@ describe('linked issue and PR tabs (#692)', () => {
     issueNumber: 5,
   })
   const withRepo = () => stubFetch({ '/api/v1/health': () => jsonResponse({ repo: { remote: 'git@github.com:acme/demo.git' } }) })
-
-  it('visibleItemTabs keeps the first three inline and the rest in the overflow', () => {
-    expect(visibleItemTabs(five, null)).toEqual({ inline: five.slice(0, 3), overflow: five.slice(3) })
-  })
-
-  it('visibleItemTabs moves an active overflow tab into the third inline slot', () => {
-    expect(visibleItemTabs(five, t('issue', 5))).toEqual({
-      inline: [five[0], five[1], five[4]],
-      overflow: [five[2], five[3]],
-    })
-    // An active tab already inline changes nothing.
-    expect(visibleItemTabs(five, t('pr', 2))).toEqual({ inline: five.slice(0, 3), overflow: five.slice(3) })
-  })
 
   it('adds one tab per linked PR and issue after Files', () => {
     stubFetch()

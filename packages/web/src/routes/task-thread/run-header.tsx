@@ -64,6 +64,7 @@ import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
 import { CompactParentTaskLink, ParentTaskLink } from './parent-task-link'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
+import { itemKey, sameItemTab, useItemTabFit, visibleItemTabs } from './item-tab-fold'
 
 /**
  * The run header (spec §"Task thread" → Header): editable title + status pill, the meta line,
@@ -93,31 +94,6 @@ export type ItemTab = TaskItemTab | ReportItemTab
  *  A prop rather than a route match so the header stays testable with a bare render. An object
  *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692) or a report. */
 export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab | ReportTabRef
-
-/** How many item tabs fit inline before the rest go into the "+N" menu (spec #692). */
-const MAX_INLINE_ITEM_TABS = 3
-
-/** One key per linked item: a report by its id, an issue or PR by its number. */
-const itemKey = (tab: TaskItemTab | ReportTabRef) => (tab.kind === 'report' ? `report:${tab.id}` : `${tab.kind}#${tab.number}`)
-const sameItemTab = (a: TaskItemTab | ReportTabRef, b: TaskItemTab | ReportTabRef) => itemKey(a) === itemKey(b)
-
-/**
- * The item tabs split into what shows inline and what goes into the "+N" menu. The first `max`
- * show inline — unless the ACTIVE tab sits past them, in which case it takes the last inline slot
- * and the tab it displaced moves into the menu, so the tab the reader is on is always visible.
- */
-export function visibleItemTabs<Tab extends ItemTab>(
-  tabs: Tab[],
-  active: TaskItemTab | ReportTabRef | null,
-  max = MAX_INLINE_ITEM_TABS,
-): { inline: Tab[]; overflow: Tab[] } {
-  const activeIndex = active ? tabs.findIndex((tab) => sameItemTab(tab, active)) : -1
-  if (tabs.length <= max || activeIndex < max) {
-    return { inline: tabs.slice(0, max), overflow: tabs.slice(max) }
-  }
-  const inline = [...tabs.slice(0, max - 1), tabs[activeIndex]!]
-  return { inline, overflow: tabs.filter((tab) => !inline.includes(tab)) }
-}
 
 const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
 
@@ -303,11 +279,45 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
   )
 }
 
+/** The row scrolls sideways on one line (`data-scrolls`): always below md (hearsay-tools/cezarion#692),
+ *  and on desktop when it does not fit even after the fold (hearsay-tools/squawk#4799, planner
+ *  decision 2026-12-03). A scroll container clips the tabs' `-mb-px` overlap, so the divider moves
+ *  into an inset shadow and the underline sits ON it, as on the row that does not scroll. The end
+ *  fade is `[data-overflow-end]` (run-header.css); desktop hides the scrollbar. */
+const ROW_SCROLL = 'data-[scrolls]:overflow-x-auto data-[scrolls]:border-b-0 data-[scrolls]:shadow-[inset_0_-1px_0_var(--border)] data-[scrolls]:[&>*]:mb-0 md:data-[scrolls]:[scrollbar-width:none]'
+
+/** The "+N" menu of the linked items that fold. The measuring render (never painted) shows the
+ *  trigger with the largest count it can hold, `count`, so the fold leaves room for it. */
+function MoreItemTabs({ runId, overflow, measuring, count, replace }: { runId: string; overflow: ItemTab[]; measuring: boolean; count: number; replace: boolean }) {
+  const shown = measuring ? count : overflow.length
+  if (shown === 0) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        data-slot="run-tabs-more"
+        aria-label={`${shown} more linked items`}
+        className="-mb-px flex h-8 items-center rounded-t-md border-b-2 border-transparent px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-tap max-md:px-3.5 max-md:text-[13.5px]"
+      >
+        +{shown}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {overflow.map((item) => (
+          <DropdownMenuItem key={itemKey(item)} asChild>
+            <Link to={itemTabPath(runId, item)} replace={replace}>
+              <ItemTabLabel tab={item} />
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** The Session | Activity | Changes | Commits | Files | Preview tab row plus the linked item tabs
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
  *  which can sit past the right edge of the sideways-scrolling row. */
-function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
+function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, itemTabs, phoneBar, isDesktop, actions, sidePaneOn }: {
   run: ApiRun
   /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
   actions?: ReactNode
@@ -319,18 +329,27 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   /** The Question tab shows: a question waits (`questionWaits`). */
   questionTab: boolean
   activeItem: TaskItemTab | ReportTabRef | null
-  inlineItemTabs: ItemTab[]
-  overflowItemTabs: ItemTab[]
+  /** The linked items in tab order: they fold into "+N" together. */
+  itemTabs: ItemTab[]
   phoneBar: boolean
   isDesktop: boolean
+  /** The side-pane switch is on: its width can change with it. */
+  sidePaneOn?: boolean | undefined
 }) {
   // Below md the tab row scrolls sideways rather than wrapping, so a tab can sit past the right
   // edge. The one the reader is on is brought into view — it may have been in the "+N" menu.
   const tabRowRef = useRef<HTMLDivElement>(null)
+  // From md the row stays on one line (hearsay-tools/squawk#4799): the linked items fold into
+  // "+N" by the room the row has, up to the count rule; the parts before and after them never fold.
+  const layout = `${String(tab)}|${String(previewTab)}|${String(questionTab)}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}`
+  const fit = useItemTabFit(tabRowRef, itemTabs, activeItem, layout, isDesktop)
+  const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem, fit.max)
+  // The row scrolls sideways below md, and on desktop when it does not fit even after the fold.
+  const scrolls = !isDesktop || fit.scrolls
   const [overflowEnd, setOverflowEnd] = useState(false)
   useEffect(() => {
     const row = tabRowRef.current
-    if (!row || isDesktop) { setOverflowEnd(false); return }
+    if (!row || !scrolls) { setOverflowEnd(false); return }
     const update = () => setOverflowEnd(row.scrollWidth - row.clientWidth - row.scrollLeft > 1)
     const observer = new ResizeObserver(update)
     observer.observe(row)
@@ -338,7 +357,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
     row.addEventListener('scroll', update, { passive: true })
     update()
     return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
-  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab, questionTab])
+  }, [scrolls, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab, questionTab])
   // The header stays mounted across a task's tabs, so the row keeps its scroll: whichever tab is
   // active comes into view, at either end (a linked item or Preview past the edge, Session back
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
@@ -347,17 +366,19 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   const activeKey = activeItem ? itemKey(activeItem) : String(tab)
   const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}`
   useEffect(() => {
-    if (isDesktop) return
+    if (!scrolls) return
     tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [activeKey, tabSignature, isDesktop])
+  }, [activeKey, tabSignature, scrolls])
   return (
     <div
       ref={tabRowRef}
       data-slot="run-tabs"
       data-phone-bar={phoneBar || undefined}
       data-overflow-end={overflowEnd || undefined}
+      data-scrolls={scrolls || undefined}
       className={cn(
-        'flex flex-wrap items-end gap-1 border-b border-border md:mt-5 max-md:flex-nowrap max-md:overflow-x-auto max-md:border-b-0 max-md:shadow-[inset_0_-1px_0_var(--border)] max-md:gap-0 max-md:[&>*]:mb-0 max-md:[&>*]:shrink-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
+        'flex flex-nowrap items-end gap-1 border-b border-border md:mt-5 [&>*]:shrink-0 max-md:gap-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
+        ROW_SCROLL,
         phoneBar ? 'mt-0' : 'mt-3',
       )}
     >
@@ -367,9 +388,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
           already carries: the changed-file tally. A commit count is not on the record, and one
           more query for a badge is not worth it, so Commits shows none. */}
       {/* Below md the row scrolls sideways instead of wrapping (hearsay-tools/cezarion#692): item tabs can push it past
-          the viewport, and a wrapped second row of tabs reads as a second tab bar. The divider
-          moves into an inset shadow there, because a scroll container clips the tabs' `-mb-px`
-          overlap — the underline then sits ON the divider exactly as it does on desktop. */}
+          the viewport, and a wrapped second row of tabs reads as a second tab bar (`ROW_SCROLL`). */}
       <TabLink to={`/tasks/${run.id}`} active={tab === 'session'} replace={phoneBar} className={sessionBeside ? 'border-soft-foreground text-foreground' : undefined}>
         Session
       </TabLink>
@@ -404,26 +423,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
           <ItemTabLabel tab={item} />
         </TabLink>
       ))}
-      {overflowItemTabs.length > 0 ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            data-slot="run-tabs-more"
-            aria-label={`${overflowItemTabs.length} more linked items`}
-            className="-mb-px flex h-8 items-center rounded-t-md border-b-2 border-transparent px-3 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-tap max-md:px-3.5 max-md:text-[13.5px]"
-          >
-            +{overflowItemTabs.length}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {overflowItemTabs.map((item) => (
-              <DropdownMenuItem key={itemKey(item)} asChild>
-                <Link to={itemTabPath(run.id, item)} replace={phoneBar}>
-                  <ItemTabLabel tab={item} />
-                </Link>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+      <MoreItemTabs runId={run.id} overflow={overflowItemTabs} measuring={fit.measuring} count={itemTabs.length} replace={phoneBar} />
       {actions ? (
         <span data-slot="run-tab-actions" className="ml-auto flex shrink-0 items-center gap-2.5 self-center">
           {actions}
@@ -503,7 +503,6 @@ export function RunHeader({
   // (hearsay-tools/squawk#4744). They fold into "+N" together; the fixed tabs never move.
   const itemTabs = useMemo<ItemTab[]>(() => [...taskItemTabs(run, repoBase), ...(reportTabs ?? [])], [run, repoBase, reportTabs])
   const activeItem = typeof tab === 'object' ? tab : null
-  const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem)
   const hostOffline = useHostOffline()
   const actionsKebab = (
     <ActionsKebab
@@ -580,11 +579,11 @@ export function RunHeader({
           previewTab={previewTab === true}
           questionTab={questionTab === true}
           activeItem={activeItem}
-          inlineItemTabs={inlineItemTabs}
-          overflowItemTabs={overflowItemTabs}
+          itemTabs={itemTabs}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
           actions={barSlot || !sidePane ? null : <SidePaneSwitch on={sidePane.on} onChange={sidePane.onChange} />}
+          sidePaneOn={sidePane?.on}
         />
 
         {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}
