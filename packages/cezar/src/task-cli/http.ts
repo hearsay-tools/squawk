@@ -85,6 +85,11 @@ export async function fetchJson(url: string, init: FetchJsonInit = {}): Promise<
   const fetchImpl = init.fetch ?? globalThis.fetch;
   let response: Response;
   let text: string;
+  const timeoutController = new AbortController();
+  const timeoutHandle = setTimeout(
+    () => timeoutController.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+    init.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
   try {
     response = await fetchImpl(url, {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
@@ -92,12 +97,14 @@ export async function fetchJson(url: string, init: FetchJsonInit = {}): Promise<
       headers: init.body === undefined ? {} : { 'content-type': 'application/json' },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       signal: init.signal
-        ? AbortSignal.any([AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS), init.signal])
-        : AbortSignal.timeout(init.timeoutMs ?? REQUEST_TIMEOUT_MS),
+        ? AbortSignal.any([timeoutController.signal, init.signal])
+        : timeoutController.signal,
     });
     text = await boundedText(response, response.ok ? (init.responseLimitBytes ?? RESPONSE_BYTES) : RESPONSE_BYTES);
   } catch (error) {
     throw new TaskCliError(2, { code: 'unavailable', error: `cockpit request failed: ${error instanceof Error ? error.message : String(error)}` });
+  } finally {
+    clearTimeout(timeoutHandle);
   }
   const json = (response.headers.get('content-type') ?? '').includes('application/json');
   if (!json) return { status: response.status, data: text };

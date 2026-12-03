@@ -147,7 +147,7 @@ test('built cez task drives a dry-run cockpit it discovers from the checkout', {
     assert.equal(parked.code, 0, parked.stdout + parked.stderr);
     assert.ok(Date.now() - parkStarted < 60_000, 'start --wait returned well before its timeout');
     assert.equal(parked.json.timedOut, false);
-    assert.equal(parked.json.until, 'attention');
+    assert.deepEqual(parked.json.for, ['attention']);
     assert.equal(parked.json.status, 'waiting');
     assert.equal('hasPendingHumanAsk' in parked.json, false, 'phase 4b dropped the field (hearsay-tools/cezarion#1236)');
     assert.equal(parked.json.question, undefined, 'a finished turn is attention without a structured question (#609)');
@@ -180,7 +180,7 @@ test('built cez task drives a dry-run cockpit it discovers from the checkout', {
     assert.ok(Date.now() - followStarted < 60_000, 'log --follow returned well before its timeout');
     const followedLines = followed.stdout.trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
     assert.ok(followedLines.slice(0, -1).length > 0 && followedLines.slice(0, -1).every((line) => typeof line.seq === 'number'), 'events print before the final line');
-    assert.deepEqual(followed.json, { id: parked.json.id, status: RUN_STATUS.waiting, attention: 'waiting', attentionLabel: 'needs you', until: 'attention', timedOut: false });
+    assert.deepEqual(followed.json, { id: parked.json.id, status: RUN_STATUS.waiting, attention: 'waiting', attentionLabel: 'needs you', for: ['attention'], timedOut: false });
     assert.equal((await task(['stop', String(parked.json.id)])).code, 0);
 
     const headless = await execFile(process.execPath, [cli, 'run', 'mock:cezar-done', '--repo', repo], { cwd: repo, env, timeout: 60_000 });

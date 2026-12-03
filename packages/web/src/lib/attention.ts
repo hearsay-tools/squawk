@@ -6,7 +6,7 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
  *
  * It lives in the contract (`packages/contract/src/attention.ts`) since #553/#609, so the
  * `cez task` CLI derives "this run wants you" from the same function the cockpit renders with —
- * `wait --until attention`, and the `attention`/`attentionLabel` columns of `status`/`list`, can
+ * `wait --for attention`, and the `attention`/`attentionLabel` columns of `status`/`list`, can
  * never disagree with the quick-list dot, the table's dot, the thread header or the browser
  * notification. This module re-exports it unchanged for the cockpit's importers and keeps the
  * one helper that is web-only.

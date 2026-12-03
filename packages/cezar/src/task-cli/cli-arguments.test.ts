@@ -11,9 +11,9 @@ describe('cez task', () => {
     const run = taskCliArgumentRun(ctx.io);
 
     const stringFlags = [
-      ['start', 'task-file request-id workflow skill runner backend model effort until timeout-seconds'],
-      ['list', 'status limit'], ['log', 'since max-chars until timeout-seconds'],
-      ['wait', 'mode until timeout-seconds'], ['send', 'text-file'], ['notify', 'message message-file'], ['result', 'max-chars'],
+      ['start', 'task-file request-id workflow skill runner backend model effort for timeout-seconds'],
+      ['list', 'status limit'], ['log', 'since max-chars for timeout-seconds'],
+      ['wait', 'mode for timeout-seconds'], ['send', 'text-file'], ['notify', 'message message-file'], ['result', 'max-chars'],
     ].flatMap(([operation, flags]) => flags!.split(' ').map((flag) => ({ operation: operation!, flag })));
 
     const booleanFlags = [
@@ -39,8 +39,9 @@ describe('cez task', () => {
     });
 
     it.each([
-      { argv: ['start', 'x', '--until', 'settled'], error: '--until needs --wait' },
-      { argv: ['log', 'x', '--until', 'settled'], error: '--until needs --follow' },
+      { argv: ['start', 'x', '--for', 'settled'], error: '--for needs --wait' },
+      { argv: ['log', 'x', '--for', 'settled'], error: '--for needs --follow' },
+      { argv: ['wait', 'a', 'b', '--mode', 'one'], error: '--mode one requires exactly one task id' },
       { argv: ['result', 'x', '--max-chars', '100'], error: '--max-chars needs --diff' },
       { argv: ['start', 'x', '--notify', '--no-notify'], error: '--notify and --no-notify cannot be used together' },
       { argv: ['notify', 'x', '--off', '--message', 'note'], error: '--off takes no note' },
@@ -54,6 +55,16 @@ describe('cez task', () => {
       expect(last()).toMatchObject({ code: 'invalid_input', error, usage: { operations: expect.any(Array) } });
       expect(ctx.discoveries).toBe(0);
       expect(ctx.store.queries.listRuns()).toEqual([]);
+    });
+
+    it.each([
+      ['wait', 'x', '--until', 'settled'],
+      ['start', 'x', '--wait', '--until', 'settled'],
+      ['log', 'x', '--follow', '--until', 'settled'],
+    ])('rejects removed --until without alias for %j', async (...argv) => {
+      expect(await run(argv)).toBe(64);
+      expect(last()).toMatchObject({ code: 'invalid_input', error: expect.stringContaining('--until') });
+      expect(ctx.discoveries).toBe(0);
     });
   });
 });

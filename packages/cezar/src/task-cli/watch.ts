@@ -7,66 +7,81 @@ import {
   type RunSummary,
   type RunStatus,
 } from '@open-mercato/cezar-contract/runs';
+import {
+  TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS,
+  TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
+  taskWaitHttpResponseSchema,
+  type TaskWaitHttpEntry,
+  type TaskWaitHttpFor,
+  type TaskWaitHttpMode,
+} from '@open-mercato/cezar-contract/task-wait';
 import { runHistoryPageSchema, type RunHistoryEvent } from '@open-mercato/cezar-contract/events';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from './http.ts';
-import { attentionFields, TERMINAL_STATUSES, type AttentionFields } from './projections.ts';
+import { attentionFields, TERMINAL_STATUSES } from './projections.ts';
 
 /**
- * Watching a task from a terminal (#504, spec 2026-09-24-cez-task-cli). Every loop here ends —
- * on a terminal status, on the attention `--until` asks for, or at the caller's deadline —
- * because a bot's tool call that never returns is the failure this command family exists to
- * prevent.
+ * Watching a task from a terminal (spec 2026-09-24-cez-task-cli; E3 S4, spec
+ * 2026-12-02-task-waits). Every loop here ends — on a terminal status, on the conditions `--for`
+ * asks for, or at the caller's deadline — because a bot's tool call that never returns is the
+ * failure this command family exists to prevent.
  */
 
-export const DEFAULT_POLL_MS = 1_500;
 const MAX_FIELD_CHARS = 2_000;
+/** Per-request bounded long-poll hold window for CLI waits (25 s, Decision 3). */
+export const CLI_WAIT_CHUNK_SECONDS = TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS;
+/** Per-request bounded long-poll hold window when heartbeat progress is enabled (15 s, Decision 3). */
+export const HEARTBEAT_WAIT_CHUNK_SECONDS = 15;
+/** Headroom added to `holdSeconds * 1000` for the client HTTP request timeout (Decision 3). */
+export const WAIT_REQUEST_TIMEOUT_BUFFER_MS = 10_000;
+/** Bounded reconnect backoff on transient `503` / transport failures (max 3 consecutive failures). */
+export const RECONNECT_BACKOFF_MS: readonly number[] = [500, 1_000, 2_000];
 
-export type WaitMode = 'any' | 'all';
+export type WaitMode = TaskWaitHttpMode;
+export const DEFAULT_WAIT_MODE: WaitMode = 'any';
+
 /**
- * What ends a wait (#553/#609):
- *  - `attention` (the default): a terminal status, a missing run, OR the cockpit's attention
- *    function putting the run in a bucket that wants a human — `waiting` ("needs you"/"needs
- *    review"), `error`, `permission`. A root parked on its own workers ("waiting on 2 workers")
- *    and a `running`/`monitoring` run are NOT attention, exactly as the cockpit shows them.
- *  - `settled`: a terminal status or a missing run only. The opt-in for autonomous runs and for
- *    bots that want terminal state; a `waiting` park does not end it.
+ * What ends a wait (E3 Decision 3):
+ *  - `attention` (the default): a terminal status with execution ended, a missing run, OR the
+ *    cockpit's attention function putting the run in a bucket that wants a human — `waiting`
+ *    ("needs you"/"needs review"), `error`, `permission`. A root parked on its own workers
+ *    ("waiting on 2 workers") and a `running`/`monitoring` run are NOT attention.
+ *  - `settled`: a terminal status with execution ended, or a missing run only.
  */
-export type WaitUntil = 'settled' | 'attention';
-export const DEFAULT_WAIT_UNTIL: WaitUntil = 'attention';
+export type WaitFor = TaskWaitHttpFor;
+export const DEFAULT_WAIT_FOR: readonly WaitFor[] = ['attention'];
 
-export interface WaitEntry extends Partial<AttentionFields> {
-  id: string;
-  /** `unknown`: the deadline passed before any poll answered. */
-  status: RunStatus | 'missing' | 'unknown';
-}
+export type WaitEntry = TaskWaitHttpEntry;
 
 export interface WaitResult {
   exitCode: number;
-  /** The `--until` that was in force, so a reader of the output knows what ended (or did not end) it. */
-  until: WaitUntil;
+  /** The `--for` conditions that were in force. */
+  for: WaitFor[];
   runs: WaitEntry[];
   timedOut: boolean;
 }
 
 function entryFor(id: string, run: RunSummary | undefined): WaitEntry {
-  if (!run) return { id, status: 'missing' };
+  if (!run) return { id, status: 'missing', matched: false };
   return {
     id,
     status: run.status,
     ...attentionFields(run),
+    matched: false,
   };
 }
 
 /**
- * Whether this entry ends the wait. `settled` = nothing more will happen without a human;
- * `missing` counts, it will never change. `attention` adds the buckets the cockpit's Needs You
- * derives from — the SAME function, so the CLI and the cockpit cannot disagree about a run
- * parked on its workers (bucket `none`, keeps waiting) or one monitoring (bucket `running`).
+ * Whether this entry ends a `log --follow` wait. `settled` = terminal or missing; `attention` adds
+ * the buckets the cockpit's Needs You derives from — the SAME function, so the CLI and the cockpit
+ * cannot disagree about a run parked on its workers (bucket `none`, keeps waiting) or monitoring.
  */
-export function endsWait(entry: WaitEntry, until: WaitUntil): boolean {
-  if (entry.status === 'unknown') return false;
+export function endsWait(
+  entry: Pick<WaitEntry, 'status' | 'attention' | 'attentionLabel'> & { id?: string | undefined },
+  waitFor: readonly WaitFor[],
+): boolean {
+  if (entry.status === 'unknown' || entry.status === 'unreadable') return false;
   if (entry.status === 'missing' || TERMINAL_STATUSES.includes(entry.status)) return true;
-  return until === 'attention' && entry.attention !== undefined && ATTENTION_RANK[entry.attention] <= ATTENTION_RANK.waiting;
+  return waitFor.includes('attention') && entry.attention !== undefined && ATTENTION_RANK[entry.attention] <= ATTENTION_RANK.waiting;
 }
 
 /** What `deriveAttention` reads, as one comparable key: a change in any of it can move the run. */
@@ -75,8 +90,40 @@ function attentionKey(entry: WaitEntry): string {
 }
 
 /** A failure is only a terminal non-success; stopping for attention is not one. */
-function isFailure(entry: WaitEntry): boolean {
+function isFailure(entry: Pick<WaitEntry, 'status'>): boolean {
   return entry.status === 'missing' || entry.status === 'failed' || entry.status === 'cancelled';
+}
+
+/** Compute CLI exit code from matched entries only (Decision 3). */
+function waitExitCode(entries: readonly WaitEntry[], mode: WaitMode): number {
+  const matched = entries.filter((entry) => entry.matched);
+  if (matched.length === 0) return 0;
+  return mode === 'any'
+    ? (matched.every(isFailure) ? 1 : 0)
+    : (matched.some(isFailure) ? 1 : 0);
+}
+
+function unavailableFrom503(result: HttpResult): TaskCliError {
+  const payload = result.data && typeof result.data === 'object' ? (result.data as { error?: unknown }) : undefined;
+  const error = typeof payload?.error === 'string' ? payload.error : 'cockpit answered HTTP 503';
+  return new TaskCliError(2, { code: 'unavailable', status: 503, error });
+}
+
+async function waitReconnectBackoff(
+  error: unknown,
+  deadline: number,
+  consecutiveFailures: number,
+  signal: AbortSignal | undefined,
+): Promise<number | 'timed-out'> {
+  const nextFailures = consecutiveFailures + 1;
+  const delayMs = RECONNECT_BACKOFF_MS[nextFailures - 1];
+  if (delayMs === undefined) throw error;
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return 'timed-out';
+  await sleep(Math.min(delayMs, remaining), signal);
+  throwIfAborted(signal, 'wait');
+  if (Date.now() >= deadline) return 'timed-out';
+  return nextFailures;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -160,61 +207,78 @@ export async function requestRunSummaries(
 
 export interface WaitForRunsOptions {
   mode: WaitMode;
-  until: WaitUntil;
+  for: readonly WaitFor[];
   timeoutMs: number;
-  pollMs?: number | undefined;
   signal?: AbortSignal | undefined;
   onHeartbeat?: ((elapsedMs: number, entries: readonly WaitEntry[]) => void | Promise<void>) | undefined;
   heartbeatMs?: number | undefined;
 }
 
 /**
- * Polls `GET /run-summaries` (#817): one call covers any number of runs and holds no socket open. Each poll is
- * bounded by what is left of the deadline, so a slow cockpit answers "timed out" on time rather
- * than holding the caller for a full request timeout.
+ * Holds a client wait on the server via `POST /runs/wait` in proxy-safe bounded long-poll chunks
+ * (E3 S4, spec `.ai/specs/2026-12-02-task-waits.md` Decision 3): 15 s chunks when `onHeartbeat` is
+ * set (MCP `task_wait`), 25 s chunks for CLI, with `holdSeconds * 1000 + 10_000` per-request HTTP
+ * timeout, `heartbeatMs` interval preserved, direct `AbortSignal` wiring, and bounded reconnect
+ * backoff (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
  */
 export async function waitForRuns(
   cockpit: Cockpit,
   ids: string[],
   options: WaitForRunsOptions,
 ): Promise<WaitResult> {
+  const waitFor: WaitFor[] = [...options.for];
   const waitStartedAt = Date.now();
   const deadline = waitStartedAt + options.timeoutMs;
-  let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown' }));
+  const chunkSeconds = options.onHeartbeat ? HEARTBEAT_WAIT_CHUNK_SECONDS : CLI_WAIT_CHUNK_SECONDS;
+  let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown', matched: false }));
+  const timedOut = (): WaitResult => ({ exitCode: 3, for: waitFor, runs: entries, timedOut: true });
   const heartbeat = options.onHeartbeat
     ? setInterval(() => {
       if (options.signal?.aborted) return;
       void Promise.resolve(options.onHeartbeat!(Date.now() - waitStartedAt, entries)).catch(() => { /* best effort */ });
     }, options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS)
     : undefined;
+  let consecutiveFailures = 0;
   try {
     for (;;) {
       throwIfAborted(options.signal, 'wait');
-      const budget = deadline - Date.now();
-      const timedOut = (): WaitResult => ({ exitCode: 3, until: options.until, runs: entries, timedOut: true });
-      if (budget <= 0) return timedOut();
-      const pollStart = Date.now();
-      let result;
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) return timedOut();
+      const remainingSeconds = Math.min(TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, Math.max(1, Math.ceil(remainingMs / 1_000)));
+      const holdSeconds = Math.min(chunkSeconds, remainingSeconds);
+      const chunkStart = Date.now();
+      let result: HttpResult;
       try {
-        result = await requestRunSummaries(cockpit, budget, { signal: options.signal });
+        result = await request(cockpit, '/runs/wait', {
+          method: 'POST',
+          body: { ids, mode: options.mode, for: waitFor, timeoutSeconds: remainingSeconds, holdSeconds },
+          timeoutMs: holdSeconds * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS,
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
       } catch (error) {
         throwIfAborted(options.signal, 'wait');
         if (Date.now() >= deadline) return timedOut();
-        if (abortedPoll(error) && pollHitDeadline(pollStart, budget)) return timedOut();
-        throw error;
+        if (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs)) return timedOut();
+        const next = await waitReconnectBackoff(error, deadline, consecutiveFailures, options.signal);
+        if (next === 'timed-out') return timedOut();
+        consecutiveFailures = next;
+        continue;
       }
-      const byId = new Map(result.map((run) => [run.id, run]));
-      entries = ids.map((id) => entryFor(id, byId.get(id)));
-      const ended = entries.filter((entry) => endsWait(entry, options.until));
-      const done = options.mode === 'any' ? ended.length > 0 : ended.length === entries.length;
-      if (done) {
-        // 0 when every judged run is done/review or stopped for attention; 1 on failed/cancelled/missing.
-        const judged = options.mode === 'any' ? ended : entries;
-        return { exitCode: judged.some(isFailure) && (options.mode === 'all' || judged.every(isFailure)) ? 1 : 0, until: options.until, runs: entries, timedOut: false };
+      if (result.status === 503) {
+        const next = await waitReconnectBackoff(unavailableFrom503(result), deadline, consecutiveFailures, options.signal);
+        if (next === 'timed-out') return timedOut();
+        consecutiveFailures = next;
+        continue;
       }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) return timedOut();
-      await sleep(Math.min(options.pollMs ?? DEFAULT_POLL_MS, remaining), options.signal);
+      if (result.status !== 200) refuse(result);
+      const parsed = taskWaitHttpResponseSchema.safeParse(result.data);
+      if (!parsed.success) invalidResponse('wait');
+      consecutiveFailures = 0;
+      entries = parsed.data.runs;
+      if (parsed.data.done) {
+        return { exitCode: waitExitCode(entries, options.mode), for: [...parsed.data.for], runs: entries, timedOut: false };
+      }
+      if (parsed.data.timedOut || Date.now() >= deadline) return timedOut();
     }
   } finally {
     if (heartbeat !== undefined) clearInterval(heartbeat);
@@ -318,15 +382,14 @@ async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<SseF
  * - the replay ends at `asOfSeq`, the event file's high-water mark read from `GET /history` just
  *   before connecting — everything up to it is the tail, bounded to `maxChars`, and without
  *   `follow` the command ends there;
- * - with `follow`, the end is judged the way `wait` judges it (#931): `endsWait` over an entry
- *   built by `entryFor` from a run read (`GET /runs/:id`), so `--until attention` (the default)
- *   also stops on a run that needs its caller, and `--until settled` only on a terminal status.
- *   The run is read once after the replay boundary and again whenever a `run` frame changes what
- *   attention reads; never on a timer;
+ * - with `follow`, the end is judged by `endsWait` over an entry built by `entryFor` from a run
+ *   read (`GET /runs/:id`), so `--for attention` (the default) also stops on a run that needs its
+ *   caller, and `--for settled` only on a terminal status. The run is read once after the replay
+ *   boundary and again whenever a `run` frame changes what attention reads; never on a timer;
  * - the deciding run ends the command only once the stream has caught up with a SECOND high-water
  *   read taken after that decision, so events the engine wrote just before parking or finishing
  *   are not dropped when the status frame overtakes them (exit 0/1, the final line is the
- *   judged run with `until`). A deleted run (`missing`, exit 1) has no history left to drain, and
+ *   judged run with `for`). A deleted run (`missing`, exit 1) has no history left to drain, and
  *   its feed closes without a `run` frame (or its events route 404s), so a closed or refused
  *   stream is checked against a run read before it is reported as the cockpit failing (exit 2).
  *
@@ -338,7 +401,7 @@ export interface ReadLogOptions {
   afterSeq: number;
   maxChars: number;
   follow: boolean;
-  until: WaitUntil;
+  for: readonly WaitFor[];
   deadline: number;
   print: (line: string) => void;
   signal?: AbortSignal | undefined;
@@ -446,14 +509,14 @@ export async function readLog(
     return isFailure(entry) ? 1 : 0;
   }
 
-  /** `{ id, status, attention, attentionLabel, until, timedOut }`, the run fields as far as known. */
+  /** `{ id, status, attention, attentionLabel, for, timedOut }`, the run fields as far as known. */
   function finalLine(entry: WaitEntry | undefined, timedOut: boolean) {
     const known = entry ?? (status === undefined ? undefined : { status });
     return {
       id,
       ...(known === undefined ? {} : { status: known.status }),
       ...(entry?.attention === undefined ? {} : { attention: entry.attention, attentionLabel: entry.attentionLabel }),
-      until: options.until,
+      for: [...options.for],
       timedOut,
     };
   }
@@ -514,7 +577,7 @@ export async function readLog(
     if (key !== frameKey) { frameKey = key; readOwed = true; latest = framed; }
   }
 
-  /** The owed run read: judge it against `--until`, then let `step` ask for the drain or the end. */
+  /** The owed run read: judge it against `--for`, then let `step` ask for the drain or the end. */
   async function judge(): Promise<number | 'judge' | 'drain' | undefined> {
     const entry = await readRun();
     if (entry === undefined) return timedOut();
@@ -522,7 +585,7 @@ export async function readLog(
     readOwed = false;
     // Every judgement replaces the last one, so a run that resumed while the drain caught up
     // is followed again rather than reported in the state it already left.
-    decided = endsWait(entry, options.until) ? entry : undefined;
+    decided = endsWait(entry, options.for) ? entry : undefined;
     drainSeq = undefined;
     return step();
   }
@@ -620,7 +683,7 @@ export async function readLogSnapshot(
     afterSeq: options.afterSeq,
     maxChars: options.maxChars,
     follow: false,
-    until: DEFAULT_WAIT_UNTIL,
+    for: DEFAULT_WAIT_FOR,
     deadline: Date.now() + (options.timeoutMs ?? 45_000),
     signal: options.signal,
     print: (line) => {
