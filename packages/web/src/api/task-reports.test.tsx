@@ -1,5 +1,5 @@
 // real-clock: the report timestamps are fixed row data; no code compares them with the current day.
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -127,4 +127,27 @@ it('State restore row "a cached list refreshes": a cached list that lacks a new 
   // bound: React must deliver the fresh read to the hook.
   await waitFor(() => expect(result.current).toEqual({ reports: [A, B], status: 'success' }))
   client.clear()
+})
+
+it('State restore row "a cached list refreshes": offline, a cached list stays pending until a read answers after reconnect', async () => {
+  const fetch = vi.fn().mockResolvedValue(body([A, B]))
+  vi.stubGlobal('fetch', fetch)
+  onlineManager.setOnline(false)
+  try {
+    setApiScope('P')
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['P', 'reports', '', { runId }], { pages: [{ reports: [B], total: 1, nextCursor: null }], pageParams: [undefined] })
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useTaskReports(runId), { wrapper })
+    // The refetch is paused: no read answered since mount, so the cached list is not loaded.
+    // oxlint-disable-next-line cez/test-enum-literal -- the hook's own read status, not a run or step status
+    expect(result.current).toEqual({ reports: [B], status: 'pending' })
+    expect(fetch).not.toHaveBeenCalled()
+    act(() => onlineManager.setOnline(true))
+    // bound: React must deliver the read that runs on reconnect to the hook.
+    await waitFor(() => expect(result.current).toEqual({ reports: [A, B], status: 'success' }))
+    client.clear()
+  } finally {
+    onlineManager.setOnline(true)
+  }
 })

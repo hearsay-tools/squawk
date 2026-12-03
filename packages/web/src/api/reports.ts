@@ -35,9 +35,9 @@ export function useReports(q: string, filter: ReportsFilter = {}) {
   })
 }
 
-/** `pending` until every page is read and no read is in flight: a cached list that refreshes is not
- *  loaded yet, since it can miss a report published after it was cached. A failed read is `error`,
- *  never a loaded list. */
+/** `success` only after a read answered since this hook mounted, with every page read and no read
+ *  in flight or paused offline: a cached list can miss a report published after it was cached. A
+ *  failed read is `error`, never a loaded list. */
 export interface TaskReports { reports: Report[]; status: 'pending' | 'success' | 'error' }
 
 const NO_REPORTS: Report[] = []
@@ -59,6 +59,6 @@ export function useTaskReports(runId: string): TaskReports {
   if (availability === 'absent') return { reports: NO_REPORTS, status: 'success' }
   if (availability === 'unknown') return { reports: NO_REPORTS, status: 'pending' }
   if (result.isError) return { reports, status: 'error' }
-  if (result.isPending || result.isFetching || hasNextPage) return { reports, status: 'pending' }
+  if (result.isPending || result.fetchStatus !== 'idle' || !result.isFetchedAfterMount || hasNextPage) return { reports, status: 'pending' }
   return { reports, status: 'success' }
 }
