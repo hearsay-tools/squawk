@@ -30,11 +30,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 /** Serves the run, its empty worktree, its two publications and their reads. `failed` names the
  *  artifact whose reads answer 500. */
-function stubFetch({ failed }: { failed?: string } = {}): string[] {
+function stubFetch({ failed, metadataAfter }: { failed?: string; metadataAfter?: Promise<unknown> } = {}): string[] {
   const sent: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input)
     sent.push(path)
+    if (metadataAfter && path.endsWith('/metadata')) await metadataAfter
     if (path === '/api/v1/runs/r1') return json(RUN)
     if (path === '/api/v1/runs/r1/files?path=') return json({ type: 'dir', path: '', entries: [] })
     if (path === '/api/v1/runs/r1/artifacts') return json({ artifacts: Object.values(ARTIFACTS) })
@@ -94,6 +95,22 @@ describe('a publication link into Files, /tasks/:id/files?artifact= (hearsay-too
     // The Files entry is gone: Back leaves for the entry before it.
     fireEvent.click(screen.getByRole('button', { name: 'History Back' }))
     await waitFor(() => expect(where()).toBe('/p/a/tasks/r1/changes'))
+  })
+
+  it('never mounts the report in Files\' preview: the preview waits for the metadata read, which answers last', async () => {
+    let answer!: () => void
+    const sent = stubFetch({ metadataAfter: new Promise<void>(resolve => { answer = resolve }) })
+    const frames: boolean[] = []
+    const observer = new MutationObserver(() => frames.push(document.querySelector('[data-slot="html-report-frame"]') !== null))
+    observer.observe(document.body, { childList: true, subtree: true })
+    const client = mount(`/p/a/tasks/r1/files?artifact=${REPORT}`)
+    // Every read but the metadata has answered, the report's content included.
+    await waitFor(() => expect({ content: sent.includes(`/api/v1/runs/r1/artifacts/${REPORT}`), fetching: client.isFetching() }).toEqual({ content: true, fetching: 1 }))
+    expect(document.querySelector('[data-slot="html-report-frame"]')).toBeNull()
+    answer()
+    await screen.findByText('report tab')
+    observer.disconnect()
+    expect(frames.some(Boolean)).toBe(false)
   })
 
   it('keeps any other published file in Files', async () => {
