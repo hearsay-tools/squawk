@@ -261,12 +261,15 @@ export class RunRetentionTopic implements RunRetention {
   }
 
   /** Non-worker sidecar gate (E4 Decision 4): absent or complete `.execution.json`, safe recorded
-   *  processes, and an empty scope. Legacy non-UUID IDs cannot own sidecars. */
+   *  processes (absent when `.execution.json` is absent), and an empty scope. Legacy non-UUID IDs
+   *  cannot own sidecars. */
   private plainTaskSidecarsSafe(id: string): boolean {
     if (!z.uuid().safeParse(id).success) return true;
     const execution = this.state.readTaskExecutionState(id);
     if (execution === 'unknown') return false;
-    if (execution !== 'absent') {
+    if (execution === 'absent') {
+      if (this.state.readTaskProcesses(id, '') !== 'absent') return false;
+    } else {
       if (execution.phase !== 'complete') return false;
       const processes = this.state.readTaskProcesses(id, execution.generation);
       if (processes === 'unknown' || recordedHolders(processes) !== 'safe') return false;

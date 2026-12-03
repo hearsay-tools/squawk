@@ -284,12 +284,27 @@ describe('RunRetentionTopic non-worker sidecar rules (E4 Decision 4)', () => {
     expect(existsSync(sidecarPath(run.id, 'scope'))).toBe(false);
   });
 
-  it('allows deletion when .execution.json is absent and scope is empty, and removes empty .scope.json', () => {
+  it('refuses deletion when .execution.json is absent and .processes.json exists or is unreadable, but allows clean legacy runs', () => {
     const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    const token = processStartToken(process.pid);
+    expect(store.retention.canDeleteRun(run.id)).toBe(true);
     writeSidecar(run.id, 'scope', '{corrupt');
     expect(store.retention.canDeleteRun(run.id)).toBe(false);
 
     writeSidecar(run.id, 'scope', { workerId: run.id, cgroups: [], jobs: [], groups: [] });
+    writeSidecar(run.id, 'processes', '{corrupt');
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.canDeleteRun(run.id, 'worktree')).toBe(false);
+
+    writeSidecar(run.id, 'processes', {
+      generation: randomUUID(),
+      controller: { pid: process.pid, ...(token === undefined ? {} : { startToken: token }) },
+      processes: token === undefined ? [] : [{ pid: process.pid, startToken: token }],
+    });
+    expect(store.retention.canDeleteRun(run.id)).toBe(false);
+    expect(store.retention.deleteRun(run.id)).toBe(false);
+
+    rmSync(sidecarPath(run.id, 'processes'), { force: true });
     expect(store.retention.canDeleteRun(run.id)).toBe(true);
     expect(store.retention.deleteRun(run.id)).toBe(true);
     store.persistence.flush();
