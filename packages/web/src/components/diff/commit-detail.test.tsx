@@ -23,7 +23,7 @@ function renderPane(sha: string, paneTop: number) {
   const scrollIntoView = vi.fn()
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const top = this.getAttribute('data-slot') === 'main' ? 0 : paneTop
-    return { top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: top, toJSON: () => ({}) }
+    return { top, bottom: top + 600, left: 0, right: 100, width: 100, height: 600, x: 0, y: top, toJSON: () => ({}) }
   })
   HTMLElement.prototype.scrollIntoView = scrollIntoView
   const view = render(
@@ -50,6 +50,14 @@ describe('CommitDetail', () => {
     expect(scrollIntoView.mock.calls[0]?.[0]).toMatchObject({ block: 'start' })
   })
 
+  it('scrolls a new selection into view when the pane top sits below the visible area, as under a stacked commit list (hearsay-tools/squawk#4729)', () => {
+    const { scrollIntoView, select } = renderPane('a1', 900)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    select('b2')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.calls[0]?.[0]).toEqual({ block: 'start', behavior: 'auto' })
+  })
+
   it('clips its corners without becoming a scroll container, so the file headers can stick', () => {
     renderPane('a1', 0)
     const pane = document.querySelector('[data-slot="repo-commit-preview"]')!
@@ -61,7 +69,7 @@ describe('CommitDetail', () => {
     // The pane sits below the shell main's top (0) but above the side pane's top (200).
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-scroll-root') ? 200 : this.getAttribute('data-slot') === 'main' ? 0 : 100
-      return { top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: top, toJSON: () => ({}) }
+      return { top, bottom: top + 600, left: 0, right: 100, width: 100, height: 600, x: 0, y: top, toJSON: () => ({}) }
     })
     const scrollIntoView = vi.fn()
     HTMLElement.prototype.scrollIntoView = scrollIntoView

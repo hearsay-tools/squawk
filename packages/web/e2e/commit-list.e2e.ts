@@ -259,7 +259,8 @@ describe('the task Commits tab in the side pane', () => {
       expect(gap).toBeLessThanOrEqual(SUB_PIXEL)
       expect(browser.evaluate(`({ top: ${MAIN}.scrollTop, overflowY: getComputedStyle(${MAIN}).overflowY })`)).toEqual({ top: 0, overflowY: 'hidden' })
 
-      // A row in view: the click opens its commit beside the list, in the same pane, at the same offset.
+      // A row in view: the click opens its commit in the same pane. At 1440px the pane is narrower
+      // than 900px, so the list stacks above the commit, and the commit scrolls into view.
       const sha = browser.evaluate(`(() => {
         const pane = window.__commitsPane = ${PANE}
         const top = pane.getBoundingClientRect().top
@@ -268,8 +269,12 @@ describe('the task Commits tab in the side pane', () => {
       expect(sha).toMatch(/^[0-9a-f]{40}$/)
       browser.evaluate(`document.querySelector('[data-slot="commit-row"][data-sha="${sha}"]').click()`)
       browser.waitForFunction(`(${PANE})?.querySelector('[data-slot="task-commit-preview"][data-sha="${sha}"]') != null`)
-      expect(browser.evaluate(`({ path: location.pathname.endsWith('/commits/${sha}'), samePane: ${PANE} === window.__commitsPane, kept: ${PANE}.scrollTop > 1000, main: ${MAIN}.scrollTop })`))
-        .toEqual({ path: true, samePane: true, kept: true, main: 0 })
+      const opened = browser.waitForStable<{ path: boolean; samePane: boolean; inView: boolean; main: number }>(`(() => {
+        const pane = ${PANE}, box = pane.getBoundingClientRect()
+        const top = pane.querySelector('[data-slot="task-commit-preview"][data-sha="${sha}"]').getBoundingClientRect().top
+        return { path: location.pathname.endsWith('/commits/${sha}'), samePane: pane === window.__commitsPane, inView: top >= box.top - 1 && top < box.bottom, main: ${MAIN}.scrollTop }
+      })()`, { holdMs: 300 })
+      expect(opened).toEqual({ path: true, samePane: true, inView: true, main: 0 })
     } finally {
       browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
     }

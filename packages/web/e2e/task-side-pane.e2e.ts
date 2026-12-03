@@ -738,6 +738,17 @@ describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
     const pressed = browser.waitForValue<string | null>(`[...document.querySelectorAll('${wrap}')].find(button => button.checkVisibility())?.getAttribute('aria-pressed') ?? null`)
     browser.evaluate(`[...document.querySelectorAll('${wrap}')].find(button => button.checkVisibility()).click()`)
     expect(browser.waitForValue(`[...document.querySelectorAll('${wrap}')].find(button => button.checkVisibility())?.getAttribute('aria-pressed') ?? null`, value => value !== pressed)).toBe(pressed === 'true' ? 'false' : 'true')
+    // At the pane's narrowest the toolbar wraps: every control stays inside the pane.
+    browser.evaluate(`document.querySelector('${DIVIDER}').focus()`)
+    for (let step = 0; step < 15; step += 1) browser.press('ArrowRight')
+    const clipped = waitForSettledSample<string[] | null>(browser, `(() => {
+      const pane = document.querySelector('${IN_PANE('changes')}')
+      if (!pane || pane.getBoundingClientRect().width > 460) return null
+      const right = pane.getBoundingClientRect().right
+      return [...document.querySelectorAll('${toolbar} button, ${toolbar} a')].filter(control => control.checkVisibility() && control.getBoundingClientRect().right > right + 0.5).map(control => control.textContent.trim() || control.getAttribute('aria-label'))
+    })()`, value => value !== null)
+    expect(clipped).toEqual([])
+    shoot('session-and-changes-toolbar-narrow-1440')
     browser.click(`${toolbar} [data-action="commit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="commit-dialog"]') !== null`)
     browser.press('Escape')

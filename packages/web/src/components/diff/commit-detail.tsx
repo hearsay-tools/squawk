@@ -112,7 +112,8 @@ export function CommitDetail({
 }
 
 /** After a new selection (not the first render), bring the pane's top into view when it sits
- *  above the scroller's visible area. */
+ *  outside the scroller's visible area: above it, or below it where the commit list stacks above
+ *  the detail (a narrow side pane, hearsay-tools/squawk#4729). */
 function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string) {
   const first = useRef(sha)
   useLayoutEffect(() => {
@@ -121,9 +122,15 @@ function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string
     const node = section.current
     const scroller = scrollRootOf(node)
     if (!node || !scroller) return
-    if (node.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+    const top = node.getBoundingClientRect().top
+    const visible = scroller.getBoundingClientRect()
+    if (top < visible.top) {
       const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       node.scrollIntoView?.({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
+    } else if (top >= visible.bottom) {
+      // At once: the virtualized list above corrects the scroller's offset as it measures rows,
+      // which would stop a smooth scroll partway.
+      node.scrollIntoView?.({ block: 'start', behavior: 'auto' })
     }
   }, [section, sha])
 }

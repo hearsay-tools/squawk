@@ -82,7 +82,9 @@ export function GitToolbar({
       {/* Below md the action row takes a full line of its own and spans the content gutter
           edge to edge: the buttons share the width, the overflow menu closes it flush right,
           so the row lines up with the branch chip above and the Changed files card below. */}
-      <span className={cn('flex items-center gap-2 max-md:w-full', !onPreviewChange && 'md:ml-auto')}>
+      {/* From md the view toggles and the git actions wrap onto two lines where the row runs out
+          of room, as in a narrow side pane (hearsay-tools/squawk#4729). */}
+      <span className={cn('flex items-center gap-2 max-md:w-full md:flex-wrap md:gap-y-2', !onPreviewChange && 'md:ml-auto')}>
         {/* View toggles — layout preferences, not git actions, so not the policy's business.
             Hidden below md: phones force unified (the parent owns that rule), and their View menu
             sits beside the branch chip above. */}
