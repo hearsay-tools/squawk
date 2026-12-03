@@ -6,6 +6,13 @@ import {
   TASK_RESULT_DIFF_MAX_CHARS,
   taskResultIdSchema,
 } from '@open-mercato/cezar-contract/task-result';
+import {
+  TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS,
+  TASK_WAIT_HTTP_MAX_IDS,
+  TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
+  taskWaitHttpForSchema,
+  taskWaitHttpModeSchema,
+} from '@open-mercato/cezar-contract/task-wait';
 import { z } from 'zod';
 import { TaskCliError, type FetchFn } from '../../task-cli/http.ts';
 import {
@@ -26,13 +33,13 @@ import {
   stopTask,
   waitForTasks,
 } from '../../task-cli/operations.ts';
-import type { WaitEntry } from '../../task-cli/watch.ts';
+import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, type WaitEntry } from '../../task-cli/watch.ts';
 
 const TASK_TEXT_MAX_CHARS = 100_000;
 const MAX_BOUNDED_CHARS = 200_000;
 const MAX_LOG_CHARS = 1_000_000;
-const DEFAULT_WAIT_TIMEOUT_SECONDS = 120;
-const MAX_WAIT_TIMEOUT_SECONDS = 1_800;
+const DEFAULT_WAIT_TIMEOUT_SECONDS = TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS;
+const MAX_WAIT_TIMEOUT_SECONDS = TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
 const DEFAULT_HEARTBEAT_MS = 15_000;
 const STATUS_LIST = runStatusSchema.options.join(', ');
 
@@ -45,7 +52,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '3. Read `attention` and `attentionLabel` (derived by the cockpit) to see when a task needs input:',
   '   - `waiting` ("needs you" / "needs review"), `error`, or `permission` means the task needs you.',
   '   - `running` ("waiting for CI", "waiting for merge", "monitoring") or `none` ("waiting on N workers", usage-limit hold) means the task is still progressing on its own.',
-  '4. Use task_wait (default mode "any", until "attention") to wait efficiently without tight polling.',
+  '4. Use task_wait (default mode "any", for ["attention"]) to hold on the server without polling.',
 ].join('\n');
 
 const nonEmptyString = z.string().trim().min(1);
@@ -108,11 +115,18 @@ const taskResultInputSchema = z.object({
 
 const taskWaitInputSchema = z.object({
   project: nonEmptyString,
-  ids: z.array(nonEmptyString).min(1).max(32),
-  mode: z.enum(['any', 'all']).optional(),
-  until: z.enum(['attention', 'settled']).optional(),
+  ids: z.array(nonEmptyString).min(1).max(TASK_WAIT_HTTP_MAX_IDS),
+  mode: taskWaitHttpModeSchema.optional(),
+  for: z.array(taskWaitHttpForSchema).min(1).max(2).optional(),
   timeoutSeconds: z.number().int().min(1).max(MAX_WAIT_TIMEOUT_SECONDS).optional(),
-}).strict();
+}).strict().superRefine((args, ctx) => {
+  if (args.mode === 'one' && args.ids.length !== 1) {
+    ctx.addIssue({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
+  }
+  if (args.for && new Set(args.for).size !== args.for.length) {
+    ctx.addIssue({ code: 'custom', message: 'for entries must be unique', path: ['for'] });
+  }
+});
 
 const taskIdInputSchema = z.object({
   project: nonEmptyString,
@@ -144,7 +158,6 @@ export interface OrchestratorMcpOptions {
   origin: string;
   version?: string | undefined;
   fetch?: FetchFn | undefined;
-  pollMs?: number | undefined;
   heartbeatMs?: number | undefined;
   /** When set (project-scoped bearer token), restricts `project_list` and rejects all other projects. */
   allowedProject?: string | undefined;
@@ -155,7 +168,6 @@ export interface OrchestratorMcpOptions {
 interface ToolCallContext {
   origin: string;
   fetch?: FetchFn | undefined;
-  pollMs?: number | undefined;
   heartbeatMs?: number | undefined;
   allowedProject?: string | undefined;
   signal: AbortSignal;
@@ -441,16 +453,23 @@ const TOOLS: readonly ToolEntry[] = [
   {
     definition: {
       name: 'task_wait',
-      description: 'Wait until one or more tasks need attention (default) or reach a terminal status. Supports cancellation and 15 s progress heartbeats.',
+      description: 'Hold on the server until one or more tasks need attention (default) or settle. Supports mode one/any/all, cancellation, and 15 s progress heartbeats.',
       inputSchema: {
         type: 'object',
         required: ['project', 'ids'],
         additionalProperties: false,
         properties: {
           project: PROJECT_PROP,
-          ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: 32, description: '1–32 task IDs to wait on.' },
-          mode: { type: 'string', enum: ['any', 'all'], description: 'Return when any task matches or all tasks match (default any).' },
-          until: { type: 'string', enum: ['attention', 'settled'], description: 'Stop when a task needs input or ends (attention, default), or terminal status only (settled).' },
+          ids: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, maxItems: TASK_WAIT_HTTP_MAX_IDS, description: `1–${TASK_WAIT_HTTP_MAX_IDS} task IDs to wait on.` },
+          mode: { type: 'string', enum: ['one', 'any', 'all'], description: 'Return on one task (requires 1 id), when any task matches (default any), or when all tasks match.' },
+          for: {
+            type: 'array',
+            items: { type: 'string', enum: ['attention', 'settled'] },
+            minItems: 1,
+            maxItems: 2,
+            uniqueItems: true,
+            description: 'Conditions that end the wait: "attention" (default: needs input or ends) and/or "settled" (terminal status with execution ended).',
+          },
           timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_WAIT_TIMEOUT_SECONDS, description: `Max seconds to wait (1–${MAX_WAIT_TIMEOUT_SECONDS}, default ${DEFAULT_WAIT_TIMEOUT_SECONDS}).` },
         },
       },
@@ -459,15 +478,14 @@ const TOOLS: readonly ToolEntry[] = [
       const args = taskWaitInputSchema.parse(rawArgs ?? {});
       assertAllowedProject(args.project, ctx);
       const cockpit = await resolveProjectCockpit(ctx.origin, args.project, { fetch: ctx.fetch, signal: ctx.signal });
-      const mode = args.mode ?? 'any';
-      const until = args.until ?? 'attention';
+      const mode = args.mode ?? DEFAULT_WAIT_MODE;
+      const waitFor = args.for ?? [...DEFAULT_WAIT_FOR];
       const timeoutSeconds = args.timeoutSeconds ?? DEFAULT_WAIT_TIMEOUT_SECONDS;
       const waited = await waitForTasks(cockpit, {
         ids: args.ids,
         mode,
-        until,
+        for: waitFor,
         timeoutMs: timeoutSeconds * 1_000,
-        pollMs: ctx.pollMs,
         heartbeatMs: ctx.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
         signal: ctx.signal,
         onHeartbeat: ctx.sendProgress
@@ -480,7 +498,7 @@ const TOOLS: readonly ToolEntry[] = [
       });
       return {
         project: cockpit.projectId,
-        until: waited.until,
+        for: waited.for,
         mode,
         timedOut: waited.timedOut,
         runs: waited.runs,
@@ -596,7 +614,6 @@ export function createOrchestratorMcpServer(options: OrchestratorMcpOptions): Se
       const data = await tool.invoke(request.params.arguments, {
         origin: options.origin,
         fetch: options.fetch,
-        pollMs: options.pollMs,
         heartbeatMs: options.heartbeatMs,
         allowedProject: options.allowedProject,
         signal,

@@ -113,7 +113,11 @@ export class FakeRunManager implements ProjectRunManager {
 
   // --- Run controls ---------------------------------------------------------------------------------
 
-  isActive(runId: string): boolean { return this.#queued.has(runId); }
+  isActive(runId: string): boolean {
+    if (!this.#queued.has(runId)) return false;
+    const status = this.#store.getRun(runId)?.status;
+    return status === 'queued' || status === 'running';
+  }
 
   /** The engine's Stop on a run no session holds: a queued run leaves the line, a worker's queued proof completes. */
   cancel(runId: string): boolean {

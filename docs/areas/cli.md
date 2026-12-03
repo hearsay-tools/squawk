@@ -328,34 +328,40 @@ disagree. Read those rather than the raw status:
 - `attention: none` with "waiting on 2 workers" is a task parked on its own workers; it will wake
   by itself.
 
-`wait`, `start --wait` and `log --follow` stop as soon as a task needs you or ends
-(`--until attention`, the default); `--until settled` waits for a terminal status only — for
-`--autonomous` runs, or a bot that wants an outcome:
+`wait` and `start --wait` hold on the server through `POST /api/v1/p/:projectId/runs/wait`
+in bounded long-poll chunks (25 s on the CLI, 15 s on MCP `task_wait` with 15 s progress
+heartbeats, retrying transient `503`/transport drops with `500 ms → 1 s → 2 s` backoff up to
+3 consecutive failures) instead of polling `GET /run-summaries`. `wait`, `start --wait` and
+`log --follow` stop as soon as a task needs you or ends (`--for attention`, the default);
+`--for settled` waits for terminal state only (plus execution ended on `wait` and `start --wait`;
+`log --follow` checks terminal status on its SSE stream) — for `--autonomous` runs,
+or a bot that wants an outcome. `--for` is repeatable or comma-separated (e.g.
+`--for attention,settled`), and `--until` is removed with no alias. `wait` defaults to
+`--mode any` (matching MCP `task_wait`, `POST /runs/wait`, and `cezar_wait`), and also
+accepts `--mode one` (requires exactly 1 id) and `--mode all`:
 
 ```bash
-hsq task wait "$id"                                        # stops when the task needs you, or ends
-hsq task wait "$id" --until settled                        # done/review/failed/cancelled only
+hsq task wait "$id"                                        # stops when the task needs you, or ends (--mode any --for attention)
+hsq task wait "$a" "$b" --mode all --for settled           # wait for every task to finish execution
+hsq task wait "$id" --mode one --for settled               # single-task wait for terminal status
 hsq task start --task-file task.md --wait                  # returns as soon as the agent parks
-hsq task start --task-file task.md --wait --autonomous --until settled   # runs to completion
+hsq task start --task-file task.md --wait --autonomous --for settled   # runs to completion
 hsq task log "$id" --follow                                # streams until the task needs you, or ends
-hsq task log "$id" --follow --until settled                # streams until done/review/failed/cancelled
+hsq task log "$id" --follow --for settled                  # streams until done/review/failed/cancelled
 ```
 
-*Migrating from `--until settled`.* Before 0.16, `wait` and `start --wait` defaulted to
-`settled`, so an ordinary interactive task ran out the timeout (exit 3) although the agent had
-parked within seconds. The default is now `attention`. A bot that polls for terminal state adds
-`--until settled` to its `wait` / `start --wait` calls; nothing else about `settled` changed. Each
-run in the `wait` output (and the `start --wait` object) now carries `attention` +
-`attentionLabel`, and the output's top level says which `until` was in force, so a caller can tell
-"parked for follow-up" (`status: waiting`, `attention: waiting`) from "finished" (`status: done`,
-`attention: none`) without knowing Squawk's status vocabulary.
+Each run in `wait` output (`{"for", "runs", "timedOut"}`, exit code computed from `matched: true`
+entries only) carries `attention`, `attentionLabel`, `matched`, and `reason` when matched;
+`start --wait` keeps its started fields plus `status`, `attention`, `attentionLabel`, `for`, and
+`timedOut` (omitting `matched` and `reason`), and the top-level `for` array states which conditions
+were in force, so a caller
+can tell "parked for follow-up" (`status: waiting`, `attention: waiting`) from "finished"
+(`status: done`, `attention: none`) without knowing Squawk's status vocabulary.
 
-*`log --follow` (#931).* `log --follow` used to stop on a terminal status only, so tailing an
-interactive task streamed until `--timeout-seconds` and exited 3 after the agent had parked. It
-now takes the same `--until` with the same `attention` default, judged by the same function as
-`wait`; `--until` without `--follow` is a usage error. Every event is still printed before the
-final line, which is now `{"id", "status", "attention", "attentionLabel", "until", "timedOut"}`. A
-bot that tails to terminal state adds `--until settled`. `log` without `--follow` is unchanged.
+*`log --follow`.* `log --follow` takes the same `--for` flag with the same `attention` default;
+`--for` without `--follow` is a usage error. Every event is still printed before the final line,
+which is `{"id", "status", "attention", "attentionLabel", "for", "timedOut"}`. A bot that tails
+to terminal state adds `--for settled`. `log` without `--follow` is unchanged.
 
 **A bot that lives behind an HTTP endpoint** does not have to poll. Add a webhook (a name, a
 description, a URL and an optional Bearer token) under **Webhooks** in the project's **Settings →

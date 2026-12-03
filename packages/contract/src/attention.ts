@@ -267,7 +267,7 @@ export function rungNeedsYou(rung: AttentionRung): boolean {
 }
 
 /** Whether a run sits under "Needs you" and counts toward its dots. An archived run never does.
- *  Notifications (`wantsAttention`) and `cez task wait --until attention` keep their wider rule. */
+ *  Notifications (`wantsAttention`) and `hsq task wait --for attention` keep their wider rule. */
 export function needsYou(run: AttentionInput & { archived?: boolean }): boolean {
   return run.archived !== true && rungNeedsYou(deriveAttention(run).rung);
 }

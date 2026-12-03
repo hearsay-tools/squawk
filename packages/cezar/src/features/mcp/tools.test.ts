@@ -110,7 +110,6 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     const server = createOrchestratorMcpServer({
       origin: harness.origin,
       version: '0.0.0-test',
-      pollMs: 20,
       heartbeatMs: 40,
     });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -462,10 +461,27 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     }
   });
 
-  it('task_wait defaults to mode: any and until: attention, emits progress heartbeats, and honours AbortSignal', async () => {
+  it('task_wait defaults to mode: any and for: [attention], supports mode: one and for: [settled], rejects until/message, emits progress heartbeats, and honours AbortSignal', async () => {
     const project = harness.projectId;
     const first = harness.store.createRun({ title: 'a', workflow: 'quick-task', task: 'a', steps: [] }).id;
     const second = harness.store.createRun({ title: 'b', workflow: 'quick-task', task: 'b', steps: [] }).id;
+
+    // Removed `until` field and unsupported `message` condition are refused with invalid_input.
+    const legacyUntil = await call('task_wait', { project, ids: [first], until: 'attention' });
+    expect(legacyUntil.isError).toBe(true);
+    expect(legacyUntil.data.code).toBe('invalid_input');
+
+    const badFor = await call('task_wait', { project, ids: [first], for: ['message'] });
+    expect(badFor.isError).toBe(true);
+    expect(badFor.data.code).toBe('invalid_input');
+
+    const dupFor = await call('task_wait', { project, ids: [first], for: ['attention', 'attention'] });
+    expect(dupFor.isError).toBe(true);
+    expect(dupFor.data.code).toBe('invalid_input');
+
+    const badOne = await call('task_wait', { project, ids: [first, second], mode: 'one' });
+    expect(badOne.isError).toBe(true);
+    expect(badOne.data.code).toBe('invalid_input');
 
     const progressEvents: Array<{ progress: number; total?: number | undefined; message?: string | undefined }> = [];
     // The first heartbeat proves the wait is running; only then does the task need attention.
@@ -483,10 +499,27 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     expect(waited.data).toMatchObject({
       project,
       mode: 'any',
-      until: 'attention',
+      for: ['attention'],
       timedOut: false,
+      runs: [
+        expect.objectContaining({ id: first, status: RUN_STATUS.waiting, matched: true, reason: 'attention' }),
+        expect.objectContaining({ id: second, status: RUN_STATUS.queued, matched: false }),
+      ],
     });
     expect(progressEvents.length).toBeGreaterThanOrEqual(1);
+
+    // mode: 'one' with for: ['settled'] wakes on execution-ended.
+    setRunStatus(harness.store, first, RUN_STATUS.done);
+    harness.store.publishExecutionEnded(first);
+    const settledOne = await call('task_wait', { project, ids: [first], mode: 'one', for: ['settled'], timeoutSeconds: 10 });
+    expect(settledOne.isError).toBe(false);
+    expect(settledOne.data).toMatchObject({
+      project,
+      mode: 'one',
+      for: ['settled'],
+      timedOut: false,
+      runs: [expect.objectContaining({ id: first, status: RUN_STATUS.done, matched: true, reason: 'settled' })],
+    });
 
     const controller = new AbortController();
     await expect(

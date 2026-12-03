@@ -137,9 +137,9 @@ describe('hsq mcp stdio integration (hearsay-tools/squawk#4401)', () => {
       expect(waited.data).toMatchObject({
         project,
         mode: 'any',
-        until: 'attention',
+        for: ['attention'],
         timedOut: false,
-        runs: [expect.objectContaining({ id, status: RUN_STATUS.waiting, attention: 'waiting' })],
+        runs: [expect.objectContaining({ id, status: RUN_STATUS.waiting, attention: 'waiting', matched: true })],
       });
 
       const status = parseJsonResult(await client.callTool({

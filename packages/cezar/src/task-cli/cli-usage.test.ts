@@ -141,27 +141,36 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
     });
 
-    // #553/#609: the help is where a bot learns the clear contract, so it is pinned.
+    // E3 S4 (hearsay-tools/squawk#4706): the help is where a bot learns the clear contract, so it is pinned.
     it.each([[['--help']], [['wait', '--help']], [['start', '--help']], [['status', '--help']], [['list', '--help']], [['log', '--help']]])(
-      'states the attention contract and the wait default in %j (#553, #609)', async (argv) => {
+      'states the attention contract, --for flag, and default --mode any in %j', async (argv) => {
         expect(await run(argv)).toBe(0);
         const help = ctx.out.at(-1)!;
         expect(help).toContain('attention (default)');
-        expect(help).toContain('--until settled');
+        expect(help).toContain('--for settled');
+        expect(help).not.toContain('--until');
         expect(help).toMatch(/`waiting` is attention even when no question is pending/);
         expect(help).toMatch(/`waiting` on its own open PR or timer wait [^`]*"waiting for merge"[^`]* is neither settled nor attention/);
         expect(help).toContain(("cez task wait <id>                   # default: stops when the task needs you").replace("cez", productIdentity().command));
-        expect(help).toContain(("cez task wait <id> --until settled   # terminal status only").replace("cez", productIdentity().command));
-        expect(help).toContain(("cez task start '…' --wait --autonomous --until settled").replace("cez", productIdentity().command));
+        expect(help).toContain(("cez task wait <id> --for settled     # terminal status only").replace("cez", productIdentity().command));
+        expect(help).toContain(("cez task start '…' --wait --autonomous --for settled").replace("cez", productIdentity().command));
         expect(ctx.discoveries).toBe(0);
       });
 
-    // #931: `log --follow` stops for attention too, so its help carries the same contract.
-    it.each([[['--help']], [['log', '--help']]])('documents the log --follow default in %j (#931)', async (argv) => {
+    it.each([[['--help']], [['wait', '--help']]])('documents --mode one|any|all with default any in %j', async (argv) => {
+      expect(await run(argv)).toBe(0);
+      const help = ctx.out.at(-1)!;
+      expect(help).toMatch(/--mode <one\|any\|all>[^\n]*default any/);
+      expect(help).toMatch(/--for <attention\|settled>/);
+      expect(ctx.discoveries).toBe(0);
+    });
+
+    // E3 S4 (hearsay-tools/squawk#4706): `log --follow` stops for attention too, so its help carries the same contract.
+    it.each([[['--help']], [['log', '--help']]])('documents the log --follow default in %j', async (argv) => {
       expect(await run(argv)).toBe(0);
       const help = ctx.out.at(-1)!;
       expect(help).toContain(("cez task log <id> --follow             # default: stops when the task needs you").replace("cez", productIdentity().command));
-      expect(help).toMatch(/--until <attention\|settled>/);
+      expect(help).toMatch(/--for <attention\|settled>/);
       expect(ctx.discoveries).toBe(0);
     });
 
