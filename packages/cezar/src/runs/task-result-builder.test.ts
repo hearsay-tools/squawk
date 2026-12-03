@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskResultSchema } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { registerRunner } from '../core/runner-registry.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { codexRunner } from '../runners/codex/definition.ts';
 import { createOwnedWorkspace } from '../delegation/workspace.ts';
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { createWorktree } from '../git-worktree.ts';
@@ -25,8 +25,7 @@ import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
 import { buildTaskResult, readPublicTaskResult } from './task-result-builder.ts';
 
-registerRunner(claudeRunner);
-sealTestRunners();
+sealTestRunners(claudeRunner, codexRunner);
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
