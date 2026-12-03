@@ -20,9 +20,9 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * The task page's tabs and the side-pane switch (hearsay-tools/squawk#4695): Session, Activity
  * (hearsay-tools/squawk#4726), Changes and Preview on the whole page with the switch off, Session
  * beside the side tab with it on, the two
- * saved values (`cez-side-pane`, `cez-side-tab`) across tasks and widths, and the report, which
- * keeps its pane, its takeover and its full screen until slice 6. A linked PR or issue
- * (hearsay-tools/squawk#4727) shows beside Session too, and never becomes the saved side tab.
+ * saved values (`cez-side-pane`, `cez-side-tab`) across tasks and widths. A linked PR or issue
+ * (hearsay-tools/squawk#4727) and each report the task published (hearsay-tools/squawk#4744) show
+ * beside Session too, and never become the saved side tab.
  * Commits and Files are side tabs, and Changes shows its git toolbar in the pane
  * (hearsay-tools/squawk#4729).
  * jsdom has no layout, no media queries and no mount identity across routes, so they are checked
@@ -37,17 +37,19 @@ let server: ChildProcess
 let root: string
 let base: string
 let publication: { id: string; markdown: string }
+/** A report of the task with five linked items: it folds into the `+N` menu with them. */
+let itemsReport: { id: string }
+let project: string
+let serveEnv: NodeJS.ProcessEnv
 const projectId = 'side-pane'
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/task-side-pane')
 // real-clock: the seeded records need a fixed createdAt; no check reads a date or an age.
 const CREATED = '2026-12-02T10:00:00.000Z'
 const SWITCH = '[data-slot="run-tabs"] > [data-slot="run-tab-actions"] > [data-slot="side-pane-switch"]'
 const SESSION = '[data-slot="task-main"] [data-slot="thread-transcript"]'
-const READER = '[data-route="task-report"][data-variant="pane"]'
+const READER = '[data-route="task-report"][data-variant="tab"]'
 const FRAME = '[data-slot="html-report-frame"]'
-const BACK = '[data-slot="report-bar"] button[aria-label="Back"]'
-/** Below 1180 px the report's bar leads back with Conversation instead of Back. */
-const CONVERSATION = '[data-slot="report-bar"] button[aria-label="Conversation"]'
+const STRIP = '[data-slot="review-strip"]'
 
 /** Run ids are UUIDs: `artifact publish` names its task by one. */
 const WALK = randomUUID()
@@ -84,7 +86,7 @@ const run = (id: string, extra: Partial<RunRecord> = {}): Partial<RunRecord> & {
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-side-pane-')))
-  const project = join(root, 'project')
+  project = join(root, 'project')
   // No ambient GIT_* (a hook or `rebase --exec` sets GIT_DIR): setup must write only to the fixture.
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
   const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args], { env: gitEnv })
@@ -109,15 +111,15 @@ beforeAll(async () => {
   writeFileSync(join(project, 'README.md'), '# side pane e2e\n\nA change for the Changes tab.\n', 'utf8')
   mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
 
-  const env = fixtureServeEnv(project, { CEZ_PREVIEW: '1' })
+  const env = serveEnv = fixtureServeEnv(project, { CEZ_PREVIEW: '1' })
   mkdirSync(env.CEZ_HOME!, { recursive: true })
   const home = Home.sandbox(env.CEZ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: projectId, root: project }] })))
   const source = join(root, 'side-pane-report.html')
   writeFileSync(source, '<!doctype html><title>Side pane report</title><main><h1>Side pane report</h1><p>Report body</p></main>')
-  publication = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: WALK, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${WALK}-artifacts`) }, encoding: 'utf8',
-  }))
+  publication = publish(source, WALK)
+  writeFileSync(source, '<!doctype html><title>Linked items report</title><main><h1>Linked items report</h1></main>')
+  itemsReport = publish(source, ITEMS)
   rmSync(source)
 
   const worktree = { ...served, worktreePath: project }
@@ -154,6 +156,13 @@ beforeAll(async () => {
   browser = AgentBrowser.open(`side-pane-${process.pid}`)
 }, 120_000)
 
+/** `hsq artifact publish` for one task, as the agent runs it. */
+function publish(source: string, task: string): { id: string; markdown: string } {
+  return JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
+    cwd: project, env: { ...serveEnv, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: task, CEZ_ARTIFACTS_DIR: join(project, '.ai/cezar/runs', `${task}-artifacts`) }, encoding: 'utf8',
+  }))
+}
+
 afterAll(async () => {
   browser?.close()
   await stopFixtureServer(server)
@@ -165,7 +174,7 @@ afterAll(async () => {
 type Page = {
   path: string
   current: string[]
-  main: 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'item' | null
+  main: 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'item' | 'report' | null
   side: string | null
   switch: string | null
   saved: { pane: string | null; tab: string | null }
@@ -179,8 +188,9 @@ const PAGE = `(() => {
     : q('[data-slot="task-main"] [data-route="task-commits"]') ? 'commits'
     : q('[data-slot="task-main"] [data-route="task-files"]') ? 'files'
     : q('[data-slot="task-main"] [data-slot="preview-page"] > *') ? 'preview'
-    : q('[data-slot="task-main"] [data-route="task-github-item"]') ? 'item' : null;
-  const side = q('aside[data-slot="preview-pane"] > [data-slot="side-pane-frame"] > [data-slot="side-pane"]');
+    : q('[data-slot="task-main"] [data-route="task-github-item"]') ? 'item'
+    : q('[data-slot="task-main"] [data-route="task-report"]') ? 'report' : null;
+  const side = q('aside[data-slot="preview-pane"] > [data-slot="side-pane"]');
   return {
     path: location.pathname,
     current: [...document.querySelectorAll('[data-slot="run-tabs"] > a[aria-current="page"]')].map(a => a.getAttribute('href').split('/').slice(5).join('/') || 'session'),
@@ -229,7 +239,7 @@ describe('the switch off at 1440px', () => {
     expectPage({ path: path(WALK, 'preview'), current: ['preview'], main: 'preview', side: null, switch: 'false', saved: { pane: null, tab: null } })
     // The Preview tab names the registered server's port in its count slot.
     expect(browser.waitForValue(`document.querySelector('${tab(WALK, 'preview')}')?.getAttribute('aria-label') ?? null`)).toBe('Preview :5173')
-    browser.screenshot(join(artifacts, 'preview-page-1440.png'))
+    shoot('preview-page-1440')
     // Commits has a side-pane layout (hearsay-tools/squawk#4729): the switch shows there.
     browser.click(tab(WALK, 'commits'))
     expectPage({ path: path(WALK, 'commits'), current: ['commits'], main: 'commits', side: null, switch: 'false', saved: { pane: null, tab: null } })
@@ -252,7 +262,7 @@ describe('the switch on at 1440px', () => {
     browser.click(tab(WALK, 'preview'))
     expectPage({ path: path(WALK, 'preview'), current: ['preview'], main: 'session', side: 'preview', switch: 'true', saved: { pane: 'on', tab: 'preview' } })
     expect(sameSession()).toBe(true)
-    browser.screenshot(join(artifacts, 'session-and-preview-1440.png'))
+    shoot('session-and-preview-1440')
     browser.click(tab(WALK, 'changes'))
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
     expect(sameSession()).toBe(true)
@@ -260,7 +270,7 @@ describe('the switch on at 1440px', () => {
     browser.click(tab(WALK))
     expectPage({ path: path(WALK), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
     expect(sameSession()).toBe(true)
-    browser.screenshot(join(artifacts, 'session-and-changes-1440.png'))
+    shoot('session-and-changes-1440')
     // Off from a side tab's route: Session alone at /tasks/:id.
     browser.click(tab(WALK, 'preview'))
     expectPage({ path: path(WALK, 'preview'), current: ['preview'], main: 'session', side: 'preview', switch: 'true', saved: { pane: 'on', tab: 'preview' } })
@@ -316,7 +326,7 @@ describe('below the side pane', () => {
     })()`, value => value !== null)!
     expect(layout.tabsTop).toBeGreaterThanOrEqual(layout.bar - 0.5)
     expect(layout.preview).toBeGreaterThanOrEqual(layout.tabs - 0.5)
-    browser.screenshot(join(artifacts, 'preview-page-390.png'))
+    shoot('preview-page-390')
   })
 })
 
@@ -365,7 +375,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     open(WALK, 1440)
     expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
     const names = browser.waitForValue<string[] | null>(`(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.getAttribute('aria-label') ?? a.textContent.trim()) : null })()`)
-    expect(names).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173'])
+    expect(names).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173', expect.stringMatching(/^Report/)])
     // On Session the pill opens the popover.
     expect(pill('trigger')).toBe('trigger')
     popoverOpens()
@@ -470,61 +480,99 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   })
 })
 
-describe('the report until slice 6', () => {
-  it('covers the side tab at 1440px and gives it back, mounted, when it closes', () => {
-    open(WALK, 1440, { pane: 'on' })
-    expectPage({ path: path(WALK), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: null } })
+/** Where the report's tab view is, with its frame loaded, and what is around it. */
+type ReportView = { place: 'main' | 'side'; reader: DOMRect; area: DOMRect; header: DOMRect | null; main: DOMRect | null; strip: boolean; back: boolean } | null
+const REPORT_VIEW = `(() => {
+  const reader = document.querySelector('${READER}');
+  if (!reader || !reader.querySelector('${FRAME}')) return null;
+  const header = document.querySelector('[data-slot="task-layout"] [data-slot="run-header"]');
+  const main = document.querySelector('[data-slot="task-main"] [data-route="task-thread"]');
+  return { place: reader.closest('aside[data-slot="preview-pane"]') ? 'side' : 'main', reader: reader.getBoundingClientRect().toJSON(),
+    area: document.querySelector('[data-slot="task-layout"]').getBoundingClientRect().toJSON(),
+    header: header && header.checkVisibility({ visibilityProperty: true }) ? header.getBoundingClientRect().toJSON() : null,
+    main: main ? main.getBoundingClientRect().toJSON() : null, strip: !!document.querySelector('${STRIP}'),
+    back: [...document.querySelectorAll('[data-slot="report-bar"] button')].some(b => /^(Back|Conversation)$/.test(b.getAttribute('aria-label') ?? '')) };
+})()`
+/** The strip loads lazily: beside Session, wait for it to show under both panes. */
+const reportView = (place: 'main' | 'side') =>
+  waitForSettledSample<ReportView>(browser, REPORT_VIEW, value => value?.place === place && value.strip === (place === 'side'), READER)!
+const reportTab = (id: string) => tab(id, `report/${publication.id}`)
+
+describe('a report tab (hearsay-tools/squawk#4744)', () => {
+  it('Read report opens the report tab on the whole page at 1440px with the switch off; the switch brings Session in beside it with no URL change', () => {
+    open(WALK, 1440)
+    expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    browser.waitForFunction(`document.querySelector('${reportTab(WALK)}') !== null`)
+    expect(browser.evaluate(`document.querySelector('${reportTab(WALK)}').getAttribute('aria-current')`)).toBeNull()
     const read = '[data-slot="report-card"] a'
     browser.waitForFunction(`document.querySelector('${read}') !== null`)
     browser.evaluate(`document.querySelector('${read}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
-    settleVisual(browser, '[data-slot="report-card"]', { idle: true })
-    expect(browser.evaluate(`(window.__sidePane = document.querySelector('[data-slot="side-pane"][data-tab="changes"]')) !== null && (window.__sessionMount = document.querySelector('${SESSION}')) !== null`)).toBe(true)
     browser.click(read)
-    const covered = browser.waitForValue<{ reader: boolean; frameHidden: boolean; sideKept: boolean; session: boolean } | null>(`(() => {
-      if (!document.querySelector('${READER} ${FRAME}')) return null;
-      return { reader: !!document.querySelector('aside[data-slot="preview-pane"] ${READER}'), frameHidden: document.querySelector('[data-slot="side-pane-frame"]')?.hidden ?? false,
-        sideKept: window.__sidePane.isConnected, session: document.querySelector('${SESSION}') === window.__sessionMount };
-    })()`)
-    expect(covered).toEqual({ reader: true, frameHidden: true, sideKept: true, session: true })
-    browser.screenshot(join(artifacts, 'report-over-side-pane-1440.png'))
-    browser.click(BACK)
-    const back = browser.waitForValue<{ search: string; sameSide: boolean; frameHidden: boolean; session: boolean } | null>(`(() => {
-      if (document.querySelector('${FRAME}')) return null;
-      return { search: location.search, sameSide: document.querySelector('[data-slot="side-pane"][data-tab="changes"]') === window.__sidePane,
-        frameHidden: document.querySelector('[data-slot="side-pane-frame"]')?.hidden ?? true, session: document.querySelector('${SESSION}') === window.__sessionMount };
-    })()`)
-    expect(back).toEqual({ search: '', sameSide: true, frameHidden: false, session: true })
-    expectPage({ path: path(WALK), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: null } })
+    const tabPath = path(WALK, `report/${publication.id}`)
+    expectPage({ path: tabPath, current: [`report/${publication.id}`], main: 'report', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    const page = reportView('main')!
+    // The whole page under the header; the review strip does not show; no back control.
+    expect(page).toMatchObject({ strip: false, back: false, main: null })
+    expect(page.reader.y).toBeGreaterThanOrEqual(page.header!.bottom - 1)
+    expect(Math.abs(page.reader.width - page.area.width)).toBeLessThanOrEqual(1)
+    shoot('report-tab-page-1440')
+    browser.click(SWITCH)
+    expectPage({ path: tabPath, current: [`report/${publication.id}`], main: 'session', side: 'report', switch: 'true', saved: { pane: 'on', tab: null } })
+    const beside = reportView('side')!
+    // Beside Session, and the review strip under both panes.
+    expect(beside.reader.x).toBeGreaterThanOrEqual(beside.main!.right - 1)
+    expect(beside.strip).toBe(true)
+    expect(browser.evaluate(`document.querySelector('${DIVIDER}').getAttribute('aria-label')`)).toBe('Resize report')
+    shoot('report-tab-beside-1440')
+    browser.click(SWITCH)
+    expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
   })
 
-  it.each([1440, 1024, 390] as const)('shows the report as before at %ipx with the switch off', width => {
-    open(WALK, width)
-    browser.goto(`${base}${path(WALK)}?report=${publication.id}`)
-    const sample = waitForSettledSample<{ main: DOMRect | null; split: DOMRect; reader: DOMRect; takeover: boolean; header: boolean; conversation: boolean } | null>(browser, `(() => {
-      const reader = document.querySelector('${READER}'), main = document.querySelector('[data-slot="task-main"]'), split = document.querySelector('[data-slot="task-split"]');
-      if (!reader || !reader.querySelector('${FRAME}') || !main || !split) return null;
-      const header = document.querySelector('[data-slot="task-layout"] [data-slot="run-header"]');
-      return { main: main.hidden ? null : main.getBoundingClientRect().toJSON(), split: split.getBoundingClientRect().toJSON(), reader: reader.getBoundingClientRect().toJSON(),
-        takeover: split.hasAttribute('data-takeover'), header: !!header && header.checkVisibility({ visibilityProperty: true }),
-        conversation: !!document.querySelector('${CONVERSATION}') };
-    })()`, value => value !== null, READER)!
-    if (width === 1440) {
-      // Beside Session.
-      expect(sample.takeover).toBe(false)
-      expect(sample.main?.width).toBeGreaterThan(0)
-      expect(sample.reader.x).toBeGreaterThanOrEqual(sample.main!.right - 1)
-    } else if (width === 1024) {
-      // The split's area under the header; Conversation leads back.
-      expect(sample).toMatchObject({ main: null, takeover: true, header: true, conversation: true })
-      expect(Math.abs(sample.split.width - sample.reader.width)).toBeLessThanOrEqual(1)
-    } else {
-      // The whole screen.
-      expect([sample.reader.x, sample.reader.y, sample.reader.width, sample.reader.height]).toEqual([0, 0, 390, 844])
-    }
-    browser.screenshot(join(artifacts, `report-${width}.png`))
-    browser.click(width === 1024 ? CONVERSATION : BACK)
-    browser.waitForFunction(`document.querySelector('${FRAME}') === null && !new URLSearchParams(location.search).has('report')`)
-    expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: width >= 1280 ? 'false' : null, saved: { pane: null, tab: null } })
+  it('shows beside Session at 1440px with the switch on and saved tab Changes; Session stays mounted and the saved tab stays Changes', () => {
+    open(WALK, 1440, { pane: 'on', tab: 'changes' })
+    expectPage({ path: path(WALK), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    markSession()
+    browser.waitForFunction(`document.querySelector('${reportTab(WALK)}') !== null`)
+    browser.click(reportTab(WALK))
+    expectPage({ path: path(WALK, `report/${publication.id}`), current: [`report/${publication.id}`], main: 'session', side: 'report', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    expect(reportView('side')?.strip).toBe(true)
+    expect(sameSession()).toBe(true)
+    browser.click(tab(WALK, 'changes'))
+    expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    expect(sameSession()).toBe(true)
+  })
+
+  it('sends a report the task does not have to /tasks/:id once the list has loaded, replacing the entry', () => {
+    open(WALK, 1440)
+    browser.goto(`${base}${path(WALK, `report/${randomUUID()}`)}`)
+    expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
+  })
+
+  it.each([1024, 390] as const)('takes the whole page under the header at %ipx with the saved choice on, and no switch', width => {
+    open(WALK, width, { pane: 'on', tab: 'changes' }, `report/${publication.id}`)
+    expectPage({ path: path(WALK, `report/${publication.id}`), current: [`report/${publication.id}`], main: 'report', side: null, switch: null, saved: { pane: 'on', tab: 'changes' } })
+    const view = reportView('main')!
+    expect(view).toMatchObject({ strip: false, back: false })
+    // Under the header (on a phone, under the tab row), the full width, down to the bottom.
+    if (width >= 768) expect(view.reader.y).toBeGreaterThanOrEqual(view.header!.bottom - 1)
+    const row = browser.evaluate(`document.querySelector('[data-slot="run-tabs"]').getBoundingClientRect().toJSON()`) as DOMRect
+    expect(view.reader.y).toBeGreaterThanOrEqual(row.bottom - 1)
+    expect(Math.abs(view.reader.width - view.area.width)).toBeLessThanOrEqual(1)
+    if (width < 768) expect(Math.round(view.reader.width)).toBe(width)
+    expect(view.reader.bottom).toBeLessThanOrEqual((browser.evaluate('innerHeight') as number) + 0.5)
+    shoot(`report-tab-${width}`)
+  })
+
+  it('folds a report into the +N menu with the linked items, and opens it from there beside Session', () => {
+    open(ITEMS, 1440, { pane: 'on', tab: 'changes' })
+    // The report list loads after the linked items: wait for the report to join the menu.
+    expect(browser.waitForValue<string | null>(`document.querySelector('${MORE}')?.textContent.trim() ?? null`, value => value === '+3')).toBe('+3')
+    browser.click(MORE)
+    const item = `[role="menuitem"][href="${path(ITEMS, `report/${itemsReport.id}`)}"]`
+    browser.waitForFunction(`document.querySelector('${item}') !== null`)
+    shoot('report-tab-more-menu-1440')
+    browser.click(item)
+    expectPage({ path: path(ITEMS, `report/${itemsReport.id}`), current: [`report/${itemsReport.id}`], main: 'session', side: 'report', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
   })
 })
 

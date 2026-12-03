@@ -70,7 +70,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { browser?.close(); await stopFixtureServer(server); if (root) rmSync(root, { recursive: true, force: true }) })
 
-it('lists same-name reports, searches source tasks, opens the reader and restores search, scroll and row focus', () => {
+it('lists same-name reports, searches source tasks, opens the report tab and restores search, scroll and row focus', () => {
   browser.setViewport(1440, 900)
   browser.goto(baseUrl + path + '?q=quarterly')
   browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 25`)
@@ -79,9 +79,11 @@ it('lists same-name reports, searches source tasks, opens the reader and restore
   browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center' })`)
   const scroll = browser.waitForValue<number>(`document.querySelector('${LIST}').scrollTop`, n => n > 0)
   browser.click(selector)
-  browser.waitForFunction(`document.querySelector('${FRAME}') !== null`)
-  expect(browser.url()).toContain(`/tasks/${runIds[14]}/report?artifact=${ids[14]}`)
-  browser.click('[data-slot="report-bar"] button[aria-label="Back"]')
+  // The report opens in its own tab on its task's page (hearsay-tools/squawk#4744).
+  browser.waitForFunction(`document.querySelector('[data-slot="task-main"] ${FRAME}') !== null`)
+  expect(browser.waitForValue('location.pathname')).toBe(`/p/shelf/tasks/${runIds[14]}/report/${ids[14]}`)
+  expect(browser.waitForValue(`document.querySelector('[data-slot="run-tabs"] > a[href="/p/shelf/tasks/${runIds[14]}/report/${ids[14]}"]')?.getAttribute('aria-current') ?? null`)).toBe('page')
+  browser.evaluate('history.back()')
   const restored = browser.waitForValue<{ scroll: number; focused: string }>(`(() => {
     const list = document.querySelector('${LIST}'); if (!list) return null;
     return { scroll: list.scrollTop, focused: document.activeElement?.getAttribute('data-report-id') };
@@ -120,7 +122,7 @@ it.each(['light', 'dark'])('supports phone keyboard reading, contrast and 44 px 
   focusWithKeyboard(browser, `[data-report-id="${ids[9]}"]`)
   browser.press('Enter')
   browser.waitForFunction(`document.querySelector('${FRAME}') !== null`)
-  browser.click('[data-slot="report-bar"] button[aria-label="Back"]')
+  browser.evaluate('history.back()')
   browser.waitForFunction(`document.querySelector('${ROW}') !== null`)
   expect(browser.waitForValue('document.activeElement?.getAttribute("data-report-id")')).toBe(ids[9])
 })
@@ -136,14 +138,14 @@ it('shows no matches, clears search, and isolates an empty project', () => {
   expect(browser.waitForValue(`document.querySelector('[data-route="reports"]').textContent`)).toContain(`${productCommand} artifact publish`)
 })
 
-it('opens the same reader from a conversation card and the shelf, then returns to each source', () => {
+it('opens the same report tab from a conversation card and the shelf, then returns to each source', () => {
   browser.setViewport(1440, 900)
   browser.goto(`${baseUrl}/p/shelf/tasks/${runIds[14]}?thread=flat`)
   const read = '[data-slot="report-card"] a'
-  const back = '[data-slot="report-bar"] button[aria-label="Back"]'
+  const tabPath = `/p/shelf/tasks/${runIds[14]}/report/${ids[14]}`
   browser.waitForFunction(`document.querySelector('${read}') !== null`)
   browser.click(read)
-  browser.waitForFunction(`document.querySelector('[data-route="task-report"][data-variant="pane"] ${FRAME}') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-route="task-report"][data-variant="tab"] ${FRAME}') !== null && location.pathname === ${JSON.stringify(tabPath)}`)
   const frame = `(() => {
     const reader = document.querySelector('[data-route="task-report"]');
     const frame = reader?.querySelector('${FRAME}');
@@ -151,8 +153,8 @@ it('opens the same reader from a conversation card and the shelf, then returns t
       html: frame.getAttribute('srcdoc'), sandbox: frame.getAttribute('sandbox') };
   })()`
   const fromCard = browser.waitForValue(frame)
-  browser.click(back)
-  browser.waitForFunction(`document.querySelector('${FRAME}') === null && document.activeElement === document.querySelector('${read}')`)
+  browser.evaluate('history.back()')
+  browser.waitForFunction(`document.querySelector('${FRAME}') === null && document.querySelector('${read}') !== null`)
   expect(browser.url()).toContain(`/tasks/${runIds[14]}?thread=flat`)
 
   browser.goto(baseUrl + path + '?q=quarterly')
@@ -161,15 +163,15 @@ it('opens the same reader from a conversation card and the shelf, then returns t
   browser.evaluate(`document.querySelector('${row}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
   const scroll = browser.waitForValue<number>(`document.querySelector('${LIST}').scrollTop`, n => n > 0)
   browser.click(row)
-  browser.waitForFunction(`document.querySelector('[data-route="task-report"][data-variant="route"] ${FRAME}') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-route="task-report"][data-variant="tab"] ${FRAME}') !== null && location.pathname === ${JSON.stringify(tabPath)}`)
   expect(browser.waitForValue(frame)).toEqual(fromCard)
-  browser.click(back)
+  browser.evaluate('history.back()')
   browser.waitForFunction(`document.querySelector('${LIST}') !== null && document.activeElement?.getAttribute('data-report-id') === '${ids[14]}'`)
   expect(browser.url()).toBe(baseUrl + path + '?q=quarterly')
   expect(browser.waitForValue<number>(`document.querySelector('${LIST}').scrollTop`)).toBeCloseTo(scroll, 0)
 })
 
-it('shows a deleted snapshot as missing and drops reports after snapshot or task-history deletion', async () => {
+it('sends a deleted snapshot\'s row to its task and drops reports after snapshot or task-history deletion', async () => {
   const deletionRoot = realpathSync(mkdtempSync(join(tmpdir(), 'cez-report-deletion-')))
   let deletionServer: ChildProcess | undefined
   let deletionBrowser: AgentBrowser | undefined
@@ -198,8 +200,10 @@ it('shows a deleted snapshot as missing and drops reports after snapshot or task
     // The tasks are done, not archived: after the boot's move they keep their artifacts in .ai/cezar/ (owner decision A).
     rmSync(join(runDataDir(projectPaths(project).write, runIds[0]!), 'runs', `${runIds[0]}-artifacts`, ids[0]!, 'content'))
     browser.click(`[data-report-id="${ids[0]}"]`)
-    browser.waitForFunction(`document.body.textContent.includes('Report missing or deleted')`)
-    browser.click('[data-slot="report-bar"] button[aria-label="Back"]')
+    // The task's report list no longer has it: its tab is unknown, so the page goes to the task and
+    // replaces the entry (hearsay-tools/squawk#4744). Back returns to the Reports page.
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(`/p/shelf/tasks/${runIds[0]}`)}`)
+    browser.evaluate('history.back()')
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 24`)
     const response = await fetch(`${baseUrl}/api/v1/p/shelf/runs/${runIds[1]}`, { method: 'DELETE' })
     expect(response.status).toBe(200)
