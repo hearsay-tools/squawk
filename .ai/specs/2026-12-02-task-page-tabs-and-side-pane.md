@@ -217,6 +217,12 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
 - An old publication link (`/tasks/:id/report?artifact=…`) goes to the report's tab when the
   artifact is a report by the Reports index's rule (its name ends in `.html` or `.htm`), and
   to Files otherwise. Each replaces the history entry.
+- `/tasks/:id/files?artifact=…` for a report goes to its tab and replaces the history entry,
+  from any source (a pasted link or a row in Files); another artifact stays in Files. The
+  report rule is the same as for `/report?artifact=…` (`usePublicationKind`). A failed read
+  of the artifact's metadata stays in Files, which shows the artifact's own read, so the two
+  links never send each other back and forth. With the side pane on and Files the saved side
+  tab, `/tasks/:id?artifact=…` follows the same rule.
 
 ### Activity
 
@@ -445,6 +451,11 @@ preview loses 100 px of height to the two header rows.
   take about 500 px, and the row is 404 px wide at an 800 px window, 504 px at 900 px and
   628 px at 1024 px. So from 768 px to about 900 px the row does not fit even with every linked
   item folded, and at 1024 px the fixed tabs, the active linked item and `+N` do not fit.
+- Planner decision 2026-12-03 on hearsay-tools/squawk#4801: the URL rule. A
+  `/tasks/:id/files?artifact=…` link for a report goes to the report's tab and replaces the
+  history entry, from any source, so links that agents already pasted keep working; another
+  artifact stays in Files. `artifact publish` keeps printing the Files link. A report is what
+  the Reports index counts: a published artifact whose name ends in `.html` or `.htm`.
 - The sheets and the question, read on `main` at `c5e8f785e`:
   - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
     `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
