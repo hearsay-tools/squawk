@@ -18,9 +18,11 @@ import {
   pollHitDeadline,
   RECONNECT_BACKOFF_MS,
   TIMEOUT_GRACE_MS,
+  WAIT_DEADLINE_GRACE_MS,
   WAIT_REQUEST_TIMEOUT_BUFFER_MS,
   waitForRuns,
   type WaitEntry,
+  type WaitFor,
 } from './watch.ts';
 import { TaskCliError, type Cockpit } from './http.ts';
 import { startTestCockpit, type TestCockpit } from './cockpit.testkit.ts';
@@ -723,31 +725,34 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
   const jsonResponse = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+  const runningRun = (id = 'r1') => ({ id, status: RUN_STATUS.running, attention: 'running', attentionLabel: 'running', matched: false });
+  const doneRun = (id = 'r1') => ({ id, status: RUN_STATUS.done, attention: 'none', attentionLabel: 'done', matched: true, reason: 'settled' });
+  const waitRes = (opts: { done: boolean; timedOut?: boolean; for?: WaitFor[]; mode?: 'one' | 'any' | 'all'; runs: unknown[] }) =>
+    jsonResponse({ done: opts.done, timedOut: opts.timedOut ?? false, for: opts.for ?? ['attention'], mode: opts.mode ?? 'one', runs: opts.runs });
+  const hangUntilAbort = (init: RequestInit | undefined, onAbort: () => void, reason?: Error) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        onAbort();
+        reject(reason ?? init.signal?.reason ?? new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      }, { once: true });
+    });
+
   it('wakes immediately on POST /runs/wait and computes exit code from matched entries only', async () => {
     const seenBodies: unknown[] = [];
+    const expectedRuns = [
+      { id: 'r-done-live', status: RUN_STATUS.done, attention: 'none', attentionLabel: 'done', matched: false },
+      { id: 'r-failed', status: RUN_STATUS.failed, attention: 'error', attentionLabel: 'failed', matched: true, reason: 'settled' },
+    ];
     const cockpit = makeCockpit(async (input, init) => {
       expect(String(input)).toBe('http://127.0.0.1:4321/api/v1/p/proj/runs/wait');
       expect(init?.method).toBe('POST');
       seenBodies.push(JSON.parse(String(init?.body)));
       // Under `any`, a `done` task still in execution (`matched: false`) alongside a settled
       // `failed` task (`matched: true`) must exit 1 because only the failure matched (Decision 3).
-      return jsonResponse({
-        done: true,
-        timedOut: false,
-        for: ['settled'],
-        mode: 'any',
-        runs: [
-          { id: 'r-done-live', status: RUN_STATUS.done, attention: 'none', attentionLabel: 'done', matched: false },
-          { id: 'r-failed', status: RUN_STATUS.failed, attention: 'error', attentionLabel: 'failed', matched: true, reason: 'settled' },
-        ],
-      });
+      return waitRes({ done: true, for: ['settled'], mode: 'any', runs: expectedRuns });
     });
 
-    const res = await waitForRuns(cockpit, ['r-done-live', 'r-failed'], {
-      mode: 'any',
-      for: ['settled'],
-      timeoutMs: 120_000,
-    });
+    const res = await waitForRuns(cockpit, ['r-done-live', 'r-failed'], { mode: 'any', for: ['settled'], timeoutMs: 120_000 });
 
     expect(seenBodies).toEqual([{
       ids: ['r-done-live', 'r-failed'],
@@ -756,15 +761,7 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       timeoutSeconds: 120,
       holdSeconds: CLI_WAIT_CHUNK_SECONDS,
     }]);
-    expect(res).toEqual({
-      exitCode: 1,
-      for: ['settled'],
-      timedOut: false,
-      runs: [
-        { id: 'r-done-live', status: RUN_STATUS.done, attention: 'none', attentionLabel: 'done', matched: false },
-        { id: 'r-failed', status: RUN_STATUS.failed, attention: 'error', attentionLabel: 'failed', matched: true, reason: 'settled' },
-      ],
-    });
+    expect(res).toEqual({ exitCode: 1, for: ['settled'], timedOut: false, runs: expectedRuns });
   });
 
   it('chunks CLI long-polls into 25 s holds until final timedOut response (exit 3)', async () => {
@@ -772,34 +769,18 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     const cockpit = makeCockpit(async (_input, init) => {
       const body = JSON.parse(String(init?.body)) as { timeoutSeconds: number; holdSeconds: number };
       requests.push({ timeoutSeconds: body.timeoutSeconds, holdSeconds: body.holdSeconds });
-      const holdMs = body.holdSeconds * 1_000;
       const isFinal = body.holdSeconds >= body.timeoutSeconds;
       return new Promise<Response>((resolve) => {
-        setTimeout(() => {
-          resolve(jsonResponse({
-            done: false,
-            timedOut: isFinal,
-            for: ['attention'],
-            mode: 'one',
-            runs: [{ id: 'r1', status: RUN_STATUS.running, attention: 'running', attentionLabel: 'running', matched: false }],
-          }));
-        }, holdMs);
+        setTimeout(() => resolve(waitRes({ done: false, timedOut: isFinal, runs: [runningRun()] })), body.holdSeconds * 1_000);
       });
     });
 
-    const promise = waitForRuns(cockpit, ['r1'], {
-      mode: 'one',
-      for: ['attention'],
-      timeoutMs: 60_000,
-    });
+    const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
 
     await vi.advanceTimersByTimeAsync(24_999);
     expect(requests).toEqual([{ timeoutSeconds: 60, holdSeconds: 25 }]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(requests).toEqual([
-      { timeoutSeconds: 60, holdSeconds: 25 },
-      { timeoutSeconds: 35, holdSeconds: 25 },
-    ]);
+    expect(requests).toEqual([{ timeoutSeconds: 60, holdSeconds: 25 }, { timeoutSeconds: 35, holdSeconds: 25 }]);
     await vi.advanceTimersByTimeAsync(25_000);
     expect(requests).toEqual([
       { timeoutSeconds: 60, holdSeconds: 25 },
@@ -808,12 +789,7 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     ]);
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(await promise).toEqual({
-      exitCode: 3,
-      for: ['attention'],
-      timedOut: true,
-      runs: [{ id: 'r1', status: RUN_STATUS.running, attention: 'running', attentionLabel: 'running', matched: false }],
-    });
+    expect(await promise).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [runningRun()] });
   });
 
   it('uses 15 s chunks when onHeartbeat is set and refreshes entries across chunks', async () => {
@@ -824,27 +800,16 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     const cockpit = makeCockpit(async (_input, init) => {
       const body = JSON.parse(String(init?.body)) as { timeoutSeconds: number; holdSeconds: number };
       requests.push({ timeoutSeconds: body.timeoutSeconds, holdSeconds: body.holdSeconds });
-      chunk += 1;
-      const currentChunk = chunk;
+      const currentChunk = ++chunk;
       return new Promise<Response>((resolve) => {
         setTimeout(() => {
-          if (currentChunk === 1) {
-            resolve(jsonResponse({
-              done: false,
-              timedOut: false,
-              for: ['attention'],
-              mode: 'any',
-              runs: [{ id: 'r1', status: RUN_STATUS.running, attention: 'running', attentionLabel: 'running', matched: false }],
-            }));
-          } else {
-            resolve(jsonResponse({
+          resolve(currentChunk === 1
+            ? waitRes({ done: false, mode: 'any', runs: [runningRun()] })
+            : waitRes({
               done: true,
-              timedOut: false,
-              for: ['attention'],
               mode: 'any',
               runs: [{ id: 'r1', status: RUN_STATUS.waiting, attention: 'waiting', attentionLabel: 'needs you', matched: true, reason: 'attention' }],
             }));
-          }
         }, currentChunk === 1 ? HEARTBEAT_WAIT_CHUNK_SECONDS * 1_000 : 10_000);
       });
     });
@@ -859,8 +824,7 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       },
     });
 
-    await vi.advanceTimersByTimeAsync(15_000);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     const result = await promise;
 
     expect(result.exitCode).toBe(0);
@@ -874,55 +838,62 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     expect(heartbeats.some((h) => h.statuses[0] === RUN_STATUS.running)).toBe(true);
   });
 
-  it('bounds a hung server request with holdSeconds * 1000 + 10_000 and returns timedOut when deadline passes', async () => {
+  it('enforces the overall deadline on stalled requests and late matches while keeping intermediate chunk headroom', async () => {
+    // 1. Stalled final chunk on a 5 s wait aborts at deadline + WAIT_DEADLINE_GRACE_MS (6 s, not 15 s).
     let aborted = false;
-    const cockpit = makeCockpit((_input, init) => new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => {
-        aborted = true;
-        reject(init.signal?.reason ?? new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
-      }, { once: true });
-    }));
-
-    const promise = waitForRuns(cockpit, ['r1'], {
-      mode: 'one',
-      for: ['attention'],
-      timeoutMs: 5_000,
-    });
-
-    const expectedTimeoutMs = 5_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS;
-    await vi.advanceTimersByTimeAsync(expectedTimeoutMs - 1);
+    const stalledPromise = waitForRuns(
+      makeCockpit((_input, init) => hangUntilAbort(init, () => { aborted = true; })),
+      ['r1'],
+      { mode: 'one', for: ['attention'], timeoutMs: 5_000 },
+    );
+    await vi.advanceTimersByTimeAsync(5_000 + WAIT_DEADLINE_GRACE_MS - 1);
     expect(aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(aborted).toBe(true);
-    expect(await promise).toEqual({
+    expect(await stalledPromise).toEqual({
       exitCode: 3,
       for: ['attention'],
       timedOut: true,
       runs: [{ id: 'r1', status: 'unknown', matched: false }],
     });
+
+    // 2. Intermediate 25 s chunk on a 60 s wait keeps full holdSeconds * 1000 + 10_000 (35 s) headroom.
+    let intermediateAborted = false;
+    let intermediateCalls = 0;
+    const intermediatePromise = waitForRuns(
+      makeCockpit((_input, init) => (++intermediateCalls === 1
+        ? hangUntilAbort(init, () => { intermediateAborted = true; })
+        : Promise.resolve(waitRes({ done: true, runs: [doneRun()] })))),
+      ['r1'],
+      { mode: 'one', for: ['attention'], timeoutMs: 60_000 },
+    );
+    await vi.advanceTimersByTimeAsync(CLI_WAIT_CHUNK_SECONDS * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS - 1);
+    expect(intermediateAborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1 + RECONNECT_BACKOFF_MS[0]!);
+    expect(intermediateAborted).toBe(true);
+    expect(await intermediatePromise).toMatchObject({ exitCode: 0, timedOut: false });
+
+    // 3. A late `{ done: true }` response arriving after the overall deadline still returns timedOut (exit 3).
+    const latePromise = waitForRuns(
+      makeCockpit(() => new Promise<Response>((resolve) => {
+        setTimeout(() => resolve(waitRes({ done: true, runs: [doneRun()] })), 5_200);
+      })),
+      ['r1'],
+      { mode: 'one', for: ['attention'], timeoutMs: 5_000 },
+    );
+    await vi.advanceTimersByTimeAsync(5_200);
+    expect(await latePromise).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [doneRun()] });
   });
 
   it('wires AbortSignal to the in-flight POST /runs/wait request and throws cancelled (exit 2)', async () => {
     const controller = new AbortController();
     let requestAborted = false;
-    const cockpit = makeCockpit((_input, init) => new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => {
-        requestAborted = true;
-        reject(new DOMException('aborted', 'AbortError'));
-      }, { once: true });
-    }));
+    const cockpit = makeCockpit((_input, init) =>
+      hangUntilAbort(init, () => { requestAborted = true; }, new DOMException('aborted', 'AbortError')));
 
-    const promise = waitForRuns(cockpit, ['r1'], {
-      mode: 'one',
-      for: ['attention'],
-      timeoutMs: 60_000,
-      signal: controller.signal,
-    });
+    const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000, signal: controller.signal });
     const rejection = expect(promise).rejects.toSatisfy((error: unknown) =>
-      error instanceof TaskCliError
-      && error.exitCode === 2
-      && error.body.code === 'cancelled'
-      && error.body.error === 'wait cancelled');
+      error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'cancelled' && error.body.error === 'wait cancelled');
 
     controller.abort();
     expect(requestAborted).toBe(true);
@@ -936,30 +907,12 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       callTimes.push(Date.now() - BASE_TIME);
       attempt += 1;
       if (attempt <= 3) return jsonResponse({ error: 'project store closed' }, 503);
-      if (attempt === 4) {
-        return jsonResponse({
-          done: false,
-          timedOut: false,
-          for: ['attention'],
-          mode: 'one',
-          runs: [{ id: 'r1', status: RUN_STATUS.running, attention: 'running', attentionLabel: 'running', matched: false }],
-        });
-      }
+      if (attempt === 4) return waitRes({ done: false, runs: [runningRun()] });
       if (attempt <= 7) return jsonResponse({ error: 'restarting' }, 503);
-      return jsonResponse({
-        done: true,
-        timedOut: false,
-        for: ['attention'],
-        mode: 'one',
-        runs: [{ id: 'r1', status: RUN_STATUS.done, attention: 'none', attentionLabel: 'done', matched: true, reason: 'settled' }],
-      });
+      return waitRes({ done: true, runs: [doneRun()] });
     });
 
-    const promise = waitForRuns(cockpit, ['r1'], {
-      mode: 'one',
-      for: ['attention'],
-      timeoutMs: 60_000,
-    });
+    const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
 
     // First 3 failures: 500 ms, 1_000 ms, 2_000 ms -> attempt 4 succeeds and resets counter.
     await vi.advanceTimersByTimeAsync(RECONNECT_BACKOFF_MS[0]! - 1);
@@ -988,15 +941,9 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
         throw new TypeError('fetch failed: ECONNREFUSED');
       });
 
-      const promise = waitForRuns(cockpit, ['r1'], {
-        mode: 'one',
-        for: ['attention'],
-        timeoutMs: 60_000,
-      });
+      const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
       const rejection = expect(promise).rejects.toSatisfy((error: unknown) =>
-        error instanceof TaskCliError
-        && error.exitCode === 2
-        && error.body.code === 'unavailable');
+        error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'unavailable');
 
       await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000);
       await rejection;
@@ -1011,15 +958,8 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       return jsonResponse({ error: 'forbidden' }, 403);
     });
 
-    await expect(waitForRuns(cockpit, ['r1'], {
-      mode: 'one',
-      for: ['attention'],
-      timeoutMs: 60_000,
-    })).rejects.toSatisfy((error: unknown) =>
-      error instanceof TaskCliError
-      && error.exitCode === 2
-      && error.body.code === 'refused'
-      && error.body.status === 403);
+    await expect(waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 })).rejects.toSatisfy((error: unknown) =>
+      error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'refused' && error.body.status === 403);
     expect(attempts).toBe(1);
   });
 });

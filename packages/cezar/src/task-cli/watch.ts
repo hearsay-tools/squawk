@@ -33,6 +33,12 @@ export const CLI_WAIT_CHUNK_SECONDS = TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS;
 export const HEARTBEAT_WAIT_CHUNK_SECONDS = 15;
 /** Headroom added to `holdSeconds * 1000` for the client HTTP request timeout (Decision 3). */
 export const WAIT_REQUEST_TIMEOUT_BUFFER_MS = 10_000;
+/**
+ * Short grace past the overall deadline on the final chunk so a live server's `holdTimer` response
+ * (`{ done: false, timedOut: true, runs }`) can land without letting a stalled server hold for the
+ * full 10 s intermediate-chunk headroom.
+ */
+export const WAIT_DEADLINE_GRACE_MS = 1_000;
 /** Bounded reconnect backoff on transient `503` / transport failures (max 3 consecutive failures). */
 export const RECONNECT_BACKOFF_MS: readonly number[] = [500, 1_000, 2_000];
 
@@ -246,13 +252,17 @@ export async function waitForRuns(
       if (remainingMs <= 0) return timedOut();
       const remainingSeconds = Math.min(TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, Math.max(1, Math.ceil(remainingMs / 1_000)));
       const holdSeconds = Math.min(chunkSeconds, remainingSeconds);
+      const requestTimeoutMs = Math.min(
+        holdSeconds * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS,
+        remainingMs + WAIT_DEADLINE_GRACE_MS,
+      );
       const chunkStart = Date.now();
       let result: HttpResult;
       try {
         result = await request(cockpit, '/runs/wait', {
           method: 'POST',
           body: { ids, mode: options.mode, for: waitFor, timeoutSeconds: remainingSeconds, holdSeconds },
-          timeoutMs: holdSeconds * 1_000 + WAIT_REQUEST_TIMEOUT_BUFFER_MS,
+          timeoutMs: requestTimeoutMs,
           ...(options.signal ? { signal: options.signal } : {}),
         });
       } catch (error) {
@@ -275,10 +285,10 @@ export async function waitForRuns(
       if (!parsed.success) invalidResponse('wait');
       consecutiveFailures = 0;
       entries = parsed.data.runs;
+      if (parsed.data.timedOut || Date.now() >= deadline) return timedOut();
       if (parsed.data.done) {
         return { exitCode: waitExitCode(entries, options.mode), for: [...parsed.data.for], runs: entries, timedOut: false };
       }
-      if (parsed.data.timedOut || Date.now() >= deadline) return timedOut();
     }
   } finally {
     if (heartbeat !== undefined) clearInterval(heartbeat);

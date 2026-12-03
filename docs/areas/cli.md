@@ -333,7 +333,8 @@ in bounded long-poll chunks (25 s on the CLI, 15 s on MCP `task_wait` with 15 s 
 heartbeats, retrying transient `503`/transport drops with `500 ms → 1 s → 2 s` backoff up to
 3 consecutive failures) instead of polling `GET /run-summaries`. `wait`, `start --wait` and
 `log --follow` stop as soon as a task needs you or ends (`--for attention`, the default);
-`--for settled` waits for a terminal status with execution ended — for `--autonomous` runs,
+`--for settled` waits for terminal state only (plus execution ended on `wait` and `start --wait`;
+`log --follow` checks terminal status on its SSE stream) — for `--autonomous` runs,
 or a bot that wants an outcome. `--for` is repeatable or comma-separated (e.g.
 `--for attention,settled`), and `--until` is removed with no alias. `wait` defaults to
 `--mode any` (matching MCP `task_wait`, `POST /runs/wait`, and `cezar_wait`), and also

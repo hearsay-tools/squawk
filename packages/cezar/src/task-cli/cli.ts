@@ -78,7 +78,7 @@ const TIMEOUT_FLAG: FlagSpec = { type: 'string', help: `<1-${MAX_TIMEOUT_SECONDS
 const FOR_FLAG: FlagSpec = {
   type: 'string',
   multiple: true,
-  help: '<attention|settled>[,…] attention (default): stop when the task needs you or ends; settled: terminal status with execution ended. Repeatable or comma-separated.',
+  help: '<attention|settled>[,…] attention (default): stop when the task needs you or ends; settled: terminal status (plus execution ended on wait / start --wait). Repeatable or comma-separated.',
 };
 
 export const OPERATIONS: Record<string, Operation> = {
@@ -216,8 +216,8 @@ const ATTENTION_HELP = [
   '  - attention: waiting | error | permission ends a wait or a follow; attentionLabel says why',
   '    ("needs you", "needs review", "failed").',
   '  --for attention (default) stops when the task needs you or ends. --for settled is the',
-  '  opt-in for autonomous runs and bots that want terminal state only (done/review/failed/cancelled',
-  '  with execution ended). Repeat --for or pass comma-separated values to combine conditions.',
+  '  opt-in for autonomous runs and bots that want terminal state only (done/review/failed/cancelled;',
+  '  wait and start --wait also wait for execution to end). Repeat --for or pass comma-separated values to combine conditions.',
   '  wait defaults to --mode any (or --mode one for 1 id, --mode all for every id).',
   commandText('  cez task wait <id>                   # default: stops when the task needs you'),
   commandText('  cez task wait <id> --for settled     # terminal status only'),
