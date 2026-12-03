@@ -114,19 +114,24 @@ thread is unresolved, then one line for each app.
   hand-off. A Codex thread is the one exception, below.
 - After you push the fix for a Codex thread and reply, post `@codex, is this addressed?`
   (exactly this text) as a second reply in the same thread. Codex reacts 👀 on that
-  comment and answers in about a minute. Ask once for each fix. A bare `👍` confirms the
-  fix. Codex sometimes re-reviews the PR instead, and posts a receipt that says
-  "Didn't find any major issues". A receipt is not a confirmation: in a live probe it said
-  so on heads where the finding was not fixed. Do not add an answer format to the
-  question: Codex then re-reviews instead of answering. Codex cannot resolve the thread,
-  even when you ask it to.
-- A task with merge authority resolves a Codex thread that Codex answered `👍`:
+  comment and answers in about a minute, either with a bare `👍` or with a free-text
+  answer whose first line, after an optional heading such as `## Answer`, starts with
+  "Yes": "**Yes, this is addressed in the current PR head, `<sha>`.**". Either one
+  confirms the fix. Codex sometimes re-reviews the PR instead, and posts a receipt that
+  says "Didn't find any major issues". A receipt is not a confirmation: in a live probe
+  it said so on heads where the finding was not fixed. After a receipt, ask once more.
+  Do not add an answer format to the question: Codex then re-reviews instead of
+  answering. Codex cannot resolve the thread, even when you ask it to.
+- A task with merge authority resolves a Codex thread that Codex confirmed:
   an explicit owner merge grant ([land-pr](../../.ai/skills/land-pr/SKILL.md)), or a PR
   that the task opened and follows with the
   [auto-merge](../../.ai/skills/auto-merge/SKILL.md) skill. Run
   `node .github/scripts/resolve-codex-thread.cjs --pr <n> --thread <id>`. It resolves the
   thread only when Codex opened it, the question was asked after the current head was
-  pushed (or force-pushed), and Codex's first answer after it is a bare `👍`. Otherwise
+  pushed (or force-pushed), and Codex's first answer after it is a bare `👍` or a first
+  line that states the fix as done ("Yes, this is addressed", "Yes — resolved"), with no
+  hedge such as "not", "partially" or "but". A promise ("will be fixed") does not count.
+  Otherwise
   it prints `REFUSED` and the reason: check the original finding against your fix, and
   leave the thread for the owner. Every thread that another author
   opened, a human included, stays for the owner. Record the link of Codex's answer that

@@ -55,7 +55,7 @@ Each item must hold at the same current head:
    unresolved threads, including outdated and human threads, and no review app
    that can still post on `H`. An earlier verdict is not evidence for this gate.
    With merge authority, resolve a Codex thread only through
-   `node .github/scripts/resolve-codex-thread.cjs` after Codex answers `👍`
+   `node .github/scripts/resolve-codex-thread.cjs` after Codex confirms the fix
    ([Review apps](../../../docs/sdlc/ci.md#review-apps)), and record the answer's
    link in the PR body or campaign state. Every other thread stays for the owner.
    Queue admission reads the same threads again
