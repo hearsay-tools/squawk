@@ -203,7 +203,7 @@ describe('task thread', () => {
     }
   })
 
-  it('tabs point at the routed Session/Changes/Files surfaces; Open in… keeps the take-over command', () => {
+  it('tabs point at the routed Session/Activity/Changes/Commits/Files surfaces; Open in… keeps the take-over command', () => {
     const tabs = browser.evaluate(`[...document.querySelectorAll('[data-slot="run-tabs"] a')].map((a) => ({
       text: a.textContent,
       href: a.getAttribute('href'),
@@ -211,6 +211,8 @@ describe('task thread', () => {
     }))`) as Array<{ text: string; href: string; current: string | null }>
     expect(tabs).toEqual([
       { text: 'Session', href: scoped(`/tasks/${RUN_ID}`), current: 'page' },
+      // The Activity tab follows Session (hearsay-tools/squawk#4726).
+      { text: 'Activity', href: scoped(`/tasks/${RUN_ID}/activity`), current: null },
       // The changed-file count shows at every width (hearsay-tools/cezarion#1333).
       { text: 'Changes1', href: scoped(`/tasks/${RUN_ID}/changes`), current: null },
       { text: 'Commits', href: scoped(`/tasks/${RUN_ID}/commits`), current: null },
