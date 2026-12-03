@@ -106,7 +106,8 @@ describe('task thread', () => {
       const top = document.querySelector('[data-slot="mobile-top-bar"]')
       const kebab = top?.querySelector('[aria-label="Run actions"]')
       const title = top?.querySelector('[data-slot="mobile-run-title"]')
-      if (!kebab || !title) return null
+      // Until Session's chunk mounts, its placeholder holds a "Loading task…" h1.
+      if (!kebab || !title || !document.querySelector('[data-route="task-thread"] [data-slot="thread-transcript"]')) return null
       return { kebab: kebab.offsetParent !== null,
         h1: document.querySelector('[data-route="task-thread"] h1') !== null, pill: document.querySelector('[data-slot="run-header"] [data-slot="pill"]') !== null }
     })()`) as { kebab: boolean; h1: boolean; pill: boolean }
