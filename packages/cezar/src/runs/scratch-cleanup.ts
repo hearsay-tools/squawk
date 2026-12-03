@@ -31,7 +31,7 @@ export class TaskScratchCleanup {
     private store: ScratchCleanupStore,
     private dataDir: string,
     private busy: (id: string) => boolean,
-    private readAutosaveCleanupIds: (dataDir: string) => string[] | undefined = () => [],
+    private readAutosaveCleanupIds: (dataDir: string) => string[] | undefined,
   ) {}
 
   pause(): void {

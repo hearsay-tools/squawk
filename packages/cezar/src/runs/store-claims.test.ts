@@ -409,7 +409,7 @@ describe('a run nobody alive owns', () => {
     const scratch = agentTmpDir(dataDir, run.id);
     mkdirSync(scratch, { recursive: true });
     const store = open({ keepLive: true });
-    new TaskScratchCleanup(store, dataDir, () => false).recover();
+    new TaskScratchCleanup(store, dataDir, () => false, () => []).recover();
     expect(existsSync(scratch)).toBe(true);
   });
 });
