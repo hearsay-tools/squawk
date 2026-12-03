@@ -36,9 +36,10 @@
 @media (max-width: 767px) {
   [data-slot='run-tabs'] { gap: calc(var(--spacing) * 2); }
   [data-slot='run-tabs'] > :is(a, button) { min-inline-size: 44px; }
-  [data-slot='run-tabs'][data-overflow-end] {
-    mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
-  }
+}
+/* The end fade of a row that scrolls sideways: the phone row, and a desktop row with no room. */
+[data-slot='run-tabs'][data-overflow-end] {
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
 }
 
 [data-slot='run-tabs'] { margin-block-start: calc(var(--spacing) * 3); }
