@@ -6,6 +6,7 @@
 const { setTimeout: delay } = require('node:timers/promises');
 
 const CI_WORKFLOW = 'ci.yml';
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
 const DEFAULT_WAIT_MS = 20 * 60 * 1000;
 const DEFAULT_POLL_MS = 30 * 1000;
 const MAX_JOB_PAGES = 5;
@@ -61,9 +62,12 @@ async function listAttemptJobs(github, repo, runId, attempt) {
 
 async function latestCiRun(github, repo, pr) {
   const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs', {
-    ...repo, workflow_id: CI_WORKFLOW, event: 'pull_request_target', head_sha: pr.head.sha, per_page: 20,
+    ...repo, workflow_id: CI_WORKFLOW, head_sha: pr.head.sha, per_page: 20,
   });
-  const matching = (data?.workflow_runs ?? []).filter(run => (!run.head_sha || run.head_sha === pr.head.sha) && matchesPull(run, pr));
+  const matching = (data?.workflow_runs ?? []).filter(run =>
+    PR_CI_EVENTS.has(run.event)
+    && (!run.head_sha || run.head_sha === pr.head.sha)
+    && matchesPull(run, pr));
   return newestRun(matching);
 }
 

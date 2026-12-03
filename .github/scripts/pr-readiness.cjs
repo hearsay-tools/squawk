@@ -186,13 +186,14 @@ function associationNumbers(pulls) {
   }
   return [...new Set(pulls.map(pr => pr.number))];
 }
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
 async function workflowTarget(read, payload, fullName) {
   const source = payload.workflow_run;
-  if (payload.action !== 'completed' || source?.name !== 'CI' || source.event !== 'pull_request_target'
+  if (payload.action !== 'completed' || source?.name !== 'CI' || !PR_CI_EVENTS.has(source.event)
     || !positive(source.id) || !positive(source.run_attempt)) return [];
   const run = await read('GET /repos/{owner}/{repo}/actions/runs/{run_id}', { run_id: source.id });
   if (run.id !== source.id || run.run_attempt !== source.run_attempt || run.status !== 'completed'
-    || run.event !== 'pull_request_target' || run.path !== '.github/workflows/ci.yml'
+    || !PR_CI_EVENTS.has(run.event) || run.event !== source.event || run.path !== '.github/workflows/ci.yml'
     || run.repository?.full_name !== fullName || run.head_sha !== source.head_sha) return [];
   const numbers = associationNumbers(run.pull_requests);
   if (!numbers.length) throw recovery('Missing native CI PR association');

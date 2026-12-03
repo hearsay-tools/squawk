@@ -38,9 +38,13 @@ test('admission diagnostics redact signed URLs and prevent workflow command inje
   assert.match(diagnostic, /example.test\/path/);
   assert.doesNotMatch(diagnostic, /private|::error::/);
 });
-for (const fork of [false, true]) test(`valid native head admitted (fork=${fork})`, async () => {
-  const h = fixture(fork); assert.equal((await h.run()).pullNumber, 7);
-});
+for (const event of ['pull_request', 'pull_request_target']) {
+  for (const fork of [false, true]) test(`valid native head admitted (event=${event}, fork=${fork})`, async () => {
+    const h = fixture(fork);
+    h.s.run.event = event;
+    assert.equal((await h.run()).pullNumber, 7);
+  });
+}
 for (const [label, mutate] of Object.entries({
   'build concurrency 2': s => { s.rules[0].parameters.max_entries_to_build = 2; },
   'entry 1 with an entry behind': s => { s.entries = [s.entry, { ...s.entry, id: 'next', position: 2, headCommit: { oid: MAIN }, baseCommit: { oid: SHA } }]; },

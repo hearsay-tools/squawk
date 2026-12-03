@@ -16,10 +16,15 @@ function fixture() {
   };
   return { state, options: { github, owner: 'o', repo: 'n', trigger: structuredClone(run) } };
 }
-test('successful current same-repo target verification permits only its attempt artifact', async () => {
-  for (const base of ['main', 'develop']) {
-    const f = fixture(); f.state.pull.base.ref = base;
-    assert.deepEqual(await resolveSnapshot(f.options), { pr: 7, head: SHA, runId: 42, runNumber: 15, attempt: 1, artifactId: 90 });
+test('successful current same-repo PR verification permits only its attempt artifact for pull_request and pull_request_target', async () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    for (const base of ['main', 'develop']) {
+      const f = fixture();
+      f.state.run.event = event;
+      f.options.trigger.event = event;
+      f.state.pull.base.ref = base;
+      assert.deepEqual(await resolveSnapshot(f.options), { pr: 7, head: SHA, runId: 42, runNumber: 15, attempt: 1, artifactId: 90 });
+    }
   }
 });
 test('a failed job outside verification and preparation does not block a verified, prepared snapshot', async () => {
@@ -32,7 +37,7 @@ for (const [name, mutate] of Object.entries({
   fork: s => { s.pull.head.repo.full_name = 'fork/n'; },
   stale: s => { s.pull.head.sha = 'b'.repeat(40); },
   closed: s => { s.pull.state = 'closed'; },
-  legacy: s => { s.run.event = 'pull_request'; },
+  dispatch: s => { s.run.event = 'workflow_dispatch'; },
   queue: s => { s.run.event = 'merge_group'; },
   push: s => { s.run.event = 'push'; },
   failed: s => { s.jobs[0].conclusion = 'failure'; },

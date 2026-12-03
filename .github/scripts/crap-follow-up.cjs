@@ -77,6 +77,8 @@ function resolvePullRequest({ api }, repo, { pr, commit }) {
   return api(`repos/${repo}/commits/${commit}/pulls`).find((pull) => pull.merged_at && pull.merge_commit_sha === commit);
 }
 
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
+
 /**
  * The newest CI run on the pull request's head that kept a `crap-report-<head>` artifact, with that
  * report. While a CI run on the head is unfinished and none has the report, it looks again; `pending`
@@ -84,8 +86,9 @@ function resolvePullRequest({ api }, repo, { pr, commit }) {
  */
 function downloadReport(io, repo, head) {
   for (let attempt = 1; ; attempt++) {
-    const ci = (io.api(`repos/${repo}/actions/runs?head_sha=${head}&event=pull_request_target&per_page=30`).workflow_runs ?? [])
-      .filter((run) => run.path === '.github/workflows/ci.yml').sort((a, b) => b.id - a.id);
+    const ci = (io.api(`repos/${repo}/actions/runs?head_sha=${head}&per_page=30`).workflow_runs ?? [])
+      .filter((run) => run.path === '.github/workflows/ci.yml' && PR_CI_EVENTS.has(run.event))
+      .sort((a, b) => b.id - a.id);
     const found = reportFrom(io, repo, head, ci);
     if (found) return found;
     const pending = ci.some((run) => run.status !== 'completed');

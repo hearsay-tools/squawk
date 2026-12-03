@@ -79,7 +79,7 @@ async function pages(read, route, args, field) {
 }
 const readCiRuns = (read, workflowId, sha, event) => pages(read,
   'GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs',
-  { workflow_id: workflowId, head_sha: sha, event }, 'workflow_runs');
+  event ? { workflow_id: workflowId, head_sha: sha, event } : { workflow_id: workflowId, head_sha: sha }, 'workflow_runs');
 const readCiJobs = (read, runId) => pages(read, 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs',
   { run_id: runId, filter: 'latest' }, 'jobs');
 function successfulJobs(jobs, names) {

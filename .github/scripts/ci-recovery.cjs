@@ -10,6 +10,7 @@ const QUEUED_BOUND_MS = 15 * 60 * 1000;
 const PEER_WINDOW_MS = 60 * 60 * 1000;
 const ABANDONED = /was never created \(abandoned\)/;
 const GATES = new Set(['Review preflight', 'Unit, build, E2E, and package']);
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
 
 function parseArgs(argv) {
   const {values} = nodeParseArgs({args: argv, options: {pr: {type: 'string'}, repo: {type: 'string'}, help: {type: 'boolean'}}});
@@ -43,14 +44,15 @@ function abandonedNeeds(gateJobs, annotationsOf) {
 
 function diagnose(options, {request, now = Date.now()}) {
   const pr = request(`/repos/${options.repo}/pulls/${options.pr}`);
-  const runs = request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=pull_request_target&head_sha=${pr.head.sha}&per_page=20`).workflow_runs;
+  const runs = (request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?head_sha=${pr.head.sha}&per_page=20`).workflow_runs ?? [])
+    .filter(run => PR_CI_EVENTS.has(run.event));
   const run = latestRun(runs);
   const base = {repo: options.repo, pr: options.pr, headSha: pr.head.sha};
   if (!run) return {...base, kind: 'no-run'};
   const at = {...base, runId: run.id, attempt: run.run_attempt};
   if (run.conclusion === 'startup_failure') {
     const stamp = offset => new Date(Date.parse(run.created_at) + offset).toISOString().replace(/\.\d+Z$/, 'Z');
-    const peers = request(`/repos/${options.repo}/actions/runs?event=pull_request_target&created=${stamp(-PEER_WINDOW_MS)}..${stamp(PEER_WINDOW_MS)}&per_page=100`).workflow_runs;
+    const peers = request(`/repos/${options.repo}/actions/runs?event=${run.event}&created=${stamp(-PEER_WINDOW_MS)}..${stamp(PEER_WINDOW_MS)}&per_page=100`).workflow_runs;
     return {...at, kind: 'startup-failure', peers: peerStartup(peers, pr.head.sha)};
   }
   const jobs = request(`/repos/${options.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`).jobs;

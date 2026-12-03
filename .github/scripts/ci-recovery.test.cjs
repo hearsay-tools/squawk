@@ -23,7 +23,7 @@ function fake({runs = [], jobs = [], peers = [], annotations = {}}) {
   return {request, calls};
 }
 
-const run = (fields = {}) => ({id: 43093501386, run_attempt: 1, status: 'completed', conclusion: 'failure', created_at: '2026-11-11T20:07:18Z', ...fields});
+const run = (fields = {}) => ({id: 43093501386, run_attempt: 1, event: 'pull_request', status: 'completed', conclusion: 'failure', created_at: '2026-11-11T20:07:18Z', ...fields});
 const diagnosed = fixture => diagnose({repo, pr: 7}, {request: fake(fixture).request, now});
 
 test('parseArgs requires a PR number and defaults the repository', () => {
@@ -82,14 +82,18 @@ test('startup_failure on other PRs is GitHub-side; on this PR alone it is not', 
   assert.match(recoveryNotice(diagnosed({runs: [failed], peers: []})), /No other PR ran within 1 h of it, so the cause is unknown/);
 });
 
-test('the peer query covers the hour around the failed run, however late the diagnosis runs', () => {
-  const peers = `/repos/${repo}/actions/runs?event=pull_request_target&created=2026-11-11T19:07:18Z..2026-11-11T21:07:18Z&per_page=100`;
-  for (const at of [now, now + 7 * 24 * 60 * 60 * 1000]) {
-    const {request, calls} = fake({runs: [run({conclusion: 'startup_failure'})]});
-    const diagnosis = diagnose({repo, pr: 7}, {request, now: at});
-    assert.ok(calls.includes(peers), calls.join('\n'));
-    assert.equal(diagnosis.runId, 43093501386);
+test('the peer query covers the hour around the failed run for both PR CI events, however late the diagnosis runs', () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    const peers = `/repos/${repo}/actions/runs?event=${event}&created=2026-11-11T19:07:18Z..2026-11-11T21:07:18Z&per_page=100`;
+    for (const at of [now, now + 7 * 24 * 60 * 60 * 1000]) {
+      const {request, calls} = fake({runs: [run({event, conclusion: 'startup_failure'})]});
+      const diagnosis = diagnose({repo, pr: 7}, {request, now: at});
+      assert.ok(calls.includes(peers), calls.join('\n'));
+      assert.equal(diagnosis.runId, 43093501386);
+    }
   }
+  const nonPr = diagnosed({runs: [run({event: 'workflow_dispatch'}), run({event: 'push'})]});
+  assert.equal(nonPr.kind, 'no-run');
 });
 
 test('an ordinary failure keeps Re-run failed jobs, and the latest run decides', () => {

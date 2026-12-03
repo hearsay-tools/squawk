@@ -10,6 +10,7 @@ const positive = n => Number.isSafeInteger(n) && n > 0;
 const successful = job => job?.status === 'completed' && job.conclusion === 'success';
 
 const SNAPSHOT_JOBS = ['Unit, build, E2E, and package', 'Prepare PR snapshot archives'];
+const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
 
 function validTrigger(trigger) {
   return positive(trigger?.id) && positive(trigger?.run_attempt);
@@ -17,7 +18,7 @@ function validTrigger(trigger) {
 
 function triggeredCiRun(run, trigger, repository) {
   return run.id === trigger.id && run.run_attempt === trigger.run_attempt && run.head_sha === trigger.head_sha
-    && run.path === '.github/workflows/ci.yml' && run.event === 'pull_request_target'
+    && run.path === '.github/workflows/ci.yml' && PR_CI_EVENTS.has(run.event)
     && run.status === 'completed' && ['success', 'failure'].includes(run.conclusion)
     && positive(run.run_number) && /^[a-f0-9]{40}$/.test(run.head_sha || '')
     && run.head_repository?.full_name === repository;
@@ -35,9 +36,9 @@ function verifiedPull(pull, number, run, repository) {
     && ['main', 'develop'].includes(pull.base?.ref);
 }
 
-// The workflow run to trust is the newest pull_request_target run for this head.
+// The workflow run to trust is the newest native PR CI run for this head.
 function selectedSnapshotRun(runs, run) {
-  const selected = runs.filter(r => r.event === 'pull_request_target' && r.head_sha === run.head_sha)
+  const selected = runs.filter(r => PR_CI_EVENTS.has(r.event) && r.head_sha === run.head_sha)
     .sort((a, b) => b.id - a.id)[0];
   return selected?.id === run.id && selected.run_attempt === run.run_attempt;
 }

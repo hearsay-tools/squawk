@@ -139,12 +139,17 @@ test('PR check accepts the real binary fixture before the PR ref exists across d
   git('remote', 'add', 'origin', cwd);
   assert.throws(() => git('show-ref', '--verify', 'refs/pull/1/head'), /not a valid ref/);
   const pr = { number: 1, base: { sha: base, ref: 'main' }, head: { sha: head }, changed_files: 1 };
-  const context = { sha: base, eventName: 'pull_request_target', repo: { owner: 'test', repo: 'repo' }, payload: { pull_request: pr } };
   const github = { rest: { pulls: { get: async () => ({ data: pr }), listFiles: () => {} } },
     paginate: async () => [binary] };
-  const messages = [];
-  assert.deepEqual(await checkPullRequest({ github, context, core: { info: line => messages.push(line) }, cwd }), []);
-  assert.match(messages[0], /every changed text file/);
+  for (const eventName of ['pull_request_target', 'pull_request']) {
+    const sha = eventName === 'pull_request'
+      ? git('commit-tree', `${head}^{tree}`, '-p', base, '-p', head, '-m', 'merge').trim()
+      : base;
+    const context = { sha, eventName, repo: { owner: 'test', repo: 'repo' }, payload: { pull_request: pr } };
+    const messages = [];
+    assert.deepEqual(await checkPullRequest({ github, context, core: { info: line => messages.push(line) }, cwd }), [], eventName);
+    assert.match(messages[0], /every changed text file/, eventName);
+  }
 });
 
 test('PR check classifies each file with no API patch from the local diff', async t => {
@@ -178,21 +183,25 @@ test('PR check classifies each file with no API patch from the local diff', asyn
     { filename: 'new name.md', previous_filename: 'old name.md', status: 'renamed', additions: 1, deletions: 0 },
   ];
   const pr = { number: 1, base: { sha: base, ref: 'main' }, head: { sha: head }, changed_files: 4 };
-  const context = { sha: base, eventName: 'pull_request_target', repo: { owner: 'test', repo: 'repo' }, payload: { pull_request: pr } };
+  const mergeCommit = git('commit-tree', `${head}^{tree}`, '-p', base, '-p', head, '-m', 'merge').trim();
   const github = { rest: { pulls: { get: async () => ({ data: pr }), listFiles: () => {} } }, paginate: async () => files };
-  const reasons = await checkPullRequest({ github, context, core: { info: () => {} }, cwd });
-  assert.equal(process.exitCode, 1);
-  const limit = String(GITHUB_PATCH_LIMITS.fileBytes);
-  assert.match(reasons.find(r => r.startsWith('"large.md"')), new RegExp(`local diff is \\d+ bytes, over GitHub's ${limit}-byte per-file patch limit`));
-  assert.match(reasons.find(r => r.startsWith('"nul.txt"')), /local diff contains a NUL byte/);
-  assert.match(reasons.find(r => r.startsWith('"small.txt"')), /under every per-file limit.*PR's total size \(1137 changed lines\)/);
-  // The rename patch holds only the edit, so a large renamed file is under the per-file limit.
-  assert.match(reasons.find(r => r.startsWith('"new name.md"')), /local diff is \d{3} bytes with no NUL byte/);
-  const summary = reasons.at(-1);
-  assert.match(summary, /This PR changes 1137 lines \(\+1137\/-0\) in 4 files/);
-  assert.match(summary, new RegExp(`over ${limit} bytes`));
-  assert.match(summary, /NUL byte/);
-  assert.match(summary, /total diff is large/);
+  for (const [eventName, sha] of [['pull_request_target', base], ['pull_request', mergeCommit]]) {
+    process.exitCode = 0;
+    const context = { sha, eventName, repo: { owner: 'test', repo: 'repo' }, payload: { pull_request: pr } };
+    const reasons = await checkPullRequest({ github, context, core: { info: () => {} }, cwd });
+    assert.equal(process.exitCode, 1, eventName);
+    const limit = String(GITHUB_PATCH_LIMITS.fileBytes);
+    assert.match(reasons.find(r => r.startsWith('"large.md"')), new RegExp(`local diff is \\d+ bytes, over GitHub's ${limit}-byte per-file patch limit`), eventName);
+    assert.match(reasons.find(r => r.startsWith('"nul.txt"')), /local diff contains a NUL byte/, eventName);
+    assert.match(reasons.find(r => r.startsWith('"small.txt"')), /under every per-file limit.*PR's total size \(1137 changed lines\)/, eventName);
+    // The rename patch holds only the edit, so a large renamed file is under the per-file limit.
+    assert.match(reasons.find(r => r.startsWith('"new name.md"')), /local diff is \d{3} bytes with no NUL byte/, eventName);
+    const summary = reasons.at(-1);
+    assert.match(summary, /This PR changes 1137 lines \(\+1137\/-0\) in 4 files/, eventName);
+    assert.match(summary, new RegExp(`over ${limit} bytes`), eventName);
+    assert.match(summary, /NUL byte/, eventName);
+    assert.match(summary, /total diff is large/, eventName);
+  }
 });
 
 test('a file with no local diff to read is named as unclassified', () => {
