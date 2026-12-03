@@ -31,15 +31,26 @@ test('a Codex thread with a single 👍 after the question on the current head m
 
 const RECEIPT = "<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. :tada:\n\n**Reviewed commit:** `bbac6df3a0`";
 
-test('a review receipt is not a confirmation, though it says no major issues', () => {
-  const decision = decide([FINDING, human(QUESTION, 2), codex(RECEIPT, 3)]);
-  assert.equal(decision.outcome, 'refused');
-  assert.match(decision.reason, /review receipt is not a confirmation/);
-  assert.equal(decision.reply.url, 'https://example.test/codex-3');
+test('a review receipt is not a confirmation, though it says no major issues or starts with 👍', () => {
+  for (const body of [RECEIPT, `👍\n${RECEIPT}`]) {
+    const decision = decide([FINDING, human(QUESTION, 2), codex(body, 3)]);
+    assert.equal(decision.outcome, 'refused');
+    assert.match(decision.reason, /review receipt is not a confirmation/);
+    assert.equal(decision.reply.url, 'https://example.test/codex-3');
+  }
+});
+
+test('a force-push after the question dates the head: A, B, A does not reuse the answer on B', () => {
+  const confirmed = [FINDING, human(QUESTION, 2), codex('👍', 3)];
+  const forced = (minutes) => ({ event: 'head_ref_force_pushed', created_at: at(minutes) });
+  const withEvents = (events) => decideResolution({ thread: thread(confirmed), pullNumber: PR, fullName: REPO, suites, events });
+  assert.match(withEvents([forced(4)]).reason, /no one asked the question after the head was pushed/);
+  assert.equal(withEvents([forced(1), { event: 'labeled', created_at: at(4) }]).outcome, 'resolve');
 });
 
 test('any answer but a bare 👍 is refused and hands back the reply', () => {
-  for (const body of ['👎\nThe 409 path still marks the worktree unavailable.', '## Yes — addressed\nThe current head contains the fix.', '👍 mostly, but -1 is still wrong']) {
+  for (const body of ['👎\nThe 409 path still marks the worktree unavailable.', '## Yes — addressed\nThe current head contains the fix.',
+    '👍 mostly, but -1 is still wrong', '👍\nThe issue still exists for -1.', '👍\n\n [View task →](https://example.test/x)']) {
     const decision = decide([FINDING, human(QUESTION, 2), codex(body, 3)]);
     assert.equal(decision.outcome, 'refused', body);
     assert.match(decision.reason, /did not answer with a bare 👍/);
@@ -87,7 +98,7 @@ test('a resolved thread, a thread on another PR and a head with no check suite a
   assert.match(noSuite.reason, /no check suite yet/);
 });
 
-function fakes({ comments = [FINDING, human(QUESTION, 2), codex('👍', 3)], heads = [HEAD, HEAD], node } = {}) {
+function fakes({ comments = [FINDING, human(QUESTION, 2), codex('👍\n\n [View task →](https://chatgpt.com/s/cd_1)', 3)], heads = [HEAD, HEAD], node, events = [] } = {}) {
   const calls = [];
   const github = {
     async graphql(query, variables) {
@@ -98,7 +109,8 @@ function fakes({ comments = [FINDING, human(QUESTION, 2), codex('👍', 3)], hea
     },
   };
   const queue = [...heads];
-  const read = { pull: async () => ({ head: queue.length > 1 ? queue.shift() : queue[0] }), suites: async (sha) => { assert.equal(sha, HEAD); return suites; } };
+  const read = { pull: async () => ({ head: queue.length > 1 ? queue.shift() : queue[0] }), suites: async (sha) => { assert.equal(sha, HEAD); return suites; },
+    events: async () => events };
   return { github, read, calls };
 }
 const run = (state) => resolveCodexThread({ github: state.github, read: state.read, fullName: REPO, pullNumber: PR, threadId: THREAD });
@@ -109,6 +121,12 @@ test('the confirmed thread is resolved through GitHub once', async () => {
   assert.equal(result.outcome, 'resolved');
   assert.equal(result.head, HEAD);
   assert.equal(state.calls.filter((query) => query === RESOLVE_MUTATION).length, 1);
+});
+
+test('a force-push read from the PR events refuses an old answer', async () => {
+  const state = fakes({ events: [{ event: 'head_ref_force_pushed', created_at: at(4) }] });
+  assert.equal((await run(state)).outcome, 'refused');
+  assert.equal(state.calls.includes(RESOLVE_MUTATION), false);
 });
 
 test('a refused thread is never resolved', async () => {

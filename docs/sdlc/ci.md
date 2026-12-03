@@ -126,7 +126,7 @@ thread is unresolved, then one line for each app.
   [auto-merge](../../.ai/skills/auto-merge/SKILL.md) skill. Run
   `node .github/scripts/resolve-codex-thread.cjs --pr <n> --thread <id>`. It resolves the
   thread only when Codex opened it, the question was asked after the current head was
-  pushed, and the first line of Codex's first answer after it is exactly `👍`. Otherwise
+  pushed (or force-pushed), and Codex's first answer after it is a bare `👍`. Otherwise
   it prints `REFUSED` and the reason: check the original finding against your fix, and
   leave the thread for the owner. Every thread that another author
   opened, a human included, stays for the owner. Record the link of Codex's answer that

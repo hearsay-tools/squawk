@@ -13,8 +13,9 @@
 // An error exits 2. It resolves only when every condition holds:
 //   - Codex wrote the thread's first comment;
 //   - the thread is unresolved;
-//   - after the current head was pushed, another author asked QUESTION in the thread;
-//   - the first line of Codex's first reply after that question is exactly 👍;
+//   - after the current head was pushed (its first check suite, or a later force-push),
+//     another author asked QUESTION in the thread;
+//   - Codex's first reply after that question is a bare 👍 (only its task link may follow);
 //   - the head did not move during the check.
 const { parseArgs } = require('node:util');
 const { ghReader, splitRepo, graphqlClient } = require('./review-apps.cjs');
@@ -45,13 +46,21 @@ const RESOLVE_MUTATION = `mutation($id: ID!) {
 }`;
 
 const isCodex = (comment) => comment?.author?.__typename === 'Bot' && comment.author.login === CODEX_LOGIN;
-const firstLine = (body) => String(body ?? '').trim().split('\n')[0].trim();
+// Codex appends a link to its task under an answer: `[View task →](https://chatgpt.com/…)`.
+const TASK_LINK = /^\[View task →\]\(https:\/\/chatgpt\.com\/[^\s)]*\)$/;
+const answerText = (body) => String(body ?? '').split('\n').map((line) => line.trim()).filter((line) => line && !TASK_LINK.test(line)).join('\n');
 const refuse = (reason, reply = null) => ({ outcome: 'refused', reason, reply });
 
-/** The time the head was pushed: its first check suite, as review-apps.cjs reads it. */
-function pushedAt(suites) {
+/**
+ * The time the head was pushed: its first check suite, as review-apps.cjs reads it, or
+ * the latest force-push when that is later. A head pushed again after another head
+ * (A, B, A) keeps its first suite, so only the force-push dates the second push.
+ */
+function pushedAt(suites, events) {
   const times = suites.map((suite) => Date.parse(suite?.created_at)).filter(Number.isFinite);
-  return times.length > 0 ? Math.min(...times) : null;
+  if (times.length === 0) return null;
+  const forced = events.filter((event) => event?.event === 'head_ref_force_pushed').map((event) => Date.parse(event.created_at)).filter(Number.isFinite);
+  return Math.max(Math.min(...times), ...forced);
 }
 
 /** The latest QUESTION that another author asked after `since`, or null. */
@@ -62,24 +71,23 @@ function lastQuestion(comments, since) {
 }
 
 /** Whether the thread may be resolved. Pure: `thread` is the THREAD_QUERY node. */
-function decideResolution({ thread, pullNumber, fullName, suites }) {
+function decideResolution({ thread, pullNumber, fullName, suites, events = [] }) {
   if (thread.pullRequest?.number !== pullNumber || thread.pullRequest?.repository?.nameWithOwner !== fullName) {
     return refuse(`the thread is not on ${fullName}#${pullNumber}`);
   }
   if (thread.isResolved) return refuse('the thread is already resolved');
   const comments = thread.comments.nodes;
   if (!isCodex(comments[0])) return refuse('Codex did not open this thread: only its author or the owner resolves it');
-  const pushed = pushedAt(suites);
+  const pushed = pushedAt(suites, events);
   if (pushed === null) return refuse('the head has no check suite yet, so its push time is unknown: run it again in a minute');
   const question = lastQuestion(comments, pushed);
   if (!question) return refuse('no one asked the question after the head was pushed: post the --question text in the thread');
   const reply = comments.find((comment) => isCodex(comment) && Date.parse(comment.createdAt) > Date.parse(question.createdAt));
   if (!reply) return refuse('Codex has not answered the question yet: check again in a minute');
-  const answer = firstLine(reply.body);
-  if (answer === ADDRESSED) return { outcome: 'resolve', reason: 'Codex confirmed the fix on the current head', reply };
   if (String(reply.body).includes(RECEIPT)) {
     return refuse('Codex re-reviewed the PR instead of answering; a review receipt is not a confirmation: check the finding against your fix', reply);
   }
+  if (answerText(reply.body) === ADDRESSED) return { outcome: 'resolve', reason: 'Codex confirmed the fix on the current head', reply };
   return refuse('Codex did not answer with a bare 👍: read its reply and act on it; the owner resolves the thread', reply);
 }
 
@@ -94,8 +102,8 @@ async function readThread(github, threadId) {
 /** Reads the PR and the thread, decides, and resolves the thread when every condition holds. */
 async function resolveCodexThread({ github, read, fullName, pullNumber, threadId }) {
   const before = await read.pull();
-  const [suites, thread] = await Promise.all([read.suites(before.head), readThread(github, threadId)]);
-  const decision = decideResolution({ thread, pullNumber, fullName, suites });
+  const [suites, events, thread] = await Promise.all([read.suites(before.head), read.events(), readThread(github, threadId)]);
+  const decision = decideResolution({ thread, pullNumber, fullName, suites, events });
   if (decision.outcome !== 'resolve') return { ...decision, head: before.head };
   const after = await read.pull();
   if (after.head !== before.head) return { ...refuse(`the head moved from ${before.head} to ${after.head} during the check: ask again on the new head`), head: after.head };
