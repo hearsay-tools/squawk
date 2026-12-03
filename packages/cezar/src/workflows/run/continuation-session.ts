@@ -46,7 +46,7 @@ import type { PendingContinuation, ContinuationOpening, OpeningAnswer, Continuat
 import { existsSync } from 'node:fs';
 import type { RunRecord, StepState } from '../../runs/store.ts';
 import { rematerializeReclaimedWorktree } from '../../runs/retention.ts';
-import { verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { isOwnedWorkspaceRemoved, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { ownedContinuationWorkspace } from './run-workspace.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
@@ -150,7 +150,15 @@ export class ContinuationSession {
   ): Promise<string | undefined> {
     try {
       if (record.workspaceRemoval) throw new Error('Workspace removal has begun');
-      return (await verifyOwnedWorkspace(this.context.repoRoot, record)).path;
+      if (!record.worktreePath && !record.branch && await isOwnedWorkspaceRemoved(this.context.repoRoot, record)) {
+        this.failWorkspace(runId, stepId, "the task's worktree was removed; Continue is not possible");
+        return undefined;
+      }
+      const verified = await verifyOwnedWorkspace(this.context.repoRoot, record);
+      if (record.worktreeReclaimedAt) {
+        this.context.store.updateRun(runId, { worktreeReclaimedAt: undefined });
+      }
+      return verified.path;
     } catch (error) {
       const message = `owned workspace unavailable: ${error instanceof Error ? error.message : String(error)}`;
       this.failWorkspace(runId, stepId, message);

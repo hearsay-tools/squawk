@@ -165,21 +165,29 @@ export function runBranch(run: BranchOwner): string | undefined {
  *  refs that keep the commits its reflog recorded. */
 type ReleasedBranch = { orphan: boolean; witnesses: Array<{ ref: string; sha: string }>; reflog: string };
 
+function receiptOwnerReleasable(run: BranchOwner, isActive: (runId: string) => boolean): boolean {
+  if (run.untrustedDelegation) return false;
+  if (run.parentRunId !== undefined) return run.endedWorker === true;
+  if (run.endedWorker) return true;
+  return !isActive(run.id) && (FINISHED.has(run.status) || run.archived === true);
+}
+
 /**
  * The receipt-owned branches whose receipt no longer keeps them in use: every run that owns one is
- * a worker of an ended family, or no run owns it (an orphan receipt), and every commit its reflog
- * recorded is under its tip or on another ref. Those classify like any task branch, except that an
- * orphan's landed branch stays in use: only the owned-workspace removal deletes it, after it reads
- * the run store again. Deleting a branch drops its reflog, so a reflog commit nothing else keeps
- * leaves the branch protected.
+ * a worker of an ended family, a finished/archived non-live plain task, or no run owns it (an
+ * orphan receipt), and every commit its reflog recorded is under its tip or on another ref. Those
+ * classify like any task branch, except that an orphan's landed branch stays in use: only the
+ * owned-workspace removal deletes it, after it reads the run store again. Deleting a branch drops
+ * its reflog, so a reflog commit nothing else keeps leaves the branch protected.
  */
 async function releasedReceiptBranches(root: string, protection: { branches: ReadonlySet<string> },
-  runsByBranch: ReadonlyMap<string, BranchOwner[]>, heads: readonly HeadRow[]): Promise<Map<string, ReleasedBranch>> {
+  runsByBranch: ReadonlyMap<string, BranchOwner[]>, heads: readonly HeadRow[],
+  isActive: (runId: string) => boolean): Promise<Map<string, ReleasedBranch>> {
   const released = new Map<string, ReleasedBranch>();
   await Promise.all(heads.map(async (head) => {
     if (head.symbolic || !protection.branches.has(head.name)) return;
     const owners = runsByBranch.get(head.name) ?? [];
-    if (!owners.every((run) => run.endedWorker)) return;
+    if (!owners.every((run) => receiptOwnerReleasable(run, isActive))) return;
     const proof = await reflogWitnesses(root, head.name, head.sha);
     if (proof) released.set(head.name, { orphan: owners.length === 0, ...proof });
   }));
@@ -599,7 +607,7 @@ export async function classifyBranches(input: ClassifyInput, options?: ClassifyO
     if (!branch) continue;
     runsByBranch.set(branch, [...(runsByBranch.get(branch) ?? []), run]);
   }
-  const released = await releasedReceiptBranches(root, protection, runsByBranch, heads);
+  const released = await releasedReceiptBranches(root, protection, runsByBranch, heads, input.isActive);
   const receiptHeld = new Set([...protection.branches].filter((name) => !released.has(name)));
   const liveRun = (run: BranchOwner) => input.isActive(run.id) || !isFinished(run);
   const representative = (runs: BranchOwner[] | undefined): BranchOwner | undefined =>
@@ -719,7 +727,7 @@ async function stateKey(input: ClassifyInput): Promise<string> {
     git(input.root, ['worktree', 'list', '--porcelain']),
   ]);
   const runs = input.runs.map((r) => [
-    r.id, r.status, r.archived, r.branch, r.baseBranch, r.pullRequestUrl, r.title, r.endedWorker, input.isActive(r.id),
+    r.id, r.status, r.archived, r.branch, r.baseBranch, r.pullRequestUrl, r.title, r.endedWorker, r.parentRunId, r.untrustedDelegation, input.isActive(r.id),
   ]);
   return createHash('sha256')
     .update(JSON.stringify([refs.stdout, worktrees.stdout, input.configuredBase, input.currentBranch, input.hasRemote, runs]))

@@ -20,6 +20,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-claude.testkit.ts';
+import { openExecutionWorktree } from '../workflows/run/run-workspace.ts';
 import { waitForProduct } from '../workflows/run-fixture.testkit.ts';
 import type { WorkflowDef } from '../workflows/types.ts';
 import {
@@ -919,6 +920,134 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(failedPath.status).toBe('failed');
       expect(failedPath.error).toContain('worktree creation failed');
       expect(readFileSync(collidingFile, 'utf8')).toBe('preserve me\n');
+    });
+
+    it('degrades plain task to legacy unreceipted worktree when core.logAllRefUpdates=false (A1) and keeps started pre-E4 tasks receipt-free (A4)', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        // A1: core.logAllRefUpdates=false degrades cleanly to legacy unreceipted worktree and removes cleanly.
+        const noReflogRepo = mkdtempSync(join(tmpdir(), 'cez-s4-noreflog-'));
+        extraDirs.push(noReflogRepo);
+        git(noReflogRepo, 'init', '-q', '-b', 'main');
+        git(noReflogRepo, 'config', 'gc.auto', '0');
+        git(noReflogRepo, 'config', 'maintenance.auto', 'false');
+        writeFileSync(join(noReflogRepo, 'base.txt'), 'base\n');
+        git(noReflogRepo, 'add', '-A');
+        git(noReflogRepo, 'commit', '-q', '-m', 'base');
+        git(noReflogRepo, 'config', 'core.logAllRefUpdates', 'false');
+        const noReflogStore = RunStore.open(projectPaths(noReflogRepo).write);
+        try {
+          const mgr = createFixtureManager(noReflogStore, noReflogRepo);
+          const started = mgr.startRun(workflow, { task: 'mock:cezar-done no reflog' });
+          const settled = await waitUntilSettled(mgr, noReflogStore, started.id);
+          expect(settled.status).toBe('done');
+          expect(settled.worktreePath).toBeTruthy();
+          expect(settled.workspace).toBeUndefined();
+          expect(existsSync(join(noReflogRepo, '.git', 'cezar-owned-workspaces'))).toBe(false);
+          expect(warn).toHaveBeenCalledWith(expect.stringContaining('core.logAllRefUpdates is disabled'));
+          const removed = await removeTaskWorkspace(noReflogRepo, noReflogStore, settled.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
+          expect(removed).toMatchObject({ state: 'complete', remaining: [] });
+          expect(existsSync(settled.worktreePath!)).toBe(false);
+        } finally {
+          await drainFixtureManagers(noReflogRepo);
+          noReflogStore.close();
+        }
+
+        // A4: started pre-E4 task whose worktree was removed reattaches surviving branch via legacy createWorktree without forging a receipt.
+        const preE4Repo = mkdtempSync(join(tmpdir(), 'cez-s4-pree4-resume-'));
+        extraDirs.push(preE4Repo);
+        git(preE4Repo, 'init', '-q', '-b', 'main');
+        git(preE4Repo, 'config', 'gc.auto', '0');
+        git(preE4Repo, 'config', 'maintenance.auto', 'false');
+        writeFileSync(join(preE4Repo, 'base.txt'), 'base\n');
+        git(preE4Repo, 'add', '-A');
+        git(preE4Repo, 'commit', '-q', '-m', 'base');
+        const preE4Store = RunStore.open(projectPaths(preE4Repo).write);
+        try {
+          const rec = preE4Store.createRun({ title: 'started pre-e4', workflow: 's4-plain', task: 'work', steps: [] });
+          const survivingBranch = `cez/${rec.id.slice(0, 8)}`;
+          git(preE4Repo, 'branch', survivingBranch, 'main');
+          setRunStatus(preE4Store, rec.id, RUN_STATUS.done, {
+            startedAt: '2026-12-01T00:00:00.000Z', worktreePath: undefined, branch: undefined, workspace: undefined,
+          });
+          const preStart = preE4Store.getRun(rec.id)!;
+          const opened = await openExecutionWorktree(
+            preE4Store, preE4Repo, projectPaths(preE4Repo).write,
+            { runId: rec.id, startAt: 1 } as never,
+            { ownedRun: preStart } as never,
+            'main', undefined,
+          );
+          expect(opened.branch).toBe(survivingBranch);
+          expect(opened.workspace).toBeUndefined();
+          expect(existsSync(opened.path)).toBe(true);
+          expect(existsSync(join(preE4Repo, '.git', 'cezar-owned-workspaces'))).toBe(false);
+        } finally {
+          preE4Store.close();
+        }
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('persists workspace intent before materializing (A2), recovers crash-interrupted rematerialize on Continue (B3/B4), and refuses Continue after Remove worktree (C)', async () => {
+      const baseSha = git(root, 'rev-parse', 'HEAD');
+      const manager = createFixtureManager(store, root);
+
+      // A2: openExecutionWorktree persists baselineSha + resourceId before step-loop writes worktreePath,
+      // so a crash between receipt write and step-loop update is removable via DELETE and reopenable via verifyOwnedWorkspace.
+      const crashRec = store.createRun({ title: 'a2-crash', workflow: 's4-plain', task: 'work', steps: [] });
+      const opened = await openExecutionWorktree(
+        store, root, projectPaths(root).write,
+        { runId: crashRec.id, startAt: 0 } as never,
+        { ownedRun: crashRec } as never,
+        'main', undefined,
+      );
+      const afterOpen = store.getRun(crashRec.id)!;
+      expect(afterOpen.worktreePath).toBeUndefined();
+      expect(afterOpen.workspace).toEqual({
+        kind: 'owned', resourceId: opened.workspace!.resourceId, path: opened.path, branch: opened.branch, baselineSha: baseSha,
+      });
+      // Reopen recovers via verifyOwnedWorkspace rather than failing with "receipt exists".
+      const reopened = await openExecutionWorktree(
+        store, root, projectPaths(root).write,
+        { runId: crashRec.id, startAt: 0 } as never,
+        { ownedRun: afterOpen } as never,
+        'main', undefined,
+      );
+      expect(reopened.path).toBe(opened.path);
+      // DELETE resolves it as receipted-owned and removes worktree + branch cleanly.
+      const deletedA2 = await removeTaskWorkspace(root, store, crashRec.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
+      expect(deletedA2).toMatchObject({ state: 'complete', remaining: [] });
+      expect(existsSync(opened.path)).toBe(false);
+
+      // B3 & B4: Continue recovers a crash right after git worktree add (no marker, receipt still reclaimedAt)
+      // AND clears a stale worktreeReclaimedAt when verification passes on a receipt without reclaimedAt.
+      const started = manager.startRun(workflow, { task: 'mock:cezar-done b3 b4 c' });
+      const run = await waitUntilSettled(manager, store, started.id);
+      const owned = await verifyOwnedWorkspace(root, run);
+      expect(await reclaimWorktree(root, store, store.getRun(run.id)!, { home })).toEqual(expect.any(String));
+      // Simulate crash right after git worktree add (B3).
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      expect(manager.continueRun(run.id, { text: 'mock:cezar-done recover b3' })).toMatchObject({ ok: true });
+      const afterB3 = await waitUntilSettled(manager, store, run.id, 2);
+      expect(afterB3.status).toBe('done');
+      expect(afterB3.worktreeReclaimedAt).toBeUndefined();
+      expect(await verifyOwnedWorkspace(root, afterB3)).toEqual(owned);
+
+      // Simulate crash after receipt replace cleared reclaimedAt, leaving stale worktreeReclaimedAt on the run (B4).
+      store.updateRun(run.id, { worktreeReclaimedAt: '2026-12-03T12:30:00.000Z' });
+      expect(manager.continueRun(run.id, { text: 'mock:cezar-done recover b4' })).toMatchObject({ ok: true });
+      const afterB4 = await waitUntilSettled(manager, store, run.id, 3);
+      expect(afterB4.status).toBe('done');
+      expect(afterB4.worktreeReclaimedAt).toBeUndefined();
+
+      // C: Continue after a successful Remove worktree fails closed with the removal-specific message.
+      const rmRes = await removeTaskWorkspace(root, store, run.id, removeOpts({ captureResult: true, recordSurvives: true }));
+      expect(rmRes).toMatchObject({ state: 'complete', remaining: [] });
+      expect(manager.continueRun(run.id, { text: 'mock:cezar-done after remove' })).toMatchObject({ ok: true });
+      const afterRemove = await waitUntilSettled(manager, store, run.id, 4);
+      expect(afterRemove.status).toBe('failed');
+      expect(afterRemove.error).toBe("the task's worktree was removed; Continue is not possible");
     });
   });
 });

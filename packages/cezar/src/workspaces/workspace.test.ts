@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { createWorktree, ownedCleanupProtection } from '../git-worktree.ts';
 import { autosaveCommit } from '../autosave-commit.ts';
-import { createOwnedWorkspace, ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, rematerializeOwnedWorkspace, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
+import { createOwnedWorkspace, deletePlainWorkspaceReceipts, ensureOwnedWorkspace, plainReceiptReflogReadable, planOwnedWorkspace, readOwnedDiff, rematerializeOwnedWorkspace, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
 import { liveGitDir } from './workspace-git.ts';
 import { readIdentityFile, readReceipt } from './workspace-record.ts';
 import { removeOwnedWorkspace } from './workspace-removal.ts';
@@ -299,6 +299,121 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       expect((await lstat(loc)).ino).not.toBe(beforeIno);
       expect(await readFile(join(owned.path, 'saved.txt'), 'utf8')).toBe('kept across reclaim\n');
       expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('detects unreadable plain reflogs (core.logAllRefUpdates=false and reftable config) and rolls back on proof failure (A1)', async () => {
+    const { root, second } = await fixture();
+    expect(await plainReceiptReflogReadable(root)).toEqual({ ok: true });
+
+    git(root, 'config', 'core.logAllRefUpdates', 'false');
+    expect(await plainReceiptReflogReadable(root)).toEqual({ ok: false, reason: 'core.logAllRefUpdates is disabled' });
+
+    const runId = randomUUID();
+    const intent = await planOwnedWorkspace(root, runId, second);
+    // rollbackOnProofFailure removes both the newly created checkout and branch when branchLog fails.
+    await expect(createOwnedWorkspace(root, runId, second, intent, {
+      addTimeoutMs: null, retryFreshAdd: false, rollbackOnProofFailure: true,
+    })).rejects.toThrow();
+    expect(existsSync(intent.path)).toBe(false);
+    expect(git(root, 'branch', '--list', intent.branch)).toBe('');
+
+    git(root, 'config', '--unset', 'core.logAllRefUpdates');
+    git(root, 'config', 'extensions.refStorage', 'reftable');
+    expect(await plainReceiptReflogReadable(root)).toEqual({ ok: false, reason: 'ref storage format is "reftable" (not files)' });
+  });
+
+  it('recovers crash-interrupted rematerialize after git worktree add before marker or receipt replace, and refuses foreign paths (B3)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const rec = store.createRun({ title: 'crash remat', workflow: 'quick-task', task: 'work', steps: [] });
+      const planned = rec.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const owned = await createOwnedWorkspace(root, rec.id, second, {
+        ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(rec.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      const stamp = '2026-12-03T12:20:00.000Z';
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      store.updateRun(rec.id, { worktreeReclaimedAt: stamp });
+      const loc = receiptPath(root, owned);
+
+      // 1. Crash right after git worktree add (checkout exists on cez/<id8>, no marker yet, receipt still reclaimedAt).
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      const gitDir1 = await liveGitDir(root, owned);
+      expect(await readIdentityFile(join(gitDir1, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
+      expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
+      expect((await readReceipt(loc))?.gitDir).toBe(gitDir1);
+
+      // 2. Crash after marker write but before atomic receipt replace (marker exists, receipt still reclaimedAt with old gitDir).
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      const gitDir2 = await liveGitDir(root, owned);
+      await writeFile(join(gitDir2, 'cezar-owned-resource'), owned.resourceId, { mode: 0o600 });
+      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
+      expect((await readReceipt(loc))?.gitDir).toBe(gitDir2);
+
+      // 3. Negative: an unregistered foreign directory at workspace.path while receipt is reclaimed fails closed.
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      await mkdir(owned.path, { recursive: true });
+      await writeFile(join(owned.path, 'foreign.txt'), 'foreign\n');
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/already exists/);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('drops prune protection after verified cleanup and deletes plain receipts without touching worker receipts (B2)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const workerId = randomUUID();
+      const workerWs = await createOwnedWorkspace(root, workerId, second);
+      const workerRec = store.createRun({ title: 'worker', workflow: 'quick-task', task: 'w', steps: [] });
+      store.updateRun(workerRec.id, {
+        delegation: {
+          role: 'worker', parentRunId: randomUUID(), permissions: [],
+          workspace: { ...workerWs, ownerRunId: workerRec.id },
+        },
+        workspace: { kind: 'owned', resourceId: workerWs.resourceId, path: workerWs.path, branch: workerWs.branch, baselineSha: second },
+      });
+      // Active uncleaned checkout holds prune protection via live admin marker.
+      expect((await ownedCleanupProtection(root)).pruneProtected).toBe(true);
+      expect((await removeOwnedWorkspace(root, workerWs)).state).toBe('complete');
+      // After verified cleanup (phase: complete) and no live marker, pruneProtected clears so legacy prunes can run.
+      expect((await ownedCleanupProtection(root)).pruneProtected).toBe(false);
+      // Worker receipt is retained even if deletePlainWorkspaceReceipts is called.
+      await deletePlainWorkspaceReceipts(root, store.getRun(workerRec.id)!);
+      expect(existsSync(receiptPath(root, workerWs))).toBe(true);
+
+      // Plain task receipt + cleanup checkpoint are deleted by deletePlainWorkspaceReceipts only after phase === 'complete'.
+      const plain = store.createRun({ title: 'plain-del', workflow: 'quick-task', task: 'p', steps: [] });
+      const planned = plain.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const plainWs = await createOwnedWorkspace(root, plain.id, second, {
+        ownerRunId: plain.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(plain.id, {
+        worktreePath: plainWs.path, branch: plainWs.branch,
+        workspace: { kind: 'owned', resourceId: plainWs.resourceId, path: plainWs.path, branch: plainWs.branch, baselineSha: second },
+      });
+      await deletePlainWorkspaceReceipts(root, store.getRun(plain.id)!);
+      expect(existsSync(receiptPath(root, plainWs))).toBe(true);
+      expect((await removeOwnedWorkspace(root, plainWs)).state).toBe('complete');
+      await deletePlainWorkspaceReceipts(root, store.getRun(plain.id)!);
+      expect(existsSync(receiptPath(root, plainWs))).toBe(false);
+      expect(existsSync(receiptPath(root, plainWs).replace(/\.json$/, '.cleanup.json'))).toBe(false);
     } finally {
       store.close();
     }

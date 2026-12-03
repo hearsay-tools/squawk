@@ -10,7 +10,9 @@ import { getRepoInfo } from '../../core/git.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { recordedDirectory } from '../../runs/shared-hosts.ts';
 import { isUuid } from '../../workspaces/task-removal.ts';
-import { createOwnedWorkspace, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { entryExists } from '../../workspaces/entry-exists.ts';
+import { createOwnedWorkspace, plainReceiptReflogReadable, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { receiptLocation } from '../../workspaces/workspace-record.ts';
 import { checkedGit } from '../../workspaces/workspace-git.ts';
 import type { Execution, ExecutionLaunch, WorkerDelegationRecord } from './types.ts';
 import { requireWorkerWorkspaces, type WorkerWorkspaceOpened, type WorkerWorkspacePort } from './worker-workspace-port.ts';
@@ -120,44 +122,72 @@ async function assertRegisteredBranch(repoRoot: string, worktreePath: string, ex
   throw new Error('Owned workspace registration missing');
 }
 
-async function openPlainOwnedWorktree(
+async function reopenPlainOwnedWorktree(
+  repoRoot: string,
+  run: RunRecord,
+  workspace: OwnedTaskWorkspace & { baselineSha: string },
+): Promise<ExecutionWorktreeOpened | undefined> {
+  const intent: OwnedWorkerWorkspace = {
+    ownerRunId: run.id,
+    resourceId: workspace.resourceId,
+    kind: 'owned-isolated',
+    path: workspace.path,
+    branch: workspace.branch,
+    baselineSha: workspace.baselineSha,
+  };
+  if (!run.worktreePath && !await entryExists(await receiptLocation(repoRoot, intent))) {
+    return undefined;
+  }
+  const verified = await verifyOwnedWorkspace(repoRoot, run);
+  await assertRegisteredBranch(repoRoot, verified.path, verified.branch);
+  return {
+    path: verified.path,
+    branch: verified.branch,
+    baseBranch: run.baseBranch ?? verified.baselineSha,
+    workspace,
+  };
+}
+
+async function materializePlainOwnedWorktree(
+  store: RunStore,
   repoRoot: string,
   runId: string,
   run: RunRecord,
   base: string,
 ): Promise<ExecutionWorktreeOpened> {
-  if (run.delegation?.role === 'invalid') throw new Error('Missing worker ownership');
-  if (run.workspaceRemoval) throw new Error('Workspace removal has begun');
-  if (run.workspace?.kind === 'owned' && run.workspace.baselineSha !== undefined) {
-    const verified = await verifyOwnedWorkspace(repoRoot, run);
-    await assertRegisteredBranch(repoRoot, verified.path, verified.branch);
-    return {
-      path: verified.path,
-      branch: verified.branch,
-      baseBranch: run.baseBranch ?? verified.baselineSha,
-      workspace: run.workspace,
-    };
-  }
   const baseRef = !base || base === 'HEAD' ? 'HEAD' : base;
   if (!isSafeGitRef(baseRef)) throw new Error(`refusing option-like base ref: ${baseRef}`);
-  const baselineSha = ownedWorkspaceSchema.shape.baselineSha.parse(
+  const planned = run.workspace?.kind === 'owned' ? run.workspace : undefined;
+  const baselineSha = planned?.baselineSha ?? ownedWorkspaceSchema.shape.baselineSha.parse(
     await checkedGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`]),
   );
   const root = await realpath(repoRoot);
-  const planned = run.workspace?.kind === 'owned' ? run.workspace : undefined;
-  const intent: OwnedWorkerWorkspace = {
-    ownerRunId: runId,
+  const plannedWorkspace: OwnedTaskWorkspace = {
+    kind: 'owned',
     resourceId: planned?.resourceId ?? randomUUID(),
-    kind: 'owned-isolated',
     path: worktreePathFor(root, runId),
     branch: planned?.branch ?? branchFor(runId),
     baselineSha,
   };
-  const created = await createOwnedWorkspace(repoRoot, runId, baselineSha, intent);
+  const baseBranch = run.baseBranch ?? (baseRef === 'HEAD' ? baselineSha : baseRef);
+  store.updateRun(runId, { workspace: plannedWorkspace, baseBranch });
+  const intent: OwnedWorkerWorkspace = {
+    ownerRunId: runId,
+    resourceId: plannedWorkspace.resourceId,
+    kind: 'owned-isolated',
+    path: plannedWorkspace.path,
+    branch: plannedWorkspace.branch,
+    baselineSha,
+  };
+  const created = await createOwnedWorkspace(repoRoot, runId, baselineSha, intent, {
+    addTimeoutMs: null,
+    retryFreshAdd: false,
+    rollbackOnProofFailure: true,
+  });
   return {
     path: created.path,
     branch: created.branch,
-    baseBranch: baseRef === 'HEAD' ? baselineSha : baseRef,
+    baseBranch,
     workspace: {
       kind: 'owned',
       resourceId: created.resourceId,
@@ -168,9 +198,31 @@ async function openPlainOwnedWorktree(
   };
 }
 
+async function openPlainOwnedWorktree(
+  store: RunStore,
+  repoRoot: string,
+  runId: string,
+  run: RunRecord,
+  base: string,
+): Promise<ExecutionWorktreeOpened> {
+  if (run.delegation?.role === 'invalid') throw new Error('Missing worker ownership');
+  if (run.workspaceRemoval) throw new Error('Workspace removal has begun');
+  if (run.workspace?.kind === 'owned' && run.workspace.baselineSha !== undefined) {
+    const reopened = await reopenPlainOwnedWorktree(repoRoot, run, { ...run.workspace, baselineSha: run.workspace.baselineSha });
+    if (reopened) return reopened;
+  }
+  const reflog = await plainReceiptReflogReadable(repoRoot);
+  if (!reflog.ok) {
+    console.warn(`[hsq] run ${runId}: ownership receipt unavailable (${reflog.reason}); falling back to legacy unreceipted worktree`);
+    store.updateRun(runId, { workspace: undefined });
+    return createWorktree(repoRoot, runId, base);
+  }
+  return materializePlainOwnedWorktree(store, repoRoot, runId, run, base);
+}
+
 /** The task's worktree: an owned worker's verified workspace, a receipted plain `owned` workspace,
- *  or (for pre-E4 plain tasks with an existing worktree) the legacy worktree path without forging a
- *  receipt. A worker never gets an ordinary task worktree: without a registered port its launch throws. */
+ *  or (for pre-E4 plain tasks that already started or materialized a worktree) the legacy worktree
+ *  path without forging a receipt. A worker never gets an ordinary task worktree. */
 export async function openExecutionWorktree(
   store: RunStore,
   repoRoot: string,
@@ -181,7 +233,8 @@ export async function openExecutionWorktree(
   workspaces: WorkerWorkspacePort | undefined,
 ): Promise<ExecutionWorktreeOpened> {
   const { runId, startAt } = execution;
-  const run = launch.ownedRun ?? store.getRun(runId);
+  const preStart = launch.ownedRun ?? store.getRun(runId);
+  const run = store.getRun(runId) ?? launch.ownedRun;
   const delegation = run?.delegation;
   if (delegation?.role === 'worker') {
     return requireWorkerWorkspaces(workspaces).openForLaunch({
@@ -189,10 +242,11 @@ export async function openExecutionWorktree(
       parentCwd: parentCwd(store, repoRoot, delegation), firstLaunch: startAt === 0,
     });
   }
-  // Pre-E4 plain tasks that already materialized a worktree (no `workspace` field) keep legacy
-  // behavior and never receive a forged retroactive receipt (E4 Decision 2).
-  if (!run || (!run.workspace && (run.worktreePath || run.branch || run.worktreeReclaimedAt || !isUuid(runId)))) {
+  // Pre-E4 plain tasks (no `workspace` field) that already started or materialized a worktree
+  // keep legacy behavior and never receive a forged retroactive receipt (E4 Decision 2).
+  const alreadyStarted = startAt > 0 || preStart?.startedAt !== undefined || (preStart !== undefined && preStart.status !== 'queued');
+  if (!run || (!run.workspace && (alreadyStarted || run.worktreePath || run.branch || run.worktreeReclaimedAt || !isUuid(runId)))) {
     return createWorktree(repoRoot, runId, base);
   }
-  return openPlainOwnedWorktree(repoRoot, runId, run, base);
+  return openPlainOwnedWorktree(store, repoRoot, runId, run, base);
 }

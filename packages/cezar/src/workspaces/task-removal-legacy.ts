@@ -155,7 +155,7 @@ async function pruneAndDeleteLegacyBranch(
   return withWorktreeMutation(repoRoot, async mutationGit => {
     assertCurrent?.();
     const protection = await ownedCleanupProtection(repoRoot);
-    if (pruneWorktrees && !protection.uncertain && protection.paths.size === 0) {
+    if (pruneWorktrees && !protection.uncertain && !protection.pruneProtected) {
       await mutationGit(repoRoot, ['worktree', 'prune'], LEGACY_BRANCH_GIT_TIMEOUT_MS);
     }
     if (!branch) return undefined;

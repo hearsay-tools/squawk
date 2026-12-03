@@ -97,11 +97,12 @@ export async function createWorktree(
   repoRoot: string,
   runId: string,
   baseBranch: string,
-  options: { freshOnly?: boolean; addTimeoutMs?: number } = {},
+  options: { freshOnly?: boolean; addTimeoutMs?: number | null; retryFreshAdd?: boolean } = {},
 ): Promise<WorktreeInfo> {
   // A worker's worktree waits longer when the queue is long: it is made in the background, so a
   // queue under load delays the worker instead of failing it (hearsay-tools/squawk#3817).
-  return withWorktreeMutation(repoRoot, git => createWorktreeLocked(repoRoot, runId, baseBranch, options, git), options.freshOnly
+  const workerAdd = options.freshOnly && options.retryFreshAdd !== false;
+  return withWorktreeMutation(repoRoot, git => createWorktreeLocked(repoRoot, runId, baseBranch, options, git), workerAdd
     ? { perClaimMs: WORKER_SPAWN_WAIT_PER_CLAIM_MS, label: { operation: 'worker-spawn', owner: runId } }
     : { label: { operation: 'task-worktree-create', owner: runId } });
 }
@@ -127,7 +128,8 @@ async function resolveWorktreeBase(
 }
 
 async function createFreshOwnedWorktree(
-  repoRoot: string, base: string, branch: string, absolutePath: string, branchRef: string, git: WorktreeGit, addTimeoutMs: number,
+  repoRoot: string, base: string, branch: string, absolutePath: string, branchRef: string, git: WorktreeGit,
+  addTimeoutMs: number | undefined, attempts: number,
 ): Promise<WorktreeInfo> {
   // Owned workers cannot inherit the legacy adoption/prune behavior. Even a stale
   // registration or an empty directory is a collision, not proof of ownership.
@@ -151,7 +153,7 @@ async function createFreshOwnedWorktree(
   if (!resolved.ok) throw new Error(`cannot resolve worktree base ${base}: ${resolved.stderr.trim()}`);
   const baseSha = resolved.stdout.trim();
   let failure = '';
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     // Reserve the previously absent path exclusively; Git accepts our empty directory.
     await mkdir(absolutePath);
     // --quiet: without it, git's stderr is its checkout progress, not the reason it failed.
@@ -171,9 +173,9 @@ async function createFreshOwnedWorktree(
 /** The bound on one `git worktree add` of a worker's worktree; a large checkout on a loaded host takes a while. */
 export const OWNED_WORKTREE_ADD_TIMEOUT_MS = 120_000;
 
-function worktreeAddFailure(result: WorktreeGitResult, timeoutMs: number): string {
+function worktreeAddFailure(result: WorktreeGitResult, timeoutMs: number | undefined): string {
   const stderr = result.stderr.trim();
-  if (result.timedOut) return `timed out after ${timeoutMs / 1000} s${stderr ? `: ${stderr.slice(-500)}` : ''}`;
+  if (result.timedOut && timeoutMs !== undefined) return `timed out after ${timeoutMs / 1000} s${stderr ? `: ${stderr.slice(-500)}` : ''}`;
   return stderr.slice(-2000) || 'git exited without an error message';
 }
 
@@ -262,7 +264,7 @@ async function attachExistingTaskBranch(
 
 async function createWorktreeLocked(
   repoRoot: string, runId: string, baseBranch: string,
-  options: { freshOnly?: boolean; addTimeoutMs?: number }, git: WorktreeGit,
+  options: { freshOnly?: boolean; addTimeoutMs?: number | null; retryFreshAdd?: boolean }, git: WorktreeGit,
 ): Promise<WorktreeInfo> {
   const base = await resolveWorktreeBase(repoRoot, baseBranch, git);
   const branch = branchFor(runId);
@@ -270,14 +272,16 @@ async function createWorktreeLocked(
   const branchRef = `refs/heads/${branch}`;
 
   if (options.freshOnly) {
-    return createFreshOwnedWorktree(repoRoot, base, branch, absolutePath, branchRef, git, options.addTimeoutMs ?? OWNED_WORKTREE_ADD_TIMEOUT_MS);
+    const addTimeoutMs = options.addTimeoutMs === null ? undefined : (options.addTimeoutMs ?? OWNED_WORKTREE_ADD_TIMEOUT_MS);
+    const attempts = options.retryFreshAdd === false ? 1 : 2;
+    return createFreshOwnedWorktree(repoRoot, base, branch, absolutePath, branchRef, git, addTimeoutMs, attempts);
   }
 
   const protection = await ownedCleanupProtection(repoRoot);
   if (protection.uncertain || protection.paths.has(absolutePath) || protection.branches.has(branch)) throw new Error('Owned worktree requires verified provisioning');
   // A missing directory can leave stale administrative metadata behind.
   // Prune first so the checks below describe the filesystem as it exists now.
-  if (protection.paths.size === 0) await git(repoRoot, ['worktree', 'prune']);
+  if (!protection.pruneProtected) await git(repoRoot, ['worktree', 'prune']);
   const canonicalTarget = canonicalPath(absolutePath);
   let registered = await registeredWorktrees(repoRoot);
   const atPath = registered.find((item) => canonicalPath(item.path) === canonicalTarget);
@@ -331,13 +335,54 @@ export function worktreeSizeBytes(path: string): Promise<number | null> {
 }
 
 type OwnedCleanupSets = { paths: Set<string>; branches: Set<string> };
+type CachedOwnedReceipt = {
+  key: string; path: string; branch: string; resourceId: string; ownerRunId: string;
+  isCleanup: boolean; complete: boolean; reclaimed: boolean;
+};
+type CollectedReceipts = {
+  uncertain: boolean;
+  cleanedIds: Set<string>;
+  receipts: Array<{ resourceId: string; ownerRunId: string; reclaimed: boolean }>;
+};
 
-const ownedReceiptCache = new Map<string, { key: string; path: string; branch: string }>();
+const ownedReceiptCache = new Map<string, CachedOwnedReceipt>();
 function ownedReceiptKey(info: Stats): string {
   return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(':');
 }
 
-async function collectOwnedReceipts(receipts: string, sets: OwnedCleanupSets): Promise<boolean> {
+async function readCachedOwnedReceipt(path: string, entry: string): Promise<CachedOwnedReceipt | undefined> {
+  const info = await lstat(path);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 16_384) return undefined;
+  const key = ownedReceiptKey(info);
+  const cached = ownedReceiptCache.get(path);
+  if (cached?.key === key) return cached;
+  ownedReceiptCache.delete(path);
+  const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
+  if (!raw || typeof raw !== 'object' || !('workspace' in raw)) return undefined;
+  const parsed = ownedWorkspaceSchema.safeParse(raw.workspace);
+  if (!parsed.success) return undefined;
+  const workspace = parsed.data;
+  if (workspace.branch !== branchFor(workspace.ownerRunId) ||
+      !['cezar', 'squawk'].some(name => workspace.path.endsWith(join('.ai', name, 'worktrees', workspace.ownerRunId))) ||
+      entry.replace(/(?:\.cleanup)?\.json$/, '') !== workspace.resourceId) return undefined;
+  const isCleanup = entry.endsWith('.cleanup.json');
+  const record = raw as { phase?: unknown; reclaimedAt?: unknown };
+  const item: CachedOwnedReceipt = {
+    key, path: workspace.path, branch: workspace.branch, resourceId: workspace.resourceId,
+    ownerRunId: workspace.ownerRunId, isCleanup,
+    complete: isCleanup && record.phase === 'complete',
+    reclaimed: !isCleanup && typeof record.reclaimedAt === 'string',
+  };
+  if (key === ownedReceiptKey(await lstat(path))) {
+    if (ownedReceiptCache.size >= 20_000) ownedReceiptCache.delete(ownedReceiptCache.keys().next().value!);
+    ownedReceiptCache.set(path, item);
+  }
+  return item;
+}
+
+async function collectOwnedReceipts(receipts: string, sets: OwnedCleanupSets): Promise<CollectedReceipts> {
+  const cleanedIds = new Set<string>();
+  const collected: CollectedReceipts['receipts'] = [];
   const entries = await readdir(receipts).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []; throw error;
   });
@@ -345,31 +390,18 @@ async function collectOwnedReceipts(receipts: string, sets: OwnedCleanupSets): P
   for (const path of ownedReceiptCache.keys()) if (dirname(path) === receipts && !present.has(path)) ownedReceiptCache.delete(path);
   for (const entry of entries) {
     if (!entry.endsWith('.json')) continue;
-    const path = join(receipts, entry); const info = await lstat(path);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 16_384) return true;
-    const key = ownedReceiptKey(info);
-    const cached = ownedReceiptCache.get(path);
-    if (cached?.key === key) { sets.paths.add(cached.path); sets.branches.add(cached.branch); continue; }
-    ownedReceiptCache.delete(path);
-    const receipt: unknown = JSON.parse(await readFile(path, 'utf8'));
-    if (!receipt || typeof receipt !== 'object' || !('workspace' in receipt)) return true;
-    const parsed = ownedWorkspaceSchema.safeParse(receipt.workspace);
-    if (!parsed.success) return true;
-    const workspace = parsed.data;
-    if (workspace.branch !== branchFor(workspace.ownerRunId) ||
-        !['cezar', 'squawk'].some(name => workspace.path.endsWith(join('.ai', name, 'worktrees', workspace.ownerRunId))) ||
-        entry.replace(/(?:\.cleanup)?\.json$/, '') !== workspace.resourceId) return true;
-    if (key === ownedReceiptKey(await lstat(path))) {
-      if (ownedReceiptCache.size >= 20_000) ownedReceiptCache.delete(ownedReceiptCache.keys().next().value!);
-      ownedReceiptCache.set(path, { key, path: workspace.path, branch: workspace.branch });
-    }
-    sets.paths.add(workspace.path); sets.branches.add(workspace.branch);
+    const item = await readCachedOwnedReceipt(join(receipts, entry), entry);
+    if (!item) return { uncertain: true, cleanedIds, receipts: collected };
+    sets.paths.add(item.path); sets.branches.add(item.branch);
+    if (item.complete) cleanedIds.add(item.resourceId);
+    else if (!item.isCleanup) collected.push({ resourceId: item.resourceId, ownerRunId: item.ownerRunId, reclaimed: item.reclaimed });
   }
-  return false;
+  return { uncertain: false, cleanedIds, receipts: collected };
 }
 
-/** A provisioning crash can leave the administrative marker before its receipt. */
-async function collectOwnedAdminMarkers(root: string, sets: OwnedCleanupSets): Promise<void> {
+/** A provisioning crash can leave the administrative marker before its receipt. Returns whether any live marker exists. */
+async function collectOwnedAdminMarkers(root: string, sets: OwnedCleanupSets): Promise<boolean> {
+  let hasMarker = false;
   const admins = await readdir(join(root, 'worktrees')).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []; throw error;
   });
@@ -379,30 +411,40 @@ async function collectOwnedAdminMarkers(root: string, sets: OwnedCleanupSets): P
       if (error.code === 'ENOENT') return undefined; throw error;
     });
     if (marker) {
+      hasMarker = true;
       sets.paths.add(dirname((await readFile(join(dir, 'gitdir'), 'utf8')).trim()));
       const head = (await readFile(join(dir, 'HEAD'), 'utf8')).trim();
       if (head.startsWith('ref: refs/heads/')) sets.branches.add(head.slice('ref: refs/heads/'.length));
     }
   }
+  return hasMarker;
 }
 
 /** Ownership receipts survive a missing run index and a replaced directory.
  * Unreadable/malformed evidence disables generic deletion instead of granting it. */
-export async function ownedCleanupProtection(repoRoot: string): Promise<{ paths: Set<string>; branches: Set<string>; uncertain: boolean }> {
+export async function ownedCleanupProtection(
+  repoRoot: string,
+  options?: { activeRunIds?: ReadonlySet<string> },
+): Promise<{ paths: Set<string>; branches: Set<string>; uncertain: boolean; pruneProtected: boolean }> {
   const paths = new Set<string>(); const branches = new Set<string>();
   try {
     const common = await git(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    if (!common.ok) return { paths, branches, uncertain: true };
+    if (!common.ok) return { paths, branches, uncertain: true, pruneProtected: true };
     const root = common.stdout.trim();
     const receipts = join(root, 'cezar-owned-workspaces');
     const directory = await lstat(receipts).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return undefined; throw error;
     });
-    if (directory && (!directory.isDirectory() || directory.isSymbolicLink())) return { paths, branches, uncertain: true };
-    if (await collectOwnedReceipts(receipts, { paths, branches })) return { paths, branches, uncertain: true };
-    await collectOwnedAdminMarkers(root, { paths, branches });
-    return { paths, branches, uncertain: false };
-  } catch { return { paths, branches, uncertain: true }; }
+    if (directory && (!directory.isDirectory() || directory.isSymbolicLink())) return { paths, branches, uncertain: true, pruneProtected: true };
+    const collected = await collectOwnedReceipts(receipts, { paths, branches });
+    if (collected.uncertain) return { paths, branches, uncertain: true, pruneProtected: true };
+    const hasLiveMarker = await collectOwnedAdminMarkers(root, { paths, branches });
+    const activeIds = options?.activeRunIds;
+    const hasActiveUncleanedRow = activeIds !== undefined && collected.receipts.some(
+      r => !r.reclaimed && !collected.cleanedIds.has(r.resourceId) && activeIds.has(r.ownerRunId),
+    );
+    return { paths, branches, uncertain: false, pruneProtected: hasLiveMarker || hasActiveUncleanedRow };
+  } catch { return { paths, branches, uncertain: true, pruneProtected: true }; }
 }
 
 /** Remove a task worktree and optionally its branch. Best effort — never throws.
@@ -427,7 +469,7 @@ export async function removeWorktree(
   await withWorktreeMutation(repoRoot, git => removeWorktreeLocked(repoRoot, worktreePath, branch, opts, git), { label: { operation: 'task-worktree-remove', owner: basename(worktreePath) } }).catch(() => undefined);
 }
 
-type OwnedCleanupProtection = { paths: Set<string>; branches: Set<string>; uncertain: boolean };
+type OwnedCleanupProtection = { paths: Set<string>; branches: Set<string>; uncertain: boolean; pruneProtected: boolean };
 
 async function runBeforeWorktreeRemove(opts: RemoveWorktreeOptions | undefined): Promise<void> {
   await opts?.beforeRemove?.().catch(() => undefined);
@@ -556,7 +598,7 @@ async function removeCleanWorktree(
   await beforeRemove();
   const removed = await git(repoRoot, ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', worktreePath]);
   if (!removed.ok) return;
-  if (protection.paths.size === 0) await git(repoRoot, ['worktree', 'prune']);
+  if (!protection.pruneProtected) await git(repoRoot, ['worktree', 'prune']);
 }
 
 async function forceRemoveWorktree(
@@ -572,7 +614,7 @@ async function forceRemoveWorktree(
   // path recreated after that operation (possibly by another execution/controller).
   if (reclaimOwnedDirectory && protection.paths.has(worktreePath)) return;
   await removeTreeAllowingReadOnly(worktreePath);
-  if (protection.paths.size === 0) await git(repoRoot, ['worktree', 'prune']);
+  if (!protection.pruneProtected) await git(repoRoot, ['worktree', 'prune']);
   if (branch) await git(repoRoot, ['branch', '-D', branch]);
 }
 
@@ -761,9 +803,9 @@ export async function pruneOrphans(
 }
 
 async function pruneOrphansLocked(repoRoot: string, validIds: ReadonlySet<string>, git: WorktreeGit): Promise<string[]> {
-  const protection = await ownedCleanupProtection(repoRoot);
+  const protection = await ownedCleanupProtection(repoRoot, { activeRunIds: validIds });
   if (protection.uncertain) return [];
-  if (protection.paths.size === 0) await git(repoRoot, ['worktree', 'prune']);
+  if (!protection.pruneProtected) await git(repoRoot, ['worktree', 'prune']);
   let entries: Dirent[];
   try {
     entries = await readdir(join(projectPaths(repoRoot).write, 'worktrees'), { withFileTypes: true });

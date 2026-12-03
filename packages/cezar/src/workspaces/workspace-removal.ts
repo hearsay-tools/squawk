@@ -476,3 +476,22 @@ export async function rollBackAttachedWorktree(repoRoot: string, worktreePath: s
     await rmdir(worktreePath).catch(() => undefined);
   }
 }
+
+/** Undo a brand-new owned worktree and its new branch (only at `baselineSha`) when proof fails after creation. */
+export async function rollBackFreshOwnedWorktree(
+  repoRoot: string,
+  worktreePath: string,
+  branch: string,
+  baselineSha: string,
+  ownerRunId: string,
+): Promise<void> {
+  await withWorktreeMutation(repoRoot, async mutationGit => {
+    await rollBackAttachedWorktree(repoRoot, worktreePath, mutationGit).catch(() => undefined);
+    const branchRef = `refs/heads/${branch}`;
+    const refs = await mutationGit(repoRoot, ['--no-replace-objects', 'for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', branchRef], 30_000);
+    if (!refs.ok) return;
+    const entry = refs.stdout.split('\n').map(line => line.split('\0')).find(([ref]) => ref === branchRef);
+    if (!entry || entry[1]) return;
+    await mutationGit(repoRoot, ['update-ref', '--no-deref', '-d', branchRef, baselineSha], 30_000).catch(() => undefined);
+  }, { label: { operation: 'task-worktree-rollback', owner: ownerRunId } }).catch(() => undefined);
+}

@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { processStartToken } from '../core/process-stat.ts';
 import { createWorktree } from '../git-worktree.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
+import { receiptLocation } from '../workspaces/workspace-record.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
@@ -208,5 +210,33 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     const res = await apiRequest(app, `/api/v1/runs/${badId}`, { method: 'DELETE' });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toContain('could not be read');
+  });
+
+  it('DELETE /runs/:id removes plain owned receipt and cleanup checkpoint after verified deletion (B2)', async () => {
+    const baseSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+    const rec = store.createRun({ title: 'plain-receipted-del', workflow: 'quick-task', task: 'work', steps: [] });
+    const planned = rec.workspace!;
+    if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+    const owned = await createOwnedWorkspace(repoRoot, rec.id, baseSha, {
+      ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+      path: planned.path, branch: planned.branch, baselineSha: baseSha,
+    });
+    setRunStatus(store, rec.id, RUN_STATUS.done, {
+      finishedAt: '2026-12-01T10:00:00.000Z',
+      worktreePath: owned.path,
+      branch: owned.branch,
+      baseBranch: 'main',
+      workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: baseSha },
+    });
+    const loc = await receiptLocation(repoRoot, owned);
+    expect(existsSync(loc)).toBe(true);
+
+    const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ deleted: true });
+    expect(store.getRun(rec.id)).toBeUndefined();
+    expect(existsSync(owned.path)).toBe(false);
+    expect(existsSync(loc)).toBe(false);
+    expect(existsSync(loc.replace(/\.json$/, '.cleanup.json'))).toBe(false);
   });
 });

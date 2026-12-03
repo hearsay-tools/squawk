@@ -143,7 +143,8 @@ export async function rematerializeReclaimedWorktree(
   const run = store.getRun(runId);
   if (run?.delegation?.role === 'worker' || run?.delegation?.role === 'invalid') return false;
   if (run?.workspaceRemoval) return false;
-  if (!run?.worktreePath || !run.worktreeReclaimedAt || existsSync(run.worktreePath)) return false;
+  if (!run?.worktreePath || !run.worktreeReclaimedAt) return false;
+  if (!run.workspace && existsSync(run.worktreePath)) return false;
   try {
     if (run.workspace) {
       if (run.workspace.kind !== 'owned') return false;
