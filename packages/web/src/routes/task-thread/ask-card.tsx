@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
-import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -35,14 +36,22 @@ export type { FreeTextReplyRenderProps }
  *  to the Question tab), or the Question view (the view shows the context above the card). */
 export type AskCardSurface = 'transcript' | 'decision-zone' | 'question'
 
-/** The reply text a host keeps for the task (its composer draft), bound into `Write a reply`. */
+/** The reply a host keeps for the task (its composer draft), bound into `Write a reply`. */
 export interface AskReplyDraft {
   value: string
   onValueChange: (next: string) => void
   /** After a send succeeds: clear the sent text unless it changed meanwhile. The card may have
    *  unmounted by then, and the host's composer may hold newer text. */
   clearSent: (sent: string) => void
+  /** The attachments staged in the task's composer: the card's own reply field shows them and
+   *  sends them with the text (hearsay-tools/squawk#4711). */
+  attachments?: readonly PendingAttachment[] | undefined
+  onAttachmentsChange?: ((next: PendingAttachment[]) => void) | undefined
+  /** After a send succeeds: clear the attachments it carried unless they changed meanwhile. */
+  clearSentAttachments?: ((sent: readonly AttachmentInput[]) => void) | undefined
 }
+
+const NO_ATTACHMENTS: readonly PendingAttachment[] = []
 
 /** The fold of the pinned card: on a phone (hearsay-tools/squawk#4584), and on desktop beside the
  *  side pane's Question view (hearsay-tools/squawk#4711). The host owns the state. */
@@ -318,6 +327,9 @@ function usePendingAskState(
   const setFreeTextDraft = replyDraft?.onValueChange ?? setOwnFreeText
   const clearSentFreeText = replyDraft?.clearSent ?? (() => setOwnFreeText(''))
   useUnsentDraft(replyDraft === undefined && ownFreeText.trim() !== '')
+  const replyAttachments = replyDraft?.attachments ?? NO_ATTACHMENTS
+  const removeReplyAttachment = (index: number) =>
+    replyDraft?.onAttachmentsChange?.(replyAttachments.filter((_, item) => item !== index))
 
   const onCommentStep = stepped && stepIndex === commentStepIndex
   const oneTap =
@@ -346,8 +358,8 @@ function usePendingAskState(
   const hasOtherAnswer = questions.some((question, index) => !question.options || otherAnswers[index] !== undefined)
   const answeredCount = questions.filter((_, index) => questionAnswered(index, selections, otherAnswers)).length
   const allAnswered = answeredCount === questions.length
-  const deliver = async (text: string) => {
-    const error = await delivery.send(text)
+  const deliver = async (text: string, images?: AttachmentInput[]) => {
+    const error = await delivery.send(text, images)
     if (error === undefined) {
       clear()
       onAnswered?.()
@@ -359,8 +371,11 @@ function usePendingAskState(
   const sendFreeText = () => {
     const trimmed = freeTextDraft.trim()
     if (!trimmed) return
-    void deliver(trimmed).then((err) => {
-      if (err === undefined) clearSentFreeText(trimmed)
+    const images = replyAttachments.map(({ mediaType, data }) => ({ mediaType, data }))
+    void deliver(trimmed, images.length > 0 ? images : undefined).then((err) => {
+      if (err !== undefined) return
+      clearSentFreeText(trimmed)
+      if (images.length > 0) replyDraft?.clearSentAttachments?.(images)
     })
   }
 
@@ -368,7 +383,7 @@ function usePendingAskState(
     delivery, blocked, questions, stepped, commentStepIndex,
     mode, setMode, stepIndex, setStepIndex, selections, otherAnswers, setOtherAnswers,
     additionalComment, setAdditionalComment, singleCommentOpen, setSingleCommentOpen,
-    freeTextDraft, setFreeTextDraft,
+    freeTextDraft, setFreeTextDraft, replyAttachments, removeReplyAttachment,
     onCommentStep, oneTap, setQuestion, clearOtherAnswer, selectOther,
     hasOtherAnswer, answeredCount, allAnswered, deliver, sendAll, sendFreeText,
   }
@@ -388,6 +403,8 @@ function PendingAskBody({
       <AskFreeTextBody
         value={state.freeTextDraft}
         onValueChange={state.setFreeTextDraft}
+        attachments={state.replyAttachments}
+        onRemoveAttachment={state.removeReplyAttachment}
         disabled={disabled}
         renderFreeTextReply={renderFreeTextReply}
       />

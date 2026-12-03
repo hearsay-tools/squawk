@@ -240,6 +240,34 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     expect(body.images).toEqual([{ mediaType: 'image/png', data: btoa(String.fromCharCode(9, 9)) }])
   })
 
+  it('An attachment staged in Session\'s reply; then Show context: the view\'s reply shows it, sends it with the text, and clears it on success', async () => {
+    const run = taskRun()
+    serve(run, oneQuestion)
+    render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Write a reply' }))
+    const field = screen.getByRole('textbox', { name: 'Reply to the agent' })
+    fireEvent.change(field, { target: { value: 'Keep both rows' } })
+    const file = new File([new Uint8Array([9, 9])], 'rows.png', { type: 'image/png' })
+    fireEvent.paste(field, { clipboardData: { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } })
+    await screen.findByLabelText('Remove rows.png')
+    fireEvent.click(screen.getByRole('link', { name: /Show context/ }))
+    await waitFor(() => expect(view()).not.toBeNull())
+    expect(within(view()).getByLabelText('Remove rows.png')).toBeTruthy()
+    const send = within(view()).getByRole('button', { name: 'Send reply' })
+    await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(send)
+    await waitFor(() => expect(sentMessages()).toHaveLength(1))
+    const body = JSON.parse(String(sentMessages()[0]![1]!.body)) as { text: string; images?: { mediaType: string; data: string }[] }
+    expect(body.text).toContain('Keep both rows')
+    expect(body.images).toEqual([{ mediaType: 'image/png', data: btoa(String.fromCharCode(9, 9)) }])
+    // Sent: the view leaves for Session, whose composer (in the dock, hidden in Options mode) no
+    // longer holds the file or the text.
+    await waitFor(() => expect(where()).toBe('/tasks/r1'))
+    await waitFor(() => expect(dock().querySelector('textarea')).not.toBeNull())
+    expect(dock().querySelector('textarea')).toHaveProperty('value', '')
+    expect(screen.queryByLabelText('Remove rows.png')).toBeNull()
+  })
+
   it('A routed question waits: the Question view shows the context above the read-only RoutedAsk card, with no answer controls', async () => {
     const run = taskRun()
     serve(run, routed)

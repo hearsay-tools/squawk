@@ -158,7 +158,8 @@ function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'o
   browser.goto(`${baseUrl}${path(id)}`)
   browser.evaluate(`(() => {
     localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab');
-    localStorage.removeItem('cez.preview.pane-width.question');
+    // The Question pane takes the task's shared width: the task's saved entry, else the last width.
+    localStorage.removeItem('cez-preview-tasks'); localStorage.removeItem('cez.preview.pane-width');
     ${pane === 'on' ? `localStorage.setItem('cez-side-pane', 'on');` : ''}
   })()`)
   browser.goto(`${baseUrl}${path(id, tab)}`)

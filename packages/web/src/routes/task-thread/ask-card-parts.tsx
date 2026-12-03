@@ -3,6 +3,8 @@ import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixed
 import { ChevronDownIcon, ChevronUpIcon } from '@/components/design-icons'
 
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
+import type { PendingAttachment } from '@/components/composer/composer-attachments'
+import { ComposerThumbs } from '@/components/composer/composer-parts'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
@@ -356,11 +358,16 @@ export function AskCommentStep({
 export function AskFreeTextBody({
   value,
   onValueChange,
+  attachments = [],
+  onRemoveAttachment,
   disabled,
   renderFreeTextReply,
 }: {
   value: string
   onValueChange: (next: string) => void
+  /** The task composer's staged attachments: the reply sends them with the text. */
+  attachments?: readonly PendingAttachment[] | undefined
+  onRemoveAttachment?: ((index: number) => void) | undefined
   disabled: boolean
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
 }) {
@@ -386,6 +393,9 @@ export function AskFreeTextBody({
         onChange={(event) => onValueChange(event.target.value)}
         className="bg-card text-base md:text-[13px]"
       />
+      {attachments.length > 0 ? (
+        <ComposerThumbs images={attachments} readOnly={disabled} onRemove={(index) => onRemoveAttachment?.(index)} className="px-0 pbs-0" />
+      ) : null}
     </div>
   )
 }

@@ -100,7 +100,14 @@ function QuestionViewCard({
       projectId={projectId}
       surface="question"
       replyMode={allowReply}
-      replyDraft={allowReply ? { value: composerDraft.text, onValueChange: composerDraft.setText, clearSent: composerDraft.clearSent } : undefined}
+      replyDraft={allowReply ? {
+        value: composerDraft.text,
+        onValueChange: composerDraft.setText,
+        clearSent: composerDraft.clearSent,
+        attachments: composerDraft.attachments,
+        onAttachmentsChange: composerDraft.setAttachments,
+        clearSentAttachments: composerDraft.clearSentAttachments,
+      } : undefined}
       renderFreeTextReply={allowReply ? renderFreeTextReply : undefined}
       onShowOrigin={onShowOrigin}
       onStop={onStop}
