@@ -520,6 +520,16 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     expect(branchExists(root, branch)).toBe(false);
     // Successful remove-worktree clears workspaceRemoval so later scoped starts stay unblocked.
     expect(store.getRun(rec.id)?.workspaceRemoval).toBeUndefined();
+
+    // Absent legacy path skips global prune when a receipt-owned checkout exists (even if moved) and ignores preview release errors.
+    const movedOwned = await seedOwnedTask();
+    const ownedGitDir = (await liveGitDir(root, movedOwned.workspace))!;
+    rmSync(movedOwned.workspace.path, { recursive: true, force: true });
+    const absentRec = store.createRun({ title: 'absent-moved', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, absentRec.id, RUN_STATUS.done, { worktreePath: join('/nonexistent-moved', absentRec.id) });
+    const absentRes = await removeTaskWorkspace(root, store, absentRec.id, removeOpts({ previewHost: { release: async () => { throw new Error('preview stop failed'); } } }));
+    expect(absentRes).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(join(ownedGitDir, 'cezar-owned-resource'))).toBe(true);
   });
 
   it('fails closed on tampered receipt or symlinked ownership marker and preserves worktree', async () => {

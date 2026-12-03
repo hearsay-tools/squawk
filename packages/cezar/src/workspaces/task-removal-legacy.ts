@@ -143,11 +143,11 @@ async function pruneAndDeleteLegacyBranch(
   if (!pruneWorktrees && !branch) return undefined;
   return withWorktreeMutation(repoRoot, async mutationGit => {
     assertCurrent?.();
-    if (pruneWorktrees) {
+    const protection = await ownedCleanupProtection(repoRoot);
+    if (pruneWorktrees && !protection.uncertain && protection.paths.size === 0) {
       await mutationGit(repoRoot, ['worktree', 'prune'], LEGACY_BRANCH_GIT_TIMEOUT_MS);
     }
     if (!branch) return undefined;
-    const protection = await ownedCleanupProtection(repoRoot);
     if (protection.uncertain || protection.branches.has(branch)) {
       return `branch ${branch} is protected by an owned workspace receipt`;
     }
@@ -225,7 +225,7 @@ export async function removeLegacyOwned(
         },
       );
     } else {
-      if (target.path) await options.previewHost?.release(runId);
+      if (target.path) await options.previewHost?.release(runId).catch(() => undefined);
       branchError = await pruneAndDeleteLegacyBranch(
         repoRoot,
         removeBranch ? target.branch : undefined,
