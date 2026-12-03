@@ -369,6 +369,38 @@ describe('reclaim failure detail after release', () => {
     vi.mocked(inspectWorktreeReclaimBlocker).mockRejectedValueOnce(new Error('git failed'));
     expect(await reclaimCheckoutError(root, { ...baseRun, worktreePath: live })).toBe('the worktree directory could not be removed');
   });
+
+  it('reports running task processes when taskExecutions.scopes.empty returns false (E4 D5)', async () => {
+    vi.mocked(inspectWorktreeReclaimBlocker).mockClear();
+    const store = { taskExecutions: { scopes: { empty: vi.fn(() => false) } } };
+    expect(await reclaimCheckoutError(root, { ...baseRun, worktreePath: live }, store as never)).toBe(
+      'task processes are still running in this worktree — stop them or delete the task first',
+    );
+    expect(store.taskExecutions.scopes.empty).toHaveBeenCalledWith(baseRun.id);
+    expect(inspectWorktreeReclaimBlocker).not.toHaveBeenCalled();
+  });
+});
+
+describe('E4 S3 checkout rules (Decision 1 and pre-removal scope admission)', () => {
+  it('routes workspace.kind === project to repoRoot, never a removed pre-E4 worktree', () => {
+    const projectRun: RunRecord = { ...baseRun, workspace: { kind: 'project' } };
+    const removedLegacy: RunRecord = { ...baseRun, worktreePath: gone };
+    const projectHost = fakeHost({ ...states[5]!, run: projectRun });
+    const legacyHost = fakeHost({ ...states[6]!, run: removedLegacy });
+    expect(runCheckout(projectHost, baseRun.id, 'read', { directory: 'working-directory' })).toMatchObject({
+      run: projectRun,
+      directory: root,
+    });
+    expect(runCheckout(legacyHost, baseRun.id, 'read', { directory: 'working-directory' })).toEqual(noWorktree);
+  });
+
+  it('passes allowPopulatedPlainScope to canDeleteRun for worktree and record removal', () => {
+    const { host } = claimedHost(states[1]!);
+    admitClaimed(host, claimedRoutes[1]);
+    expect(host.store.retention.canDeleteRun).toHaveBeenLastCalledWith(baseRun.id, 'worktree', { allowPopulatedPlainScope: true });
+    admitClaimed(host, claimedRoutes[2]);
+    expect(host.store.retention.canDeleteRun).toHaveBeenLastCalledWith(baseRun.id, 'record', { allowPopulatedPlainScope: true });
+  });
 });
 
 describe('open checkout', () => {

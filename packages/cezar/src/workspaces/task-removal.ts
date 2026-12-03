@@ -195,9 +195,11 @@ function resolveTarget(run: RunRecord): RemovalTarget {
   return { kind: 'legacy-owned', path: run.worktreePath, branch: run.branch };
 }
 
-function targetResources(target: RemovalTarget, removeBranch: boolean): Array<'worktree' | 'branch'> {
-  if (target.kind === 'no-git' || target.kind === 'queued-owned') return [];
-  return removeBranch ? ['worktree', 'branch'] : ['worktree'];
+function initialResources(run: RunRecord, target: RemovalTarget, removeBranch: boolean): Array<'worktree' | 'branch'> {
+  if (run.delegation?.role === 'worker' && run.delegation.destroy?.remaining) {
+    return run.delegation.destroy.remaining.filter((item): item is 'worktree' | 'branch' => item === 'worktree' || item === 'branch');
+  }
+  return targetResources(target, removeBranch);
 }
 
 function readTaskProcessRecord(store: TaskRemovalStore, runId: string, generation: string) {
@@ -644,6 +646,11 @@ async function runPhase6And7(
   return applyPhase7State(ctx, currentRun, result, stamp, teardownWarning, gitCtx.onPostRemoval);
 }
 
+function targetResources(target: RemovalTarget, removeBranch: boolean): Array<'worktree' | 'branch'> {
+  if (target.kind === 'no-git' || target.kind === 'queued-owned') return [];
+  return removeBranch ? ['worktree', 'branch'] : ['worktree'];
+}
+
 async function runRemovalPhases(
   repoRoot: string,
   store: TaskRemovalStore,
@@ -658,7 +665,7 @@ async function runRemovalPhases(
   const run = options.checkRun ? options.checkRun() : store.getRun(runId);
   if (!run) return { runId, state: 'incomplete', remaining: [], error: 'not found' };
   const target = resolveTarget(run);
-  const resources = targetResources(target, removeBranch);
+  const resources = initialResources(run, target, removeBranch);
   const ctx: PhaseContext = {
     repoRoot, store, runId, run, isWorker: run.delegation?.role === 'worker', target, resources,
     removeBranch, recordSurvives, timeoutMs: options.terminationTimeoutMs ?? DEFAULT_TERMINATION_TIMEOUT_MS, options,

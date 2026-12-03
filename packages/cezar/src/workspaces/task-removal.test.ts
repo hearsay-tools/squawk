@@ -1,0 +1,622 @@
+// real-clock: tests drive real git worktrees and child processes without clock-dependent calendar math.
+import '../built-in-run-slots.testkit.ts';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { processStartToken } from '../core/process-stat.ts';
+import { createWorktree } from '../git-worktree.ts';
+import { Home } from '../home/home.ts';
+import { useTestHome } from '../home/test-home.testkit.ts';
+import { forgetLegacyRunIds, LEGACY_RUNS_FILE } from '../legacy-runs.ts';
+import { projectMovedMarker, projectPaths } from '../project-paths.ts';
+import { reclaimWorktree, rematerializeReclaimedWorktree } from '../runs/retention.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { RunStore, type RunRecord } from '../runs/store.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
+import {
+  recoverInterruptedReclaims,
+  removeTaskWorkspace,
+  serializeTaskRemoval,
+  taskRemovalLockKey,
+} from './task-removal.ts';
+import { createOwnedWorkspace } from './workspace.ts';
+import { liveGitDir } from './workspace-git.ts';
+import { readReceipt, receiptLocation } from './workspace-record.ts';
+import { WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
+
+const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', [...GIT_ID, ...args], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+function branchExists(root: string, branch: string): boolean {
+  try {
+    execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: root });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function spawnHoldProcess(): ChildProcess {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60_000)'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+  return child;
+}
+
+describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
+  let root: string;
+  let homeDir: string;
+  let home: Home;
+  let store: RunStore;
+  const savedHome = process.env.CEZ_HOME;
+  const liveChildren: ChildProcess[] = [];
+
+  beforeEach(() => {
+    setHostScope({ backend: 'groups', reason: 'task-removal-test' });
+    homeDir = mkdtempSync(join(tmpdir(), 'cez-tr-home-'));
+    home = Home.sandbox(homeDir);
+    useTestHome(home);
+    root = mkdtempSync(join(tmpdir(), 'cez-tr-repo-'));
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'config', 'gc.auto', '0');
+    git(root, 'config', 'maintenance.auto', 'false');
+    writeFileSync(join(root, 'base.txt'), 'base\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'base');
+    mkdirSync(join(root, '.ai', 'squawk'), { recursive: true });
+    store = RunStore.open(projectPaths(root).write);
+  });
+
+  afterEach(() => {
+    for (const child of liveChildren.splice(0)) {
+      if (child.pid && isPidAlive(child.pid)) {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+      }
+    }
+    vi.restoreAllMocks();
+    setHostScope(undefined);
+    store.close();
+    forgetLegacyRunIds(join(root, '.ai', 'squawk'));
+    useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
+    rmSync(root, { recursive: true, force: true });
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  async function seedOwnedTask(extra: Pick<RunRecord, 'delegation'> = {}) {
+    const baseSha = git(root, 'rev-parse', 'HEAD');
+    const run = store.createRun({ title: 'owned task', workflow: 'quick-task', task: 'work', steps: [] });
+    const workspace = await createOwnedWorkspace(root, run.id, baseSha);
+    setRunStatus(store, run.id, RUN_STATUS.done, {
+      finishedAt: '2026-12-01T10:00:00.000Z',
+      worktreePath: workspace.path,
+      branch: workspace.branch,
+      baseBranch: 'main',
+      workspace: {
+        kind: 'owned',
+        resourceId: workspace.resourceId,
+        path: workspace.path,
+        branch: workspace.branch,
+        baselineSha: workspace.baselineSha,
+      },
+      ...(extra.delegation ? { delegation: extra.delegation } : {}),
+    });
+    return { run: store.getRun(run.id)!, workspace, baseSha };
+  }
+
+  function sidecarsFor(dataDir: string, runId: string): string[] {
+    const runsDir = join(dataDir, 'runs');
+    if (!existsSync(runsDir)) return [];
+    return readdirSync(runsDir).filter(name =>
+      name === `${runId}.execution.json` ||
+      name === `${runId}.processes.json` ||
+      name === `${runId}.scope.json`,
+    );
+  }
+
+  it('serializes concurrent removals on task-remove:<projectId>:<runId>', async () => {
+    const key = taskRemovalLockKey('proj-1', 'run-1');
+    expect(key).toBe('task-remove:proj-1:run-1');
+    const order: string[] = [];
+    let releaseFirst!: () => void;
+    let markStarted!: () => void;
+    const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const firstStarted = new Promise<void>(resolve => { markStarted = resolve; });
+    const first = serializeTaskRemoval(key, async () => {
+      order.push('first:start');
+      markStarted();
+      await firstGate;
+      order.push('first:end');
+      return 1;
+    });
+    const second = serializeTaskRemoval(key, async () => {
+      order.push('second:start');
+      order.push('second:end');
+      return 2;
+    });
+    await firstStarted;
+    expect(order).toEqual(['first:start']);
+    releaseFirst();
+    expect(await Promise.all([first, second])).toEqual([1, 2]);
+    expect(order).toEqual(['first:start', 'first:end', 'second:start', 'second:end']);
+  });
+
+  it('handles queued owned without baselineSha, shared, and project without Git mutations', async () => {
+    const queued = store.createRun({ title: 'queued', workflow: 'quick-task', task: 'q', steps: [] });
+    setRunStatus(store, queued.id, RUN_STATUS.cancelled, {
+      workspace: { kind: 'owned', resourceId: randomUUID(), path: join(projectPaths(root).write, 'worktrees', queued.id), branch: `cez/${queued.id.slice(0, 8)}` },
+    });
+    const projectRun = store.createRun({ title: 'project', workflow: 'quick-task', task: 'p', steps: [] });
+    setRunStatus(store, projectRun.id, RUN_STATUS.done, { worktree: false, workspace: { kind: 'project' } });
+    const sharedRun = store.createRun({ title: 'shared', workflow: 'quick-task', task: 's', steps: [] });
+    setRunStatus(store, sharedRun.id, RUN_STATUS.done, {
+      workspace: { kind: 'shared', resourceId: randomUUID(), path: root, hostRunId: projectRun.id, baselineSha: git(root, 'rev-parse', 'HEAD') },
+    });
+
+    for (const run of [queued, projectRun, sharedRun]) {
+      const result = await removeTaskWorkspace(root, store, run.id, {
+        mode: 'remove',
+        home,
+        stopActive: false,
+        stopScope: true,
+        discardWork: true,
+        allowHeadOffTaskBranch: true,
+        removeBranch: true,
+      });
+      expect(result).toMatchObject({ runId: run.id, state: 'complete', remaining: [] });
+      expect(sidecarsFor(projectPaths(root).write, run.id)).toEqual([]);
+    }
+    expect(existsSync(join(root, 'base.txt'))).toBe(true);
+  });
+
+  it('refuses a live shared host (SHARED_HOST_REFUSAL) and keeps its worktree', async () => {
+    const { run: host, workspace } = await seedOwnedTask({
+      delegation: { role: 'root', permissions: ['spawn'], receipts: [] },
+    });
+    const child = store.createRun({ title: 'shared worker', workflow: 'quick-task', task: 'w', steps: [] });
+    setRunStatus(store, child.id, RUN_STATUS.running, {
+      delegation: {
+        role: 'worker',
+        parentRunId: host.id,
+        permissions: [],
+        workspace: { ownerRunId: child.id, resourceId: randomUUID(), kind: 'shared', path: workspace.path, hostRunId: host.id, baselineSha: workspace.baselineSha },
+      },
+    });
+    const result = await removeTaskWorkspace(root, store, host.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(result.state).toBe('incomplete');
+    expect(result.error).toContain('worker runs in this task');
+    expect(existsSync(workspace.path)).toBe(true);
+  });
+
+  it('stops a live scoped task process before removing the worktree and branch', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    const child = spawnHoldProcess();
+    const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+    liveChildren.push(child);
+    store.taskExecutions.scopes.spawnScope(run.id).started(child.pid!);
+    expect(store.taskExecutions.scopes.empty(run.id)).toBe(false);
+
+    const result = await removeTaskWorkspace(root, store, run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(result).toMatchObject({ state: 'complete', remaining: [] });
+    await exited;
+    expect(isPidAlive(child.pid!)).toBe(false);
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(branchExists(root, workspace.branch)).toBe(false);
+  });
+
+  it('fails closed without signalling when a foreign live controller owns the task scope', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    const foreignController = spawnHoldProcess();
+    liveChildren.push(foreignController);
+    const generation = randomUUID();
+    const runsDir = join(projectPaths(root).write, 'runs');
+    mkdirSync(runsDir, { recursive: true });
+    const execFile = join(runsDir, `${run.id}.execution.json`);
+    const procFile = join(runsDir, `${run.id}.processes.json`);
+    const token = processStartToken(foreignController.pid!);
+    writeFileSync(execFile, JSON.stringify({ generation, phase: 'complete' }));
+    writeFileSync(
+      procFile,
+      JSON.stringify({
+        generation,
+        controller: { pid: foreignController.pid!, ...(token ? { startToken: token } : {}) },
+        processes: [],
+      }),
+    );
+    chmodSync(execFile, 0o600);
+    chmodSync(procFile, 0o600);
+
+    const result = await removeTaskWorkspace(root, store, run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(result.state).toBe('incomplete');
+    expect(result.error).toContain(String(foreignController.pid));
+    expect(isPidAlive(foreignController.pid!)).toBe(true);
+    expect(existsSync(workspace.path)).toBe(true);
+    expect(branchExists(root, workspace.branch)).toBe(true);
+  });
+
+  it('blocks TaskScopes.spawnScope while workspaceRemoval intent is active (Criterion 6)', async () => {
+    const { run } = await seedOwnedTask();
+    store.updateRun(run.id, { workspaceRemoval: { mode: 'reclaim', requestedAt: '2026-12-03T12:00:00.000Z' } });
+    expect(() => store.taskExecutions.scopes.spawnScope(run.id).command('echo', ['hi'])).toThrow(/reclaim has begun/);
+
+    store.updateRun(run.id, { workspaceRemoval: { mode: 'remove', requestedAt: '2026-12-03T12:00:00.000Z' } });
+    expect(() => store.taskExecutions.scopes.spawnScope(run.id).command('echo', ['hi'])).toThrow(/remove has begun/);
+
+    store.updateRun(run.id, { workspaceRemoval: undefined });
+    expect(store.taskExecutions.scopes.spawnScope(run.id).command('echo', ['hi'])).toEqual(['echo', ['hi']]);
+  });
+
+  it('reclaim with unlanded commits on a clean checkout succeeds, keeps the branch, writes no .cleanup.json, and stamps reclaimedAt', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    writeFileSync(join(workspace.path, 'feature.txt'), 'unlanded commit\n');
+    git(workspace.path, 'add', 'feature.txt');
+    git(workspace.path, 'commit', '-q', '-m', 'unlanded work');
+
+    const teardownMarker = join(root, 'reclaim-teardown.txt');
+    writeFileSync(
+      join(projectPaths(root).write, 'config.json'),
+      JSON.stringify({ worktreeTeardown: { commands: [`pwd > '${teardownMarker}'`] } }),
+    );
+
+    const reclaimedAt = await reclaimWorktree(root, store, store.getRun(run.id)!, { home });
+    expect(reclaimedAt).toEqual(expect.any(String));
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(branchExists(root, workspace.branch)).toBe(true);
+    expect(existsSync(teardownMarker)).toBe(true);
+
+    const updated = store.getRun(run.id)!;
+    expect(updated.worktreeReclaimedAt).toBe(reclaimedAt);
+    expect(updated.workspaceRemoval).toBeUndefined();
+
+    const loc = await receiptLocation(root, workspace);
+    expect(existsSync(loc.replace(/\.json$/, '.cleanup.json'))).toBe(false);
+    const receipt = await readReceipt(loc);
+    expect(receipt?.reclaimedAt).toBe(reclaimedAt);
+    expect(receipt?.branchIdentity).toBeTruthy();
+  });
+
+  it('reclaim skips when scopes.empty is false for a plain task (D5) without running worktreeTeardown', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    const teardownMarker = join(root, 'should-not-run.txt');
+    writeFileSync(
+      join(projectPaths(root).write, 'config.json'),
+      JSON.stringify({ worktreeTeardown: { commands: [`pwd > '${teardownMarker}'`] } }),
+    );
+    const child = spawnHoldProcess();
+    liveChildren.push(child);
+    store.taskExecutions.scopes.spawnScope(run.id).started(child.pid!);
+
+    expect(await reclaimWorktree(root, store, store.getRun(run.id)!, { home })).toBeNull();
+    expect(existsSync(workspace.path)).toBe(true);
+    expect(existsSync(teardownMarker)).toBe(false);
+    expect(store.getRun(run.id)?.workspaceRemoval).toBeUndefined();
+  });
+
+  it('recovers interrupted reclaims in both directions and refuses rematerialization while intent exists', async () => {
+    const first = await seedOwnedTask();
+    store.updateRun(first.run.id, { workspaceRemoval: { mode: 'reclaim', requestedAt: '2026-12-03T12:00:00.000Z' } });
+    // Rematerialize refuses while workspaceRemoval is set.
+    expect(await rematerializeReclaimedWorktree(root, store, first.run.id)).toBe(false);
+
+    // Direction 1: worktree still present -> recovery clears workspaceRemoval so next reclaim succeeds.
+    const recovered1 = await recoverInterruptedReclaims(root, store);
+    expect(recovered1).toEqual([{ runId: first.run.id, action: 'cleared' }]);
+    expect(store.getRun(first.run.id)?.workspaceRemoval).toBeUndefined();
+    expect(store.getRun(first.run.id)?.worktreeReclaimedAt).toBeUndefined();
+    expect(await reclaimWorktree(root, store, store.getRun(first.run.id)!, { home })).toEqual(expect.any(String));
+
+    // Direction 2: worktree already removed before crash -> recovery completes phase 7.
+    const second = await seedOwnedTask();
+    git(root, 'worktree', 'remove', '--force', second.workspace.path);
+    store.updateRun(second.run.id, { workspaceRemoval: { mode: 'reclaim', requestedAt: '2026-12-03T12:05:00.000Z' } });
+    const stamp = '2026-12-03T12:06:00.000Z';
+    const recovered2 = await recoverInterruptedReclaims(root, store, { now: () => stamp });
+    expect(recovered2).toEqual([{ runId: second.run.id, action: 'completed' }]);
+    expect(store.getRun(second.run.id)?.workspaceRemoval).toBeUndefined();
+    expect(store.getRun(second.run.id)?.worktreeReclaimedAt).toBe(stamp);
+    const receipt = await readReceipt(await receiptLocation(root, second.workspace));
+    expect(receipt?.reclaimedAt).toBe(stamp);
+  });
+
+  it('fails closed on tampered receipt or symlinked ownership marker and preserves worktree', async () => {
+    const tampered = await seedOwnedTask();
+    const loc = await receiptLocation(root, tampered.workspace);
+    writeFileSync(loc, '{not-valid-json');
+    const res1 = await removeTaskWorkspace(root, store, tampered.run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(res1.state).toBe('incomplete');
+    expect(existsSync(tampered.workspace.path)).toBe(true);
+    expect(branchExists(root, tampered.workspace.branch)).toBe(true);
+
+    const symlinked = await seedOwnedTask();
+    const gitDir = await liveGitDir(root, symlinked.workspace);
+    expect(gitDir).toBeTruthy();
+    const marker = join(gitDir!, 'cezar-owned-resource');
+    const decoy = join(root, 'decoy-marker');
+    writeFileSync(decoy, symlinked.workspace.resourceId);
+    unlinkSync(marker);
+    symlinkSync(decoy, marker);
+    const res2 = await removeTaskWorkspace(root, store, symlinked.run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(res2.state).toBe('incomplete');
+    expect(existsSync(symlinked.workspace.path)).toBe(true);
+    expect(branchExists(root, symlinked.workspace.branch)).toBe(true);
+  });
+
+  it('discardWork + allowHeadOffTaskBranch deletes off-branch worktree without deleting the other branch, and refuses if task branch is checked out elsewhere', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    git(workspace.path, 'checkout', '-q', '-b', 'other-branch');
+    writeFileSync(join(workspace.path, 'dirty.txt'), 'discard me\n');
+
+    // Also check out task branch in another worktree -> must refuse deleting task branch.
+    const secondCheckout = join(root, 'second-checkout');
+    git(root, 'worktree', 'add', '-q', secondCheckout, workspace.branch);
+    const blocked = await removeTaskWorkspace(root, store, run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(blocked.state).toBe('incomplete');
+    expect(blocked.error).toContain('also checked out');
+    expect(branchExists(root, workspace.branch)).toBe(true);
+    expect(branchExists(root, 'other-branch')).toBe(true);
+
+    // Once the other checkout releases the task branch, removal succeeds and keeps other-branch.
+    git(root, 'worktree', 'remove', '--force', secondCheckout);
+    const removed = await removeTaskWorkspace(root, store, run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(removed).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(branchExists(root, workspace.branch)).toBe(false);
+    expect(branchExists(root, 'other-branch')).toBe(true);
+  });
+
+  it('moved-project legacy task (Decision 2): delete, remove-worktree, and reclaim prove legacy ownership and run teardown while un-listed fallback stays refused', async () => {
+    const legacyDir = join(root, '.ai', 'cezar');
+    const movedDir = join(root, '.ai', 'squawk');
+    mkdirSync(join(legacyDir, 'worktrees'), { recursive: true });
+    mkdirSync(join(legacyDir, 'runs'), { recursive: true });
+    const marker = projectMovedMarker(root)!;
+    mkdirSync(dirname(marker.path), { recursive: true });
+    writeFileSync(marker.path, JSON.stringify({ root: marker.root }));
+    const logFile = join(root, 'legacy-teardown.log');
+    writeFileSync(
+      join(movedDir, 'config.json'),
+      JSON.stringify({ worktreeTeardown: { commands: [`pwd >> '${logFile}'`] } }),
+    );
+
+    const makeLegacy = (title: string, listed: boolean) => {
+      const rec = store.createRun({ title, workflow: 'quick-task', task: 'legacy', steps: [] });
+      const wtPath = join(legacyDir, 'worktrees', rec.id);
+      const branch = `cez/${rec.id.slice(0, 8)}`;
+      git(root, 'worktree', 'add', '-q', '-b', branch, wtPath, 'main');
+      setRunStatus(store, rec.id, RUN_STATUS.done, {
+        finishedAt: '2026-12-01T10:00:00.000Z',
+        worktreePath: wtPath,
+        branch,
+        baseBranch: 'main',
+      });
+      return { rec: store.getRun(rec.id)!, wtPath, branch, listed };
+    };
+
+    const forDelete = makeLegacy('legacy-delete', true);
+    const forRemove = makeLegacy('legacy-remove', true);
+    const forReclaim = makeLegacy('legacy-reclaim', true);
+    const unlisted = makeLegacy('legacy-unlisted', false);
+
+    writeFileSync(
+      join(movedDir, LEGACY_RUNS_FILE),
+      JSON.stringify({ version: 1, runs: [forDelete.rec.id, forRemove.rec.id, forReclaim.rec.id] }),
+    );
+    forgetLegacyRunIds(movedDir);
+
+    // Unlisted fallback path in .ai/cezar/ is refused before teardown.
+    const blocked = await removeTaskWorkspace(root, store, unlisted.rec.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(blocked.state).toBe('incomplete');
+    expect(existsSync(unlisted.wtPath)).toBe(true);
+
+    // 1. Delete-mode removal of listed legacy task.
+    const delRes = await removeTaskWorkspace(root, store, forDelete.rec.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+      recordSurvives: false,
+      skipRecordUpdate: true,
+    });
+    expect(delRes).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(forDelete.wtPath)).toBe(false);
+    expect(branchExists(root, forDelete.branch)).toBe(false);
+
+    // 2. Remove-worktree-mode removal of listed legacy task.
+    const rmRes = await removeTaskWorkspace(root, store, forRemove.rec.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+      captureResult: true,
+      recordSurvives: true,
+    });
+    expect(rmRes).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(forRemove.wtPath)).toBe(false);
+    expect(branchExists(root, forRemove.branch)).toBe(false);
+
+    // 3. Reclaim of listed legacy task (keeps branch).
+    const reclaimedAt = await reclaimWorktree(root, store, store.getRun(forReclaim.rec.id)!, { home });
+    expect(reclaimedAt).toEqual(expect.any(String));
+    expect(existsSync(forReclaim.wtPath)).toBe(false);
+    expect(branchExists(root, forReclaim.branch)).toBe(true);
+
+    // Teardown ran for all three listed legacy tasks and never forged a receipt or sidecar.
+    const teardownCwds = execFileSync('cat', [logFile], { encoding: 'utf8' }).trim().split('\n');
+    expect(teardownCwds).toHaveLength(3);
+    expect(existsSync(join(root, '.git', 'cezar-owned-workspaces'))).toBe(false);
+    for (const item of [forDelete, forRemove, forReclaim]) {
+      expect(sidecarsFor(movedDir, item.rec.id)).toEqual([]);
+      expect(sidecarsFor(legacyDir, item.rec.id)).toEqual([]);
+    }
+  });
+
+  it('real-repo Git-state proofs resist merge=ours, diff.ignoreSubmodules=all, and refs/replace', async () => {
+    // 1. merge=ours: unlanded work still refused when discardWork is false.
+    const ours = await seedOwnedTask();
+    git(root, 'config', 'merge.ours.driver', 'true');
+    writeFileSync(join(root, '.git', 'info', 'attributes'), '* merge=ours\n');
+    writeFileSync(join(ours.workspace.path, 'conflict.txt'), 'task side\n');
+    git(ours.workspace.path, 'add', 'conflict.txt');
+    git(ours.workspace.path, 'commit', '-q', '-m', 'task change');
+    const resOurs = await removeTaskWorkspace(root, store, ours.run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: false,
+      removeBranch: true,
+    });
+    expect(resOurs.state).toBe('incomplete');
+    expect(resOurs.work?.commits).toBeGreaterThan(0);
+
+    // 2. diff.ignoreSubmodules=all: commit moving a submodule pointer is still refused when discardWork is false.
+    const sub = await seedOwnedTask();
+    const firstSha = git(root, 'rev-parse', 'HEAD');
+    git(sub.workspace.path, 'update-index', '--add', '--cacheinfo', `160000,${firstSha},vendored`);
+    git(sub.workspace.path, 'commit', '-q', '-m', 'pin submodule');
+    git(root, 'config', 'diff.ignoreSubmodules', 'all');
+    const resSub = await removeTaskWorkspace(root, store, sub.run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: false,
+      removeBranch: true,
+    });
+    expect(resSub.state).toBe('incomplete');
+    expect(branchExists(root, sub.workspace.branch)).toBe(true);
+
+    // 3. refs/replace: replacing task branch tip with baseline still refuses unlanded commit.
+    const rep = await seedOwnedTask();
+    writeFileSync(join(rep.workspace.path, 'rep.txt'), 'unlanded\n');
+    git(rep.workspace.path, 'add', 'rep.txt');
+    git(rep.workspace.path, 'commit', '-q', '-m', 'unlanded rep');
+    const tipSha = git(root, 'rev-parse', rep.workspace.branch);
+    git(root, 'replace', tipSha, rep.baseSha);
+    const resRep = await removeTaskWorkspace(root, store, rep.run.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: false,
+      removeBranch: true,
+    });
+    expect(resRep.state).toBe('incomplete');
+    expect(branchExists(root, rep.workspace.branch)).toBe(true);
+  });
+
+  it('plain tasks without pre-existing receipts or sidecars write none on legacy remove (Criterion 7)', async () => {
+    const rec = store.createRun({ title: 'plain legacy', workflow: 'quick-task', task: 'work', steps: [] });
+    const wt = await createWorktree(root, rec.id, 'main');
+    setRunStatus(store, rec.id, RUN_STATUS.done, {
+      finishedAt: '2026-12-01T10:00:00.000Z',
+      worktreePath: wt.path,
+      branch: wt.branch,
+      baseBranch: 'main',
+    });
+
+    const result = await removeTaskWorkspace(root, store, rec.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+    });
+    expect(result).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(join(root, '.git', 'cezar-owned-workspaces'))).toBe(false);
+    expect(sidecarsFor(projectPaths(root).write, rec.id)).toEqual([]);
+  });
+});
