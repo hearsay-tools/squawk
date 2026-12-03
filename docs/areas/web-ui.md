@@ -101,7 +101,22 @@ quiet `Saved` cue (`useSavedCue` and `SavedCue` in `routes/settings/save-cue.tsx
 success toast. A typed field (a number, path, command, prompt or config file) registers its draft
 with `useSettingsDraft` (`routes/settings/settings-save-bar.tsx`), and the page's one sticky
 "Unsaved changes — Discard / Save" bar saves every dirty field in turn. Give a field no Save button
-of its own. An item action (rename, create, remove) stays inline in the secondary style. A list of
+of its own. A draft obeys three rules, which reviews otherwise find one at a time:
+
+- **One scope per page.** The shell keys `SettingsDraftScope` by project and section
+  (`settings-shell.tsx`), so a page change drops its drafts. The bar's save batch checks
+  `queryScope()` before each write: a project switch moves the API scope during render, before the
+  old page unmounts, so a write must not leave under the new project.
+- **Report `busy`.** A field that writes on its own, outside the bar (an "Overwrite it" after a
+  conflict), reports `busy` in its draft. The bar then shows Saving… and turns Save and Discard off
+  until that write ends.
+- **Ignore a late result.** A save result that arrives after its field unmounted sets no state and
+  starts no refetch: a refetch would read the new scope and cache it under the old key. Call
+  `mutateAsync` and check a mounted ref, as `session-context-section.tsx` does. Per-call `mutate`
+  callbacks are skipped on unmount, and the bar would wait forever.
+
+`settings-save-bar.test.tsx` pins the first two rules and the bar's half of the third;
+`session-context-section.test.tsx` pins the field's half. An item action (rename, create, remove) stays inline in the secondary style. A list of
 editable records uses `SettingsListDetail` (`routes/settings/settings-list-detail.tsx`). A hint does
 not say "Saves automatically"; the cue says it. Every field renders through `SettingsField`
 (`routes/settings/settings-field.tsx`), so title and hint sit left of the control from `md` up, and
