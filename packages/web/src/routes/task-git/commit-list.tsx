@@ -6,6 +6,7 @@ import type { DiffStat } from '@open-mercato/cezar-api-client'
 import { DiffStat as DiffStatPrimitive, SHA_DISPLAY_LENGTH, Sha } from '@/components/data-primitives'
 import { Input } from '@/components/ui/input'
 import { Link } from '@/lib/project-router'
+import { scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
 
 import { gitAge, gitAgeTitle } from '../repo-git/git-sections'
@@ -71,7 +72,7 @@ export function CommitList({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const scrollElRef = useRef<HTMLElement | null>(null)
 
-  // Same measured `startMargin` as the thread and the diff: the distance from the shell
+  // Same measured `startMargin` as the thread and the diff: the distance from the
   // scroller's content start down to this list (headers, toolbars). See diff-view.tsx.
   const [startMargin, setStartMargin] = useState(0)
   useLayoutEffect(() => {
@@ -107,7 +108,7 @@ export function CommitList({
       <div
         ref={(el) => {
           containerRef.current = el
-          if (el) scrollElRef.current = el.closest<HTMLElement>('[data-slot="main"]')
+          if (el) scrollElRef.current = scrollRootOf(el)
         }}
         data-slot={slot}
         data-virtualized={virtual}

@@ -2,7 +2,7 @@ import { FileTextIcon, FolderTreeIcon } from 'lucide-react'
 import { ChevronRightIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '@/api/client'
@@ -11,6 +11,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { ReadingPage } from '@/components/page-shell'
+import { ownScrollRootOf } from '@/lib/scroll-root'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { worktreeRelative } from '../task-thread/file-links'
 import { TaskFileScope } from '../task-thread/task-file-scope'
@@ -88,6 +89,7 @@ function FilesView({ run }: { run: ApiRun }) {
   const refused = root.isError && root.error instanceof ApiError && root.error.status === 409
   const previewSettled = usePreviewSettled(run.id, selected, artifactId, conflict)
   const memory = useFilesViewMemory(run.id, !root.isPending && previewSettled)
+  const fitsOwnRoot = useOwnScrollRootFit(memory.tree)
   return <ReadingPage route="task-files" density={filesDensity(root.isError)} flushPadding>
     <form className="flex min-w-0 gap-2 px-4 pt-[22px] md:px-9" onSubmit={event => { event.preventDefault(); if (filePath.trim()) select('path', filePath.trim()) }}>
       <label className="relative min-w-0 flex-1">
@@ -100,7 +102,7 @@ function FilesView({ run }: { run: ApiRun }) {
       className="flex-none gap-5 px-4 py-[22px] [--diff-sticky-top:1rem] md:gap-0 md:px-9"
       treeRef={memory.tree}
       treeSlot="files-tree-pane"
-      treeClassName="rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto md:overscroll-contain"
+      treeClassName={fitsOwnRoot ? TREE_CHROME_IN_OWN_ROOT : TREE_CHROME}
       tree={<>
         <h2 className="sr-only">Worktree files</h2>
         {root.isPending ? <p data-slot="files-loading" className="py-4 text-xs">Loading files…</p> : root.isError ? <CenteredState icon={refused ? <FolderTreeIcon /> : <TriangleAlertIcon size={16} />} tone={refused ? 'neutral' : 'danger'} heading="h2" title={refused ? 'No files to browse' : 'Could not load the files'} subtitle={root.error.message} /> : <FolderMemoryContext.Provider value={memory.folders}><FilesTree runId={run.id} selected={selected} onSelect={path => select('path', path)} /></FolderMemoryContext.Provider>}
@@ -111,6 +113,35 @@ function FilesView({ run }: { run: ApiRun }) {
     </CodeWorkbench>
     <p className="px-4 pb-6 text-xs text-muted-foreground md:px-9">Browsing files is read-only. Worktree contents may differ from your main checkout. Published files are snapshots.</p>
   </ReadingPage>
+}
+
+/** The tree sticks beside the preview and scrolls on its own, sized to the viewport under the
+ *  shell's header. Under a pane that scrolls on its own it fits that pane's measured height. */
+const treeChrome = (maxHeight: string) => `rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] ${maxHeight} md:overflow-y-auto md:overscroll-contain`
+const TREE_CHROME = treeChrome('md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)]')
+const TREE_CHROME_IN_OWN_ROOT = treeChrome('md:max-h-[calc(var(--scroll-root-height)_-_var(--diff-sticky-top)_-_1rem)]')
+
+/** Whether the tree sits in a pane that scrolls on its own (`data-scroll-root`). While it does, the
+ *  tree carries that pane's visible height, without its padding, as `--scroll-root-height`. With
+ *  no such pane the shell's main scrolls and the tree keeps its viewport-sized chrome. */
+function useOwnScrollRootFit(tree: RefObject<HTMLElement | null>): boolean {
+  const [inOwnRoot, setInOwnRoot] = useState(false)
+  useLayoutEffect(() => {
+    const node = tree.current
+    const root = ownScrollRootOf(node)
+    setInOwnRoot(root !== null)
+    if (!node || !root) return
+    const measure = () => {
+      const style = getComputedStyle(root)
+      const padding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+      node.style.setProperty('--scroll-root-height', `${Math.max(0, root.clientHeight - padding)}px`)
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    observer?.observe(root)
+    return () => observer?.disconnect()
+  }, [tree])
+  return inOwnRoot
 }
 
 function filesDensity(isError: boolean) {

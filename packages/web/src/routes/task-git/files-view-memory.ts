@@ -1,13 +1,15 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 
+import { scrollRootOf } from '@/lib/scroll-root'
+
 /**
  * What the Files view keeps after it unmounts, so a return from the reader reopens it where the
  * reader left it (hearsay-tools/cezarion#2400). One snapshot per history entry: the open folders,
- * and the tree pane's and main pane's scroll offsets. A visit to an entry with no snapshot starts
+ * and the scroll offsets of the tree pane and of the view's scroller (`scrollRootOf`). A visit to an entry with no snapshot starts
  * with folders closed, as the lazy tree requires. In memory only: a reload starts fresh.
  */
-type Snapshot = { runId: string; folders: ReadonlySet<string>; tree: number; main: number }
+type Snapshot = { runId: string; folders: ReadonlySet<string>; tree: number; scroller: number }
 const snapshots = new Map<string, Snapshot>()
 
 /** Tests start from an empty memory, as a reload does. */
@@ -43,12 +45,11 @@ export function useFilesViewGeneration(): number {
   return next.generation
 }
 
-const mainPane = () => document.querySelector<HTMLElement>('[data-slot="main"]')
-
 /**
  * Restores the snapshot of the entry being returned to: by Back or Forward (`POP`), or by the
- * reader's fallback Back, which pushes the Files URL and names the entry in its state. The
- * offsets apply in a passive effect, after the shell's layout effect has reset its scroller for
+ * reader's fallback Back, which pushes the Files URL and names the entry in its state. The view's
+ * scroller is the tree's nearest scroll root: a pane that scrolls on its own, else the shell's main.
+ * The offsets apply in a passive effect, after the shell's layout effect has reset its scroller for
  * the new pathname, and only once the root listing has settled (success or refusal) and every
  * remembered folder has loaded again. The snapshot is recorded on every scroll and folder toggle,
  * and when a new entry starts while the view stays mounted.
@@ -68,7 +69,7 @@ export function useFilesViewMemory(runId: string, rootSettled: boolean): { tree:
 
   const record = useCallback(() => {
     if (!restored.current) return
-    snapshots.set(location.key, { runId, folders: new Set(open.current), tree: tree.current?.scrollTop ?? 0, main: mainPane()?.scrollTop ?? 0 })
+    snapshots.set(location.key, { runId, folders: new Set(open.current), tree: tree.current?.scrollTop ?? 0, scroller: scrollRootOf(tree.current)?.scrollTop ?? 0 })
   }, [location.key, runId])
 
   const folders = useMemo<FolderMemory>(() => ({
@@ -86,15 +87,15 @@ export function useFilesViewMemory(runId: string, rootSettled: boolean): { tree:
     // Children register their pending folders in their own effects, which run before this one.
     if (restored.current || !arrival || !rootSettled || pending.current.size > 0) return
     if (tree.current) tree.current.scrollTop = arrival.tree
-    const main = mainPane()
-    if (main) main.scrollTop = arrival.main
+    const scroller = scrollRootOf(tree.current)
+    if (scroller) scroller.scrollTop = arrival.scroller
     restored.current = true
     record()
   }, [arrival, rootSettled, pendingCount, record])
 
   useEffect(() => {
     record()
-    const panes = [tree.current, mainPane()].filter((pane): pane is HTMLElement => pane !== null)
+    const panes = [tree.current, scrollRootOf(tree.current)].filter((pane): pane is HTMLElement => pane !== null)
     for (const pane of panes) pane.addEventListener('scroll', record, { passive: true })
     return () => { for (const pane of panes) pane.removeEventListener('scroll', record) }
   }, [record])

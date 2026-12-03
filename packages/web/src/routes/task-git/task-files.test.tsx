@@ -16,6 +16,7 @@ import { TaskPreviewLayout } from '../task-thread/preview/task-preview-layout'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   clearFilesViewMemory()
   resetSelectedFiles()
@@ -131,18 +132,27 @@ function ShellMain({ children }: { children: ReactNode }) {
   return <main ref={main} data-slot="main">{children}</main>
 }
 
-function renderFilesRoute(search = '', { reader = <p>reader</p> }: { reader?: ReactNode } = {}): QueryClient {
+/** A pane that scrolls on its own (the task page's side pane), reset like the shell's main. */
+function SidePane({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  const pane = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [pathname])
+  return <div ref={pane} data-slot="side-pane" data-scroll-root style={{ paddingTop: '16px' }}>{children}</div>
+}
+
+function renderFilesRoute(search = '', { reader = <p>reader</p>, sidePane = false }: { reader?: ReactNode; sidePane?: boolean } = {}): QueryClient {
   const client = createQueryClient()
+  const routes = <Routes>
+    <Route path="/tasks/:id/files" element={<TaskFilesRoute />} />
+    <Route path="/tasks/:id/report" element={reader} />
+  </Routes>
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/tasks/r1/files${search}`]}>
         <HistoryBack />
         <GoToReader />
         <ShellMain>
-          <Routes>
-            <Route path="/tasks/:id/files" element={<TaskFilesRoute />} />
-            <Route path="/tasks/:id/report" element={reader} />
-          </Routes>
+          {sidePane ? <SidePane>{routes}</SidePane> : routes}
         </ShellMain>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -318,6 +328,39 @@ describe('the Files tab route', () => {
     release()
     await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')).not.toBeNull())
     await waitFor(() => expect(mainPane().scrollTop).toBe(300))
+  })
+
+  it('remembers the scroll of the pane that scrolls on its own, not the shell main, in a side pane', async () => {
+    stubFetch()
+    renderFilesRoute('?path=hello.ts', { sidePane: true })
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')).not.toBeNull())
+    const side = document.querySelector<HTMLElement>('[data-slot="side-pane"]')!
+    scrollTo(side, 300)
+    await toReaderAndBack()
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')).not.toBeNull())
+    await waitFor(() => expect(side.scrollTop).toBe(300))
+    expect(mainPane().scrollTop).toBe(0)
+  })
+
+  it('keeps the tree sticky and sized to the viewport with no pane that scrolls on its own', async () => {
+    stubFetch()
+    renderFilesRoute('?path=hello.ts')
+    await screen.findByRole('heading', { name: 'Worktree files' })
+    expect(pane().className).toBe('w-full shrink-0 rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto md:overscroll-contain md:w-(--workbench-tree)')
+    expect(pane().style.getPropertyValue('--scroll-root-height')).toBe('')
+  })
+
+  it('keeps the tree sticky and sized to the visible height of a pane that scrolls on its own', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-scroll-root') ? 800 : 0
+    })
+    stubFetch()
+    renderFilesRoute('?path=hello.ts', { sidePane: true })
+    await screen.findByRole('heading', { name: 'Worktree files' })
+    expect(pane().className).toContain('md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(var(--scroll-root-height)_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto')
+    expect(pane().className).not.toContain('100dvh')
+    // 800 px tall less its 16 px top padding.
+    expect(pane().style.getPropertyValue('--scroll-root-height')).toBe('784px')
   })
 
   it('restores the pane scroll when the worktree is gone and the root listing refuses', async () => {
