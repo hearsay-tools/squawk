@@ -1,8 +1,7 @@
 /**
  * Core task result builder (E2 hearsay-tools/squawk#4629): builds a `StoredTaskResult` (and
  * optional `diffSnapshot`) for any task — standalone worktree, `--no-worktree` project task, or
- * worker (delegating worker workspace checks through the registered/injected adapter so `runs/`
- * imports nothing from `delegation/`).
+ * worker (reading core `workspaces/` directly).
  *
  * Strictly read-only: never writes to disk or `runs.db`, takes no claims, and never touches the
  * task worktree's real Git index.
@@ -21,7 +20,7 @@ import type {
 import { ownsDirectory, WORKER_SUMMARY_PAGE_CHARS } from '@open-mercato/cezar-contract/delegation';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { toPublicTaskResult, workerResultToStoredTaskResult } from '@open-mercato/cezar-contract/task-result';
-import { git } from '../git-command.ts';
+import { git, runGit } from '../git-command.ts';
 import { diffFromMergeBase, resolveTaskDiffAnchor } from '../git-diff-base.ts';
 import { withPrivateIndex } from '../git-private-index.ts';
 import { isSafeGitRef } from '../git-refs.ts';
@@ -30,13 +29,12 @@ import { commandText } from '../home/command.ts';
 import { runDataDir } from '../legacy-runs.ts';
 import { artifactContentPath, artifactDirectory, listArtifacts, readArtifact } from '../task-files/artifact-kind.ts';
 import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attachment-path.ts';
+import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-core.ts';
+import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { workspaceChangeReport } from '../workspaces/workspace-state.ts';
 import { workerObservation } from './delegation-state.ts';
 import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions, WorkerResults } from './ports.ts';
 import type { RunEvent, RunRecord } from './store.ts';
-import {
-  workerWorkspaceEvidenceAdapter,
-  type WorkerWorkspaceEvidenceAdapter,
-} from './worker-workspace-evidence-registry.ts';
 
 export const TASK_SUMMARY_CHARS = 4000;
 const COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -78,8 +76,6 @@ export interface BuildTaskResultOptions {
   isActive?: boolean | undefined;
   /** Timestamp source (ISO-8601 UTC). */
   now?: (() => string) | undefined;
-  /** Worker workspace evidence adapter; defaults to the registered adapter for worker runs. */
-  workerWorkspace?: WorkerWorkspaceEvidenceAdapter | undefined;
   /** Require a fresh live workspace diff without reusing an earlier stored snapshot (pre-removal capture). */
   requireLiveDiff?: boolean | undefined;
 }
@@ -380,9 +376,9 @@ function toWorkerSummary(runId: string, summary: StoredTaskResult['summary']): W
 async function readWorkerHeadEvidence(
   repoRoot: string,
   run: RunRecord,
+  delegation: WorkerDelegation,
   previous: WorkerCollectedResult | undefined,
   workspaceRemoved: boolean,
-  adapter: WorkerWorkspaceEvidenceAdapter,
 ): Promise<WorkerCollectedResult['head']> {
   const sha = historicalHeadSha(previous?.head);
   const base: WorkerCollectedResult['head'] = {
@@ -391,7 +387,13 @@ async function readWorkerHeadEvidence(
     ...(sha ? { sha } : {}),
   };
   try {
-    const live = await adapter.readHead(repoRoot, run);
+    const live = ownsDirectory(delegation.workspace)
+      ? (await runGit(['rev-parse', '--verify', 'HEAD^{commit}'], {
+          cwd: (await verifyOwnedWorkspace(repoRoot, run)).path,
+          timeout: 30_000,
+          maxBuffer: 1024,
+        })).stdout.trim()
+      : await readSharedHead(repoRoot, run);
     if (!COMMIT_SHA_RE.test(live)) throw new Error('invalid HEAD');
     return { state: 'available', sha: live };
   } catch {
@@ -406,14 +408,14 @@ async function readWorkerDiffEvidence(
   run: RunRecord,
   delegation: WorkerDelegation,
   cleanup: { destroyed: boolean; workspaceRemoved: boolean; requireLiveDiff: boolean },
-  adapter: WorkerWorkspaceEvidenceAdapter,
 ): Promise<{ diff: WorkerCollectedResult['diff']; diffSnapshot: string | undefined; fromStored: boolean }> {
-  const noDiff = adapter.noDiff(run);
-  if (noDiff) return { diff: { state: 'unavailable', reason: 'unsupported', detail: noDiff }, diffSnapshot: undefined, fromStored: false };
+  if (!ownsDirectory(delegation.workspace)) {
+    return { diff: { state: 'unavailable', reason: 'unsupported', detail: SHARED_NO_DIFF }, diffSnapshot: undefined, fromStored: false };
+  }
   let diff: WorkerCollectedResult['diff'] = { state: cleanup.workspaceRemoved ? 'deleted' : 'unavailable', reason: 'missing' };
   let diffSnapshot: string | undefined;
   try {
-    const observation = await adapter.readDiff(repoRoot, run);
+    const observation = await readOwnedDiff(repoRoot, run);
     diffSnapshot = observation.diff;
     const snapshotId = randomUUID();
     diff = {
@@ -441,12 +443,12 @@ async function readWorkerDiffEvidence(
 function isWorkerWorkspaceRemoved(
   run: RunRecord,
   delegation: WorkerDelegation,
-  adapter: WorkerWorkspaceEvidenceAdapter,
 ): boolean {
-  if (delegation.destroy && adapter.workspaceDirectoryRemoved(delegation.workspace, delegation.destroy.remaining)) {
+  if (!ownsDirectory(delegation.workspace)) return false;
+  if (delegation.destroy && !delegation.destroy.remaining.includes('worktree')) {
     return true;
   }
-  return Boolean(run.worktreeReclaimedAt && ownsDirectory(delegation.workspace));
+  return Boolean(run.worktreeReclaimedAt);
 }
 
 function workerOptionalFields(run: RunRecord): Pick<WorkerCollectedResult, 'error' | 'backend' | 'model'> {
@@ -478,30 +480,33 @@ export async function buildWorkerTaskResult(
   repoRoot: string,
   store: WorkerTaskResultStore,
   run: RunRecord,
-  options: Pick<BuildTaskResultOptions, 'now' | 'workerWorkspace' | 'requireLiveDiff'> = {},
+  options: Pick<BuildTaskResultOptions, 'now' | 'requireLiveDiff'> = {},
 ): Promise<{ result: WorkerCollectedResult; storedResult: StoredTaskResult; diffSnapshot?: string; source: 'live' | 'stored' }> {
   if (run.delegation?.role !== 'worker') throw new Error('missing worker ownership');
   const delegation = run.delegation;
-  const adapter = options.workerWorkspace ?? workerWorkspaceEvidenceAdapter();
   const previous = store.workerResults.readWorkerResult(delegation.parentRunId, run.id);
   const allEvents = await store.eventLog.readEventsAsync(run.id);
   const summary = toWorkerSummary(run.id, boundedTaskSummary(finalTaskMessage(run, allEvents, { strictScope: true })));
   const destroyed = delegation.destroy?.phase === 'complete';
-  const workspaceRemoved = isWorkerWorkspaceRemoved(run, delegation, adapter);
+  const workspaceRemoved = isWorkerWorkspaceRemoved(run, delegation);
   const lastExecutionOutcome = taskExecutionOutcome(run.status);
   const execution = store.workerExecutions.readWorkerExecution(run.id);
   const observation = workerObservation(run, execution);
-  const head = await readWorkerHeadEvidence(repoRoot, run, previous, workspaceRemoved, adapter);
+  const head = await readWorkerHeadEvidence(repoRoot, run, delegation, previous, workspaceRemoved);
   const { diff, diffSnapshot, fromStored } = await readWorkerDiffEvidence(
     repoRoot,
     store,
     run,
     delegation,
     { destroyed, workspaceRemoved, requireLiveDiff: Boolean(options.requireLiveDiff) },
-    adapter,
   );
   const dataDir = store.claims.sourceDataDir(run.id);
-  const changes = await adapter.changeReport(dataDir, run, { generation: execution?.generation, settled: !isLiveStatus(run.status) });
+  const changes = ownsDirectory(delegation.workspace)
+    ? undefined
+    : await workspaceChangeReport(dataDir, run.id, delegation.workspace.path, {
+        generation: execution?.generation,
+        settled: !isLiveStatus(run.status),
+      });
   const artifacts = toWorkerArtifacts(await listTaskArtifacts(dataDir, run, allEvents));
   const result: WorkerCollectedResult = {
     workerId: run.id,

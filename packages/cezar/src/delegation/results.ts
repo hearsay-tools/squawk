@@ -14,7 +14,6 @@ import {
 } from '../runs/task-result-builder.ts';
 import { artifactDirectory, readArtifact } from '../task-files/artifact-kind.ts';
 import { resolveAttachmentPath } from '../workflows/attachment-path.ts';
-import { workerWorkspaceEvidence } from './removal-slot.ts';
 
 export { topLevelAssistantText };
 
@@ -35,7 +34,7 @@ export async function collectWorkerEvidence(
   store: WorkerEvidenceStore,
   run: RunRecord,
 ): Promise<{ result: WorkerCollectedResult; diffSnapshot?: string }> {
-  const built = await buildWorkerTaskResult(repoRoot, store, run, { workerWorkspace: workerWorkspaceEvidence });
+  const built = await buildWorkerTaskResult(repoRoot, store, run);
   return {
     result: built.result,
     ...(built.diffSnapshot === undefined ? {} : { diffSnapshot: built.diffSnapshot }),
