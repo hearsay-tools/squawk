@@ -223,3 +223,55 @@ describe(`the task Commits tab on a ${COMMITS}-commit branch`, () => {
     )
   }, 60_000)
 })
+
+/** hearsay-tools/squawk#4729: with the side pane on, Commits shows beside Session in a pane that
+ *  scrolls on its own. The list virtualizes on that pane, and the shell's main does not scroll. */
+describe('the task Commits tab in the side pane', () => {
+  const PANE = `document.querySelector('aside[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="commits"]')`
+
+  it('virtualizes on the pane, which scrolls while the main does not, and a row click opens its commit in place', () => {
+    browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
+    try {
+      browser.goto(`${baseUrl}/tasks/${RUN_ID}/commits`)
+      browser.waitForFunction(`(${PANE})?.querySelectorAll('[data-slot="commit-row"]').length > 0`)
+      expect(browser.evaluate(`(${PANE}).querySelector('[data-slot="task-commits"]').dataset.virtualized`)).toBe('true')
+      expect(browser.evaluate(`(${PANE}).hasAttribute('data-scroll-root')`)).toBe(true)
+
+      browser.waitForFunction(`(() => {
+        const p = ${PANE}
+        if (Math.abs(p.scrollTop - 1500) > 50) {
+          p.scrollTop = 1500
+          p.dispatchEvent(new Event('scroll', { bubbles: true }))
+          return false
+        }
+        return p.querySelectorAll('[data-slot="commit-row"]').length > 0
+      })()`)
+      // The rows re-window around the pane's offset: the topmost mounted row reaches its fold.
+      const gap = browser.waitForStable<number>(
+        `(() => {
+          const pane = ${PANE}
+          const fold = pane.getBoundingClientRect().top
+          const tops = [...pane.querySelectorAll('[data-slot="commit-row"]')].map((row) => row.getBoundingClientRect().top - fold)
+          return tops.length === 0 ? null : Math.round(Math.min(...tops))
+        })()`,
+        { holdMs: 200, matcher: (value) => Number.isFinite(value) },
+      )
+      expect(gap).toBeLessThanOrEqual(SUB_PIXEL)
+      expect(browser.evaluate(`({ top: ${MAIN}.scrollTop, overflowY: getComputedStyle(${MAIN}).overflowY })`)).toEqual({ top: 0, overflowY: 'hidden' })
+
+      // A row in view: the click opens its commit beside the list, in the same pane, at the same offset.
+      const sha = browser.evaluate(`(() => {
+        const pane = window.__commitsPane = ${PANE}
+        const top = pane.getBoundingClientRect().top
+        return [...pane.querySelectorAll('[data-slot="commit-row"]')].find((row) => row.getBoundingClientRect().top >= top + 40)?.dataset.sha ?? null
+      })()`) as string
+      expect(sha).toMatch(/^[0-9a-f]{40}$/)
+      browser.evaluate(`document.querySelector('[data-slot="commit-row"][data-sha="${sha}"]').click()`)
+      browser.waitForFunction(`(${PANE})?.querySelector('[data-slot="task-commit-preview"][data-sha="${sha}"]') != null`)
+      expect(browser.evaluate(`({ path: location.pathname.endsWith('/commits/${sha}'), samePane: ${PANE} === window.__commitsPane, kept: ${PANE}.scrollTop > 1000, main: ${MAIN}.scrollTop })`))
+        .toEqual({ path: true, samePane: true, kept: true, main: 0 })
+    } finally {
+      browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
+    }
+  }, 60_000)
+})

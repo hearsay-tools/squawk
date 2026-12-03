@@ -17,6 +17,7 @@ import { ReportCardSourcesContext, useConversationReport } from '../report-selec
 import type { RunTab } from '../run-header'
 import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister } from '../session-header'
 import { ThreadLoading } from '../thread-loading'
+import { GitTabLoading } from '../../task-git/git-tab-loading'
 import { QuestionPaneContext, QuestionPaneSlot } from '../question-pane'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
@@ -42,8 +43,11 @@ const ReportReader = lazy(() => import('../../task-git/report-reader').then(modu
 /** Lazy like the thread chunk they share: the gate's mutations and notes box load with the first task view. */
 const ReviewStrip = lazy(() => import('../review-strip').then(module => ({ default: module.ReviewStrip })))
 const AcceptCelebration = lazy(() => import('../review-panel').then(module => ({ default: module.AcceptCelebration })))
-/** The Changes tab's own chunk: only the side pane loads it beside Session. */
-const ChangesPane = lazy(() => import('../../task-git/task-changes').then(module => ({ default: module.ChangesPane })))
+/** The Changes tab's own chunk, with its git toolbar and commit dialog: the side pane loads it beside Session. */
+const ChangesView = lazy(() => import('../../task-git/task-changes').then(module => ({ default: module.ChangesView })))
+/** The Commits and Files tabs' own chunks: their route views, which the side pane shows beside Session. */
+const CommitsView = lazy(() => import('../../task-git/task-commits').then(module => ({ default: module.TaskCommitsRoute })))
+const FilesView = lazy(() => import('../../task-git/task-files').then(module => ({ default: module.TaskFilesRoute })))
 /** The Activity tab's view, from the thread chunk: the side pane shows it beside Session. */
 const ActivityPane = lazy(() => import('../activity-tab').then(module => ({ default: () => <module.TaskActivityView placement="side" /> })))
 /** Lazy ON PURPOSE: live preview is experimental and off by default, so the pane (toolbar, states,
@@ -221,23 +225,35 @@ function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSes
   }), [wide, showing, setSidePane, goSession, revealRef, worktreePath])
 }
 
-/** The side tab's view. Changes, Activity and a linked PR or issue scroll on their own and mark
- *  themselves the scroll root (ADR 0034); the Question view's context does. Session portals the
- *  Question view into its slot. A linked PR or issue is the route's own view, through the outlet,
- *  so it reads the route's params as it does on the whole page (hearsay-tools/squawk#4727). Each
- *  item mounts its own scroller, keyed by its path, so a move to another item starts at its top. */
+/** The side tab's view. Changes, Commits, Files, Activity and a linked PR or issue scroll on their
+ *  own and mark themselves the scroll root (ADR 0034); the Question view's context does. Session
+ *  portals the Question view into its slot. A linked PR or issue is the route's own view, through
+ *  the outlet, so it reads the route's params as it does on the whole page (hearsay-tools/squawk#4727).
+ *  Each item mounts its own scroller, keyed by its path, so a move to another item starts at its top.
+ *  Commits and Files can be the saved side tab, which `/tasks/:id` shows where the outlet renders
+ *  nothing, so the pane renders their route views itself (hearsay-tools/squawk#4729). They read the
+ *  route's params (`:sha`) and query (`?path=`) from the router, which hands a layout its child
+ *  route's params too. Commits keeps one mount across its sub-paths, so a row click updates the
+ *  diff in place with the list's scroll kept. Files remounts on a new path, so `/tasks/:id` opens
+ *  the task's selected file as an arrival on the Files tab does; its file selection pushes history
+ *  on the path it is on. */
 function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef, registerQuestion: (element: HTMLElement | null) => void, pathname: string): ReactNode {
   if (page.side === 'question') return <QuestionPaneSlot register={registerQuestion} />
-  if (page.side === 'pr' || page.side === 'issue') return <div key={pathname} data-slot="side-pane" data-tab={page.side} data-scroll-root className="h-full overflow-y-auto overscroll-contain"><Outlet /></div>
+  if (page.side === 'pr' || page.side === 'issue') return <div key={pathname} data-slot="side-pane" data-tab={page.side} data-scroll-root className={PANE_SCROLLER}><Outlet /></div>
   if (page.side === 'preview') return <div data-slot="side-pane" data-tab="preview" className="h-full">{livePreview}</div>
   if (page.side === 'activity') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}><ActivityPane /></Suspense>
+  if (page.side === 'commits') return <div key="commits" data-slot="side-pane" data-tab="commits" data-scroll-root className={PANE_SCROLLER}><Suspense fallback={<GitTabLoading tab="changes" />}><CommitsView /></Suspense></div>
+  if (page.side === 'files') return <div key={`files:${pathname}`} data-slot="side-pane" data-tab="files" data-scroll-root className={PANE_SCROLLER}><Suspense fallback={<GitTabLoading tab="files" />}><FilesView /></Suspense></div>
   if (page.side !== 'changes') return null
-  return <div data-slot="side-pane" data-tab="changes" data-scroll-root className="h-full overflow-y-auto overscroll-contain pt-4">
+  return <div data-slot="side-pane" data-tab="changes" data-scroll-root className={PANE_SCROLLER}>
     {run ? <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading changes…</p>}>
-      <ChangesPane key={run.id} run={run} revealRef={revealRef} />
+      <ChangesView key={run.id} run={run} revealRef={revealRef} />
     </Suspense> : null}
   </div>
 }
+
+/** A side pane that scrolls on its own. */
+const PANE_SCROLLER = 'h-full overflow-y-auto overscroll-contain'
 
 /** The linked PR or issue a route names, for the tab row's underline. */
 function itemTab(pathname: string): TaskItemTab | null {

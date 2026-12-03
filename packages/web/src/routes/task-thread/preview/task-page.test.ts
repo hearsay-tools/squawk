@@ -81,7 +81,7 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
   })
 
   it('Saved tab is a string that names no fixed tab: Session and Changes', () => {
-    for (const saved of ['', 'diff', 'commits', 'session', 'report']) {
+    for (const saved of ['', 'diff', 'commit', 'session', 'report', 'pr', 'Files']) {
       expect(deriveTaskPage(input({ sidePane: true, savedSideTab: saved }))).toMatchObject({ side: 'changes', remember: null })
     }
   })
@@ -105,7 +105,7 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
   })
 
   it('Side pane on, viewport below 1280 px: the route’s tab on the whole page, no switch, the saved values stay', () => {
-    for (const route of ['session', 'changes', 'preview'] as const) {
+    for (const route of ['session', 'changes', 'commits', 'files', 'preview'] as const) {
       const page = deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'preview', wide: false }))
       expect(page).toMatchObject({ main: route === 'session' ? 'session' : 'route', side: null, pane: null, switch: 'hidden', remember: null })
     }
@@ -119,17 +119,39 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     expect(wide).toMatchObject({ route: 'changes', redirect: false, main: 'session', side: 'changes', remember: 'changes' })
   })
 
-  it('Side pane on, open a tab with no side-pane layout yet: that tab on the whole page, no switch, the saved tab stays', () => {
-    for (const route of ['commits', 'files'] as const) {
-      expect(deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
-        main: 'route',
-        side: null,
-        pane: null,
-        switch: 'hidden',
-        remember: null,
-        preview: null,
-      })
-    }
+  it('Side pane on, open a tab with no side-pane layout yet (the report before slice 6): that tab on the whole page, no switch, the saved tab stays', () => {
+    expect(deriveTaskPage(input({ route: 'report', sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
+      main: 'route',
+      side: null,
+      pane: null,
+      switch: 'hidden',
+      remember: null,
+      preview: null,
+    })
+  })
+
+  it.each(['files', 'commits'] as const)('Open /tasks/:id/%s, side pane on, saved tab Changes (after slice 5): Session and the tab; the saved tab becomes the tab', route => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    expect(deriveTaskPage(input({ route, sidePane: readSidePane(), savedSideTab: readSideTab() }))).toEqual({
+      route,
+      redirect: false,
+      main: 'session',
+      side: route,
+      pane: route,
+      switch: 'on',
+      remember: route,
+      preview: null,
+    })
+  })
+
+  it.each(['files', 'commits'] as const)('Open /tasks/:id, side pane on, saved tab %s: Session and that tab, and the saved tab stays', saved => {
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: saved }))).toMatchObject({ route: 'session', main: 'session', side: saved, pane: saved, switch: 'on', remember: null })
+  })
+
+  it.each(['files', 'commits'] as const)('Open /tasks/:id/%s with the switch off, or below 1280 px: the tab on the whole page', route => {
+    expect(deriveTaskPage(input({ route }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'off', remember: null })
+    expect(deriveTaskPage(input({ route, sidePane: true, wide: false }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'hidden', remember: null })
   })
 
   it.each([

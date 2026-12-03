@@ -23,6 +23,8 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * saved values (`cez-side-pane`, `cez-side-tab`) across tasks and widths, and the report, which
  * keeps its pane, its takeover and its full screen until slice 6. A linked PR or issue
  * (hearsay-tools/squawk#4727) shows beside Session too, and never becomes the saved side tab.
+ * Commits and Files are side tabs, and Changes shows its git toolbar in the pane
+ * (hearsay-tools/squawk#4729).
  * jsdom has no layout, no media queries and no mount identity across routes, so they are checked
  * here.
  *
@@ -53,6 +55,9 @@ const FRESH = randomUUID()
 const PLAIN = randomUUID()
 /** A finished run with two subagents: the Activity tab lists them (`fixtures/subagents-run.ndjson`). */
 const AGENTS = randomUUID()
+/** A worktree on its own branch with three commits and an uncommitted file: Commits, Files and
+ *  Changes have content, and Commit is offered (hearsay-tools/squawk#4729). */
+const GIT = randomUUID()
 /** Five linked items: PRs 128, 124 and 7 inline, PR 9 and issue 142 in the `+N` menu. */
 const ITEMS = randomUUID()
 const PR = 128
@@ -91,6 +96,16 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
   git('remote', 'add', 'origin', 'git@github.com:mock/repo.git')
+  const gitWorktree = join(root, 'git-walk')
+  git('worktree', 'add', '-q', '-b', `cez/${GIT.slice(0, 8)}`, gitWorktree)
+  const walkGit = (...args: string[]) => execFileSync('git', ['-C', gitWorktree, ...args], { env: gitEnv })
+  mkdirSync(join(gitWorktree, 'src'))
+  for (const step of [1, 2, 3]) {
+    writeFileSync(join(gitWorktree, 'src', `step-${step}.ts`), Array.from({ length: 40 }, (_, n) => `export const step${step}Line${n} = ${n} // step ${step}`).join('\n') + '\n', 'utf8')
+    walkGit('add', '.')
+    walkGit('commit', '-qm', `Add step ${step} of the walk`)
+  }
+  writeFileSync(join(gitWorktree, 'notes.md'), '# Notes\n\nNot committed yet.\n', 'utf8')
   writeFileSync(join(project, 'README.md'), '# side pane e2e\n\nA change for the Changes tab.\n', 'utf8')
   mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true })
 
@@ -113,6 +128,7 @@ beforeAll(async () => {
     // No worktree: Preview cannot show.
     run(PLAIN),
     run(AGENTS, { status: RUN_STATUS.done }),
+    run(GIT, { worktreePath: gitWorktree, branch: `cez/${GIT.slice(0, 8)}`, baseBranch: 'main', status: RUN_STATUS.done }),
     // Done with a session to continue, not at review: the review gate hides the composer, and
     // without a session the composer is disabled. The walk keeps its draft.
     run(ITEMS, {
@@ -123,7 +139,7 @@ beforeAll(async () => {
     }),
   ])
   seedTranscript(join(project, '.ai/cezar/runs', `${AGENTS}.ndjson`), readFileSync(resolve(import.meta.dirname, 'fixtures/subagents-run.ndjson'), 'utf8'))
-  for (const id of [WALK, FRESH, PLAIN, ITEMS]) {
+  for (const id of [WALK, FRESH, PLAIN, ITEMS, GIT]) {
     const lines = [`Session of ${id}.`, ...(id === WALK ? [`The report: ${publication.markdown}`] : [])]
     // A transcript taller than the pane, so Session has a scroll position to keep.
     if (id === ITEMS) lines.push(...Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long session.`))
@@ -149,7 +165,7 @@ afterAll(async () => {
 type Page = {
   path: string
   current: string[]
-  main: 'session' | 'activity' | 'changes' | 'commits' | 'preview' | 'item' | null
+  main: 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'item' | null
   side: string | null
   switch: string | null
   saved: { pane: string | null; tab: string | null }
@@ -161,6 +177,7 @@ const PAGE = `(() => {
     : q('[data-slot="task-main"] [data-route="task-activity"]') ? 'activity'
     : q('[data-slot="task-main"] [data-route="task-changes"]') ? 'changes'
     : q('[data-slot="task-main"] [data-route="task-commits"]') ? 'commits'
+    : q('[data-slot="task-main"] [data-route="task-files"]') ? 'files'
     : q('[data-slot="task-main"] [data-slot="preview-page"] > *') ? 'preview'
     : q('[data-slot="task-main"] [data-route="task-github-item"]') ? 'item' : null;
   const side = q('aside[data-slot="preview-pane"] > [data-slot="side-pane-frame"] > [data-slot="side-pane"]');
@@ -213,9 +230,9 @@ describe('the switch off at 1440px', () => {
     // The Preview tab names the registered server's port in its count slot.
     expect(browser.waitForValue(`document.querySelector('${tab(WALK, 'preview')}')?.getAttribute('aria-label') ?? null`)).toBe('Preview :5173')
     browser.screenshot(join(artifacts, 'preview-page-1440.png'))
-    // Commits has no side-pane layout yet: no switch there.
+    // Commits has a side-pane layout (hearsay-tools/squawk#4729): the switch shows there.
     browser.click(tab(WALK, 'commits'))
-    expectPage({ path: path(WALK, 'commits'), current: ['commits'], main: 'commits', side: null, switch: null, saved: { pane: null, tab: null } })
+    expectPage({ path: path(WALK, 'commits'), current: ['commits'], main: 'commits', side: null, switch: 'false', saved: { pane: null, tab: null } })
     browser.click(tab(WALK))
     expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
   })
@@ -638,5 +655,108 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
       settleVisual(browser, '[data-route="task-github-item"]', { idle: true })
       shoot('pr-page-1024')
     }
+  })
+})
+
+/** The side pane's view and its scroll owner: the pane scrolls on its own, the shell's main does not. */
+const paneOwner = (name: string) => browser.waitForValue<{ scrollRoot: boolean; overflowY: string; mainOverflowY: string } | null>(`(() => {
+  const pane = document.querySelector('aside[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="${name}"]'), main = document.querySelector('[data-slot="main"]');
+  if (!pane || !main) return null;
+  return { scrollRoot: pane.hasAttribute('data-scroll-root'), overflowY: getComputedStyle(pane).overflowY, mainOverflowY: getComputedStyle(main).overflowY };
+})()`)
+const IN_PANE = (name: string) => `aside[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="${name}"]`
+const GIT_LAYOUT = { pane: 'aside[data-slot="preview-pane"] [data-slot="side-pane"]', session: SESSION }
+
+describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
+  it('take the whole page with the switch off at 1440px; the switch brings Session in beside them, and Session stays mounted while the side tab and the URL change', () => {
+    open(GIT, 1440)
+    expectPage({ path: path(GIT), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    browser.click(tab(GIT, 'commits'))
+    expectPage({ path: path(GIT, 'commits'), current: ['commits'], main: 'commits', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    browser.click(tab(GIT, 'files'))
+    expectPage({ path: path(GIT, 'files'), current: ['files'], main: 'files', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    // On from Files: the URL stays, Session comes in on the left and Files moves to the right.
+    browser.click(SWITCH)
+    expectPage({ path: path(GIT, 'files'), current: ['files'], main: 'session', side: 'files', switch: 'true', saved: { pane: 'on', tab: 'files' } })
+    markSession()
+    browser.click(tab(GIT, 'commits'))
+    expectPage({ path: path(GIT, 'commits'), current: ['commits'], main: 'session', side: 'commits', switch: 'true', saved: { pane: 'on', tab: 'commits' } })
+    expect(sameSession()).toBe(true)
+    // A row click opens that commit in place: the same pane, the same list.
+    const row = `${IN_PANE('commits')} [data-slot="commit-row"]:not([data-selected])`
+    browser.waitForFunction(`document.querySelector('${row}') !== null`)
+    const sha = browser.evaluate(`(window.__commitsPane = document.querySelector('${IN_PANE('commits')}')) && document.querySelector('${row}').dataset.sha`) as string
+    browser.click(`${IN_PANE('commits')} [data-slot="commit-row"][data-sha="${sha}"]`)
+    expectPage({ path: path(GIT, `commits/${sha}`), current: ['commits'], main: 'session', side: 'commits', switch: 'true', saved: { pane: 'on', tab: 'commits' } })
+    expect(browser.waitForValue(`document.querySelector('${IN_PANE('commits')} [data-slot="task-commit-preview"][data-sha="${sha}"]') !== null && document.querySelector('${IN_PANE('commits')}') === window.__commitsPane`)).toBe(true)
+    expect(sameSession()).toBe(true)
+    // Session's tab shows the saved side tab, Commits.
+    browser.click(tab(GIT))
+    expectPage({ path: path(GIT), current: ['commits'], main: 'session', side: 'commits', switch: 'true', saved: { pane: 'on', tab: 'commits' } })
+    expect(sameSession()).toBe(true)
+    browser.click(SWITCH)
+    expectPage({ path: path(GIT), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: 'commits' } })
+  })
+
+  it('shows Commits, Files and Changes with its git toolbar beside Session at 1440px, each scrolling on its own', () => {
+    open(GIT, 1440, { pane: 'on', tab: 'commits' })
+    expectPage({ path: path(GIT), current: ['commits'], main: 'session', side: 'commits', switch: 'true', saved: { pane: 'on', tab: 'commits' } })
+    browser.waitForFunction(`document.querySelectorAll('${IN_PANE('commits')} [data-slot="commit-row"]').length === 3 && document.querySelector('${IN_PANE('commits')} [data-slot="diff-file"]') !== null`)
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize commits')
+    browser.recordLayout('commits beside Session', GIT_LAYOUT)
+    expect(paneOwner('commits')).toEqual({ scrollRoot: true, overflowY: 'auto', mainOverflowY: 'hidden' })
+    settleVisual(browser, IN_PANE('commits'), { idle: true })
+    shoot('session-and-commits-1440')
+
+    browser.click(tab(GIT, 'files'))
+    expectPage({ path: path(GIT, 'files'), current: ['files'], main: 'session', side: 'files', switch: 'true', saved: { pane: 'on', tab: 'files' } })
+    browser.click(`${IN_PANE('files')} [data-slot="files-dir"][data-path="src"]`)
+    browser.waitForFunction(`document.querySelector('${IN_PANE('files')} [data-slot="files-file"][data-path="src/step-2.ts"]') !== null`)
+    browser.click(`${IN_PANE('files')} [data-slot="files-file"][data-path="src/step-2.ts"]`)
+    browser.waitForFunction(`document.querySelector('${IN_PANE('files')} [data-slot="file-preview-code"]')?.textContent.includes('step2Line39') ?? false`)
+    expect(browser.waitForValue<string>('location.search')).toBe('?path=src%2Fstep-2.ts')
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize files')
+    expect(paneOwner('files')).toEqual({ scrollRoot: true, overflowY: 'auto', mainOverflowY: 'hidden' })
+    settleVisual(browser, IN_PANE('files'), { idle: true })
+    shoot('session-and-files-1440')
+
+    browser.click(tab(GIT, 'changes'))
+    expectPage({ path: path(GIT, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
+    const toolbar = `${IN_PANE('changes')} [data-slot="git-toolbar"]`
+    browser.waitForFunction(`document.querySelector('${toolbar} [data-action="commit"]:not([disabled])') !== null && document.querySelector('${IN_PANE('changes')} [data-slot="diff-file"]') !== null`)
+    expect(paneOwner('changes')).toEqual({ scrollRoot: true, overflowY: 'auto', mainOverflowY: 'hidden' })
+    // Changes opens at the task's selected file, the one Files picked; back to the toolbar at its top.
+    browser.waitForFunction(`(() => {
+      const pane = document.querySelector('${IN_PANE('changes')}')
+      if (pane.scrollTop > 0) { pane.scrollTop = 0; return false }
+      return document.querySelector('${toolbar}').getBoundingClientRect().top >= pane.getBoundingClientRect().top
+    })()`)
+    settleVisual(browser, IN_PANE('changes'), { idle: true })
+    shoot('session-and-changes-toolbar-1440')
+    // The toolbar works as on the whole page: the wrap switch applies, Commit opens its dialog.
+    const wrap = `${toolbar} [data-slot="wrap-toggle"]`
+    const pressed = browser.waitForValue<string | null>(`[...document.querySelectorAll('${wrap}')].find(button => button.checkVisibility())?.getAttribute('aria-pressed') ?? null`)
+    browser.evaluate(`[...document.querySelectorAll('${wrap}')].find(button => button.checkVisibility()).click()`)
+    expect(browser.waitForValue(`[...document.querySelectorAll('${wrap}')].find(button => button.checkVisibility())?.getAttribute('aria-pressed') ?? null`, value => value !== pressed)).toBe(pressed === 'true' ? 'false' : 'true')
+    browser.click(`${toolbar} [data-action="commit"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="commit-dialog"]') !== null`)
+    browser.press('Escape')
+    browser.waitForFunction(`document.querySelector('[data-slot="commit-dialog"]') === null`)
+  })
+
+  it.each([1024, 390] as const)('take the whole page at %ipx with no switch, and the saved values stay', width => {
+    open(GIT, width, { pane: 'on', tab: 'files' }, 'files')
+    expectPage({ path: path(GIT, 'files'), current: ['files'], main: 'files', side: null, switch: null, saved: { pane: 'on', tab: 'files' } })
+    browser.waitForFunction(`document.querySelector('[data-slot="task-main"] [data-slot="files-tree"]') !== null`)
+    if (width === 1024) {
+      browser.click('[data-slot="files-dir"][data-path="src"]')
+      browser.click('[data-slot="files-file"][data-path="src/step-1.ts"]')
+      browser.waitForFunction(`document.querySelector('[data-slot="file-preview-code"]')?.textContent.includes('step1Line39') ?? false`)
+      settleVisual(browser, '[data-route="task-files"]', { idle: true })
+      shoot('files-page-1024')
+    }
+    browser.click(tab(GIT, 'commits'))
+    expectPage({ path: path(GIT, 'commits'), current: ['commits'], main: 'commits', side: null, switch: null, saved: { pane: 'on', tab: 'files' } })
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="commit-row"]').length === 3`)
   })
 })

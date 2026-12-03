@@ -138,11 +138,16 @@
   min-block-size: 0;
 }
 
-/* The side pane's Changes (hearsay-tools/squawk#4695): narrower than a page, so below 900px of pane
- * the file tree stacks above the diff, as on a phone, and the diff keeps the width. */
+/* The side pane's code workbenches (Changes, hearsay-tools/squawk#4695; Commits and Files,
+ * hearsay-tools/squawk#4729) are narrower than a page, so below 900px of pane the tree or the list
+ * stacks above the detail, as on a phone, and the detail keeps the width. The commit list keeps its
+ * full height, because it virtualizes on the pane. The Files tree is the view's navigation: it stays
+ * in view, pinned to the pane's top, and the preview scrolls under it. */
 [data-slot='side-pane'] { container-type: inline-size; }
 @container (max-width: 899px) {
   [data-slot='side-pane'] [data-slot='code-workbench'] { flex-direction: column; align-items: stretch; gap: 1rem; }
-  [data-slot='side-pane'] [data-slot='changes-tree-pane'] { position: static; inline-size: 100%; max-block-size: 12rem; }
   [data-slot='side-pane'] [data-slot='workbench-divider'] { display: none; }
+  [data-slot='side-pane'] [data-slot='changes-tree-pane'] { position: static; inline-size: 100%; max-block-size: 12rem; }
+  [data-slot='side-pane'] [data-slot='task-commits-pane'] { inline-size: 100%; }
+  [data-slot='side-pane'] [data-slot='files-tree-pane'] { inset-block-start: 0; z-index: 10; inline-size: 100%; max-block-size: 12rem; }
 }
