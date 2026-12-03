@@ -168,6 +168,36 @@ describe('holdTaskWait (unit)', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('coalesces a synchronous multi-write park transition so run.attention-changed reports waiting instead of running', async () => {
+    const running = makeRunRecord({ id: 'r1', status: RUN_STATUS.running });
+    const fake = makeFakeStore({ runs: { r1: running } });
+    const pending = holdTaskWait(fake.store, () => true, { ids: ['r1'], mode: 'any', for: ['attention'], timeoutSeconds: 60, holdSeconds: 25 });
+
+    // Mirrors TurnSettler.openTurnEndHumanWait: showSquawkHumanWait commits askSeq while status is
+    // still running (emitting run.attention-changed), and parkForUser moves status to waiting in
+    // the same synchronous turn.
+    const shownWhileRunning = makeRunRecord({ id: 'r1', status: RUN_STATUS.running, waits: [makeHumanWait({ askSeq: 7 })] });
+    fake.runs.set('r1', shownWhileRunning);
+    publishRunWrite(fake.lifecycle, shownWhileRunning, snapshotRun(running));
+
+    const parkedWaiting = makeRunRecord({ id: 'r1', status: RUN_STATUS.waiting, waits: [makeHumanWait({ askSeq: 7 })] });
+    fake.runs.set('r1', parkedWaiting);
+    publishRunWrite(fake.lifecycle, parkedWaiting, snapshotRun(shownWhileRunning));
+
+    expect(await pending).toEqual({
+      ok: true,
+      response: {
+        done: true,
+        timedOut: false,
+        for: ['attention'],
+        mode: 'any',
+        runs: [{ id: 'r1', status: RUN_STATUS.waiting, attention: 'waiting', attentionLabel: 'needs you', matched: true, reason: 'attention' }],
+      },
+    });
+    expect(fake.counts().active).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('waits for run.execution-ended under for: [settled] even after status becomes done', async () => {
     const running = makeRunRecord({ id: 'r1', status: RUN_STATUS.running });
     const fake = makeFakeStore({ runs: { r1: running } });

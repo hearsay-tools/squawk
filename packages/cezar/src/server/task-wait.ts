@@ -104,6 +104,7 @@ export function holdTaskWait(
 
   return new Promise<HoldTaskWaitResult>((resolve) => {
     let settled = false;
+    let recheckQueued = false;
     let holdTimer: ReturnType<typeof setTimeout> | undefined;
     let foreignTimer: ReturnType<typeof setInterval> | undefined;
     let unsubscribe = () => {};
@@ -122,15 +123,25 @@ export function holdTaskWait(
     };
 
     const recheck = () => {
+      recheckQueued = false;
       if (settled) return;
       const next = evaluateSnapshot(store, isActive, request);
       if (next.matched) finish(buildResponse(request, next.runs, true, false));
     };
 
+    // Defer lifecycle rechecks by one microtask so synchronous multi-write transitions (such as
+    // showSquawkHumanWait committing askSeq immediately before parkForUser moves status to waiting)
+    // finish before we snapshot the run record.
+    const scheduleRecheck = () => {
+      if (settled || recheckQueued) return;
+      recheckQueued = true;
+      queueMicrotask(recheck);
+    };
+
     unsubscribe = store.lifecycle.subscribe({
-      'run.attention-changed': ({ run }) => { if (wantsAttention && idSet.has(run.id)) recheck(); },
-      'run.execution-ended': ({ runId }) => { if (idSet.has(runId)) recheck(); },
-      'run.deleted': ({ runId }) => { if (idSet.has(runId)) recheck(); },
+      'run.attention-changed': ({ run }) => { if (wantsAttention && idSet.has(run.id)) scheduleRecheck(); },
+      'run.execution-ended': ({ runId }) => { if (idSet.has(runId)) scheduleRecheck(); },
+      'run.deleted': ({ runId }) => { if (idSet.has(runId)) scheduleRecheck(); },
       'store.closed': () => finish({ ok: false, error: 'project store closed' }),
     });
 
