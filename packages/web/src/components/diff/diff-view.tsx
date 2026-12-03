@@ -48,8 +48,8 @@ import type { DiffFileChange, DiffNoteAnchor, DiffProps } from './types'
 import { overlaySegments } from './word-diff'
 
 
-/** The diff scrolls with the nearest of these: a pane that scrolls on its own (the split
- *  workbench's Changes pane marks itself `data-scroll-root`), else the app shell's main. */
+/** The diff scrolls with the nearest of these: a pane that scrolls on its own (the side pane
+ *  marks itself `data-scroll-root`), else the app shell's main. */
 const DIFF_SCROLLER = '[data-scroll-root], [data-slot="main"]'
 /**
  * The default `<Diff>` renderer (R5 Step 1.4) — our own implementation of the facade

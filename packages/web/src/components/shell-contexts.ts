@@ -20,9 +20,10 @@ export function useSidebarNavigate(): (() => void) | undefined {
   return React.useContext(SidebarNavigateContext)
 }
 
-/** Registers whether a mounted `TaskPreviewLayout` currently owns `<main>`'s scroll box on a
- *  Session route. Keeping ownership explicit prevents locking `<main>` on recovery screens such as
- *  `UnknownProjectRoute` at `/p/missing/tasks/:id`, where `TaskPreviewLayout` never mounts. */
+/** Registers whether a mounted `TaskPreviewLayout` currently owns `<main>`'s scroll box: Session
+ *  shows, alone or beside the side tab, or Preview takes the page. Keeping ownership explicit
+ *  prevents locking `<main>` on recovery screens such as `UnknownProjectRoute` at
+ *  `/p/missing/tasks/:id`, where `TaskPreviewLayout` never mounts. */
 export const SessionLayoutOwnerContext = React.createContext<((active: boolean) => void) | undefined>(undefined)
 
 export function useSessionLayoutOwner(active: boolean): void {

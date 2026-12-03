@@ -124,7 +124,7 @@ describe('task thread', () => {
   })
 
   it('shows the auto-summary title and the activity status pill in the header', () => {
-    expect(browser.evaluate(`document.querySelector('[data-route="task-thread"] h1').textContent`)).toBe(
+    expect(browser.evaluate(`document.querySelector('[data-slot="run-title-row"] h1').textContent`)).toBe(
       'Explain what cezar does',
     )
     expect(browser.evaluate(`document.querySelector('[data-slot="pill"]').textContent`)).toBe('Incomplete')
@@ -267,7 +267,7 @@ describe('task thread', () => {
 
       // The header re-reads the invalidated record — the new title lands in the h1…
       browser.waitForFunction(
-        `document.querySelector('[data-route="task-thread"] h1')?.textContent === 'Renamed by the header e2e'`,
+        `document.querySelector('[data-slot="run-title-row"] h1')?.textContent === 'Renamed by the header e2e'`,
       )
       // …and the API readback proves it persisted rather than living in component state.
       const record = (await (await fetch(`${baseUrl}/api/v1/runs/${RUN_ID}`)).json()) as {

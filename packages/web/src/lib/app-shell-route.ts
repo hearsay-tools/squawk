@@ -12,6 +12,14 @@ export function isTaskSessionPathname(pathname: string): boolean {
   )
 }
 
+/** True when `pathname` is any tab of a task (`/tasks/:id/*`, with or without `/p/:projectId`). */
+export function isTaskPathname(pathname: string): boolean {
+  return (
+    matchPath({ path: '/tasks/:id/*', end: false }, pathname) !== null ||
+    matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname) !== null
+  )
+}
+
 /** The app shell's route-dependent choices: which nav item is active and which mobile chrome shows. */
 export type ShellRoute = {
   /** The nav path to mark as current. `/new` is its own, so the New task button lights up. */

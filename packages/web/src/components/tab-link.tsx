@@ -14,6 +14,7 @@ export function TabLink({
   active = false,
   onClick,
   count,
+  label,
   replace,
   className,
   children,
@@ -23,8 +24,10 @@ export function TabLink({
   /** Fires alongside the navigation (e.g. persisting the choice, #417) — it does not
    *  intercept it; `<Link>` still navigates unless the handler itself prevents it. */
   onClick?: () => void
-  /** A quiet trailing tally ("Changes 12"). Omitted, not zeroed, when the caller has no number. */
-  count?: number | undefined
+  /** A quiet trailing tally ("Changes 12", "Preview :5173"). Omitted, not zeroed, when the caller has none. */
+  count?: number | string | undefined
+  /** The accessible name, where the visible parts do not read as one (the Preview tab). */
+  label?: string | undefined
   /** Swap the current history entry instead of pushing one. */
   replace?: boolean | undefined
   className?: string | undefined
@@ -34,6 +37,7 @@ export function TabLink({
     <Link
       to={to}
       {...defined({ replace })}
+      aria-label={label}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
       className={cn(

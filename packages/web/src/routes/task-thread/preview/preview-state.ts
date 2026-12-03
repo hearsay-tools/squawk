@@ -1,20 +1,19 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 
 import type { ApiRun, PreviewServer } from '@open-mercato/cezar-api-client'
 import type { StatusDotTone } from '@/components/status-dot'
 import { shortAge } from '@/lib/format'
 
 import type { ThreadPreviewServer } from '../thread-state'
-import { readPanePercent, readPreviewMemory, readSplitWorkbench, rememberPanePercent, rememberPreview, rememberSplitWorkbench, type PreviewTarget } from './preview-memory'
-import { PREVIEW_DOCK_QUERY } from './use-media-query'
+import { readPanePercent, readPreviewMemory, rememberPanePercent, rememberPreview, type PreviewTarget } from './preview-memory'
 
 /**
- * Where the task view and the preview pane meet (#781). The header toggle, the server cards and
- * the pane itself all speak through this one context, so none of them imports another.
+ * Where the task view and the preview meet (#781). The server cards and the pane itself speak
+ * through this one context, so neither imports the other.
  *
- * Opening is only ever a request to SHOW the pane: `run` asks the pane to send the owner's `run`
- * message for that port, and only the cards' Run and open / Start again set it. The header toggle
- * never does, because it is not an approval of anything.
+ * Opening is only ever a request to SHOW the Preview tab: `run` asks the pane to send the owner's
+ * `run` message for that port, and only the cards' Run and open / Start again set it. The Preview
+ * tab never does, because it is not an approval of anything.
  */
 export interface PreviewOpenRequest {
   /** The registered server to show. Absent (with no `agent`) opens the pane on its empty state to pick one. */
@@ -30,9 +29,9 @@ export interface PreviewOpenRequest {
 }
 
 export interface PreviewPane {
-  /** The pane is docked. */
+  /** Preview is on screen: its tab, or the side pane beside Session. */
   open: boolean
-  /** The pane is streaming frames right now (the toggle's green dot). */
+  /** The pane is streaming frames right now (the Preview tab's green dot). */
   live: boolean
   /** The server the pane is showing, when it is showing one. */
   port?: number | undefined
@@ -40,6 +39,7 @@ export interface PreviewPane {
   worktreeRemoved?: boolean
   /** An agent drives the task's browser now: the agent's page is one more entry to pick. */
   agentLive?: boolean
+  /** Go to the Preview tab with this request. */
   openPane(request: PreviewOpenRequest): void
 }
 
@@ -108,7 +108,7 @@ export function serverScript(command: string): string {
   return command.split(' -- ')[0]!.trim()
 }
 
-/** `null` outside a task view that hosts a pane (the git tabs, a sub-agent sheet): no toggle, no card action. */
+/** `null` outside a task view that hosts the preview (or with live preview off): no card action. */
 export const PreviewPaneContext = createContext<PreviewPane | null>(null)
 
 export function usePreviewPane(): PreviewPane | null {
@@ -116,29 +116,18 @@ export function usePreviewPane(): PreviewPane | null {
 }
 
 /**
- * What the split's right pane shows (hearsay-tools/squawk#4375): the report reader, the live
- * preview or the Changes pane, never two at once. A report opened over another pane covers it
- * until it closes; live preview and the Changes pane each close the other when they open.
- */
-export type SplitPaneKind = 'report' | 'preview' | 'changes'
-
-export function splitPaneKind(open: { report: boolean; preview: boolean; changes: boolean }): SplitPaneKind | null {
-  return open.report ? 'report' : open.preview ? 'preview' : open.changes ? 'changes' : null
-}
-
-/**
- * The split workbench: Session on the left, the task's Changes pane on the right, from 1280 px
- * (hearsay-tools/squawk#4375). The header toggle and the transcript's file links speak through it.
- * `null` outside a task view.
+ * The side pane's seam for the transcript's file links (hearsay-tools/squawk#4695): while the side
+ * pane shows Changes beside Session, a link to a changed file reveals it there. The name is the
+ * split workbench's, which the side pane replaced. `null` outside a task view.
  */
 export interface SplitWorkbench {
-  /** The viewport is wide enough to offer it. */
+  /** The viewport is wide enough for the side pane. */
   available: boolean
-  /** The Changes pane shows beside Session now. */
+  /** The side pane shows Changes beside Session now. */
   showing: boolean
-  /** On: close live preview and the report reader, and show Session with the pane. Off: back to tabs. */
+  /** The side-pane switch: on shows the side pane beside Session; off goes to Session alone. */
   setOn(on: boolean): void
-  /** While the pane shows, select and reveal a changed file there and answer true; otherwise false. */
+  /** While the side pane shows Changes, select and reveal a changed file there and answer true; otherwise false. */
   revealChange(path: string): boolean
 }
 
@@ -148,93 +137,57 @@ export function useSplitWorkbench(): SplitWorkbench | null {
   return useContext(SplitWorkbenchContext)
 }
 
-export interface PreviewPaneState extends PreviewPane {
-  /** The latest open request; a new object per call, so asking for the same port twice re-fires. */
+export interface PreviewPaneState {
+  live: boolean
+  port: number | undefined
+  /** What Preview opens: a card's request (a new object per call, so asking for the same port twice
+   *  re-fires), else the saved target. Leaving Preview turns it back into the saved target, which
+   *  never carries `run`. */
   request: PreviewOpenRequest | undefined
-  /** Below 1180 px the pane replaces the transcript; this is the owner stepping back to read it. */
-  session: boolean
-  /** What the pane shows now, as it reports it. */
+  /** What the pane shows now, as it reports it, else what it showed last on this task. */
   target: PreviewTarget | undefined
   /** The pane's share of the split, in percent. */
   percent: number
-  /** The split workbench is on in this browser; it shows only on Session from 1280 px. */
-  changes: boolean
-  /** Turn the split workbench on (closing live preview) or off, for every task in this browser. */
-  setChanges(on: boolean): void
-  closePane(): void
-  showSession(): void
+  /** A card asked to show a server, and maybe to run it. The caller goes to the Preview tab. */
+  ask(request: PreviewOpenRequest): void
   setLive(live: boolean): void
   setTarget(target: PreviewTarget | undefined): void
   setPercent(percent: number): void
 }
 
-interface PaneSnapshot {
-  open: boolean
-  target: PreviewTarget | undefined
-  request: PreviewOpenRequest | undefined
-  session: boolean
-  percent: number
-}
-
 const targetPort = (target: PreviewTarget | undefined): number | undefined => (target && 'port' in target ? target.port : undefined)
 
-function docked(): boolean {
-  return typeof window.matchMedia !== 'function' || window.matchMedia(PREVIEW_DOCK_QUERY).matches
-}
+/** Where Preview is mounted: the Preview tab on the whole page, the side pane, or nowhere. */
+export type PreviewPlace = 'main' | 'side' | null
 
 /**
- * The pane as the owner left it on this task (hearsay-tools/cezarion#2077). A restored pane only
- * shows the page again: it never carries `run`, so nothing starts without the owner's approval.
- * Below 1180 px it comes back behind the transcript, so the task is what the owner sees first.
+ * The task's preview state. `place` says where Preview is mounted; the route decides it, not a
+ * saved `open` field. A new `scope` (another task) starts from that task's saved target and width.
+ * Preview leaving a place unmounts it, whether it leaves the screen or moves between the whole
+ * page and the side pane. So a move drops the card's request and the live dot: the next mount
+ * shows the target as it is now and never sends `run` again. Each owner action saves the task's
+ * target as it is now.
  */
-function restore(scope: string | undefined): PaneSnapshot {
-  const memory = scope === undefined ? undefined : readPreviewMemory(scope)
-  const open = memory?.open === true
-  const target = open ? memory.target : undefined
-  return {
-    open,
-    target,
-    request: open ? { ...target, restored: true } : undefined,
-    session: open && !docked(),
-    percent: readPanePercent(scope),
-  }
-}
-
-/**
- * The task view's pane state. The pane (a separate component) reads and drives it. A new `scope`
- * (another task) starts from that task's saved pane, else closed; `worktreeGone` keeps it closed. Only this state resets: the
- * task's tabs stay mounted. Each owner action saves the task's pane as it is now.
- */
-export function usePreviewPaneState(scope?: string, worktreeGone = false): PreviewPaneState {
-  const [initial] = useState(() => restore(scope))
-  const [open, setOpen] = useState(initial.open)
+export function usePreviewPaneState(scope: string | undefined, place: PreviewPlace): PreviewPaneState {
   const [live, setLive] = useState(false)
-  const [target, setTargetState] = useState<PreviewTarget | undefined>(initial.target)
-  const [session, setSession] = useState(initial.session)
-  const [request, setRequest] = useState<PreviewOpenRequest | undefined>(initial.request)
-  const [percent, setPercentState] = useState(initial.percent)
-  const [changes, setChangesState] = useState(readSplitWorkbench)
-  const [current, setCurrent] = useState(scope)
-  const openRef = useRef(open)
-  openRef.current = open
-  if (current !== scope) {
-    const next = restore(scope)
-    setCurrent(scope)
-    setOpen(next.open)
+  const [target, setTargetState] = useState<PreviewTarget | undefined>(() => savedTarget(scope))
+  const [request, setRequest] = useState<PreviewOpenRequest | undefined>(() => restoredRequest(savedTarget(scope)))
+  const [percent, setPercentState] = useState(() => readPanePercent(scope))
+  const [current, setCurrent] = useState({ scope, place })
+  if (current.scope !== scope) {
+    const saved = savedTarget(scope)
+    setCurrent({ scope, place })
     setLive(false)
-    setTargetState(next.target)
-    setSession(next.session)
-    setRequest(next.request)
-    setPercentState(next.percent)
-  }
-  // A saved pane does not come back on a task whose worktree is gone (the run can load after the
-  // first render). It closes here, not only on screen, so the toggle then opens from closed; the
-  // saved state stays, for a Continue that restores the worktree.
-  if (worktreeGone && open && request?.restored) {
-    setOpen(false)
-    setTargetState(undefined)
-    setRequest(undefined)
-    setSession(false)
+    setTargetState(saved)
+    setRequest(restoredRequest(saved))
+    setPercentState(readPanePercent(scope))
+  } else if (current.place !== place) {
+    setCurrent({ scope, place })
+    // From nowhere to a place keeps the card's request: that is how Run and open reaches Preview.
+    if (current.place !== null) {
+      setLive(false)
+      setRequest(restoredRequest(target))
+    }
   }
   const save = useCallback(
     (change: Parameters<typeof rememberPreview>[1]) => {
@@ -242,41 +195,17 @@ export function usePreviewPaneState(scope?: string, worktreeGone = false): Previ
     },
     [scope],
   )
-  const changesRef = useRef(changes)
-  changesRef.current = changes
-  const setChanges = useCallback((on: boolean) => {
-    setChangesState(on)
-    rememberSplitWorkbench(on)
-  }, [])
-  const openPane = useCallback(
+  const ask = useCallback(
     (next: PreviewOpenRequest) => {
-      // Live preview takes the pane: the split workbench turns off.
-      if (changesRef.current) setChanges(false)
       setRequest({ ...next })
-      const shown: PreviewTarget | undefined = next.port !== undefined ? { port: next.port } : next.agent ? { agent: true } : undefined
-      setSession(false)
-      setOpen(true)
-      if (shown) {
-        setTargetState(shown)
-        save({ open: true, target: shown })
-      } else if (!openRef.current) {
-        // A closed pane opens on its chooser: the target saved before the close no longer holds.
-        setTargetState(undefined)
-        save({ open: true, target: undefined })
-      } else {
-        // Already open, the pane keeps what it shows, and so does the saved state.
-        save({ open: true })
+      const shownTarget: PreviewTarget | undefined = next.port !== undefined ? { port: next.port } : next.agent ? { agent: true } : undefined
+      if (shownTarget) {
+        setTargetState(shownTarget)
+        save({ target: shownTarget })
       }
     },
-    [save, setChanges],
+    [save],
   )
-  const closePane = useCallback(() => {
-    setOpen(false)
-    setLive(false)
-    setSession(false)
-    setTargetState(undefined)
-    save({ open: false })
-  }, [save])
   const setTarget = useCallback(
     (next: PreviewTarget | undefined) => {
       setTargetState(next)
@@ -291,18 +220,22 @@ export function usePreviewPaneState(scope?: string, worktreeGone = false): Previ
     },
     [scope],
   )
-  const showSession = useCallback(() => setSession(true), [])
   const port = targetPort(target)
-  const turnChanges = useCallback(
-    (on: boolean) => {
-      // The Changes pane takes the pane: live preview closes, as its own close button would.
-      if (on && openRef.current) closePane()
-      setChanges(on)
-    },
-    [closePane, setChanges],
-  )
   return useMemo(
-    () => ({ open, live, port, target, percent, request, session, changes, openPane, closePane, showSession, setLive, setTarget, setPercent, setChanges: turnChanges }),
-    [open, live, port, target, percent, request, session, changes, openPane, closePane, showSession, setTarget, setPercent, turnChanges],
+    () => ({ live, port, target, percent, request, ask, setLive, setTarget, setPercent }),
+    [live, port, target, percent, request, ask, setTarget, setPercent],
   )
+}
+
+/** What the task's preview showed last. The entry's `open` field is not read: the route decides. */
+function savedTarget(scope: string | undefined): PreviewTarget | undefined {
+  return scope === undefined ? undefined : readPreviewMemory(scope)?.target
+}
+
+/**
+ * A target to show again (hearsay-tools/cezarion#2077). It only shows the page: it never carries
+ * `run`, so nothing starts without the owner's approval on a card. No target opens the chooser.
+ */
+export function restoredRequest(target: PreviewTarget | undefined): PreviewOpenRequest | undefined {
+  return target ? { ...target, restored: true } : undefined
 }

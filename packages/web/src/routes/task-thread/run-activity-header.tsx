@@ -22,7 +22,7 @@ export interface ThreadActivityProps {
   currentThread: ThreadState
   currentComplete: boolean
   onOpenWorker: (id: string) => void
-  /** Popover on mobile/standard desktop (or while Live Preview is open); sidebar on ultra-wide. */
+  /** Popover on mobile/standard desktop (or while the right-hand pane shows); sidebar on ultra-wide. */
   mode: 'popover' | 'sidebar'
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -134,8 +134,8 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, short = 
 }
 
 /**
- * Desktop header Activity trigger (hearsay-tools/squawk#4374): sits in `RunHeader`'s status slot,
- * opening the Activity popover on standard desktop (`< 1600px` or when Live Preview is open) or
+ * Desktop header Activity trigger (hearsay-tools/squawk#4374): Session portals it into `RunHeader`'s status slot,
+ * opening the Activity popover on standard desktop (`< 1600px` or while the right-hand pane shows) or
  * toggling the ultra-wide right-hand Activity sidebar (`>= 1600px`).
  *
  * The slot takes the width the title leaves (`run-header.css`), and the button takes the width of
@@ -185,19 +185,16 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
     </button>
   )
 
-  return (
-    <span data-slot="run-status-slot" className="hidden">
-      {mode === 'sidebar' ? button : (
-        <ActivityPopover
-          props={props}
-          align="end"
-          sideOffset={6}
-          contentClassName="w-[380px] max-w-[calc(100vw-2rem)] max-h-[min(70dvh,540px)] overflow-y-auto overscroll-contain p-0"
-        >
-          {button}
-        </ActivityPopover>
-      )}
-    </span>
+  // The header's `run-status-slot` holds it (`session-header.tsx`).
+  return mode === 'sidebar' ? button : (
+    <ActivityPopover
+      props={props}
+      align="end"
+      sideOffset={6}
+      contentClassName="w-[380px] max-w-[calc(100vw-2rem)] max-h-[min(70dvh,540px)] overflow-y-auto overscroll-contain p-0"
+    >
+      {button}
+    </ActivityPopover>
   )
 }
 

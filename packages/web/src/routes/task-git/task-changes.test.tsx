@@ -175,10 +175,24 @@ describe('the Changes tab route', () => {
     expect(toolbarAction('create-pr')?.title).toContain('gh is not logged in')
   })
 
-  it('renders the run header with the Changes tab active and all tabs deep-linkable', async () => {
+  it("renders under the task layout's run header, with the Changes tab active and all tabs deep-linkable", async () => {
     stubFetch()
-    renderChangesRoute()
+    // The task layout renders the header above every tab (hearsay-tools/squawk#4695); the route
+    // renders none of its own.
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <Routes>
+            <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+              <Route path="changes" element={<TaskChangesRoute />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
     await waitFor(() => expect(document.querySelector('[data-slot="run-header"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-slot="git-toolbar"]')).not.toBeNull())
+    expect(document.querySelectorAll('[data-slot="run-header"]')).toHaveLength(1)
 
     const tabs = [...document.querySelectorAll('[data-slot="run-tabs"] a')].map((a) => ({
       text: a.textContent,
@@ -760,7 +774,7 @@ describe('diff line notes on the Changes tab', () => {
   })
 
   it('drops an unsaved line note when the Changes tab moves to another task', async () => {
-    stubFetch({
+    const sent = stubFetch({
       'GET /api/v1/runs/r2': () => jsonResponse({ ...RUN, id: 'r2', worktreePath: '/tmp/wt/r2' }),
       'GET /api/v1/runs/r2/changes': () => jsonResponse(CHANGES),
     })
@@ -783,7 +797,9 @@ describe('diff line notes on the Changes tab', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' }), { target: { value: 'For r1 only' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Go to r2' }))
-    await waitFor(() => expect(document.querySelector('[data-slot="run-header"]')?.textContent ?? '').not.toBe(''))
+    // Only r2's own view asks for r2's changes, and r1's view is gone once it does; the diff on
+    // screen after that is r2's.
+    await waitFor(() => expect(sent.some((request) => request.method === 'GET' && request.path === '/api/v1/runs/r2/changes')).toBe(true))
     await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
 
     expect(screen.queryByRole('textbox', { name: 'Note on line 3 of src/util/a.ts' })).toBeNull()

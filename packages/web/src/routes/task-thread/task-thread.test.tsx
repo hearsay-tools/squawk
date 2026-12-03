@@ -39,9 +39,10 @@ import type {
 } from '@open-mercato/cezar-api-client'
 
 import { resetActivityDisclosureForTests } from './run-activity-dock'
-import { TaskThreadRoute, ThreadView } from './task-thread'
+import { ThreadView } from './task-thread'
 import { PreviewSplit } from './preview/preview-split'
-import { usePreviewPaneState } from './preview/preview-state'
+import { TaskPreviewLayout } from './preview/task-preview-layout'
+import { SessionHeaderHarness } from './session-header.testkit'
 import { buildTranscriptRows, mainTranscriptSections } from './session-transcript'
 import { reduceThread } from './thread-state'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
@@ -55,11 +56,22 @@ afterEach(() => {
   resetActivityDisclosureForTests()
 })
 
-/** ThreadView now hosts the run header, whose hooks need a query client (mutations, the runs
- *  list) and a router (tabs, delete-navigates-home). Data assertions still drive the reduced
- *  fixture states directly — the providers are plumbing, not fixtures.
- *
- *  `health` is served on `/api/v1/health`: the footer's issue link is synthesized against the
+/** The task layout renders the run header above Session and Session portals its Activity
+ *  triggers into it (hearsay-tools/squawk#4695); the harness does the same around the view, with
+ *  the run the view shows. The header's hooks need a query client (mutations, the runs list) and
+ *  a router (tabs, delete-navigates-home). Data assertions still drive the reduced fixture states
+ *  directly — the providers are plumbing, not fixtures. */
+function viewTree(ui: ReactElement<{ run?: ApiRun }>, queryClient: ReturnType<typeof createQueryClient>, headerRun = ui.props.run) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        {headerRun ? <SessionHeaderHarness run={headerRun} pinned>{ui}</SessionHeaderHarness> : ui}
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+}
+
+/** `health` is served on `/api/v1/health`: the footer's issue link is synthesized against the
  *  project's own repo remote (#526), so a test that wants one must say which repo this is. */
 function renderView(
   ui: ReactElement,
@@ -71,6 +83,7 @@ function renderView(
     ],
   },
   health: Partial<HealthResponse> = {},
+  headerRun?: ApiRun,
 ) {
   vi.stubGlobal(
     'fetch',
@@ -98,11 +111,7 @@ function renderView(
   // runners list is already cached, as the app shell leaves it.
   const queryClient = seedRunners(createQueryClient())
   return {
-    ...render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>{ui}</MemoryRouter>
-      </QueryClientProvider>,
-    ),
+    ...render(viewTree(ui as ReactElement<{ run?: ApiRun }>, queryClient, headerRun)),
     queryClient,
   }
 }
@@ -487,13 +496,7 @@ describe('ThreadView', () => {
         questions: [{ header: 'Choice', question: 'Pick a path?', options: [{ label: 'Alpha' }, { label: 'Beta' }] }],
       }),
     ])
-    rerender(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <ThreadView run={run('waiting', { waits: [openHumanWait(10)] } as unknown as Partial<ApiRun>)} thread={askThread} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    rerender(viewTree(<ThreadView run={run('waiting', { waits: [openHumanWait(10)] } as unknown as Partial<ApiRun>)} thread={askThread} />, queryClient))
     // Switch to Write a reply: the running draft and pasted attachment survived untouched.
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect(screen.getByRole('textbox', { name: 'Reply to the agent' })).toHaveProperty('value', 'Draft before ask arrived')
@@ -695,13 +698,7 @@ describe('ThreadView', () => {
 
     const { rerender } = renderView(<ThreadView run={fixture} thread={thread} />)
     expect(screen.getAllByLabelText('Remove message')).toHaveLength(1)
-    rerender(
-      <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter>
-          <ThreadView run={fixture} thread={thread} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    rerender(viewTree(<ThreadView run={fixture} thread={thread} />, createQueryClient()))
     expect(screen.getAllByLabelText('Remove message')).toHaveLength(1)
     expect(screen.getAllByLabelText('Edit message')).toHaveLength(1)
   })
@@ -1119,13 +1116,7 @@ describe('ThreadView', () => {
     expect(document.querySelector('[data-slot="run-activity-dock"]')).not.toBeNull()
 
     // The route does not remount between tasks: only the run prop changes.
-    rerender(
-      <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter>
-          <ThreadView run={run('running', { id: 'dock-run-b', steps } as Partial<ApiRun>)} thread={reduceThread(EVENTS)} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    rerender(viewTree(<ThreadView run={run('running', { id: 'dock-run-b', steps } as Partial<ApiRun>)} thread={reduceThread(EVENTS)} />, createQueryClient()))
     expect(screen.getByRole('button', { name: /^Session activity/ }).getAttribute('aria-expanded')).toBe('false')
   })
 
@@ -1196,16 +1187,24 @@ function historyBodyFor(path: string, id: string): unknown {
   return undefined
 }
 
-/** Route-level GETs through the real fetch boundary. jsdom has no EventSource unless a
- * test installs one explicitly; these ordinary loading/error cases need no stream. */
-function renderRoute(id: string, queryClient = createQueryClient(), withStream = false) {
-  const route = (
+/** `/tasks/:id` as the app routes it: the task layout renders the run header and Session
+ *  (hearsay-tools/squawk#4695), both lazy, so assertions wait for them. */
+function taskRoutes(id: string) {
+  return (
     <MemoryRouter initialEntries={[`/tasks/${id}`]}>
       <Routes>
-        <Route path="/tasks/:id" element={<TaskThreadRoute />} />
+        <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+          <Route index />
+        </Route>
       </Routes>
     </MemoryRouter>
   )
+}
+
+/** Route-level GETs through the real fetch boundary. jsdom has no EventSource unless a
+ * test installs one explicitly; these ordinary loading/error cases need no stream. */
+function renderRoute(id: string, queryClient = createQueryClient(), withStream = false) {
+  const route = taskRoutes(id)
   render(
     <QueryClientProvider client={queryClient}>
       {withStream ? <GlobalEventsProvider>{route}</GlobalEventsProvider> : route}
@@ -1465,7 +1464,7 @@ describe('TaskThreadRoute — read receipts', () => {
   /** A fetch stub that actually MODELS the receipt: `/read` stamps it, `/unread` clears it, and
    *  `GET /runs/:id` answers the current record. A stub that always replayed the initial record
    *  would hide the exact bug this suite exists for — the effect re-firing on a cleared receipt. */
-  function stubReceiptServer(initial: ApiRun) {
+  function stubReceiptServer(initial: ApiRun, historyHeld: Promise<void> = Promise.resolve()) {
     const sent: Array<{ path: string; method: string }> = []
     let current: ApiRun = { ...initial }
     vi.stubGlobal(
@@ -1484,7 +1483,7 @@ describe('TaskThreadRoute — read receipts', () => {
           return Promise.resolve(jsonResponse(current))
         }
         const history = historyBodyFor(path, initial.id)
-        if (history !== undefined) return Promise.resolve(jsonResponse(history))
+        if (history !== undefined) return historyHeld.then(() => jsonResponse(history))
         if (path === `/api/v1/runs/${initial.id}`) return Promise.resolve(jsonResponse(current))
         if (path === '/api/v1/run-summaries') return Promise.resolve(jsonResponse([]))
         if (path === RUNNERS_PATH) return Promise.resolve(jsonResponse(RUNNERS_RESPONSE))
@@ -1509,15 +1508,7 @@ describe('TaskThreadRoute — read receipts', () => {
    *  suppression's per-visit reset observable. The query client is shared across visits on
    *  purpose: navigating away and back inside the cockpit does not empty the cache. */
   function visit(id: string, queryClient = createQueryClient()) {
-    const view = render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[`/tasks/${id}`]}>
-          <Routes>
-            <Route path="/tasks/:id" element={<TaskThreadRoute />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    const view = render(<QueryClientProvider client={queryClient}>{taskRoutes(id)}</QueryClientProvider>)
     return { ...view, queryClient }
   }
 
@@ -1545,6 +1536,29 @@ describe('TaskThreadRoute — read receipts', () => {
 
     // Let every settled mutation, cache write and re-render drain before judging.
     await waitFor(() => expect(currentRecord().seenAt).toBeUndefined())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(posted(sent, '/api/v1/runs/r1/read')).toBe(0)
+    expect(currentRecord().seenAt).toBeUndefined()
+  })
+
+  it('marking unread while the history still loads is not re-stamped either (hearsay-tools/squawk#4695)', async () => {
+    // The header sits above the split and offers Mark unread once the run loads, while Session
+    // still shows its loading state. The route registers its handler before that state.
+    let releaseHistory!: () => void
+    const historyHeld = new Promise<void>((resolve) => { releaseHistory = resolve })
+    const { sent, currentRecord } = stubReceiptServer(
+      run('done', { finishedAt: FINISHED_AT, seenAt: SEEN_AT }),
+      historyHeld,
+    )
+    visit('r1')
+
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Run actions' }))
+    expect(screen.getAllByText('Loading task…').length).toBeGreaterThan(0)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+    await waitFor(() => expect(currentRecord().seenAt).toBeUndefined())
+    releaseHistory()
+    await waitFor(() => expect(screen.queryByText('Loading task…')).toBeNull())
+    // Real time, once: it proves no /read follows, so settled writes and renders drain first.
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(posted(sent, '/api/v1/runs/r1/read')).toBe(0)
     expect(currentRecord().seenAt).toBeUndefined()
@@ -1745,11 +1759,7 @@ describe('composer execution actions (#201)', () => {
     const { rerender, queryClient } = renderView(<ThreadView run={active} thread={thread} />, {
       providers: [{ provider: 'codex', status: 'connected', enabled: true }],
     })
-    const updateRun = (next: ApiRun) => rerender(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter><ThreadView run={next} thread={thread} /></MemoryRouter>
-      </QueryClientProvider>,
-    )
+    const updateRun = (next: ApiRun) => rerender(viewTree(<ThreadView run={next} thread={thread} />, queryClient))
     expect(screen.getByText('Codex startup: waiting for initialize', { exact: false })).toBeTruthy()
     const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
     await waitFor(() => expect(textarea.disabled).toBe(false))
@@ -2173,7 +2183,7 @@ describe('folded provider failure in thread (hearsay-tools/squawk#4018)', () => 
   })
 })
 
-describe('the split workbench beside Session (hearsay-tools/squawk#4375)', () => {
+describe('Session beside the side pane (hearsay-tools/squawk#4695)', () => {
   /** 1600 px and up: wide enough for the Activity sidebar and for a docked pane. */
   function ultrawide() {
     vi.stubGlobal('matchMedia', (query: string) => ({
@@ -2183,33 +2193,36 @@ describe('the split workbench beside Session (hearsay-tools/squawk#4375)', () =>
     }))
   }
 
-  function SplitSession({ changes, status }: { changes: boolean; status: RunStatus }) {
-    const state = usePreviewPaneState()
-    const record = run(status)
+  /** The layout's split, Session on the left and the side pane's Changes on the right while `changes`. */
+  function SplitSession({ changes, record }: { changes: boolean; record: ApiRun }) {
     return (
-      <PreviewSplit run={record} state={state} changes={changes ? <p>changes pane</p> : undefined}>
+      <PreviewSplit kind={changes ? 'changes' : null} pane={changes ? <p>changes pane</p> : undefined} percent={58} setPercent={() => {}}>
         <ThreadView run={record} thread={reduceThread(EVENTS)} />
       </PreviewSplit>
     )
   }
 
-  it('demotes the Activity sidebar to its popover while the Changes pane is open', () => {
+  it('demotes the Activity sidebar to its popover while the side pane shows', () => {
     ultrawide()
-    const view = renderView(<SplitSession changes={false} status={RUN_STATUS.waiting} />)
+    const record = run(RUN_STATUS.waiting)
+    const view = renderView(<SplitSession changes={false} record={record} />, undefined, undefined, record)
     expect(document.querySelector('[data-slot="thread-activity-sidebar"]')).not.toBeNull()
     view.unmount()
-    renderView(<SplitSession changes status={RUN_STATUS.waiting} />)
+    renderView(<SplitSession changes record={record} />, undefined, undefined, record)
     expect(screen.getByText('changes pane')).toBeTruthy()
     expect(document.querySelector('[data-slot="thread-activity-sidebar"]')).toBeNull()
+    // The popover trigger still reaches the header.
+    expect(screen.getByRole('button', { name: /^Session activity/ }).getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('drops the inline review diff while the Changes pane shows it beside the transcript', () => {
+  it('drops the inline review diff while the side pane shows Changes beside the transcript', () => {
     ultrawide()
-    const view = renderView(<SplitSession changes={false} status={RUN_STATUS.review} />)
+    const record = run(RUN_STATUS.review)
+    const view = renderView(<SplitSession changes={false} record={record} />, undefined, undefined, record)
     expect(screen.getByText('Loading diff…')).toBeTruthy()
     view.unmount()
-    renderView(<SplitSession changes status={RUN_STATUS.review} />)
+    renderView(<SplitSession changes record={record} />, undefined, undefined, record)
+    expect(screen.getByText('changes pane')).toBeTruthy()
     expect(screen.queryByText('Loading diff…')).toBeNull()
   })
 })
-

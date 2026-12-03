@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useContext, useLayoutEffect, useRef } from 'react'
 
 import { keyboardOpen, type KeyboardWindow } from '@/lib/keyboard-inset'
+
+import { SessionHeaderContext } from './session-header'
 
 /** Native focus and scrollIntoView must use the space between the sticky controls.
  * Measure their rendered sizes: activity expansion and drafts both change the footer.
@@ -8,11 +10,15 @@ import { keyboardOpen, type KeyboardWindow } from '@/lib/keyboard-inset'
  * session-layout.css), so the header height counts only the part that stays on screen. */
 export function useSessionViewport() {
   const ref = useRef<HTMLDivElement>(null)
+  // The task layout renders the run header above the split, outside Session's own root, and it
+  // loads after Session can: measure again once its status slot exists.
+  const slots = useContext(SessionHeaderContext)
+  const headerShown = slots.desktop ?? slots.mobile
   useLayoutEffect(() => {
     const root = ref.current
     if (!root) return
     const main = root.closest<HTMLElement>('[data-slot="main"]')
-    const header = root.querySelector<HTMLElement>('[data-slot="run-header"]')
+    const header = main?.querySelector<HTMLElement>('[data-slot="run-header"]')
     const footer = root.querySelector<HTMLElement>('[data-slot="thread-dock"]')
     if (!main || !header || !footer) return
 
@@ -47,7 +53,7 @@ export function useSessionViewport() {
       main.style.removeProperty('--thread-footer-height')
       main.style.removeProperty('--thread-viewport-height')
     }
-  }, [])
+  }, [headerShown])
   return ref
 }
 

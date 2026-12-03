@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -14,6 +14,8 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
 import { RunHeader, type RunTab } from './run-header'
+import { SessionHeaderPortal } from './session-header'
+import { SessionHeaderHarness } from './session-header.testkit'
 
 /** The pushed task screen below md (#621): the shell's top bar carries back / title / state /
  *  run actions and RunHeader drops its own copy. jsdom has no media queries, so the viewport is a
@@ -27,6 +29,7 @@ function stubViewport(phone: boolean) {
 beforeEach(() => stubViewport(true))
 afterEach(() => {
   cleanup()
+  clients.clear()
   vi.unstubAllGlobals()
   window.history.replaceState(null, '')
 })
@@ -52,22 +55,43 @@ function Probe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivitySlot?: ReactNode) {
-  return render(
-    <QueryClientProvider client={createQueryClient()}>
+/** `mobileActivity` stands in for Session's phone Activity trigger: as in the task layout, the
+ *  header renders the status slot and Session portals the trigger into it (hearsay-tools/squawk#4695). */
+function renderScreen(entry = '/tasks/r1', run: ApiRun = record, tab: RunTab = 'session', mobileActivity?: ReactNode, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'sidePane'> = {}) {
+  return render(screenTree(entry, run, tab, mobileActivity, extra))
+}
+
+function screenTree(entry: string, run: ApiRun, tab: RunTab, mobileActivity: ReactNode | undefined, extra: Pick<ComponentProps<typeof RunHeader>, 'previewTab' | 'sidePane'>) {
+  const header = mobileActivity === undefined
+    ? <RunHeader run={run} tab={tab} {...extra} />
+    : (
+        <SessionHeaderHarness run={run} tab={tab} {...extra}>
+          <SessionHeaderPortal desktop={null} mobile={mobileActivity} />
+        </SessionHeaderHarness>
+      )
+  return (
+    <QueryClientProvider client={queryClientFor(entry)}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[entry]}>
           <AppShell>
             <Routes>
-              <Route path="/tasks/:id" element={<RunHeader run={run} tab={tab} mobileActivitySlot={mobileActivitySlot} />} />
+              <Route path="/tasks/:id" element={header} />
               <Route path="/" element={<p>tasks list</p>} />
             </Routes>
             <Probe />
           </AppShell>
         </MemoryRouter>
       </ThemeProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
+}
+
+/** One query client per rendered screen, kept across a rerender of the same entry. */
+const clients = new Map<string, ReturnType<typeof createQueryClient>>()
+function queryClientFor(entry: string) {
+  const client = clients.get(entry) ?? createQueryClient()
+  clients.set(entry, client)
+  return client
 }
 
 const topBar = () => document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
@@ -222,6 +246,42 @@ describe('RunHeader below md on a pushed task screen', () => {
     }
   })
 
+  it('scrolls an active Preview tab into view, also when it appears late (hearsay-tools/squawk#4695)', () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
+    try {
+      const view = renderScreen('/tasks/r1', record, 'preview', undefined, { previewTab: false })
+      const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
+      expect(within(tabs).queryByRole('link', { name: /^Preview/ })).toBeNull()
+      // The host's preview capability arrives with health, after the header mounted.
+      view.rerender(screenTree('/tasks/r1', record, 'preview', undefined, { previewTab: true }))
+      const active = within(tabs).getByRole('link', { name: /^Preview/ })
+      expect(active.getAttribute('aria-current')).toBe('page')
+      expect(scrolled).toContain(active)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('scrolls Session back into view when the header goes from Preview to Session (hearsay-tools/squawk#4695)', () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
+    try {
+      const view = renderScreen('/tasks/r1', record, 'preview', undefined, { previewTab: true })
+      const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
+      expect(scrolled).toContain(within(tabs).getByRole('link', { name: /^Preview/ }))
+      // Closing Preview goes to Session; the same header stays mounted with its row scrolled right.
+      view.rerender(screenTree('/tasks/r1', record, 'session', undefined, { previewTab: true }))
+      const session = within(tabs).getByRole('link', { name: 'Session' })
+      expect(session.getAttribute('aria-current')).toBe('page')
+      expect(scrolled.at(-1)).toBe(session)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it('scrolls the active tab into view once a late repo base makes it renderable (#692)', async () => {
     // A URL-only reference is own only once the project's repository is known, so its tab does not
     // exist until health answers. The scroll has to follow the tab, not the mount.
@@ -322,7 +382,7 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(within(topBar()).queryByRole('button', { name: /archive/i })).toBeNull()
   })
 
-  it('puts the Activity trigger in the status line under the title, with no row below the tabs', () => {
+  it('puts the Activity trigger in the status line under the title, with no row below the tabs', async () => {
     renderScreen(
       '/tasks/r1',
       record,
@@ -330,14 +390,31 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
       <button type="button" data-slot="run-activity-trigger-mobile">Activity</button>,
     )
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
+    const title = topBar().querySelector('[data-slot="mobile-run-title"]') as HTMLElement
+    const room = title.querySelector('[data-slot="mobile-status-room"]') as HTMLElement
+    // Session's trigger arrives by portal, once the header's slot has registered.
+    const trigger = await within(room).findByRole('button', { name: 'Activity' })
+    expect(trigger.closest('[data-slot="mobile-activity-slot"]')).not.toBeNull()
     expect(header.querySelector('[data-slot="run-activity-trigger-mobile"]')).toBeNull()
     expect(header.querySelector('[data-mobile-session-bar]')).toBeNull()
     expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
-    const title = topBar().querySelector('[data-slot="mobile-run-title"]') as HTMLElement
-    const room = title.querySelector('[data-slot="mobile-status-room"]') as HTMLElement
-    expect(room.querySelector('[data-slot="run-activity-trigger-mobile"]')).not.toBeNull()
     // The trigger carries the status: no second static pill.
     expect(title.querySelector('[data-slot="mobile-run-status"]')).toBeNull()
+  })
+
+  it('has no Preview icon in the top bar: Preview is a tab in the tab row (hearsay-tools/squawk#4695)', () => {
+    renderScreen('/tasks/r1', { ...record, worktreePath: '/tmp/wt', previewServers: [] }, 'session', undefined, { previewTab: true })
+    expect(document.querySelector('[data-slot="preview-toggle"]')).toBeNull()
+    expect(within(topBar()).queryByRole('button', { name: /^Preview/ })).toBeNull()
+    expect(within(topBar()).queryByRole('link', { name: /^Preview/ })).toBeNull()
+    const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
+    expect(within(tabs).getByRole('link', { name: 'Preview' }).getAttribute('href')).toBe('/tasks/r1/preview')
+  })
+
+  it('has no side-pane switch on the phone tab row, even where the layout offers one', () => {
+    renderScreen('/tasks/r1', record, 'session', undefined, { sidePane: { on: false, onChange: () => {} } })
+    expect(screen.queryByRole('button', { name: 'Side pane' })).toBeNull()
+    expect(document.querySelector('[data-slot="run-tab-actions"]')).toBeNull()
   })
 
   it('keeps the static status pill on the other tabs', () => {

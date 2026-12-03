@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ApiRun, PreviewServer } from '@open-mercato/cezar-api-client'
 import type { ThreadPreviewServer } from '../thread-state'
-import { readPanePercent, readPreviewMemory, readSplitWorkbench, rememberPreview, rememberSplitWorkbench, SPLIT_WORKBENCH_STORAGE_KEY } from './preview-memory'
-import { entryFor, opensDirectly, registrationEntry, serverScript, serverStatus, splitPaneKind, usePreviewPane, usePreviewPaneState, worktreeRemoved } from './preview-state'
+import { PREVIEW_MEMORY_STORAGE_KEY, readPanePercent, readPreviewMemory, rememberPreview } from './preview-memory'
+import { entryFor, opensDirectly, registrationEntry, restoredRequest, serverScript, serverStatus, usePreviewPane, usePreviewPaneState, worktreeRemoved, type PreviewPlace } from './preview-state'
 
 const server: PreviewServer = {
   port: 5173, command: 'npm run dev -- --port 5173', cwd: '.', label: 'web',
@@ -90,37 +90,60 @@ it('has no pane outside its provider', () => {
 })
 
 describe('preview pane actions and restore', () => {
-  it('opens, selects, preserves an open target, and clears the target after close', () => {
-    const { result } = renderHook(() => usePreviewPaneState('a'))
-    expect(result.current).toMatchObject({ open: false, live: false, session: false, target: undefined, request: undefined, percent: 58 })
-    act(() => result.current.openPane({ port: 5173, run: true }))
-    expect(result.current).toMatchObject({ open: true, port: 5173, request: { port: 5173, run: true }, session: false })
-    expect(readPreviewMemory('a')).toEqual({ open: true, target: { port: 5173 } })
+  it('asks for a server, saves its target, and drops the run when Preview leaves the screen', () => {
+    const { result, rerender } = renderHook(({ place }: { place: PreviewPlace }) => usePreviewPaneState('a', place), { initialProps: { place: null as PreviewPlace } })
+    expect(result.current).toMatchObject({ live: false, target: undefined, request: undefined, percent: 58 })
+    act(() => result.current.ask({ port: 5173, run: true }))
+    expect(result.current).toMatchObject({ port: 5173, target: { port: 5173 }, request: { port: 5173, run: true } })
+    expect(readPreviewMemory('a')).toEqual({ target: { port: 5173 } })
+    rerender({ place: 'main' })
+    act(() => result.current.setLive(true))
+    expect(result.current).toMatchObject({ live: true, request: { port: 5173, run: true } })
+    rerender({ place: null })
+    expect(result.current).toMatchObject({ live: false, port: 5173, request: { port: 5173, restored: true } })
+    expect(result.current.request).not.toHaveProperty('run')
+    rerender({ place: 'main' })
+    expect(result.current.request).toEqual({ port: 5173, restored: true })
+  })
+
+  it.each([
+    ['the whole page to the side pane', 'main', 'side'],
+    ['the side pane to the whole page', 'side', 'main'],
+  ] as const)('a move from %s remounts Preview: it drops the run and shows the target as it is now', (_name, from, to) => {
+    const { result, rerender } = renderHook(({ place }: { place: PreviewPlace }) => usePreviewPaneState('a', place), { initialProps: { place: null as PreviewPlace } })
+    act(() => result.current.ask({ port: 5173, run: true }))
+    rerender({ place: from })
+    expect(result.current.request).toEqual({ port: 5173, run: true })
+    act(() => { result.current.setLive(true); result.current.setTarget({ url: 'http://localhost:5173/docs' }) })
+    rerender({ place: to })
+    expect(result.current).toMatchObject({ live: false, request: { url: 'http://localhost:5173/docs', restored: true } })
+    expect(result.current.request).not.toHaveProperty('run')
+  })
+
+  it('keeps the target on an ask that names none, and leaving Preview restores what it shows', () => {
+    const { result, rerender } = renderHook(({ place }: { place: PreviewPlace }) => usePreviewPaneState('a', place), { initialProps: { place: 'side' as PreviewPlace } })
     act(() => result.current.setTarget({ url: 'https://example.com' }))
-    act(() => result.current.openPane({}))
+    act(() => result.current.ask({}))
+    expect(result.current.request).toEqual({})
     expect(result.current.target).toEqual({ url: 'https://example.com' })
     expect(result.current.port).toBeUndefined()
     expect(readPreviewMemory('a')?.target).toEqual({ url: 'https://example.com' })
-    act(() => { result.current.setLive(true); result.current.showSession() })
-    expect(result.current).toMatchObject({ live: true, session: true })
-    act(() => result.current.closePane())
-    expect(result.current).toMatchObject({ open: false, live: false, session: false, target: undefined })
-    expect(readPreviewMemory('a')?.open).toBe(false)
-    act(() => result.current.openPane({}))
-    expect(result.current).toMatchObject({ open: true, target: undefined, session: false })
-    expect(readPreviewMemory('a')).toEqual({ open: true })
+    rerender({ place: null })
+    expect(result.current.request).toEqual({ url: 'https://example.com', restored: true })
   })
 
   it('selects the agent, makes each request fresh, and saves target and width changes', () => {
-    const { result } = renderHook(() => usePreviewPaneState('a'))
-    act(() => result.current.openPane({ agent: true }))
+    const { result } = renderHook(() => usePreviewPaneState('a', 'main'))
+    act(() => result.current.ask({ agent: true }))
     expect(result.current.target).toEqual({ agent: true })
+    expect(readPreviewMemory('a')).toEqual({ target: { agent: true } })
     const previous = result.current.request
-    act(() => result.current.openPane({ agent: true }))
+    act(() => result.current.ask({ agent: true }))
     expect(result.current.request).not.toBe(previous)
+    expect(result.current.request).toEqual(previous)
     act(() => result.current.setTarget(undefined))
     expect(result.current.target).toBeUndefined()
-    expect(readPreviewMemory('a')).toEqual({ open: true })
+    expect(readPreviewMemory('a')).toEqual({})
     act(() => result.current.setPercent(41))
     expect(result.current.percent).toBe(41)
     expect(readPanePercent('a')).toBe(41)
@@ -128,95 +151,48 @@ describe('preview pane actions and restore', () => {
   })
 
   it('does not save an unscoped pane, but saves its width for new tasks', () => {
-    const { result } = renderHook(() => usePreviewPaneState())
-    act(() => result.current.openPane({ port: 5173 }))
+    const { result } = renderHook(() => usePreviewPaneState(undefined, 'main'))
+    act(() => result.current.ask({ port: 5173 }))
     act(() => result.current.setPercent(43))
     expect(readPreviewMemory('undefined')).toBeUndefined()
     expect(readPanePercent(undefined)).toBe(43)
     expect(result.current.port).toBe(5173)
   })
 
-  it.each([true, false, undefined])('restores an open pane with dock match %s, without run approval', matches => {
-    vi.stubGlobal('matchMedia', matches === undefined ? undefined : vi.fn(() => ({ matches })))
-    rememberPreview('a', { open: true, target: { port: 5173 }, percent: 44 })
-    const { result } = renderHook(() => usePreviewPaneState('a'))
-    expect(result.current).toMatchObject({ open: true, target: { port: 5173 }, port: 5173, request: { port: 5173, restored: true }, session: matches === false, percent: 44 })
+  it.each([null, 'main', 'side'] as const)('restores the saved target and width with Preview at %s, without run approval', place => {
+    rememberPreview('a', { target: { port: 5173 }, percent: 44 })
+    const { result } = renderHook(() => usePreviewPaneState('a', place))
+    expect(result.current).toMatchObject({ live: false, target: { port: 5173 }, port: 5173, request: { port: 5173, restored: true }, percent: 44 })
     expect(result.current.request).not.toHaveProperty('run')
   })
 
+  it("restores an older entry's target whatever its open flag said: the route decides", () => {
+    localStorage.setItem(PREVIEW_MEMORY_STORAGE_KEY, JSON.stringify({ a: { open: false, target: { agent: true }, at: 1 } }))
+    const { result } = renderHook(() => usePreviewPaneState('a', null))
+    expect(result.current).toMatchObject({ target: { agent: true }, request: { agent: true, restored: true } })
+  })
+
   it('restores each task independently and resets live state on a scope switch', () => {
-    rememberPreview('a', { open: true, target: { agent: true }, percent: 40 })
-    rememberPreview('b', { open: false, target: { port: 3000 }, percent: 65 })
-    const { result, rerender } = renderHook(({ scope }) => usePreviewPaneState(scope), { initialProps: { scope: 'a' } })
-    act(() => { result.current.setLive(true); result.current.showSession() })
+    rememberPreview('a', { target: { agent: true }, percent: 40 })
+    rememberPreview('b', { target: { port: 3000 }, percent: 65 })
+    rememberPreview('c', { percent: 50 })
+    const { result, rerender } = renderHook(({ scope }) => usePreviewPaneState(scope, 'side'), { initialProps: { scope: 'a' } })
+    act(() => { result.current.setLive(true); result.current.ask({ port: 5173, run: true }) })
     rerender({ scope: 'b' })
-    expect(result.current).toMatchObject({ open: false, live: false, session: false, target: undefined, request: undefined, percent: 65 })
+    expect(result.current).toMatchObject({ live: false, target: { port: 3000 }, port: 3000, request: { port: 3000, restored: true }, percent: 65 })
+    rerender({ scope: 'c' })
+    expect(result.current).toMatchObject({ live: false, target: undefined, port: undefined, request: undefined, percent: 50 })
     rerender({ scope: 'a' })
-    expect(result.current).toMatchObject({ open: true, live: false, target: { agent: true }, request: { agent: true, restored: true }, percent: 40 })
-  })
-
-  it('closes a restored pane when the worktree disappears and preserves saved state', () => {
-    rememberPreview('a', { open: true, target: { port: 5173 } })
-    const { result, rerender } = renderHook(({ gone }) => usePreviewPaneState('a', gone), { initialProps: { gone: false } })
-    act(() => result.current.showSession())
-    rerender({ gone: true })
-    expect(result.current).toMatchObject({ open: false, target: undefined, request: undefined, session: false })
-    expect(readPreviewMemory('a')).toEqual({ open: true, target: { port: 5173 } })
-    act(() => result.current.openPane({ agent: true }))
-    expect(result.current).toMatchObject({ open: true, target: { agent: true } })
-    rerender({ gone: false })
-    expect(result.current.open).toBe(true)
+    expect(result.current).toMatchObject({ live: false, target: { port: 5173 }, request: { port: 5173, restored: true }, percent: 40 })
+    expect(result.current.request).not.toHaveProperty('run')
   })
 })
 
-describe('the split pane kind (hearsay-tools/squawk#4375)', () => {
-  it.each([
-    [{ report: true, preview: true, changes: true }, 'report'],
-    [{ report: false, preview: true, changes: true }, 'preview'],
-    [{ report: false, preview: false, changes: true }, 'changes'],
-    [{ report: false, preview: false, changes: false }, null],
-  ] as const)('%j shows %s', (open, kind) => {
-    expect(splitPaneKind(open)).toBe(kind)
+describe('restoredRequest', () => {
+  it('shows a saved target again without run, and opens the chooser with none', () => {
+    expect(restoredRequest(undefined)).toBeUndefined()
+    expect(restoredRequest({ port: 5173 })).toEqual({ port: 5173, restored: true })
+    expect(restoredRequest({ agent: true })).toEqual({ agent: true, restored: true })
+    expect(restoredRequest({ url: 'https://example.com' })).toEqual({ url: 'https://example.com', restored: true })
   })
 })
-
-describe('the split workbench choice', () => {
-  it('is one browser-wide choice that reads off when storage is empty, junk or unreadable', () => {
-    expect(readSplitWorkbench()).toBe(false)
-    rememberSplitWorkbench(true)
-    expect(localStorage.getItem(SPLIT_WORKBENCH_STORAGE_KEY)).toBe('on')
-    expect(readSplitWorkbench()).toBe(true)
-    rememberSplitWorkbench(false)
-    expect(localStorage.getItem(SPLIT_WORKBENCH_STORAGE_KEY)).toBeNull()
-    localStorage.setItem(SPLIT_WORKBENCH_STORAGE_KEY, 'yes')
-    expect(readSplitWorkbench()).toBe(false)
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
-    expect(readSplitWorkbench()).toBe(false)
-  })
-
-  it('starts from the saved choice on every task', () => {
-    rememberSplitWorkbench(true)
-    const { result, rerender } = renderHook(({ scope }) => usePreviewPaneState(scope), { initialProps: { scope: 'r1' } })
-    expect(result.current.changes).toBe(true)
-    rerender({ scope: 'r2' })
-    expect(result.current.changes).toBe(true)
-  })
-
-  it('turning it on closes live preview; opening live preview turns it off', () => {
-    const { result } = renderHook(() => usePreviewPaneState('r1'))
-    act(() => result.current.openPane({ port: 5173 }))
-    expect(result.current.open).toBe(true)
-
-    act(() => result.current.setChanges(true))
-    expect(result.current.changes).toBe(true)
-    expect(result.current.open).toBe(false)
-    expect(readPreviewMemory('r1')?.open).toBe(false)
-    expect(readSplitWorkbench()).toBe(true)
-
-    act(() => result.current.openPane({ port: 5173 }))
-    expect(result.current.open).toBe(true)
-    expect(result.current.changes).toBe(false)
-    expect(readSplitWorkbench()).toBe(false)
-  })
-})
-

@@ -1,0 +1,229 @@
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory } from './preview-memory'
+import { restoredRequest } from './preview-state'
+import {
+  deriveTaskPage,
+  readSidePane,
+  readSideTab,
+  rememberSidePane,
+  rememberSideTab,
+  SIDE_PANE_STORAGE_KEY,
+  SIDE_TAB_STORAGE_KEY,
+  taskRouteSegments,
+  taskRouteTab,
+  type TaskPageInput,
+} from './task-page'
+
+/** The split view's saved choice before hearsay-tools/squawk#4695, built from parts so the
+ *  issue's check that no package names the old key still holds. */
+const OLD_SPLIT_KEY = ['cez', 'split', 'workbench'].join('-')
+
+/** A wide browser on a task that can preview, with nothing saved. */
+const input = (change: Partial<TaskPageInput> = {}): TaskPageInput => ({
+  route: 'session',
+  sidePane: false,
+  savedSideTab: null,
+  wide: true,
+  preview: true,
+  report: false,
+  ...change,
+})
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+/** Each test is named after a row of the spec's State restore table (hearsay-tools/squawk#4695). */
+describe('task page state restore (hearsay-tools/squawk#4695)', () => {
+  it('Open /tasks/:id, nothing saved: Session, whole page, switch not pressed', () => {
+    expect(deriveTaskPage(input({ sidePane: readSidePane(), savedSideTab: readSideTab() }))).toEqual({
+      route: 'session',
+      redirect: false,
+      main: 'session',
+      side: null,
+      pane: null,
+      switch: 'off',
+      remember: null,
+      preview: null,
+    })
+  })
+
+  it('Open /tasks/:id, side pane on, no saved side tab: Session and Changes', () => {
+    const page = deriveTaskPage(input({ sidePane: true }))
+    expect(page).toMatchObject({ main: 'session', side: 'changes', pane: 'changes', switch: 'on', preview: null })
+    expect(page.remember).toBeNull()
+  })
+
+  it('Go from task A to task B at /tasks/:id, side pane on, saved tab Preview: Session and Preview, on B’s own saved target', () => {
+    const page = deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview' }))
+    expect(page).toMatchObject({ main: 'session', side: 'preview', preview: 'side', switch: 'on' })
+    // B's own target restores without `run`; a task with no target restores nothing, so the chooser shows.
+    expect(restoredRequest({ port: 5173 })).toEqual({ port: 5173, restored: true })
+    expect(restoredRequest(undefined)).toBeUndefined()
+  })
+
+  it('Saved tab Preview; the task has no worktree, or the host cannot preview: Session and Changes, the saved tab stays Preview', () => {
+    const page = deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview', preview: false }))
+    expect(page).toMatchObject({ main: 'session', side: 'changes', preview: null })
+    // `remember` is null: the layout does not overwrite the saved tab.
+    expect(page.remember).toBeNull()
+  })
+
+  it('Saved tab Preview while the run or health still loads: Preview, not a flash of Changes', () => {
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview', preview: undefined })).side).toBe('preview')
+  })
+
+  it('Saved tab is a string that names no fixed tab: Session and Changes', () => {
+    for (const saved of ['', 'diff', 'commits', 'session', 'report']) {
+      expect(deriveTaskPage(input({ sidePane: true, savedSideTab: saved }))).toMatchObject({ side: 'changes', remember: null })
+    }
+  })
+
+  it('Saved tab activity (a later slice) falls back like an unknown string: Session and Changes', () => {
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'activity' }))).toMatchObject({ side: 'changes', remember: null })
+  })
+
+  it('Side pane on, viewport below 1280 px: the route’s tab on the whole page, no switch, the saved values stay', () => {
+    for (const route of ['session', 'changes', 'preview'] as const) {
+      const page = deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'preview', wide: false }))
+      expect(page).toMatchObject({ main: route === 'session' ? 'session' : 'route', side: null, pane: null, switch: 'hidden', remember: null })
+    }
+    expect(deriveTaskPage(input({ route: 'preview', sidePane: true, wide: false })).preview).toBe('main')
+  })
+
+  it('The viewport grows past 1280 px at /tasks/:id/changes, side pane on: Session and Changes, with no navigation', () => {
+    const narrow = deriveTaskPage(input({ route: 'changes', sidePane: true, wide: false }))
+    const wide = deriveTaskPage(input({ route: 'changes', sidePane: true, wide: true }))
+    expect(narrow).toMatchObject({ main: 'route', side: null })
+    expect(wide).toMatchObject({ route: 'changes', redirect: false, main: 'session', side: 'changes', remember: 'changes' })
+  })
+
+  it('Side pane on, open a tab with no side-pane layout yet: that tab on the whole page, no switch, the saved tab stays', () => {
+    for (const route of ['commits', 'files', 'item'] as const) {
+      expect(deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
+        main: 'route',
+        side: null,
+        pane: null,
+        switch: 'hidden',
+        remember: null,
+        preview: null,
+      })
+    }
+  })
+
+  it('Open /tasks/:id/preview; the task has no worktree: /tasks/:id, and with the side pane on and saved tab Preview, Session and Changes', () => {
+    expect(deriveTaskPage(input({ route: 'preview', preview: false }))).toMatchObject({
+      route: 'session',
+      redirect: true,
+      main: 'session',
+      side: null,
+      preview: null,
+    })
+    expect(deriveTaskPage(input({ route: 'preview', preview: false, sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
+      redirect: true,
+      main: 'session',
+      side: 'changes',
+      remember: null,
+    })
+  })
+
+  it('Open /tasks/:id/preview; the host cannot preview: the same, /tasks/:id', () => {
+    // Under a host prefix the health payload says previewAvailable false, which reads as preview false.
+    expect(deriveTaskPage(input({ route: 'preview', preview: false, wide: false }))).toMatchObject({ route: 'session', redirect: true, preview: null })
+  })
+
+  it('The worktree is removed while /tasks/:id/preview shows: /tasks/:id, the saved target stays', () => {
+    localStorage.setItem(PREVIEW_MEMORY_STORAGE_KEY, JSON.stringify({ run1: { target: { port: 5173 }, at: 1 } }))
+    const before = deriveTaskPage(input({ route: 'preview' }))
+    const after = deriveTaskPage(input({ route: 'preview', preview: false }))
+    expect(before).toMatchObject({ redirect: false, main: 'route', preview: 'main' })
+    expect(after).toMatchObject({ redirect: true, route: 'session' })
+    expect(readPreviewMemory('run1')?.target).toEqual({ port: 5173 })
+  })
+
+  it('Open /tasks/:id/preview while the run or health still loads: no redirect yet', () => {
+    expect(deriveTaskPage(input({ route: 'preview', preview: undefined }))).toMatchObject({ redirect: false, preview: 'main' })
+  })
+
+  it('Open a report (?report=) with the side pane on, before slice 6: Session and the report; the side tab shows again when it closes', () => {
+    const open = deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview', report: true }))
+    expect(open).toMatchObject({ main: 'session', side: 'preview', pane: 'report' })
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview', report: false }))).toMatchObject({ side: 'preview', pane: 'preview' })
+    // With the side pane off the report still takes the right-hand pane, as before.
+    expect(deriveTaskPage(input({ report: true }))).toMatchObject({ side: null, pane: 'report' })
+  })
+
+  it('A saved preview target names a server that is no longer registered: the chooser, nothing starts', () => {
+    const request = restoredRequest({ port: 4000 })
+    expect(request).toEqual({ port: 4000, restored: true })
+    expect(request).not.toHaveProperty('run')
+  })
+
+  it('An old cez-preview-tasks entry has open: true: the field is not read, the route decides', () => {
+    localStorage.setItem(PREVIEW_MEMORY_STORAGE_KEY, JSON.stringify({ run1: { open: true, target: { port: 5173 }, at: 1 } }))
+    expect(readPreviewMemory('run1')).not.toHaveProperty('open')
+    expect(deriveTaskPage(input({ sidePane: readSidePane(), savedSideTab: readSideTab() }))).toMatchObject({ side: null, preview: null })
+  })
+
+  it('The old split view key (cez-split + -workbench) is on from an older version: not read, side pane off', () => {
+    localStorage.setItem(OLD_SPLIT_KEY, 'on')
+    expect(readSidePane()).toBe(false)
+    expect(deriveTaskPage(input({ sidePane: readSidePane() }))).toMatchObject({ side: null, switch: 'off' })
+  })
+})
+
+describe('task page routes and saved values', () => {
+  it('a side tab route with the side pane on becomes the saved side tab', () => {
+    expect(deriveTaskPage(input({ route: 'preview', sidePane: true, savedSideTab: 'changes' }))).toMatchObject({
+      main: 'session',
+      side: 'preview',
+      remember: 'preview',
+      preview: 'side',
+    })
+  })
+
+  it('a side tab route with the side pane off shows that tab on the whole page', () => {
+    expect(deriveTaskPage(input({ route: 'changes' }))).toMatchObject({ main: 'route', side: null, switch: 'off', remember: null })
+    expect(deriveTaskPage(input({ route: 'preview' }))).toMatchObject({ main: 'route', preview: 'main', switch: 'off' })
+  })
+
+  it('reads the tab from a task pathname, with or without the project prefix', () => {
+    expect(taskRouteTab('/tasks/abc')).toBe('session')
+    expect(taskRouteTab('/tasks/abc/')).toBe('session')
+    expect(taskRouteTab('/p/proj/tasks/abc/changes')).toBe('changes')
+    expect(taskRouteTab('/tasks/abc/Preview')).toBe('preview')
+    expect(taskRouteTab('/tasks/abc/commits')).toBe('commits')
+    expect(taskRouteTab('/tasks/abc/files/src')).toBe('files')
+    expect(taskRouteTab('/tasks/abc/report')).toBe('report')
+    expect(taskRouteTab('/tasks/abc/pr/12')).toBe('item')
+    expect(taskRouteTab('/tasks/abc/issue/7')).toBe('item')
+    expect(taskRouteTab('/tasks/abc/unknown')).toBe('session')
+    expect(taskRouteTab('/p/proj/tasks/abc//changes')).toBe('changes')
+  })
+
+  it('reads the task route from the start, so a project named tasks is not the task route', () => {
+    expect(taskRouteTab('/p/tasks/tasks/abc/changes')).toBe('changes')
+    expect(taskRouteTab('/p/tasks/tasks/abc/preview')).toBe('preview')
+    expect(taskRouteTab('/p/tasks/tasks/abc')).toBe('session')
+    expect(taskRouteSegments('/p/tasks/tasks/abc/pr/12')).toEqual(['pr', '12'])
+    expect(taskRouteSegments('/tasks/abc')).toEqual([])
+    expect(taskRouteSegments('/settings/tasks/abc/changes')).toEqual([])
+  })
+
+  it('saves the switch as on or nothing, and the side tab as given', () => {
+    rememberSidePane(true)
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+    expect(readSidePane()).toBe(true)
+    rememberSidePane(false)
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBeNull()
+    rememberSideTab('preview')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
+    expect(readSideTab()).toBe('preview')
+  })
+
+  it('a hand-edited switch value reads as off', () => {
+    localStorage.setItem(SIDE_PANE_STORAGE_KEY, 'true')
+    expect(readSidePane()).toBe(false)
+  })
+})

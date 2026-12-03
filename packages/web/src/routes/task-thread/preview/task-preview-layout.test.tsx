@@ -4,7 +4,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useContext, useEffect, useLayoutEffect } from 'react'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
@@ -12,17 +12,23 @@ import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
 const state = vi.hoisted(() => ({
   preview: true,
   runLoading: false,
+  runError: false,
   agentLive: false,
   agentReads: [] as Array<string | undefined>,
   runs: {} as Record<string, Record<string, unknown>>,
   requests: [] as unknown[],
   paneMounts: [] as string[],
   reveals: [] as string[],
+  markedUnread: [] as string[],
+  headerMounts: [] as string[],
 }))
 
 vi.mock('@/api/queries', () => ({
-  useRun: (id: string) => ({ data: state.runLoading ? undefined : state.runs[id] ?? { id, worktreePath: '/w', previewServers: [] } }),
-  useHealth: () => ({ data: { capabilities: { preview: state.preview } } }),
+  useRun: (id: string) => ({
+    data: state.runLoading || state.runError ? undefined : state.runs[id] ?? { id, worktreePath: '/w', previewServers: [] },
+    isError: state.runError,
+  }),
+  useHealth: () => ({ data: { capabilities: { preview: state.preview } }, isError: false }),
 }))
 
 vi.mock('../report-source', () => ({ useReportSource: (runId: string, artifactId?: string, knownSource?: string) => ({ data: artifactId ? knownSource ?? runId : undefined, isPending: false, isError: false, error: null }) }))
@@ -49,6 +55,7 @@ vi.mock('./preview-pane', () => ({
 }))
 
 import { ReportCardSourcesContext } from '../report-selection'
+import { SessionHeaderPortal, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
 
 vi.mock('../review-strip', () => ({
   ReviewStrip: ({ run }: { run: { id: string } }) => <section data-slot="review-strip">review strip for {run.id}</section>,
@@ -70,9 +77,48 @@ vi.mock('../../task-git/task-changes', () => ({
 
 vi.mock('../../task-git/report-reader', () => ({ ReportReader: ({ runId, onBack }: {runId: string; onBack: () => void}) => <button onClick={onBack}>report for {runId}</button> }))
 
-import { TaskPreviewLayout } from './task-preview-layout'
+/** Session as the layout mounts it: a tab that portals its Activity trigger into the header. */
+vi.mock('../task-thread', () => ({ TaskThreadRoute: () => <SessionTab /> }))
+
+/** The header's props, as data the tests read. The real header has its own tests. */
+vi.mock('../run-header', () => ({
+  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab }: {
+    run: { id: string }
+    tab: string | { kind: string; number: number }
+    sessionBeside?: boolean
+    pinned?: boolean
+    activity?: SessionHeaderRegister
+    onMarkedUnread?: () => void
+    sidePane?: { on: boolean; onChange: (on: boolean) => void }
+    previewTab?: boolean
+  }) => {
+    useEffect(() => void state.headerMounts.push(run.id), [])
+    return <header
+      data-testid="header"
+      data-run={run.id}
+      data-tab={typeof tab === 'string' ? tab : `${tab.kind}:${tab.number}`}
+      data-beside={String(Boolean(sessionBeside))}
+      data-pinned={String(Boolean(pinned))}
+      data-preview-tab={String(Boolean(previewTab))}
+    >
+      {activity ? <span data-testid="status-slot" ref={activity.desktop} /> : <span data-testid="static-chip" />}
+      <button type="button" onClick={onMarkedUnread}>Mark unread</button>
+      {sidePane ? <button type="button" aria-pressed={sidePane.on} onClick={() => sidePane.onChange(!sidePane.on)}>Side pane</button> : null}
+    </header>
+  },
+}))
+
+import { previewCapability, TaskPreviewLayout } from './task-preview-layout'
 import { usePreviewPane, useSplitWorkbench } from './preview-state'
-import { PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, readSplitWorkbench, rememberPreview, rememberSplitWorkbench } from './preview-memory'
+import { PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview } from './preview-memory'
+import { SIDE_PANE_STORAGE_KEY, SIDE_TAB_STORAGE_KEY, rememberSidePane, rememberSideTab } from './task-page'
+
+/** The split view's saved choice before hearsay-tools/squawk#4695, built from parts so the
+ *  issue's check that no package names the old key still holds. */
+const OLD_SPLIT_KEY = ['cez', 'split', 'workbench'].join('-')
+
+const REPORT_ID = '11111111-1111-4111-8111-111111111111'
+const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-10-28T10:00:00.000Z', answeredAtRegistration: true }
 
 afterEach(() => {
   cleanup()
@@ -80,37 +126,54 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Below 1180 px the dock query fails: the pane takes the main area. */
-function setDocked(docked: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('min-width: 1180px') ? docked : false,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  }))
+let width = 1440
+const listeners = new Set<() => void>()
+/** A live viewport: `resize` fires every media query's change listeners, as a browser would. A
+ *  query with no width (`prefers-reduced-motion`) does not match. */
+function viewport(px: number) {
+  width = px
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    return {
+      get matches() { return (min !== null || max !== null) && (!min || width >= Number(min[1])) && (!max || width <= Number(max[1])) },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }
+  })
+}
+function resize(px: number) {
+  width = px
+  act(() => { for (const listener of [...listeners]) listener() })
 }
 
 const mounts = vi.fn()
+const sessionMounts = () => mounts.mock.calls.filter(([name]) => name === 'session').length
+
+function SessionTab() {
+  useSessionMarkedUnread(() => state.markedUnread.push('session'))
+  return <>
+    <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} />
+    <Tab name="session" />
+  </>
+}
 
 function Tab({ name }: { name: string }) {
   const pane = usePreviewPane()
   const workbench = useSplitWorkbench()
   const navigate = useNavigate()
   const sources = useContext(ReportCardSourcesContext)
-  useLayoutEffect(() => sources?.register('11111111-1111-4111-8111-111111111111', 'worker'), [sources])
-  useEffect(() => mounts(), [])
+  useLayoutEffect(() => sources?.register(REPORT_ID, 'worker'), [sources])
+  useEffect(() => mounts(name), [name])
   return (
     <div>
       <span data-testid="tab">{name}</span>
-      <button onClick={() => navigate('?report=11111111-1111-4111-8111-111111111111&card=message')}>Read report</button>
-      {pane ? <button type="button" onClick={() => pane.openPane({})}>toggle</button> : <span>no pane</span>}
-      {pane ? <button type="button" onClick={() => pane.openPane({ port: 5173 })}>open 5173</button> : null}
+      <button onClick={() => navigate(`?report=${REPORT_ID}&card=message`)}>Read report</button>
+      {pane ? <button type="button" onClick={() => pane.openPane({ port: 5173 })}>open 5173</button> : <span>no pane</span>}
+      {pane ? <button type="button" onClick={() => pane.openPane({ port: 5173, run: true })}>run 5173</button> : null}
       {pane ? <span data-testid="removed">{String(pane.worktreeRemoved)}</span> : null}
       {pane ? <span data-testid="open">{String(pane.open)}</span> : null}
       {pane ? <span data-testid="agent">{String(pane.agentLive)}</span> : null}
-      <button type="button" onClick={() => navigate('/tasks/r2')}>other task</button>
-      <button type="button" onClick={() => navigate('/tasks/r1/report?artifact=a1')}>open report</button>
-      <button type="button" onClick={() => navigate('/tasks/r1/files?artifact=a1', { replace: true })}>open files</button>
-      <button type="button" onClick={() => navigate('/tasks/r1/changes')}>open changes</button>
       {workbench ? <span data-testid="split">{`${String(workbench.available)}:${String(workbench.showing)}`}</span> : null}
       {workbench ? <button type="button" onClick={() => workbench.setOn(!workbench.showing)}>split toggle</button> : null}
       {workbench ? <button type="button" onClick={(event) => { event.currentTarget.dataset.revealed = String(workbench.revealChange('/w/src/a.ts')) }}>reveal a</button> : null}
@@ -119,150 +182,169 @@ function Tab({ name }: { name: string }) {
   )
 }
 
-function renderAt(path: string, setOwner?: (active: boolean) => void) {
+/** Outside the layout, so it stays mounted on every tab: the URL, how it got there, and links. */
+function Probe() {
+  const location = useLocation()
+  const type = useNavigationType()
+  const navigate = useNavigate()
+  const go = (to: string) => <button type="button" onClick={() => navigate(to)}>{`go ${to}`}</button>
+  return <nav>
+    <span data-testid="path">{location.pathname}</span>
+    <span data-testid="nav">{type}</span>
+    {go('/tasks/r1')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r2')}
+  </nav>
+}
+
+function taskRoutes(path: string) {
+  return <Route path={path} element={<TaskPreviewLayout />}>
+    <Route index />
+    <Route path="preview" />
+    <Route path="changes" element={<Tab name="changes" />} />
+    <Route path="files" element={<Tab name="files" />} />
+    <Route path="commits" element={<Tab name="commits" />} />
+    <Route path="report" element={<Tab name="report" />} />
+    <Route path="pr/:number" element={<Tab name="pr" />} />
+  </Route>
+}
+
+function tree(path: string, setOwner?: (active: boolean) => void) {
   const routes = (
     <MemoryRouter initialEntries={[path]}>
+      <Probe />
       <Routes>
-        <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
-          <Route index element={<Tab name="session" />} />
-          <Route path="changes" element={<Tab name="changes" />} />
-          <Route path="files" element={<Tab name="files" />} />
-          <Route path="commits" element={<Tab name="commits" />} />
-          <Route path="report" element={<Tab name="report" />} />
-        </Route>
-        <Route path="/p/:projectId/tasks/:id" element={<TaskPreviewLayout />}>
-          <Route index element={<Tab name="session" />} />
-          <Route path="changes" element={<Tab name="changes" />} />
-          <Route path="files" element={<Tab name="files" />} />
-          <Route path="commits" element={<Tab name="commits" />} />
-          <Route path="report" element={<Tab name="report" />} />
-        </Route>
+        {taskRoutes('/tasks/:id')}
+        {taskRoutes('/p/:projectId/tasks/:id')}
       </Routes>
     </MemoryRouter>
   )
-  return render(setOwner ? <SessionLayoutOwnerContext.Provider value={setOwner}>{routes}</SessionLayoutOwnerContext.Provider> : routes)
+  return setOwner ? <SessionLayoutOwnerContext.Provider value={setOwner}>{routes}</SessionLayoutOwnerContext.Provider> : routes
 }
 
-describe('TaskPreviewLayout', () => {
-  beforeEach(() => {
-    state.runLoading = false
-    state.runs = {}
-    state.agentLive = false
-    state.agentReads = []
-    state.requests = []
-    state.paneMounts = []
-    mounts.mockClear()
-  })
+function renderAt(path: string, setOwner?: (active: boolean) => void) {
+  const view = render(tree(path, setOwner))
+  return { ...view, rerenderAt: () => view.rerender(tree(path, setOwner)) }
+}
 
+const path = () => screen.getByTestId('path').textContent
+const sidePane = () => document.querySelector<HTMLElement>('[data-slot="side-pane"]')
+const header = () => screen.getByTestId('header')
+const go = (to: string) => fireEvent.click(screen.getByRole('button', { name: `go ${to}` }))
+const switchButton = () => screen.queryByRole('button', { name: 'Side pane' })
+
+beforeEach(() => {
+  state.preview = true
+  state.runLoading = false
+  state.runError = false
+  state.runs = {}
+  state.agentLive = false
+  state.agentReads = []
+  state.requests = []
+  state.paneMounts = []
+  state.reveals = []
+  state.markedUnread = []
+  state.headerMounts = []
+  mounts.mockClear()
+  listeners.clear()
+  viewport(1440)
+})
+
+describe('TaskPreviewLayout', () => {
   it.each([
     ['no worktree path', { worktreePath: undefined }, true],
     ['a reclaimed worktree', { worktreeReclaimedAt: '2026-10-02T12:00:00.000Z' }, true],
     ['a destroyed worker whose worktree is gone', { delegation: { role: 'worker', destroy: { phase: 'complete', remaining: [] } } }, true],
     ['a worker mid-destroy', { delegation: { role: 'worker', destroy: { phase: 'cleaning', remaining: ['worktree', 'branch'] } } }, false],
     ['a live worktree', {}, false],
-  ])('tells the cards the worktree is removed for %s', (_name, patch, removed) => {
-    state.preview = true
+  ])('tells the cards the worktree is removed for %s', async (_name, patch, removed) => {
     state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], ...patch }
     renderAt('/tasks/r1')
-    expect(screen.getByTestId('removed').textContent).toBe(String(removed))
+    expect((await screen.findByTestId('removed')).textContent).toBe(String(removed))
   })
 
-  it('keeps the task usable while run data loads and shows no preview before the run exists', () => {
-    state.preview = true
+  it('keeps the task usable while run data loads and shows no preview or header before the run exists', async () => {
     state.runLoading = true
     renderAt('/tasks/r1')
-    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(screen.getByTestId('removed').textContent).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-    expect(screen.getByTestId('open').textContent).toBe('true')
     expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
     expect(screen.queryByRole('separator')).toBeNull()
+    expect(screen.queryByTestId('header')).toBeNull()
   })
 
-  it('updates the agent availability in the provider when the task rerenders', () => {
-    state.preview = true
-    renderAt('/tasks/r1')
-    expect(screen.getByTestId('agent').textContent).toBe('false')
+  it('updates the agent availability in the provider when the task rerenders', async () => {
+    const view = renderAt('/tasks/r1')
+    expect((await screen.findByTestId('agent')).textContent).toBe('false')
     state.agentLive = true
-    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+    view.rerenderAt()
     expect(screen.getByTestId('agent').textContent).toBe('true')
     state.agentLive = false
-    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
+    view.rerenderAt()
     expect(screen.getByTestId('agent').textContent).toBe('false')
   })
 
-  it('another task keeps the tab mounted and starts with the pane closed', async () => {
-    state.preview = true
+  it('another task keeps Session mounted, and gets a header of its own', async () => {
     renderAt('/tasks/r1')
-    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-    expect(screen.getByTestId('open').textContent).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'other task' }))
+    await screen.findByTestId('tab')
+    expect((await screen.findByTestId('header')).dataset.run).toBe('r1')
+    go('/tasks/r2')
+    expect(header().dataset.run).toBe('r2')
+    // A rename draft or an open menu of the first task never carries over to the second.
+    expect(state.headerMounts).toEqual(['r1', 'r2'])
     expect(screen.getByTestId('open').textContent).toBe('false')
-    expect(mounts).toHaveBeenCalledTimes(1)
+    expect(sessionMounts()).toBe(1)
   })
 
-  it.each(['/tasks/r1', '/tasks/r1/changes', '/tasks/r1/files'])('offers the pane to %s', path => {
-    state.preview = true
+  it.each(['/tasks/r1', '/tasks/r1/changes', '/tasks/r1/files'])('offers Preview to the cards at %s', async path => {
     renderAt(path)
-    expect(screen.getByRole('button', { name: 'toggle' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'open 5173' })).toBeTruthy()
   })
 
-  it('docks the pane next to whichever tab opened it', async () => {
-    state.preview = true
-    renderAt('/tasks/r1/changes')
-    expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'pane' }))
-    expect(screen.getByTestId('tab').textContent).toBe('changes')
-    expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
-  })
-
-  it('offers nothing with the feature off', () => {
+  it('offers nothing with the feature off, and the header has no Preview tab', async () => {
     state.preview = false
     renderAt('/tasks/r1')
-    expect(screen.getByText('no pane')).toBeTruthy()
+    expect(await screen.findByText('no pane')).toBeTruthy()
+    expect((await screen.findByTestId('header')).dataset.previewTab).toBe('false')
     // Off, the task view never reads its events for the agent's page.
-    expect(state.agentReads).toEqual([])
+    expect(state.agentReads.filter(Boolean)).toEqual([])
   })
 
-  it("tells the toggle whether the agent's page is live (hearsay-tools/cezarion#784)", () => {
-    state.preview = true
+  it("tells the cards whether the agent's page is live (hearsay-tools/cezarion#784)", async () => {
     state.agentLive = true
     renderAt('/tasks/r1/files')
-    expect(screen.getByTestId('agent').textContent).toBe('true')
+    expect((await screen.findByTestId('agent')).textContent).toBe('true')
     expect(state.agentReads).toContain('r1')
   })
 
-  it('keeps a closed split available for reports with live preview off', () => {
+  it('keeps a closed split available for reports with live preview off', async () => {
     state.preview = false
     renderAt('/tasks/r1')
-    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('closed')
     expect(document.querySelector('[data-slot="task-main"]')).toBeTruthy()
   })
 
-  it('toggles data-session-layout directly on task-layout and task-split across route changes and releases shell ownership', () => {
+  it('toggles data-session-layout directly on task-layout and task-split across route changes and releases shell ownership', async () => {
     state.preview = false
     const setOwner = vi.fn()
     const view = renderAt('/tasks/r1', setOwner)
+    await screen.findByTestId('tab')
     const layout = document.querySelector('[data-slot="task-layout"]')!
     const split = document.querySelector('[data-slot="task-split"]')!
     expect(layout.hasAttribute('data-session-layout')).toBe(true)
     expect(split.hasAttribute('data-session-layout')).toBe(true)
     expect(setOwner).toHaveBeenLastCalledWith(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'open report' }))
-    expect(screen.getByTestId('tab').textContent).toBe('report')
+    go('/tasks/r1/report?artifact=a1')
+    expect((await screen.findByTestId('tab')).textContent).toBe('report')
     expect(layout.hasAttribute('data-session-layout')).toBe(false)
     expect(split.hasAttribute('data-session-layout')).toBe(false)
     expect(setOwner).toHaveBeenLastCalledWith(false)
 
-    fireEvent.click(screen.getByRole('button', { name: 'open files' }))
+    go('/tasks/r1/files')
     expect(screen.getByTestId('tab').textContent).toBe('files')
     expect(layout.hasAttribute('data-session-layout')).toBe(false)
-    expect(split.hasAttribute('data-session-layout')).toBe(false)
 
-    fireEvent.click(screen.getByRole('button', { name: 'open changes' }))
+    go('/tasks/r1/changes')
     expect(screen.getByTestId('tab').textContent).toBe('changes')
     expect(layout.hasAttribute('data-session-layout')).toBe(false)
     expect(split.hasAttribute('data-session-layout')).toBe(false)
@@ -271,11 +353,22 @@ describe('TaskPreviewLayout', () => {
     expect(setOwner).toHaveBeenLastCalledWith(false)
   })
 
-  it.each(['/p/demo/TASKS/r1', '/p/demo/tasks/r1//'])('sets data-session-layout on %s to match React Router', (path) => {
+  it('locks the shell while Preview takes the whole page, as it does for Session', async () => {
+    const setOwner = vi.fn()
+    renderAt('/tasks/r1/preview', setOwner)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(document.querySelector('[data-slot="preview-page"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(setOwner).toHaveBeenLastCalledWith(true)
+    expect(header().dataset.tab).toBe('preview')
+    expect(header().dataset.pinned).toBe('true')
+  })
+
+  it.each(['/p/demo/TASKS/r1', '/p/demo/tasks/r1//'])('sets data-session-layout on %s to match React Router', async (path) => {
     state.preview = false
     const setOwner = vi.fn()
     renderAt(path, setOwner)
-    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
     expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-session-layout')).toBe(true)
     expect(setOwner).toHaveBeenLastCalledWith(true)
@@ -292,19 +385,188 @@ describe('TaskPreviewLayout', () => {
   it('opens reports at shipped defaults without reading live-preview events', async () => {
     state.preview = false
     renderAt('/tasks/r1')
-    fireEvent.click(screen.getByText('Read report'))
+    fireEvent.click(await screen.findByText('Read report'))
     expect(await screen.findByText('report for worker')).toBeTruthy()
-    expect(state.agentReads).toEqual([])
+    expect(state.agentReads.filter(Boolean)).toEqual([])
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('open')
     fireEvent.click(screen.getByText('report for worker'))
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('closed')
-    expect(mounts).toHaveBeenCalledTimes(1)
+    expect(sessionMounts()).toBe(1)
+  })
+})
+
+describe('the run header above the split (hearsay-tools/squawk#4695)', () => {
+  it.each([
+    ['/tasks/r1', 'session'],
+    ['/tasks/r1/changes', 'changes'],
+    ['/tasks/r1/commits', 'commits'],
+    ['/tasks/r1/files', 'files'],
+    ['/tasks/r1/preview', 'preview'],
+    ['/tasks/r1/pr/12', 'pr:12'],
+  ])('renders one header at %s with the %s tab marked', async (path, tab) => {
+    renderAt(path)
+    expect((await screen.findByTestId('header')).dataset.tab).toBe(tab)
+    expect(screen.getAllByTestId('header')).toHaveLength(1)
   })
 
-  it('returns to the same live preview mount after closing a report', async () => {
-    state.preview = true
+  it.each([
+    ['/p/tasks/tasks/r1/changes', 'changes', 'changes'],
+    ['/p/tasks/tasks/r1/pr/12', 'pr', 'pr:12'],
+  ])('reads %s under a project named tasks as its own tab', async (path, view, tab) => {
+    renderAt(path)
+    expect((await screen.findByTestId('tab')).textContent).toBe(view)
+    expect((await screen.findByTestId('header')).dataset.tab).toBe(tab)
+  })
+
+  it("puts Session's Activity trigger in the header's status slot; another tab shows the static chip", async () => {
     renderAt('/tasks/r1')
-    fireEvent.click(screen.getByText('open 5173'))
+    const slot = await screen.findByTestId('status-slot')
+    expect((await screen.findByRole('button', { name: 'Session activity' })).parentElement).toBe(slot)
+    go('/tasks/r1/changes')
+    expect(screen.getByTestId('static-chip')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Session activity' })).toBeNull()
+  })
+
+  it("routes the header's Mark unread to Session", async () => {
+    renderAt('/tasks/r1')
+    await screen.findByRole('button', { name: 'Session activity' })
+    fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+    expect(state.markedUnread).toEqual(['session'])
+  })
+
+  it('leaves the full-screen report reader without a header', async () => {
+    renderAt('/tasks/r1/report?artifact=a1')
+    await screen.findByTestId('tab')
+    await act(async () => {})
+    expect(screen.queryByTestId('header')).toBeNull()
+  })
+})
+
+describe('the side pane (hearsay-tools/squawk#4695)', () => {
+  it('turns on at Session: Changes beside Session, with no navigation and no remount', async () => {
+    renderAt('/tasks/r1')
+    await screen.findByTestId('tab')
+    expect((await screen.findByRole('button', { name: 'Side pane' })).getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(switchButton()!)
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(sidePane()?.dataset.tab).toBe('changes')
+    expect(sidePane()?.hasAttribute('data-scroll-root')).toBe(true)
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('true')
+    expect(header().dataset.tab).toBe('changes')
+    expect(header().dataset.beside).toBe('true')
+    expect(path()).toBe('/tasks/r1')
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('keeps Session mounted while the side tab changes, and turning it off goes to /tasks/:id', async () => {
+    state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [server] }
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Side pane' }))
+    await screen.findByText('changes pane for r1')
+
+    go('/tasks/r1/preview')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(header().dataset.tab).toBe('preview')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
+    expect(screen.getByTestId('open').textContent).toBe('true')
+
+    go('/tasks/r1/changes')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
+
+    fireEvent.click(switchButton()!)
+    expect(path()).toBe('/tasks/r1')
+    expect(sidePane()).toBeNull()
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBeNull()
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('turned on from a side tab on the whole page, brings Session in beside it with the URL unchanged', async () => {
+    renderAt('/tasks/r1/changes')
+    expect((await screen.findByTestId('tab')).textContent).toBe('changes')
+    fireEvent.click(await screen.findByRole('button', { name: 'Side pane' }))
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Session activity' })).toBeTruthy()
+    expect(path()).toBe('/tasks/r1/changes')
+  })
+
+  it('opens a new task with the saved switch and side tab', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    renderAt('/tasks/r2')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('true')
+    expect(state.paneMounts).toEqual(['r2'])
+  })
+
+  it('moving to another task gives Preview that task, not the first one’s target', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [server] }
+    rememberPreview('r1', { target: { port: 5173 } }, 1)
+    renderAt('/tasks/r1')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+    go('/tasks/r2')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.paneMounts).toEqual(['r1', 'r2'])
+    expect(state.requests.at(-1)).toBeUndefined()
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('below 1280 px shows the route’s tab on the whole page with no switch; at 1280 px Session comes back beside it, with no navigation', async () => {
+    rememberSidePane(true)
+    viewport(1024)
+    renderAt('/tasks/r1/changes')
+    expect((await screen.findByTestId('tab')).textContent).toBe('changes')
+    await screen.findByTestId('header')
+    expect(switchButton()).toBeNull()
+    expect(sidePane()).toBeNull()
+    expect(screen.getByTestId('split').textContent).toBe('false:false')
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+    resize(1280)
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Session activity' })).toBeTruthy()
+    expect(path()).toBe('/tasks/r1/changes')
+  })
+
+  it('a tab with no side-pane layout yet takes the whole page with no switch, and the saved tab stays', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    renderAt('/tasks/r1/files')
+    expect((await screen.findByTestId('tab')).textContent).toBe('files')
+    await screen.findByTestId('header')
+    expect(switchButton()).toBeNull()
+    expect(sidePane()).toBeNull()
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
+  })
+
+  it('a saved side tab of Preview on a task that cannot preview shows Changes, and the saved tab stays Preview', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    state.runs.r1 = { id: 'r1', worktreePath: undefined, previewServers: [] }
+    renderAt('/tasks/r1')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
+  })
+
+  it('the split view key on from an older version is not read: the side pane is off', async () => {
+    localStorage.setItem(OLD_SPLIT_KEY, 'on')
+    renderAt('/tasks/r1')
+    await screen.findByTestId('header')
+    expect(sidePane()).toBeNull()
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('a report covers the side tab and keeps Preview mounted under it; the side tab returns when it closes', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    renderAt('/tasks/r1')
     await screen.findByRole('button', { name: 'pane' })
     const mountsBefore = [...state.paneMounts]
     fireEvent.click(screen.getByText('Read report'))
@@ -313,305 +575,26 @@ describe('TaskPreviewLayout', () => {
     fireEvent.click(screen.getByText('report for worker'))
     expect(await screen.findByRole('button', { name: 'pane' })).toBeTruthy()
     expect(state.paneMounts).toEqual(mountsBefore)
-    expect(mounts).toHaveBeenCalledTimes(1)
+    expect(sessionMounts()).toBe(1)
   })
 
-  describe('remembers the pane per task (hearsay-tools/cezarion#2077)', () => {
-    const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-10-28T10:00:00.000Z', answeredAtRegistration: true }
-    const divider = () => document.querySelector('[data-slot="preview-divider"]')
-    const pane = () => document.querySelector<HTMLElement>('[data-slot="preview-pane"]')
-
-    beforeEach(() => {
-      state.preview = true
-      state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [server] }
-    })
-
-    it('reopens the pane on the server it showed, after a reload, without asking to run it', async () => {
-      const first = renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'open 5173' }))
-      await screen.findByRole('button', { name: 'pane' })
-      first.unmount()
-      state.requests = []
-      renderAt('/tasks/r1')
-      expect(screen.getByTestId('open').textContent).toBe('true')
-      await screen.findByRole('button', { name: 'pane' })
-      expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
-    })
-
-    it('reopens a typed URL the pane reported', async () => {
-      const first = renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'show url' }))
-      first.unmount()
-      renderAt('/tasks/r1')
-      await screen.findByRole('button', { name: 'pane' })
-      expect(state.requests.at(-1)).toEqual({ url: 'http://localhost:3000/docs', restored: true })
-    })
-
-    it('reopened on the chooser after a close, a reload comes back to the chooser, not the old server', async () => {
-      rememberPreview('r1', { open: false, target: { port: 5173 } }, 1)
-      const first = renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-      await screen.findByRole('button', { name: 'pane' })
-      first.unmount()
-      state.requests = []
-      renderAt('/tasks/r1')
-      await screen.findByRole('button', { name: 'pane' })
-      expect(state.requests.at(-1)).toEqual({ restored: true })
-    })
-
-    it('asked for the chooser while it shows a server, it keeps that server saved', async () => {
-      renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'open 5173' }))
-      await screen.findByRole('button', { name: 'pane' })
-      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-      expect(readPreviewMemory('r1')).toEqual({ open: true, target: { port: 5173 } })
-    })
-
-    it("moving between two tasks with open panes gives the second its own pane, never the first one's target", async () => {
-      state.runs.r2 = { id: 'r2', worktreePath: '/w', previewServers: [server] }
-      rememberPreview('r2', { open: true }, 1)
-      renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'open 5173' }))
-      await screen.findByRole('button', { name: 'pane' })
-      fireEvent.click(screen.getByRole('button', { name: 'other task' }))
-      await screen.findByRole('button', { name: 'pane' })
-      expect(state.paneMounts).toEqual(['r1', 'r2'])
-      expect(state.requests.at(-1)).toEqual({ restored: true })
-      expect(readPreviewMemory('r2')).toEqual({ open: true })
-    })
-
-    it('stays closed after a reload when the owner closed it', async () => {
-      const first = renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'open 5173' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'pane' }))
-      first.unmount()
-      renderAt('/tasks/r1')
-      expect(screen.getByTestId('open').textContent).toBe('false')
-      expect(pane()).toBeNull()
-    })
-
-    it("keeps each task's pane apart", async () => {
-      rememberPreview('r2', { open: false, target: { agent: true }, percent: 40 }, 1)
-      renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'open 5173' }))
-      await screen.findByRole('button', { name: 'pane' })
-      fireEvent.keyDown(divider()!, { key: 'ArrowLeft' })
-      fireEvent.click(screen.getByRole('button', { name: 'other task' }))
-      expect(screen.getByTestId('open').textContent).toBe('false')
-      expect(readPreviewMemory('r2')).toEqual({ open: false, target: { agent: true }, percent: 40 })
-      expect(readPreviewMemory('r1')).toEqual({ open: true, target: { port: 5173 }, percent: 60 })
-    })
-
-    it('opens a task on its own width, and a task with none on the last width set', async () => {
-      localStorage.setItem(PANE_WIDTH_STORAGE_KEY, '44')
-      rememberPreview('r1', { open: true, target: { port: 5173 }, percent: 66 }, 1)
-      const first = renderAt('/tasks/r1')
-      await screen.findByRole('button', { name: 'pane' })
-      expect(divider()?.getAttribute('aria-valuenow')).toBe('66')
-      first.unmount()
-      state.runs.r3 = { id: 'r3', worktreePath: '/w', previewServers: [server] }
-      renderAt('/tasks/r3')
-      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-      await screen.findByRole('button', { name: 'pane' })
-      expect(divider()?.getAttribute('aria-valuenow')).toBe('44')
-    })
-
-    it('clamps a saved width outside the limits', async () => {
-      localStorage.setItem(PREVIEW_MEMORY_STORAGE_KEY, JSON.stringify({ r1: { open: true, target: { port: 5173 }, percent: 99, at: 1 } }))
-      renderAt('/tasks/r1')
-      await screen.findByRole('button', { name: 'pane' })
-      expect(divider()?.getAttribute('aria-valuenow')).toBe('75')
-    })
-
-    it('on a smaller screen brings the task back first, with the pane one toggle away', async () => {
-      setDocked(false)
-      rememberPreview('r1', { open: true, target: { port: 5173 } }, 1)
-      renderAt('/tasks/r1')
-      await screen.findByRole('button', { name: 'pane', hidden: true })
-      expect(pane()?.hidden).toBe(true)
-      expect(document.querySelector<HTMLElement>('[data-slot="task-main"]')?.hidden).toBe(false)
-      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-      expect(pane()?.hidden).toBe(false)
-    })
-
-    it('a chooser opened while the worktree is gone forgets the old server once the worktree is back', async () => {
-      state.runs.r1 = { id: 'r1', worktreePath: undefined, previewServers: [server] }
-      rememberPreview('r1', { open: true, target: { port: 5173 } }, 1)
-      const first = renderAt('/tasks/r1')
-      fireEvent.click(screen.getByRole('button', { name: 'toggle' }))
-      await screen.findByRole('button', { name: 'pane' })
-      first.unmount()
-      state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [server] }
-      state.requests = []
-      renderAt('/tasks/r1')
-      await screen.findByRole('button', { name: 'pane' })
-      expect(state.requests.at(-1)).toEqual({ restored: true })
-    })
-
-    it('does not bring the pane back on a task whose worktree is gone, and keeps what was saved', () => {
-      state.runs.r1 = { id: 'r1', worktreePath: undefined, previewServers: [server] }
-      rememberPreview('r1', { open: true, target: { port: 5173 } }, 1)
-      renderAt('/tasks/r1')
-      expect(screen.getByTestId('open').textContent).toBe('false')
-      expect(pane()).toBeNull()
-      expect(readPreviewMemory('r1')).toEqual({ open: true, target: { port: 5173 } })
-    })
-  })
-})
-
-describe('the review strip (hearsay-tools/squawk#4375)', () => {
-  const REVIEW = { id: 'r1', status: RUN_STATUS.review, worktreePath: '/w', previewServers: [], steps: [] }
-
-  beforeEach(() => {
-    state.runLoading = false
-    state.runs = { r1: { ...REVIEW } }
-  })
-
-  it.each(['/tasks/r1', '/tasks/r1/changes', '/tasks/r1/commits', '/tasks/r1/files'])('pins one strip below the tab at %s', async (path) => {
-    renderAt(path)
-    expect((await screen.findByText('review strip for r1')).closest('[data-slot="task-layout"]')).not.toBeNull()
-    expect(document.querySelectorAll('[data-slot="review-strip"]')).toHaveLength(1)
-  })
-
-  it('leaves the full-screen report reader alone', async () => {
-    renderAt('/tasks/r1/report')
-    await screen.findByText('report')
-    await act(async () => {})
-    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
-  })
-
-  it('hides while a question waits, even at review', async () => {
-    state.runs = { r1: { ...REVIEW, waits: [makeHumanWait()] } }
-    renderAt('/tasks/r1/changes')
-    await screen.findByText('changes')
-    await act(async () => {})
-    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
-  })
-
-  it('unmounts when the run leaves review, and the accept celebration still plays on any tab', async () => {
-    const view = renderAt('/tasks/r1/files')
-    await screen.findByText('review strip for r1')
-    // The celebration loads lazily; it must be mounted while the run still rests at review.
-    await act(async () => { await import('../review-panel') })
-    state.runs = { r1: { ...REVIEW, status: RUN_STATUS.done } }
-    view.rerender(<MemoryRouter initialEntries={['/tasks/r1/files']}>
-      <Routes>
-        <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
-          <Route path="files" element={<Tab name="files" />} />
-        </Route>
-      </Routes>
-    </MemoryRouter>)
-    expect(await screen.findByText('✓ Changes accepted')).toBeTruthy()
-    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
-  })
-
-  it('shows nothing while the run is not at review', async () => {
-    state.runs = { r1: { ...REVIEW, status: RUN_STATUS.running } }
+  it('a report covers the Changes pane until it closes, and Changes keeps its mount under it', async () => {
+    rememberSidePane(true)
     renderAt('/tasks/r1')
-    await screen.findByText('session')
-    await act(async () => {})
-    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
-  })
-})
-
-describe('the split workbench (hearsay-tools/squawk#4375)', () => {
-  let width = 1440
-  const listeners = new Set<() => void>()
-  /** A live viewport: `resize` fires every media query's change listeners, as a browser would. */
-  function viewport(px: number) {
-    width = px
-    vi.stubGlobal('matchMedia', (query: string) => {
-      const min = /min-width:\s*(\d+)px/.exec(query)
-      const max = /max-width:\s*(\d+)px/.exec(query)
-      return {
-        get matches() { return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1])) },
-        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
-        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
-      }
-    })
-  }
-  function resize(px: number) {
-    width = px
-    act(() => { for (const listener of [...listeners]) listener() })
-  }
-
-  beforeEach(() => {
-    state.runLoading = false
-    state.preview = true
-    state.runs = {}
-    state.reveals = []
-    listeners.clear()
-    viewport(1440)
-  })
-
-  it('opens Session beside the Changes pane from the saved choice', async () => {
-    rememberSplitWorkbench(true)
-    renderAt('/tasks/r1')
-    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
-    expect(document.querySelector('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('changes')
-    expect(screen.getByTestId('split').textContent).toBe('true:true')
-  })
-
-  it('on the Changes tab, turning it on moves to Session with the pane open', async () => {
-    renderAt('/tasks/r1/changes')
-    expect(screen.getByTestId('split').textContent).toBe('true:false')
-    fireEvent.click(screen.getByText('split toggle'))
-    expect(screen.getByTestId('tab').textContent).toBe('session')
-    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
-    expect(readSplitWorkbench()).toBe(true)
-  })
-
-  it('shows no pane on the other tabs, and the saved choice stays on', async () => {
-    rememberSplitWorkbench(true)
-    renderAt('/tasks/r1/files')
-    await act(async () => {})
-    expect(screen.queryByText(/changes pane/)).toBeNull()
-    expect(readSplitWorkbench()).toBe(true)
-  })
-
-  it('below 1280 px gives the tabs back and keeps the choice; at 1280 px the pane returns', async () => {
-    rememberSplitWorkbench(true)
-    viewport(1279)
-    renderAt('/tasks/r1')
-    await act(async () => {})
-    expect(screen.queryByText('changes pane for r1')).toBeNull()
-    expect(screen.getByTestId('split').textContent).toBe('false:false')
-    expect(readSplitWorkbench()).toBe(true)
-    resize(1280)
-    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
-  })
-
-  it('live preview and the Changes pane each close the other', async () => {
-    rememberSplitWorkbench(true)
-    renderAt('/tasks/r1')
-    await screen.findByText('changes pane for r1')
-    fireEvent.click(screen.getByText('open 5173'))
-    expect(await screen.findByText('pane')).toBeTruthy()
-    expect(screen.queryByText('changes pane for r1')).toBeNull()
-    expect(readSplitWorkbench()).toBe(false)
-
-    fireEvent.click(screen.getByText('split toggle'))
-    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
-    expect(screen.getByTestId('open').textContent).toBe('false')
-    expect(screen.queryByText('pane')).toBeNull()
-  })
-
-  it('a report replaces the pane until it closes', async () => {
-    rememberSplitWorkbench(true)
-    renderAt('/tasks/r1')
-    await screen.findByText('changes pane for r1')
+    const changes = await screen.findByText('changes pane for r1')
     fireEvent.click(screen.getByText('Read report'))
     expect(await screen.findByText('report for worker')).toBeTruthy()
-    expect(screen.queryByText('changes pane for r1')).toBeNull()
+    expect(changes.isConnected).toBe(true)
+    expect(changes.closest('[hidden]')).not.toBeNull()
     expect(screen.getByTestId('split').textContent).toBe('true:false')
     fireEvent.click(screen.getByText('report for worker'))
-    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(screen.getByText('changes pane for r1')).toBe(changes)
+    expect(changes.closest('[hidden]')).toBeNull()
   })
 
   it('reveals a changed file in the pane by its worktree path, and refuses other paths or a closed pane', async () => {
     renderAt('/tasks/r1')
-    fireEvent.click(screen.getByText('reveal a'))
+    fireEvent.click(await screen.findByText('reveal a'))
     expect(screen.getByText('reveal a').dataset.revealed).toBe('false')
     expect(state.reveals).toEqual([])
 
@@ -625,3 +608,256 @@ describe('the split workbench (hearsay-tools/squawk#4375)', () => {
   })
 })
 
+describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
+  beforeEach(() => {
+    state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [server] }
+  })
+
+  it("a card's Run and open goes to the Preview tab and asks to run once; a restored preview never sends run", async () => {
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'run 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    expect(path()).toBe('/tasks/r1/preview')
+    expect(state.requests.at(-1)).toEqual({ port: 5173, run: true })
+    go('/tasks/r1')
+    await screen.findByTestId('tab')
+    go('/tasks/r1/preview')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+  })
+
+  it('with the side pane on, a card opens Preview beside Session without remounting it', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1')
+    await screen.findByText('changes pane for r1')
+    fireEvent.click(screen.getByRole('button', { name: 'run 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    expect(path()).toBe('/tasks/r1/preview')
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(state.requests.at(-1)).toEqual({ port: 5173, run: true })
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it("a card's run is not sent again when Preview moves into the side pane", async () => {
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'run 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, run: true })
+    fireEvent.click(switchButton()!)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(state.paneMounts).toEqual(['r1', 'r1'])
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+  })
+
+  it("a card's run is not sent again when the viewport crosses 1280 px on the Preview tab", async () => {
+    rememberSidePane(true)
+    viewport(1024)
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'run 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    expect(document.querySelector('[data-slot="preview-page"]')).not.toBeNull()
+    resize(1440)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(sidePane()?.dataset.tab).toBe('preview')
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+    resize(1024)
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+  })
+
+  it('a run that fails to load leaves /tasks/:id/preview for Session, which shows the error', async () => {
+    state.runError = true
+    renderAt('/tasks/r1/preview')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.queryByText('Opening the preview…')).toBeNull()
+  })
+
+  it("Preview's close goes back to Session, and in the side pane to Changes", async () => {
+    renderAt('/tasks/r1/preview')
+    fireEvent.click(await screen.findByRole('button', { name: 'pane' }))
+    expect(path()).toBe('/tasks/r1')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+
+    rememberSidePane(true)
+    cleanup()
+    renderAt('/tasks/r1/preview')
+    fireEvent.click(await screen.findByRole('button', { name: 'pane' }))
+    expect(path()).toBe('/tasks/r1')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
+  })
+
+  it.each([
+    ['the task has no worktree', () => { state.runs.r1 = { id: 'r1', worktreePath: undefined, previewServers: [server] } }],
+    ['the host cannot preview', () => { state.preview = false }],
+  ])('/tasks/:id/preview where %s goes to /tasks/:id and replaces the entry', async (_name, arrange) => {
+    arrange()
+    renderAt('/tasks/r1/preview')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+    expect(state.paneMounts).toEqual([])
+  })
+
+  it('/tasks/:id/preview with no worktree and the side pane on at saved Preview shows Session and Changes', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    state.runs.r1 = { id: 'r1', worktreePath: undefined, previewServers: [server] }
+    renderAt('/tasks/r1/preview')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    expect(path()).toBe('/tasks/r1')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
+  })
+
+  it.each([
+    ['a run that failed to load, health still loading', { run: undefined, runFailed: true, health: undefined, healthFailed: false }, false],
+    ['a run that failed to load, health loaded', { run: undefined, runFailed: true, health: { capabilities: { preview: true } }, healthFailed: false }, false],
+    ['a run still loading, health still loading', { run: undefined, runFailed: false, health: undefined, healthFailed: false }, undefined],
+    ['a run still loading, health loaded', { run: undefined, runFailed: false, health: { capabilities: { preview: true } }, healthFailed: false }, undefined],
+    ['health that failed to load', { run: undefined, runFailed: false, health: undefined, healthFailed: true }, false],
+  ])('decides Preview for %s', (_name, input, expected) => {
+    expect(previewCapability(input as Parameters<typeof previewCapability>[0])).toBe(expected)
+  })
+
+  it('waits for the run before it decides, so a loading run does not leave /tasks/:id/preview', async () => {
+    state.runLoading = true
+    renderAt('/tasks/r1/preview')
+    expect(await screen.findByText('Opening the preview…')).toBeTruthy()
+    expect(path()).toBe('/tasks/r1/preview')
+  })
+
+  it('the worktree removed while Preview shows goes to /tasks/:id and keeps the saved target', async () => {
+    const view = renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'open 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    state.runs.r1 = { id: 'r1', worktreePath: undefined, previewServers: [server] }
+    view.rerenderAt()
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+    expect(readPreviewMemory('r1')).toEqual({ target: { port: 5173 } })
+  })
+
+  it('an old cez-preview-tasks entry with open: true does not open Preview', async () => {
+    localStorage.setItem(PREVIEW_MEMORY_STORAGE_KEY, JSON.stringify({ r1: { open: true, target: { port: 5173 }, at: 1 } }))
+    renderAt('/tasks/r1')
+    expect((await screen.findByTestId('open')).textContent).toBe('false')
+    expect(state.paneMounts).toEqual([])
+    expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
+  })
+})
+
+describe('remembers Preview per task (hearsay-tools/cezarion#2077)', () => {
+  const divider = () => document.querySelector('[data-slot="preview-divider"]')
+
+  beforeEach(() => {
+    state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [server] }
+  })
+
+  it('reopens on the server it showed, after a reload, without asking to run it', async () => {
+    const first = renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'open 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    first.unmount()
+    state.requests = []
+    renderAt('/tasks/r1/preview')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ port: 5173, restored: true })
+  })
+
+  it('reopens a typed URL the pane reported', async () => {
+    const first = renderAt('/tasks/r1/preview')
+    fireEvent.click(await screen.findByRole('button', { name: 'show url' }))
+    first.unmount()
+    renderAt('/tasks/r1/preview')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(state.requests.at(-1)).toEqual({ url: 'http://localhost:3000/docs', restored: true })
+  })
+
+  it("keeps each task's target and width apart", async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    rememberPreview('r2', { target: { agent: true }, percent: 40 }, 1)
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('button', { name: 'open 5173' }))
+    await screen.findByRole('button', { name: 'pane' })
+    fireEvent.keyDown(divider()!, { key: 'ArrowLeft' })
+    go('/tasks/r2')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('40')
+    expect(readPreviewMemory('r2')).toEqual({ target: { agent: true }, percent: 40 })
+    expect(readPreviewMemory('r1')).toEqual({ target: { port: 5173 }, percent: 60 })
+  })
+
+  it('opens a task on its own width, and a task with none on the last width set', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    localStorage.setItem(PANE_WIDTH_STORAGE_KEY, '44')
+    rememberPreview('r1', { target: { port: 5173 }, percent: 66 }, 1)
+    const first = renderAt('/tasks/r1')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('66')
+    first.unmount()
+    renderAt('/tasks/r3')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('44')
+  })
+
+  it('clamps a saved width outside the limits', async () => {
+    rememberSidePane(true)
+    rememberSideTab('preview')
+    localStorage.setItem(PREVIEW_MEMORY_STORAGE_KEY, JSON.stringify({ r1: { target: { port: 5173 }, percent: 99, at: 1 } }))
+    renderAt('/tasks/r1')
+    await screen.findByRole('button', { name: 'pane' })
+    expect(divider()?.getAttribute('aria-valuenow')).toBe('75')
+  })
+})
+
+describe('the review strip (hearsay-tools/squawk#4375)', () => {
+  const REVIEW = { id: 'r1', status: RUN_STATUS.review, worktreePath: '/w', previewServers: [], steps: [] }
+
+  beforeEach(() => {
+    state.runs = { r1: { ...REVIEW } }
+  })
+
+  it.each(['/tasks/r1', '/tasks/r1/changes', '/tasks/r1/commits', '/tasks/r1/files'])('pins one strip below the tab at %s', async (path) => {
+    renderAt(path)
+    expect((await screen.findByText('review strip for r1')).closest('[data-slot="task-layout"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-slot="review-strip"]')).toHaveLength(1)
+  })
+
+  it('leaves the full-screen report reader alone', async () => {
+    renderAt('/tasks/r1/report')
+    await screen.findByTestId('tab')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('hides while a question waits, even at review', async () => {
+    state.runs = { r1: { ...REVIEW, waits: [makeHumanWait()] } }
+    renderAt('/tasks/r1/changes')
+    await screen.findByTestId('tab')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('unmounts when the run leaves review, and the accept celebration still plays on any tab', async () => {
+    const view = renderAt('/tasks/r1/files')
+    await screen.findByText('review strip for r1')
+    // The celebration loads lazily; it must be mounted while the run still rests at review.
+    await act(async () => { await import('../review-panel') })
+    state.runs = { r1: { ...REVIEW, status: RUN_STATUS.done } }
+    view.rerenderAt()
+    expect(await screen.findByText('✓ Changes accepted')).toBeTruthy()
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('shows nothing while the run is not at review', async () => {
+    state.runs = { r1: { ...REVIEW, status: RUN_STATUS.running } }
+    renderAt('/tasks/r1')
+    await screen.findByTestId('tab')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+})

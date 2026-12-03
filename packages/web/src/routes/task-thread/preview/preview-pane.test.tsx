@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useEffect } from 'react'
+import { useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import type { PreviewClientMessage, PreviewServer, PreviewServerMessage } from '@open-mercato/cezar-api-client'
 import type { PreviewHandlers, PreviewTransport } from '@/api/preview-socket'
-import { ReadingPage } from '@/components/page-shell'
 
 const sockets: Array<{ handlers: PreviewHandlers; send: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> = []
 
@@ -20,9 +17,6 @@ vi.mock('@/api/preview-socket', async () => ({
   }),
 }))
 
-const history = vi.hoisted(() => ({ events: [] as unknown[] }))
-vi.mock('@/api/run-history', () => ({ useRunHistory: () => ({ visibleEvents: history.events, currentEvents: history.events }) }))
-
 vi.mock('@/lib/project-router', async () => {
   const actual = await vi.importActual<typeof import('@/lib/project-router')>('@/lib/project-router')
   return { ...actual, useActiveProjectId: () => 'default' }
@@ -30,8 +24,7 @@ vi.mock('@/lib/project-router', async () => {
 
 import { PreviewPane } from './preview-pane'
 import { PreviewErrorBoundary } from './preview-error-boundary'
-import { PreviewSplit } from './preview-split'
-import { usePreviewPaneState } from './preview-state'
+import { PreviewSplit, type SplitPaneKind } from './preview-split'
 
 const web: PreviewServer = {
   port: 5173,
@@ -62,7 +55,6 @@ function setWidth(width: number) {
 
 beforeEach(() => {
   sockets.length = 0
-  history.events = []
   setWidth(1440)
 })
 
@@ -601,112 +593,86 @@ describe('PreviewPane', () => {
   })
 })
 
-function Harness({ open, session = false, port = 5173, servers }: { open: boolean; session?: boolean; port?: number | null | undefined; servers?: PreviewServer[] }) {
-  const state = usePreviewPaneState()
-  useEffect(() => {
-    if (open) state.openPane(port === null ? {} : { port })
-    if (session) state.showSession()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+/** The split as the task layout drives it: `kind` names the pane, the harness holds the width. */
+function Harness({ kind, pane }: { kind: SplitPaneKind | null; pane?: ReactNode }) {
+  const [percent, setPercent] = useState(58)
+  const content = pane ?? (kind === 'preview' ? <PreviewPane run={run} servers={[web]} request={{ port: 5173 }} onClose={() => undefined} /> : undefined)
   return (
-    <PreviewSplit run={servers ? ({ ...runRecord, previewServers: servers } as never) : run} state={state}>
-      <ReadingPage route="task-thread" density="full" flushPadding>
-        <header data-slot="run-header">header</header>
-        <div data-testid="transcript">transcript</div>
-      </ReadingPage>
+    <PreviewSplit kind={kind} pane={content} percent={percent} setPercent={setPercent}>
+      <header data-slot="run-header">header</header>
+      <div data-testid="transcript">transcript</div>
     </PreviewSplit>
   )
 }
 
+const taskMain = () => screen.getByTestId('transcript').closest('[data-slot="task-main"]')!
+const split = () => document.querySelector('[data-slot="task-split"]')!
+const paneSlot = () => document.querySelector('[data-slot="preview-pane"]')
+
 describe('PreviewSplit', () => {
-  it('docks the pane beside the transcript on wide screens', async () => {
-    render(<Harness open />)
-    await screen.findByRole('separator', { name: 'Resize preview' })
-    expect(screen.getByTestId('transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(false)
-    expect(document.querySelector('[data-slot="preview-pane"]')).not.toBeNull()
+  it('docks the pane beside the transcript on wide screens', () => {
+    render(<Harness kind="preview" />)
     expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Session' })).toBeNull()
+    expect(taskMain().hasAttribute('hidden')).toBe(false)
+    expect(paneSlot()?.getAttribute('data-kind')).toBe('preview')
+    expect(split().hasAttribute('data-takeover')).toBe(false)
+    expect(sockets).toHaveLength(1)
   })
 
-  it('renders only the transcript while the pane is closed', () => {
-    render(<Harness open={false} />)
-    expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
+  it('renders only the transcript while no pane shows', () => {
+    render(<Harness kind={null} />)
+    expect(paneSlot()).toBeNull()
     expect(sockets).toHaveLength(0)
-    expect(screen.getByTestId('transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(false)
+    expect(taskMain().hasAttribute('hidden')).toBe(false)
   })
 
-  it('at 1179 px the pane takes the main area under the task header, and Session returns to the transcript', async () => {
+  it('at 1179 px a report takes the split under the task header, and the main view steps aside mounted', () => {
     setWidth(1179)
-    render(<Harness open />)
-    await screen.findByRole('button', { name: 'Session' })
-    const main = screen.getByTestId('transcript').closest('[data-slot="task-main"]')!
-    // Design 02: the title, tabs and Preview toggle stay above the pane; only the body steps aside.
-    expect(main.hasAttribute('hidden')).toBe(false)
-    expect(main.hasAttribute('data-collapsed')).toBe(true)
-    const header = screen.getByText('header')
-    const transcript = screen.getByTestId('transcript')
-    expect(main.contains(header)).toBe(true)
-    // Verify the shipped preview.css collapse rule hides the transcript while keeping ReadingPage's
-    // frame, body wrapper, and RunHeader visible.
-    const previewCss = readFileSync(resolve(import.meta.dirname, 'preview.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const collapseHideMatch = previewCss.match(/(\[data-slot='task-main'\]\[data-collapsed\][^{]+)\{\s*display:\s*none;\s*\}/)
-    expect(collapseHideMatch, 'preview.css must declare the task-main collapse hide rule').not.toBeNull()
-    const collapseHideSelector = collapseHideMatch![1]!.trim()
-    expect(header.closest(collapseHideSelector)).toBeNull()
-    expect(transcript.matches(collapseHideSelector)).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Session' }))
-    expect(main.hasAttribute('data-collapsed')).toBe(false)
-    // The pane stays mounted, so the stream and the browser survive the glance at the conversation.
-    expect(document.querySelector('[data-slot="preview-pane"]')).not.toBeNull()
-    expect(document.querySelector('[data-slot="preview-pane"]')?.hasAttribute('hidden')).toBe(true)
-    expect(sockets[0]!.close).not.toHaveBeenCalled()
+    render(<Harness kind="report" pane={<p>report pane</p>} />)
+    const main = taskMain()
+    expect(main.hasAttribute('hidden')).toBe(true)
+    expect(main.contains(screen.getByText('header'))).toBe(true)
+    expect(split().hasAttribute('data-takeover')).toBe(true)
+    expect(screen.getByText('report pane').closest('[data-slot="preview-pane"]')?.hasAttribute('hidden')).toBe(false)
+    expect(paneSlot()?.hasAttribute('data-phone')).toBe(false)
+    expect(screen.queryByRole('separator')).toBeNull()
   })
 
-  it('on a phone the pane is the whole screen and the task view steps aside', async () => {
+  it('at 1179 px only the report takes over: another pane leaves the main view in place', () => {
+    setWidth(1179)
+    render(<Harness kind="changes" pane={<p>changes pane</p>} />)
+    expect(taskMain().hasAttribute('hidden')).toBe(false)
+    expect(split().hasAttribute('data-takeover')).toBe(false)
+  })
+
+  it('on a phone the report is the whole screen and the task view steps aside', () => {
     setWidth(390)
-    render(<Harness open />)
-    await screen.findByRole('button', { name: 'Session' })
-    expect(screen.getByTestId('transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Session' }))
-    expect(screen.getByTestId('transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(false)
+    render(<Harness kind="report" pane={<p>report pane</p>} />)
+    expect(taskMain().hasAttribute('hidden')).toBe(true)
+    expect(paneSlot()?.hasAttribute('data-phone')).toBe(true)
+    expect(screen.getByText('report pane')).toBeTruthy()
   })
 
-  it('feeds the live server states from the task history to the pane', async () => {
-    const storybook = { ...web, port: 6006, label: 'storybook' }
-    history.events = [
-      { seq: 1, ts: '2026-10-02T09:00:00.000Z', type: 'preview.server-registered', server: web },
-      { seq: 2, ts: '2026-10-02T09:00:01.000Z', type: 'preview.server-registered', server: storybook },
-      { seq: 3, ts: '2026-10-02T09:01:00.000Z', type: 'preview.server-state', port: 5173, state: 'exited', exitCode: 1 },
-    ]
-    render(<Harness open port={null} servers={[web, storybook]} />)
-    expect(await screen.findByText('exited · code 1')).toBeTruthy()
-    expect(screen.getByText('registered · not started')).toBeTruthy()
-  })
-
-  it("feeds the agent's page from the task history to the pane (hearsay-tools/cezarion#784)", async () => {
-    history.events = [{ seq: 1, ts: '2026-10-02T09:00:00.000Z', type: 'preview.agent-browser', state: 'connected' }]
-    render(<Harness open port={null} servers={[]} />)
-    expect(await screen.findByRole('button', { name: "Open the agent's page" })).toBeTruthy()
-  })
-
-  it('at 1180 px the transcript and the pane share the row', async () => {
+  it('at 1180 px the transcript and the report share the row', () => {
     setWidth(1180)
-    render(<Harness open />)
-    await screen.findByRole('separator', { name: 'Resize preview' })
-    expect(screen.getByTestId('transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(false)
+    render(<Harness kind="report" pane={<p>report pane</p>} />)
+    expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeTruthy()
+    expect(taskMain().hasAttribute('hidden')).toBe(false)
+    expect(split().hasAttribute('data-takeover')).toBe(false)
   })
 
-  it('closing the pane closes the socket', async () => {
-    render(<Harness open />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Close preview' }))
+  it('dropping the pane unmounts it, which closes the socket, and keeps the transcript', () => {
+    const view = render(<Harness kind="preview" />)
+    const transcript = screen.getByTestId('transcript')
+    view.rerender(<Harness kind={null} />)
     expect(sockets[0]!.close).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
+    expect(paneSlot()).toBeNull()
+    expect(screen.getByTestId('transcript')).toBe(transcript)
   })
 
-  it('resizes by exactly two points with arrow keys and leaves other keys alone', async () => {
-    localStorage.clear()
-    render(<Harness open />)
-    const divider = await screen.findByRole('separator', { name: 'Resize preview' })
+  it('resizes by exactly two points with arrow keys and leaves other keys alone', () => {
+    render(<Harness kind="preview" />)
+    const divider = screen.getByRole('separator', { name: 'Resize preview' })
     expect(divider.getAttribute('aria-valuenow')).toBe('58')
     expect(fireEvent.keyDown(divider, { key: 'ArrowRight' })).toBe(false)
     expect(divider.getAttribute('aria-valuenow')).toBe('56')
@@ -718,10 +684,9 @@ describe('PreviewSplit', () => {
     expect(Number(divider.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(Number(divider.getAttribute('aria-valuemax')))
   })
 
-  it('drags only while the divider owns the pointer and clamps both edges', async () => {
-    localStorage.clear()
-    render(<Harness open />)
-    const divider = await screen.findByRole('separator', { name: 'Resize preview' })
+  it('drags only while the divider owns the pointer and clamps both edges', () => {
+    render(<Harness kind="preview" />)
+    const divider = screen.getByRole('separator', { name: 'Resize preview' })
     const wrapper = divider.closest('[data-slot="task-split"]')!
     vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 1100, width: 1000 } as DOMRect)
     const capture = vi.fn()
@@ -741,13 +706,11 @@ describe('PreviewSplit', () => {
     expect(divider.getAttribute('aria-valuenow')).toBe('75')
   })
 
-  it('keeps its width when a captured drag has no measurable width', async () => {
-    localStorage.clear()
-    render(<Harness open />)
-    const divider = await screen.findByRole('separator', { name: 'Resize preview' })
+  it('keeps its width when a captured drag has no measurable width', () => {
+    render(<Harness kind="preview" />)
+    const divider = screen.getByRole('separator', { name: 'Resize preview' })
     Object.assign(divider, { hasPointerCapture: () => true })
     fireEvent.pointerMove(divider, { pointerId: 7, clientX: 100 })
     expect(divider.getAttribute('aria-valuenow')).toBe('58')
   })
-
 })

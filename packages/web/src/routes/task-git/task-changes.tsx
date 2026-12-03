@@ -22,7 +22,6 @@ import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predi
 import { addLineNote } from '../task-thread/line-notes'
 import { lastSessionId } from '../task-thread/run-actions'
 import { showsReviewGate } from '../task-thread/review-gate'
-import { RunHeader } from '../task-thread/run-header'
 import { ChangesTree } from './changes-tree'
 import { CommitDialog } from './commit-dialog'
 import { buildFileTree, type TreeDir } from './file-tree'
@@ -32,7 +31,7 @@ import { setSelectedFile, useRevealSelectedFile, useSelectedFile } from './selec
 
 /**
  * `/tasks/:id/changes` — the session git view's Changes tab (spec §"Session git view —
- * Changes & Files tabs (#390)", R5 Step 1.5): the run header with the Changes tab active,
+ * Changes & Files tabs (#390)", R5 Step 1.5), under the task layout's run header:
  * the git action toolbar (rendered VERBATIM from `gitActionPolicy` — the rules live there),
  * the collapsible file tree, and the `<Diff>` facade over `GET /api/runs/:id/changes`.
  *
@@ -151,7 +150,6 @@ function ChangesView({ run }: { run: ApiRun }) {
 
   return (
     <ReadingPage route="task-changes" density={pageShellDensity(files.length)} flushPadding>
-      <RunHeader run={run} tab="changes" />
 
       <GitToolbar
         bar={bar}
@@ -181,7 +179,7 @@ function ChangesView({ run }: { run: ApiRun }) {
  * the same queries as the toolbar above it. The selected file is the task's own
  * (`selected-file.ts`): the diff scrolls to it once the changes load, and a tree pick updates it.
  * At the review gate each diff line takes a note for the Send back box (live worktrees only).
- * The split workbench passes `revealRef`: while the pane is mounted it holds a function that
+ * The side pane passes `revealRef`: while the pane is mounted it holds a function that
  * selects and reveals a changed file and answers false for any other path.
  */
 export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false, revealRef }: {

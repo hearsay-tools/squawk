@@ -27,9 +27,8 @@ import { UnknownProjectRoute } from './routes/unknown-project'
 import { WorkflowsLoading } from './routes/workflows/workflows-loading'
 import { GitTabLoading } from './routes/task-git/git-tab-loading'
 import { TaskGithubItemLoading } from './routes/task-github/task-github-loading'
-import { ThreadLoading } from './routes/task-thread/thread-loading'
 // Static on purpose: the tabs' own Suspense fallbacks must render at once. The layout is thin; the
-// pane it can open is a lazy chunk (preview-split.tsx).
+// run header, Session and every pane are lazy chunks (task-preview-layout.tsx).
 import { TaskPreviewLayout } from './routes/task-thread/preview/task-preview-layout'
 import { GLOBAL_SETTINGS_HOME, settingsSectionPath, visibleSettingsSections, type SettingsSectionId } from './routes/settings/registry'
 import { TasksOverviewRoute } from './routes/tasks-overview'
@@ -41,16 +40,8 @@ const WorkspaceToolsRoute = lazy(() => import('./routes/workspace-tools').then((
 const SettingsIndexRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsIndexRoute })))
 const SettingsSectionRoute = lazy(() => import('./routes/settings/settings-shell').then((m) => ({ default: m.SettingsSectionRoute })))
 
-/** Lazy ON PURPOSE: the thread view carries the markdown stack (Streamdown + remark/rehype,
- *  ~140 KB gz) — as a static import it would sit in the main bundle every visitor pays for
- *  before any route renders. The Suspense fallback is the same loading state the route itself
- *  shows while fetching, so the split is invisible to the user. */
-const TaskThreadRoute = lazy(() =>
-  import('./routes/task-thread/task-thread').then((m) => ({ default: m.TaskThreadRoute })),
-)
-
-/** Lazy because both tabs render the shared run header, which lives in the thread chunk
- *  (markdown stack and all) — a static import here would pull that into the main bundle. */
+/** Lazy because the git tabs share the thread chunk's modules (markdown stack and all) — a static
+ *  import here would pull that into the main bundle. */
 const TaskChangesRoute = lazy(() =>
   import('./routes/task-git/task-changes').then((m) => ({ default: m.TaskChangesRoute })),
 )
@@ -399,16 +390,12 @@ function projectScopeRoute() {
           </Suspense>
         }
       />
-      {/* Every task tab shares one layout, which hosts the live preview pane (#781). */}
+      {/* Every task tab shares one layout (hearsay-tools/squawk#4695): it renders the run header,
+          Session and Preview itself, so Session stays mounted beside the side tab. The other
+          tabs render through its outlet. */}
       <Route path="tasks/:id" element={<TaskPreviewLayout />}>
-        <Route
-          index
-          element={
-            <Suspense fallback={<ThreadLoading />}>
-              <TaskThreadRoute />
-            </Suspense>
-          }
-        />
+        <Route index />
+        <Route path="preview" />
         <Route
           path="changes"
           element={

@@ -26,12 +26,11 @@ export interface PreviewPaneProps {
   agentLive?: boolean | undefined
   /** What the owner asked for: a server to show, and whether they already approved running it. */
   request?: PreviewOpenRequest | undefined
-  /** Set where the pane replaces the transcript (below 1180 px): the way back to the conversation. */
-  onSession?: (() => void) | undefined
   /** What the pane shows changed: a server, the agent's page or a typed URL (hearsay-tools/cezarion#2077). */
   onTarget?: (target: PreviewTarget | undefined) => void
   /** Frames are flowing (the header toggle's green dot). */
   onLive?: (live: boolean) => void
+  /** Leave Preview: the states' Close preview and the crash fallback. */
   onClose: () => void
 }
 
@@ -78,7 +77,7 @@ function stageStatus(stage: PreviewStateMessage): { tone: StatusDotTone; label: 
 }
 
 function PreviewPaneBody(props: PreviewPaneProps) {
-  const { run, servers, serverStates, agentLive, onSession, onClose } = props
+  const { run, servers, serverStates, agentLive } = props
   const transportState = usePreviewPaneTransport(props)
   const {
     compact, transport, everOpened, takenOver, stage, url, port, agent, hasFrame,
@@ -113,7 +112,6 @@ function PreviewPaneBody(props: PreviewPaneProps) {
         stats={streaming ? stats ?? { fps: 0, kbps: 0 } : undefined}
         status={streaming ? undefined : statusFor(transport, everOpened, takenOver !== undefined, stage)}
         urlInputRef={urlInput}
-        onSession={onSession}
         onNavigate={navigate}
         onBack={() => send({ t: 'back' })}
         onForward={() => send({ t: 'forward' })}
@@ -124,7 +122,6 @@ function PreviewPaneBody(props: PreviewPaneProps) {
         onQuality={chooseQuality}
         onCopyUrl={() => copyText(url)}
         onStop={actions.stop}
-        onClose={onClose}
       />
       {addressError ? (
         <p role="alert" className="border-b border-border bg-card px-3 py-1.5 text-xs text-danger">{addressError}</p>

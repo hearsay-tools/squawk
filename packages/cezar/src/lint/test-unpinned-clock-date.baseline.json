@@ -366,7 +366,7 @@
     "packages/web/src/routes/task-thread/handoff-action.test.tsx": 1,
     "packages/web/src/routes/task-thread/peer-conversation.test.tsx": 4,
     "packages/web/src/routes/task-thread/pending-ask-navigation.test.tsx": 1,
-    "packages/web/src/routes/task-thread/preview/preview-pane.test.tsx": 6,
+    "packages/web/src/routes/task-thread/preview/preview-pane.test.tsx": 2,
     "packages/web/src/routes/task-thread/preview/preview-state.test.ts": 2,
     "packages/web/src/routes/task-thread/preview/preview-url.test.ts": 1,
     "packages/web/src/routes/task-thread/preview/task-preview-layout.test.tsx": 2,

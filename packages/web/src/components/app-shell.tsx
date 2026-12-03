@@ -21,7 +21,7 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { visibleNavItems, type NavItem } from '@/components/nav-items'
-import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
+import { isTaskPathname, isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
 import { SIDEBAR_SELECTED_CLASS } from '@/components/nav-row-styles'
@@ -109,11 +109,12 @@ export function routeOwnsScrollArrival(pathname: string): boolean {
   return isTaskSessionPathname(pathname)
 }
 
-/** Lock `<main>` only while BOTH the URL matches Session AND `TaskPreviewLayout` is mounted on it,
- *  avoiding `:has([data-route='task-thread'])` WebKit invalidation bugs across `display: contents`
+/** Lock `<main>` only while BOTH the URL is a task tab AND `TaskPreviewLayout` claims it: Session
+ *  shows (alone or beside the side tab), or a whole-page Preview (hearsay-tools/squawk#4695). This
+ *  avoids `:has([data-route='task-thread'])` WebKit invalidation bugs across `display: contents`
  *  while leaving recovery screens like `UnknownProjectRoute` scrollable. */
-function mainRegionProps(routeOwnsArrival: boolean, sessionLayoutOwned: boolean) {
-  const locked = routeOwnsArrival && sessionLayoutOwned
+function mainRegionProps(taskRoute: boolean, sessionLayoutOwned: boolean) {
+  const locked = taskRoute && sessionLayoutOwned
   return {
     'data-session-layout': locked ? '' : undefined,
     className: locked
@@ -293,7 +294,7 @@ export function AppShell({
           <main
             ref={mainRef}
             data-slot="main"
-            {...mainRegionProps(routeOwnsArrival, sessionLayoutOwned)}
+            {...mainRegionProps(isTaskPathname(pathname), sessionLayoutOwned)}
           >
             <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
               <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
