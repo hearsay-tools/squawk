@@ -216,3 +216,54 @@ it('State restore row "the read of the report list fails": a failed further page
   expect(fetch).toHaveBeenCalledTimes(3)
   client.clear()
 })
+
+it('State restore row "a cached list lacks it": a list loaded before the route named a new report reads once more, and only that read answers', async () => {
+  let resolve!: (response: Response) => void
+  const fetch = vi.fn().mockResolvedValueOnce(body([B])).mockReturnValueOnce(new Promise<Response>(yes => { resolve = yes }))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  // Session first: the list loads with B only.
+  const { result, rerender } = renderHook(({ reportId }: { reportId?: string }) => useTaskReports(runId, reportId), { wrapper, initialProps: {} })
+  // bound: React must deliver the first read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [B], status: 'success', has: undefined }))
+  // The agent published A; Read report names it before any live frame arrives.
+  rerender({ reportId: A.id })
+  // bound: React must start the read the miss asks for.
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+  expect(result.current.has).toBeUndefined()
+  await act(async () => { resolve(body([A, B])) })
+  // bound: React must deliver that read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [A, B], status: 'success', has: true }))
+  client.clear()
+})
+
+it('State restore row "the task has no report with that id": a whole-list read after the route named it answers without it', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(body([B])).mockResolvedValueOnce(body([B]))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result, rerender } = renderHook(({ reportId }: { reportId?: string }) => useTaskReports(runId, reportId), { wrapper, initialProps: {} })
+  // bound: React must deliver the first read to the hook.
+  await waitFor(() => expect(result.current.status).toBe('success'))
+  rerender({ reportId: C.id })
+  // bound: React must deliver the second read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [B], status: 'success', has: false }))
+  expect(fetch).toHaveBeenCalledTimes(2)
+  client.clear()
+})
+
+it('a route that names a report on a first visit answers from the first read, with no second read', async () => {
+  const fetch = vi.fn().mockResolvedValue(body([B]))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTaskReports(runId, C.id), { wrapper })
+  // bound: React must deliver the first read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [B], status: 'success', has: false }))
+  expect(fetch).toHaveBeenCalledTimes(1)
+  client.clear()
+})

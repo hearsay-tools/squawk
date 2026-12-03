@@ -6,7 +6,7 @@ import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { useHealth, useRun } from '@/api/queries'
-import { useTaskReports, type TaskReports } from '@/api/reports'
+import { useTaskReports } from '@/api/reports'
 import { useSessionLayoutOwner } from '@/components/shell-contexts'
 import { previewAvailable, useReportsAvailability } from '@/lib/capabilities'
 import { useNavigate } from '@/lib/project-router'
@@ -70,9 +70,9 @@ export function TaskPreviewLayout() {
   const location = useLocation()
   const wide = useMediaQuery(SIDE_PANE_QUERY, false)
   const prefs = useSidePanePrefs()
-  const reports = useTaskReports(id ?? '')
-  const reportsAbsent = useReportsAvailability() === 'absent'
   const reportId = reportRouteId(location.pathname)
+  const reports = useTaskReports(id ?? '', reportId)
+  const reportsAbsent = useReportsAvailability() === 'absent'
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const question = questionCapability(run.data, run.isError)
   const page = deriveTaskPage({
@@ -81,7 +81,10 @@ export function TaskPreviewLayout() {
     savedSideTab: prefs.sideTab,
     wide,
     preview,
-    report: reportCapability(reports, reportsAbsent, reportId),
+    // Only a whole-list read that started after the route named the report answers; unknown while
+    // the list loads, after a failed read, and with Reports absent, where the report's own read
+    // decides (hearsay-tools/squawk#4744).
+    report: reportsAbsent ? undefined : reports.has,
     question,
   })
   const pane = usePreviewPaneState(id, page.preview)
@@ -265,14 +268,6 @@ const PANE_SCROLLER = 'h-full overflow-y-auto overscroll-contain'
 function reportRouteId(pathname: string): string | undefined {
   const [kind, reportId] = taskRouteSegments(pathname)
   return kind?.toLowerCase() === 'report' ? reportId : undefined
-}
-
-/** The task has the report its route names. Only a loaded list answers: unknown while it loads,
- *  after a failed read, and when the Reports feature is absent, where the report's own read decides
- *  (hearsay-tools/squawk#4744). */
-export function reportCapability(reports: TaskReports, absent: boolean, reportId: string | undefined): boolean | undefined {
-  if (reportId === undefined || absent || reports.status !== 'success') return undefined
-  return reports.reports.some(report => report.id === reportId)
 }
 
 /** One tab per report, newest first, after the linked PRs and issues. */

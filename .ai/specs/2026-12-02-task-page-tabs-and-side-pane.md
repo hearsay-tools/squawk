@@ -554,8 +554,8 @@ and the run; no component masks the result.
 | The worktree is removed while `/tasks/:id/preview` shows | any | The same: `/tasks/:id`. The saved target stays, for a Continue that restores the worktree. |
 | Open `/tasks/:id/report/:reportId`, side pane off | any | The report, whole page. |
 | Open `/tasks/:id/report/:reportId`, side pane on, saved tab Changes | on, Changes | Session and the report. The saved tab stays Changes. |
-| Open `/tasks/:id/report/:reportId`; the task has no report with that id | any | The page goes to `/tasks/:id` with a replaced history entry. It waits until a fresh read of the report list has answered. |
-| Open `/tasks/:id/report/:reportId` for a new report; a cached list lacks it and refreshes, or waits offline | any | No move until a read answers. The fresh list has the report, so its tab shows. |
+| Open `/tasks/:id/report/:reportId`; the task has no report with that id | any | The page goes to `/tasks/:id` with a replaced history entry, once a read of the whole report list that started after the route named the report has answered without it. A list read earlier never answers; a miss asks the server once. |
+| Open `/tasks/:id/report/:reportId` for a new report; a list loaded earlier (cached, or read before the route named it) lacks it | any | No move. The list is read once more; it has the report, so its tab shows. Offline, after a failed read or while the read runs, nothing moves. |
 | Open `/tasks/:id/report/:reportId`; the read of the report list fails | any | No move. The report's own read decides what shows. |
 | Open `/tasks/:id/report/:reportId`; the Reports feature is absent | any | No move, no report tab, no reports request. The report's own read decides what shows. |
 | A saved preview target names a server that is no longer registered | the target | The Preview chooser. Nothing starts: a restored target never carries `run`. |

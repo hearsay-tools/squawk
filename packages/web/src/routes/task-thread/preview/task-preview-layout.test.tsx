@@ -39,10 +39,12 @@ vi.mock('@/api/queries', () => ({
 
 /** One task's reports (hearsay-tools/squawk#4743): the hook reads nothing while Reports is absent. */
 vi.mock('@/api/reports', () => ({
-  useTaskReports: (runId: string) => {
+  useTaskReports: (runId: string, reportId?: string) => {
     if (state.reportsAvailability !== 'available') return { reports: [], status: state.reportsAvailability === 'absent' ? 'success' : 'pending' }
     state.reportReads.push(runId)
-    return state.reports
+    // The hook's answer for the named report: `task-reports.test.tsx` pins when a miss answers.
+    const has = reportId === undefined ? undefined : state.reports.reports.some(report => report.id === reportId) || (state.reports.status === 'success' ? false : undefined)
+    return { ...state.reports, has }
   },
 }))
 vi.mock('@/lib/capabilities', async (original) => ({
