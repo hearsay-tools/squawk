@@ -464,11 +464,11 @@ it('fits the report tab under the tab row with 44-pixel controls at 360×640 in 
       controls: [...document.querySelectorAll('[data-slot="report-bar"] button, [data-slot="report-bar"] a')].map(el => { const r = el.getBoundingClientRect(); return [el.textContent.trim() || el.getAttribute('aria-label'), r.width, r.height] }),
     })`, { holdMs: 300, matcher: value => typeof value === 'string' })
     const { surface, row, controls } = JSON.parse(layout) as { surface: DOMRect; row: DOMRect; controls: [string, number, number][] }
-    // The whole width under the tab row, down to the bottom; on a phone the tab hides Download.
+    // The whole width under the tab row, down to the bottom; a phone keeps Download.
     expect([Math.round(surface.x), Math.round(surface.width)]).toEqual([0, 360])
     expect(surface.y).toBeGreaterThanOrEqual(row.bottom - 1)
     expect(surface.bottom).toBeLessThanOrEqual(640.5)
-    expect(controls.map(([name]) => name).sort()).toEqual(['Source'])
+    expect(controls.map(([name]) => name).sort()).toEqual(['Download', 'Source'])
     for (const [name, width, height] of controls) expect(Math.min(width, height), name).toBeGreaterThanOrEqual(44)
     browser.screenshot(join(evidenceDir, `reader-360-${theme}.png`), { viewport: true })
   }

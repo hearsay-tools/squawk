@@ -87,18 +87,14 @@ describe('the report reader and the report tab (hearsay-tools/squawk#4744)', () 
     expect(frame()).toBeNull()
   })
 
-  it.each([
-    [1440, true],
-    [1024, true],
-    [390, false],
-  ])('at %i px a report tab shows no back control; Download hides on a phone only', async (width, download) => {
+  it.each([1440, 1024, 390])('at %i px a report tab shows no back control and keeps Download: a phone reads a report through the tab only', async (width) => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
       matches: query.includes('max-width') ? width <= 767 : width >= 1280,
       addEventListener: vi.fn(), removeEventListener: vi.fn(),
     })))
     mount(`/p/a/tasks/r1/report/${ID}`)
     await waitFor(() => expect(frame()).not.toBeNull())
-    expect(Boolean(screen.queryByRole('link', { name: 'Download' }))).toBe(download)
+    expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe(`/api/v1/runs/r1/artifacts/${ID}/download`)
     expect(screen.queryByRole('button', { name: /Back|Conversation/ })).toBeNull()
   })
 

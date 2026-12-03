@@ -99,8 +99,7 @@ function ReportsShelf() {
   useLayoutEffect(() => {
     if (!result.data || restored.current === key) return
     const saved = positions.get(key)
-    const fallback = (location.state as { filesRestoreKey?: unknown } | null)?.filesRestoreKey === key
-    if (!saved || !scroller.current || (navigationType !== 'POP' && !fallback)) { restored.current = key; return }
+    if (!saved || !scroller.current || navigationType !== 'POP') { restored.current = key; return }
     const row = scroller.current.querySelector<HTMLAnchorElement>(`[data-report-id="${saved.row}"]`)
     if (result.isFetchNextPageError) {
       restored.current = key
@@ -114,7 +113,7 @@ function ReportsShelf() {
     restored.current = key
     scroller.current.scrollTop = row ? saved.scroll : 0
     row?.focus({ preventScroll: true })
-  }, [key, result.data, result.hasNextPage, result.isFetchingNextPage, result.isFetchNextPageError, result.fetchNextPage, location.state, navigationType])
+  }, [key, result.data, result.hasNextPage, result.isFetchingNextPage, result.isFetchNextPageError, result.fetchNextPage, navigationType])
 
   const search = (value: string) => write(current => {
     if (value) current.set('q', value.slice(0, REPORTS_QUERY_MAX))

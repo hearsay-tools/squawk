@@ -218,7 +218,8 @@ it.each(['light', 'dark'])('fits the report tab under the tab row on a phone, wi
   expect([Math.round(phone.rect.x), Math.round(phone.rect.width)]).toEqual([0, 360])
   expect(phone.rect.y).toBeGreaterThanOrEqual(phone.row.bottom - 1)
   expect(phone.rect.bottom).toBeLessThanOrEqual(640.5)
-  expect(phone.downloads).toBe(0)
+  // Every entry to a report is its tab, so a phone keeps Download there.
+  expect(phone.downloads).toBe(1)
   expect(phone.nestedScroll).toBe(false)
   expect(phone.frames).toBe(1)
   for (const [width, height] of phone.controls) expect(Math.min(width!, height!)).toBeGreaterThanOrEqual(44)

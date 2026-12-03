@@ -10,7 +10,6 @@ import { HtmlReportFrame } from '@/components/html-report-frame'
 import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { isHtmlPath } from '@/lib/html-report'
-import { PREVIEW_PHONE_QUERY, useMediaQuery } from '../task-thread/preview/use-media-query'
 import type { FileLinkResult, FilePreviewData } from '@open-mercato/cezar-api-client'
 
 import { CodeLines } from './file-preview'
@@ -109,7 +108,6 @@ export function ReportReader({ runId, selection, fragment, onBack, variant }: {
   variant: 'route' | 'tab'
 }) {
   const { path, conflict, selected, result } = useReportData(runId, selection)
-  const phone = useMediaQuery(PREVIEW_PHONE_QUERY, false)
   const location = useLocation()
   const [source, setSource] = useState(false)
   const file = previewFile(result.data)
@@ -122,7 +120,7 @@ export function ReportReader({ runId, selection, fragment, onBack, variant }: {
     <div data-route="task-report" data-variant={variant} className={tab
       ? 'flex h-full min-h-0 flex-col bg-background'
       : 'fixed inset-0 z-50 flex flex-col bg-background [padding-block-start:env(safe-area-inset-top)] [padding-inline-end:env(safe-area-inset-right)] [padding-block-end:env(safe-area-inset-bottom)] [padding-inline-start:env(safe-area-inset-left)] md:static md:z-auto md:h-full md:p-0'}>
-      <ReportBar runId={runId} file={file} name={name} source={source} onSource={() => setSource(value => !value)} onBack={onBack} hideDownload={tab && phone && readableFile(file)} />
+      <ReportBar runId={runId} file={file} name={name} source={source} onSource={() => setSource(value => !value)} onBack={onBack} />
       <div data-slot="report-body" className={frameOnly ? 'flex min-h-0 flex-1 flex-col overflow-clip' : 'flex min-h-0 flex-1 flex-col overflow-auto'}>
         <ReportBody conflict={conflict} selected={selected} result={result} source={source} name={name} fragment={fragment} pane={tab} filesHref={filesHref} />
       </div>
@@ -157,7 +155,7 @@ function reportName(file: FilePreviewData | null, path: string | null): string {
   return file ? (file.artifact?.name ?? file.path.split(/[\\/]/).at(-1) ?? file.path) : (path ?? 'Report')
 }
 
-function ReportBar({ runId, file, name, source, onSource, onBack, hideDownload }: { runId: string; file: FilePreviewData | null; name: string; source: boolean; onSource: () => void; onBack: (() => void) | undefined; hideDownload: boolean }) {
+function ReportBar({ runId, file, name, source, onSource, onBack }: { runId: string; file: FilePreviewData | null; name: string; source: boolean; onSource: () => void; onBack: (() => void) | undefined }) {
   const artifact = file?.artifact
   return (
     <header data-slot="report-bar" className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-2 md:px-4">
@@ -171,7 +169,7 @@ function ReportBar({ runId, file, name, source, onSource, onBack, hideDownload }
         </p> : null}
       </div>
       {file && !file.tooLarge && !file.binary ? <Button variant="ghost" className="px-3 text-accent-text" onClick={onSource}>{source ? 'Preview' : 'Source'}</Button> : null}
-      {artifact && !hideDownload ? <a className="inline-flex min-h-tap items-center rounded-md px-3 text-sm text-accent-text underline focus-visible:ring-2" href={artifactUrl(runId, artifact.id, 'download')}>Download</a> : null}
+      {artifact ? <a className="inline-flex min-h-tap items-center rounded-md px-3 text-sm text-accent-text underline focus-visible:ring-2" href={artifactUrl(runId, artifact.id, 'download')}>Download</a> : null}
     </header>
   )
 }
