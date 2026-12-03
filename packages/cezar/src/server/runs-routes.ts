@@ -913,7 +913,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return c.json({ removed: true as const });
         }
         const outcome = await removeTaskWorkspace(repoRoot, store, id, {
-          projectId: project.id,
           mode: 'remove',
           home,
           stopActive: false,
@@ -949,7 +948,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         let teardownWarning: string | undefined;
         if (run.delegation?.role !== 'worker') {
           const outcome = await removeTaskWorkspace(repoRoot, store, id, {
-            projectId: project.id,
             mode: 'remove',
             home,
             stopActive: false,

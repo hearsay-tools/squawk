@@ -112,7 +112,6 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
         claim: (run) => manager.claimWorktreeReclaim(run.id),
         previewHost: deps.previewHost,
         home: deps.home,
-        projectId: c.get('project').id,
         ...(body.discardWork ? { discardWork: true, runIds: body.runIds } : {}),
       });
       if (reclaimed.length > 0) {
@@ -140,7 +139,6 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
         const worktreeReclaimedAt = await reclaimWorktree(repoRoot, store, run, {
           previewHost: deps.previewHost,
           home: deps.home,
-          projectId: c.get('project').id,
           discardWork,
         }).finally(release);
         if (!worktreeReclaimedAt) {

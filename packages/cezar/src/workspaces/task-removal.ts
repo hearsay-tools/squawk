@@ -39,8 +39,9 @@ import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { WorkerTerminationBlocker } from '../workflows/run/types.ts';
 import { entryExists } from './entry-exists.ts';
 import { releaseThenRemoveOwnedWorkspace } from './owned-workspace-release.ts';
-import { checkedGit, worktreeEntries } from './workspace-git.ts';
+import { checkedGit, workspaceGit, worktreeEntries } from './workspace-git.ts';
 import { readReceipt, receiptLocation, replaceIdentityFile } from './workspace-record.ts';
+import { headKeptByRef } from './workspace-removal.ts';
 import { describeWork, workspaceWork } from './workspace-work.ts';
 import { runLegacyWorktreeTeardown, runWorktreeTeardown } from './worktree-teardown.ts';
 
@@ -51,11 +52,11 @@ export function isUuid(value: string): boolean {
   return uuidSchema.safeParse(value).success;
 }
 
-/** Shared per-process serialization tails keyed by `task-remove:<projectId>:<runId>`. */
+/** Shared per-process serialization tails keyed by `task-remove:<canonicalRepoRoot>:<runId>`. */
 const removalQueues = new Map<string, Promise<unknown>>();
 
-export function taskRemovalLockKey(projectId: string, runId: string): string {
-  return `task-remove:${projectId}:${runId}`;
+export function taskRemovalLockKey(repoRoot: string, runId: string): string {
+  return `task-remove:${canonicalPath(repoRoot)}:${runId}`;
 }
 
 /** Serialize concurrent removal operations sharing `key` within this process. */
@@ -110,9 +111,7 @@ export interface RemovalGitContext {
 }
 
 export interface TaskRemovalOptions {
-  /** Project id for `task-remove:<projectId>:<runId>`. Defaults to canonical `repoRoot`. */
-  projectId?: string | undefined;
-  /** Caller already holds `task-remove:<projectId>:<runId>` (used by `WorkerCleanup`). */
+  /** Caller already holds `task-remove:<canonicalRepoRoot>:<runId>` (used by `WorkerCleanup`). */
   alreadySerialized?: boolean | undefined;
   /** `remove` is terminal; `reclaim` is directory-only and reversible. */
   mode: TaskWorkspaceRemovalMode;
@@ -216,9 +215,7 @@ export function foreignControl(store: TaskRemovalStore, runId: string, worker = 
   const execState = store.taskExecutions?.readTaskExecutionState?.(runId);
   if (execState === 'unknown') return `${label} execution record is unreadable`;
   const execution = typeof execState === 'object' ? execState : store.workerExecutions?.readWorkerExecution?.(runId);
-  if (!execution) {
-    return readTaskProcessRecord(store, runId, '') === 'unknown' ? `${label} process record is unreadable` : undefined;
-  }
+  if (!execution) return undefined;
   const record = readTaskProcessRecord(store, runId, execution.generation);
   if (record === 'unknown') return `${label} process record is unreadable`;
   if (record === 'absent' || isCurrentProcess(record.controller) || !recordedProcessLive(record.controller)) return undefined;
@@ -265,6 +262,10 @@ async function preCheckWork(
     if (!options.allowHeadOffTaskBranch && await entryExists(target.path)) {
       const offBranch = await headLeftTaskBranch(target.path, target.branch).catch(() => undefined);
       if (offBranch) return { error: offBranch };
+    }
+    if (options.mode === 'reclaim' && await entryExists(target.path)) {
+      const kept = await headKeptByRef(workspaceGit, repoRoot, target.path).catch(() => false);
+      if (!kept) return { error: `worktree ${target.path} is on a detached HEAD whose commit is on no branch` };
     }
     const work = await workspaceWork(repoRoot, target.owned, { removeBranch }).catch(() => undefined);
     if (work) return { error: describeWork(target.owned.ownerRunId, work), work };
@@ -379,11 +380,13 @@ async function executeGitRemoval(
   assertUnheld?: () => void,
 ): Promise<TaskRemovalResult> {
   if (target.kind === 'no-git') {
+    assertCurrent?.();
     return { runId, state: 'complete', remaining: [], deleted: [] };
   }
   if (target.kind === 'queued-owned') {
     const unexpected = await verifyQueuedOwnedAbsent(repoRoot, target);
     if (unexpected) return { runId, state: 'incomplete', remaining: ['worktree'], error: unexpected };
+    assertCurrent?.();
     return { runId, state: 'complete', remaining: [], deleted: [] };
   }
   if (target.kind === 'receipted-owned') {
@@ -466,18 +469,33 @@ function withWarning(result: TaskRemovalResult, teardownWarning: string | undefi
   return teardownWarning ? { ...result, teardownWarning } : result;
 }
 
+function persistWorkerPhase1Refusal(ctx: PhaseContext, error: string): void {
+  if (!ctx.isWorker || ctx.store.claims?.isFallbackRun?.(ctx.runId)) return;
+  try { ctx.persist('incomplete', ['process', ...ctx.resources], error); } catch { /* fallback store row */ }
+}
+
+function checkReclaimAssertion(ctx: PhaseContext): TaskRemovalResult | undefined {
+  if (ctx.options.mode !== 'reclaim') return undefined;
+  try {
+    ctx.options.assertCurrent?.();
+    return undefined;
+  } catch (error) {
+    return { runId: ctx.runId, state: 'incomplete', remaining: ctx.resources, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function runPhase1PreCheck(ctx: PhaseContext): Promise<TaskRemovalResult | undefined> {
   const { repoRoot, store, runId, run, isWorker, target, resources, removeBranch, recordSurvives, options } = ctx;
   const fbError = fallbackRefusal(store, run, recordSurvives);
-  if (fbError) return { runId, state: 'incomplete', remaining: resources, error: fbError };
-  if (store.queries?.listWorkersOf && hostsLiveSharedWorker(run, rootId => store.queries!.listWorkersOf!(rootId))) {
+  if (fbError) {
+    persistWorkerPhase1Refusal(ctx, fbError);
+    return { runId, state: 'incomplete', remaining: resources, error: fbError };
+  }
+  if (!options.beforeTerminate && store.queries?.listWorkersOf && hostsLiveSharedWorker(run, rootId => store.queries!.listWorkersOf!(rootId))) {
     return { runId, state: 'incomplete', remaining: resources, error: SHARED_HOST_REFUSAL };
   }
-  if (options.mode === 'reclaim') {
-    try { options.assertCurrent?.(); } catch (error) {
-      return { runId, state: 'incomplete', remaining: resources, error: error instanceof Error ? error.message : String(error) };
-    }
-  }
+  const reclaimError = checkReclaimAssertion(ctx);
+  if (reclaimError) return reclaimError;
   const workBlocker = await preCheckWork(repoRoot, target, options, removeBranch);
   if (!workBlocker) return undefined;
   const settled = isWorker && store.workerExecutions?.readWorkerExecution?.(runId)?.phase === 'complete';
@@ -573,14 +591,15 @@ function applyPhase7State(
   }
   if (!options.skipRecordUpdate) {
     const reclaimStore = asReclaimStore(store);
+    const hadWorktree = target.kind === 'receipted-owned' || target.kind === 'legacy-owned';
     if (options.mode === 'reclaim') {
       store.updateRun(runId, { worktreeReclaimedAt: stamp, workspaceRemoval: undefined });
-      if (reclaimStore) {
+      if (reclaimStore && hadWorktree) {
         try { markTaskResultWorktreeDeleted(reclaimStore, store.getRun(runId) ?? currentRun, stamp); } catch { /* best-effort */ }
       }
     } else {
       store.updateRun(runId, { worktreePath: undefined, branch: undefined });
-      if (reclaimStore) {
+      if (reclaimStore && hadWorktree) {
         try { markTaskResultWorktreeDeleted(reclaimStore, store.getRun(runId) ?? currentRun); } catch { /* best-effort */ }
       }
     }
@@ -592,15 +611,22 @@ function applyPhase7State(
 }
 
 async function runPhase2Intent(ctx: PhaseContext, now: () => string): Promise<TaskRemovalResult | undefined> {
-  const { store, runId, resources, options, persist } = ctx;
+  const { store, runId, run, resources, options, persist } = ctx;
   if (options.persistIntent) persist('requested', ['process', ...resources]);
   else store.updateRun(runId, { workspaceRemoval: { mode: options.mode, requestedAt: now() } });
   if (!options.beforeTerminate) return undefined;
   const held = await options.beforeTerminate();
   options.assertAttached?.();
-  if (!held) return undefined;
-  persist('incomplete', ['process', ...resources], held);
-  return { runId, state: 'incomplete', remaining: ['process', ...resources], error: held };
+  if (held) {
+    persist('incomplete', ['process', ...resources], held);
+    return { runId, state: 'incomplete', remaining: ['process', ...resources], error: held };
+  }
+  const current = store.getRun(runId) ?? run;
+  if (store.queries?.listWorkersOf && hostsLiveSharedWorker(current, rootId => store.queries!.listWorkersOf!(rootId))) {
+    persist('incomplete', ['process', ...resources], SHARED_HOST_REFUSAL);
+    return { runId, state: 'incomplete', remaining: ['process', ...resources], error: SHARED_HOST_REFUSAL };
+  }
+  return undefined;
 }
 
 async function runPhase4AndRecord(ctx: PhaseContext): Promise<string | undefined> {
@@ -702,7 +728,7 @@ export function removeTaskWorkspace(
   options: TaskRemovalOptions,
 ): Promise<TaskRemovalResult> {
   if (options.alreadySerialized) return runRemovalPhases(repoRoot, store, runId, options);
-  const key = taskRemovalLockKey(options.projectId ?? canonicalPath(repoRoot), runId);
+  const key = taskRemovalLockKey(repoRoot, runId);
   return serializeTaskRemoval(key, () => runRemovalPhases(repoRoot, store, runId, options));
 }
 

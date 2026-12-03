@@ -142,6 +142,19 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     expect(((await delRes.json()) as { error: string }).error).toContain(String(foreign.pid));
     expect(existsSync(wt.path)).toBe(true);
     expect(store.getRun(rec.id)).toBeDefined();
+    // Terminal remove intent remains recorded after 409, blocking new spawns until an explicit retry succeeds.
+    expect(store.getRun(rec.id)?.workspaceRemoval?.mode).toBe('remove');
+    expect(() => store.taskExecutions.scopes.spawnScope(rec.id).command('echo', ['hi'])).toThrow(/remove has begun/);
+
+    // Once the foreign controller exits, explicit retry of DELETE succeeds.
+    const foreignExited = new Promise<void>(resolve => foreign.once('exit', () => resolve()));
+    process.kill(-foreign.pid!, 'SIGKILL');
+    await foreignExited;
+    const retryRes = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
+    expect(retryRes.status).toBe(200);
+    expect(await retryRes.json()).toEqual({ deleted: true });
+    expect(existsSync(wt.path)).toBe(false);
+    expect(store.getRun(rec.id)).toBeUndefined();
   });
 
   it('DELETE /runs/:id stops live scoped process on a project task without touching repoRoot', async () => {

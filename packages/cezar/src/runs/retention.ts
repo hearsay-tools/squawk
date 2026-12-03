@@ -14,9 +14,7 @@ import { createWorktree } from '../git-worktree.ts';
 import { isEndedRoot, isLiveRecord } from './run-row.ts';
 import type { RunPins, RunAccess, RunFamilyReads, RunQueries, TaskExecutions, WorkerExecutions } from './ports.ts';
 import type { RunRecord, RunStatus } from './store.ts';
-import { isUuid, recoverInterruptedReclaims, removeTaskWorkspace } from '../workspaces/task-removal.ts';
-
-export { recoverInterruptedReclaims };
+import { isUuid, removeTaskWorkspace } from '../workspaces/task-removal.ts';
 
 /** The "finished" status set — mirrors the statuses `RunStore.archiveFinished` sweeps. A run at the
  *  `review` gate is deliberately excluded: it still needs its worktree to render
@@ -189,8 +187,6 @@ export interface ReclaimOptions {
   runIds?: readonly string[] | undefined;
   /** Home used to load `worktreeTeardown` config fresh before directory removal (D5). */
   home?: Home | undefined;
-  /** Project id for `task-remove:<projectId>:<runId>` serialization. */
-  projectId?: string | undefined;
 }
 
 function assertNonWorkerScopeSafe(store: RealStoreMembers, run: RunRecord): void {
@@ -201,10 +197,7 @@ function assertNonWorkerScopeSafe(store: RealStoreMembers, run: RunRecord): void
   }
   const state = exec.readTaskExecutionState?.(run.id) ?? 'absent';
   if (state === 'unknown') throw Error('Task execution record is unreadable');
-  if (state === 'absent') {
-    if (exec.readTaskProcesses?.(run.id, '') === 'unknown') throw Error('Task process record is unreadable');
-    return;
-  }
+  if (state === 'absent') return;
   if (state.phase !== 'complete') throw Error('Task execution has not completed');
   const resourceId = run.workspace && 'resourceId' in run.workspace ? run.workspace.resourceId : undefined;
   if (typeof exec.taskResourcesSafe === 'function' && !exec.taskResourcesSafe(run.id, state.generation, resourceId)) {
@@ -244,7 +237,6 @@ export async function reclaimWorktrees(
   keep: number,
   opts: ReclaimOptions = {},
 ): Promise<string[]> {
-  await recoverInterruptedReclaims(repoRoot, store, { ...(opts.now ? { now: opts.now } : {}) }).catch(() => undefined);
   const runs = store.queries.listRunsWithWorktree();
   const byId = new Map(runs.map((r) => [r.id, r]));
   const reclaimed: string[] = [];
@@ -296,7 +288,6 @@ export async function reclaimWorktree(
   try {
     const outcome = await removeTaskWorkspace(repoRoot, store, run.id, {
       mode: 'reclaim',
-      ...(opts.projectId ? { projectId: opts.projectId } : {}),
       ...(opts.home ? { home: opts.home } : {}),
       stopActive: false,
       stopScope: false,

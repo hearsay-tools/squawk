@@ -66,10 +66,11 @@ export async function unlandedCommits(git: RepoGit, workspace: OwnedWorkerWorksp
 }
 
 /** Files with uncommitted changes in a worker directory: staged, modified, deleted or untracked;
- * ignored files do not count. Passes `--no-replace-objects` so replace refs cannot hide tree
- * differences. Throws when Git cannot read the directory. */
+ * ignored files do not count. Passes `--no-replace-objects` and `--ignore-submodules=none` so repo
+ * config cannot hide dirty or modified submodules (docs/areas/git-worktree.md). Throws when Git
+ * cannot read the directory. */
 export async function uncommittedFiles(path: string): Promise<number> {
-  const status = await workspaceGit(path, ['--no-replace-objects', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  const status = await workspaceGit(path, ['--no-replace-objects', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none']);
   if (!status.ok) throw new Error('Owned workspace Git status failed');
   return countPorcelainEntries(status.stdout);
 }

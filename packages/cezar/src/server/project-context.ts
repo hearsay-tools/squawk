@@ -564,7 +564,7 @@ export class ProjectContexts {
         const keep = await resolveWorktreeRetention(project.root, this.deps.home).catch(
           () => DEFAULT_WORKTREE_RETENTION,
         );
-        await reclaimWorktrees(project.root, store, keep, { previewHost: this.deps.preview, home: this.deps.home, projectId: project.id }).catch(() => [] as string[]);
+        await reclaimWorktrees(project.root, store, keep, { previewHost: this.deps.preview, home: this.deps.home }).catch(() => [] as string[]);
         // In the background: the sweep may ask GitHub (hearsay-tools/cezarion#2268). Never over a
         // store that could not open: its runs are unknown, and every branch would look ownerless.
         // Not from a build that disposal overtook: nothing would abort or await its sweep.

@@ -124,7 +124,7 @@ export class WorkerCleanup {
     // Off the store's emit: the attempt writes runs itself.
     setImmediate(() => {
       void this.serialized(`worker:${project.id}:${workerId}`, () =>
-        serializeTaskRemoval(taskRemovalLockKey(project.id, workerId), async () => {
+        serializeTaskRemoval(taskRemovalLockKey(project.root, workerId), async () => {
           if (!failedBeforeFirstStep(project.store, check())) return;
           await this.serialized(`destroy-retries:${project.id}`, () => this.destroyAttempt(project, workerId, check, 'scheduled', this.now()));
         }),
@@ -214,7 +214,7 @@ export class WorkerCleanup {
    * threshold on the cockpit says the cleanup needs attention. */
   private destroyTick(project: DelegationProject, workerId: string) {
     return this.serialized(`worker:${project.id}:${workerId}`, () =>
-      serializeTaskRemoval(taskRemovalLockKey(project.id, workerId), async () => {
+      serializeTaskRemoval(taskRemovalLockKey(project.root, workerId), async () => {
       const check = () => {
         if (this.projects.get(project.id) !== project) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
         const current = project.store.getRun(workerId);
@@ -260,7 +260,7 @@ export class WorkerCleanup {
     const requestedAt = this.now();
     try {
       result = await this.serialized(`worker:${project.id}:${workerId}`, () =>
-        serializeTaskRemoval(taskRemovalLockKey(project.id, workerId), async () =>
+        serializeTaskRemoval(taskRemovalLockKey(project.root, workerId), async () =>
           await this.workRefusal(project, workerId, check, options) ?? this.destroyAttempt(project, workerId, check, 'manual', requestedAt, options)));
     }
     finally { rearm(); }
@@ -314,7 +314,7 @@ export class WorkerCleanup {
         return current;
       };
       const result = await this.serialized(`worker:${project.id}:${child.id}`, () =>
-        serializeTaskRemoval(taskRemovalLockKey(project.id, child.id), () => this.destroyAttempt(project, child.id, check, mode, startedAt)));
+        serializeTaskRemoval(taskRemovalLockKey(project.root, child.id), () => this.destroyAttempt(project, child.id, check, mode, startedAt)));
       if (result.state !== 'complete') return held(result.error);
     }
     const current = project.store.getRun(workerId);
@@ -413,7 +413,6 @@ export class WorkerCleanup {
     };
     try {
       const outcome = await removeTaskWorkspace(project.root, project.store, workerId, {
-        projectId: project.id,
         alreadySerialized: true,
         mode: 'remove',
         teardownConfig: teardown,

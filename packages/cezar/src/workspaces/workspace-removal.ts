@@ -85,7 +85,7 @@ export interface RemovalOptions {
 
 /** Whether the worktree's HEAD commit is reachable from any local or remote-tracking branch.
  *  Uses plumbing with `--no-replace-objects` (docs/areas/git-worktree.md). */
-async function headKeptByRef(
+export async function headKeptByRef(
   mutationGit: (cwd: string, args: string[]) => Promise<{ ok: boolean; stdout: string }>,
   repoRoot: string,
   worktreePath: string,

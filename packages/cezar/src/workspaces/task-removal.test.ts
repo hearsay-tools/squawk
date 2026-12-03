@@ -13,11 +13,12 @@ import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { forgetLegacyRunIds, LEGACY_RUNS_FILE } from '../legacy-runs.ts';
 import { projectMovedMarker, projectPaths } from '../project-paths.ts';
-import { reclaimWorktree, rematerializeReclaimedWorktree } from '../runs/retention.ts';
+import { reclaimWorktree, reclaimWorktrees, rematerializeReclaimedWorktree } from '../runs/retention.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import {
+  foreignControl,
   recoverInterruptedReclaims,
   removeTaskWorkspace,
   serializeTaskRemoval,
@@ -135,9 +136,10 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     );
   }
 
-  it('serializes concurrent removals on task-remove:<projectId>:<runId>', async () => {
-    const key = taskRemovalLockKey('proj-1', 'run-1');
-    expect(key).toBe('task-remove:proj-1:run-1');
+  it('serializes concurrent removals on one canonical task-remove:<repoRoot>:<runId> key', async () => {
+    const key = taskRemovalLockKey(root, 'run-1');
+    expect(key).toBe(taskRemovalLockKey(join(root, '.'), 'run-1'));
+    expect(key).toMatch(/^task-remove:.+:run-1$/);
     const order: string[] = [];
     let releaseFirst!: () => void;
     let markStarted!: () => void;
@@ -215,6 +217,77 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     expect(result.state).toBe('incomplete');
     expect(result.error).toContain('worker runs in this task');
     expect(existsSync(workspace.path)).toBe(true);
+
+    // When caller supplies beforeTerminate (worker destroy supervising a shared child), phase 1 lets
+    // beforeTerminate destroy the child first and then removes the host.
+    const destroyed = await removeTaskWorkspace(root, store, host.id, {
+      mode: 'remove',
+      home,
+      stopActive: false,
+      stopScope: true,
+      discardWork: true,
+      allowHeadOffTaskBranch: true,
+      removeBranch: true,
+      beforeTerminate: async () => {
+        setRunStatus(store, child.id, RUN_STATUS.done, {
+          delegation: {
+            ...store.getRun(child.id)!.delegation!,
+            destroy: { requestedAt: '2026-12-03T12:00:00.000Z', phase: 'complete', remaining: [] },
+          } as never,
+        });
+        return undefined;
+      },
+    });
+    expect(destroyed).toMatchObject({ state: 'complete', remaining: [] });
+    expect(existsSync(workspace.path)).toBe(false);
+  });
+
+  it('treats an orphaned .processes.json with absent .execution.json (crash window) as absent for removal and reclaim', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    const runsDir = join(projectPaths(root).write, 'runs');
+    mkdirSync(runsDir, { recursive: true });
+    const procFile = join(runsDir, `${run.id}.processes.json`);
+    const token = processStartToken(process.pid);
+    writeFileSync(
+      procFile,
+      JSON.stringify({
+        generation: randomUUID(),
+        controller: { pid: process.pid, ...(token ? { startToken: token } : {}) },
+        processes: [],
+      }),
+    );
+    chmodSync(procFile, 0o600);
+
+    expect(foreignControl(store, run.id)).toBeUndefined();
+    const reclaimedAt = await reclaimWorktree(root, store, store.getRun(run.id)!, { home });
+    expect(reclaimedAt).toEqual(expect.any(String));
+    expect(existsSync(workspace.path)).toBe(false);
+  });
+
+  it('reclaimWorktrees does not clear an in-flight reclaim intent on another run (recovery is startup-only)', async () => {
+    const inFlight = await seedOwnedTask();
+    const intent = { mode: 'reclaim' as const, requestedAt: '2026-12-03T12:00:00.000Z' };
+    store.updateRun(inFlight.run.id, { workspaceRemoval: intent });
+
+    await reclaimWorktrees(root, store, 10, { home });
+    expect(store.getRun(inFlight.run.id)?.workspaceRemoval).toEqual(intent);
+  });
+
+  it('refuses a detached HEAD on no branch during receipted reclaim before running worktreeTeardown', async () => {
+    const { run, workspace } = await seedOwnedTask();
+    const teardownMarker = join(root, 'detached-teardown.txt');
+    writeFileSync(
+      join(projectPaths(root).write, 'config.json'),
+      JSON.stringify({ worktreeTeardown: { commands: [`pwd > '${teardownMarker}'`] } }),
+    );
+    git(workspace.path, 'checkout', '-q', '--detach', 'HEAD');
+    writeFileSync(join(workspace.path, 'orphan.txt'), 'detached commit\n');
+    git(workspace.path, 'add', 'orphan.txt');
+    git(workspace.path, 'commit', '-q', '-m', 'detached only');
+
+    expect(await reclaimWorktree(root, store, store.getRun(run.id)!, { home })).toBeNull();
+    expect(existsSync(workspace.path)).toBe(true);
+    expect(existsSync(teardownMarker)).toBe(false);
   });
 
   it('stops a live scoped task process before removing the worktree and branch', async () => {
@@ -560,12 +633,17 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     expect(resOurs.state).toBe('incomplete');
     expect(resOurs.work?.commits).toBeGreaterThan(0);
 
-    // 2. diff.ignoreSubmodules=all: commit moving a submodule pointer is still refused when discardWork is false.
+    // 2. diff.ignoreSubmodules=all: both dirty submodule status (reclaim) and committed submodule pointer move (remove) refuse.
     const sub = await seedOwnedTask();
     const firstSha = git(root, 'rev-parse', 'HEAD');
     git(sub.workspace.path, 'update-index', '--add', '--cacheinfo', `160000,${firstSha},vendored`);
     git(sub.workspace.path, 'commit', '-q', '-m', 'pin submodule');
     git(root, 'config', 'diff.ignoreSubmodules', 'all');
+    // Missing submodule mount dir is dirty under --ignore-submodules=none despite diff.ignoreSubmodules=all.
+    expect(await reclaimWorktree(root, store, store.getRun(sub.run.id)!, { home })).toBeNull();
+    expect(existsSync(sub.workspace.path)).toBe(true);
+    // With the mount dir present (clean working tree), the unlanded submodule pointer commit is still refused on remove.
+    mkdirSync(join(sub.workspace.path, 'vendored'), { recursive: true });
     const resSub = await removeTaskWorkspace(root, store, sub.run.id, {
       mode: 'remove',
       home,
@@ -575,6 +653,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       removeBranch: true,
     });
     expect(resSub.state).toBe('incomplete');
+    expect(resSub.work).toMatchObject({ uncommittedFiles: 0 });
     expect(branchExists(root, sub.workspace.branch)).toBe(true);
 
     // 3. refs/replace: replacing task branch tip with baseline still refuses unlanded commit.
