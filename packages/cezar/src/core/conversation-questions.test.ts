@@ -20,6 +20,7 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       expect(routed).toMatchObject({ askSeq: ask.seq, parentRunId });
       const conversation = () => { const d = store.getRun(parentRunId)!.delegation!; return d.role === 'root' ? d.conversation! : undefined; };
       const question = conversation()!.messages.find(message => message.id === routed.messageId)!;
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       expect(question).toMatchObject({ kind: 'request', senderRunId: runId, recipientRunId: parentRunId, question: { questions: ask.questions } });
       expect(store.getRun(parentRunId)?.agentInputs?.some(input => input.id === question.id)).toBe(true);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');

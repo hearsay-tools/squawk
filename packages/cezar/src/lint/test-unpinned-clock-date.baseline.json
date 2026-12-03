@@ -209,7 +209,6 @@
     "packages/cezar/src/workflows/slot-release-return-boundary.test.ts": 1,
     "packages/cezar/src/workflows/supervised-worker-rules.test.ts": 2,
     "packages/cezar/src/workflows/usage-limit-worker-continue.test.ts": 2,
-    "packages/cezar/src/workflows/wait-scope.test.ts": 1,
     "packages/cezar/src/workflows/waits.test.ts": 17,
     "packages/cezar/src/workflows/waits.testkit.test.ts": 2,
     "packages/cezar/src/workflows/worker-questions-parent-unreadable.test.ts": 1,

@@ -63,6 +63,7 @@ describe('activity-margin-arcs', () => {
     document.body.appendChild(stage)
     const view = render(<ActivityMarginArcs stage={stage} edges={[]} now={NOW} layoutKey="empty" motion={EMPTY_MOTION} />)
     expect(raf).not.toHaveBeenCalled()
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const edge = { kind: 'request' as const, id: 'req-1', from: 'a', to: 'b', createdAt: iso(-1000) }
     const motion = { ...EMPTY_MOTION, comets: { 'req-1': { key: 1, requestId: 'req-1', reverse: false, tone: 'peer' as const } } }
     view.rerender(<ActivityMarginArcs stage={stage} edges={[edge]} now={NOW} layoutKey="one" motion={motion} />)

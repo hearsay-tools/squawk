@@ -33,6 +33,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     const submissions = vi.spyOn(session, 'sendAgentMessage');
     try {
       const requestIds = Array.from({ length: 32 }, () => randomUUID());
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       for (const id of requestIds) await f.service.send(f.parentCaller, { id, recipientRunId: f.w.id, kind: 'request', text: 'Batch question mock:hold', timeoutSeconds: 600 });
       const wait = manager.registerRequestWait(f.p.id, { requestIds, mode: 'all', timeoutSeconds: 600 });
       const replyIds: string[] = [];

@@ -17,8 +17,10 @@ export function registrationIdentity(request: SquawkWaitRequest): RegistrationId
   const canonical = { ...fields };
   if (row.isPlugin) row.canonicalizePlugin?.(canonical);
   else row.canonicalize(canonical as import('@open-mercato/cezar-contract/wait-tools').BuiltInSquawkWaitRequest);
-  if (!row.isPlugin) for (const field of ['worker_ids', 'request_ids', 'peer_ids'] as const) {
-    if (field in canonical) (canonical as Record<string, unknown>)[field] = [...(canonical as unknown as Record<string, string[]>)[field]!].sort();
+  if (!row.isPlugin) for (const field of ['ids', 'request_ids', 'for'] as const) {
+    if (field in canonical && Array.isArray((canonical as Record<string, unknown>)[field])) {
+      (canonical as Record<string, unknown>)[field] = [...(canonical as unknown as Record<string, string[]>)[field]!].sort();
+    }
   }
   const sorted = Object.fromEntries(Object.entries(canonical).sort(([a], [b]) => a.localeCompare(b)));
   return { operationId: request.operation_id, requestHash: createHash('sha256').update(JSON.stringify(sorted)).digest('hex') };

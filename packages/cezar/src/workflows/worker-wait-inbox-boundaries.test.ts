@@ -76,6 +76,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     const send = vi.spyOn([...work.liveSessions][0]!, 'sendAgentMessage');
     try {
       const first = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id: first, recipientRunId: f.p.id, kind: 'request', text: 'Unanswered request mock:hold', timeoutSeconds: 600 });
       expect(waitOf(store.getRun(f.p.id))).toBeUndefined();
       expect(manager.canClaimInboxInput(f.p.id, first)).toBe(true);
@@ -115,6 +116,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     const send = vi.spyOn([...work.liveSessions][0]!, 'sendAgentMessage');
     try {
       const request = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.parentCaller, { id: request, recipientRunId: f.w.id, kind: 'request', text: 'Waiting for reply mock:hold', timeoutSeconds: 600 });
       const wait = manager.registerRequestWait(f.p.id, { requestIds: [request], timeoutSeconds: 600 });
       const incoming = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text: 'claimed progress', createdAt: new Date().toISOString(),

@@ -4,7 +4,7 @@ import { ciWaitRequestSchema } from './ci-wait.ts';
 import { workerIdsSchema } from './delegation.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
 import { NOTE_MAX, PID_MIN, PEER_WAIT_DEFAULT_SECONDS, PEER_WAIT_MAX_SECONDS, PROCESS_EXIT_FILE_MAX, PROCESS_TIMEOUT_DEFAULT_SECONDS, PROCESS_TIMEOUT_MAX_SECONDS, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS, WAIT_LIMIT, WAIT_MESSAGE_MAX } from './wait-limits.ts';
-import { askErrorCodeSchema, doneDeliveredInputSchema, doneErrorCodeSchema, doneOwedInputSchema, openWaitSchema, waitErrorCodeSchema, waitPhaseSchema } from './waits.ts';
+import { askErrorCodeSchema, doneDeliveredInputSchema, doneErrorCodeSchema, doneOwedInputSchema, openWaitSchema, taskWaitForSchema, waitErrorCodeSchema, waitPhaseSchema } from './waits.ts';
 
 /**
  * The agent tools' requests and answers: `cezar_wait`, `cezar_ask`, `cezar_cancel_wait` and
@@ -19,31 +19,29 @@ const oneModeTakesOneId = (ids: readonly string[], mode: string | undefined, ctx
 };
 const waitTimeoutSeconds = z.number().int().min(1).max(PEER_WAIT_MAX_SECONDS).default(PEER_WAIT_DEFAULT_SECONDS);
 
+const taskWaitForInputSchema = z.array(taskWaitForSchema).min(1).max(3)
+  .refine((items) => new Set(items).size === items.length, 'for entries must be unique');
+
 /** `cezar_wait`. The `pr` branch keeps the removed `cezar_wait_for_ci`'s bounds and default;
- *  it replaced kind `ci` (hearsay-tools/cezarion#1425). Kind `request` took `request_ids` from kind
- *  `worker`, and kind `peer` is new (hearsay-tools/cezarion#1995); a request wait is still stored
- *  as a `worker` entry with `requestIds`. */
+ *  it replaced kind `ci` (hearsay-tools/cezarion#1425). Kind `task` replaces `worker` and `peer`
+ *  with no aliases (E3, hearsay-tools/squawk#4704), and kind `request` waits on request replies. */
 const registrationFields = { operation_id: z.uuid().optional() };
 
 export const builtInSquawkWaitRequestSchema = z.discriminatedUnion('kind', [
   ciWaitRequestSchema.extend({ kind: z.literal('pr'), ...registrationFields }).strict(),
   z.object({
-    kind: z.literal('worker'), ...registrationFields,
-    worker_ids: workerIdsSchema,
+    kind: z.literal('task'), ...registrationFields,
+    ids: workerIdsSchema,
     mode: workerWaitModeSchema.optional(),
+    for: taskWaitForInputSchema.optional(),
     timeout_seconds: waitTimeoutSeconds,
-  }).strict().superRefine((request, ctx) => oneModeTakesOneId(request.worker_ids, request.mode, ctx)),
+  }).strict().superRefine((request, ctx) => oneModeTakesOneId(request.ids, request.mode, ctx)),
   z.object({
     kind: z.literal('request'), ...registrationFields,
     request_ids: workerIdsSchema,
     mode: workerWaitModeSchema.optional(),
     timeout_seconds: waitTimeoutSeconds,
   }).strict().superRefine((request, ctx) => oneModeTakesOneId(request.request_ids, request.mode, ctx)),
-  z.object({
-    kind: z.literal('peer'), ...registrationFields,
-    peer_ids: workerIdsSchema,
-    timeout_seconds: waitTimeoutSeconds,
-  }).strict(),
   z.object({
     kind: z.literal('timer'), ...registrationFields,
     seconds: z.number().int().min(TIMER_MIN_SECONDS).max(TIMER_MAX_SECONDS),
@@ -60,10 +58,11 @@ export const builtInSquawkWaitRequestSchema = z.discriminatedUnion('kind', [
 export type BuiltInSquawkWaitRequest = z.infer<typeof builtInSquawkWaitRequestSchema>;
 export type BuiltInSquawkWaitRequestInput = z.input<typeof builtInSquawkWaitRequestSchema>;
 
-const builtInRequestKinds = new Set(['pr', 'worker', 'request', 'peer', 'timer', 'process']);
+const builtInRequestKinds = new Set(['pr', 'task', 'request', 'timer', 'process']);
+const reservedRequestKinds = new Set([...builtInRequestKinds, 'ci', 'worker', 'peer', 'human', 'subagent', 'plugin']);
 const pluginWaitRequestSchema = z.object({
   kind: z.string().min(1).max(64), ...registrationFields,
-}).catchall(z.unknown()).refine((request) => !builtInRequestKinds.has(request.kind), { path: ['kind'], message: 'built-in wait kinds require their built-in request shape' });
+}).catchall(z.unknown()).refine((request) => !reservedRequestKinds.has(request.kind), { path: ['kind'], message: 'built-in wait kinds require their built-in request shape' });
 
 const waitRequestInputSchema = z.union([builtInSquawkWaitRequestSchema, pluginWaitRequestSchema]);
 

@@ -500,6 +500,7 @@ describe('successful run settlement on the engine', () => {
         messages: [{
           id: requestId,
           relationship: 'peer',
+          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
           kind: 'request',
           senderRunId: sender.id,
           recipientRunId: targetId,

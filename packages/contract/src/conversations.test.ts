@@ -27,6 +27,7 @@ describe('conversation history cursor', () => {
 });
 
 describe('conversation request rules', () => {
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const request = { id, recipientRunId: other, kind: 'request', text: 'inspect this' };
 
   it('defaults the request deadline and limits extended deadlines to resume requests', () => {
@@ -150,6 +151,7 @@ describe('conversation records', () => {
 });
 
 describe('conversation refusal details', () => {
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const request = { id, recipientRunId: other, kind: 'request', text: 'inspect this' };
 
   it('names each refused send combination at its path', () => {

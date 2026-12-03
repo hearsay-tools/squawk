@@ -27,6 +27,7 @@ export function reconcileConversationState(root: RunRecord, lookup: (id: string)
   if (!state) return undefined;
   const outcomes = [...state.outcomes];
   for (const request of state.messages) {
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     if (request.kind !== 'request' || request.state !== 'accepted' || outcomes.some(outcome => outcome.requestId === request.id)) continue;
     const recipient = lookup(request.recipientRunId);
     const status = request.relationship === 'peer' ? peerRecipientSettlement(recipient, isSettled, unreadable(request.recipientRunId)) : familyRecipientSettlement(root, request, recipient, isSettled);
@@ -176,10 +177,13 @@ export function notDeliveredInstruction(pair: ResolvedPair): string {
  *  as it always did (hearsay-tools/cezarion#505). */
 export function assertConversationCapacity(state: ConversationState, pair: { relationship: 'family' | 'peer'; sender: RunRecord; recipient: RunRecord }, kind: ConversationSendRequest['kind'],
   enqueue: boolean, replying: boolean, answering: boolean): void {
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   const needed = 1 - (replying ? 1 : 0) + (enqueue && kind === 'request' ? 1 : 0);
   const peer = pair.relationship === 'peer';
   const inboxFull = enqueue && !answering && !(peer && replying) && inboxSlotsUsed(pair.recipient) >= INBOX_LIMIT;
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   if (!activeLedgerHasRoom(state, needed) || (enqueue && kind === 'request' && openRequestsFull(state)) || inboxFull ||
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     (enqueue && peer && kind === 'request' && inboxSlotsUsed(pair.sender) >= INBOX_LIMIT)) throw new DelegationPolicyError('capacity_limit', 'Conversation capacity limit reached');
 }
 
@@ -188,6 +192,7 @@ export function assertConversationCapacity(state: ConversationState, pair: { rel
 export function inboxSlotsUsed(run: RunRecord): number {
   const undelivered = (run.agentInputs ?? []).filter(input => !input.deliveredAt).length;
   const state = conversationOf(run);
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   const reserved = state?.messages.filter(message => message.relationship === 'peer' && message.kind === 'request' && message.state === 'accepted' &&
     message.senderRunId === run.id && !state.outcomes.some(outcome => outcome.requestId === message.id)).length ?? 0;
   return undelivered + reserved;
@@ -259,6 +264,7 @@ export function rootsAwaitingPeer(store: { readonly queries: RunQueries } & RunL
   return store.queries.listConversationRootIds(runId).filter(id => {
     const root = store.claims.writeRefusal(id) ? undefined : store.getRun(id);
     const state = conversationOf(root);
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     return !!state?.messages.some(message => message.relationship === 'peer' && message.kind === 'request' && message.state === 'accepted' &&
       message.recipientRunId === runId && !state.outcomes.some(outcome => outcome.requestId === message.id));
   });

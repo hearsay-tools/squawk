@@ -25,6 +25,7 @@ import type { RunExitId } from './run-exits.ts';
 import { isOriginatingIssueCurrent, isPrReferenceCurrent, rescopeRun } from './run-references.ts';
 import type { RunRetentionTopic } from './run-retention.ts';
 import { encodeRunRow } from './run-row.ts';
+import { encodeStoredRunRecord } from './task-wait-codec.ts';
 import type { RunStoreOpenError } from './store-open-error.ts';
 import type { DecodedRun, RepoHandle, RunRecord } from './store.ts';
 
@@ -258,7 +259,7 @@ export class RunPersistenceTopic implements RunPersistence {
     const families = new Map<string, string>();
     const extras = new Map<string, RawExtras | undefined>();
     const encode = (run: RunRecord) => {
-      const encoded = encodeRawRecord(run, (this.base.get(run.id) ?? this.coldBase.get(run.id))?.extras);
+      const encoded = encodeRawRecord(encodeStoredRunRecord(run), (this.base.get(run.id) ?? this.coldBase.get(run.id))?.extras);
       extras.set(run.id, encoded.extras);
       upserts.push({ ...encodeRunRow(run, encoded.data),
         issueAttributionCurrent: isOriginatingIssueCurrent(run, this.repoHandle),

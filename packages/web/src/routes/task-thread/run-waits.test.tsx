@@ -126,23 +126,26 @@ describe('RunWaitDetails', () => {
   })
 
   it('lists an open worker wait with its deadline', () => {
-    type WorkerEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'worker' }>
+    type TaskEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'task' }>
+    type RequestEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'request' }>
     const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
     const base = {
-      kind: WAIT_KIND.worker, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], turnId: 'turn-1', timeoutSeconds: 600,
+      source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], turnId: 'turn-1', timeoutSeconds: 600,
       registeredAt: '2026-09-22T12:00:00.000Z', deadline: '2026-09-22T12:10:00.000Z', mode: 'any',
     } as const
-    const byWorker = {
-      ...base, id: uuid(61), phase: WAIT_PHASE.open, workerIds: [uuid(1), uuid(2)],
-      revisions: [{ workerId: uuid(1), revision: 0 }, { workerId: uuid(2), revision: 0 }], outcomes: [],
-    } as WorkerEntry
-    const byRequest = {
-      ...base, id: uuid(62), phase: WAIT_PHASE.open, deadline: '2026-09-22T12:20:00.000Z', requestIds: [uuid(3)], requestOutcomes: [],
-    } as WorkerEntry
-    const settled = {
-      ...base, id: uuid(63), phase: WAIT_PHASE.cancelled, cancelledAt: '2026-09-22T12:01:00.000Z', workerIds: [uuid(4)],
-      revisions: [{ workerId: uuid(4), revision: 0 }], outcomes: [],
-    } as WorkerEntry
+    const byWorker: TaskEntry = {
+      ...base, kind: WAIT_KIND.task, id: uuid(61), phase: WAIT_PHASE.open, ids: [uuid(1), uuid(2)],
+      for: ['settled'], relation: 'supervised',
+      revisions: [{ taskId: uuid(1), revision: 0 }, { taskId: uuid(2), revision: 0 }], outcomes: [],
+    }
+    const byRequest: RequestEntry = {
+      ...base, kind: WAIT_KIND.request, id: uuid(62), phase: WAIT_PHASE.open, deadline: '2026-09-22T12:20:00.000Z', requestIds: [uuid(3)], requestOutcomes: [],
+    }
+    const settled: TaskEntry = {
+      ...base, kind: WAIT_KIND.task, id: uuid(63), phase: WAIT_PHASE.cancelled, cancelledAt: '2026-09-22T12:01:00.000Z', ids: [uuid(4)],
+      for: ['settled'], relation: 'supervised',
+      revisions: [{ taskId: uuid(4), revision: 0 }], outcomes: [],
+    }
     renderWaits(run('waiting', { waits: [byWorker, byRequest, settled] }))
     const items = [...document.querySelectorAll<HTMLElement>('[data-slot="worker-wait-status"]')]
     expect(items.map(item => item.querySelector('p')?.textContent)).toEqual(['Waiting for 2 workers', 'Waiting for 1 request reply'])
@@ -151,25 +154,27 @@ describe('RunWaitDetails', () => {
   })
 
   it('counts only the targets not yet reported, and hides a resolved worker entry', () => {
-    type WorkerEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'worker' }>
+    type TaskEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'task' }>
+    type RequestEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'request' }>
     const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
     const base = {
-      kind: WAIT_KIND.worker, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], turnId: 'turn-1', timeoutSeconds: 600,
+      source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], turnId: 'turn-1', timeoutSeconds: 600,
       registeredAt: '2026-09-22T12:00:00.000Z', deadline: '2026-09-22T12:10:00.000Z', mode: 'all',
     } as const
     const partialWorkers = {
-      ...base, id: uuid(71), phase: WAIT_PHASE.open, workerIds: [uuid(1), uuid(2), uuid(3)],
-      revisions: [uuid(1), uuid(2), uuid(3)].map(workerId => ({ workerId, revision: 0 })),
-      outcomes: [{ workerId: uuid(1), status: WORKER_OUTCOME_STATUS.done }],
-    } as unknown as WorkerEntry
+      ...base, kind: WAIT_KIND.task, id: uuid(71), phase: WAIT_PHASE.open, ids: [uuid(1), uuid(2), uuid(3)],
+      for: ['settled'], relation: 'supervised',
+      revisions: [uuid(1), uuid(2), uuid(3)].map(taskId => ({ taskId, revision: 0 })),
+      outcomes: [{ taskId: uuid(1), revision: 0, reason: 'settled', relation: 'supervised', status: WORKER_OUTCOME_STATUS.done }],
+    } as unknown as TaskEntry
     const partialRequests = {
-      ...base, id: uuid(72), phase: WAIT_PHASE.open, requestIds: [uuid(4), uuid(5)],
+      ...base, kind: WAIT_KIND.request, id: uuid(72), phase: WAIT_PHASE.open, requestIds: [uuid(4), uuid(5)],
       requestOutcomes: [{ requestId: uuid(4), status: 'replied' }],
-    } as unknown as WorkerEntry
+    } as unknown as RequestEntry
     const resolved = {
-      ...base, id: uuid(73), phase: WAIT_PHASE.resolved, resolvedAt: '2026-09-22T12:01:00.000Z', result: { reason: 'outcome' },
-      workerIds: [uuid(6)], revisions: [{ workerId: uuid(6), revision: 0 }], outcomes: [],
-    } as unknown as WorkerEntry
+      ...base, kind: WAIT_KIND.task, id: uuid(73), phase: WAIT_PHASE.resolved, resolvedAt: '2026-09-22T12:01:00.000Z', result: { reason: 'outcome' },
+      ids: [uuid(6)], for: ['settled'], relation: 'supervised', revisions: [{ taskId: uuid(6), revision: 0 }], outcomes: [],
+    } as unknown as TaskEntry
     renderWaits(run('waiting', { waits: [partialWorkers, partialRequests, resolved] }))
     const items = [...document.querySelectorAll<HTMLElement>('[data-slot="worker-wait-status"]')]
     expect(items.map(item => item.querySelector('p')?.textContent)).toEqual(['Waiting for 2 workers', 'Waiting for 1 request reply'])
@@ -178,7 +183,7 @@ describe('RunWaitDetails', () => {
   // hearsay-tools/cezarion#1995: a peer wait lists its peer tasks while it is open.
   it('lists an open peer wait with its task count and deadline, and hides it once resolved', () => {
     const peerIds = ['00000000-0000-4000-8000-000000000081', '00000000-0000-4000-8000-000000000082']
-    const open = makePeerWait({ peerIds, deadline: '2026-09-22T12:10:00.000Z' })
+    const open = makePeerWait({ ids: peerIds, deadline: '2026-09-22T12:10:00.000Z' })
     const resolved = makePeerWait({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-09-22T12:01:00.000Z', result: { reason: 'timeout' } })
     renderWaits(run(RUN_STATUS.waiting, { waits: [open, resolved] }))
     const items = [...document.querySelectorAll<HTMLElement>('[data-slot="peer-wait-status"]')]

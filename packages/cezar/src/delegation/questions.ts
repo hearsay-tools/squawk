@@ -14,6 +14,7 @@ export function questionMessage(input: {
     .update(JSON.stringify({ senderRunId: input.workerRunId, recipientRunId: input.parentRunId, question: input.request }))
     .digest('hex');
   // No deadline: a question settles when it is answered or falls back to a human.
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   return { id, senderRunId: input.workerRunId, recipientRunId: input.parentRunId, kind: 'request', text,
     createdAt: input.now, requestHash, state: 'accepted', question: input.request };
 }
@@ -51,6 +52,7 @@ export function openQuestions(state: ConversationState): ConversationMessage[] {
 /** Ledger room the open requests hold for their replies: every accepted request with no outcome,
  *  a worker's question among them (hearsay-tools/cezarion#1990 review). A reply spends its own. */
 export function reservedReplies(state: ConversationState): number {
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   return state.messages.filter(message => message.kind === 'request' && message.state === 'accepted' && !state.outcomes.some(outcome => outcome.requestId === message.id)).length;
 }
 

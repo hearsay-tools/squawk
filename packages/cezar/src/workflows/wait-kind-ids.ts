@@ -9,13 +9,13 @@ export const BUILT_IN_WAIT_KINDS = [
   'pr',
   'timer',
   'human',
-  'worker',
+  'task',
+  'request',
   'process',
-  'peer',
   'subagent',
 ] as const;
 
-export const LEGACY_WAIT_KINDS = ['ci'] as const;
+export const LEGACY_WAIT_KINDS = ['ci', 'worker', 'peer'] as const;
 
 export const CONTRACT_WAIT_KINDS = [...BUILT_IN_WAIT_KINDS, 'plugin'] as const;
 

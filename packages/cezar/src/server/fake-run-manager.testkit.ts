@@ -1,6 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { workerWaitEntryToLegacy, type DeadlinedWorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { hasRequestDeadline, hasTaskDeadline, workerWaitEntryToLegacy, type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { InboxClaim } from '@open-mercato/cezar-contract/agent-input';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import { delegationExecutionSettings, selectDelegationExecutionSettings } from '../delegation/execution-settings.ts';
@@ -243,10 +243,14 @@ export class FakeRunManager implements ProjectRunManager {
   cancelWorkerWait(...[parentId, waitId]: Method<'cancelWorkerWait'>): ReturnType<RunManager['cancelWorkerWait']> {
     const run = this.#store.getRun(parentId);
     if (!run?.delegation || run.delegation.role === 'invalid') throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
-    const matches = (wait: unknown): wait is DeadlinedWorkerWaitEntry => (wait as { id?: string }).id === waitId && WAIT_KINDS.worker.hasDeadline(wait as never);
-    const entry = WAIT_KINDS.worker.select(run.waits ?? []).find(matches);
+    const matches = (wait: unknown): wait is DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry => {
+      if (!wait || typeof wait !== 'object' || (wait as { id?: string }).id !== waitId) return false;
+      if (WAIT_KINDS.task.is(wait as never)) return (wait as { relation?: string }).relation === 'supervised' && hasTaskDeadline(wait as never);
+      return WAIT_KINDS.request.is(wait as never) && hasRequestDeadline(wait as never);
+    };
+    const entry = (run.waits ?? []).find(matches);
     if (!entry) {
-      const settled = WAIT_KINDS.worker.select(run.lastWaits ?? []).filter(matches).at(-1);
+      const settled = (run.lastWaits ?? []).filter(matches).at(-1);
       if (settled) return workerWaitEntryToLegacy(settled);
       throw new DelegationPolicyError('incompatible_state', 'Worker wait is no longer current');
     }

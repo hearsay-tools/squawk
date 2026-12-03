@@ -5,7 +5,7 @@
  */
 import { expect, vi } from 'vitest';
 import type { WorkerWait } from '@open-mercato/cezar-contract/delegation';
-import { hasWorkerDeadline, workerWaitEntryToLegacy, workerWaitView, type DeadlinedWorkerWaitEntry, type WorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { hasRequestDeadline, hasTaskDeadline, workerWaitEntryToLegacy, workerWaitView, type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 
 export const terminal = ['review', 'done', 'failed', 'cancelled'];
@@ -50,14 +50,17 @@ export function formatTimeline(runId: string, events: readonly RunEvent[], after
 /** The run's worker wait in the legacy `WorkerWait` shape (`workerWaitView`): since
  *  hearsay-tools/cezarion#1235 phase 3a an agent's worker wait is a `worker` entry in the list. */
 export const waitOf = (run: RunRecord | undefined): WorkerWait | undefined => run ? workerWaitView(run) : undefined;
-/** The newest settled worker wait (`lastWaits`), in the legacy shape: what `delegation.lastWait` was. */
+/** The newest settled worker/request wait (`lastWaits`), in the legacy shape: what `delegation.lastWait` was. */
 export const lastWaitOf = (run: RunRecord | undefined): WorkerWait | undefined => {
-  const entry = (run?.lastWaits ?? []).filter((wait): wait is DeadlinedWorkerWaitEntry => wait.kind === 'worker' && hasWorkerDeadline(wait)).at(-1);
+  const entry = (run?.lastWaits ?? []).filter((wait): wait is DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry =>
+    (wait.kind === 'task' && wait.relation === 'supervised' && hasTaskDeadline(wait))
+    || (wait.kind === 'request' && hasRequestDeadline(wait))).at(-1);
   return entry ? workerWaitEntryToLegacy(entry) : undefined;
 };
-/** The open worker entry of a run, for fixtures that move its deadline. */
-export const workerEntryOf = (run: RunRecord | undefined): WorkerWaitEntry | undefined =>
-  (run?.waits ?? []).filter((wait): wait is WorkerWaitEntry => wait.kind === 'worker' && wait.phase === 'open').at(-1);
+/** The open worker/request entry of a run, for fixtures that move its deadline. */
+export const workerEntryOf = (run: RunRecord | undefined): TaskWaitEntry | RequestWaitEntry | undefined =>
+  (run?.waits ?? []).filter((wait): wait is TaskWaitEntry | RequestWaitEntry =>
+    ((wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request') && wait.phase === 'open').at(-1);
 /** The root took input that is not its workers' own messages. An idle worker tells its parent why it
  *  parked (hearsay-tools/cezarion#1327, hearsay-tools/cezarion#2410); a wake's own input is what a
  *  capacity check reads. */

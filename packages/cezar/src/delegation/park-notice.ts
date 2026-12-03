@@ -1,7 +1,7 @@
 import { commandText } from '../home/command.ts';
 import { WAIT_KINDS, waitPolicyForWait } from '../workflows/run/wait-kinds.ts';
 import { createHash } from 'node:crypto';
-import type { ConversationMessage, Wait, WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { ConversationMessage, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import type { ConversationLedger, RunEventLog } from '../runs/ports.ts';
@@ -42,11 +42,15 @@ export function parkNoticeWait(
   waits: readonly Wait[],
   findMessage: (id: string) => ConversationMessage | undefined,
   noticeIdFor: (workerId: string, waitId: string) => string = parkNoticeId,
-): WorkerWaitEntry | undefined {
-  const selects = (wait: WorkerWaitEntry) => wait.workerIds ? wait.workerIds.includes(workerRunId)
-    : (wait.requestIds ?? []).some(id => findMessage(id)?.recipientRunId === workerRunId);
-  const noticed = (wait: WorkerWaitEntry) => findMessage(noticeIdFor(workerRunId, wait.id)) !== undefined;
-  return WAIT_KINDS.worker.selectOpen(waits).find(wait => selects(wait) && !noticed(wait));
+): TaskWaitEntry | RequestWaitEntry | undefined {
+  const openTasks = (WAIT_KINDS.task?.selectOpen(waits) ?? []).filter((wait) => wait.relation === 'supervised');
+  const openRequests = WAIT_KINDS.request?.selectOpen(waits) ?? [];
+  const candidates: (TaskWaitEntry | RequestWaitEntry)[] = [...openTasks, ...openRequests];
+  const selects = (wait: TaskWaitEntry | RequestWaitEntry) => WAIT_KINDS.task.is(wait)
+    ? wait.ids.includes(workerRunId)
+    : wait.requestIds.some((id) => findMessage(id)?.recipientRunId === workerRunId);
+  const noticed = (wait: TaskWaitEntry | RequestWaitEntry) => findMessage(noticeIdFor(workerRunId, wait.id)) !== undefined;
+  return candidates.find((wait) => selects(wait) && !noticed(wait));
 }
 
 /** Whether the worker sent its parent a message since `since`, the start of its parking turn, in

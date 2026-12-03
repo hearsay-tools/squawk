@@ -1,0 +1,410 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  BuiltInSquawkWaitRequest as SquawkWaitRequest,
+  DeadlinedTaskWaitEntry,
+  TaskWaitEntry,
+  TaskWaitFor,
+  TaskWaitRelation,
+  Wait,
+} from '@open-mercato/cezar-contract';
+import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
+import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
+import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
+import { commandText } from '../../home/command.ts';
+import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
+import {
+  delegationWaitRefusal,
+  peerTaskWaitOf,
+  resolveTaskWaitScope,
+  waitCapacityPolicyError,
+} from '../wait-scope.ts';
+import { executionBlockedByRootFinish, familyOf, historyDeletionPending, rootFinishRequested } from './run-guards.ts';
+import { reconcileTaskWait, taskRevisionOf } from './task-wait-reconcile.ts';
+import { builtInWaitInputs } from './wait-input-descriptors.ts';
+import {
+  registerWaitKind,
+  type WaitKindRegistration,
+  type WaitLifecycle,
+  type WaitRegistryPort,
+  type WaitRequestContext,
+  type WaitWatchContext,
+} from './wait-kind-registry.ts';
+import {
+  clipWaitSummary,
+  identicalTaskWait,
+  waitSelectors,
+  type BuiltInWaitKindRow,
+  type TaskListRequest,
+} from './wait-kinds.ts';
+import { repeatRegistration, type RegistrationIdentity } from './wait-registration.ts';
+
+/**
+ * Core `task` wait kind (E3, spec `2026-12-02-task-waits.md` Decision 2).
+ *
+ * Serves supervised workers and peer root tasks through one wait kind, one `matchTaskWait` /
+ * `reconcileTaskWait` implementation, and zero `delegation/` imports.
+ */
+
+type TaskWaitRequest = Extract<SquawkWaitRequest, { kind: 'task' }>;
+type TaskListVia = 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait';
+const TASK_ENDS_WAITS = ['cezar_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
+
+function taskWaitBuilder(
+  request: {
+    ids: string[];
+    mode: 'one' | 'any' | 'all';
+    for: TaskWaitFor[];
+    relation: TaskWaitRelation;
+    revisions: { taskId: string; revision: number }[];
+    timeoutSeconds: number;
+  },
+  via: TaskListVia,
+  now: number,
+  turnId: string,
+): DeadlinedTaskWaitEntry {
+  return {
+    id: randomUUID(),
+    kind: 'task',
+    source: 'agent',
+    via,
+    registeredAt: new Date(now).toISOString(),
+    deadline: new Date(now + request.timeoutSeconds * 1000).toISOString(),
+    timeoutSeconds: request.timeoutSeconds,
+    turnId,
+    phase: 'open',
+    ids: request.ids,
+    mode: request.mode,
+    for: request.for,
+    relation: request.relation,
+    revisions: request.revisions,
+    outcomes: [],
+  };
+}
+
+function taskCompletionWaitEntry(
+  turnId: string,
+  ids: string[],
+  revisions: { taskId: string; revision: number }[],
+): TaskWaitEntry {
+  return {
+    id: randomUUID(),
+    kind: 'task',
+    source: 'cezar',
+    via: 'completion',
+    registeredAt: new Date().toISOString(),
+    turnId,
+    phase: 'open',
+    ids,
+    mode: 'all',
+    for: ['settled'],
+    relation: 'supervised',
+    revisions,
+    outcomes: [],
+  };
+}
+
+function supervisedTargetPhrase(wait: TaskWaitEntry): string {
+  const n = wait.ids.length;
+  return `${n} ${n === 1 ? 'worker' : 'workers'}`;
+}
+
+function peerTargetPhrase(wait: TaskWaitEntry): string {
+  const n = wait.ids.length;
+  return n === 1 ? `task ${wait.ids[0]}` : `${n} tasks`;
+}
+
+function peerOutcomePhrase(wait: TaskWaitEntry): string {
+  const head = `Peer wait ${wait.id} on ${peerTargetPhrase(wait)}`;
+  if (wait.result?.reason === 'timeout' || wait.outcomes.length === 0) {
+    return `${head}: deadline reached with no message. Register another peer wait if you still wait on it.`;
+  }
+  if (wait.outcomes.length === 1) {
+    const first = wait.outcomes[0]!;
+    if (first.reason === 'message') {
+      return `${head}: task ${first.taskId} sent message ${first.messageId ?? 'unknown'}, delivered with this wake. Register another peer wait if you still wait on it.`;
+    }
+    if (first.reason === 'attention') {
+      return `${head}: task ${first.taskId} needs attention (${first.attention ?? 'unknown'}). Register another peer wait if you still wait on it.`;
+    }
+    return `${head}: task ${first.taskId} settled or was deleted; it will not write again until its human continues it. ${commandText('Read its status with cez message tasks.')}`;
+  }
+  const details = wait.outcomes.map((o) => `${o.taskId}: ${o.reason}${o.messageId ? ` ${o.messageId}` : o.attention ? ` (${o.attention})` : ''}`).join(', ');
+  return `${head}: outcomes observed (${details}). Register another peer wait if you still wait on it.`;
+}
+
+function supervisedResultText(wait: TaskWaitEntry, workerStatus: (workerId: string) => string): string {
+  const reason = wait.result?.reason ?? 'timeout';
+  const outcomes = wait.outcomes.map((outcome) => ({
+    ...outcome,
+    workerId: outcome.taskId,
+    ...(outcome.summary ? { summary: outcome.summary.slice(0, 256) } : {}),
+  }));
+  return `Worker wait ${wait.id} (${reason === 'timeout' ? 'deadline reached' : 'terminal outcome'}). ` +
+    `Collect each worker's latest settled result before completing the parent. Review is not merge permission. Selected workers: ${JSON.stringify(wait.ids.map((workerId) => ({
+      workerId,
+      status: workerStatus(workerId),
+    })))}. Outcomes (summaries abbreviated): ${JSON.stringify(outcomes)}`;
+}
+
+function taskWaitResultText(wait: TaskWaitEntry, workerStatus: (workerId: string) => string): string {
+  return wait.relation === 'peer' ? peerOutcomePhrase(wait) : supervisedResultText(wait, workerStatus);
+}
+
+/** The states no task wait registers in: refusals throw `incompatible_state`. */
+export function assertCanRegisterTaskWait(port: WaitRegistryPort, runId: string): void {
+  const run = port.store.getRun(runId);
+  const state = port.active(runId);
+  const refuse = (message: string): never => { throw new DelegationPolicyError('incompatible_state', message); };
+  if (!run?.delegation || run.delegation.role === 'invalid') refuse('Worker waits require an owned worker or parent run');
+  if (historyDeletionPending(port.store, runId)) refuse('History deletion is pending; finish deletion before registering a wait');
+  if (executionBlockedByRootFinish(port.store, run!)) refuse('Parent finish is pending; a finishing parent cannot register a wait');
+  if (!['running', 'waiting'].includes(run!.status) || !state?.liveSession.session?.open || state.liveSession.cancelled) {
+    refuse(`Run is ${run!.status} with no available active session; register a wait from an executing parent or worker`);
+  }
+}
+
+function registerTaskWait(
+  port: WaitRegistryPort,
+  runId: string,
+  request: TaskListRequest,
+  via: TaskListVia,
+  registration?: RegistrationIdentity,
+  expectedRelation?: TaskWaitRelation,
+): DeadlinedTaskWaitEntry {
+  if (expectedRelation !== 'peer') port.reconcileWorkerWaits();
+  assertCanRegisterTaskWait(port, runId);
+  const run = port.store.getRun(runId)!;
+  const state = port.active(runId)!;
+  const getRun = (id: string) => port.store.getRun(id);
+  const scope = resolveTaskWaitScope(run, request.ids, request.for, getRun, expectedRelation);
+  const mode = request.mode ?? 'any';
+  const repeated = identicalTaskWait(run.waits ?? [], { ids: request.ids, mode, for: scope.for, relation: scope.relation });
+  if (repeated && hasTaskDeadline(repeated)) {
+    return repeatRegistration(port.store, runId, repeated, request.timeoutSeconds, registration) as DeadlinedTaskWaitEntry;
+  }
+  if (scope.relation === 'peer' && !messagingAllowed(run)) throw new MessagingOffError();
+  if (!port.engine.hasRoom(run)) throw waitCapacityPolicyError();
+  const revisions = request.ids.map((taskId) => ({ taskId, revision: taskRevisionOf(getRun(taskId)) }));
+  const entry = taskWaitBuilder(
+    { ids: request.ids, mode, for: scope.for, relation: scope.relation, revisions, timeoutSeconds: request.timeoutSeconds },
+    via,
+    Date.now(),
+    state.waitIdentity.ensureCiTurn(),
+  );
+  const onCommitFailure = via === 'cezar_wait' ? 'persistence' as const : { capacity: waitCapacityPolicyError };
+  return port.engine.open(runId, state, entry, { withdraw: true, receipt: registration, onCommitFailure, park: true }).wait!;
+}
+
+/** Squawk's deadline-less completion wait on the live supervised workers that block `cezar_done`. */
+function registerTaskCompletionWait(port: WaitRegistryPort, runId: string, workerIds: string[]): TaskWaitEntry | undefined {
+  if (!port.engine.hasRoom(port.store.getRun(runId) ?? {})) return undefined;
+  const state = port.active(runId)!;
+  const ids = workerIds.filter((id) => port.store.getRun(id)?.delegation?.role === 'worker');
+  if (!ids.length) return undefined;
+  const revisions = ids.map((taskId) => ({ taskId, revision: taskRevisionOf(port.store.getRun(taskId)) }));
+  const entry = taskCompletionWaitEntry(state.waitIdentity.ensureCiTurn(), ids, revisions);
+  return port.engine.open(runId, state, entry, { withdraw: false, park: false }).wait!;
+}
+
+/** `hsq message cancel-wait` on a peer `task` wait; a settled wait comes back as it is. */
+function cancelPeerTaskWait(port: WaitRegistryPort, runId: string, waitId: string): TaskWaitEntry {
+  const run = port.store.getRun(runId)!;
+  const existing = peerTaskWaitOf(run, waitId);
+  if (existing.phase !== 'open') return existing;
+  if (port.disposed() || !['queued', 'running', 'waiting'].includes(run.status) || rootFinishRequested(port.store, runId) || historyDeletionPending(port.store, runId)) {
+    throw new DelegationPolicyError('incompatible_state', 'Parent cannot cancel a peer wait');
+  }
+  port.engine.cancel(runId, [waitId]);
+  return peerTaskWaitOf(port.store.getRun(runId), waitId);
+}
+
+function registerTaskRequest(request: TaskWaitRequest, context: WaitRequestContext): TaskWaitEntry {
+  if (!context.run.delegation || context.run.delegation.role === 'invalid') context.refuse('denied_scope');
+  try {
+    return registerTaskWait(
+      context.port,
+      context.runId,
+      {
+        ids: request.ids,
+        ...(request.mode === undefined ? {} : { mode: request.mode }),
+        ...(request.for === undefined ? {} : { for: request.for }),
+        timeoutSeconds: request.timeout_seconds,
+      },
+      'cezar_wait',
+      context.registration,
+    );
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && (error.code === 'duplicate_deadline' || error.code === 'capacity' || error.code === 'persistence')) {
+      throw error;
+    }
+    return context.refuse(delegationWaitRefusal(error, () => context.host.executionBlockedByRootFinish(context.run)));
+  }
+}
+
+function armSupervisedDeadline(context: WaitWatchContext, firstDelay?: number): void {
+  const wait = context.wait as TaskWaitEntry;
+  if (firstDelay === undefined && wait.deadline === undefined) return;
+  const run = context.store.getRun(context.runId);
+  if (!run) return;
+  const family = familyOf(run);
+  let warned = false;
+  const arm = (delay: number) => context.armTimer(delay, () => {
+    try { context.host.reconcileWorkerWaits(family); }
+    catch {
+      if (!warned) console.warn('[hsq] worker wait checkpoint failed; retrying in 1 second');
+      warned = true;
+      if (!context.disposed() && context.store.getRun(context.runId)?.waits?.some((entry) => entry.id === wait.id && entry.phase === 'open')) arm(1_000);
+    }
+  });
+  arm(Math.max(0, firstDelay ?? Date.parse(wait.deadline!) - Date.now()));
+}
+
+/** Re-observe one open peer `task` wait. True when the wait is no longer open. */
+function resolvePeerTaskNow(context: WaitWatchContext): boolean {
+  const run = context.store.getRun(context.runId);
+  if (context.disposed() || !context.host.canProceedWithRun(context.runId, run)) return false;
+  const latest = run.waits?.find((entry): entry is TaskWaitEntry => entry.id === context.wait.id && entry.kind === 'task' && entry.phase === 'open');
+  if (!latest) return true;
+  const { entry: next, reason } = reconcileTaskWait(run, latest, {
+    store: context.store,
+    isActive: (id) => context.host.isActive(id),
+    now: new Date().toISOString(),
+  });
+  if (reason) {
+    context.resolve(undefined, { ...next, result: { reason } });
+    return context.store.getRun(context.runId)?.waits?.find((entry) => entry.id === latest.id)?.phase !== 'open';
+  }
+  if (next !== latest) context.refresh(latest, next);
+  return false;
+}
+
+const taskWatch: WaitLifecycle = {
+  open(context) {
+    const wait = context.wait as TaskWaitEntry;
+    if (wait.relation === 'peer') {
+      if (!resolvePeerTaskNow(context)) context.armDeadline();
+      return;
+    }
+    const run = context.store.getRun(context.runId)!;
+    context.host.reconcileWorkerWaits(familyOf(run));
+    context.host.noticeParkedWorkers(wait.source === 'cezar' ? context.runId : familyOf(run));
+  },
+  arm(context) {
+    const wait = context.wait as TaskWaitEntry;
+    if (wait.relation === 'peer') {
+      if (!context.deadlineArmed() && !resolvePeerTaskNow(context)) context.armDeadline();
+      return;
+    }
+    if (!context.deadlineArmed()) armSupervisedDeadline(context);
+  },
+  rearm(context, delay) {
+    const wait = context.wait as TaskWaitEntry;
+    if (wait.relation === 'supervised') armSupervisedDeadline(context, delay);
+  },
+  reconcile(context) {
+    const wait = context.wait as TaskWaitEntry;
+    return wait.relation === 'peer' ? resolvePeerTaskNow(context) : false;
+  },
+  parkOnlyWhileListed: true,
+  openedEntry: (wait, waits) => waits.find((entry) => entry.id === wait.id && hasTaskDeadline(entry as TaskWaitEntry)) ?? wait,
+};
+
+function resolveTaskEntry(
+  latest: Wait,
+  _result: unknown,
+  observed: TaskWaitEntry | undefined,
+  resolvedAt: string,
+): TaskWaitEntry {
+  const base = (observed ?? latest) as TaskWaitEntry;
+  const previous = latest as TaskWaitEntry;
+  const outcomes = base.relation === 'peer' && base.outcomes.length === 1 && previous.outcomes.length === 0
+    ? [{ ...base.outcomes[0]!, observedAt: resolvedAt }]
+    : base.outcomes;
+  return {
+    ...base,
+    outcomes,
+    phase: 'resolved',
+    resolvedAt,
+    result: observed?.result ?? { reason: 'timeout' },
+  };
+}
+
+function buildTaskWaitRow(): BuiltInWaitKindRow<'task'> {
+  return {
+    ...waitSelectors('task'),
+    capNote: (wait, maxAutoContinues) => {
+      const relation = (wait as TaskWaitEntry).relation === 'peer' ? 'peer' : 'task';
+      return `automatic ${relation} wake-up cap reached (${maxAutoContinues}); ${relation} wait ${wait.id} cancelled`;
+    },
+    deliveryLabel: (wait) => (wait as TaskWaitEntry).relation === 'peer' ? [{ priority: 3, text: 'peer' }] : [],
+    summary: (wait) => {
+      const task = wait as TaskWaitEntry;
+      return clipWaitSummary(task.relation === 'peer' ? `peer wait on ${peerTargetPhrase(task)}` : `worker wait on ${supervisedTargetPhrase(task)}`);
+    },
+    resultText: (wait, workerStatus) => taskWaitResultText(wait as TaskWaitEntry, workerStatus),
+    footerItem: (wait) => {
+      const task = wait as TaskWaitEntry;
+      if (task.relation === 'peer') return `peer wait ${task.id} on ${peerTargetPhrase(task)}, deadline ${task.deadline}`;
+      return `worker wait ${task.id} on ${supervisedTargetPhrase(task)}, ${task.deadline === undefined ? 'no deadline' : `deadline ${task.deadline}`}`;
+    },
+    footerKinds: [{ order: 1, text: 'task' }],
+    resolve: (latest, result, observed, resolvedAt) => resolveTaskEntry(latest, result, observed as TaskWaitEntry | undefined, resolvedAt),
+    inputId: waitInputId,
+    entry: taskWaitBuilder,
+    completionEntry: taskCompletionWaitEntry,
+    duplicate: () => false,
+    canonicalize: (request) => {
+      if (request.kind === 'task' && request.mode === undefined) request.mode = 'any';
+    },
+    repeatTimeout: (wait) => 'timeoutSeconds' in wait ? wait.timeoutSeconds : undefined,
+    requestedTimeout: (request) => 'timeout_seconds' in request ? request.timeout_seconds : undefined,
+    duplicateTask: identicalTaskWait,
+    registerTask: registerTaskWait,
+    registerCompletion: registerTaskCompletionWait,
+    cancelPeer: cancelPeerTaskWait,
+    answerKind: () => 'task',
+    hasDeadline: (wait) => 'deadline' in wait && wait.deadline !== undefined,
+    registration: 'handler',
+    requestKinds: ['task'],
+    delegation: true,
+    userAnswers: isUserAnsweredKind('task'),
+    holdsConversationInput: false,
+    runnerResumeCancels: [],
+    chargesWake: (wait) => {
+      const task = wait as TaskWaitEntry;
+      return task.relation === 'peer' && task.result?.reason !== 'timeout';
+    },
+    refusesSpentBudget: false,
+    holdsSession: false,
+    cancellable: true,
+    timersDisabled: false,
+    failedResult: (wait) => {
+      const task = wait as TaskWaitEntry;
+      if (task.result?.reason === 'timeout') return true;
+      if (task.relation === 'peer') return false;
+      return task.outcomes.some((outcome) => outcome.status === 'failed' || outcome.status === 'cancelled' || outcome.reason === 'deleted');
+    },
+    deadline: 'agent-only',
+    keepsSlot: false,
+    cancels: [...TASK_ENDS_WAITS, 'the parent settles', 'the wake budget is spent at a peer resolution'],
+    resolves: [
+      { trigger: 'supervised tasks settle, need attention, or are deleted, as `for` and `mode` say', firedBy: 'worker' },
+      { trigger: 'named peer tasks send a message, settle, need attention, or are deleted, as `for` and `mode` say', firedBy: 'peer' },
+      { trigger: "the deadline of an agent wait (1 to 7,200 s, default 600); Squawk's completion wait has none", firedBy: 'timer' },
+    ],
+  };
+}
+
+let taskRegistration: WaitKindRegistration | undefined;
+
+/** Register the core `task` wait kind. A stable reference keeps repeated boot calls idempotent. */
+export function registerTaskWaitKind(): void {
+  taskRegistration ??= {
+    ...buildTaskWaitRow(),
+    kind: 'task',
+    inputs: builtInWaitInputs('task'),
+    lifecycle: taskWatch,
+    registerRequest: (request, context) => registerTaskRequest(request as TaskWaitRequest, context),
+  };
+  registerWaitKind(taskRegistration);
+}

@@ -10,6 +10,7 @@ import { storedDelegationStateSchema } from './delegation-state.ts';
 import { readableSavedRunner, upgradeLegacyRunRow, withKeptFields } from './legacy-run-rows.ts';
 import { hasLegacyWaitFields, UNREADABLE_WAIT } from './legacy-waits.ts';
 import { collectRawExtras, type RawExtras } from './raw-record.ts';
+import { decodeTaskWaitRow } from './task-wait-codec.ts';
 
 /**
  * A runner id as it may appear in a PERSISTED record (#547), spec 2026-11-18-runner-definitions.
@@ -87,6 +88,7 @@ export function parseRunRecords(raw: unknown) {
   if (Array.isArray(raw)) for (const row of raw) {
     if (!row || typeof row !== 'object') continue;
     upgradeLegacyRunRow(row);
+    decodeTaskWaitRow(row);
     // One unreadable wait must not evict the run, nor its readable siblings.
     for (const key of ['waits', 'lastWaits'] as const) {
       if (row[key] === undefined) continue;

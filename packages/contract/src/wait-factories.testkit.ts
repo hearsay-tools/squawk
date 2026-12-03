@@ -2,17 +2,17 @@ import { NOW, next } from './test-factories.testkit.ts';
 import {
   humanWaitEntrySchema,
   pluginWaitEntrySchema,
-  peerWaitEntrySchema,
   prWaitEntrySchema,
   processWaitEntrySchema,
+  requestWaitEntrySchema,
   subagentChildSchema,
   subagentWaitEntrySchema,
+  taskWaitEntrySchema,
   timerWaitEntrySchema,
   waitPhaseSchema,
   waitViaSchema,
-  workerWaitEntrySchema,
 } from './waits.ts';
-import type { HumanWaitEntry, PluginWaitEntry, PeerWaitEntry, PrWaitEntry, ProcessWaitEntry, SubagentWaitEntry, TimerWaitEntry, WorkerWaitEntry } from './waits.ts';
+import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, SubagentWaitEntry, TaskWaitEntry, TimerWaitEntry } from './waits.ts';
 
 /**
  * Typed test data for waits (hearsay-tools/squawk#4143): the wait enum constants and the `make*Wait`
@@ -37,9 +37,9 @@ export const WAIT_KIND = {
   pr: prWaitEntrySchema.shape.kind.value,
   timer: timerWaitEntrySchema.shape.kind.value,
   human: humanWaitEntrySchema.shape.kind.value,
-  worker: workerWaitEntrySchema.shape.kind.value,
+  task: taskWaitEntrySchema.shape.kind.value,
+  request: requestWaitEntrySchema.shape.kind.value,
   process: processWaitEntrySchema.shape.kind.value,
-  peer: peerWaitEntrySchema.shape.kind.value,
   subagent: subagentWaitEntrySchema.shape.kind.value,
 } as const;
 // A native subagent's status inside a subagent wait (hearsay-tools/cezarion#2431).
@@ -103,26 +103,35 @@ export function makeHumanWait(over: Partial<HumanWaitEntry> = {}): HumanWaitEntr
   };
 }
 
-/** The agent's open wait on one worker. */
-export function makeWorkerWait(over: Partial<WorkerWaitEntry> = {}): WorkerWaitEntry {
+/** The agent's open supervised task wait on one worker. */
+export function makeTaskWait(over: Partial<TaskWaitEntry> = {}): TaskWaitEntry {
+  const relation = over.relation ?? 'supervised';
   return {
     ...waitBase(),
-    kind: WAIT_KIND.worker,
-    via: WAIT_VIA['cez-worker-wait'],
+    kind: WAIT_KIND.task,
+    via: relation === 'peer' ? WAIT_VIA.cezar_wait : WAIT_VIA['cez-worker-wait'],
     deadline: LATER,
     timeoutSeconds: 600,
-    workerIds: [uuid()],
+    ids: [uuid()],
+    mode: 'any',
+    for: relation === 'peer' ? ['message', 'settled'] : ['settled'],
+    relation,
     revisions: [],
     outcomes: [],
     ...over,
   };
 }
 
-/** The agent's open wait on the replies to one request, which a worker wait names instead of workers. */
-export function makeWorkerRequestWait(over: Partial<WorkerWaitEntry> = {}): WorkerWaitEntry {
+/** The agent's open supervised task wait on one worker (convenience alias for supervised `makeTaskWait`). */
+export function makeWorkerWait(over: Partial<TaskWaitEntry> = {}): TaskWaitEntry {
+  return makeTaskWait({ relation: 'supervised', ...over });
+}
+
+/** The agent's open wait on the replies to one request. */
+export function makeRequestWait(over: Partial<RequestWaitEntry> = {}): RequestWaitEntry {
   return {
     ...waitBase(),
-    kind: WAIT_KIND.worker,
+    kind: WAIT_KIND.request,
     via: WAIT_VIA['cez-worker-wait'],
     deadline: LATER,
     timeoutSeconds: 600,
@@ -130,6 +139,11 @@ export function makeWorkerRequestWait(over: Partial<WorkerWaitEntry> = {}): Work
     requestOutcomes: [],
     ...over,
   };
+}
+
+/** Convenience alias for `makeRequestWait`. */
+export function makeWorkerRequestWait(over: Partial<RequestWaitEntry> = {}): RequestWaitEntry {
+  return makeRequestWait(over);
 }
 
 /** The agent's open wait on a background process. */
@@ -146,16 +160,8 @@ export function makeProcessWait(over: Partial<ProcessWaitEntry> = {}): ProcessWa
 }
 
 /** The agent's open wait on one named peer task (hearsay-tools/cezarion#1995). */
-export function makePeerWait(over: Partial<PeerWaitEntry> = {}): PeerWaitEntry {
-  return {
-    ...waitBase(),
-    kind: WAIT_KIND.peer,
-    via: WAIT_VIA.cezar_wait,
-    deadline: LATER,
-    timeoutSeconds: 600,
-    peerIds: [uuid()],
-    ...over,
-  };
+export function makePeerWait(over: Partial<TaskWaitEntry> = {}): TaskWaitEntry {
+  return makeTaskWait({ relation: 'peer', ...over });
 }
 
 /** Squawk's open wait on one running native subagent (hearsay-tools/cezarion#2431). */

@@ -23,6 +23,7 @@ export const { describeWaitParity } = waitPartDescribers('refusal', refusalCells
 
 /** Seed an accepted peer obligation without an unread input: the native turn tests the gate. */
 function seedCompletionRequest(senderRunId: string, recipientRunId: string) {
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const request = { id: randomUUID(), senderRunId, recipientRunId, kind: 'request' as const, relationship: 'peer' as const,
     text: 'Please check the result', createdAt: new Date().toISOString(), deadline: new Date(Date.now() + 600_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
   store.commitConversation(senderRunId, { messages: [request], outcomes: [] });

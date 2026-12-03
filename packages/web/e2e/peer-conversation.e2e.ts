@@ -24,6 +24,7 @@ const self = '11111111-1111-4111-8111-111111111111'
 const schemaPeer = '22222222-2222-4222-8222-222222222222'
 const deletedPeer = '33333333-3333-4333-8333-333333333333'
 const envelope = { state: 'accepted', requestHash: 'a'.repeat(64), relationship: 'peer' }
+// oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
 const request = { ...envelope, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', senderRunId: self, recipientRunId: schemaPeer, kind: 'request', text: 'Is the schema frozen?', createdAt: '2026-10-28T12:00:00Z' }
 const reply = { ...envelope, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', senderRunId: schemaPeer, recipientRunId: self, kind: 'reply', requestId: request.id, text: 'Frozen since Monday.', createdAt: '2026-10-28T12:02:00Z' }
 const toDeleted = { ...request, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', recipientRunId: deletedPeer, text: 'Are you still there?', createdAt: '2026-10-28T12:04:00Z' }

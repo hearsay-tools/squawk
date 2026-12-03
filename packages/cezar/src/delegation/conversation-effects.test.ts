@@ -29,6 +29,7 @@ describe('committed message effects', () => {
   for (const retry of [false, true]) {
     it.each(['projection', 'reconcile', 'delivery'] as const)(`returns the committed receipt after %s fails on ${retry ? 'an exact retry' : 'a fresh send'}`, async step => {
       const recipientRunId = await worker();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       const request = { id: randomUUID(), recipientRunId, kind: 'request' as const, text: 'Question', timeoutSeconds: 600 };
       if (retry) {
         // Leave a committed message without projections, as a failed first repair would.
@@ -59,6 +60,7 @@ describe('committed message effects', () => {
     const recipientRunId = await worker();
     setRunStatus(f.store, recipientRunId, RUN_STATUS.review);
     const fault = faultAt('reconcile');
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), recipientRunId, kind: 'request' as const, text: 'Question', timeoutSeconds: 600 };
     const refused = await f.service.send(f.caller, request);
     expect(refused).toMatchObject({ effect: 'refused', delivery: 'not-delivered', message: { state: 'continuation-required' } });
@@ -70,6 +72,7 @@ describe('committed message effects', () => {
 
   it('reports committed delivery after a delivery callback writes its acknowledgement then throws', async () => {
     const recipientRunId = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), recipientRunId, kind: 'request' as const, text: 'Question', timeoutSeconds: 600 };
     const at = new Date().toISOString();
     const delivery = vi.mocked(f.manager.deliverConversationInput).mockImplementation(() => {
@@ -85,6 +88,7 @@ describe('committed message effects', () => {
 
   it('returns the committed reply outcome when wait reconciliation fails', async () => {
     const workerId = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: workerId, kind: 'request', text: 'Question', timeoutSeconds: 600 });
     const caller = f.credentials.authenticate(f.credentials.issue('project', workerId, randomUUID()))!;
     faultAt('reconcile');
@@ -99,6 +103,7 @@ describe('committed message effects', () => {
   it('propagates a precommit failure without accepting a message', async () => {
     const recipientRunId = await worker();
     vi.spyOn(runPersistence(f.store), 'persist').mockImplementationOnce(() => { throw Error('disk unavailable'); });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await expect(f.service.send(f.caller, { id: randomUUID(), recipientRunId, kind: 'request', text: 'Question', timeoutSeconds: 600 })).rejects.toThrow('disk unavailable');
     expect(f.store.getRun(f.parent.id)?.delegation).not.toHaveProperty('conversation');
     expect(f.store.getRun(recipientRunId)?.agentInputs ?? []).toEqual([]);
@@ -107,6 +112,7 @@ describe('committed message effects', () => {
 
   it('gives executable follow-up and new-request commands for an outgoing reply', async () => {
     const recipientRunId = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), recipientRunId, kind: 'request' as const, text: 'Question', timeoutSeconds: 600 };
     await f.service.send(f.caller, request);
     const reply = { ...request, id: randomUUID(), kind: 'reply' as const, requestId: request.id };

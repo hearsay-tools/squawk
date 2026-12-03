@@ -65,6 +65,7 @@ describe('completion refusal through a live runner', () => {
   function blockCompletion(id: string) {
     const peer = f.store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', steps: [] });
     f.store.commitConversation(id, { messages: [{ id: randomUUID(), senderRunId: id, recipientRunId: peer.id,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', relationship: 'peer', text: 'Check', createdAt: new Date().toISOString(),
       deadline: new Date(Date.now() + 600_000).toISOString(), state: 'accepted', requestHash: 'a'.repeat(64),
     }], outcomes: [] });

@@ -40,6 +40,7 @@ export function makeWorker(parent: RunRecord, over: Partial<RunRecord> = {}): Ru
 /** An accepted request in `ledger`'s conversation, with no outcome. */
 export function addRequest(ledger: RunRecord, sender: RunRecord, recipient: RunRecord, over: Partial<ConversationMessage> = {}): ConversationMessage {
   const message: ConversationMessage = {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     id: randomUUID(), senderRunId: sender.id, recipientRunId: recipient.id, kind: 'request', text: 'Which branch?',
     createdAt: iso(-5_000), requestHash: 'a'.repeat(64), state: 'accepted', ...over,
   };

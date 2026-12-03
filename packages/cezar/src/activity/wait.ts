@@ -1,4 +1,4 @@
-import type { ActivityPrProgress, ActivityWait, ConversationMessage, Wait, WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { ActivityPrProgress, ActivityWait, ConversationMessage, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { ACTIVITY_TEXT_MAX } from '@open-mercato/cezar-contract/activity';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { asksQuestion, computeWaitingOn, workerWaitTargets } from '@open-mercato/cezar-contract/waiting-on';
@@ -29,11 +29,16 @@ export function activityWait(run: RunRecord, findMessage: (id: string) => Conver
     case undefined: return undefined;
     case 'human': return humanWait(run);
     case 'usage-limit': return { kind: 'usage-limit', detail: { resumeAt: waitingOn.at } };
-    case 'workers': return workersWait(openOf(run, 'worker'), waitingOn.count, waitingOn.replies === true, findMessage);
+    case 'workers': return workersWait(
+      [...openOf(run, 'task').filter((wait) => wait.relation === 'supervised'), ...openOf(run, 'request')],
+      waitingOn.count,
+      waitingOn.replies === true,
+      findMessage,
+    );
     case 'peers': {
-      const entries = openOf(run, 'peer');
+      const entries = openOf(run, 'task').filter((wait) => wait.relation === 'peer');
       return { kind: 'peers', since: earliest(entries.map((entry) => entry.registeredAt))!, deadline: earliest(entries.map((entry) => entry.deadline))!,
-        detail: { peerRunIds: [...new Set(entries.flatMap((entry) => entry.peerIds))] } };
+        detail: { peerRunIds: [...new Set(entries.flatMap((entry) => entry.ids))] } };
     }
     case 'subagents': {
       const entries = openOf(run, 'subagent');
@@ -82,15 +87,16 @@ function humanWait(run: RunRecord): ActivityWait {
   };
 }
 
-/** Completion and reply waits, both kind `worker`. `owed` is `computeWaitingOn`'s count; the bar
- *  counts the same targets, each worker or request once however many entries name it
- *  (hearsay-tools/cezarion#2588). A mode is shown only for one entry. */
-function workersWait(entries: readonly WorkerWaitEntry[], owed: number, replies: boolean, findMessage: (id: string) => ConversationMessage | undefined): ActivityWait {
+/** Completion and reply waits: supervised `task` waits and `request` waits. `owed` is
+ *  `computeWaitingOn`'s count; the bar counts the same targets, each worker or request once
+ *  however many entries name it (hearsay-tools/cezarion#2588). A mode is shown only for one entry. */
+function workersWait(entries: readonly (TaskWaitEntry | RequestWaitEntry)[], owed: number, replies: boolean, findMessage: (id: string) => ConversationMessage | undefined): ActivityWait {
   const total = new Set(entries.flatMap((entry) => workerWaitTargets(entry).map((target) => target.key))).size;
   const recipientRunIds = new Set<string>();
   for (const entry of entries) {
-    const answered = new Set(entry.requestOutcomes?.map((outcome) => outcome.requestId));
-    for (const id of entry.requestIds ?? []) {
+    if (entry.kind !== 'request') continue;
+    const answered = new Set(entry.requestOutcomes.map((outcome) => outcome.requestId));
+    for (const id of entry.requestIds) {
       const recipient = findMessage(id)?.recipientRunId;
       if (!answered.has(id) && recipient !== undefined) recipientRunIds.add(recipient);
     }

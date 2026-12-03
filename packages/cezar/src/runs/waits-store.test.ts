@@ -476,13 +476,13 @@ describe('upgrade-on-read of agent worker waits', () => {
     id, parentRunId: RUN_ID, source: 'lifecycle', text: 'Worker wait', createdAt: iso(-1_000), ...overrides,
   });
 
-  it('upgrades a registered or parked wait into an open worker entry', () => {
+  it('upgrades a registered or parked wait into an open task entry', () => {
     for (const phase of ['registered', 'parked']) {
       const run = parseOne(rootRow({ wait: legacyWait({ phase }) }));
       expect(run.waits).toEqual([{
-        id: WAIT_ID, kind: WAIT_KIND.worker, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], phase: WAIT_PHASE.open, turnId: 'upgraded',
+        id: WAIT_ID, kind: WAIT_KIND.task, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], phase: WAIT_PHASE.open, turnId: 'upgraded',
         registeredAt: iso(-60_000), deadline: iso(540_000), timeoutSeconds: 600, mode: 'any',
-        workerIds: [WORKER], revisions: [{ workerId: WORKER, revision: 2 }], outcomes: [],
+        ids: [WORKER], for: ['settled'], relation: 'supervised', revisions: [{ taskId: WORKER, revision: 2 }], outcomes: [],
       }]);
       expect(run.delegation).not.toHaveProperty('wait');
       expect(run.status).toBe('waiting');
@@ -492,7 +492,7 @@ describe('upgrade-on-read of agent worker waits', () => {
   it('upgrades a request wait into a requestIds entry', () => {
     const requestOutcomes = [{ requestId: REQUEST, status: 'replied', observedAt: iso(-1_000) }];
     const run = parseOne(rootRow({ wait: legacyWait({ workerIds: [], requestIds: [REQUEST], requestOutcomes, revisions: undefined }) }));
-    expect(run.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.worker, phase: WAIT_PHASE.open, requestIds: [REQUEST], requestOutcomes })]);
+    expect(run.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.request, phase: WAIT_PHASE.open, requestIds: [REQUEST], requestOutcomes })]);
     expect(run.waits![0]).not.toHaveProperty('workerIds');
     expect(run.waits![0]).not.toHaveProperty('revisions');
     expect(run.lastWaitsError).toBeUndefined();
@@ -527,7 +527,7 @@ describe('upgrade-on-read of agent worker waits', () => {
     for (const reason of ['outcome', 'timeout'] as const) {
       const run = parseOne(rootRow({ wait: legacyWait({ phase: 'wake-pending', reason, wakeId: WAKE_ID, outcomes: reason === 'outcome' ? [outcome] : [] }) },
         { agentInputs: [wakeInput(WAKE_ID)] }));
-      expect(run.waits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.worker, phase: WAIT_PHASE.resolved, result: { reason }, wakeInputId: WAKE_ID })]);
+      expect(run.waits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.task, phase: WAIT_PHASE.resolved, result: { reason }, wakeInputId: WAKE_ID })]);
       expect(run.waits![0]!.resolvedAt).toBeDefined();
       expect(run.agentInputs).toEqual([wakeInput(WAKE_ID)]);
     }
@@ -562,14 +562,14 @@ describe('upgrade-on-read of agent worker waits', () => {
     const run = parseOne(rootRow({ wait: legacyWait({ phase: 'wake-pending', reason: 'outcome', wakeId: WAKE_ID, outcomes: [outcome] }) },
       { agentInputs: [wakeInput(WAKE_ID, { deliveredAt })] }));
     expect(run.waits).toBeUndefined();
-    expect(run.lastWaits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.worker, phase: WAIT_PHASE.delivered, deliveredAt, result: { reason: 'outcome' } })]);
+    expect(run.lastWaits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.task, phase: WAIT_PHASE.delivered, deliveredAt, result: { reason: 'outcome' } })]);
   });
 
   it('upgrades wake-pending cancelled into lastWaits as cancelled and leaves its undelivered wake input queued', () => {
     const run = parseOne(rootRow({ wait: legacyWait({ phase: 'wake-pending', reason: 'cancelled', wakeId: WAKE_ID }) },
       { agentInputs: [wakeInput(WAKE_ID)] }));
     expect(run.waits).toBeUndefined();
-    expect(run.lastWaits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.worker, phase: WAIT_PHASE.cancelled, cancelledAt: iso(540_000) })]);
+    expect(run.lastWaits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.task, phase: WAIT_PHASE.cancelled, cancelledAt: iso(540_000) })]);
     expect(run.lastWaits![0]).not.toHaveProperty('result');
     expect(run.agentInputs).toEqual([wakeInput(WAKE_ID)]);
   });
@@ -602,7 +602,7 @@ describe('upgrade-on-read of agent worker waits', () => {
     const deliveredAt = iso(-500);
     const delivered = parseOne(rootRow({ lastWait: legacyWait({ phase: 'wake-pending', reason: 'outcome', wakeId: WAKE_ID, outcomes: [outcome] }) },
       { status: RUN_STATUS.done, agentInputs: [wakeInput(WAKE_ID, { deliveredAt })] }));
-    expect(delivered.lastWaits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.worker, phase: WAIT_PHASE.delivered, deliveredAt })]);
+    expect(delivered.lastWaits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.task, phase: WAIT_PHASE.delivered, deliveredAt })]);
     expect(delivered.delegation).not.toHaveProperty('lastWait');
     for (const agentInputs of [[wakeInput(WAKE_ID)], undefined]) {
       const run = parseOne(rootRow({ lastWait: legacyWait({ phase: 'wake-pending', reason: 'timeout', wakeId: WAKE_ID }) }, { status: RUN_STATUS.done, ...(agentInputs ? { agentInputs } : {}) }));
@@ -610,14 +610,14 @@ describe('upgrade-on-read of agent worker waits', () => {
     }
   });
 
-  it('upgrades a parked completion wait into a Squawk worker entry and drops completion', () => {
+  it('upgrades a parked completion wait into a Squawk task entry and drops completion', () => {
     const wait = legacyWait({ mode: 'all', deadline: iso(600_000), workerIds: [WORKER, REQUEST], revisions: undefined });
     const row = rootRow({ wait, completion: { phase: 'waiting', waitId: WAIT_ID } });
     const run = parseOne(row);
     expect(run.waits).toEqual([{
-      id: WAIT_ID, kind: WAIT_KIND.worker, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.open, turnId: 'upgraded',
+      id: WAIT_ID, kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.open, turnId: 'upgraded',
       registeredAt: iso(0), deadline: iso(600_000), timeoutSeconds: 600, mode: 'all',
-      workerIds: [WORKER, REQUEST], revisions: [], outcomes: [],
+      ids: [WORKER, REQUEST], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [],
     }]);
     expect(run.delegation).not.toHaveProperty('wait');
     expect(run.delegation).not.toHaveProperty('lastWait');
@@ -628,7 +628,7 @@ describe('upgrade-on-read of agent worker waits', () => {
     const other = '66666666-6666-4666-8666-666666666666';
     const both = parseOne(rootRow({ wait, lastWait: legacyWait({ id: other, phase: 'wake-pending', reason: 'outcome', wakeId: other, outcomes: [outcome] }), completion: { phase: 'waiting', waitId: WAIT_ID } }));
     expect(both.waits).toEqual([expect.objectContaining({ id: WAIT_ID, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion })]);
-    expect(both.lastWaits).toEqual([expect.objectContaining({ id: other, kind: WAIT_KIND.worker, source: WAIT_SOURCE.agent })]);
+    expect(both.lastWaits).toEqual([expect.objectContaining({ id: other, kind: WAIT_KIND.task, source: WAIT_SOURCE.agent })]);
     // A completion marker with no wait behind it is only dropped.
     const bare = parseOne(rootRow({ completion: { phase: 'attention' } }));
     expect(bare.delegation).not.toHaveProperty('completion');
@@ -652,8 +652,8 @@ describe('upgrade-on-read of agent worker waits', () => {
   it('restart keeps a deadline-less completion wait and wakes on settlement', () => {
     const directory = mkdtempSync(join(tmpdir(), 'cez-waits-completion-'));
     const entry = {
-      id: WAIT_ID, kind: WAIT_KIND.worker, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.open, turnId: 'turn',
-      registeredAt: iso(0), mode: 'all' as const, workerIds: [WORKER], revisions: [], outcomes: [],
+      id: WAIT_ID, kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.open, turnId: 'turn',
+      registeredAt: iso(0), mode: 'all' as const, ids: [WORKER], for: ['settled' as const], relation: 'supervised' as const, revisions: [], outcomes: [],
     };
     seedRuns(directory, [rootRow({}, { waits: [entry] })]);
     let store = openTestRunStore(directory, { keepLive: true });
@@ -685,7 +685,7 @@ describe('upgrade-on-read of agent worker waits', () => {
         wait: legacyWait({ workerIds: [], requestIds: [REQUEST], requestOutcomes: [], revisions: undefined }),
       },
     }));
-    expect(run.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.worker, requestIds: [REQUEST], phase: WAIT_PHASE.open })]);
+    expect(run.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.request, requestIds: [REQUEST], phase: WAIT_PHASE.open })]);
     expect(run.delegation).not.toHaveProperty('wait');
   });
 
@@ -695,14 +695,14 @@ describe('upgrade-on-read of agent worker waits', () => {
       seedRuns(directory, [rootRow({ wait: legacyWait() })]);
       const store = openTestRunStore(directory, { keepLive: true });
       try {
-        expect(store.getRun(RUN_ID)!.waits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.worker, phase: WAIT_PHASE.open })]);
+        expect(store.getRun(RUN_ID)!.waits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.task, phase: WAIT_PHASE.open })]);
         store.persistence.flush();
       } finally {
         store.close();
       }
       const [stored] = readPersistedRuns(directory);
       expect((stored.delegation as Record<string, unknown>)).not.toHaveProperty('wait');
-      expect(stored.waits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: WAIT_KIND.worker })]);
+      expect(stored.waits).toEqual([expect.objectContaining({ id: WAIT_ID, kind: 'worker' })]);
       const again = openTestRunStore(directory, { keepLive: true });
       try {
         expect(again.getRun(RUN_ID)!.waits).toEqual([expect.objectContaining({ id: WAIT_ID })]);

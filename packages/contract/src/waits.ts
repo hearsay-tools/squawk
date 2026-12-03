@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { askContextSchema, askRequestSchema } from './ask-schema.ts';
+import { ATTENTION_BUCKETS } from './attention.ts';
 import { ciPrIdentitySchema, ciWaitErrorCodeSchema, ciWaitResultSchema, prWaitChecksSchema, prWaitUntilSchema } from './ci-wait.ts';
 import { listsWorkers, peerWaitResultSchema, refinePeerWaitResult, workerIdsSchema } from './delegation.ts';
-import { workerOutcomeSchema, workerWaitModeSchema } from './worker-outcome.ts';
-import type { PeerWaitView, WorkerCompletionWait, WorkerWait } from './delegation.ts';
+import { runStatusSchema } from './run-status.ts';
+import { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from './worker-outcome.ts';
+import type { PeerWaitResult, PeerWaitView, WorkerCompletionWait, WorkerWait } from './delegation.ts';
 import { requestOutcomeSchema } from './conversations.ts';
 import type { RunRecord } from './runs.ts';
 import { isUsageLimitHold, usageLimitHoldOf } from './usage-limit-hold.ts';
@@ -182,16 +184,138 @@ export const humanWaitEntrySchema = z.object({
 }).strict();
 export type HumanWaitEntry = z.infer<typeof humanWaitEntrySchema>;
 
+export const attentionBucketSchema = z.enum(ATTENTION_BUCKETS);
+
+export const taskWaitForSchema = z.enum(['settled', 'attention', 'message']);
+export type TaskWaitFor = z.infer<typeof taskWaitForSchema>;
+
+export const taskWaitRelationSchema = z.enum(['supervised', 'peer']);
+export type TaskWaitRelation = z.infer<typeof taskWaitRelationSchema>;
+
+export const taskWaitOutcomeSchema = z.object({
+  taskId: z.uuid(),
+  revision: z.number().int().nonnegative(),
+  reason: z.enum(['settled', 'attention', 'message', 'deleted']),
+  relation: taskWaitRelationSchema,
+  status: runStatusSchema.optional(),
+  attention: attentionBucketSchema.optional(),
+  messageId: z.uuid().optional(),
+  observedAt: z.iso.datetime(),
+  summary: z.string().max(4_000).optional(),
+}).strict();
+export type TaskWaitOutcome = z.infer<typeof taskWaitOutcomeSchema>;
+
+function checkCompletionDeadline(
+  wait: { source: 'agent' | 'cezar'; via: WaitVia; deadline?: string | undefined; timeoutSeconds?: number | undefined },
+  kindLabel: string,
+  ctx: z.RefinementCtx,
+): void {
+  const hasDeadline = wait.deadline !== undefined;
+  const hasTimeout = wait.timeoutSeconds !== undefined;
+  const completionWait = wait.source === 'cezar' && wait.via === 'completion';
+  if (!completionWait) {
+    if (!hasDeadline) ctx.addIssue({ code: 'custom', message: `a ${kindLabel} wait requires a deadline`, path: ['deadline'] });
+    if (!hasTimeout) ctx.addIssue({ code: 'custom', message: `a ${kindLabel} wait requires timeoutSeconds`, path: ['timeoutSeconds'] });
+  } else if (hasDeadline !== hasTimeout) {
+    ctx.addIssue({ code: 'custom', message: `a cezar completion ${kindLabel} wait takes deadline and timeoutSeconds together or neither`, path: [hasDeadline ? 'timeoutSeconds' : 'deadline'] });
+  }
+}
+
 /**
- * Workers' outcomes, or replies to requests the run sent (hearsay-tools/cezarion#1235). The
- * target is exactly one of `workerIds` (with `revisions` and `outcomes`) and `requestIds` (with
- * `requestOutcomes`); every outcome is the first observation, durable once recorded. Unlike a
- * CI wait it has no `generation`: a worker's identity is its id. `result.reason` is why it
- * resolved; `cancelled` is a phase, and a message no longer ends a wait.
- * `wakeInputId` is an upgraded row's already-queued wake input, delivered once instead of the
- * list's `input.id === wait.id` convention.
+ * Unified task wait (E3, spec `2026-12-02-task-waits.md` Decision 2): waits on 1..32 supervised
+ * or peer tasks for any non-empty subset of `settled`, `attention`, and `message` (peer only).
+ * Persisted to schema 16 via `runs/task-wait-codec.ts` as `worker`/`peer` + `taskWaitExtras`.
  */
-export const workerWaitEntrySchema = z.object({
+export const taskWaitEntrySchema = z.object({
+  ...waitBaseShape,
+  kind: z.literal('task'),
+  // Omitted only on source: 'cezar', via: 'completion' (Squawk's completion wait).
+  deadline: z.iso.datetime().optional(),
+  timeoutSeconds: z.number().int().min(1).max(PEER_WAIT_MAX_SECONDS).optional(),
+  ids: workerIdsSchema,
+  mode: workerWaitModeSchema,
+  /** Sorted unique non-empty subset: ['settled'], ['message', 'settled'], ['attention', 'settled']. */
+  for: z.array(taskWaitForSchema).min(1).max(3),
+  /** Caller-to-target relation checked at registration (governs wake charging and WaitingOn). */
+  relation: taskWaitRelationSchema,
+  revisions: z.array(z.object({ taskId: z.uuid(), revision: z.number().int().nonnegative() }).strict()).max(32),
+  outcomes: z.array(taskWaitOutcomeSchema).max(32),
+  result: z.object({ reason: z.enum(['outcome', 'timeout']) }).strict().optional(),
+  wakeInputId: z.uuid().optional(),
+}).strict().superRefine((wait, ctx) => {
+  checkCompletionDeadline(wait, 'task', ctx);
+  if (wait.mode === 'one' && wait.ids.length !== 1) {
+    ctx.addIssue({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
+  }
+  if (new Set(wait.for).size !== wait.for.length) {
+    ctx.addIssue({ code: 'custom', message: 'for entries must be unique', path: ['for'] });
+  }
+  if (wait.relation === 'supervised' && wait.for.includes('message')) {
+    ctx.addIssue({ code: 'custom', message: 'supervised task waits cannot wait for message', path: ['for'] });
+  }
+});
+export type TaskWaitEntry = z.infer<typeof taskWaitEntrySchema>;
+export type DeadlinedTaskWaitEntry = TaskWaitEntry & { deadline: string };
+export const hasTaskDeadline = (entry: TaskWaitEntry): entry is DeadlinedTaskWaitEntry => entry.deadline !== undefined;
+
+/**
+ * Replies to requests the run sent (E3, split from `worker` into its own wait kind owned by
+ * delegation/conversations). Persisted to schema 16 via `runs/task-wait-codec.ts`.
+ */
+export const requestWaitEntrySchema = z.object({
+  ...waitBaseShape,
+  kind: z.literal('request'),
+  // Omitted only on source: 'cezar', via: 'completion' (Squawk's completion wait).
+  deadline: z.iso.datetime().optional(),
+  timeoutSeconds: z.number().int().min(1).max(PEER_WAIT_MAX_SECONDS).optional(),
+  mode: workerWaitModeSchema.optional(),
+  requestIds: workerIdsSchema,
+  requestOutcomes: z.array(requestOutcomeSchema).max(32),
+  result: z.object({ reason: z.enum(['outcome', 'timeout']) }).strict().optional(),
+  wakeInputId: z.uuid().optional(),
+}).strict().superRefine((wait, ctx) => {
+  checkCompletionDeadline(wait, 'request', ctx);
+  if (wait.mode === 'one' && wait.requestIds.length !== 1) {
+    ctx.addIssue({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
+  }
+});
+export type RequestWaitEntry = z.infer<typeof requestWaitEntrySchema>;
+export type DeadlinedRequestWaitEntry = RequestWaitEntry & { deadline: string };
+export const hasRequestDeadline = (entry: RequestWaitEntry): entry is DeadlinedRequestWaitEntry => entry.deadline !== undefined;
+
+/**
+ * One E3-only extra stored beside schema-16 on-disk `worker`/`peer` entries (Decision 4).
+ * Keyed by `location` (`wait` + `waitId`, or `receipt` + `operationId`); `basis` detects a stale
+ * extra written before a schema-16 binary mutated the on-disk entry.
+ */
+export const taskWaitExtraSchema = z.object({
+  waitId: z.uuid(),
+  location: z.enum(['wait', 'receipt']),
+  /** Required when `location` is `receipt`: the receipt's `operationId` (`waitRegistrations[].operationId`). */
+  operationId: z.string().min(1).optional(),
+  /** SHA-256 of the canonical JSON of the on-disk worker/peer entry this extra was written with. */
+  basis: z.string().regex(/^[0-9a-f]{64}$/),
+  for: z.array(taskWaitForSchema).min(1).max(3).optional(),
+  mode: workerWaitModeSchema.optional(),
+  revisions: z.array(z.object({ taskId: z.uuid(), revision: z.number().int().nonnegative() }).strict()).max(32).optional(),
+  outcomes: z.array(taskWaitOutcomeSchema).max(32).optional(),
+  wakeInputId: z.uuid().optional(),
+}).strict().superRefine((extra, ctx) => {
+  if (extra.location === 'receipt' && extra.operationId === undefined) {
+    ctx.addIssue({ code: 'custom', message: 'operationId is required when location is receipt', path: ['operationId'] });
+  }
+  if (extra.location === 'wait' && extra.operationId !== undefined) {
+    ctx.addIssue({ code: 'custom', message: 'operationId is not allowed when location is wait', path: ['operationId'] });
+  }
+});
+export type TaskWaitExtra = z.infer<typeof taskWaitExtraSchema>;
+
+/**
+ * Schema-16 on-disk `worker` wait shape, retained for the store boundary codec
+ * (`runs/task-wait-codec.ts`) so `runs.db` stays at schema version 16 across upgrades and
+ * downgrades (Decision 4). Never appears in decoded in-memory `Wait` lists.
+ */
+export const storedWorkerWaitEntrySchema = z.object({
   ...waitBaseShape,
   kind: z.literal('worker'),
   // Squawk's completion wait has neither: it ends when its workers settle (hearsay-tools/cezarion#1301).
@@ -232,22 +356,17 @@ export const workerWaitEntrySchema = z.object({
     if (wait[key] !== undefined) ctx.addIssue({ code: 'custom', message: `${key} does not go with ${byWorker ? 'workerIds' : 'requestIds'}`, path: [key] });
   }
 });
-export type WorkerWaitEntry = z.infer<typeof workerWaitEntrySchema>;
-/** An entry the legacy `WorkerWait` shape can render: its deadline is required there. Squawk's
- *  deadline-less completion wait is not one (hearsay-tools/cezarion#1301). */
-export type DeadlinedWorkerWaitEntry = WorkerWaitEntry & { deadline: string };
-export const hasWorkerDeadline = (entry: WorkerWaitEntry): entry is DeadlinedWorkerWaitEntry => entry.deadline !== undefined;
+export type StoredWorkerWaitEntry = z.infer<typeof storedWorkerWaitEntrySchema>;
 
 /** Why a peer wait resolved (hearsay-tools/cezarion#1995): `delegation.ts` defines the union, which
  *  the CLI view shares. */
 export { peerWaitResultSchema, type PeerWaitResult } from './delegation.ts';
 
 /**
- * Named peer root tasks (hearsay-tools/cezarion#1995, spec `2026-10-27-task-communication-protocol`
- * § 7). It is the one wait a message closes, and only a message from a peer it names; human and
- * family messages wake the run and leave it open. It always has a deadline, its liveness bound.
+ * Schema-16 on-disk `peer` wait shape, retained for the store boundary codec
+ * (`runs/task-wait-codec.ts`). Never appears in decoded in-memory `Wait` lists.
  */
-export const peerWaitEntrySchema = z.object({
+export const storedPeerWaitEntrySchema = z.object({
   ...waitBaseShape,
   kind: z.literal('peer'),
   deadline: z.iso.datetime(),
@@ -255,11 +374,24 @@ export const peerWaitEntrySchema = z.object({
   peerIds: workerIdsSchema,
   result: peerWaitResultSchema.optional(),
 }).strict().superRefine(refinePeerWaitResult);
-export type PeerWaitEntry = z.infer<typeof peerWaitEntrySchema>;
+export type StoredPeerWaitEntry = z.infer<typeof storedPeerWaitEntrySchema>;
 
-/** A peer wait as `cez message wait --peer` and `cez message cancel-wait` answer it. */
-export function peerWaitView(entry: PeerWaitEntry): PeerWaitView {
-  return { id: entry.id, peerIds: entry.peerIds, deadline: entry.deadline, phase: entry.phase, ...(entry.result ? { result: entry.result } : {}) };
+/** Project a peer `task` wait's settled outcome onto the schema-16 `PeerWaitResult` shape. */
+export function peerResultFromTaskWait(entry: Pick<TaskWaitEntry, 'phase' | 'result' | 'outcomes'>): PeerWaitResult | undefined {
+  if (entry.phase !== 'resolved' && entry.phase !== 'delivered') return undefined;
+  if (entry.result?.reason === 'timeout') return { reason: 'timeout' };
+  const first = entry.outcomes[0];
+  if (first?.reason === 'message' && first.messageId !== undefined) {
+    return { reason: 'message', peerRunId: first.taskId, messageId: first.messageId };
+  }
+  if (first) return { reason: 'settled', peerRunId: first.taskId };
+  return { reason: 'timeout' };
+}
+
+/** A peer `task` wait as `hsq message wait --peer` and `hsq message cancel-wait` answer it. */
+export function peerWaitView(entry: DeadlinedTaskWaitEntry): PeerWaitView {
+  const result = peerResultFromTaskWait(entry);
+  return { id: entry.id, peerIds: entry.ids, deadline: entry.deadline, phase: entry.phase, ...(result ? { result } : {}) };
 }
 
 /** One native subagent a subagent wait follows: the runner's id for its root task item, and its
@@ -311,16 +443,25 @@ export const pluginWaitEntrySchema = z.object({
 }).strict();
 export type PluginWaitEntry = z.infer<typeof pluginWaitEntrySchema>;
 
-export const waitSchema = z.discriminatedUnion('kind', [prWaitEntrySchema, timerWaitEntrySchema, humanWaitEntrySchema, workerWaitEntrySchema, processWaitEntrySchema, peerWaitEntrySchema, subagentWaitEntrySchema, pluginWaitEntrySchema]);
+export const waitSchema = z.discriminatedUnion('kind', [
+  prWaitEntrySchema,
+  timerWaitEntrySchema,
+  humanWaitEntrySchema,
+  taskWaitEntrySchema,
+  requestWaitEntrySchema,
+  processWaitEntrySchema,
+  subagentWaitEntrySchema,
+  pluginWaitEntrySchema,
+]);
 export type Wait = z.infer<typeof waitSchema>;
 
 // ---- what the tool answers share ----------------------------------------------------------
 
-/** One still-open wait as both tools list it back to the agent. A PR, timer, worker, process,
- *  peer or subagent wait carries its deadline; a human wait has none. */
+/** One still-open wait as both tools list it back to the agent. A PR, timer, task, request,
+ *  process or subagent wait carries its deadline; a human wait has none. */
 const openWaitFields = { wait_id: z.uuid(), summary: z.string().max(256) };
 export const openWaitSchema = z.discriminatedUnion('kind', [
-  z.object({ ...openWaitFields, kind: z.enum(['pr', 'timer', 'worker', 'process', 'peer', 'subagent']), deadline: z.iso.datetime() }).strict(),
+  z.object({ ...openWaitFields, kind: z.enum(['pr', 'timer', 'task', 'request', 'process', 'subagent']), deadline: z.iso.datetime() }).strict(),
   z.object({ ...openWaitFields, kind: z.literal('human') }).strict(),
   z.object({ ...openWaitFields, kind: z.literal('plugin'), pluginKind: z.string().min(1).max(64), deadline: z.iso.datetime().optional() }).strict(),
 ]);
@@ -422,45 +563,86 @@ export const waitingOnSchema = z.preprocess(
 );
 export type WaitingOn = z.infer<typeof waitingOnSchema>;
 
+/** An entry the legacy `WorkerWait` shape can render: a deadlined supervised `task` wait or a
+ *  deadlined `request` wait. Squawk's deadline-less completion wait is not one. */
+export type DeadlinedWorkerOrRequestWaitEntry =
+  | (DeadlinedTaskWaitEntry & { relation: 'supervised' })
+  | DeadlinedRequestWaitEntry;
+
+function isDeadlinedWorkerOrRequestWait(wait: Wait): wait is DeadlinedWorkerOrRequestWaitEntry {
+  return (wait.kind === 'task' && wait.relation === 'supervised' && hasTaskDeadline(wait))
+    || (wait.kind === 'request' && hasRequestDeadline(wait));
+}
+
+function terminalWorkerOutcomes(outcomes: readonly TaskWaitOutcome[]): WorkerOutcome[] {
+  return outcomes.flatMap((outcome) =>
+    outcome.status === 'review' || outcome.status === 'done' || outcome.status === 'failed' || outcome.status === 'cancelled'
+      ? [{
+          workerId: outcome.taskId,
+          status: outcome.status,
+          observedAt: outcome.observedAt,
+          revision: outcome.revision,
+          ...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
+        }]
+      : []);
+}
+
 /**
  * A run's worker wait in the old `WorkerWait` shape, for views that still show one: the newest
- * open or owed `worker` entry the agent registered (hearsay-tools/cezarion#1235). Squawk's
- * completion wait has no deadline, which that shape requires, so it is not one
+ * open or owed supervised `task` or `request` entry the agent registered (hearsay-tools/cezarion#1235).
+ * Squawk's completion wait has no deadline, which that shape requires, so it is not one
  * (hearsay-tools/cezarion#1301). An open entry reads `parked` once the run waits on it, unless a
  * pending question holds the run.
  */
 export function workerWaitView(run: Partial<Pick<RunRecord, 'status' | 'waits' | 'delegation'>>): WorkerWait | undefined {
   const delegation = run.delegation;
   if (!delegation || delegation.role === 'invalid') return undefined;
-  const entry = (run.waits ?? []).filter((wait): wait is DeadlinedWorkerWaitEntry => wait.kind === 'worker' && hasWorkerDeadline(wait) && (wait.phase === 'open' || wait.phase === 'resolved')).at(-1);
+  const entry = (run.waits ?? []).filter((wait): wait is DeadlinedWorkerOrRequestWaitEntry =>
+    isDeadlinedWorkerOrRequestWait(wait) && (wait.phase === 'open' || wait.phase === 'resolved')).at(-1);
   if (!entry) return undefined;
   const legacy = workerWaitEntryToLegacy(entry);
   return entry.phase === 'open' && run.status === 'waiting' && !asksHuman(run) ? { ...legacy, phase: 'parked' } : legacy;
 }
 
 /** The newest open or owed deadline-less completion entry, which `workerWaitView` leaves out. */
-export function completionWaitEntry(waits: readonly Wait[] | undefined, workerId?: string): WorkerWaitEntry | undefined {
-  return (waits ?? []).filter((wait): wait is WorkerWaitEntry => wait.kind === 'worker' && wait.via === 'completion' && !hasWorkerDeadline(wait) &&
-    (wait.phase === 'open' || wait.phase === 'resolved') && (workerId === undefined || !!wait.workerIds?.includes(workerId))).at(-1);
+export function completionWaitEntry(waits: readonly Wait[] | undefined, workerId?: string): TaskWaitEntry | RequestWaitEntry | undefined {
+  return (waits ?? []).filter((wait): wait is TaskWaitEntry | RequestWaitEntry => {
+    if (wait.via !== 'completion' || (wait.phase !== 'open' && wait.phase !== 'resolved')) return false;
+    if (wait.kind === 'task') return wait.relation === 'supervised' && !hasTaskDeadline(wait) && (workerId === undefined || wait.ids.includes(workerId));
+    if (wait.kind === 'request') return !hasRequestDeadline(wait) && workerId === undefined;
+    return false;
+  }).at(-1);
+}
+
+function completionWaitState(entry: TaskWaitEntry | RequestWaitEntry, run: Partial<Pick<RunRecord, 'status' | 'waits'>>) {
+  const reason: WorkerCompletionWait['reason'] = entry.phase === 'cancelled' ? 'cancelled' : entry.phase === 'open' ? undefined : entry.result?.reason;
+  const parked = entry.phase === 'open' && run.status === 'waiting' && !asksHuman(run);
+  const phase: WorkerCompletionWait['phase'] = parked ? 'parked' : entry.phase === 'open' ? 'registered' : 'wake-pending';
+  return {
+    phase,
+    ...(reason === undefined ? {} : { reason }),
+    ...(entry.mode === undefined ? {} : { mode: entry.mode }),
+    wakeId: entry.wakeInputId ?? entry.id,
+  };
 }
 
 /**
  * Squawk's completion wait as inspection and the relationships view show it, read from the list
  * like `workerWaitView` (hearsay-tools/cezarion#1301): its phases map as the legacy shape's do.
  */
-export function workerCompletionWaitProjection(entry: WorkerWaitEntry, run: Partial<Pick<RunRecord, 'status' | 'waits'>>): WorkerCompletionWait {
-  const reason = entry.phase === 'cancelled' ? 'cancelled' : entry.phase === 'open' ? undefined : entry.result?.reason;
-  const parked = entry.phase === 'open' && run.status === 'waiting' && !asksHuman(run);
+export function workerCompletionWaitProjection(entry: TaskWaitEntry | RequestWaitEntry, run: Partial<Pick<RunRecord, 'status' | 'waits'>>): WorkerCompletionWait {
+  const shared = completionWaitState(entry, run);
+  if (entry.kind === 'request') {
+    return { id: entry.id, via: 'completion', workerIds: [], outcomes: [], ...shared };
+  }
+  const revisions = (entry.revisions ?? []).map((item) => ({ workerId: item.taskId, revision: item.revision }));
   return {
     id: entry.id,
     via: 'completion',
-    workerIds: entry.workerIds ?? [],
-    ...(entry.mode === undefined ? {} : { mode: entry.mode }),
-    ...(entry.revisions?.length ? { revisions: entry.revisions } : {}),
-    ...(reason === undefined ? {} : { reason }),
-    phase: parked ? 'parked' : entry.phase === 'open' ? 'registered' : 'wake-pending',
-    outcomes: entry.outcomes ?? [],
-    wakeId: entry.wakeInputId ?? entry.id,
+    workerIds: entry.ids ?? [],
+    ...(revisions.length ? { revisions } : {}),
+    outcomes: terminalWorkerOutcomes(entry.outcomes ?? []),
+    ...shared,
   };
 }
 
@@ -473,24 +655,37 @@ export function completionWaitView(run: Partial<Pick<RunRecord, 'status' | 'wait
 }
 
 /**
- * A worker wait as `cez worker wait` and `cez worker cancel-wait` answer it: the old
- * `WorkerWait` shape, whose wire stays unchanged (hearsay-tools/cezarion#1235). Open is
- * `registered`; every settled phase is `wake-pending` and the reason says how it ended.
+ * A supervised `task` or `request` wait as `hsq worker wait`, `hsq message wait --request` and
+ * `hsq worker cancel-wait` answer it: the legacy `WorkerWait` shape, whose wire stays unchanged
+ * until E6 (hearsay-tools/cezarion#1235). Open is `registered`; every settled phase is
+ * `wake-pending` and the reason says how it ended.
  */
-export function workerWaitEntryToLegacy(entry: DeadlinedWorkerWaitEntry): WorkerWait {
+export function workerWaitEntryToLegacy(entry: DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry): WorkerWait {
   const reason = entry.phase === 'cancelled' ? 'cancelled' : entry.phase === 'open' ? undefined : entry.result?.reason;
+  if (entry.kind === 'request') {
+    return {
+      id: entry.id,
+      workerIds: [],
+      requestIds: entry.requestIds,
+      requestOutcomes: entry.requestOutcomes,
+      deadline: entry.deadline,
+      ...(entry.mode === undefined ? {} : { mode: entry.mode }),
+      ...(reason === undefined ? {} : { reason }),
+      phase: entry.phase === 'open' ? 'registered' : 'wake-pending',
+      outcomes: [],
+      wakeId: entry.wakeInputId ?? entry.id,
+    };
+  }
+  const revisions = entry.revisions.map((item) => ({ workerId: item.taskId, revision: item.revision }));
   return {
     id: entry.id,
-    workerIds: entry.workerIds ?? [],
-    ...(entry.requestIds === undefined ? {} : { requestIds: entry.requestIds }),
-    ...(entry.requestOutcomes === undefined ? {} : { requestOutcomes: entry.requestOutcomes }),
+    workerIds: entry.ids,
     deadline: entry.deadline,
-    ...(entry.mode === undefined ? {} : { mode: entry.mode }),
-    // An upgraded wait that never recorded revisions carries an empty list; the legacy shape had none.
-    ...(entry.revisions?.length ? { revisions: entry.revisions } : {}),
+    mode: entry.mode,
+    ...(revisions.length ? { revisions } : {}),
     ...(reason === undefined ? {} : { reason }),
     phase: entry.phase === 'open' ? 'registered' : 'wake-pending',
-    outcomes: entry.outcomes ?? [],
+    outcomes: terminalWorkerOutcomes(entry.outcomes),
     wakeId: entry.wakeInputId ?? entry.id,
   };
 }

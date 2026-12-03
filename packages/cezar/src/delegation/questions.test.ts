@@ -12,6 +12,7 @@ const base = { workerRunId: W, parentRunId: P, askSeq: 7, request };
 describe('parent-routed worker questions (#505)', () => {
   it('builds a schema-valid request that carries the question and no deadline', () => {
     const message = questionMessage({ ...base, now: '2026-09-24T10:00:00.000Z' });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(conversationMessageSchema.parse(message)).toMatchObject({ kind: 'request', senderRunId: W, recipientRunId: P, question: request, state: 'accepted' });
     expect(message.deadline).toBeUndefined();
   });

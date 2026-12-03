@@ -75,10 +75,12 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     manager.finish(w.id); await until(() => !manager.isActive(w.id));
     // The service's --resume path: the opening message rides continueRun, not the queue.
     const now = new Date().toISOString();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const opening: ConversationMessage = { id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, kind: 'request',
       text: 'mock:steer-tool resume with a new instruction', createdAt: now, deadline: new Date(Date.now() + 600_000).toISOString(),
       requestHash: 'a'.repeat(64), state: 'accepted', resumed: true };
     const openingInput: AgentInput = { id: opening.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: opening.text, createdAt: now,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       conversation: { senderRunId: p.id, recipientRunId: w.id, kind: 'request' } };
     const seq = store.eventLog.readEvents(w.id).at(-1)!.seq;
     expect(manager.continueRun(w.id, { text: opening.text }, true, { rootId: p.id, state: { messages: [opening], outcomes: [] }, input: openingInput }).ok).toBe(true);
@@ -238,10 +240,12 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
     await until(() => store.getRun(w.id)?.status === 'waiting');
     manager.finish(w.id); await until(() => !manager.isActive(w.id));
     const now = new Date().toISOString();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const opening: ConversationMessage = { id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, kind: 'request',
       text: 'mock:request-error resume instruction', createdAt: now, deadline: new Date(Date.now() + 600_000).toISOString(),
       requestHash: 'a'.repeat(64), state: 'accepted', resumed: true };
     const openingInput: AgentInput = { id: opening.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: opening.text, createdAt: now,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       conversation: { senderRunId: p.id, recipientRunId: w.id, kind: 'request' } };
     expect(manager.continueRun(w.id, { text: opening.text }, true, { rootId: p.id, state: { messages: [opening], outcomes: [] }, input: openingInput }).ok).toBe(true);
     await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'error'));

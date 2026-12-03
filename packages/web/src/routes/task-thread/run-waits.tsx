@@ -13,22 +13,22 @@ import type { TaskReference } from '@/lib/tasks-table'
  */
 type CiWait = Extract<Wait, { kind: 'pr' }>
 type TimerWait = Extract<Wait, { kind: 'timer' }>
-type WorkerWait = Extract<Wait, { kind: 'worker' }>
+type TaskWait = Extract<Wait, { kind: 'task' }>
+type RequestWait = Extract<Wait, { kind: 'request' }>
 type ProcessWait = Extract<Wait, { kind: 'process' }>
-type PeerWait = Extract<Wait, { kind: 'peer' }>
 type SubagentWait = Extract<Wait, { kind: 'subagent' }>
 type PluginWait = Extract<Wait, { kind: 'plugin' }>
-type ListedWait = CiWait | TimerWait | WorkerWait | ProcessWait | PeerWait | SubagentWait | PluginWait
+type ListedWait = CiWait | TimerWait | TaskWait | RequestWait | ProcessWait | SubagentWait | PluginWait
 
 /** Only these statuses can have a wait in flight; a finished run's leftovers are history. */
 const IN_FLIGHT_STATUSES: readonly ApiRun['status'][] = ['running', 'queued', 'waiting']
 
-/** The kinds listed here: CI, timer, worker, process, peer, subagent and plugin waits. Streamed records were
+/** The kinds listed here: CI, timer, task, request, process, subagent and plugin waits. Streamed records were
  *  only checked for `id`. A human wait shows as Needs you and its question card, through the pill, never
  *  in this list. */
 function renderableWaits(value: unknown): ListedWait[] {
   return Array.isArray(value)
-    ? value.filter((wait): wait is ListedWait => wait?.kind === 'pr' || wait?.kind === 'timer' || wait?.kind === 'worker' || wait?.kind === 'process' || wait?.kind === 'peer' || wait?.kind === 'subagent' || wait?.kind === 'plugin')
+    ? value.filter((wait): wait is ListedWait => wait?.kind === 'pr' || wait?.kind === 'timer' || wait?.kind === 'task' || wait?.kind === 'request' || wait?.kind === 'process' || wait?.kind === 'subagent' || wait?.kind === 'plugin')
     : []
 }
 
@@ -49,9 +49,9 @@ function owedLabel(prefix: string, run: ApiRun) {
 }
 
 
-/** A worker, peer or subagent wait shows only while open: its result is not owed in a line of its own. */
+/** A task, request or subagent wait shows only while open: its result is not owed in a line of its own. */
 function owesResult(wait: ListedWait) {
-  return wait.kind !== 'worker' && wait.kind !== 'peer' && wait.kind !== 'subagent'
+  return wait.kind !== 'task' && wait.kind !== 'request' && wait.kind !== 'subagent'
 }
 
 /** What the details would show, or undefined when there is nothing. An in-flight run lists its open
@@ -92,12 +92,12 @@ export function RunWaitDetails({ run }: { run: ApiRun }) {
     <div data-slot="open-waits" className="flex min-w-0 flex-col gap-1">
       {open.map(wait => wait.kind === 'pr'
         ? <CiWaitStatus key={wait.id} run={run} wait={wait} />
-        : wait.kind === 'worker'
-          ? <WorkerWaitStatus key={wait.id} wait={wait} />
-          : wait.kind === 'process'
-            ? <ProcessWaitStatus key={wait.id} run={run} wait={wait} />
-            : wait.kind === 'peer'
-              ? <PeerWaitStatus key={wait.id} wait={wait} />
+        : wait.kind === 'task'
+          ? (wait.relation === 'peer' ? <PeerWaitStatus key={wait.id} wait={wait} /> : <WorkerWaitStatus key={wait.id} wait={wait} />)
+          : wait.kind === 'request'
+            ? <WorkerWaitStatus key={wait.id} wait={wait} />
+            : wait.kind === 'process'
+              ? <ProcessWaitStatus key={wait.id} run={run} wait={wait} />
               : wait.kind === 'subagent'
                 ? <SubagentWaitStatus key={wait.id} wait={wait} />
                 : wait.kind === 'plugin'
@@ -172,10 +172,10 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
 }
 
 /** "Waiting on N workers" / "N request replies": the ids not yet reported, with the deadline. */
-function WorkerWaitStatus({ wait }: { wait: WorkerWait }) {
-  const byWorker = wait.workerIds !== undefined
-  const reported = new Set((byWorker ? wait.outcomes : wait.requestOutcomes)?.map(outcome => 'workerId' in outcome ? outcome.workerId : outcome.requestId))
-  const count = (wait.workerIds ?? wait.requestIds ?? []).filter(id => !reported.has(id)).length
+function WorkerWaitStatus({ wait }: { wait: TaskWait | RequestWait }) {
+  const byWorker = wait.kind === 'task'
+  const reported = new Set(byWorker ? wait.outcomes.map(outcome => outcome.taskId) : wait.requestOutcomes.map(outcome => outcome.requestId))
+  const count = (byWorker ? wait.ids : wait.requestIds).filter(id => !reported.has(id)).length
   const noun = byWorker ? (count === 1 ? 'worker' : 'workers') : (count === 1 ? 'request reply' : 'request replies')
   const dateLabel = formatInstant(wait.deadline)
   return (
@@ -188,8 +188,8 @@ function WorkerWaitStatus({ wait }: { wait: WorkerWait }) {
 }
 
 /** "Waiting for N tasks": the peer tasks a peer wait names, with its deadline (hearsay-tools/cezarion#1995). */
-function PeerWaitStatus({ wait }: { wait: PeerWait }) {
-  const count = wait.peerIds.length
+function PeerWaitStatus({ wait }: { wait: TaskWait }) {
+  const count = wait.ids.length
   const dateLabel = formatInstant(wait.deadline)
   return (
     <div data-slot="peer-wait-status" role="status" aria-live="polite" aria-atomic="true"

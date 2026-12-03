@@ -830,7 +830,7 @@ describe('the tasks table under worst-case row content', () => {
     expect(parked?.status).toBe('waiting')
     expect(parked?.delegation?.role).toBe('root')
     expect(parked?.delegation?.wait).toBeUndefined()
-    expect(parked?.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.worker, phase: WAIT_PHASE.open })])
+    expect(parked?.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.task, phase: WAIT_PHASE.open })])
     expect(parked?.workflow).toBe('workflow-name-that-is-deliberately-too-long-for-its-column')
   })
 

@@ -14,6 +14,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     try {
       const id = randomUUID();
       const boundaries = turnEnds(f.p.id);
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id, recipientRunId: f.p.id, kind: 'request', text: 'Which module? mock:hold', timeoutSeconds: 600 });
       const wait = manager.registerRequestWait(f.w.id, { requestIds: [id], timeoutSeconds: 600 });
       await until(() => waitOf(store.getRun(f.w.id))?.phase === 'parked');
@@ -36,6 +37,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     try {
       const id = randomUUID();
       const boundaries = turnEnds(f.p.id);
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id, recipientRunId: f.p.id, kind: 'request', text: 'Early question mock:hold', timeoutSeconds: 600 });
       await parentHandledRequest(f.p.id, id, boundaries);
       await f.service.send(f.parentCaller, { id: randomUUID(), recipientRunId: f.w.id, kind: 'reply', requestId: id, text: 'Early reply mock:hold', timeoutSeconds: 600 });
@@ -53,11 +55,13 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     try {
       const first = randomUUID();
       const boundaries = turnEnds(f.p.id);
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id: first, recipientRunId: f.p.id, kind: 'request', text: 'Need module mock:hold', timeoutSeconds: 600 });
       const wait = manager.registerRequestWait(f.w.id, { requestIds: [first], timeoutSeconds: 600 });
       await until(() => waitOf(store.getRun(f.w.id))?.phase === 'parked');
       await parentHandledRequest(f.p.id, first, boundaries);
       const second = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.parentCaller, { id: second, recipientRunId: f.w.id, kind: 'request', text: 'Which options? mock:hold', timeoutSeconds: 600 });
       await until(() => !!store.getRun(f.w.id)?.agentInputs?.find(input => input.id === second)?.deliveredAt);
       expect(workerEntryOf(store.getRun(f.w.id))).toMatchObject({ id: wait.id, phase: WAIT_PHASE.open, requestIds: [first] });
@@ -72,6 +76,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     const f = await conversationPair();
     try {
       const id = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id, recipientRunId: f.p.id, kind: 'request', text: 'Deadline question mock:hold', timeoutSeconds: 1 });
       await until(() => {
         const rootState = store.getRun(f.p.id)?.delegation;
@@ -86,6 +91,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
     const f = await conversationPair();
     try {
       const id = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id, recipientRunId: f.p.id, kind: 'request', text: 'Recovery question mock:hold', timeoutSeconds: 600 });
       await until(() => !waitOf(store.getRun(f.p.id)) && !!store.getRun(f.p.id)?.agentInputs?.find(input => input.id === id)?.deliveredAt);
       const wait = manager.registerRequestWait(f.w.id, { requestIds: [id], timeoutSeconds: 600 });
@@ -115,7 +121,9 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
       await until(() => store.getRun(secondWorker.id)?.status === 'waiting');
       const secondCaller = f.callerFor(secondWorker.id);
       const first = randomUUID(); const second = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.parentCaller, { id: first, recipientRunId: f.w.id, kind: 'request', text: 'First check mock:hold', timeoutSeconds: 600 });
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.parentCaller, { id: second, recipientRunId: secondWorker.id, kind: 'request', text: 'Second check mock:hold', timeoutSeconds: 600 });
       const wait = manager.registerRequestWait(f.p.id, { requestIds: [first, second], mode: 'all', timeoutSeconds: 600 });
       await until(() => waitOf(store.getRun(f.p.id))?.phase === 'parked');

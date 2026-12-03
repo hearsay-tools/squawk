@@ -132,7 +132,8 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
     "ignores": [
       "packages/cezar/src/**/*.test.ts",
       "packages/cezar/src/**/*.testkit.ts",
-      "packages/cezar/src/runs/outcome-commit.ts"
+      "packages/cezar/src/runs/outcome-commit.ts",
+      "packages/cezar/src/runs/task-wait-codec.ts"
     ]
   },
   "run-fact-write-outside-owner": {
@@ -253,10 +254,12 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
       "packages/cezar/src/activity/wait.ts",
       "packages/cezar/src/ci-wait/pr-wait-kind.ts",
       "packages/cezar/src/delegation/service.ts",
-      "packages/cezar/src/delegation/wait-kinds.ts",
+      "packages/cezar/src/delegation/request-wait-kind.ts",
       "packages/cezar/src/runs/legacy-waits.ts",
+      "packages/cezar/src/runs/task-wait-codec.ts",
       "packages/cezar/src/runs/wait-helpers.ts",
       "packages/cezar/src/features/github/github*.ts",
+      "packages/cezar/src/workflows/run/task-wait-kind.ts",
       "packages/cezar/src/workflows/run/wait-kinds.ts"
     ]
   },

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import type { ProcessWaitResult, Wait } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makeHumanWait, makePluginWait, makePeerWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeHumanWait, makePluginWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerRequestWait, makeWorkerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
 import { WaitCapacityError } from '../../runs/wait-capacity.ts';
 import { createActiveRun } from '../active-run.ts';
@@ -46,8 +46,9 @@ function fixture() {
     // The family reconcile, reduced to what it asks the engine: arm an open worker wait, or
     // resolve it with `timeout` once its deadline passed.
     reconcileWorkerWaits: () => {
-      for (const wait of WAIT_KINDS.worker.selectOpen(store.getRun(run.id)?.waits ?? [])) {
-        if (Date.parse(wait.deadline!) <= Date.now()) engine.resolveWorkerWait(run.id, wait, { ...wait, result: { reason: 'timeout' } });
+      const open = store.getRun(run.id)?.waits ?? [];
+      for (const wait of [...WAIT_KINDS.task.selectOpen(open), ...WAIT_KINDS.request.selectOpen(open)]) {
+        if (wait.deadline && Date.parse(wait.deadline) <= Date.now()) engine.resolveWorkerWait(run.id, wait, { ...wait, result: { reason: 'timeout' } });
         else engine.refresh(run.id, wait, wait);
       }
     },
@@ -75,8 +76,8 @@ const KINDS: { readonly [K in Kind]: { entry: (f: Fixture) => Wait; resolve: (f:
   process: { entry: () => makeProcessWait({ deadline: deadline() }),
     resolve: async f => { f.processExit.settle({ outcome: 'exited', observedAt: new Date().toISOString() }); await vi.advanceTimersByTimeAsync(0); } },
   human: { entry: () => makeHumanWait(), resolve: async (f, wait) => { f.engine.resolveWait(f.run.id, wait.id); } },
-  worker: { entry: () => makeWorkerWait({ deadline: deadline() }), resolve: passDeadline },
-  peer: { entry: f => makePeerWait({ deadline: deadline(), peerIds: [f.peer.id] }), resolve: passDeadline },
+  task: { entry: () => makeWorkerWait({ deadline: deadline() }), resolve: passDeadline },
+  request: { entry: () => makeWorkerRequestWait({ deadline: deadline() }), resolve: passDeadline },
   subagent: { entry: () => makeSubagentWait({ deadline: deadline() }), resolve: passDeadline },
 };
 
@@ -208,7 +209,7 @@ it('refresh with an unchanged deadline commits the entry and keeps the armed dea
   const wait = makeWorkerWait({ deadline: deadline() });
   f.engine.open(f.run.id, undefined, wait, { withdraw: false, park: false });
   const timers = vi.getTimerCount();
-  const next = { ...wait, revisions: [{ workerId: wait.workerIds![0]!, revision: 1 }] };
+  const next = { ...wait, revisions: [{ taskId: wait.ids[0]!, revision: 1 }] };
   expect(f.engine.refresh(f.run.id, wait, next)).toBe(true);
   expect(stored(f, wait.id)).toMatchObject({ revisions: next.revisions });
   expect(vi.getTimerCount()).toBe(timers);
@@ -228,12 +229,12 @@ it.each([
 });
 
 // Recovery can resolve a deadline with no active session and a spent budget.
-it.each(['peer', 'process', 'worker'] as const)('%s: recovery of an empty deadline at the cap still queues its result', kind => {
+it.each(['task', 'request', 'process'] as const)('%s: recovery of an empty deadline at the cap still queues its result', kind => {
   const f = current = fixture();
   f.wakes.count = 10;
   const wait = KINDS[kind].entry(f);
   f.store.commitWait(f.run.id, wait);
-  if (wait.kind === 'worker') f.engine.resolveWorkerWait(f.run.id, wait, { ...wait, result: { reason: 'timeout' } });
+  if (wait.kind === 'task' || wait.kind === 'request') f.engine.resolveWorkerWait(f.run.id, wait, { ...wait, result: { reason: 'timeout' } });
   else f.engine.resolveWait(f.run.id, wait.id);
   expect(stored(f, wait.id)?.phase).toBe(WAIT_PHASE.resolved);
   expect(f.host.queueWaitWake).toHaveBeenCalledWith(f.run.id);

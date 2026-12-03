@@ -19,6 +19,7 @@ it("sends a worker's cezar_ask question to its active parent as a request", asyn
     const routed = eventsOf(w.id, 'worker-question-routed')[0]!;
     expect(routed).toMatchObject({ askSeq: ask.seq, parentRunId: p.id });
     const message = conversationOf(p.id)?.messages.find(m => m.id === routed.messageId);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(message).toMatchObject({ kind: 'request', senderRunId: w.id, recipientRunId: p.id, question: { questions: expect.any(Array) } });
     // hearsay-tools/cezarion#1808: the request carries the ask as the worker's event stored it, field for field.
     expect(message?.question).toStrictEqual({ questions: ask.questions, ...(ask.context === undefined ? {} : { context: ask.context }) });

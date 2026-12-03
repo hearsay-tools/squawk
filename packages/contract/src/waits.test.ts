@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { RunRecord } from './runs.ts';
 import {
   processWaitEntrySchema,
-  hasWorkerDeadline,
+  hasTaskDeadline,
+  hasRequestDeadline,
   runningSubagents,
   waitingOnSchema,
   waitSchema,
@@ -10,18 +11,23 @@ import {
   completionWaitEntry,
   workerCompletionWaitProjection,
   workerWaitView,
-  workerWaitEntrySchema,
+  taskWaitEntrySchema,
+  requestWaitEntrySchema,
+  taskWaitExtraSchema,
+  storedWorkerWaitEntrySchema,
+  storedPeerWaitEntrySchema,
   workerWaitEntryToLegacy,
   openWaitSchema,
-  peerWaitEntrySchema,
   peerWaitView,
   doneDeliveredInputSchema,
   type PrWaitEntry,
-  type DeadlinedWorkerWaitEntry,
+  type DeadlinedTaskWaitEntry,
+  type DeadlinedRequestWaitEntry,
   type HumanWaitEntry,
   type ProcessWaitEntry,
   type TimerWaitEntry,
-  type WorkerWaitEntry,
+  type TaskWaitEntry,
+  type RequestWaitEntry,
 } from './waits.ts';
 import {
   squawkAskAnswerSchema,
@@ -149,11 +155,11 @@ function parkedRootWait(): RunRecord['delegation'] {
 }
 
 /** Squawk's completion wait on two workers: a list entry with no deadline (hearsay-tools/cezarion#1301). */
-function completionWaits(over: Record<string, unknown> = {}): WorkerWaitEntry[] {
-  return [workerWaitEntrySchema.parse({
-    kind: WAIT_KIND.worker, id: '33333333-3333-4333-8333-333333333333', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: '2026-10-17T15:00:00.000Z',
-    phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', revisions: [], outcomes: [],
-    workerIds: ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'], ...over,
+function completionWaits(over: Record<string, unknown> = {}): TaskWaitEntry[] {
+  return [taskWaitEntrySchema.parse({
+    kind: WAIT_KIND.task, id: '33333333-3333-4333-8333-333333333333', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: '2026-10-17T15:00:00.000Z',
+    phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [],
+    ids: ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'], ...over,
   })];
 }
 
@@ -410,7 +416,7 @@ describe('cezar_done', () => {
   });
 });
 
-// ---- worker waits (hearsay-tools/cezarion#1235, phase 3a) ------------------------------------
+// ---- task & request waits (E3, hearsay-tools/squawk#4704) ------------------------------------
 
 const WORKER_WAIT_ID = '88888888-8888-4888-8888-888888888888';
 const W1 = '99999999-9999-4999-8999-999999999991';
@@ -418,152 +424,188 @@ const W2 = '99999999-9999-4999-8999-999999999992';
 const R1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const WAKE_INPUT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
-function workerBase(over: Record<string, unknown> = {}) {
+const TASK_REGISTERED_AT = '2026-10-19T10:00:00.000Z';
+const TASK_DEADLINE = '2026-10-19T10:10:00.000Z';
+
+function taskBase(over: Record<string, unknown> = {}) {
   return {
-    kind: WAIT_KIND.worker,
+    kind: WAIT_KIND.task,
     id: WORKER_WAIT_ID,
     source: WAIT_SOURCE.agent,
     via: WAIT_VIA.cezar_wait,
-    registeredAt: '2026-10-19T10:00:00.000Z',
-    deadline: '2026-10-19T10:10:00.000Z',
+    registeredAt: TASK_REGISTERED_AT,
+    deadline: TASK_DEADLINE,
     phase: WAIT_PHASE.open,
     turnId: 'turn-1',
     timeoutSeconds: 600,
+    ids: [W1],
+    mode: 'any',
+    for: ['settled'],
+    relation: 'supervised',
+    revisions: [],
+    outcomes: [],
     ...over,
   };
 }
 
-function deadlined(entry: WorkerWaitEntry): DeadlinedWorkerWaitEntry {
-  if (!hasWorkerDeadline(entry)) throw new Error('worker wait fixture lost its deadline');
+function requestBase(over: Record<string, unknown> = {}) {
+  return {
+    kind: WAIT_KIND.request,
+    id: WORKER_WAIT_ID,
+    source: WAIT_SOURCE.agent,
+    via: WAIT_VIA.cezar_wait,
+    registeredAt: TASK_REGISTERED_AT,
+    deadline: TASK_DEADLINE,
+    phase: WAIT_PHASE.open,
+    turnId: 'turn-1',
+    timeoutSeconds: 600,
+    requestIds: [R1],
+    requestOutcomes: [],
+    ...over,
+  };
+}
+
+function deadlinedTask(entry: TaskWaitEntry): DeadlinedTaskWaitEntry {
+  if (!hasTaskDeadline(entry)) throw new Error('task wait fixture lost its deadline');
   return entry;
 }
 
-function openWorkerWait(over: Partial<WorkerWaitEntry> = {}): DeadlinedWorkerWaitEntry {
-  return deadlined(workerWaitEntrySchema.parse(workerBase({ mode: 'all', workerIds: [W1, W2], revisions: [{ workerId: W1, revision: 1 }], outcomes: [], ...over })));
+function deadlinedRequest(entry: RequestWaitEntry): DeadlinedRequestWaitEntry {
+  if (!hasRequestDeadline(entry)) throw new Error('request wait fixture lost its deadline');
+  return entry;
 }
 
-function openRequestWait(over: Record<string, unknown> = {}): DeadlinedWorkerWaitEntry {
-  return deadlined(workerWaitEntrySchema.parse(workerBase({ requestIds: [R1], requestOutcomes: [], ...over })));
+function openWorkerWait(over: Partial<TaskWaitEntry> = {}): DeadlinedTaskWaitEntry {
+  return deadlinedTask(taskWaitEntrySchema.parse(taskBase({ mode: 'all', ids: [W1, W2], revisions: [{ taskId: W1, revision: 1 }], outcomes: [], ...over })));
 }
 
-describe('worker wait entry', () => {
-  it('worker entry accepts worker ids or request ids, never both or neither', () => {
-    const byWorker = workerBase({ workerIds: [W1], revisions: [], outcomes: [] });
-    const byRequest = workerBase({ requestIds: [R1], requestOutcomes: [] });
-    expect(waitSchema.safeParse(byWorker).success).toBe(true);
-    expect(waitSchema.safeParse(byRequest).success).toBe(true);
-    expect(waitSchema.safeParse(workerBase()).success).toBe(false);
-    expect(waitSchema.safeParse({ ...byWorker, requestIds: [R1], requestOutcomes: [] }).success).toBe(false);
-    // A half-target is no target: ids without their ledger, or the other kind's ledger.
-    expect(waitSchema.safeParse(workerBase({ workerIds: [W1] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ workerIds: [W1], revisions: [], outcomes: [], requestOutcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], revisions: [] })).success).toBe(false);
+function openRequestWait(over: Record<string, unknown> = {}): DeadlinedRequestWaitEntry {
+  return deadlinedRequest(requestWaitEntrySchema.parse(requestBase(over)));
+}
+
+describe('task and request wait entries', () => {
+  it('parses supervised task, peer task, and request wait entries and rejects invalid combinations', () => {
+    expect(waitSchema.safeParse(taskBase()).success).toBe(true);
+    expect(waitSchema.safeParse(taskBase({ relation: 'peer', for: ['message', 'settled'] })).success).toBe(true);
+    expect(waitSchema.safeParse(requestBase()).success).toBe(true);
+    // Supervised task waits never allow 'message'; duplicate `for` entries are refused.
+    expect(waitSchema.safeParse(taskBase({ relation: 'supervised', for: ['message'] })).success).toBe(false);
+    expect(waitSchema.safeParse(taskBase({ relation: 'peer', for: ['settled', 'settled'] })).success).toBe(false);
+    expect(waitSchema.safeParse(taskBase({ for: [] })).success).toBe(false);
+    // Stored schema-16 entries parse with their stored schemas, never the in-memory waitSchema.
+    expect(storedWorkerWaitEntrySchema.safeParse({ ...requestBase(), kind: 'worker' }).success).toBe(true);
+    expect(waitSchema.safeParse({ ...requestBase(), kind: 'worker' }).success).toBe(false);
+  });
+
+  it('validates taskWaitExtraSchema location/operationId and basis hex digest', () => {
+    const basis = 'a'.repeat(64);
+    expect(taskWaitExtraSchema.safeParse({ waitId: WORKER_WAIT_ID, location: 'wait', basis, for: ['attention', 'settled'] }).success).toBe(true);
+    expect(taskWaitExtraSchema.safeParse({ waitId: WORKER_WAIT_ID, location: 'receipt', operationId: 'op-1', basis, mode: 'all' }).success).toBe(true);
+    expect(taskWaitExtraSchema.safeParse({ waitId: WORKER_WAIT_ID, location: 'receipt', basis }).success).toBe(false);
+    expect(taskWaitExtraSchema.safeParse({ waitId: WORKER_WAIT_ID, location: 'wait', operationId: 'op-1', basis }).success).toBe(false);
+    expect(taskWaitExtraSchema.safeParse({ waitId: WORKER_WAIT_ID, location: 'wait', basis: 'short' }).success).toBe(false);
   });
 
   it('bounds the ids, the timeout and the result, and refuses unknown keys', () => {
-    expect(waitSchema.safeParse(workerBase({ workerIds: [], revisions: [], outcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ workerIds: [W1, W1], revisions: [], outcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1, R1], requestOutcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: Array.from({ length: 33 }, (_, i) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`), requestOutcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], timeoutSeconds: 0 })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], timeoutSeconds: 7201 })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], deadline: undefined })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], stray: true })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], phase: WAIT_PHASE.resolved, result: { reason: 'outcome' } })).success).toBe(true);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], wakeInputId: WAKE_INPUT })).success).toBe(true);
-    expect(waitSchema.safeParse(workerBase({ requestIds: [R1], requestOutcomes: [], wakeInputId: 'nope' })).success).toBe(false);
+    expect(waitSchema.safeParse(taskBase({ ids: [] })).success).toBe(false);
+    expect(waitSchema.safeParse(taskBase({ ids: [W1, W1] })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ requestIds: [R1, R1] })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ requestIds: Array.from({ length: 33 }, (_, i) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`) })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ timeoutSeconds: 0 })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ timeoutSeconds: 7201 })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ deadline: undefined })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ stray: true })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' } })).success).toBe(true);
+    expect(waitSchema.safeParse(requestBase({ wakeInputId: WAKE_INPUT })).success).toBe(true);
+    expect(waitSchema.safeParse(requestBase({ wakeInputId: 'nope' })).success).toBe(false);
   });
 
-  it('a persisted entry with mode one needs exactly one id, of either target', () => {
+  it('a persisted entry with mode one needs exactly one id, of either kind', () => {
     const W3 = '99999999-9999-4999-8999-999999999993';
     const R2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
-    expect(waitSchema.safeParse(workerBase({ mode: 'one', workerIds: [W1, W2], revisions: [], outcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ mode: 'one', workerIds: [W1, W2, W3], revisions: [], outcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ mode: 'one', requestIds: [R1, R2], requestOutcomes: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(workerBase({ mode: 'one', workerIds: [W1], revisions: [], outcomes: [] })).success).toBe(true);
-    expect(waitSchema.safeParse(workerBase({ mode: 'one', requestIds: [R1], requestOutcomes: [] })).success).toBe(true);
-    expect(waitSchema.safeParse(workerBase({ mode: 'all', workerIds: [W1, W2], revisions: [], outcomes: [] })).success).toBe(true);
+    expect(waitSchema.safeParse(taskBase({ mode: 'one', ids: [W1, W2] })).success).toBe(false);
+    expect(waitSchema.safeParse(taskBase({ mode: 'one', ids: [W1, W2, W3] })).success).toBe(false);
+    expect(waitSchema.safeParse(requestBase({ mode: 'one', requestIds: [R1, R2] })).success).toBe(false);
+    expect(waitSchema.safeParse(taskBase({ mode: 'one', ids: [W1] })).success).toBe(true);
+    expect(waitSchema.safeParse(requestBase({ mode: 'one', requestIds: [R1] })).success).toBe(true);
+    expect(waitSchema.safeParse(taskBase({ mode: 'all', ids: [W1, W2] })).success).toBe(true);
   });
 
   it('takes the cez-worker-wait origin', () => {
-    expect(waitSchema.safeParse(workerBase({ via: WAIT_VIA['cez-worker-wait'], requestIds: [R1], requestOutcomes: [] })).success).toBe(true);
+    expect(waitSchema.safeParse(requestBase({ via: WAIT_VIA['cez-worker-wait'] })).success).toBe(true);
   });
 });
 
-describe('cezar_wait worker request', () => {
+describe('cezar_wait task and request requests', () => {
   it.each([
-    { kind: WAIT_KIND.worker, worker_ids: [W1] },
-    { kind: 'request', request_ids: [R1] },
-    { kind: WAIT_KIND.peer, peer_ids: [W1] },
+    { kind: WAIT_KIND.task, ids: [W1] },
+    { kind: WAIT_KIND.request, request_ids: [R1] },
   ])('accepts a two-hour $kind wait and refuses the next second', request => {
     expect(squawkWaitRequestSchema.parse({ ...request, timeout_seconds: 7200 })).toMatchObject({ timeout_seconds: 7200 });
     expect(squawkWaitRequestSchema.safeParse({ ...request, timeout_seconds: 7201 }).success).toBe(false);
   });
 
-  it('cezar_wait worker request: mode one needs one id; timeout defaults to 600', () => {
-    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.worker, worker_ids: [W1] })).toEqual({ kind: WAIT_KIND.worker, worker_ids: [W1], timeout_seconds: 600 });
-    expect(squawkWaitRequestSchema.parse({ kind: 'request', request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], mode: 'all', timeout_seconds: 1800 }))
+  it('cezar_wait task and request: mode one needs one id; timeout defaults to 600; for accepts unique subset', () => {
+    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.task, ids: [W1] })).toEqual({ kind: WAIT_KIND.task, ids: [W1], timeout_seconds: 600 });
+    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.task, ids: [W1, W2], mode: 'all', for: ['attention', 'settled'], timeout_seconds: 1800 }))
+      .toMatchObject({ mode: 'all', for: ['attention', 'settled'], timeout_seconds: 1800 });
+    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.request, request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], mode: 'all', timeout_seconds: 1800 }))
       .toMatchObject({ mode: 'all', timeout_seconds: 1800 });
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1], timeout_seconds: 0 }).success).toBe(false);
-    // mode one: exactly one id, of either kind.
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1], mode: 'one' }).success).toBe(true);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1, W2], mode: 'one' }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: 'request', request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], mode: 'one' }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: 'request', request_ids: [R1], mode: 'one' }).success).toBe(true);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], timeout_seconds: 0 }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], mode: 'one' }).success).toBe(true);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1, W2], mode: 'one' }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], mode: 'one' }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1], mode: 'one' }).success).toBe(true);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], for: [] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], for: ['settled', 'settled'] }).success).toBe(false);
   });
 
-  // hearsay-tools/cezarion#1995: request ids moved to their own kind, so "worker" never names a reply.
-  it('kind worker takes worker_ids only, and kind request takes request_ids only', () => {
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, request_ids: [R1] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: 'request', worker_ids: [W1] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.parse({ kind: 'request', request_ids: [R1] })).toEqual({ kind: 'request', request_ids: [R1], timeout_seconds: 600 });
+  it('drops kind worker and kind peer from cezar_wait with no aliases', () => {
+    for (const removed of [{ kind: 'worker', worker_ids: [W1] }, { kind: 'peer', peer_ids: [W1] }]) {
+      const result = squawkWaitRequestSchema.safeParse(removed);
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error.issues[0]?.path).toEqual(['kind']);
+    }
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, request_ids: [R1] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, ids: [W1] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.request, request_ids: [R1] })).toEqual({ kind: WAIT_KIND.request, request_ids: [R1], timeout_seconds: 600 });
   });
 
-  it('kind peer names 1 to 32 unique peers, with a deadline of 1 to 7200 seconds, default 600', () => {
-    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.peer, peer_ids: [W1] })).toEqual({ kind: WAIT_KIND.peer, peer_ids: [W1], timeout_seconds: 600 });
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer, peer_ids: [] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer, peer_ids: [W1, W1] }).success).toBe(false);
+  it('bounds task ids to 1..32 unique UUIDs and rejects stray fields', () => {
     const ids = Array.from({ length: 33 }, (_, i) => `99999999-9999-4999-8999-${String(i).padStart(12, '0')}`);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer, peer_ids: ids.slice(0, 32) }).success).toBe(true);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer, peer_ids: ids }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer, peer_ids: [W1], timeout_seconds: 0 }).success).toBe(false);
-    // No "any peer" form, and no mode: every named peer ends it.
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.peer, peer_ids: [W1], mode: 'all' }).success).toBe(false);
-  });
-
-  it('takes exactly one id list, unique, 1 to 32, and nothing else', () => {
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1], request_ids: [R1] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1, W1] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1], mode: 'some' }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.worker, worker_ids: [W1], seconds: 60 }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 60, worker_ids: [W1] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: ids.slice(0, 32) }).success).toBe(true);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1, W1] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], mode: 'some' }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], seconds: 60 }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 60, ids: [W1] }).success).toBe(false);
   });
 });
 
-describe('worker waits in the answers', () => {
-  const workerOpen = { wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.worker, deadline: '2026-10-19T10:10:00.000Z', summary: 'workers: 2 of 2 pending' };
+describe('task waits in the answers', () => {
+  const taskOpen = { wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.task, deadline: '2026-10-19T10:10:00.000Z', summary: 'worker wait on 2 workers' };
 
-  it('lists a worker wait with its deadline and answers its registration', () => {
-    expect(openWaitSchema.parse(workerOpen)).toEqual(workerOpen);
-    expect(openWaitSchema.safeParse({ ...workerOpen, deadline: undefined }).success).toBe(false);
-    expect(squawkWaitAnswerSchema.parse({ ok: true, wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.worker, deadline: workerOpen.deadline, open_waits: [workerOpen] }).ok).toBe(true);
-    expect(squawkWaitAnswerSchema.safeParse({ ok: true, wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.worker, open_waits: [] }).success).toBe(false);
+  it('lists a task wait with its deadline and answers its registration', () => {
+    expect(openWaitSchema.parse(taskOpen)).toEqual(taskOpen);
+    expect(openWaitSchema.safeParse({ ...taskOpen, deadline: undefined }).success).toBe(false);
+    expect(squawkWaitAnswerSchema.parse({ ok: true, wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.task, deadline: taskOpen.deadline, open_waits: [taskOpen] }).ok).toBe(true);
+    expect(squawkWaitAnswerSchema.safeParse({ ok: true, wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.task, open_waits: [] }).success).toBe(false);
   });
 
-  it('refuses a worker the caller does not own with denied_scope', () => {
+  it('refuses a target the caller does not own with denied_scope', () => {
     expect(squawkWaitAnswerSchema.parse({ ok: false, code: 'denied_scope', message: 'not your worker' }).ok).toBe(false);
   });
 });
 
 describe('workerWaitEntryToLegacy', () => {
-  const outcome = { workerId: W1, status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-10-19T10:03:00.000Z' };
+  const observedAt = '2026-10-19T10:03:00.000Z';
+  const taskOutcome = { taskId: W1, revision: 1, reason: 'settled' as const, relation: 'supervised' as const, status: WORKER_OUTCOME_STATUS.done, observedAt };
+  const legacyOutcome = { workerId: W1, revision: 1, status: WORKER_OUTCOME_STATUS.done, observedAt };
 
   it('workerWaitEntryToLegacy projects each phase', () => {
-    const table: ReadonlyArray<[string, Partial<WorkerWaitEntry>, { phase: string; reason?: string }]> = [
+    const table: ReadonlyArray<[string, Partial<TaskWaitEntry>, { phase: string; reason?: string }]> = [
       ['open', {}, { phase: 'registered' }],
       ['resolved by outcome', { phase: WAIT_PHASE.resolved, result: { reason: 'outcome' } }, { phase: 'wake-pending', reason: 'outcome' }],
       ['resolved by timeout', { phase: WAIT_PHASE.resolved, result: { reason: 'timeout' } }, { phase: 'wake-pending', reason: 'timeout' }],
@@ -579,8 +621,8 @@ describe('workerWaitEntryToLegacy', () => {
   });
 
   it('carries the ledger and revisions, and wakes with the queued input when an upgrade kept one', () => {
-    const entry = openWorkerWait({ outcomes: [outcome] });
-    expect(workerWaitEntryToLegacy(entry)).toMatchObject({ outcomes: [outcome], revisions: [{ workerId: W1, revision: 1 }], wakeId: WORKER_WAIT_ID });
+    const entry = openWorkerWait({ outcomes: [taskOutcome] });
+    expect(workerWaitEntryToLegacy(entry)).toMatchObject({ outcomes: [legacyOutcome], revisions: [{ workerId: W1, revision: 1 }], wakeId: WORKER_WAIT_ID });
     expect(workerWaitEntryToLegacy({ ...entry, wakeInputId: WAKE_INPUT }).wakeId).toBe(WAKE_INPUT);
   });
 
@@ -592,42 +634,42 @@ describe('workerWaitEntryToLegacy', () => {
   });
 });
 
-describe('deadline-less cezar worker entries (hearsay-tools/cezarion#1301)', () => {
-  const targets = { workerIds: [W1], revisions: [], outcomes: [] };
-
-  it('a cezar worker entry may omit both deadline and timeoutSeconds, or carry both', () => {
-    const cezar = { ...workerBase(targets), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion };
-    expect(workerWaitEntrySchema.safeParse({ ...cezar, deadline: undefined, timeoutSeconds: undefined }).success).toBe(true);
-    expect(workerWaitEntrySchema.safeParse(cezar).success).toBe(true);
+describe('deadline-less cezar completion entries (hearsay-tools/cezarion#1301)', () => {
+  it('a cezar completion entry may omit both deadline and timeoutSeconds, or carry both', () => {
+    const cezar = { ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion };
+    expect(taskWaitEntrySchema.safeParse({ ...cezar, deadline: undefined, timeoutSeconds: undefined }).success).toBe(true);
+    expect(taskWaitEntrySchema.safeParse(cezar).success).toBe(true);
+    // A non-completion cezar wait still requires deadline and timeoutSeconds.
+    expect(taskWaitEntrySchema.safeParse({ ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.cezar_wait, deadline: undefined, timeoutSeconds: undefined }).success).toBe(false);
+    expect(requestWaitEntrySchema.safeParse({ ...requestBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, deadline: undefined, timeoutSeconds: undefined }).success).toBe(true);
   });
 
-  it('an agent worker entry still requires deadline and timeoutSeconds', () => {
-    const result = workerWaitEntrySchema.safeParse({ ...workerBase(targets), source: WAIT_SOURCE.agent, deadline: undefined, timeoutSeconds: undefined });
+  it('an agent task entry still requires deadline and timeoutSeconds', () => {
+    const result = taskWaitEntrySchema.safeParse({ ...taskBase(), source: WAIT_SOURCE.agent, deadline: undefined, timeoutSeconds: undefined });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path[0])).toContain('deadline');
   });
 
-  it.each(['deadline', 'timeoutSeconds'] as const)('reports the missing agent worker field %s independently', (field) => {
-    const result = workerWaitEntrySchema.safeParse({ ...workerBase(targets), [field]: undefined });
+  it.each(['deadline', 'timeoutSeconds'] as const)('reports the missing agent task field %s independently', (field) => {
+    const result = taskWaitEntrySchema.safeParse({ ...taskBase(), [field]: undefined });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map(({ code, path }) => ({ code, path }))).toEqual([
       { code: 'custom', path: [field] },
     ]);
   });
 
-  it.each(['deadline', 'timeoutSeconds'] as const)('identifies the missing partner %s in a cezar worker entry', (field) => {
-    const cezar = { ...workerBase(targets), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion };
-    const result = workerWaitEntrySchema.safeParse({ ...cezar, [field]: undefined });
+  it.each(['deadline', 'timeoutSeconds'] as const)('identifies the missing partner %s in a cezar completion task entry', (field) => {
+    const cezar = { ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion };
+    const result = taskWaitEntrySchema.safeParse({ ...cezar, [field]: undefined });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map(({ code, path }) => ({ code, path }))).toEqual([
       { code: 'custom', path: [field] },
     ]);
   });
 
-  it('a deadline-less worker entry is reported without a deadline, and the CI deadline stands alone', () => {
-    const bare = workerWaitEntrySchema.parse({ ...workerBase(targets), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, deadline: undefined, timeoutSeconds: undefined });
+  it('a deadline-less task entry is reported without a deadline, and the CI deadline stands alone', () => {
+    const bare = taskWaitEntrySchema.parse({ ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, deadline: undefined, timeoutSeconds: undefined });
     const ci = openCi();
-    // Workers keep their priority over CI: the bare entry wins and carries no deadline.
     expect(resolveWaitingOn({ waits: [bare, ci] })).toEqual({ kind: 'workers', count: 1 });
     expect(resolveWaitingOn({ waits: [bare] })).toEqual({ kind: 'workers', count: 1 });
     expect(computeWaitingOn({ waits: [ci] })).toMatchObject({ kind: WAIT_KIND.pr, deadline: ci.deadline });
@@ -637,15 +679,13 @@ describe('deadline-less cezar worker entries (hearsay-tools/cezarion#1301)', () 
     const legacy = { id: WORKER_WAIT_ID, workerIds: [W1], phase: 'registered', outcomes: [] };
     expect(workerWaitSchema.safeParse({ ...legacy, deadline: '2026-10-19T10:10:00.000Z' }).success).toBe(true);
     expect(workerWaitSchema.safeParse(legacy).success).toBe(false);
-    const bare = workerWaitEntrySchema.parse({ ...workerBase(targets), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, deadline: undefined, timeoutSeconds: undefined });
-    expect(hasWorkerDeadline(bare)).toBe(false);
+    const bare = taskWaitEntrySchema.parse({ ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, deadline: undefined, timeoutSeconds: undefined });
+    expect(hasTaskDeadline(bare)).toBe(false);
     expect(workerWaitView({ waits: [bare], delegation: { role: 'root' } as never })).toBeUndefined();
   });
 
-  // Inspection and the relationships view still show the parent's wait while it parks on Squawk's
-  // completion wait, which has no deadline (hearsay-tools/cezarion#1301).
   it('projects a deadline-less completion entry for inspection and the relationships view', () => {
-    const bare = workerWaitEntrySchema.parse({ ...workerBase(targets), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', deadline: undefined, timeoutSeconds: undefined });
+    const bare = taskWaitEntrySchema.parse({ ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', deadline: undefined, timeoutSeconds: undefined });
     const root = { role: 'root' } as never;
     const view = completionWaitView({ waits: [bare], delegation: root });
     expect(view).toEqual({ id: bare.id, via: WAIT_VIA.completion, workerIds: [W1], mode: 'all', phase: 'registered', outcomes: [], wakeId: bare.id });
@@ -653,14 +693,11 @@ describe('deadline-less cezar worker entries (hearsay-tools/cezarion#1301)', () 
     expect(completionWaitView({ status: RUN_STATUS.waiting, waits: [bare], delegation: root })?.phase).toBe('parked');
     expect(completionWaitView({ status: RUN_STATUS.waiting, waits: [bare, openHuman()], delegation: root })?.phase).toBe('registered');
     expect(completionWaitView({ waits: [{ ...bare, phase: WAIT_PHASE.resolved, result: { reason: 'outcome' } }], delegation: root })).toMatchObject({ phase: 'wake-pending', reason: 'outcome' });
-    // A deadlined entry, an upgraded completion wait included, is the legacy view's.
-    expect(completionWaitView({ waits: [workerWaitEntrySchema.parse(workerBase(targets))], delegation: root })).toBeUndefined();
+    expect(completionWaitView({ waits: [taskWaitEntrySchema.parse(taskBase())], delegation: root })).toBeUndefined();
     expect(completionWaitView({ waits: [bare] })).toBeUndefined();
-    // hearsay-tools/squawk#3819: a worker that holds a spawn grant lists workers too; one with none does not.
     const worker = { role: 'worker', spawnGrant: { kinds: ['shared'], live: 1 } } as never;
     expect(completionWaitView({ status: RUN_STATUS.waiting, waits: [bare], delegation: worker })).toMatchObject({ id: bare.id, phase: 'parked', workerIds: [W1] });
     expect(completionWaitView({ waits: [bare], delegation: { role: 'worker' } as never })).toBeUndefined();
-    // The projection carries no deadline, and the legacy shape keeps requiring one.
     expect(workerCompletionWaitSchema.safeParse({ ...view, deadline: '2026-10-19T10:10:00.000Z' }).success).toBe(false);
     const inspection = { workerId: W1, parentRunId: WORKER_WAIT_ID, settled: false, status: RUN_STATUS.running,
       workspace: { ownerRunId: W1, resourceId: W1, kind: 'owned-isolated', path: '/w', branch: 'cez/w', baselineSha: 'a'.repeat(40) } };
@@ -780,35 +817,41 @@ describe('PR waits', () => {
 });
 
 // hearsay-tools/cezarion#1995, spec 2026-10-27-task-communication-protocol § 7.
-describe('peer waits', () => {
+describe('peer task waits and stored schema-16 peer waits', () => {
   const P1 = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
   const P2 = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2';
-  const peerBase = (over: Record<string, unknown> = {}) => ({
-    kind: WAIT_KIND.peer, id: WORKER_WAIT_ID, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+  const storedPeerBase = (over: Record<string, unknown> = {}) => ({
+    kind: 'peer', id: WORKER_WAIT_ID, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
     deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, peerIds: [P1], ...over,
+  });
+  const peerTaskBase = (over: Record<string, unknown> = {}) => taskBase({
+    relation: 'peer',
+    for: ['message', 'settled'],
+    ids: [P1],
+    revisions: [{ taskId: P1, revision: 0 }],
+    ...over,
   });
 
   it('stores 1 to 32 named peers with a required deadline of 1 to 7200 seconds and a reason once resolved', () => {
-    expect(waitSchema.safeParse(peerBase()).success).toBe(true);
-    expect(waitSchema.safeParse(peerBase({ via: WAIT_VIA['cez-message-wait'] })).success).toBe(true);
-    expect(waitSchema.safeParse(peerBase({ deadline: undefined })).success).toBe(false);
-    expect(waitSchema.safeParse(peerBase({ peerIds: [] })).success).toBe(false);
-    expect(waitSchema.safeParse(peerBase({ timeoutSeconds: 7201 })).success).toBe(false);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase()).success).toBe(true);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ via: WAIT_VIA['cez-message-wait'] })).success).toBe(true);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ deadline: undefined })).success).toBe(false);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ peerIds: [] })).success).toBe(false);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ timeoutSeconds: 7201 })).success).toBe(false);
     for (const result of [{ reason: 'message', peerRunId: P1, messageId: R1 }, { reason: 'settled', peerRunId: P1 }, { reason: 'timeout' }]) {
-      expect(peerWaitEntrySchema.safeParse(peerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z', result })).success).toBe(true);
+      expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z', result })).success).toBe(true);
     }
-    expect(peerWaitEntrySchema.safeParse(peerBase({ result: { reason: 'outcome' } })).success).toBe(false);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ result: { reason: 'outcome' } })).success).toBe(false);
   });
 
   it('refuses a result that does not fit its reason, and a phase that does not fit its result', () => {
-    const resolved = (result: unknown) => peerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z', result });
+    const resolved = (result: unknown) => storedPeerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z', result });
     for (const result of [{ reason: 'message' }, { reason: 'message', peerRunId: P1 }, { reason: 'settled' }, { reason: 'timeout', peerRunId: P1 }, { reason: 'timeout', messageId: R1 }]) {
-      expect(peerWaitEntrySchema.safeParse(resolved(result)).success).toBe(false);
+      expect(storedPeerWaitEntrySchema.safeParse(resolved(result)).success).toBe(false);
     }
-    // Resolved and delivered carry their result; open has none; cancelled may keep one it had.
-    expect(peerWaitEntrySchema.safeParse(peerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z' })).success).toBe(false);
-    expect(peerWaitEntrySchema.safeParse(peerBase({ result: { reason: 'timeout' } })).success).toBe(false);
-    expect(peerWaitEntrySchema.safeParse(peerBase({ phase: WAIT_PHASE.cancelled, cancelledAt: '2026-10-19T10:05:00.000Z' })).success).toBe(true);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z' })).success).toBe(false);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ result: { reason: 'timeout' } })).success).toBe(false);
+    expect(storedPeerWaitEntrySchema.safeParse(storedPeerBase({ phase: WAIT_PHASE.cancelled, cancelledAt: '2026-10-19T10:05:00.000Z' })).success).toBe(true);
     const view = { id: WORKER_WAIT_ID, peerIds: [P1], deadline: '2026-10-19T10:10:00.000Z' };
     expect(peerWaitViewSchema.safeParse({ ...view, phase: WAIT_PHASE.resolved }).success).toBe(false);
     expect(peerWaitViewSchema.safeParse({ ...view, phase: WAIT_PHASE.open, result: { reason: 'timeout' } }).success).toBe(false);
@@ -817,8 +860,8 @@ describe('peer waits', () => {
   });
 
   it('reads as waiting on peers, counted once each, below workers and above a PR', () => {
-    const peers = peerBase({ peerIds: [P1, P2] }) as never;
-    const again = peerBase({ id: WAKE_INPUT, peerIds: [P2] }) as never;
+    const peers = peerTaskBase({ ids: [P1, P2] }) as never;
+    const again = peerTaskBase({ id: WAKE_INPUT, ids: [P2] }) as never;
     expect(computeWaitingOn({ waits: [peers, again] })).toEqual({ kind: 'peers', count: 2 });
     expect(computeWaitingOn({ waits: [openCi(), openTimer(), peers] })?.kind).toBe('peers');
     expect(computeWaitingOn({ waits: [peers, ...completionWaits()] })?.kind).toBe('workers');
@@ -827,17 +870,17 @@ describe('peer waits', () => {
   });
 
   it('marks a request wait on a peer request, read from the root ledger', () => {
-    const wait = workerBase({ requestIds: [R1], requestOutcomes: [] }) as never;
+    const wait = requestBase({ requestIds: [R1], requestOutcomes: [] }) as never;
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const message = { id: R1, senderRunId: W1, recipientRunId: W2, kind: 'request', text: 'q', createdAt: '2026-10-19T10:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' };
     const root = (relationship?: 'peer') => { return { role: 'root', receipts: [], permissions: [], conversation: { messages: [{ ...message, ...(relationship ? { relationship } : {}) }], outcomes: [] } } as never; };
     expect(computeWaitingOn({ waits: [wait], delegation: root('peer') })).toEqual({ kind: 'workers', count: 1, replies: true, peers: true });
     expect(computeWaitingOn({ waits: [wait], delegation: root() })).toEqual({ kind: 'workers', count: 1, replies: true });
   });
 
-  // A list row reads the summary, whose slim delegation carries no ledger: the projection keeps
-  // the peer marker it read from the full record.
   it('keeps the peer marker and its label through toRunSummary, and reads a malformed ledger as none', () => {
-    const wait = workerBase({ requestIds: [R1], requestOutcomes: [] }) as never;
+    const wait = requestBase({ requestIds: [R1], requestOutcomes: [] }) as never;
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const message = { id: R1, senderRunId: W1, recipientRunId: W2, kind: 'request', relationship: 'peer', text: 'q', createdAt: '2026-10-19T10:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' };
     const record = (conversation: unknown) => makeRunRecord({ status: RUN_STATUS.waiting, waits: [wait],
       delegation: { role: 'root', receipts: [], permissions: [], conversation } as never });
@@ -849,15 +892,21 @@ describe('peer waits', () => {
     }
   });
 
-  it('answers cez message wait --peer with its phase and result', () => {
-    const entry = peerWaitEntrySchema.parse(peerBase({ phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-19T10:05:00.000Z', result: { reason: 'message', peerRunId: P1, messageId: R1 } }));
+  it('answers hsq message wait --peer with its phase and result', () => {
+    const at = '2026-10-19T10:05:00.000Z';
+    const entry = deadlinedTask(taskWaitEntrySchema.parse(peerTaskBase({
+      phase: WAIT_PHASE.resolved,
+      resolvedAt: at,
+      result: { reason: 'outcome' },
+      outcomes: [{ taskId: P1, revision: 0, reason: 'message', relation: 'peer', messageId: R1, observedAt: at }],
+    })));
     expect(peerWaitView(entry)).toEqual({ id: WORKER_WAIT_ID, peerIds: [P1], deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.resolved, result: { reason: 'message', peerRunId: P1, messageId: R1 } });
   });
 
-  it('lists an open peer wait with its deadline and answers its registration', () => {
-    const open = { wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.peer, deadline: '2026-10-19T10:10:00.000Z', summary: 'peer wait on 1 task' };
+  it('lists an open task wait with its deadline and answers its registration', () => {
+    const open = { wait_id: WORKER_WAIT_ID, kind: WAIT_KIND.task, deadline: '2026-10-19T10:10:00.000Z', summary: 'peer wait on 1 task' };
     expect(openWaitSchema.parse(open)).toEqual(open);
-    for (const kind of [WAIT_KIND.peer, 'request'] as const) {
+    for (const kind of [WAIT_KIND.task, WAIT_KIND.request] as const) {
       expect(squawkWaitAnswerSchema.parse({ ok: true, wait_id: WORKER_WAIT_ID, kind, deadline: open.deadline, open_waits: [open] }).ok).toBe(true);
     }
   });
@@ -896,28 +945,31 @@ describe('worker wait guard selection', () => {
 });
 
 describe('wait guard outputs', () => {
-  it.each(['worker', 'request'] as const)('names the mode error for a multi-id %s request', kind => {
-    const target = kind === 'worker' ? { worker_ids: [W1, W2] } : { request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'] };
+  it.each(['task', 'request'] as const)('names the mode error for a multi-id %s request', kind => {
+    const target = kind === 'task' ? { ids: [W1, W2] } : { request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'] };
     const result = squawkWaitRequestSchema.safeParse({ kind, ...target, mode: 'one' });
     expect(result.error?.issues).toContainEqual({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
     for (const mode of [undefined, 'all', 'any']) {
       expect(squawkWaitRequestSchema.safeParse({ kind, ...target, mode }).success).toBe(true);
     }
-    const single = kind === 'worker' ? { worker_ids: [W1] } : { request_ids: [R1] };
+    const single = kind === 'task' ? { ids: [W1] } : { request_ids: [R1] };
     expect(squawkWaitRequestSchema.safeParse({ kind, ...single, mode: 'one' }).success).toBe(true);
   });
 
   it('counts only matching outcomes, including fully answered and sparse streamed entries', () => {
     const observedAt = '2026-10-19T10:02:00.000Z';
-    const wait = openWorkerWait({ outcomes: [{ workerId: W1, status: RUN_STATUS.done, observedAt }, { workerId: '99999999-9999-4999-8999-999999999993', status: RUN_STATUS.done, observedAt }] });
+    const wait = openWorkerWait({ outcomes: [
+      { taskId: W1, revision: 0, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt },
+      { taskId: '99999999-9999-4999-8999-999999999993', revision: 0, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt },
+    ] });
     expect(computeWaitingOn({ waits: [wait] })).toEqual({ kind: 'workers', count: 1 });
     expect(computeWaitingOn({ waits: [openRequestWait({ requestIds: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], requestOutcomes: [{ requestId: R1, status: 'replied', observedAt }] })] }))
       .toEqual({ kind: 'workers', count: 1, replies: true });
-    expect(computeWaitingOn({ waits: [openWorkerWait({ outcomes: [W1, W2].map(workerId => ({ workerId, status: RUN_STATUS.done, observedAt })) })] }))
+    expect(computeWaitingOn({ waits: [openWorkerWait({ outcomes: [W1, W2].map(taskId => ({ taskId, revision: 0, reason: 'settled' as const, relation: 'supervised' as const, status: RUN_STATUS.done, observedAt })) })] }))
       .toEqual({ kind: 'workers', count: 0 });
-    expect(computeWaitingOn({ waits: [{ ...wait, outcomes: undefined }] })).toEqual({ kind: 'workers', count: 2 });
-    expect(computeWaitingOn({ waits: [{ ...wait, workerIds: undefined, outcomes: undefined }] })).toEqual({ kind: 'workers', count: 0 });
-    expect(computeWaitingOn({ waits: [{ ...openRequestWait(), requestOutcomes: undefined }] })).toEqual({ kind: 'workers', count: 1, replies: true });
+    expect(computeWaitingOn({ waits: [{ ...wait, outcomes: undefined as never }] })).toEqual({ kind: 'workers', count: 2 });
+    expect(computeWaitingOn({ waits: [{ ...wait, ids: undefined as never, outcomes: undefined as never }] })).toEqual({ kind: 'workers', count: 0 });
+    expect(computeWaitingOn({ waits: [{ ...openRequestWait(), requestOutcomes: undefined as never }] })).toEqual({ kind: 'workers', count: 1, replies: true });
   });
 
   it('ignores malformed wait collections and exposes the complete earliest process or timer', () => {
@@ -935,7 +987,7 @@ describe('wait guard outputs', () => {
 describe('completion projection boundaries', () => {
   it('selects only the newest eligible completion entry for the requested worker', () => {
     const first = completionWaits()[0]!;
-    const newest = { ...first, id: R1, workerIds: [W1] };
+    const newest = { ...first, id: R1, ids: [W1] };
     const excluded = [openTimer(), openWorkerWait({ via: WAIT_VIA.completion }),
       { ...newest, via: WAIT_VIA.cezar_wait }, { ...newest, phase: WAIT_PHASE.delivered }, { ...newest, phase: WAIT_PHASE.cancelled }];
     expect(completionWaitEntry([first, newest, ...excluded])).toEqual(newest);
@@ -946,17 +998,32 @@ describe('completion projection boundaries', () => {
   });
 
   it('preserves completion evidence and omits absent optional fields', () => {
-    const entry = { ...completionWaits()[0]!, workerIds: [W1], mode: 'any' as const,
-      revisions: [{ workerId: W1, revision: 3 }], outcomes: [{ workerId: W1, status: RUN_STATUS.done, observedAt: '2026-10-30T12:00:00Z' }], wakeInputId: WAKE_INPUT };
-    const expected = { id: entry.id, via: WAIT_VIA.completion, workerIds: [W1], mode: 'any', revisions: entry.revisions,
-      outcomes: entry.outcomes, wakeId: WAKE_INPUT, phase: 'registered' };
+    const observedAt = '2026-10-30T12:00:00Z';
+    const entry = {
+      ...completionWaits()[0]!,
+      ids: [W1],
+      mode: 'any' as const,
+      revisions: [{ taskId: W1, revision: 3 }],
+      outcomes: [{ taskId: W1, revision: 3, reason: 'settled' as const, relation: 'supervised' as const, status: RUN_STATUS.done, observedAt }],
+      wakeInputId: WAKE_INPUT,
+    };
+    const expected = {
+      id: entry.id,
+      via: WAIT_VIA.completion,
+      workerIds: [W1],
+      mode: 'any',
+      revisions: [{ workerId: W1, revision: 3 }],
+      outcomes: [{ workerId: W1, revision: 3, status: RUN_STATUS.done, observedAt }],
+      wakeId: WAKE_INPUT,
+      phase: 'registered',
+    };
     expect(workerCompletionWaitProjection(entry, {})).toEqual(expected);
     expect(workerCompletionWaitProjection(entry, { status: RUN_STATUS.waiting })).toEqual({ ...expected, phase: 'parked' });
     expect(workerCompletionWaitProjection(entry, { status: RUN_STATUS.waiting, waits: [openHuman()] })).toEqual(expected);
     expect(workerCompletionWaitProjection({ ...entry, phase: WAIT_PHASE.cancelled }, {})).toEqual({ ...expected, phase: 'wake-pending', reason: 'cancelled' });
     expect(workerCompletionWaitProjection({ ...entry, phase: WAIT_PHASE.resolved, result: { reason: 'timeout' } }, {}))
       .toEqual({ ...expected, phase: 'wake-pending', reason: 'timeout' });
-    const sparse = { ...entry, workerIds: undefined, outcomes: undefined, mode: undefined, revisions: undefined, wakeInputId: undefined };
+    const sparse = { ...entry, ids: undefined as never, outcomes: undefined as never, mode: undefined as never, revisions: undefined as never, wakeInputId: undefined };
     expect(workerCompletionWaitProjection(sparse, {})).toEqual({ id: entry.id, via: WAIT_VIA.completion, workerIds: [], outcomes: [], wakeId: entry.id, phase: 'registered' });
   });
 });
@@ -964,9 +1031,16 @@ describe('completion projection boundaries', () => {
 describe('peer request ledger boundaries', () => {
   it('uses only string ids on peer requests and retains only a root ledger', () => {
     const slim = { role: 'root' as const };
-    const conversation = { messages: [null, 7, { id: R1, kind: 'request', relationship: 'peer' },
-      { id: W1, kind: 'progress', relationship: 'peer' }, { id: W2, kind: 'request', relationship: 'family' },
-      { id: 7, kind: 'request', relationship: 'peer' }] };
+    const conversation = { messages: [
+      null, 7,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+      { id: R1, kind: 'request', relationship: 'peer' },
+      { id: W1, kind: 'progress', relationship: 'peer' },
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+      { id: W2, kind: 'request', relationship: 'family' },
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+      { id: 7, kind: 'request', relationship: 'peer' },
+    ] };
     const root = withRootLedger(slim, { role: 'root', conversation });
     expect(root).toEqual({ ...slim, conversation });
     expect(requestsToPeers(root, [R1])).toBe(true);
@@ -990,6 +1064,7 @@ describe('waiting-on mixed entries', () => {
 
   it('keeps reply markers when other wait kinds or family requests are beside peer requests', () => {
     const delegation = { role: 'root', permissions: [], receipts: [], conversation: {
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       messages: [{ id: R1, senderRunId: W1, recipientRunId: W2, kind: 'request', relationship: 'peer', text: 'inspect',
         createdAt: '2026-10-30T12:00:00Z', requestHash: 'a'.repeat(64), state: 'accepted' }], outcomes: [],
     } } as RunRecord['delegation'];
@@ -1112,7 +1187,7 @@ describe('open plugin waits', () => {
     expect(squawkWaitAnswerSchema.safeParse({ ok: true, kind: request.kind, wait_id: CI_ID, open_waits: [] }).success).toBe(true);
   });
 
-  it.each([WAIT_KIND.pr, WAIT_KIND.worker, 'request', WAIT_KIND.peer, WAIT_KIND.timer, WAIT_KIND.process])('still requires a deadline on built-in %s answers', (kind) => {
+  it.each([WAIT_KIND.pr, WAIT_KIND.task, WAIT_KIND.request, WAIT_KIND.timer, WAIT_KIND.process])('still requires a deadline on built-in %s answers', (kind) => {
     const result = squawkWaitAnswerSchema.safeParse({ ok: true, kind, wait_id: CI_ID, open_waits: [] });
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error.issues).toEqual([
@@ -1121,8 +1196,8 @@ describe('open plugin waits', () => {
   });
 
   it.each([
-    { kind: WAIT_KIND.pr, pr: 'bad' }, { kind: WAIT_KIND.worker, worker_ids: [] },
-    { kind: 'request', request_ids: [] }, { kind: WAIT_KIND.peer, peer_ids: [] },
+    { kind: WAIT_KIND.pr, pr: 'bad' }, { kind: WAIT_KIND.task, ids: [] },
+    { kind: WAIT_KIND.request, request_ids: [] },
     { kind: WAIT_KIND.timer, seconds: 0 }, { kind: WAIT_KIND.process, pid: -1 },
   ])('does not admit invalid built-in requests through the plugin arm: %j', (request) => {
     const result = squawkWaitRequestSchema.safeParse(request);

@@ -1583,11 +1583,18 @@ describe('TaskThreadRoute — read receipts', () => {
 })
 
 /** A worker wait in the list (hearsay-tools/cezarion#1301): the agent's open entry on one worker. */
-const workerWait = (over: Record<string, unknown> = {}) => ({
-  kind: WAIT_KIND.worker, id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
-  registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
-  timeoutSeconds: 600, workerIds: ['worker'], revisions: [], outcomes: [], ...over,
-})
+const workerWait = (over: Record<string, unknown> = {}) => {
+  const base = {
+    id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
+    registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
+    timeoutSeconds: 600, mode: 'any',
+  }
+  if ('requestIds' in over && Array.isArray(over.requestIds) && over.requestIds.length > 0) {
+    const { workerIds: _workerIds, ...rest } = over
+    return { ...base, kind: WAIT_KIND.request, ...rest }
+  }
+  return { ...base, kind: WAIT_KIND.task, ids: ['worker'], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [], ...over }
+}
 const onWorkerWait = (over: Record<string, unknown> = {}, askSeq?: number) =>
   ({ delegation: { role: 'root' as const, permissions: [], receipts: [] },
     waits: [workerWait(over), ...(askSeq === undefined ? [] : [openHumanWait(askSeq)])] }) as unknown as Partial<ApiRun>

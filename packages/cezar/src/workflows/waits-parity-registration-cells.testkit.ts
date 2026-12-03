@@ -30,6 +30,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
         setRunStatus(store, peer.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['spawn', 'wait', 'steer', 'inspect'], receipts: [] } });
         const requestId = randomUUID();
         store.commitConversation(p.id, { messages: [{ id: requestId, senderRunId: p.id, recipientRunId: w.id,
+          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
           kind: 'request', text: 'Review the result', createdAt: new Date().toISOString(),
           deadline: new Date(Date.now() + 7_200_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' }], outcomes: [] });
         const target = kind === 'worker' ? { worker_ids: [w.id] } : kind === 'request' ? { request_ids: [requestId] } : { peer_ids: [peer.id] };

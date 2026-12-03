@@ -72,7 +72,7 @@ export const AUTONOMOUS_NUDGE =
 
 /** The no-wait nudge. It names the wait kinds `cezar_wait` takes. */
 export const NO_WAIT_NUDGE =
-  'Your turn ended without a wait or done. Call cezar_ask if you need the user, cezar_wait (pr, worker, request, peer, timer or process) if you are waiting on something, or cezar_done if the task is complete. If you owe the user a reply, write it in the same turn.';
+  'Your turn ended without a wait or done. Call cezar_ask if you need the user, cezar_wait (pr, task, request, timer or process) if you are waiting on something, or cezar_done if the task is complete. If you owe the user a reply, write it in the same turn.';
 
 /** Appended to a nudge in a session whose done completes a workflow step, not the task
  *  (hearsay-tools/cezarion#1620). Appended, so the nudge keeps its opening words. */

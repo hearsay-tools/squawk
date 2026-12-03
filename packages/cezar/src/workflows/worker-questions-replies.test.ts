@@ -41,6 +41,7 @@ it('progress and follow-ups never answer a pending worker question', async () =>
     const f = await askedPair();
     try {
       const request = randomUUID(); const progress = randomUUID(); const followUp = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.parentCaller, { id: request, recipientRunId: f.w.id, kind: 'request', text: 'mock:agent-echo Also check lint', timeoutSeconds: 600 });
       await f.service.send(f.parentCaller, { id: progress, recipientRunId: f.w.id, kind: 'progress', text: 'mock:agent-echo Still thinking', timeoutSeconds: 600 });
       await f.service.send(f.parentCaller, { id: followUp, recipientRunId: f.w.id, kind: 'follow-up', requestId: request, text: 'mock:agent-echo Only src', timeoutSeconds: 600 });

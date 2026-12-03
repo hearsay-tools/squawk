@@ -54,15 +54,15 @@ describe('verified destruction retains results through explicit history deletion
     const parent = f.store.getRun(f.parent.id)!;
     // A worker wait in the list (hearsay-tools/cezarion#1235, #1301).
     const waitId = randomUUID();
-    f.store.commitWait(parent.id, { kind: WAIT_KIND.worker, id: waitId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: new Date().toISOString(),
+    f.store.commitWait(parent.id, { kind: WAIT_KIND.task, id: waitId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: new Date().toISOString(),
       deadline: new Date(Date.now() + 600_000).toISOString(), timeoutSeconds: 600, phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all',
-      workerIds: [workerId, other.workerId], revisions: [{ workerId, revision: 1 }, { workerId: other.workerId, revision: 0 }], outcomes: [] });
+      ids: [workerId, other.workerId], for: ['settled'], relation: 'supervised', revisions: [{ taskId: workerId, revision: 1 }, { taskId: other.workerId, revision: 0 }], outcomes: [] });
     // Parked on the wait with no session, as the product holds it: a running run always has one.
     setRunStatus(f.store, parent.id, RUN_STATUS.waiting);
     const entry = () => f.store.getRun(parent.id)?.waits?.find(wait => wait.id === waitId);
     await f.service.destroy(f.caller, { workerId }, DISCARD); expect(f.store.retention.deleteRun(workerId)).toBe(true);
     f.manager.reconcileWorkerWaits();
-    expect(entry()).toMatchObject({ phase: WAIT_PHASE.open, outcomes: [{ workerId, revision: 1, status: WORKER_OUTCOME_STATUS.review }] });
+    expect(entry()).toMatchObject({ phase: WAIT_PHASE.open, outcomes: [{ taskId: workerId, revision: 1, reason: 'settled', status: WORKER_OUTCOME_STATUS.review }] });
     const retained = f.store.workerResults.readWorkerResult(f.parent.id, workerId)!;
     if (retained.diff.state !== 'available') throw Error('fixture diff');
     const bytes = readFileSync(retained.diff.path, 'utf8');
@@ -73,8 +73,10 @@ describe('verified destruction retains results through explicit history deletion
     f.manager.requestWorkerStop(other.workerId);
     f.manager.reconcileWorkerWaits();
     expect(entry()).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' },
-      outcomes: expect.arrayContaining([{ workerId, revision: 1, status: WORKER_OUTCOME_STATUS.review, observedAt: expect.any(String) },
-        { workerId: other.workerId, revision: 0, status: WORKER_OUTCOME_STATUS.cancelled, observedAt: expect.any(String) }]) });
+      outcomes: expect.arrayContaining([
+        expect.objectContaining({ taskId: workerId, revision: 1, reason: 'settled', status: WORKER_OUTCOME_STATUS.review, observedAt: expect.any(String) }),
+        expect.objectContaining({ taskId: other.workerId, revision: 0, reason: 'settled', status: WORKER_OUTCOME_STATUS.cancelled, observedAt: expect.any(String) }),
+      ]) });
   });
 
   it('denies replacement evidence whose retained workspace names a different owner', async () => {

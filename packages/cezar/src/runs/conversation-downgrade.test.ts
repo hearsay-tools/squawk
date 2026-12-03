@@ -33,6 +33,7 @@ const recipientRunId = randomUUID();
 const id = randomUUID();
 const createdAt = '2026-10-28T10:00:00.000Z';
 const requestHash = 'a'.repeat(64);
+// oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
 const attribution = { senderRunId, recipientRunId, kind: 'request' as const };
 const message = { ...attribution, id, text: 'Check this', createdAt, requestHash, state: 'accepted' as const };
 const input = { id, parentRunId: senderRunId, source: WAIT_SOURCE.agent, text: message.text, createdAt, conversation: attribution };

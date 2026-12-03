@@ -1,6 +1,6 @@
 import { waitKindForWait, registeredWaitKinds, type WaitFeatureServices, type WaitLifecycle, type WaitWatchContext } from './wait-kind-registry.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
-import type { Wait, WaitErrorCode, AskErrorCode, WorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { Wait, WaitErrorCode, AskErrorCode, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -27,6 +27,7 @@ const deadlineSignal = new AbortController().signal;
  *  services through `WaitFeatureServices`. */
 export interface WaitEngineHost extends WaitFeatureServices {
   active(id: string): ActiveRun | undefined;
+  isActive(id: string): boolean;
   canProceedWithRun(id: string, run: RunRecord | undefined): run is RunRecord;
   reconcileWorkerWaits(family?: string): void;
   noticeParkedWorkers(id: string): void;
@@ -193,7 +194,8 @@ export class WaitEngine {
     const isCurrent = () => !abort.signal.aborted && !this.context.disposed() && this.armedWatches.get(wait.id)?.context === context;
     const context: WaitWatchContext = {
       runId, store: this.context.store, host: this.host, wait, signal: abort.signal,
-      resolve: result => { if (isCurrent()) this.settleWait(runId, wait.id, result); },
+      resolve: (result, observed) => { if (isCurrent()) this.settleWait(runId, wait.id, result, observed); },
+      refresh: (previous, next) => (isCurrent() ? this.refresh(runId, previous, next) : false),
       disposed: () => this.context.disposed(),
       deadlineArmed: () => this.waitTimers.has(wait.id),
       armTimer: (delay, due) => { if (isCurrent()) this.armTimer(runId, context.wait, delay, () => { if (isCurrent()) due(); }); },
@@ -250,12 +252,12 @@ export class WaitEngine {
 
   /** `resolveWait`, retried while its durable checkpoint is unavailable: a failed write may not
    *  drop the accepted intent or publish a false result. */
-  settleWait(runId: string, waitId: string, result?: WaitResult): void {
+  settleWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void {
     if (this.context.disposed() || this.settleRetries.has(waitId)) return;
-    try { this.resolveWait(runId, waitId, result); }
+    try { this.resolveWait(runId, waitId, result, observed); }
     catch {
       console.warn(`[hsq] wait checkpoint unavailable; retaining result for retry.`);
-      const timer = setTimeout(() => { this.settleRetries.delete(waitId); this.settleWait(runId, waitId, result); }, 1000);
+      const timer = setTimeout(() => { this.settleRetries.delete(waitId); this.settleWait(runId, waitId, result, observed); }, 1000);
       timer.unref(); this.settleRetries.set(waitId, { runId, timer });
     }
   }
@@ -286,11 +288,15 @@ export class WaitEngine {
     this.waitTimers.clear();
   }
 
-  /** The open peer waits of these runs whose named peer already wrote, settled or was deleted resolve now. */
+  /** The open peer `task` waits of these runs whose named peer already wrote, settled, needed attention, or was deleted resolve now. */
   resolvePeerWaits(runIds: readonly string[]): void {
-    const peer = WAIT_KINDS.peer;
-    if (!peer) return;
-    for (const id of runIds) for (const wait of peer.select(openWaits(this.context.store.getRun(id) ?? {}))) this.resolvePeerWait(id, wait);
+    const task = WAIT_KINDS.task;
+    if (!task) return;
+    for (const id of runIds) {
+      for (const wait of task.select(openWaits(this.context.store.getRun(id) ?? {}))) {
+        if (wait.relation === 'peer') this.resolvePeerWait(id, wait);
+      }
+    }
   }
 
   /** The wait's row re-observes its target now. True when the wait is no longer open. */
@@ -300,10 +306,10 @@ export class WaitEngine {
   }
 
   /** Commit an open wait as resolved together with its lifecycle input (id = wait id, or an
-   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. A worker wait passes the
-   *  entry as reconciled, with its outcomes and `result`. Throws when the checkpoint fails; a wait
-   *  no longer open is ignored. */
-  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: WorkerWaitEntry): void {
+   *  upgraded worker wait's `wakeInputId`), then queue the run's wake. A task or request wait passes
+   *  the entry as reconciled, with its outcomes and `result`. Throws when the checkpoint fails; a
+   *  wait no longer open is ignored. */
+  resolveWait(runId: string, waitId: string, result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void {
     const latest = this.context.store.getRun(runId)?.waits?.find(wait => wait.id === waitId);
     if (!latest || latest.phase !== 'open') return;
     const state = this.host.active(runId);
@@ -326,7 +332,7 @@ export class WaitEngine {
   /** A worker's current status, as a worker wait's result names it. */
   readonly workerStatus = (workerId: string): string => this.context.store.getRun(workerId)?.status ?? 'unavailable';
 
-  resolveWorkerWait(runId: string, entry: WorkerWaitEntry, observed: WorkerWaitEntry): boolean {
+  resolveWorkerWait(runId: string, entry: TaskWaitEntry | RequestWaitEntry, observed: TaskWaitEntry | RequestWaitEntry): boolean {
     // The deadline stays armed until the resolution is durable. A failed write is retried in a
     // second, since nothing else may touch this family again before the deadline.
     try { this.resolveWait(runId, entry.id, undefined, observed); }

@@ -521,6 +521,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(String(init?.body));
       return new Response(JSON.stringify({ message: { id: body.id, recipientRunId, senderRunId: f.parent.id,
+        // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
         kind: 'request', text: body.text, createdAt: new Date().toISOString(), requestHash: 'a'.repeat(64),
         state: 'continuation-required', instruction: 'Worker finished; use cez worker resume' }, delivery: 'not-delivered', effect: 'refused' }));
     });

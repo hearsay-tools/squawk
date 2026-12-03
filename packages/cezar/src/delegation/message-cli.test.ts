@@ -51,6 +51,7 @@ describe('task message command family', () => {
   it('keeps text after -- literal and never treats it as help', async () => {
     const target = peer();
     expect(await message(['request', '--id', randomUUID(), '--', target.id, '--help'])).toBe(0);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(json().message).toMatchObject({ text: '--help', kind: 'request' });
   });
   // hearsay-tools/cezarion#1995: `cez message wait --peer` and the peer wait's cancel answer.
@@ -124,11 +125,13 @@ describe('task message command family', () => {
     const workerId = randomUUID();
     const id = randomUUID();
     const send = vi.spyOn(f.service, 'send').mockResolvedValue({
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       message: { id, senderRunId: f.parent.id, recipientRunId: workerId, kind: 'request', text: 'Retry on sonnet', createdAt: new Date().toISOString(), requestHash: '0'.repeat(64), state: 'accepted', resumed: true },
       delivery: 'queued', effect: 'applied',
     });
     expect(await runWorkerCommand(['resume', workerId, 'Retry on sonnet', '--id', id, '--model', 'sonnet', '--effort', 'medium'], env)).toBe(0);
     expect(send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       id, recipientRunId: workerId, kind: 'request', resume: true, text: 'Retry on sonnet', model: 'sonnet', effort: 'medium',
     }));
     expect(await message(['request', workerId, 'hi', '--id', randomUUID(), '--model', 'sonnet'])).toBe(64);

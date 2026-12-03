@@ -39,7 +39,7 @@ describe('authenticated delegation HTTP family', () => {
     const workerId = randomUUID();
     const waitId = seedWorkerWait(f.store, f.parent.id, [workerId]);
     const wait = f.store.getRun(f.parent.id)!.waits!.find(row => row.id === waitId)!;
-    if (wait.kind !== 'worker') throw new Error('expected worker wait');
+    if (wait.kind !== 'task') throw new Error('expected task wait');
     vi.spyOn(f.service, 'wait').mockRejectedValue(new WaitDeadlineConflict(wait));
     const response = await request('/wait', { workerIds: [workerId], timeoutSeconds: 60 });
     expect(response.status).toBe(409);
@@ -144,12 +144,14 @@ describe('authenticated delegation HTTP family', () => {
   });
   it('validates and routes conversations while deriving sender from the authenticated credential', async () => {
     const { workerId } = await spawn();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const input = { id: randomUUID(), recipientRunId: workerId, kind: 'request', text: 'Which file?' };
     for (const body of [{ ...input, senderRunId: workerId }, { ...input, requestId: randomUUID() }, { ...input, timeoutSeconds: 0 }, { ...input, text: '   ' }]) {
       expect((await request('/send', body)).status).toBe(400);
     }
     const response = await request('/send', input);
     expect(response.status).toBe(200);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(conversationSendResultSchema.parse(await response.json())).toMatchObject({ message: { senderRunId: f.parent.id, recipientRunId: workerId, kind: 'request' }, delivery: 'queued', effect: 'applied' });
     const retry = await request('/send', input);
     expect(conversationSendResultSchema.parse(await retry.json())).toMatchObject({ delivery: 'queued', effect: 'unchanged' });

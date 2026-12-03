@@ -483,7 +483,9 @@ it('compact context keeps the latest valid pending ask when a malformed ask foll
 
 it('returns conversation-only history and groups delivery/replay with the same message identity', async () => {
   const senderRunId='11111111-1111-4111-8111-111111111111', recipientRunId='22222222-2222-4222-8222-222222222222', id='33333333-3333-4333-8333-333333333333';
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const message={id,senderRunId,recipientRunId,kind:'request',text:'Please review',createdAt:'2026-09-08T12:00:00.000Z',requestHash:'a'.repeat(64),state:'accepted'};
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const events=[{seq:1,type:'conversation-message',message,delivery:'queued'}, {seq:2,type:'conversation-message',message,delivery:'delivered'}, {seq:3,type:'request-outcome',outcome:{requestId:id,status:'replied',observedAt:message.createdAt}}, {seq:4,type:'agent-input',input:{id,source:agentInputSchema.shape.source.enum.agent,parentRunId:senderRunId,text:message.text,createdAt:message.createdAt,deliveredAt:message.createdAt,conversation:{senderRunId,recipientRunId,kind:'request'}}}];
   const page=await pageFrom(events);
   expect(page.itemCount).toBe(1);
@@ -495,6 +497,7 @@ it('keeps a request and its outcome together at the newest-page item boundary', 
   const createdAt='2026-09-08T12:00:00.000Z';
   const events = [
     { seq: 1, type: 'turn.started', turnId: 'conversation-turn' },
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     { seq: 2, type: 'conversation-message', message: { id, senderRunId, recipientRunId, kind: 'request', text: 'Please review', createdAt, requestHash: 'a'.repeat(64), state: 'accepted' }, delivery: 'delivered' },
     { seq: 3, type: 'request-outcome', outcome: { requestId: id, status: 'replied', observedAt: createdAt } },
     ...Array.from({ length: 99 }, (_, index) => ({ seq: index + 4, type: 'note', message: `later item ${index}` })),
@@ -509,6 +512,7 @@ it('retains an out-of-scan outcome without spending a visible page item on it', 
   const senderRunId='11111111-1111-4111-8111-111111111111', recipientRunId='22222222-2222-4222-8222-222222222222', id='33333333-3333-4333-8333-333333333333';
   const createdAt='2026-09-08T12:00:00.000Z';
   const events = [
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     { seq: 1, type: 'conversation-message', message: { id, senderRunId, recipientRunId, kind: 'request', text: 'Please review', createdAt, requestHash: 'a'.repeat(64), state: 'accepted' }, delivery: 'delivered' },
     ...Array.from({ length: 100 }, (_, index) => ({ seq: index + 2, type: 'note', message: `earlier item ${index} ${'x'.repeat(300)}` })),
     { seq: 102, type: 'turn.started', turnId: 'later-turn' },

@@ -62,6 +62,7 @@ function buildFixture() {
     const parent = store.getRun(f.parentId)!;
     const conversation = parent.delegation?.role === 'root' ? parent.delegation.conversation ?? { messages: [], outcomes: [] } : { messages: [], outcomes: [] };
     store.commitConversation(f.parentId, { messages: [...conversation.messages, { id: messageId, senderRunId: f.workerId, recipientRunId: f.parentId,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', question: { questions }, text: 'Which?', createdAt: new Date().toISOString(), requestHash: 'c'.repeat(64), state: 'accepted' }],
     outcomes: [...conversation.outcomes, { requestId: messageId, status: requestOutcomeSchema.shape.status.enum.cancelled, observedAt: new Date().toISOString() }] });
     store.eventLog.appendEvent(f.workerId, { type: 'worker-question-routed', askSeq: ask.seq, messageId, parentRunId: f.parentId });

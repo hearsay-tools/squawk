@@ -1,4 +1,4 @@
-import type { Wait, WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 
 /**
  * Store-side wait rules: leaf helpers the run store reads without importing `workflows/`.
@@ -36,7 +36,7 @@ export function isSquawkHumanWait(wait: Wait): boolean {
 }
 
 /** The agent input that delivers a resolved wait's result: the wait's own id, or for an upgraded
- *  worker wait whose wake was already queued, that input (`wakeInputId`). */
+ *  task/request wait whose wake was already queued, that input (`wakeInputId`). */
 export function waitInputId(wait: Wait): string {
-  return wait.kind === 'worker' ? (wait as WorkerWaitEntry).wakeInputId ?? wait.id : wait.id;
+  return wait.kind === 'task' || wait.kind === 'request' ? (wait as TaskWaitEntry | RequestWaitEntry).wakeInputId ?? wait.id : wait.id;
 }

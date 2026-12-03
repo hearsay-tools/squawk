@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { ciWaitSchema } from '@open-mercato/cezar-contract/ci-wait';
 import { workerWaitSchema } from '@open-mercato/cezar-contract/delegation';
 import { LAST_WAITS_LIMIT, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
-import type { CiWait, PrWaitEntry, RunRecord, Wait, WorkerWait, WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { CiWait, PrWaitEntry, RunRecord, StoredWorkerWaitEntry, Wait, WorkerWait } from '@open-mercato/cezar-contract';
 import { applyExit } from './run-exits.ts';
 
 /** The keys an older record used for parks. Schema 4 reads the CI and monitoring ones into
@@ -19,7 +19,7 @@ export const UNREADABLE_WAIT = 'Wait unavailable — a saved wait is unreadable;
 
 type AgentWaitInput = { id?: unknown; deliveredAt?: unknown; inboxClaim?: { acknowledgedAt?: unknown } };
 type AgentWaitFound = { key: 'wait' | 'lastWait'; wait: WorkerWait; completion: boolean };
-type WaitLists = { opened: Wait[]; settled: Wait[] };
+type WaitLists = { opened: Array<Wait | StoredWorkerWaitEntry>; settled: Array<Wait | StoredWorkerWaitEntry> };
 
 /** A stored `waits`/`lastWaits` entry of kind `ci`, the kind `pr` replaced (hearsay-tools/cezarion#1425). */
 const isCiKindEntry = (entry: unknown) => !!entry && typeof entry === 'object' && (entry as { kind?: unknown }).kind === 'ci';
@@ -88,7 +88,7 @@ function legacyWaitReason(wait: WorkerWait): 'outcome' | 'timeout' | undefined {
 }
 
 /** The ids a legacy worker wait watched, worker ids or request ids, as the entry still stores them. */
-function legacyWaitTargets(wait: WorkerWait): Pick<WorkerWaitEntry, 'requestIds' | 'requestOutcomes' | 'workerIds' | 'revisions' | 'outcomes'> {
+function legacyWaitTargets(wait: WorkerWait): Pick<StoredWorkerWaitEntry, 'requestIds' | 'requestOutcomes' | 'workerIds' | 'revisions' | 'outcomes'> {
   return wait.requestIds
     ? { requestIds: wait.requestIds, requestOutcomes: wait.requestOutcomes ?? [] }
     : { workerIds: wait.workerIds, revisions: wait.revisions ?? [], outcomes: wait.outcomes };
@@ -108,7 +108,7 @@ function legacyWaitTargets(wait: WorkerWait): Pick<WorkerWaitEntry, 'requestIds'
  * its deadline, and `cancelledAt` is its deadline. `now` is only the fallback for a deadline that
  * does not read, which the wait schema never admits.
  */
-export function workerWaitEntry(wait: WorkerWait, now: string): WorkerWaitEntry | undefined {
+export function workerWaitEntry(wait: WorkerWait, now: string): StoredWorkerWaitEntry | undefined {
   if (wait.phase === 'wake-pending' && wait.reason === 'message') return undefined;
   const deadline = Date.parse(wait.deadline);
   const registeredAt = Number.isFinite(deadline) ? new Date(deadline - 600_000).toISOString() : now;
@@ -132,7 +132,9 @@ export function workerWaitEntry(wait: WorkerWait, now: string): WorkerWaitEntry 
  *  on open (store schema 7, hearsay-tools/cezarion#1301), so the list is the only place to look. */
 export function holdsWorkerWait(run: Pick<RunRecord, 'delegation' | 'waits'>): boolean {
   if (run.delegation?.role !== 'root') return false;
-  return !!run.waits?.some((wait) => wait.kind === 'worker' && (wait.phase === 'open' || wait.phase === 'resolved'));
+  return !!run.waits?.some((wait) =>
+    ((wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request')
+    && (wait.phase === 'open' || wait.phase === 'resolved'));
 }
 
 /** A stable id for the timer a legacy monitoring park becomes. The row keeps its legacy JSON
@@ -223,7 +225,7 @@ function readLegacyAgentWaits(row: Record<string, unknown>, lists: WaitLists, ag
 }
 
 /** Live monitoring parks become an open timer when the deadline reads, and a running run parks. */
-function readLegacyMonitoring(row: Record<string, unknown>, opened: Wait[]): void {
+function readLegacyMonitoring(row: Record<string, unknown>, opened: Array<Wait | StoredWorkerWaitEntry>): void {
   const live = row.status === 'running' || row.status === 'queued' || row.status === 'waiting';
   if (row.activity !== 'monitoring' || !live) return;
   const wakeAt = row.monitoringWakeAt;
@@ -242,7 +244,7 @@ function readLegacyMonitoring(row: Record<string, unknown>, opened: Wait[]): voi
 const asksHuman = (entry: unknown) => !!entry && typeof entry === 'object' && (entry as { kind?: unknown }).kind === 'human' && (entry as { phase?: unknown }).phase === 'open';
 
 /** `hasPendingHumanAsk` on a waiting run with no open human wait: one open human wait. */
-function readLegacyHumanAsk(row: Record<string, unknown>, opened: Wait[]): void {
+function readLegacyHumanAsk(row: Record<string, unknown>, opened: Array<Wait | StoredWorkerWaitEntry>): void {
   if (row.hasPendingHumanAsk !== true || row.status !== 'waiting') return;
   if ((Array.isArray(row.waits) && row.waits.some(asksHuman)) || opened.some(asksHuman)) return;
   opened.push({

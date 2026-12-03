@@ -1,0 +1,214 @@
+// real-clock: fixed fixture timestamps are never compared against Date.now().
+import { describe, expect, it } from 'vitest';
+import {
+  storedPeerWaitEntrySchema,
+  storedWorkerWaitEntrySchema,
+  type TaskWaitEntry,
+  type TaskWaitExtra,
+} from '@open-mercato/cezar-contract/waits';
+import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { makePeerWait, makeRequestWait, makeTaskWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { RUN_DATABASE_SCHEMA_VERSION } from './run-database.ts';
+import { collectRawExtras, encodeRawRecord } from './raw-record.ts';
+import { decodeRunRow, parseRunRecords } from './run-decode.ts';
+import { decodeTaskWaitRow, encodeStoredRunRecord, entryBasis } from './task-wait-codec.ts';
+
+const W1 = '20000000-0000-4000-8000-000000000001';
+const W2 = '20000000-0000-4000-8000-000000000002';
+const P1 = '30000000-0000-4000-8000-000000000001';
+const P2 = '30000000-0000-4000-8000-000000000002';
+const R1 = '40000000-0000-4000-8000-000000000001';
+const MSG_ID = '50000000-0000-4000-8000-000000000001';
+const OP1 = '60000000-0000-4000-8000-000000000001';
+const opId = (index: number) => `60000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+const RESOLVED_AT = '2026-12-03T10:05:00.000Z';
+
+describe('task-wait-codec (schema-16 boundary mapping)', () => {
+  it('keeps RUN_DATABASE_SCHEMA_VERSION at 16', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+  });
+
+  it('writes NO taskWaitExtras for standard supervised, standard peer, and request waits', () => {
+    const supervised = makeTaskWait({
+      ids: [W1],
+      mode: 'any',
+      for: ['settled'],
+      relation: 'supervised',
+      revisions: [{ taskId: W1, revision: 1 }],
+      phase: WAIT_PHASE.resolved,
+      resolvedAt: RESOLVED_AT,
+      result: { reason: 'outcome' },
+      outcomes: [{ taskId: W1, revision: 1, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt: RESOLVED_AT, summary: 'done' }],
+    });
+    const peerOpen = makePeerWait({ ids: [P1], mode: 'any', for: ['message', 'settled'], revisions: [{ taskId: P1, revision: 0 }], outcomes: [] });
+    const peerResolved = makePeerWait({
+      id: '60000000-0000-4000-8000-000000000002',
+      ids: [P1],
+      mode: 'any',
+      for: ['message', 'settled'],
+      revisions: [{ taskId: P1, revision: 0 }],
+      phase: WAIT_PHASE.resolved,
+      resolvedAt: RESOLVED_AT,
+      result: { reason: 'outcome' },
+      outcomes: [{ taskId: P1, revision: 0, reason: 'message', relation: 'peer', messageId: MSG_ID, observedAt: RESOLVED_AT }],
+    });
+    const req = makeRequestWait({
+      requestIds: [R1],
+      requestOutcomes: [{ requestId: R1, status: 'replied', observedAt: RESOLVED_AT }],
+      phase: WAIT_PHASE.resolved,
+      resolvedAt: RESOLVED_AT,
+      result: { reason: 'outcome' },
+    });
+
+    const run = makeRunRecord({ waits: [supervised, peerOpen, peerResolved, req] });
+    const stored = encodeStoredRunRecord(run);
+    expect(stored.taskWaitExtras).toBeUndefined();
+    const storedWaits = stored.waits as unknown[];
+    expect(storedWorkerWaitEntrySchema.safeParse(storedWaits[0]).success).toBe(true);
+    expect(storedPeerWaitEntrySchema.safeParse(storedWaits[1]).success).toBe(true);
+    expect(storedPeerWaitEntrySchema.safeParse(storedWaits[2]).success).toBe(true);
+    expect(storedWorkerWaitEntrySchema.safeParse(storedWaits[3]).success).toBe(true);
+
+    const decoded = decodeRunRow(JSON.stringify(stored));
+    expect(decoded?.run.waits).toEqual([supervised, peerOpen, peerResolved, req]);
+    expect(decoded?.run.taskWaitExtras).toBeUndefined();
+    expect(decoded?.extras).toBeUndefined();
+  });
+
+  it('keys live wait and receipt separately even when waitId and on-disk bytes are equal (peer mode all with partial outcomes)', () => {
+    const partialPeer = makePeerWait({
+      ids: [P1, P2],
+      mode: 'all',
+      for: ['attention', 'message', 'settled'],
+      revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 1 }],
+      outcomes: [{ taskId: P1, revision: 0, reason: 'attention', relation: 'peer', attention: 'waiting', observedAt: RESOLVED_AT }],
+    });
+    const run = makeRunRecord({
+      waits: [partialPeer],
+      waitRegistrations: [{
+        operationId: OP1,
+        requestHash: 'a'.repeat(64),
+        deduplicated: false,
+        wait: partialPeer,
+      }],
+    });
+
+    const stored = encodeStoredRunRecord(run);
+    const extras = stored.taskWaitExtras as TaskWaitExtra[];
+    expect(extras).toHaveLength(2);
+    expect(extras.map((e) => ({ location: e.location, waitId: e.waitId, operationId: e.operationId }))).toEqual([
+      { location: 'wait', waitId: partialPeer.id, operationId: undefined },
+      { location: 'receipt', waitId: partialPeer.id, operationId: OP1 },
+    ]);
+    // Both on-disk entries are strict schema-16 peer waits!
+    expect(storedPeerWaitEntrySchema.safeParse((stored.waits as unknown[])[0]).success).toBe(true);
+    expect(storedPeerWaitEntrySchema.safeParse((stored.waitRegistrations as { wait: unknown }[])[0]!.wait).success).toBe(true);
+
+    const decoded = decodeRunRow(JSON.stringify(stored));
+    expect(decoded?.run.waits).toEqual([partialPeer]);
+    expect(decoded?.run.waitRegistrations?.[0]?.wait).toEqual(partialPeer);
+    expect(decoded?.run.taskWaitExtras).toBeUndefined();
+  });
+
+  it('preserves distinct extras for two receipts of one wait before and after an outcome, and >256 receipts without truncation', () => {
+    const before = makePeerWait({
+      ids: [P1, P2],
+      mode: 'all',
+      for: ['message', 'settled'],
+      revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }],
+      outcomes: [],
+    });
+    const after: TaskWaitEntry = {
+      ...before,
+      outcomes: [{ taskId: P1, revision: 0, reason: 'settled', relation: 'peer', status: RUN_STATUS.done, observedAt: RESOLVED_AT }],
+    };
+    const manyReceipts = Array.from({ length: 270 }, (_, idx) => ({
+      operationId: opId(idx),
+      requestHash: 'b'.repeat(64),
+      deduplicated: idx > 0,
+      wait: idx === 0 ? before : after,
+    }));
+    const run = makeRunRecord({ waits: [after], waitRegistrations: manyReceipts });
+    const stored = encodeStoredRunRecord(run);
+    expect((stored.taskWaitExtras as TaskWaitExtra[])).toHaveLength(271);
+
+    const decoded = decodeRunRow(JSON.stringify(stored));
+    const regs = decoded?.run.waitRegistrations ?? [];
+    expect(regs).toHaveLength(270);
+    expect((regs[0]?.wait as TaskWaitEntry | undefined)?.outcomes).toEqual([]);
+    expect((regs[1]?.wait as TaskWaitEntry | undefined)?.outcomes).toEqual(after.outcomes);
+    expect((regs[269]?.wait as TaskWaitEntry | undefined)?.outcomes).toEqual(after.outcomes);
+  });
+
+  it('drops stale extra when a schema-16 binary mutates the on-disk entry (basis mismatch)', () => {
+    const openAttention = makeTaskWait({
+      ids: [W1],
+      mode: 'one',
+      for: ['attention', 'settled'],
+      relation: 'supervised',
+      revisions: [{ taskId: W1, revision: 0 }],
+      outcomes: [{ taskId: W1, revision: 0, reason: 'attention', relation: 'supervised', attention: 'waiting', observedAt: RESOLVED_AT }],
+    });
+    const stored = encodeStoredRunRecord(makeRunRecord({ waits: [openAttention] }));
+    expect((stored.taskWaitExtras as TaskWaitExtra[])).toHaveLength(1);
+
+    // Simulate a schema-16 binary resolving the on-disk worker wait without updating taskWaitExtras.
+    const onDiskWait = (stored.waits as Record<string, unknown>[])[0]!;
+    const mutatedWait = {
+      ...onDiskWait,
+      phase: WAIT_PHASE.resolved,
+      resolvedAt: '2026-12-03T10:08:00.000Z',
+      result: { reason: 'timeout' },
+      outcomes: [],
+    };
+    expect(entryBasis(mutatedWait)).not.toBe((stored.taskWaitExtras as TaskWaitExtra[])[0]!.basis);
+    stored.waits = [mutatedWait];
+
+    const decoded = decodeRunRow(JSON.stringify(stored));
+    const wait = decoded?.run.waits?.[0] as TaskWaitEntry;
+    expect(wait.phase).toBe(WAIT_PHASE.resolved);
+    expect(wait.result).toEqual({ reason: 'timeout' });
+    // Stale extra dropped: falls back to schema-16 default `for: ['settled']` and on-disk outcomes `[]`!
+    expect(wait.for).toEqual(['settled']);
+    expect(wait.outcomes).toEqual([]);
+  });
+
+  it('survives schema-16 downgrade: raw-record preserves taskWaitExtras and invalid extras salvage per entry', () => {
+    const peerAll = makePeerWait({ ids: [P1, P2], mode: 'all', for: ['attention', 'settled'], revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }] });
+    const run = makeRunRecord({ waits: [peerAll] });
+    const stored = encodeStoredRunRecord(run);
+
+    // Simulate a schema-16 binary parsing (ignoring unknown `taskWaitExtras`) and saving via `encodeRawRecord`.
+    const { taskWaitExtras: _ignoredBySchema16, ...schema16Parsed } = stored;
+    const rawExtras = collectRawExtras(stored, schema16Parsed);
+    expect(rawExtras?.kind === 'object' && rawExtras.fields.has('taskWaitExtras')).toBe(true);
+    const rewrittenBySchema16 = JSON.parse(encodeRawRecord(schema16Parsed, rawExtras).data) as Record<string, unknown>;
+    expect(rewrittenBySchema16.taskWaitExtras).toEqual(stored.taskWaitExtras);
+
+    // Re-reading on E3 restores the exact E3 wait!
+    const roundTripped = decodeRunRow(JSON.stringify(rewrittenBySchema16));
+    expect(roundTripped?.run.waits).toEqual([peerAll]);
+
+    // Corrupted taskWaitExtras entry is dropped individually without failing the row or good siblings.
+    const withBadExtra = {
+      ...stored,
+      taskWaitExtras: [...(stored.taskWaitExtras as unknown[]), { bad: true }, { waitId: 'not-a-uuid', location: 'wait', basis: 'x' }],
+    };
+    const parsed = parseRunRecords([withBadExtra]);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data[0]?.waits).toEqual([peerAll]);
+
+    // Unmatched extras are pruned on re-encode.
+    const row = structuredClone(stored);
+    (row.taskWaitExtras as unknown[]).push({
+      waitId: W2,
+      location: 'wait',
+      basis: 'f'.repeat(64),
+      for: ['attention'],
+    });
+    decodeTaskWaitRow(row);
+    expect(row.taskWaitExtras).toBeUndefined();
+    const reencoded = encodeStoredRunRecord(roundTripped!.run);
+    expect((reencoded.taskWaitExtras as TaskWaitExtra[])).toHaveLength(1);
+  });
+});

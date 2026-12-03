@@ -5,13 +5,12 @@
       "type": "string",
       "enum": [
         "pr",
-        "worker",
+        "task",
         "request",
-        "peer",
         "timer",
         "process"
       ],
-      "description": "\"pr\" waits for a GitHub pull request: its checks or its merge (see `until`); \"worker\" waits for workers you own; \"request\" waits for replies to requests you sent; \"peer\" waits for named peer tasks to message you or settle; \"timer\" wakes you after `seconds`; \"process\" wakes you when a background command ends."
+      "description": "\"pr\" waits for a GitHub pull request: its checks or its merge (see `until`); \"task\" waits for supervised workers or peer tasks (see `for`); \"request\" waits for replies to requests you sent; \"timer\" wakes you after `seconds`; \"process\" wakes you when a background command ends."
     },
     "operation_id": {
       "type": "string",
@@ -54,7 +53,7 @@
       "pattern": "^[0-9a-f]{40}$",
       "description": "kind \"pr\": optional. Right after you push, pass the pushed commit (`git rev-parse HEAD`): the wait watches it while GitHub still shows the previous head, for up to 60 seconds."
     },
-    "worker_ids": {
+    "ids": {
       "minItems": 1,
       "maxItems": 32,
       "type": "array",
@@ -63,7 +62,30 @@
         "format": "uuid",
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
       },
-      "description": "kind \"worker\": the workers you own to wait for (1–32 unique ids)."
+      "description": "kind \"task\": the supervised workers or peer root tasks to wait for (1–32 unique task ids; find peers with `hsq message tasks`). All ids must share one relation (supervised or peer)."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "one",
+        "any",
+        "all"
+      ],
+      "description": "kind \"task\" or \"request\": \"any\" wakes you when one selected id matches (default), \"all\" when every one has, \"one\" takes exactly one id."
+    },
+    "for": {
+      "minItems": 1,
+      "maxItems": 3,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "settled",
+          "attention",
+          "message"
+        ]
+      },
+      "description": "kind \"task\": optional conditions to wait for (subset of \"settled\", \"attention\", \"message\"). Defaults to [\"settled\"] for supervised workers (\"message\" is not allowed) and [\"message\", \"settled\"] for peers."
     },
     "request_ids": {
       "minItems": 1,
@@ -76,32 +98,12 @@
       },
       "description": "kind \"request\": the requests you sent, to a worker, your parent or a peer task, to wait for a reply to (1–32 unique ids)."
     },
-    "peer_ids": {
-      "minItems": 1,
-      "maxItems": 32,
-      "type": "array",
-      "items": {
-        "type": "string",
-        "format": "uuid",
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-      },
-      "description": "kind \"peer\": the peer root tasks of this project to wait for (1–32 unique task ids; find them with `hsq message tasks`). A message from one of them, or one of them settling, ends the wait; other messages wake you and keep it open."
-    },
-    "mode": {
-      "type": "string",
-      "enum": [
-        "one",
-        "any",
-        "all"
-      ],
-      "description": "kind \"worker\" or \"request\": \"any\" wakes you when one selected id settles (default), \"all\" when every one has, \"one\" takes exactly one id."
-    },
     "timeout_seconds": {
       "default": 1800,
       "type": "integer",
       "minimum": 1,
       "maximum": 7200,
-      "description": "The deadline in seconds. kind \"pr\": 1–7200, default 1800. kind \"worker\", \"request\" or \"peer\": 1–7200, default 600 (the default shown is the pr one). kind \"process\": 1–7200, default 1800."
+      "description": "The deadline in seconds. kind \"pr\": 1–7200, default 1800. kind \"task\" or \"request\": 1–7200, default 600 (the default shown is the pr one). kind \"process\": 1–7200, default 1800."
     },
     "seconds": {
       "type": "integer",

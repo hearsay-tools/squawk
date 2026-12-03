@@ -24,6 +24,7 @@ const alpha = '22222222-2222-4222-8222-222222222222'
 const bravo = '33333333-3333-4333-8333-333333333333'
 const large = '44444444-4444-4444-8444-444444444444'
 const diagnostics = '55555555-5555-4555-8555-555555555555'
+// oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
 const reqA = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', senderRunId: parent, recipientRunId: alpha, kind: 'request', text: 'Inspect the parser and report findings.', createdAt: '2026-09-20T12:00:00Z', state: 'accepted', requestHash: 'a'.repeat(64) }
 const reqB = { ...reqA, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', recipientRunId: bravo, createdAt: '2026-09-20T12:03:00Z' }
 const reply = { ...reqA, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', senderRunId: alpha, recipientRunId: parent, kind: 'reply', requestId: reqA.id, text: 'Alpha found one parser edge case.', createdAt: '2026-09-20T12:05:00Z' }

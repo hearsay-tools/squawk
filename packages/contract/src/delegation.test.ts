@@ -241,6 +241,7 @@ describe('worker spawn, steer and wait requests', () => {
 describe('agent inputs and inbox claims', () => {
   const claim = { receiptId: U1, generation: U2, expiresAt: T, acknowledgedAt: T, memberIds: [U3, U4] };
   const agentInput = {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     conversation: { senderRunId: U1, recipientRunId: U2, kind: 'request', relationship: 'peer' }, id: U3, source: agentInputSchema.shape.source.enum.agent, parentRunId: U1,
     text: 'hi', createdAt: T, deliveredAt: T, consumedAt: T, awaitingRead: true, inboxClaim: claim, requestHash: HASH, deadline: T,
   };

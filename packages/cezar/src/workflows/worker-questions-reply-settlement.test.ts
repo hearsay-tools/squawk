@@ -55,6 +55,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     const credentials = new CredentialRegistry();
     try {
       const workerCaller = credentials.authenticate(credentials.issue('project', f.w.id, randomUUID()))!;
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(workerCaller, { id: request, recipientRunId: f.p.id, kind: 'request', text: 'Which module? mock:hold', timeoutSeconds: 600 });
     } finally { credentials.close(); }
     const delegation = store.getRun(f.w.id)!.delegation!;

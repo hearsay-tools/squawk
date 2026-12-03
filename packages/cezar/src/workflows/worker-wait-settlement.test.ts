@@ -60,8 +60,8 @@ it('readiness discards cached unsettled observations lacking current private pro
     const now = Date.now();
     store.commitWait(p.id, makeWorkerWait({ registeredAt: new Date(now).toISOString(),
       deadline: new Date(now + 600000).toISOString(), mode: 'all',
-      workerIds: [first.id, second.id], revisions: [{ workerId: first.id, revision: 0 }, { workerId: second.id, revision: 0 }],
-      outcomes: [{ workerId: first.id, revision: 0, status: RUN_STATUS.cancelled, observedAt: new Date(now).toISOString() }] }));
+      ids: [first.id, second.id], revisions: [{ taskId: first.id, revision: 0 }, { taskId: second.id, revision: 0 }],
+      outcomes: [{ taskId: first.id, revision: 0, reason: 'settled', relation: 'supervised', status: RUN_STATUS.cancelled, observedAt: new Date(now).toISOString() }] }));
     manager.reconcileWorkerWaits();
     expect(waitOf(store.getRun(p.id))?.outcomes).toEqual([]);
     expect(store.workerExecutions.commitWorkerExecutionComplete(first.id, generation)).toBe(true);

@@ -1190,6 +1190,7 @@ describe('reduceThread — parent/worker conversation', () => {
     id,
     senderRunId,
     recipientRunId,
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     kind: 'request' as const,
     text: 'Please inspect the parser',
     createdAt: '2026-09-08T12:00:00.000Z',
@@ -1283,6 +1284,7 @@ describe('reduceThread — peer conversation (hearsay-tools/cezarion#1992)', () 
   const requestId = '33333333-3333-4333-8333-333333333333'
   const replyId = '44444444-4444-4444-8444-444444444444'
   const base = { requestHash: 'a'.repeat(64), state: 'accepted' as const, relationship: 'peer' as const }
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const request = { ...base, id: requestId, senderRunId: self, recipientRunId: peer, kind: 'request' as const, text: 'Is the schema frozen?', createdAt: '2026-10-28T12:00:00.000Z' }
   const reply = { ...base, id: replyId, senderRunId: peer, recipientRunId: self, kind: 'reply' as const, requestId, text: 'Frozen.', createdAt: '2026-10-28T12:01:00.000Z' }
   const conversation = (items: ThreadEntry[]) => items.filter((entry) => entry.kind === 'conversation')
@@ -1305,6 +1307,7 @@ describe('reduceThread — peer conversation (hearsay-tools/cezarion#1992)', () 
 
   it('fills the relationship from an agent-input that arrives first', () => {
     const { turns } = reduceThread([
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       agentInput(1, requestId, request.text, self, request.createdAt, { senderRunId: self, recipientRunId: peer, kind: 'request', relationship: 'peer' }),
     ])
     expect(conversation(turns.flatMap((turn) => turn.items))[0]).toMatchObject({ relationship: 'peer' })

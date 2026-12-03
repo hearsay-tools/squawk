@@ -162,7 +162,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
       const p = await workerParent(runner);
       const published = completionOrder(p.id);
       const { second } = await ignoreRefusal(runner, p.id, reply, () => workerWaits(p.id)[0]?.phase === 'open');
-      expect(workerWaits(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, workerIds: [second.id] })]);
+      expect(workerWaits(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, ids: [second.id] })]);
       published();
       expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.waiting);
       expectReleasedCapacity();
@@ -176,7 +176,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
       const { second, refusal } = await ignoreRefusal(runner, p.id, reply, () => workerWaits(p.id)[0]?.phase === 'open', { send: continued(p.id) });
       expect(prompted(runner, refusal)).toHaveLength(1);
       expect(store.getRun(p.id)?.steps.some(step => step.id === 'continue-1')).toBe(true);
-      expect(workerWaits(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, workerIds: [second.id] })]);
+      expect(workerWaits(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, ids: [second.id] })]);
       published();
       expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.waiting);
       expectReleasedCapacity();
@@ -198,7 +198,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
         expect(semaphore.busy()).toBe(1);
         release();
         await acknowledged();
-        expect(workerWaits(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, workerIds: [second.id] })]);
+        expect(workerWaits(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, ids: [second.id] })]);
         expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.waiting);
         expect(prompted(runner, refusal)).toHaveLength(1);
         published();

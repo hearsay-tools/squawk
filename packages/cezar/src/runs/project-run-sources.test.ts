@@ -81,6 +81,7 @@ describe('project run sources', () => {
   it.each([false, true])('finds fallback roots by conversation, lets a legacy duplicate win, and keeps them through adoption (JSON=%s)', json => {
     const peer = randomUUID(), other = randomUUID();
     const talking = (recipientRunId: string) => ({ role: 'root', permissions: [], receipts: [], conversation: { outcomes: [], messages: [{
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       id: randomUUID(), senderRunId: randomUUID(), recipientRunId, kind: 'request', relationship: 'peer', text: 'which branch?',
       createdAt: '2026-11-01T00:00:00Z', requestHash: 'a'.repeat(64), state: 'accepted' }] } }) as RunRecord['delegation'];
     const legacy = record('legacy root', { delegation: talking(peer) });

@@ -127,6 +127,7 @@ describe('answered questions in the transcript', () => {
 
 describe('worker message body replay and live updates', () => {
   const parent = '11111111-1111-4111-8111-111111111111', worker = '22222222-2222-4222-8222-222222222222'
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const request = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', senderRunId: parent, recipientRunId: worker, kind: 'request',
     text: 'Inspect the complete parser', createdAt: '2026-10-23T12:00:00Z', state: 'accepted', requestHash: 'a'.repeat(64) }
   const reply = { ...request, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', senderRunId: worker, recipientRunId: parent, kind: 'reply',

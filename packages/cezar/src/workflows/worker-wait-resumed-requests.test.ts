@@ -19,6 +19,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
       const release = join(root, 'resume-receipt-release');
       try {
         await expect(f.service.send(f.parentCaller, { id: randomUUID(), recipientRunId: f.w.id,
+          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
           kind: 'request', text: 'Still active', resume: true, timeoutSeconds: 7201 })).rejects.toMatchObject({ code: 'incompatible_state' });
         manager.finish(f.w.id);
         await until(() => !manager.isActive(f.w.id));
@@ -26,6 +27,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
         const boundaries = turnEnds(f.w.id);
         const started = Date.now();
         const sent = await f.service.send(f.parentCaller, { id: randomUUID(), recipientRunId: f.w.id,
+          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
           kind: 'request', text: 'Fix review mock:hold-gated', resume: true, timeoutSeconds: 3600 });
         await until(() => !!store.getRun(f.w.id)?.agentInputs?.find(input => input.id === sent.message.id)?.deliveredAt);
         // hearsay-tools/cezarion#2173: acceptance must reach both transcripts before another

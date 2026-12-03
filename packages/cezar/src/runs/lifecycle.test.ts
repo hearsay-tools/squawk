@@ -219,8 +219,8 @@ describe('RunLifecycle', () => {
     const attentionEvents: RunLifecycleEvents['run.attention-changed'][] = [];
     lifecycle.subscribe({ 'run.attention-changed': (event) => { attentionEvents.push(event); } });
 
-    const workerWait = makeWorkerWait({ id: '00000000-0000-4000-8000-000000000001', workerIds: ['00000000-0000-4000-8000-000000000011'] });
-    const peerWait = makePeerWait({ id: '00000000-0000-4000-8000-000000000002', peerIds: ['00000000-0000-4000-8000-000000000022'] });
+    const workerWait = makeWorkerWait({ id: '00000000-0000-4000-8000-000000000001', ids: ['00000000-0000-4000-8000-000000000011'] });
+    const peerWait = makePeerWait({ id: '00000000-0000-4000-8000-000000000002', ids: ['00000000-0000-4000-8000-000000000022'] });
     const waitingWorkers = makeRunRecord({ status: RUN_STATUS.waiting, waits: [workerWait] });
     const waitingPeers = { ...waitingWorkers, waits: [peerWait] };
     publishRunWrite(lifecycle, waitingPeers, snapshotRun(waitingWorkers));

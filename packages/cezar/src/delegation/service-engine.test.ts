@@ -95,6 +95,6 @@ describe('delegation service durable authority', () => {
     setRunStatus(f.store, f.parent.id, RUN_STATUS.queued);
     expect(await f.service.cancelWait(f.caller, { waitId })).toEqual(old);
     await expect(f.service.cancelWait(f.caller, { waitId: randomUUID() })).rejects.toMatchObject({ code: 'incompatible_state' });
-    expect(f.store.getRun(f.parent.id)?.waits).toEqual([expect.objectContaining({ id: next.id, kind: WAIT_KIND.worker, phase: WAIT_PHASE.open })]);
+    expect(f.store.getRun(f.parent.id)?.waits).toEqual([expect.objectContaining({ id: next.id, kind: WAIT_KIND.task, phase: WAIT_PHASE.open })]);
   });
 });

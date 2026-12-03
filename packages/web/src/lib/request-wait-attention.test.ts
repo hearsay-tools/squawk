@@ -19,9 +19,9 @@ import { diffRunTransitions } from './notifications'
 const requestId = '10000000-0000-4000-8000-000000000001'
 /** A request wait is a worker entry in the wait list naming the requests (hearsay-tools/cezarion#1301). */
 const requestWait = (over: Record<string, unknown> = {}) => ({
-  kind: WAIT_KIND.worker, id: requestId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
+  kind: WAIT_KIND.request, id: requestId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
   registeredAt: '2026-09-16T00:00:00.000Z', deadline: '2026-09-17T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
-  timeoutSeconds: 600, workerIds: [], requestIds: [requestId], revisions: [], outcomes: [],
+  timeoutSeconds: 600, requestIds: [requestId], requestOutcomes: [],
   ...over,
 })
 function waiting(role: 'root' | 'worker', wait: Record<string, unknown> = {}): RunRecord {

@@ -18,6 +18,7 @@ import { StoredConversationLedger } from '../runs/conversation-ledger.ts';
 // R the root, W and S its workers, C the shared worker W started.
 const [R, W, S, C] = ['1', '2', '3', '4'].map(n => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string, string];
 const operations = workerOperationSchema.options;
+// oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
 const request = (id: string, senderRunId: string, recipientRunId: string) => ({ id, senderRunId, recipientRunId, kind: 'request' as const, text: 'q',
   createdAt: '2026-11-18T12:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' as const });
 const [ASKED_BY_W, ASKED_BY_R] = ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2'] as const;

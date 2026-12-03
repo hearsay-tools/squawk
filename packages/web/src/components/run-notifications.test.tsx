@@ -223,7 +223,7 @@ it('notifies once when a parked worker wait gains a human ask without changing s
   hideTab()
   const parked = run({ status: RUN_STATUS.waiting, delegation: { role: 'root', permissions: [], receipts: [] },
     // A worker wait is a wait-list entry (hearsay-tools/cezarion#1301).
-    waits: [{ kind: WAIT_KIND.worker, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, workerIds: ['child'], revisions: [], outcomes: [] }] } as Partial<RunRecord>)
+    waits: [{ kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids: ['child'], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] }] } as Partial<RunRecord>)
   const { patch } = mount({ notifications: { enabled: true } }, [parked])
   patch([{ ...parked, tokensUsed: 10 }])
   expect(constructed).toHaveLength(0)

@@ -41,6 +41,7 @@ export function byCreatedAtAndId(a: ConversationCursor, b: ConversationCursor): 
 
 /** `message` when it is an accepted request. */
 export function acceptedRequest(message: ConversationMessage | undefined): ConversationMessage | undefined {
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   return message?.kind === 'request' && message.state === 'accepted' ? message : undefined;
 }
 

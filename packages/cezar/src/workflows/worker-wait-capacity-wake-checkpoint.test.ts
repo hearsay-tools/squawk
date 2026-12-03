@@ -105,7 +105,7 @@ it('a portable human ask still takes precedence over an accepted nonfinal worker
     expect(store.eventLog.readEvents(run.id).some(event => event.type === 'ask.requested')).toBe(true);
     // hearsay-tools/cezarion#1235 phase 3a: the worker wait is an open list entry beside the
     // question, and the question's park, like a worker park, holds no slot.
-    expect(workerEntryOf(store.getRun(run.id))).toMatchObject({ phase: WAIT_PHASE.open, workerIds: [w.id] });
+    expect(workerEntryOf(store.getRun(run.id))).toMatchObject({ phase: WAIT_PHASE.open, ids: [w.id] });
     expect(toRunSummary(store.getRun(run.id)!).waitingOn).toEqual({ kind: WAIT_KIND.human, shown: true });
     expect(semaphore.busy()).toBe(0);
     manager.requestWorkerStop(w.id); await manager.awaitRunTermination(w.id, 15000);

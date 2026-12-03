@@ -171,6 +171,7 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     const w = await parkedWorker(p.id, 'Parked before the request.');
     const request = randomUUID();
     const turns = turnEnds(w.id);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await service.send(callerOf(p.id), { id: request, recipientRunId: w.id, kind: 'request', text: messagesPrompt('claude', ['Read it; still blocked.']), timeoutSeconds: 600 });
     // The request runs as the worker's next turn, which parks again without a reply.
     await until(() => turnEnds(w.id) > turns && parked(w.id), () => timeline(w.id));
@@ -189,6 +190,7 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     const cap = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
     const projectCap = vi.spyOn(semaphore, 'projectMaxParallel').mockReturnValue(0);
     const request = randomUUID();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await service.send(callerOf(p.id), { id: request, recipientRunId: w.id, kind: 'request', text: messagesPrompt('claude', ['Took the request; still blocked.']), timeoutSeconds: 600 });
     const wait = manager.registerWorkerListWait(p.id, { requestIds: [request], timeoutSeconds: 600 }, 'cez-worker-wait');
     expect(notices(p.id, w.id)).toEqual([]);
@@ -232,6 +234,7 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     fixtureUpdateRun(p.id, { agentInputs: Array.from({ length: 31 }, () => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: 'queued', createdAt: now })) });
     const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner: 'claude', steps: [] });
     setRunStatus(store, peer.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = await service.send(callerOf(p.id), { id: randomUUID(), recipientRunId: peer.id, kind: 'request', text: 'Which versions?', timeoutSeconds: 600 });
     const w = await parkedWorker(p.id, 'Parked beside a held slot.');
     register(p.id, [w.id]);

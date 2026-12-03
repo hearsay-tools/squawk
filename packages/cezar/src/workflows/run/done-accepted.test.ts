@@ -32,8 +32,8 @@ describe('input after an accepted done (hearsay-tools/squawk#2587)', () => {
     ['a process that exited 0 keeps it', makeProcessWait({ result: { outcome: 'exited', exitCode: 0, observedAt: new Date().toISOString() } }), undefined],
     ['a process that exited 1 withdraws it', makeProcessWait({ result: { outcome: 'exited', exitCode: 1, observedAt: new Date().toISOString() } }), 'a failed process wait result'],
     ['a worker outcome keeps it', makeWorkerWait({ result: { reason: 'outcome' } }), undefined],
-    ['a request that timed out withdraws it', makeWorkerRequestWait({ result: { reason: 'timeout' } }), 'a failed worker wait result'],
-    ['a peer wait that timed out withdraws it', makePeerWait({ result: { reason: 'timeout' } }), 'a failed peer wait result'],
+    ['a request that timed out withdraws it', makeWorkerRequestWait({ result: { reason: 'timeout' } }), 'a failed request wait result'],
+    ['a peer wait that timed out withdraws it', makePeerWait({ result: { reason: 'timeout' } }), 'a failed task wait result'],
     ['an interrupted subagent wait withdraws it', makeSubagentWait({ result: { reason: 'interrupted' } }), 'a failed subagent wait result'],
   ])('%s', (_name, wait, reason) => {
     const run = makeRunRecord({ waits: [resolved(wait)] });
@@ -42,8 +42,8 @@ describe('input after an accepted done (hearsay-tools/squawk#2587)', () => {
 
   it('a worker outcome that failed withdraws it', () => {
     const wait = makeWorkerWait({ result: { reason: 'outcome' } });
-    const failed = { ...wait, outcomes: [{ workerId: wait.workerIds![0]!, status: workerOutcomeSchema.shape.status.enum.failed, observedAt: new Date().toISOString() }] };
-    expect(reconsideredBy(makeRunRecord({ waits: [resolved(failed)] }), [wait.id])).toBe('a failed worker wait result');
+    const failed = { ...wait, outcomes: [{ taskId: wait.ids[0]!, revision: 0, reason: 'settled' as const, relation: 'supervised' as const, status: workerOutcomeSchema.shape.status.enum.failed, observedAt: new Date().toISOString() }] };
+    expect(reconsideredBy(makeRunRecord({ waits: [resolved(failed)] }), [wait.id])).toBe('a failed task wait result');
   });
 
   it.each<[string, AgentInput, string | undefined]>([

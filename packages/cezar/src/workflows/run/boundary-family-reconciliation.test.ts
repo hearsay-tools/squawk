@@ -17,7 +17,7 @@ it.each([true, false])('destroyed worker receipts retire only during an executin
     workspace: { ownerRunId: child.id, resourceId: child.id, kind: 'owned-isolated', path: f.root, branch: 'worker', baselineSha: 'a'.repeat(40) },
     destroy: { requestedAt: new Date().toISOString(), phase: 'complete', remaining: [] },
   } });
-  const wait = makeWorkerWait({ phase: WAIT_PHASE.resolved, workerIds: [child.id] });
+  const wait = makeWorkerWait({ phase: WAIT_PHASE.resolved, ids: [child.id] });
   seedWaits(f.store, f.run.id, { waits: [wait] });
   if (atBoundary) transitionTurnBoundary(f.state, { kind: 'turn-end', phase: 'ui-completed', session: f.wire });
   type Host = ConstructorParameters<typeof FamilyReconciler>[1];

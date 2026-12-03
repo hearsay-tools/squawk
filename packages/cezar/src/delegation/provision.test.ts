@@ -216,6 +216,7 @@ describe('session provisioning', () => {
     });
     it('both off still issues a credential while a peer request it accepted is open', async () => {
       const lone = root({});
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.caller, { id: randomUUID(), recipientRunId: lone.id, kind: 'request', text: 'Check this', timeoutSeconds: 600 });
       f.store.updateRun(lone.id, { allowWorkers: false, allowMessaging: false });
       const session = provision(lone.id)!;

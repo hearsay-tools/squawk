@@ -42,7 +42,7 @@ import { MaintenanceClaims } from './maintenance-claims.ts';
 import { WorkerOrphans } from './worker-orphans.ts';
 import type { StartRunInput } from './types.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
-import { type PeerWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type TimerWaitEntry, type WaitVia, type WorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import { type TurnEndOutcome } from '../turn-end.ts';
 import { type ActiveRun } from '../active-run.ts';
@@ -168,7 +168,7 @@ export interface FacadeHost {
   hasUnansweredHumanAsk(runId: string): boolean;
   cancelAutoResume(runId: string): boolean;
   rootFinishRequested(runId: string): boolean;
-  registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | WorkerWaitEntry | ProcessWaitEntry | PeerWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
+  registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
   cancelWait(runId: string, waitId: string, generation: string): ReturnType<WaitRegistry['cancelWait']>;
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
   preview?: PreviewHostLike | undefined;
@@ -285,7 +285,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reconcileWorkerWaits: id => host.reconcileWorkerWaits(id),
   }, modules.liveness);
   modules.waitEngine = new WaitEngine(context, {
-    active: id => host.active.get(id), canProceedWithRun: (id, run) => host.canProceedWithRun(id, run), ciSupervisor: () => host.ciSupervisor,
+    active: id => host.active.get(id), isActive: id => host.isActive(id), canProceedWithRun: (id, run) => host.canProceedWithRun(id, run), ciSupervisor: () => host.ciSupervisor,
     reconcileWorkerWaits: family => host.reconcileWorkerWaits(family),
     noticeParkedWorkers: id => modules.workerQuestions.noticeParkedWorkers(id),
     withdrawSquawkHumanWaits: id => modules.humanWaits.withdrawSquawkHumanWaits(id),

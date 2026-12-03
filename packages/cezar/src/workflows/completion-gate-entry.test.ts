@@ -157,6 +157,7 @@ describe('the completion gate outside a turn end', () => {
 
     it('refuses the supervisor\'s done while a request it sent is open, as the root gate does', () => {
       const rootId = store.getRun(id)!.delegation!.role === 'worker' ? (store.getRun(id)!.delegation as { parentRunId: string }).parentRunId : '';
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       const request = { id: randomUUID(), senderRunId: id, recipientRunId: childId, kind: 'request' as const, text: 'q', createdAt: new Date().toISOString(),
         deadline: new Date(Date.now() + 600_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
       store.commitConversation(rootId, { messages: [request], outcomes: [] });
@@ -173,9 +174,9 @@ describe('the completion gate outside a turn end', () => {
   });
 
   const queueInput = () => store.commitAgentInputs(id, [{ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: randomUUID(), text: 'Read this first', createdAt: new Date().toISOString() }]);
-  const openWorkerWait = () => store.commitWait(id, { kind: WAIT_KIND.worker, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: new Date().toISOString(),
+  const openWorkerWait = () => store.commitWait(id, { kind: WAIT_KIND.task, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: new Date().toISOString(),
     deadline: new Date(Date.now() + 60_000).toISOString(), timeoutSeconds: 60, phase: WAIT_PHASE.open, turnId: 'turn', mode: 'all',
-    workerIds: [workerId], revisions: [], outcomes: [] });
+    ids: [workerId], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] });
   const sent = () => vi.mocked(session.sendMessage).mock.calls.length + vi.mocked(session.sendAgentMessage).mock.calls.length;
   /** A root whose live worker blocks its done: the real gate refuses it to the open session. */
   const blockedRoot = () => {

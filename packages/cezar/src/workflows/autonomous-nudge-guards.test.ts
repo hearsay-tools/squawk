@@ -137,9 +137,9 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       case 'unread-input': state.inputState.resetUnreadInputs(); state.inputState.recordUnreadInput(randomUUID()); break;
       case 'input-flight': state.inputState.attachFlight(new InputFlight(session, [randomUUID()])); break;
       // A worker wait is a list entry (hearsay-tools/cezarion#1235, #1301).
-      case 'worker-wait': store.commitWait(id, { kind: WAIT_KIND.worker, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: new Date().toISOString(),
+      case 'worker-wait': store.commitWait(id, { kind: WAIT_KIND.task, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: new Date().toISOString(),
         deadline: new Date(Date.now() + 60_000).toISOString(), timeoutSeconds: 60, phase: WAIT_PHASE.open, turnId: 'turn', mode: 'all',
-        workerIds: [randomUUID()], revisions: [], outcomes: [] }); break;
+        ids: [randomUUID()], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] }); break;
       case 'ci-wait': store.commitWait(id, ciWaitEntry({
         id: randomUUID(), prUrl: 'https://github.com/acme/repo/pull/1', repository: 'acme/repo', prNumber: 1, headSha: 'a'.repeat(40),
         generation: 'generation', turnId: 'turn', timeoutSeconds: 60, until: 'checks' as const, wakeOnConflict: true, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 60_000).toISOString(), phase: 'registered',
@@ -457,6 +457,7 @@ describe('nudge bounds through a live runner', () => {
     expect(await handlers!.finishTurn({}, new AbortController().signal)).toMatchObject({ ok: true });
     const recipient = f.store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', steps: [] });
     f.store.commitConversation(id, { messages: [{ id: randomUUID(), senderRunId: id, recipientRunId: recipient.id,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', relationship: 'peer', text: 'Check', createdAt: new Date().toISOString(),
       deadline: new Date(Date.now() + 600_000).toISOString(), state: 'accepted', requestHash: 'a'.repeat(64),
     }], outcomes: [] });

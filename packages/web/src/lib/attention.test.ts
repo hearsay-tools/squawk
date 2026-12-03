@@ -188,12 +188,29 @@ describe('tone vocabulary', () => {
 
 /** A worker wait in the list (hearsay-tools/cezarion#1301): an agent's registered wait, or Squawk's
  *  deadline-less completion wait. */
-const workerEntry = (over: Record<string, unknown> = {}) => ({
-  kind: WAIT_KIND.worker, id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
-  registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
-  timeoutSeconds: 600, workerIds: ['child'], revisions: [], outcomes: [],
-  ...over,
-})
+const workerEntry = (over: Record<string, unknown> = {}) => {
+  const base = {
+    id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
+    timeoutSeconds: 600,
+  }
+  if ('requestIds' in over && over.requestIds !== undefined) {
+    const { workerIds: _w, revisions: _r, outcomes: _o, ...rest } = over
+    return { ...base, kind: WAIT_KIND.request, requestOutcomes: [], ...rest }
+  }
+  const { workerIds, ...rest } = over
+  return {
+    ...base,
+    kind: WAIT_KIND.task,
+    ids: (workerIds as string[] | undefined) ?? ['child'],
+    mode: 'any',
+    for: ['settled'],
+    relation: 'supervised',
+    revisions: [],
+    outcomes: [],
+    ...rest,
+  }
+}
 const completionEntry = (over: Record<string, unknown> = {}) => {
   const { deadline: _deadline, timeoutSeconds: _timeout, ...entry } = workerEntry({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, ...over })
   return { ...entry, mode: 'all' as const }
@@ -318,14 +335,16 @@ describe('status key (#617)', () => {
   // Review round 5: a parked wait-for-all stays `parked` after one worker has reported, so the
   // count is the workers still owed an outcome, not every id the wait names.
   it('counts only the workers that have not reported yet', () => {
-    const outcome = (workerId: string) => ({ workerId, status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-09-05T00:00:00.000Z' })
-    const one = parkedRoot({ mode: 'all', outcomes: [outcome('00000000-0000-4000-8000-000000000001')] })
+    const observedAt = '2026-09-05T00:00:00.000Z'
+    const taskOutcome = (taskId: string) => ({ taskId, revision: 0, reason: 'settled', relation: 'supervised', status: WORKER_OUTCOME_STATUS.done, observedAt })
+    const legacyOutcome = (workerId: string) => ({ workerId, status: WORKER_OUTCOME_STATUS.done, observedAt })
+    const one = parkedRoot({ mode: 'all', outcomes: [taskOutcome('00000000-0000-4000-8000-000000000001')] })
     expect(deriveAttention(one).label).toBe('waiting on 1 worker')
-    expect(workerWaitLabel('root', { workerIds: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'], outcomes: [outcome('00000000-0000-4000-8000-000000000001')] })).toBe('waiting on 1 worker')
-    const all = parkedRoot({ mode: 'all', outcomes: [outcome('00000000-0000-4000-8000-000000000001'), outcome('00000000-0000-4000-8000-000000000002')] })
+    expect(workerWaitLabel('root', { workerIds: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'], outcomes: [legacyOutcome('00000000-0000-4000-8000-000000000001')] })).toBe('waiting on 1 worker')
+    const all = parkedRoot({ mode: 'all', outcomes: [taskOutcome('00000000-0000-4000-8000-000000000001'), taskOutcome('00000000-0000-4000-8000-000000000002')] })
     expect(deriveAttention(all).label).toBe('waiting on workers')
     // An outcome for an id the wait does not name resolves nothing.
-    expect(deriveAttention(parkedRoot({ outcomes: [outcome('00000000-0000-4000-8000-000000000009')] })).label).toBe('waiting on 2 workers')
+    expect(deriveAttention(parkedRoot({ outcomes: [taskOutcome('00000000-0000-4000-8000-000000000009')] })).label).toBe('waiting on 2 workers')
   })
 
   it('a root waiting on worker replies is still its own workers; a worker waiting on its parent is a ring', () => {

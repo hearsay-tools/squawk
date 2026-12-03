@@ -1,7 +1,7 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import type { WorkerStopResult, WorkerWait } from '@open-mercato/cezar-contract/delegation';
-import { workerWaitEntryToLegacy, type DeadlinedWorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { workerWaitEntryToLegacy, type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type Wait } from '@open-mercato/cezar-contract/waits';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -137,9 +137,18 @@ export class RunCancel {
   cancelWorkerWait(parentId: string, waitId: string): WorkerWait {
     const run = this.context.store.getRun(parentId);
     if (!run?.delegation || run.delegation.role === 'invalid') throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
-    const entry = WAIT_KINDS.worker.select(run.waits ?? []).find((wait): wait is DeadlinedWorkerWaitEntry => wait.id === waitId && WAIT_KINDS.worker.hasDeadline(wait));
+    const findDeadlined = (waits: readonly Wait[]): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry | undefined => {
+      const task = WAIT_KINDS.task?.select(waits)
+        .filter((wait): wait is DeadlinedTaskWaitEntry => wait.id === waitId && wait.relation === 'supervised' && WAIT_KINDS.task.hasDeadline(wait))
+        .at(-1);
+      if (task) return task;
+      return WAIT_KINDS.request?.select(waits)
+        .filter((wait): wait is DeadlinedRequestWaitEntry => wait.id === waitId && WAIT_KINDS.request.hasDeadline(wait))
+        .at(-1);
+    };
+    const entry = findDeadlined(run.waits ?? []);
     if (!entry) {
-      const settled = WAIT_KINDS.worker.select(run.lastWaits ?? []).filter((wait): wait is DeadlinedWorkerWaitEntry => wait.id === waitId && WAIT_KINDS.worker.hasDeadline(wait)).at(-1);
+      const settled = findDeadlined(run.lastWaits ?? []);
       if (settled) return workerWaitEntryToLegacy(settled);
       throw new DelegationPolicyError('incompatible_state', 'Worker wait is no longer current');
     }
@@ -148,7 +157,7 @@ export class RunCancel {
       throw new DelegationPolicyError('incompatible_state', 'Parent cannot cancel a worker wait');
     }
     const settled = this.host.waitEngine.cancel(parentId, [waitId]);
-    const cancelled = WAIT_KINDS.worker.select(settled).find((wait): wait is DeadlinedWorkerWaitEntry => wait.id === waitId && WAIT_KINDS.worker.hasDeadline(wait));
+    const cancelled = findDeadlined(settled);
     if (!cancelled) throw new DelegationPolicyError('incompatible_state', 'Worker wait is no longer current');
     return workerWaitEntryToLegacy(cancelled);
   }

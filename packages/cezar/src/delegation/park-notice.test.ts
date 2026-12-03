@@ -25,15 +25,17 @@ describe('park notices (hearsay-tools/cezarion#1327)', () => {
   });
 
   const message = (fields: Partial<ConversationMessage>): ConversationMessage => ({ id: randomUUID(), senderRunId: parent, recipientRunId: worker,
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     kind: 'request', text: 'check', createdAt: '2026-10-20T12:13:00.000Z', requestHash: 'hash', state: 'accepted', ...fields } as ConversationMessage);
-  const workerWait = (fields: Record<string, unknown>): Wait => ({ id: randomUUID(), kind: WAIT_KIND.worker, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
-    registeredAt: '2026-10-20T12:13:00.000Z', deadline: '2026-10-20T12:23:00.000Z', phase: WAIT_PHASE.open, ...fields } as Wait);
+  const waitBase = { source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-20T12:13:00.000Z', deadline: '2026-10-20T12:23:00.000Z', phase: WAIT_PHASE.open };
+  const workerWait = (fields: Record<string, unknown>): Wait => ({ id: randomUUID(), kind: WAIT_KIND.task, ...waitBase, relation: 'supervised', for: ['settled'], mode: 'any', revisions: [], outcomes: [], ...fields } as unknown as Wait);
+  const requestWait = (fields: Record<string, unknown>): Wait => ({ id: randomUUID(), kind: WAIT_KIND.request, ...waitBase, requestOutcomes: [], ...fields } as unknown as Wait);
 
   it('picks the first open wait that selects the worker, by its ID or by a request to it, with no notice from it yet', () => {
     const request = randomUUID();
-    const byId = workerWait({ workerIds: [worker] });
-    const byRequest = workerWait({ requestIds: [request] });
-    const waits = [timer, workerWait({ workerIds: [worker], phase: WAIT_PHASE.delivered }), workerWait({ workerIds: [randomUUID()] }), byId, byRequest];
+    const byId = workerWait({ ids: [worker] });
+    const byRequest = requestWait({ requestIds: [request] });
+    const waits = [timer, workerWait({ ids: [worker], phase: WAIT_PHASE.delivered }), workerWait({ ids: [randomUUID()] }), byId, byRequest];
     const finder = (messages: ConversationMessage[]) => (id: string) => messages.find(entry => entry.id === id);
     const messages = [message({ id: request })];
     expect(parkNoticeWait(worker, waits, finder(messages))).toBe(byId);

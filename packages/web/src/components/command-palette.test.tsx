@@ -1237,7 +1237,7 @@ it('preserves parked-parent wait phases without listing owned workers', async ()
   const workerId = '10000000-0000-4000-8000-000000000002'
   const live = run({ id: 'live-parent', title: 'Live parent', status: RUN_STATUS.waiting, delegation: { role: 'root', permissions: [], receipts: [] },
     // A worker wait is a wait-list entry (hearsay-tools/cezarion#1301).
-    waits: [{ kind: WAIT_KIND.worker, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, workerIds: [workerId], revisions: [], outcomes: [] }] } as Parameters<typeof run>[0])
+    waits: [{ kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids: [workerId], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] }] } as Parameters<typeof run>[0])
   const liveWorker = run({
     id: 'live-worker',
     title: 'Secret worker title',

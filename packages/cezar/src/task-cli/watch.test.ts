@@ -54,9 +54,9 @@ describe('cez task watching', () => {
     }
   };
   const parkOnWorkers = (id: string, asks = false) => parkOn(id, {
-    kind: WAIT_KIND.worker, id: '00000000-0000-4000-8000-0000000000aa', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z',
+    kind: WAIT_KIND.task, id: '00000000-0000-4000-8000-0000000000aa', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: '2026-09-05T00:00:00.000Z',
     deadline: '2026-09-06T00:00:00.000Z', timeoutSeconds: 600, phase: WAIT_PHASE.open, turnId: 'turn-1',
-    workerIds: ['00000000-0000-4000-8000-000000000001'], revisions: [], outcomes: [],
+    ids: ['00000000-0000-4000-8000-000000000001'], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [],
   }, { delegation: { role: 'root', permissions: [], receipts: [] }, ...(asks ? { waits: [
     ...(harness.store.getRun(id)?.waits ?? []), { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' },
   ] } : {}) });

@@ -110,6 +110,7 @@ describe('archived conversation history', () => {
     const replyRequest = send(f.parent.id, 'reply', { requestId: asked.message.id });
     const replied = await f.service.reply(w.caller, replyRequest);
     const expiring = await f.service.send(f.caller, send(w.id, 'request', { timeoutSeconds: 60 }));
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const question: ConversationMessage = { id: randomUUID(), senderRunId: w.id, recipientRunId: f.parent.id, kind: 'request', text: 'Which file?',
       createdAt: new Date().toISOString(), requestHash: 'b'.repeat(64), state: 'accepted', question: { questions: [{ question: 'Which file?', header: 'File' }] } };
     seed([question]);

@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
-import type { PeerWaitEntry, Wait } from '@open-mercato/cezar-contract/waits';
+import type { TaskWaitEntry, Wait } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { RunRecord } from '../runs/store.ts';
@@ -67,12 +67,12 @@ function peer(status: RunRecord['status'] = RUN_STATUS.running, provisioned = tr
   return run.id;
 }
 
-/** `cezar_wait` kind `peer` from the run's live session. */
-async function waitOnPeers(runId: string, peerIds: string[], timeoutSeconds = 600): Promise<PeerWaitEntry> {
-  const registered = await handlers(runId).registerWait({ kind: WAIT_KIND.peer, peer_ids: peerIds, timeout_seconds: timeoutSeconds }, 'cezar_wait', new AbortController().signal);
-  expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.peer });
+/** `cezar_wait` kind `task` for peers from the run's live session. */
+async function waitOnPeers(runId: string, peerIds: string[], timeoutSeconds = 600): Promise<TaskWaitEntry> {
+  const registered = await handlers(runId).registerWait({ kind: WAIT_KIND.task, ids: peerIds, timeout_seconds: timeoutSeconds }, 'cezar_wait', new AbortController().signal);
+  expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
   if (!('wait' in registered)) throw new Error('peer wait not registered');
-  return registered.wait as PeerWaitEntry;
+  return registered.wait as TaskWaitEntry;
 }
 
 /** A parent parked on a peer wait for one peer. */
@@ -103,7 +103,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     const { a, entry } = await parkedOnPeer();
     const run = store.getRun(a)!;
     expect(stateOf(run)).toBe('waiting:peer');
-    expect(entry).toMatchObject({ kind: WAIT_KIND.peer, phase: WAIT_PHASE.open, timeoutSeconds: 600 });
+    expect(entry).toMatchObject({ kind: WAIT_KIND.task, relation: 'peer', phase: WAIT_PHASE.open, timeoutSeconds: 600 });
     expect(semaphore.busy()).toBe(0);
     await clock.advance(IDLE_TIMEOUT_MS);
     await until(() => !manager.isActive(a));
@@ -117,7 +117,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     const { run, release } = await heldParent();
     const b = peer();
     store.updateRun(run.id, { allowMessaging: false });
-    const registered = await handlers(run.id).registerWait({ kind: WAIT_KIND.peer, peer_ids: [b], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
+    const registered = await handlers(run.id).registerWait({ kind: WAIT_KIND.task, ids: [b], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
     expect(registered.answer).toMatchObject({ ok: false, code: 'messaging_off', message: MESSAGING_OFF });
     expect(store.getRun(run.id)?.waits ?? []).toEqual([]);
     release();
@@ -128,7 +128,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     const { a, b, entry } = await parkedOnPeer();
     const id = await say(b, a, 'Wave 2 is merged; start the migration.');
     await until(() => settledOf(a, entry.id)?.phase === WAIT_PHASE.delivered);
-    expect(settledOf(a, entry.id)).toMatchObject({ result: { reason: 'message', peerRunId: b, messageId: id } });
+    expect(settledOf(a, entry.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [expect.objectContaining({ taskId: b, reason: 'message', messageId: id })] });
     expect(delivered(a, id)).toBe(true);
     expect(notes(a)).toContain(`automatic peer wake-up (1/${MAX_AUTO_CONTINUES})`);
   });
@@ -161,10 +161,10 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     const { a, b, entry } = await parkedOnPeer();
     setRunStatus(store, b, status);
     await until(() => anyOf(a, entry.id)?.phase !== WAIT_PHASE.open);
-    expect(anyOf(a, entry.id)).toMatchObject({ result: { reason: 'settled', peerRunId: b } });
+    expect(anyOf(a, entry.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [expect.objectContaining({ taskId: b, reason: 'settled' })] });
   });
 
-  it('a named peer that is deleted resolves the wait as settled', async () => {
+  it('a named peer that is deleted resolves the wait as deleted', async () => {
     const { run, release } = await heldParent();
     const b = peer(RUN_STATUS.waiting, false);
     const entry = await waitOnPeers(run.id, [b]);
@@ -172,7 +172,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
     expect(store.retention.deleteRun(b)).toBe(true);
     await until(() => anyOf(run.id, entry.id)?.phase !== WAIT_PHASE.open);
-    expect(anyOf(run.id, entry.id)).toMatchObject({ result: { reason: 'settled', peerRunId: b } });
+    expect(anyOf(run.id, entry.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [expect.objectContaining({ taskId: b, reason: 'deleted' })] });
   });
 
   it('the deadline resolves the wait as timeout', async () => {
@@ -256,7 +256,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     expect(entryOf(a, entry.id)).toMatchObject({ phase: WAIT_PHASE.open });
     await restart();
     await until(() => anyOf(a, entry.id)?.phase !== WAIT_PHASE.open);
-    expect(anyOf(a, entry.id)).toMatchObject({ result: { reason: 'message', peerRunId: b, messageId: id } });
+    expect(anyOf(a, entry.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [expect.objectContaining({ taskId: b, reason: 'message', messageId: id })] });
   });
 
   // Recovery records an interrupted peer failed and then continues it: that is not a settlement.
@@ -288,7 +288,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
 
   it('a restart past the deadline resolves the wait as timeout', async () => {
     const { a, entry } = await parkedOnPeer();
-    store.commitWait(a, { ...(entryOf(a, entry.id) as PeerWaitEntry), deadline: new Date(Date.now() - 1_000).toISOString() });
+    store.commitWait(a, { ...(entryOf(a, entry.id) as TaskWaitEntry), deadline: new Date(Date.now() - 1_000).toISOString() });
     await restart();
     await until(() => anyOf(a, entry.id)?.phase !== WAIT_PHASE.open);
     expect(anyOf(a, entry.id)).toMatchObject({ result: { reason: 'timeout' } });
@@ -303,7 +303,7 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     const { run, release } = await heldParent();
     const b = peer(RUN_STATUS.done);
     const entry = await waitOnPeers(run.id, [b]);
-    expect(anyOf(run.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'settled', peerRunId: b } });
+    expect(anyOf(run.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' }, outcomes: [expect.objectContaining({ taskId: b, reason: 'settled' })] });
     release();
   });
 
@@ -314,15 +314,15 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     vi.spyOn(manager, 'deliverConversationInput').mockImplementation(() => {});
     const id = await say(b, run.id);
     const entry = await waitOnPeers(run.id, [b]);
-    expect(anyOf(run.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'message', peerRunId: b, messageId: id } });
+    expect(anyOf(run.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' }, outcomes: [expect.objectContaining({ taskId: b, reason: 'message', messageId: id })] });
     release();
   });
 
-  it('naming a non-peer is refused with denied_scope: an unknown task, itself, or its own worker', async () => {
+  it('naming a non-peer is refused with denied_scope: an unknown task, itself, or mixing a worker with a peer', async () => {
     const { run, release } = await heldParent();
     const w = await worker(run.id);
     for (const id of [randomUUID(), run.id, w.id]) {
-      const { answer } = await handlers(run.id).registerWait({ kind: WAIT_KIND.peer, peer_ids: [peer(), id] }, 'cezar_wait', new AbortController().signal);
+      const { answer } = await handlers(run.id).registerWait({ kind: WAIT_KIND.task, ids: [peer(), id] }, 'cezar_wait', new AbortController().signal);
       expect(answer).toMatchObject({ ok: false, code: 'denied_scope' });
     }
     expect(store.getRun(run.id)?.waits ?? []).toEqual([]);
@@ -334,26 +334,27 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     const [b, c] = [peer(), peer()];
     const first = await waitOnPeers(run.id, [b, c]);
     expect((await waitOnPeers(run.id, [c, b])).id).toBe(first.id);
-    const changed = await handlers(run.id).registerWait({ kind: WAIT_KIND.peer, peer_ids: [c, b], timeout_seconds: 30 }, 'cezar_wait', new AbortController().signal);
+    const changed = await handlers(run.id).registerWait({ kind: WAIT_KIND.task, ids: [c, b], timeout_seconds: 30 }, 'cezar_wait', new AbortController().signal);
     expect(changed.answer).toMatchObject({ ok: false, effect: 'refused', code: 'duplicate_deadline', retained_wait: { wait_id: first.id, deadline: first.deadline } });
     release();
   });
 
-  it('cezar_wait kind request registers a request wait, and kind worker takes worker_ids only', async () => {
+  it('cezar_wait kind request registers a request wait, and kind task takes ids only', async () => {
     const { service, callerFor } = conversations();
     const { run, release } = await heldParent();
     const b = peer();
     const request = randomUUID();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await service.send(callerFor(run.id), { id: request, recipientRunId: b, kind: 'request', text: 'versions?', timeoutSeconds: 600 });
-    const registered = await handlers(run.id).registerWait({ kind: 'request', request_ids: [request] }, 'cezar_wait', new AbortController().signal);
-    expect(registered.answer).toMatchObject({ ok: true, kind: 'request' });
-    expect('wait' in registered && registered.wait).toMatchObject({ kind: WAIT_KIND.worker, requestIds: [request] });
+    const registered = await handlers(run.id).registerWait({ kind: WAIT_KIND.request, request_ids: [request] }, 'cezar_wait', new AbortController().signal);
+    expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.request });
+    expect('wait' in registered && registered.wait).toMatchObject({ kind: WAIT_KIND.request, requestIds: [request] });
     // A request to a peer reads "waiting on replies" once the run parks on it.
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
     expect(deriveAttention(store.getRun(run.id)!).label).toBe('waiting on replies');
     // The tool server answers the shape refusal as invalid_request before this handler runs.
-    await expect(handlers(run.id).registerWait({ kind: WAIT_KIND.worker, request_ids: [request] } as never, 'cezar_wait', new AbortController().signal)).rejects.toThrow();
+    await expect(handlers(run.id).registerWait({ kind: WAIT_KIND.task, request_ids: [request] } as never, 'cezar_wait', new AbortController().signal)).rejects.toThrow();
   });
 
   it('cez message wait --peer and cez message cancel-wait answer the peer wait', async () => {
@@ -363,7 +364,7 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     const registered = await service.waitPeers(callerFor(run.id), { peerIds: [b], timeoutSeconds: 600 });
     expect(registered.wait).toMatchObject({ peerIds: [b], phase: WAIT_PHASE.open });
     expect(registered.instruction).toContain('End your turn now');
-    expect(entryOf(run.id, registered.wait.id)).toMatchObject({ kind: WAIT_KIND.peer, via: WAIT_VIA['cez-message-wait'] });
+    expect(entryOf(run.id, registered.wait.id)).toMatchObject({ kind: WAIT_KIND.task, relation: 'peer', via: WAIT_VIA['cez-message-wait'] });
     const cancelled = await service.cancelWait(callerFor(run.id), { waitId: registered.wait.id });
     expect(cancelled.wait).toMatchObject({ id: registered.wait.id, phase: WAIT_PHASE.cancelled });
     release();

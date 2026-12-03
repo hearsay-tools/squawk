@@ -292,7 +292,7 @@ export function registerClose(backend: string): void {
     // on it like any open wait; only the completion gate's wait still fails the session.
     expect(store.getRun(p.id)?.status).toBe('waiting');
     expect(store.getRun(p.id)?.error).toBeUndefined();
-    expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'worker')).toEqual([expect.objectContaining({ phase: WAIT_PHASE.open, workerIds: [w.id] })]);
+    expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'task')).toEqual([expect.objectContaining({ phase: WAIT_PHASE.open, ids: [w.id] })]);
     expect(store.getRun(w.id)?.status).toBe('queued');
   });
 
