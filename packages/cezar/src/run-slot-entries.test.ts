@@ -1,32 +1,50 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
-import { moduleLoads } from './core/module-imports.testkit.ts';
+import { describe, expect, it } from 'vitest';
+import { moduleLoads, processEntries, startupCalls } from './core/module-imports.testkit.ts';
 import { repoRoot } from './lint/source-rule.ts';
+import { BENCHMARK_RUNTIME, bootedEntries, sealsSlots, sharedBoot } from './process-entry-boots.testkit.ts';
 
-// Each Node entry outside index.ts that opens a run store and can delete, reclaim or archive a
-// run seals the built-in removal slots at its startup (spec 2026-11-21-run-lifecycle-and-store-ports,
-// "Removal slots"). The scripts start real CLIs or many processes, so this reads their source.
-const TOP_LEVEL = /^registerBuiltInRunSlots\(\);$/m;
-const ENTRIES: ReadonlyArray<{ entry: string; call: RegExp }> = [
-  { entry: 'packages/cezar/scripts/benchmark-runtime.ts', call: /^ {2}registerBuiltInRunSlots\(\);$/m },
-  // Its test imports the measurement, so the entry seals in main().
-  { entry: 'packages/cezar/scripts/benchmark-worktree-retention.ts', call: /^async function main\(\): Promise<void> \{\n {2}registerBuiltInRunSlots\(\);$/m },
-  { entry: 'packages/cezar/scripts/measure-transcript-facts-health.mjs', call: /^ {2}registerBuiltInRunSlots\(\);$/m },
-  { entry: '.ai/scripts/probe-questions.ts', call: TOP_LEVEL },
-  // The browser e2e fixture servers serve the cockpit from the built package.
-  { entry: 'packages/web/e2e/home-recovery-server.mjs', call: /^registerBuiltInRunSlots\(\)$/m },
-  { entry: 'packages/web/scripts/tab-fixture-server.mjs', call: /^registerBuiltInRunSlots\(\)$/m },
-  // The packaged delegation test admits workers in its own process from the installed tarball.
-  { entry: 'packages/cezar/test/e2e/delegation.test.ts', call: /^ {4}registerBuiltInRunSlots\(\);$/m },
-];
+// Each process entry that opens a run store and reaches the removal slots, so it can delete, reclaim or
+// archive a run, seals the built-in removal slots when it starts (spec
+// 2026-11-21-run-lifecycle-and-store-ports, "Removal slots"). The inventory is the shared
+// `processEntries()`. The scripts start real CLIs or many processes, so this reads their source.
+const STORE = 'packages/cezar/src/runs/store.ts';
+const SLOTS = 'packages/cezar/src/runs/removal-slots.ts';
+// Entries that reach the slots but never read them: a read before the seal throws (core/registry.ts),
+// and each of these runs to the end unsealed. A new entry is never added here without that proof.
+const NEVER_READ: Record<string, string> = {
+  'packages/cezar/scripts/benchmark-automation-lookups.ts': 'seeds and queries a run store; `--runs 20 --passes 1` runs unsealed',
+  'packages/cezar/scripts/benchmark-conversation-lookup.ts': 'seeds and queries a run store; `--roots 10 --passes 1` runs unsealed',
+  'packages/cezar/scripts/seed-archive-profile.ts': 'seeds runs into a scratch repository; runs unsealed',
+};
 
-it.each(ENTRIES)('$entry seals the built-in removal slots at its startup', ({ entry, call }) => {
-  const source = readFileSync(join(repoRoot, entry), 'utf8');
+describe('removal slot boot in process entries', async () => {
+  const reaching = (await bootedEntries()).filter(({ closure }) => closure.has(STORE) && closure.has(SLOTS));
+
+  it.each(reaching.filter(({ entry }) => !(entry.path in NEVER_READ)).map(booted => ({ path: booted.entry.path, booted })))(
+    '$path seals the built-in removal slots at its startup', ({ booted }) => {
+      expect(sharedBoot(booted) !== undefined || sealsSlots(booted),
+        'binds registerBuiltInRunSlots and sealBuiltInRunSlots from built-in-run-slots and calls them in that order at startup; or boots through await bootRuntime(), the CLI or prepareBenchmarkRuntime()').toBe(true);
+    });
+
+  it('keeps an exemption only for an entry that still reaches the slots without a boot', () => {
+    const exempt = reaching.filter(({ entry }) => entry.path in NEVER_READ);
+    expect(exempt.map(({ entry }) => entry.path).sort()).toEqual(Object.keys(NEVER_READ).sort());
+    expect(exempt.filter(booted => sharedBoot(booted) !== undefined || sealsSlots(booted)).map(({ entry }) => entry.path)).toEqual([]);
+  });
+
+  it('boots the benchmarks through prepareBenchmarkRuntime(), which registers and seals the slots', () => {
+    const entry = processEntries(repoRoot).find(({ path }) => path === BENCHMARK_RUNTIME)!;
+    expect(sealsSlots({ entry, calls: startupCalls(readFileSync(join(repoRoot, entry.path), 'utf8'), ['prepareBenchmarkRuntime']) })).toBe(true);
+  });
+});
+
+// The packaged delegation test admits workers in its own process from the installed tarball. It is a
+// test, not a process entry, so the inventory does not hold it.
+it('the packaged delegation test seals the built-in removal slots before it admits workers', () => {
+  const source = readFileSync(join(repoRoot, 'packages/cezar/test/e2e/delegation.test.ts'), 'utf8');
   const slots = moduleLoads(source).filter(load => load.names.join() === 'registerBuiltInRunSlots,sealBuiltInRunSlots');
-  expect(slots.some(({ form, specifier }) => form === 'static'
-    ? /^(?:\.\.\/)+(?:packages\/cezar\/)?src\/built-in-run-slots\.ts$/.test(specifier)
-    : (form === 'import-url' || form === 'load') && specifier === 'built-in-run-slots.js'), 'binds both slot functions from built-in-run-slots').toBe(true);
-  expect(source).toMatch(call);
-  expect(source).toMatch(/^(\s*)registerBuiltInRunSlots\(\);?\n\1sealBuiltInRunSlots\(\);?$/m);
+  expect(slots.some(({ form, specifier }) => (form === 'import-url' || form === 'load') && specifier === 'built-in-run-slots.js')).toBe(true);
+  expect(source).toMatch(/^ {4}registerBuiltInRunSlots\(\);\n {4}sealBuiltInRunSlots\(\);$/m);
 });

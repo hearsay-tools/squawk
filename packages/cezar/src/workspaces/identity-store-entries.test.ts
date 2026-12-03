@@ -1,87 +1,38 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
-import { parse } from '@babel/parser';
-import { build } from 'esbuild';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { visit } from '../lint/babel-walk.ts';
+import { entryClosures, processEntries, sourceClosures } from '../core/module-imports.testkit.ts';
+import { repoRoot } from '../lint/source-rule.ts';
 
 // The ownership policy in workspace-record.ts has no store on Windows until a process entry installs one,
 // and only entries may import the Windows store, so the policy's importers never load it
-// (hearsay-tools/cezarion#3244, ADR 0032). A process entry is a package bin, a source module with
-// a shebang or an `argv[1]` main guard, or a .ts or .mjs script under scripts/, the repo's scripts/ or .ai/scripts/. The closure follows
-// static and dynamic imports. Paths use forward slashes on every host.
-const pkg = join(import.meta.dirname, '../..');
-const POLICY = 'src/workspaces/workspace-record.ts';
+// (hearsay-tools/cezarion#3244, ADR 0032). The entries are the shared `processEntries()` inventory. The
+// closure follows static and dynamic imports of this source tree; a built `dist/` module is the
+// installed program, so an entry that loads one is not followed into it. Paths are repo-relative.
+const SRC = 'packages/cezar/src';
+const POLICY = `${SRC}/workspaces/workspace-record.ts`;
 // The Windows store and the native helper it wraps.
-const WINDOWS = ['src/workspaces/windows-identity-store.ts', 'src/workspaces/windows-workspace-identity.ts'];
-const SCRIPT_DIRS = ['scripts', '../../scripts', '../../.ai/scripts'];
+const WINDOWS = [`${SRC}/workspaces/windows-identity-store.ts`, `${SRC}/workspaces/windows-workspace-identity.ts`];
 // Shared script boot helpers install inside their function body.
 const INSTALL = /^[ \t]*installWindowsIdentityStore\(\);$/m;
 const isTest = (file: string) => /\.test\.|\.testkit\.|\.d\.ts$/.test(file);
-const slashes = (path: string) => path.split(sep).join('/');
-const fromPkg = (path: string) => slashes(relative(pkg, join(pkg, path)));
-
-// A top-level statement that reads both `process.argv[1]` and `import.meta`: the main guard.
-function hasMainGuard(file: string, source: string): boolean {
-  const tree = parse(source, { sourceType: 'module', plugins: file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] });
-  return tree.program.body.some(statement => {
-    let argv = false;
-    let meta = false;
-    visit(statement, node => {
-      if (node.type === 'MetaProperty' && node.meta.name === 'import' && node.property.name === 'meta') meta = true;
-      if (node.type === 'MemberExpression' && node.computed && node.property.type === 'NumericLiteral' && node.property.value === 1
-        && node.object.type === 'MemberExpression' && node.object.object.type === 'Identifier' && node.object.object.name === 'process'
-        && node.object.property.type === 'Identifier' && node.object.property.name === 'argv') argv = true;
-    });
-    return argv && meta;
-  });
-}
-function sourceFiles(dir: string): string[] {
-  return readdirSync(join(pkg, dir), { recursive: true, encoding: 'utf8' })
-    .filter(name => /\.tsx?$/.test(name) && !isTest(name)).map(name => slashes(join(dir, name)));
-}
-function processEntries(): string[] {
-  const bins = Object.values((JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')) as { bin: Record<string, string> }).bin)
-    .map(bin => bin.replace(/^dist\//, 'src/').replace(/\.js$/, '.ts'));
-  const guarded = sourceFiles('src').filter(file => {
-    const source = readFileSync(join(pkg, file), 'utf8');
-    // Plain-text pre-filter: only a file that names process.argv can hold the main guard.
-    return source.startsWith('#!') || (source.includes('process.argv') && hasMainGuard(file, source));
-  });
-  const scripts = SCRIPT_DIRS.flatMap(dir => readdirSync(join(pkg, dir))
-    .filter(name => /\.(?:ts|mjs)$/.test(name) && !isTest(name)).map(name => `${dir}/${name}`));
-  return [...new Set([...bins, ...guarded, ...scripts])].sort();
-}
-async function closures(files: readonly string[]): Promise<Map<string, Set<string>>> {
-  const result = await build({
-    entryPoints: files.map(file => join(pkg, file)), absWorkingDir: pkg, bundle: true, write: false, metafile: true,
-    platform: 'node', format: 'esm', packages: 'external', outdir: join(pkg, '.closure'), logLevel: 'silent',
-    // A built `dist/` module is the installed program, not this source tree.
-    plugins: [{ name: 'dist', setup: build => build.onResolve({ filter: /(?:^|\/)dist\// }, args => ({ path: args.path, external: true })) }],
-  });
-  const byEntry = new Map<string, Set<string>>();
-  for (const output of Object.values(result.metafile.outputs)) {
-    if (!output.entryPoint) continue;
-    byEntry.set(fromPkg(output.entryPoint), new Set(Object.keys(output.inputs).map(fromPkg)));
-  }
-  return byEntry;
-}
 
 describe('workspace identity store installation', () => {
   it('installs a store in every process entry that reaches the ownership policy', async () => {
-    const entries = processEntries();
-    const byEntry = await closures(entries);
-    const installers = new Set(entries.filter(file => INSTALL.test(readFileSync(join(pkg, file), 'utf8'))));
-    const reaching = entries.filter(file => byEntry.get(file)?.has(POLICY));
-    expect(reaching).toContain('src/index.ts');
+    const entries = processEntries(repoRoot);
+    const byEntry = await entryClosures(repoRoot, entries, false);
+    const installers = new Set(entries.map(({ path }) => path).filter(file => INSTALL.test(readFileSync(join(repoRoot, file), 'utf8'))));
+    const reaching = entries.map(({ path }) => path).filter(file => byEntry.get(file)?.has(POLICY));
+    expect(reaching).toContain(`${SRC}/index.ts`);
     const missing = reaching.filter(file => ![...byEntry.get(file)!].some(input => installers.has(input)));
     expect(missing).toEqual([]);
   }, 60_000);
 
   it('keeps the Windows store out of every source module but the process entries', async () => {
-    const entries = new Set(processEntries());
-    const others = [...sourceFiles('src'), ...sourceFiles('scripts')].filter(file => !WINDOWS.includes(file) && !entries.has(file));
-    const byFile = await closures(others);
+    const entries = new Set(processEntries(repoRoot).map(({ path }) => path));
+    const others = globSync('packages/cezar/{src,scripts}/**/*.{ts,tsx}', { cwd: repoRoot }).map(file => file.replaceAll('\\', '/'))
+      .filter(file => !isTest(file) && !WINDOWS.includes(file) && !entries.has(file));
+    const byFile = await sourceClosures(repoRoot, others);
     expect(others.filter(file => WINDOWS.some(store => byFile.get(file)?.has(store)))).toEqual([]);
   }, 60_000);
 });

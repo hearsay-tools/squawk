@@ -84,7 +84,10 @@ The definition has no tool-injection part. OpenCode's tool server setup is OpenC
   registers its definition and declares `export const displayOrder = <integer>;`; they load and
   list in that order and report as `bundled` in `hsq plugins` and health. A bundled runner that
   fails to load stops boot. A script that reads runner data calls `loadBundledRunners()` and then
-  `sealRunners()`.
+  `sealRunners()`. `runner-script-entries.test.ts` checks each process entry that
+  `processEntries()` (`core/module-imports.testkit.ts`) finds: bins, shebang and `argv[1]`
+  modules, workspace scripts and e2e fixture servers. An entry that reaches the runner registry
+  boots, or carries a reasoned `NEVER_READ` exemption.
 - There is no list of built-in definitions. `plugin/bundled-runners.ts` reads the bundled runner
   folders and their display order as files and imports no runner code, so `vitest.setup.ts`, the
   lint rules (`cez/runner-id-branch`, `cez/runner-roster-literal`, `cez/parity-runner-subset`,
