@@ -25,7 +25,7 @@ describe('removal slot boot in process entries', async () => {
   it.each(reaching.filter(({ entry }) => !(entry.path in NEVER_READ)).map(booted => ({ path: booted.entry.path, booted })))(
     '$path seals the built-in removal slots at its startup', ({ booted }) => {
       expect(sharedBoot(booted) !== undefined || sealsSlots(booted),
-        'binds registerBuiltInRunSlots and sealBuiltInRunSlots from built-in-run-slots and calls them in that order at startup; or boots through bootRuntime(), the CLI or prepareBenchmarkRuntime()').toBe(true);
+        'binds registerBuiltInRunSlots and sealBuiltInRunSlots from built-in-run-slots and calls them in that order at startup; or boots through await bootRuntime(), the CLI or prepareBenchmarkRuntime()').toBe(true);
     });
 
   it('keeps an exemption only for an entry that still reaches the slots without a boot', () => {

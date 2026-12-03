@@ -30,7 +30,7 @@ describe('runner registry boot in process entries', async () => {
   it.each(reaching.filter(({ entry }) => !(entry.path in NEVER_READ)).map(booted => ({ path: booted.entry.path, booted })))(
     '$path loads the bundled runners, then seals them, at startup', ({ booted }) => {
       expect(sharedBoot(booted) !== undefined || loadsThenSeals(booted),
-        'loads plugin/loader and core/runner-registry through import(), then calls loadBundledRunners() before sealRunners(); or boots through bootRuntime(), the CLI or prepareBenchmarkRuntime()').toBe(true);
+        'loads plugin/loader and core/runner-registry through import(), then awaits loadBundledRunners() before sealRunners(); or boots through await bootRuntime(), the CLI or prepareBenchmarkRuntime()').toBe(true);
     });
 
   it('keeps an exemption only for an entry that still reaches the registry without a boot', () => {

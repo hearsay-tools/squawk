@@ -276,11 +276,18 @@ function calleeName(callee: Node): string | undefined {
   return undefined;
 }
 
-/** The functions a module calls when it starts, by callee name, in source order (`x.f()` counts as `f`).
+/** One call a module makes when it starts: the callee name (`x.f()` counts as `f`), and whether the
+ *  module awaits its result (`await f()`). */
+export interface StartupCall {
+  name: string;
+  awaited: boolean;
+}
+
+/** The functions a module calls when it starts, in source order.
  *  A call counts when a top-level statement makes it outside any function body, or when it sits in a
  *  top-level function declaration that a counted call reaches, expanded where that call stands. `started`
  *  names exported functions a caller runs at its own startup; their calls follow the top-level ones. */
-export function startupCalls(source: string, started: readonly string[] = []): string[] {
+export function startupCalls(source: string, started: readonly string[] = []): StartupCall[] {
   const tree = parse(source, { sourceType: 'module', plugins: ['typescript'] });
   const declared = new Map<string, Node>();
   const topLevel: Node[] = [];
@@ -289,17 +296,18 @@ export function startupCalls(source: string, started: readonly string[] = []): s
     if (declaration?.type === 'FunctionDeclaration' && declaration.id) declared.set(declaration.id.name, declaration.body);
     else topLevel.push(statement);
   }
-  const calls: string[] = [];
+  const calls: StartupCall[] = [];
   const expanded = new Set<string>();
-  const call = (name: string): void => {
-    calls.push(name);
+  const call = (name: string, awaited: boolean): void => {
+    calls.push({ name, awaited });
     const body = declared.get(name);
     if (!body || expanded.has(name)) return;
     expanded.add(name);
     walk(body);
   };
-  const walk = (node: Node): void => {
+  const walk = (node: Node, awaited = false): void => {
     if (FUNCTION.has(node.type)) return;
+    if (node.type === 'AwaitExpression') return walk(node.argument, true);
     for (const key of VISITOR_KEYS[node.type] ?? []) {
       const value = (node as unknown as Record<string, unknown>)[key];
       for (const child of Array.isArray(value) ? value : [value]) {
@@ -307,9 +315,9 @@ export function startupCalls(source: string, started: readonly string[] = []): s
       }
     }
     const name = node.type === 'CallExpression' ? calleeName(node.callee) : undefined;
-    if (name !== undefined) call(name);
+    if (name !== undefined) call(name, awaited);
   };
   for (const statement of topLevel) walk(statement);
-  for (const name of started) call(name);
+  for (const name of started) call(name, false);
   return calls;
 }

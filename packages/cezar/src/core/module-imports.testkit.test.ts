@@ -184,11 +184,14 @@ describe('startupCalls', () => {
       `const later = () => deferred();`,
       `if (import.meta.main) await main();`,
     ].join('\n');
-    expect(startupCalls(source)).toEqual(['load', 'main', 'register', 'seal']);
+    expect(startupCalls(source)).toEqual([
+      { name: 'load', awaited: true }, { name: 'main', awaited: true },
+      { name: 'register', awaited: false }, { name: 'seal', awaited: false },
+    ]);
   });
 
   it('adds the calls of an exported function the caller starts', () => {
-    expect(startupCalls(`export function prepare() { seal(); }`, ['prepare'])).toEqual(['prepare', 'seal']);
+    expect(startupCalls(`export function prepare() { seal(); }`, ['prepare']).map(({ name }) => name)).toEqual(['prepare', 'seal']);
   });
 });
 
