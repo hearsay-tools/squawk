@@ -39,12 +39,16 @@ One worktree per task at `.ai/cezar/worktrees/<runId>`, branch `cez/<id8>` off t
 
 **Tools whose reports name a commit must resolve it once, then route every subsequent git call through one pinned helper**: pass `--attr-source=<sha>`, use a private index populated from that commit for index-based operations, and pass `--no-textconv` for raw-content reads. Require a PATH-shim call-log test that fails if any call after resolution bypasses the pin; see `.ai/skills/check-code-quality/scripts/changed-functions.mjs` (`pinnedGit`) and its test `every Git call after baseline resolution uses its pinned attribute source`.
 
+**Proofs over Git state read stored objects with plumbing only** (hearsay-tools/squawk#4659, hearsay-tools/squawk#4739). A proof that lets code delete or discard work, such as a branch delete, an orphan prune or a worker destroy, must not let user Git configuration change its answer. Use plumbing only (`for-each-ref`, `rev-list`, `diff-tree`). Never compute the answer with a merge or `merge-tree`: a `merge=ours` driver in `.gitattributes` or `info/attributes` drops the other side. Pass `--no-replace-objects`, because a `refs/replace` entry can show one commit or tree as another. Pass `--ignore-submodules=none`, because `diff.ignoreSubmodules=all` hides a changed submodule pointer. `branch-keepers.ts` (`stored`) shows the pattern. Each new proof needs unit tests with a real repository that cover a `merge=ours` driver, `diff.ignoreSubmodules=all` and a `refs/replace` ref; `delegation/workspace-work-landed.test.ts` has examples.
+
 ## Stacked and overlapping branches
 
 Read this before you start a branch on the head of an open pull request, or before two parallel
 workers or slices edit one file. Campaigns follow their own stricter rule instead:
 [campaign skill](../../.ai/skills/campaign/SKILL.md) and its
 [hot-file release](../../.ai/skills/campaign/references/hot-file-release.md#preserve-progress-when-patches-overlap).
+
+**Deliver a stack from one worktree per branch** (hearsay-tools/squawk#4739). Build each slice in its own worker worktree, with one branch per worktree. Do not switch one worktree between the stack's branches: each switch makes Squeal list the whole tree again and forces a cold `test-env-up.sh --force` rebuild. Open every stacked PR against `main`, not against the branch below it. CI runs on `pull_request_target` only for PRs into `main` and `release/**` (`.github/workflows/ci.yml`). Until the PR below is merged, a stacked PR's diff also includes that PR's commits. The PR bodies name the order: earlier slices say `Refs #<issue>`, and only the last says `Fixes #<issue>`. After each squash merge, restack the next branch with the command below and push it with the printed lease.
 
 **After the base pull request is squash-merged, restack with one command**
 (hearsay-tools/squawk#3970):
