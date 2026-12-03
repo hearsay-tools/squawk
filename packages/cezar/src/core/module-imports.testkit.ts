@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,11 +159,11 @@ export interface ProcessEntryRoot {
  *  rerun the guards on every cockpit edit. Every workspace's `scripts/` folder is read. */
 export const PROCESS_ENTRY_ROOTS: readonly ProcessEntryRoot[] = [
   { kind: 'bin', glob: 'packages/*/package.json' },
-  { kind: 'main-guard', glob: 'packages/cezar/src/**/*.{ts,tsx}' },
+  { kind: 'main-guard', glob: 'packages/cezar/src/**/*.{ts,tsx,mjs,js}' },
   { kind: 'main-guard', glob: 'packages/cezar/test/e2e/support/*.{ts,mjs,js}' },
   { kind: 'script', glob: 'packages/*/scripts/*.{ts,mjs,js}' },
   { kind: 'script', glob: 'scripts/*.{ts,mjs,js}' },
-  { kind: 'script', glob: '.ai/scripts/*.{ts,mjs,js}' },
+  { kind: 'script', glob: '.ai/scripts/**/*.{ts,mjs,js}' },
   { kind: 'fixture-server', glob: 'packages/web/e2e/*-server.{ts,mjs,js}' },
 ];
 
@@ -218,6 +219,17 @@ export function processEntries(root: string): ProcessEntry[] {
   }
   return [...kinds].sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([path, kind]) => ({ path, kind, loads: moduleLoads(readFileSync(join(root, path), 'utf8')) }));
+}
+
+/** The files under `root` that start a Node process but sit outside `PROCESS_ENTRY_ROOTS`: a module
+ *  with a shebang or a top-level `argv[1]` guard among the files Git tracks or would track. A guard
+ *  checks that none reaches this source tree, so an entry cannot hide outside the inventory. */
+export function strayProcessEntries(root: string): ProcessEntry[] {
+  const known = new Set(processEntries(root).map(({ path }) => path));
+  return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' })
+    .split('\0').filter(file => /\.(?:[cm]?[jt]s|tsx)$/.test(file) && !isTestModule(file) && !known.has(file)
+      && existsSync(join(root, file)) && isMainGuarded(root, file))
+    .sort().map(path => ({ path, kind: 'main-guard' as const, loads: moduleLoads(readFileSync(join(root, path), 'utf8')) }));
 }
 
 /** The `packages/cezar/src` module a load of the built package names, repo-relative, or undefined.

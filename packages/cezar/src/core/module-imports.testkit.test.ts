@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,7 +7,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { repoRoot } from '../lint/source-rule.ts';
 import {
   builtModuleSource, entryClosures, helperScripts, moduleImports, processEntries, PROCESS_ENTRY_ROOTS, runtimeImports,
-  siblingImports, startupCalls, type ModuleLoad,
+  siblingImports, startupCalls, strayProcessEntries, type ModuleLoad,
 } from './module-imports.testkit.ts';
 
 const CELLS = /^kit-[a-z]+\.testkit\.ts$/;
@@ -206,4 +207,22 @@ describe('the Squeal inputs of the entry guards', () => {
     const { inputs } = JSON.parse(readFileSync(join(repoRoot, 'squeal.config.json'), 'utf8')) as { inputs: Record<string, string[]> };
     expect(inputs[guard]).toEqual(expect.arrayContaining(PROCESS_ENTRY_ROOTS.map(({ glob }) => glob)));
   });
+});
+
+describe('strayProcessEntries', () => {
+  it('finds a process entry outside the entry roots, and nothing inside them', () => {
+    const root = fixtureRepo({
+      ...REPO,
+      'tools/serve.mjs': `#!/usr/bin/env node\nimport { seal } from '../packages/cezar/src/core/registry.ts';\nseal();\n`,
+      'tools/lib.mjs': `export const lib = 1;\n`,
+    });
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    expect(strayProcessEntries(root).map(({ path }) => path)).toEqual(['tools/serve.mjs']);
+  });
+
+  it('keeps every process entry that reaches this source tree inside the inventory', async () => {
+    const strays = strayProcessEntries(repoRoot);
+    const closures = await entryClosures(repoRoot, strays);
+    expect(strays.filter(({ path }) => [...closures.get(path)!].some(file => file !== path && file.startsWith('packages/cezar/src/'))).map(({ path }) => path)).toEqual([]);
+  }, 60_000);
 });
