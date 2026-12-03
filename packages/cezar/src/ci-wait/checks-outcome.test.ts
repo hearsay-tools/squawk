@@ -300,7 +300,7 @@ describe('a required check the head has not reported yet (hearsay-tools/squawk#4
     const {result, state} = start(github);
     await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + 2 * CI_PROBE_MS);
     expect(state.settled).toBe(false);
-    github.rows = [check('build', 'pass')];
+    github.rows = [check('build', 'pass', {required: true})];
     await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
     expect(await result).toMatchObject({outcome: 'passed', totalChecks: 1});
     expect(github.requiredReads).toBe(1);
@@ -340,7 +340,7 @@ describe('a required check the head has not reported yet (hearsay-tools/squawk#4
     await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
     expect(state.settled).toBe(false);
     expect(github.requiredReads).toBe(2);
-    github.rows = [...github.rows, check('build', 'pass')];
+    github.rows = [...github.rows, check('build', 'pass', {required: true})];
     await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
     expect(await result).toMatchObject({outcome: 'passed'});
   });
@@ -350,6 +350,19 @@ describe('a required check the head has not reported yet (hearsay-tools/squawk#4
     const github = new Github(); github.required = ['build'];
     github.rows = [check('build', 'pass', {required: true}), check('build', 'fail')];
     expect(await start(github, {checks: 'required'}).result).toMatchObject({outcome: 'passed'});
+  });
+
+  it('a same-name check GitHub marks not required does not stand in for the required one before it appears', async () => {
+    // Review of hearsay-tools/squawk#4786: only GitHub's flag says which app's check the rule requires.
+    vi.useFakeTimers();
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('build', 'pass')];
+    const {result, state} = start(github, {checks: 'required'});
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    github.rows = [check('build', 'pass'), check('build', 'pass', {required: true})];
+    await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
+    expect(await result).toMatchObject({outcome: 'passed', totalChecks: 2});
   });
 
   it.each([

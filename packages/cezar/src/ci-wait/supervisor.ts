@@ -336,7 +336,8 @@ export class CiWatcherSupervisor {
         return awaitingHead() ? undefined : observe('head_changed', { observedHeadSha: seen.headSha });
       }
       headSeen = true;
-      rows = await required.mark(seen.checks, read => reads.requiredContexts(wait, read), signal);
+      rows = seen.checks;
+      await required.observe(rows, read => reads.requiredContexts(wait, read), signal);
       signal.throwIfAborted();
       this.progress.publish(wait.id, [...rows, ...required.pendingRows()]);
       const conflicting = conflict();

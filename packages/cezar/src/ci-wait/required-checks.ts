@@ -13,17 +13,15 @@ export class RequiredChecks {
   readError: PrWaitError | undefined;
 
   /**
-   * `rows` with each required name marked required, after the one successful `read` of the names.
-   * A name GitHub already marks required on one row stays its own: another row of that name keeps
-   * `required: false`, since a required check can name one app. A transient read failure leaves the
-   * names unknown and is retried at the next call; any other failure counts as no required check.
+   * Records which required names `rows` do not show yet, after the one successful `read` of the
+   * names. A name counts as shown only on a row the forge marks required: a rule can require one
+   * app's check, and another app's check of that name stays optional. A transient read failure
+   * leaves the names unknown and is retried at the next call; any other failure counts as no
+   * required check.
    */
-  async mark(rows: ForgeCheck[], read: (signal: AbortSignal) => Promise<string[]>, signal: AbortSignal): Promise<ForgeCheck[]> {
+  async observe(rows: readonly ForgeCheck[], read: (signal: AbortSignal) => Promise<string[]>, signal: AbortSignal): Promise<void> {
     const names = this.names ??= await this.load(read, signal);
-    if (!names) return rows;
-    this.missing = names.filter(name => !rows.some(row => row.name === name));
-    const flagged = new Set(rows.filter(row => row.required).map(row => row.name));
-    return names.length ? rows.map(row => !row.required && !flagged.has(row.name) && names.includes(row.name) ? { ...row, required: true } : row) : rows;
+    if (names) this.missing = names.filter(name => !rows.some(row => row.required && row.name === name));
   }
 
   /** True while a required check is missing or the names are still unknown: no success may settle. */

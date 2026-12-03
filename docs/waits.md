@@ -39,8 +39,8 @@ so. `checks: "all"` waits on every check (hearsay-tools/squawk#4392).
 
 GitHub marks a check as required only once it exists, so before CI starts a head
 shows no required check. A checks wait therefore also reads, once, the check names
-the base branch's rulesets and branch protection require. While one of them has not
-appeared on the head, the wait does not report `passed`, `skipped` or `no_checks`,
+the base branch's rulesets and branch protection require. While no check that GitHub
+marks required carries one of those names on the head, the wait does not report `passed`, `skipped` or `no_checks`,
 for `checks: "required"` and `"all"` alike. It reads again every 30 seconds. At its
 deadline it ends as `deadline`, and the `diagnostic` names each required check the
 head never reported. A failing check still ends it at once. A repository whose base
