@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { moduleLoads, startupCalls } from './core/module-imports.testkit.ts';
-import { loadsThenSeals, sealsSlots, sharedBoot, type BootedEntry } from './process-entry-boots.testkit.ts';
+import { bootedEntries, loadsThenSeals, sealsSlots, sharedBoot, type BootedEntry } from './process-entry-boots.testkit.ts';
 
 /** A script entry read from `source`, with no closure beyond itself. */
 function booted(source: string): BootedEntry {
@@ -63,5 +66,32 @@ describe('sharedBoot', () => {
 
   it('accepts a startup call of prepareBenchmarkRuntime() from benchmark-runtime.ts', () => {
     expect(sharedBoot(booted(`import { prepareBenchmarkRuntime } from './benchmark-runtime.ts';\nprepareBenchmarkRuntime();`))).toBe('benchmark');
+  });
+});
+
+describe('bootedEntries', () => {
+  it('selects a new server script that reaches the runner registry, and the guard refuses it until it seals', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'booted-entries-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const files: Record<string, string> = {
+      'packages/cezar/src/core/runner-registry.ts': `export const sealRunners = () => {};\n`,
+      'packages/cezar/src/plugin/loader.ts': `export const loadBundledRunners = async () => {};\n`,
+      'packages/web/e2e/new-server.mjs': [
+        `const dist = new URL('../../cezar/dist/', import.meta.url);`,
+        `const { loadBundledRunners } = await import(new URL('plugin/loader.js', dist));`,
+        `const { sealRunners } = await import(new URL('core/runner-registry.js', dist));`,
+        `await loadBundledRunners();`,
+      ].join('\n'),
+    };
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), source);
+    }
+    const [server] = (await bootedEntries(root)).filter(({ closure }) => closure.has('packages/cezar/src/core/runner-registry.ts'));
+    expect(server?.entry.path).toBe('packages/web/e2e/new-server.mjs');
+    expect(sharedBoot(server!) ?? loadsThenSeals(server!)).toBe(false);
+    writeFileSync(join(root, 'packages/web/e2e/new-server.mjs'), `${files['packages/web/e2e/new-server.mjs']}\nsealRunners();\n`);
+    const [sealed] = (await bootedEntries(root)).filter(({ entry }) => entry.path === 'packages/web/e2e/new-server.mjs');
+    expect(loadsThenSeals(sealed!)).toBe(true);
   });
 });

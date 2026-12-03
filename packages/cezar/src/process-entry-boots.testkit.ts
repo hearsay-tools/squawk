@@ -18,12 +18,12 @@ export interface BootedEntry {
 
 /** Every process entry with its closure and its startup calls, the shared helpers left out
  *  (`helperScripts`): a guard reads the entries that start a helper. */
-export async function bootedEntries(): Promise<BootedEntry[]> {
-  const entries = processEntries(repoRoot);
-  const closures = await entryClosures(repoRoot, entries);
+export async function bootedEntries(root = repoRoot): Promise<BootedEntry[]> {
+  const entries = processEntries(root);
+  const closures = await entryClosures(root, entries);
   const helpers = helperScripts(entries, closures);
   return entries.filter(entry => !helpers.has(entry.path)).map(entry => ({
-    entry, closure: closures.get(entry.path)!, calls: startupCalls(readFileSync(join(repoRoot, entry.path), 'utf8')),
+    entry, closure: closures.get(entry.path)!, calls: startupCalls(readFileSync(join(root, entry.path), 'utf8')),
   }));
 }
 

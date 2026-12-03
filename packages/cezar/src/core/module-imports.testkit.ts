@@ -152,7 +152,10 @@ export interface ProcessEntryRoot {
 }
 
 /** Where process entries live. Squeal's `inputs` for the entry guards cover each glob, so an edit there
- *  reruns them; `module-imports.testkit.test.ts` keeps the two in step. */
+ *  reruns them; `module-imports.testkit.test.ts` keeps the two in step. Main-guard modules are read in
+ *  `packages/cezar/src` only: `packages/contract` and `packages/api-client` are Node-free and
+ *  `packages/web/src` is the browser cockpit, so no Node process starts there, and a wider glob would
+ *  rerun the guards on every cockpit edit. Every workspace's `scripts/` folder is read. */
 export const PROCESS_ENTRY_ROOTS: readonly ProcessEntryRoot[] = [
   { kind: 'bin', glob: 'packages/*/package.json' },
   { kind: 'main-guard', glob: 'packages/cezar/src/**/*.{ts,tsx}' },
