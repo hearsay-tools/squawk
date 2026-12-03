@@ -886,30 +886,36 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     expect(attempts).toBe(1);
   });
 
-  it('enforces deadline over exhausted 503, preserves grace past rounded final hold, and fails fast on invalid JSON', async () => {
-    // 1. Exhausted 4th 503 arriving after the 5 s deadline returns timedOut (exit 3), not exit 2.
+  it('returns timedOut (exit 3) when an exhausted 4th 503 arrives after the overall deadline', async () => {
     let attempt503 = 0;
-    const slow503 = waitForRuns(makeCockpit(() => {
+    const settled = waitForRuns(makeCockpit(() => {
       attempt503 += 1;
       if (attempt503 <= 3) return Promise.resolve(jsonResponse({ error: 'closed' }, 503));
       return new Promise<Response>((r) => setTimeout(() => r(jsonResponse({ error: 'closed' }, 503)), 1_700));
-    }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 5_000 });
+    }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 5_000 })
+      .then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
     await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000 + 1_700);
-    expect(await slow503).toMatchObject({ exitCode: 3, timedOut: true });
+    expect(await settled).toEqual({ ok: true, value: expect.objectContaining({ exitCode: 3, timedOut: true }) });
+  });
 
-    // 2. Sub-second remaining (9_001 ms -> holdSeconds: 10) keeps full WAIT_DEADLINE_GRACE_MS past 10 s hold.
-    const rounded = waitForRuns(makeCockpit(() => new Promise<Response>((r) =>
-      setTimeout(() => r(waitRes({ done: false, timedOut: true, runs: [runningRun()] })), 10_500))), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 9_001 });
+  it('preserves WAIT_DEADLINE_GRACE_MS past a rounded final hold so the final timeout snapshot lands', async () => {
+    const settled = waitForRuns(makeCockpit(() => new Promise<Response>((r) =>
+      setTimeout(() => r(waitRes({ done: false, timedOut: true, runs: [runningRun()] })), 10_500))), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 9_001 })
+      .then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
     await vi.advanceTimersByTimeAsync(10_500);
-    expect(await rounded).toEqual({ exitCode: 3, for: ['attention'], timedOut: true, runs: [runningRun()] });
+    expect(await settled).toEqual({ ok: true, value: { exitCode: 3, for: ['attention'], timedOut: true, runs: [runningRun()] } });
+  });
 
-    // 3. HTTP 200 with malformed JSON propagates immediately without retrying.
+  it('fails immediately on malformed JSON without retrying', async () => {
     let jsonAttempts = 0;
-    await expect(waitForRuns(makeCockpit(async () => {
+    const promise = waitForRuns(makeCockpit(async () => {
       jsonAttempts += 1;
       return new Response('{bad-json', { status: 200, headers: { 'content-type': 'application/json' } });
-    }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 })).rejects.toSatisfy((error: unknown) =>
+    }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
+    const rejection = expect(promise).rejects.toSatisfy((error: unknown) =>
       error instanceof TaskCliError && error.exitCode === 2 && error.body.error === 'cockpit returned invalid JSON');
+    await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000);
+    await rejection;
     expect(jsonAttempts).toBe(1);
   });
 });
