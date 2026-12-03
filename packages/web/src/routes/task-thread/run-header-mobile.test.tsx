@@ -264,6 +264,24 @@ describe('RunHeader below md on a pushed task screen', () => {
     }
   })
 
+  it('scrolls Session back into view when the header goes from Preview to Session (hearsay-tools/squawk#4695)', () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this) }
+    try {
+      const view = renderScreen('/tasks/r1', record, 'preview', undefined, { previewTab: true })
+      const tabs = document.querySelector('[data-slot="run-tabs"]') as HTMLElement
+      expect(scrolled).toContain(within(tabs).getByRole('link', { name: /^Preview/ }))
+      // Closing Preview goes to Session; the same header stays mounted with its row scrolled right.
+      view.rerender(screenTree('/tasks/r1', record, 'session', undefined, { previewTab: true }))
+      const session = within(tabs).getByRole('link', { name: 'Session' })
+      expect(session.getAttribute('aria-current')).toBe('page')
+      expect(scrolled.at(-1)).toBe(session)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
   it('scrolls the active tab into view once a late repo base makes it renderable (#692)', async () => {
     // A URL-only reference is own only once the project's repository is known, so its tab does not
     // exist until health answers. The scroll has to follow the tab, not the mount.
