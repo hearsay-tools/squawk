@@ -67,6 +67,42 @@
     ]
   },
   "inputs": {
+    "packages/cezar/src/core/module-imports.testkit.test.ts": [
+      "packages/*/package.json",
+      "packages/cezar/src/**/*.{ts,tsx}",
+      "packages/cezar/test/e2e/support/*.{ts,mjs,js}",
+      "packages/*/scripts/*.{ts,mjs,js}",
+      "scripts/*.{ts,mjs,js}",
+      ".ai/scripts/*.{ts,mjs,js}",
+      "packages/web/e2e/*-server.{ts,mjs,js}"
+    ],
+    "packages/cezar/src/runner-script-entries.test.ts": [
+      "packages/*/package.json",
+      "packages/cezar/src/**/*.{ts,tsx}",
+      "packages/cezar/test/e2e/support/*.{ts,mjs,js}",
+      "packages/*/scripts/*.{ts,mjs,js}",
+      "scripts/*.{ts,mjs,js}",
+      ".ai/scripts/*.{ts,mjs,js}",
+      "packages/web/e2e/*-server.{ts,mjs,js}"
+    ],
+    "packages/cezar/src/run-slot-entries.test.ts": [
+      "packages/*/package.json",
+      "packages/cezar/src/**/*.{ts,tsx}",
+      "packages/cezar/test/e2e/support/*.{ts,mjs,js}",
+      "packages/*/scripts/*.{ts,mjs,js}",
+      "scripts/*.{ts,mjs,js}",
+      ".ai/scripts/*.{ts,mjs,js}",
+      "packages/web/e2e/*-server.{ts,mjs,js}"
+    ],
+    "packages/cezar/src/workspaces/identity-store-entries.test.ts": [
+      "packages/*/package.json",
+      "packages/cezar/src/**/*.{ts,tsx}",
+      "packages/cezar/test/e2e/support/*.{ts,mjs,js}",
+      "packages/*/scripts/*.{ts,mjs,js}",
+      "scripts/*.{ts,mjs,js}",
+      ".ai/scripts/*.{ts,mjs,js}",
+      "packages/web/e2e/*-server.{ts,mjs,js}"
+    ],
     "packages/cezar/src/workflows/context-completion-registration-parity.test.ts": [
       "packages/cezar/src/workflows/session-context-*.ts"
     ],

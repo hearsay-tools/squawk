@@ -1,9 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { moduleImports, runtimeImports, siblingImports } from './module-imports.testkit.ts';
+import { repoRoot } from '../lint/source-rule.ts';
+import {
+  builtModuleSource, entryClosures, helperScripts, moduleImports, processEntries, PROCESS_ENTRY_ROOTS, runtimeImports,
+  siblingImports, startupCalls, type ModuleLoad,
+} from './module-imports.testkit.ts';
 
 const CELLS = /^kit-[a-z]+\.testkit\.ts$/;
 
@@ -84,5 +88,119 @@ describe('moduleImports', () => {
     expect(() => moduleImports(otherExt, new URL('../elsewhere/', otherExt), CELLS)).toThrow('another extension');
     const none = partFile(`import '../elsewhere/kit-far.testkit';`);
     expect(() => moduleImports(none, new URL('../elsewhere/', none), CELLS)).toThrow('another extension or none');
+  });
+});
+
+/** A throwaway repository holding `files`, by repo-relative path; returns its root. */
+function fixtureRepo(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'process-entries-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  for (const [path, source] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), source);
+  }
+  return root;
+}
+
+const REPO = {
+  'packages/tool/package.json': JSON.stringify({ bin: { tool: 'dist/cli.js' } }),
+  'packages/tool/src/cli.ts': `export {};\n`,
+  'packages/cezar/src/guarded.ts': `import { fileURLToPath } from 'node:url';\nif (process.argv[1] === fileURLToPath(import.meta.url)) console.log('main');\n`,
+  'packages/cezar/src/shebang.ts': `#!/usr/bin/env node\nexport {};\n`,
+  'packages/cezar/src/argv-only.ts': `export const first = () => process.argv[1];\n`,
+  'packages/cezar/src/shebang.test.ts': `#!/usr/bin/env node\n`,
+  'packages/cezar/src/server/start.ts': `import { seal } from '../core/registry.ts';\nexport const start = () => seal();\n`,
+  'packages/cezar/src/core/registry.ts': `export const seal = () => {};\n`,
+  'packages/cezar/scripts/run.mjs': `const runtime = new URL('../dist/', import.meta.url);\nconst { start } = await import(new URL('server/start.js', runtime));\nstart();\n`,
+  'scripts/helper.mjs': `export const help = 1;\n`,
+  'scripts/main.mjs': `import { help } from './helper.mjs';\nconsole.log(help);\n`,
+  'scripts/notes.md': `# not code\n`,
+  '.ai/scripts/probe.ts': `export {};\n`,
+  'packages/web/e2e/fix-server.mjs': `export {};\n`,
+  'packages/web/e2e/page.e2e.ts': `export {};\n`,
+  'packages/cezar/test/e2e/support/hsq.mjs': `#!/usr/bin/env node\n`,
+  'packages/cezar/test/e2e/support/plain.mjs': `export {};\n`,
+};
+
+describe('processEntries', () => {
+  it('finds each kind of process entry and nothing else', () => {
+    const entries = processEntries(fixtureRepo(REPO));
+    expect(entries.map(({ path, kind }) => `${kind} ${path}`)).toEqual([
+      'script .ai/scripts/probe.ts',
+      'script packages/cezar/scripts/run.mjs',
+      'main-guard packages/cezar/src/guarded.ts',
+      'main-guard packages/cezar/src/shebang.ts',
+      'main-guard packages/cezar/test/e2e/support/hsq.mjs',
+      'bin packages/tool/src/cli.ts',
+      'fixture-server packages/web/e2e/fix-server.mjs',
+      'script scripts/helper.mjs',
+      'script scripts/main.mjs',
+    ]);
+  });
+
+  it('reads a server load through new URL(...) as a load of the built module', () => {
+    const run = processEntries(fixtureRepo(REPO)).find(({ path }) => path === 'packages/cezar/scripts/run.mjs')!;
+    expect(run.loads).toEqual([{ form: 'import-url', specifier: 'server/start.js', names: ['start'] }]);
+    expect(run.loads.map(builtModuleSource)).toEqual(['packages/cezar/src/server/start.ts']);
+  });
+});
+
+describe('builtModuleSource', () => {
+  it.each([
+    [{ form: 'load', specifier: 'plugin/loader.js', names: [] }, 'packages/cezar/src/plugin/loader.ts'],
+    [{ form: 'import-url', specifier: '../dist/runs/store.js', names: [] }, 'packages/cezar/src/runs/store.ts'],
+    [{ form: 'import', specifier: '../../packages/cezar/dist/boot.js', names: [] }, 'packages/cezar/src/boot.ts'],
+    [{ form: 'static', specifier: './helper.ts', names: [] }, undefined],
+    [{ form: 'import-url', specifier: '../src/boot.ts', names: [] }, undefined],
+  ] satisfies Array<[ModuleLoad, string | undefined]>)('maps a $form load of $specifier', (load, source) => {
+    expect(builtModuleSource(load)).toBe(source);
+  });
+});
+
+describe('entryClosures', () => {
+  it('follows a built-module load into the source it was built from, unless told not to', async () => {
+    const root = fixtureRepo(REPO);
+    const entries = processEntries(root);
+    const run = 'packages/cezar/scripts/run.mjs';
+    expect([...(await entryClosures(root, entries)).get(run)!].sort()).toEqual([
+      'packages/cezar/scripts/run.mjs', 'packages/cezar/src/core/registry.ts', 'packages/cezar/src/server/start.ts',
+    ]);
+    expect([...(await entryClosures(root, entries, false)).get(run)!]).toEqual([run]);
+  });
+
+  it('names the scripts another entry imports as helpers', async () => {
+    const root = fixtureRepo(REPO);
+    const entries = processEntries(root);
+    expect([...helperScripts(entries, await entryClosures(root, entries))]).toEqual(['scripts/helper.mjs']);
+  });
+});
+
+describe('startupCalls', () => {
+  it('lists top-level calls and the calls of a top-level function a startup call reaches', () => {
+    const source = [
+      `await load();`,
+      `async function main() { register(); seal(); }`,
+      `function unused() { never(); }`,
+      `const later = () => deferred();`,
+      `if (import.meta.main) await main();`,
+    ].join('\n');
+    expect(startupCalls(source)).toEqual(['load', 'main', 'register', 'seal']);
+  });
+
+  it('adds the calls of an exported function the caller starts', () => {
+    expect(startupCalls(`export function prepare() { seal(); }`, ['prepare'])).toEqual(['prepare', 'seal']);
+  });
+});
+
+describe('the Squeal inputs of the entry guards', () => {
+  const GUARDS = [
+    'packages/cezar/src/core/module-imports.testkit.test.ts',
+    'packages/cezar/src/runner-script-entries.test.ts',
+    'packages/cezar/src/run-slot-entries.test.ts',
+    'packages/cezar/src/workspaces/identity-store-entries.test.ts',
+  ];
+  it.each(GUARDS)('%s reruns on an edit under every process entry root', guard => {
+    const { inputs } = JSON.parse(readFileSync(join(repoRoot, 'squeal.config.json'), 'utf8')) as { inputs: Record<string, string[]> };
+    expect(inputs[guard]).toEqual(expect.arrayContaining(PROCESS_ENTRY_ROOTS.map(({ glob }) => glob)));
   });
 });
