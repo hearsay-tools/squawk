@@ -4,11 +4,12 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { makeHumanWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useEffect } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
+import { resetToasts, Toaster } from '@/components/ui/toaster'
 
 const state = vi.hoisted(() => ({
   preview: true,
@@ -236,6 +237,7 @@ import { previewCapability, TaskPreviewLayout } from './task-preview-layout'
 import { usePreviewPane, useSplitWorkbench } from './preview-state'
 import { MIN_PANE_PERCENT, PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview, tabPaneWidthKey } from './preview-memory'
 import { SIDE_PANE_STORAGE_KEY, SIDE_TAB_STORAGE_KEY, rememberSidePane, rememberSideTab } from './task-page'
+import { reportLinkState } from '../report-notice'
 
 /** The split view's saved choice before hearsay-tools/squawk#4695, built from parts so the
  *  issue's check that no package names the old key still holds. */
@@ -243,6 +245,8 @@ const OLD_SPLIT_KEY = ['cez', 'split', 'workbench'].join('-')
 
 const REPORT_ID = '11111111-1111-4111-8111-111111111111'
 const OTHER_REPORT = '22222222-2222-4222-8222-222222222222'
+/** A report r1 published and then deleted: the list never has it. */
+const DELETED_REPORT = '33333333-3333-4333-8333-333333333333'
 /** Two reports of r1: the older first, as a page may list them. */
 const TWO_REPORTS = [
   { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString() },
@@ -252,6 +256,7 @@ const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt:
 
 afterEach(() => {
   cleanup()
+  resetToasts()
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -344,6 +349,8 @@ function Probe() {
     <span data-testid="nav">{type}</span>
     <span data-testid="search">{location.search}</span>
     <button type="button" onClick={() => navigate(-1)}>back</button>
+    <button type="button" onClick={() => navigate(1)}>forward</button>
+    <button type="button" onClick={() => navigate(`/tasks/r1/report/${DELETED_REPORT}`, { state: reportLinkState('Deleted findings') })}>read deleted</button>
     {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?path=a.html')}{go(`/tasks/r1/report/${REPORT_ID}`)}{go(`/tasks/r1/report/${OTHER_REPORT}`)}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
   </nav>
 }
@@ -378,9 +385,10 @@ function tree(path: string, setOwner?: (active: boolean) => void) {
   return setOwner ? <SessionLayoutOwnerContext.Provider value={setOwner}>{routes}</SessionLayoutOwnerContext.Provider> : routes
 }
 
-function renderAt(path: string, setOwner?: (active: boolean) => void) {
-  const view = render(tree(path, setOwner))
-  return { ...view, rerenderAt: () => view.rerender(tree(path, setOwner)) }
+function renderAt(path: string, setOwner?: (active: boolean) => void, strict = false) {
+  const element = () => strict ? <StrictMode>{tree(path, setOwner)}</StrictMode> : tree(path, setOwner)
+  const view = render(element())
+  return { ...view, rerenderAt: () => view.rerender(element()) }
 }
 
 const path = () => screen.getByTestId('path').textContent
@@ -1519,6 +1527,125 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     const strip = await screen.findByText('review strip for r1')
     expect(strip.closest('[data-slot="task-split"]')).toBeNull()
     expect(strip.closest('[data-slot="task-layout"]')).not.toBeNull()
+  })
+})
+
+/** The notice after the redirect for a report the task does not have (hearsay-tools/squawk#4800).
+ *  Each test names the State restore row it pins. */
+describe('a report link that names a report the task does not have (hearsay-tools/squawk#4800)', () => {
+  const deleted = `/tasks/r1/report/${DELETED_REPORT}`
+  const toasts = () => [...document.querySelectorAll<HTMLElement>('[data-slot="toast"]')].map(node => `${node.dataset.tone ?? ''}:${node.textContent ?? ''}`)
+  const renderWithToaster = (at: string, strict = false) => {
+    render(<Toaster />)
+    return renderAt(at, undefined, strict)
+  }
+
+  it("row 'the task has no report with that id': Read report on a deleted report's card goes to /tasks/:id, replaces the entry and shows one notice with the card's title", async () => {
+    renderWithToaster('/tasks/r1')
+    await screen.findByTestId('header')
+    fireEvent.click(screen.getByRole('button', { name: 'read deleted' }))
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+    expect(toasts()).toEqual(['default:Report missing or deleted: Deleted findings'])
+  })
+
+  it("row 'the task has no report with that id': a typed, pasted or bookmarked URL shows the notice without a title after the redirect", async () => {
+    renderWithToaster(deleted)
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+    expect(toasts()).toEqual(['default:Report missing or deleted'])
+  })
+
+  it("row 'the task has no report with that id': no notice while the list loads; one notice once a read answers without the report", async () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- `useTaskReports`'s own load status, not a run or wait value
+    state.reports = { reports: [], status: 'pending' }
+    const view = renderWithToaster(deleted)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${DELETED_REPORT} of r1`)
+    await act(async () => {})
+    expect(path()).toBe(deleted)
+    expect(toasts()).toEqual([])
+    state.reports = { reports: TWO_REPORTS, status: 'success' }
+    view.rerenderAt()
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    expect(toasts()).toEqual(['default:Report missing or deleted'])
+  })
+
+  it("row 'the read of the report list fails': no move and no notice", async () => {
+    state.reports = { reports: [], status: 'error' }
+    renderWithToaster(deleted)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${DELETED_REPORT} of r1`)
+    await act(async () => {})
+    expect(path()).toBe(deleted)
+    expect(toasts()).toEqual([])
+  })
+
+  it("row 'the Reports feature is absent': no move and no notice", async () => {
+    state.reportsAvailability = 'absent'
+    renderWithToaster(deleted)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${DELETED_REPORT} of r1`)
+    await act(async () => {})
+    expect(path()).toBe(deleted)
+    expect(toasts()).toEqual([])
+  })
+
+  it("row 'Open /tasks/:id/report/:reportId, side pane off': a report the task has shows no notice", async () => {
+    renderWithToaster('/tasks/r1')
+    await screen.findByTestId('header')
+    fireEvent.click(screen.getByText('Read report'))
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    await act(async () => {})
+    expect(toasts()).toEqual([])
+  })
+
+  it("row 'the task has no report with that id': re-renders, live updates and StrictMode's second effect show the notice once", async () => {
+    const view = renderWithToaster(deleted, true)
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    view.rerenderAt()
+    state.reports = { reports: [TWO_REPORTS[0]!], status: 'success' }
+    view.rerenderAt()
+    await act(async () => {})
+    expect(toasts()).toEqual(['default:Report missing or deleted'])
+  })
+
+  it("row 'the task has no report with that id': Back and Forward after the redirect never show the notice again", async () => {
+    renderWithToaster('/tasks/r1')
+    await screen.findByTestId('header')
+    fireEvent.click(screen.getByRole('button', { name: 'read deleted' }))
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    fireEvent.click(screen.getByRole('button', { name: 'back' }))
+    await waitFor(() => expect(screen.getByTestId('nav').textContent).toBe('POP'))
+    fireEvent.click(screen.getByRole('button', { name: 'forward' }))
+    await act(async () => {})
+    expect(path()).toBe('/tasks/r1')
+    expect(toasts()).toEqual(['default:Report missing or deleted: Deleted findings'])
+  })
+
+  it("row 'the task has no report with that id': a second click on Read report is a new redirect and a new notice", async () => {
+    renderWithToaster('/tasks/r1')
+    await screen.findByTestId('header')
+    fireEvent.click(screen.getByRole('button', { name: 'read deleted' }))
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    fireEvent.click(screen.getByRole('button', { name: 'read deleted' }))
+    await waitFor(() => expect(toasts()).toHaveLength(2))
+    expect(path()).toBe('/tasks/r1')
+  })
+
+  it.each([
+    ['1440 px, side pane on', 1440, true],
+    ['1440 px, side pane off', 1440, false],
+    ['1024 px, side pane on', 1024, true],
+    ['390 px, side pane on', 390, true],
+  ])("row 'the task has no report with that id' at %s: the redirect and the notice", async (_name, px, on) => {
+    viewport(px)
+    rememberSidePane(on)
+    rememberSideTab('activity')
+    renderWithToaster('/tasks/r1')
+    await screen.findByTestId('header')
+    fireEvent.click(screen.getByRole('button', { name: 'read deleted' }))
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    expect(toasts()).toEqual(['default:Report missing or deleted: Deleted findings'])
+    expect(sessionMounts()).toBe(1)
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
   })
 })
 

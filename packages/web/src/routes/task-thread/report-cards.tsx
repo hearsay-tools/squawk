@@ -8,6 +8,7 @@ import { reportTitle } from '@/lib/report-title'
 
 import { TaskFileContext, taskFileHref, type TaskFileContextValue } from './file-links'
 import { markdownLinks } from './markdown-links'
+import { reportLinkState } from './report-notice'
 
 /** The stable row identity belongs to the transcript, including nested entry scopes. */
 export const ReportMessageKeyContext = createContext<string | undefined>(undefined)
@@ -64,15 +65,17 @@ function ReportCard({ reference, messageKey }: { reference: ReportReference; mes
   const { artifactId, runId, label } = reference
   const context = useContext(TaskFileContext)
   const metadata = useArtifactMetadata(runId, artifactId)
-  if (metadata.isError) return <Link id={reportButtonId(messageKey, artifactId)} data-slot="report-card-fallback" to={reportTabHref(reference)}>{label}</Link>
+  // The link carries the title the card shows, so the notice for a deleted report can name it.
+  if (metadata.isError) return <Link id={reportButtonId(messageKey, artifactId)} data-slot="report-card-fallback" to={reportTabHref(reference)} state={reportLinkState(label)}>{label}</Link>
   const artifact = metadata.data?.artifact
   if (artifact && !isHtmlPath(artifact.name)) return null
+  const title = artifact ? reportTitle(artifact) : label
   // A report's tab belongs to the task that published it: a worker's report opens the worker's task.
   const elsewhere = context !== null && context.runId !== runId
   return <section data-slot="report-card" data-artifact-id={artifactId} data-report-run-id={runId} aria-busy={metadata.isPending} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 text-foreground">
-    <h3 className="break-words text-sm font-medium">{artifact ? reportTitle(artifact) : label}</h3>
+    <h3 className="break-words text-sm font-medium">{title}</h3>
     <p className="text-xs text-soft-foreground">HTML report</p>
-    <Link id={reportButtonId(messageKey, artifactId)} to={reportTabHref(reference)}
+    <Link id={reportButtonId(messageKey, artifactId)} to={reportTabHref(reference)} state={reportLinkState(title)}
       aria-label={elsewhere ? 'Read report in its task' : undefined}
       className={`inline-flex min-h-tap min-w-tap items-center gap-1 self-start rounded-md border border-border px-3 text-sm active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${metadata.isPending ? 'text-soft-foreground' : 'text-accent-text'}`}>
       Read report

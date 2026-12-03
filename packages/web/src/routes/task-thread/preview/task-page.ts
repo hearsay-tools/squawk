@@ -111,11 +111,19 @@ function previewPlace(side: PaneTab | null, main: TaskPage['main'], route: TaskR
   return main === 'route' && route === 'preview' ? 'main' : null
 }
 
+/** The route names a report the task does not have, by a whole-list read that answered without
+ *  it. The page goes to `/tasks/:id`, and a notice says the report is missing or deleted
+ *  (hearsay-tools/squawk#4800). Never while the list loads, after a failed read, or with the
+ *  Reports feature absent: `report` is `undefined` then. */
+export function reportMissing(input: Pick<TaskPageInput, 'route' | 'report'>): boolean {
+  return input.route === 'report' && input.report === false
+}
+
 /** What the page shows. See the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
 export function deriveTaskPage(input: TaskPageInput): TaskPage {
   const redirect = (input.route === 'preview' && input.preview === false)
     || (input.route === 'question' && input.question === false)
-    || (input.route === 'report' && input.report === false)
+    || reportMissing(input)
   const route: TaskRouteTab = redirect ? 'session' : input.route
   const routeSide = isPaneTab(route) ? route : null
   const sideable = route !== 'reader'

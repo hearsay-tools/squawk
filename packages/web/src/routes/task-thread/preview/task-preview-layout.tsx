@@ -19,11 +19,12 @@ import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister
 import { ThreadLoading } from '../thread-loading'
 import { GitTabLoading } from '../../task-git/git-tab-loading'
 import { QuestionPaneContext, QuestionPaneSlot } from '../question-pane'
+import { useReportMissingNotice } from '../report-notice'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { PreviewSplit } from './preview-split'
 import { PreviewPaneContext, SplitWorkbenchContext, usePreviewPaneState, useTabPaneWidth, worktreeRemoved, type PreviewOpenRequest, type PreviewPaneState, type SplitWorkbench } from './preview-state'
-import { deriveTaskPage, readSidePane, readSideTab, rememberSidePane, rememberSideTab, taskRouteSegments, taskRouteTab, type SideTab, type TaskPage } from './task-page'
+import { deriveTaskPage, readSidePane, reportMissing, readSideTab, rememberSidePane, rememberSideTab, taskRouteSegments, taskRouteTab, type SideTab, type TaskPage } from './task-page'
 import { useAgentPageLive } from './use-agent-page-live'
 import { SIDE_PANE_QUERY, useMediaQuery } from './use-media-query'
 
@@ -76,18 +77,14 @@ export function TaskPreviewLayout() {
   const reportsAbsent = useReportsAvailability() === 'absent'
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const question = questionCapability(run.data, run.isError)
-  const page = deriveTaskPage({
-    route: taskRouteTab(location.pathname),
-    sidePane: prefs.sidePane,
-    savedSideTab: prefs.sideTab,
-    wide,
-    preview,
-    // Only a whole-list read that started after the route named the report answers; unknown while
-    // the list loads, after a failed read, and with Reports absent, where the report's own read
-    // decides (hearsay-tools/squawk#4744).
-    report: reportsAbsent ? undefined : reports.has,
-    question,
-  })
+  const route = taskRouteTab(location.pathname)
+  // Only a whole-list read that started after the route named the report answers; unknown while
+  // the list loads, after a failed read, and with Reports absent, where the report's own read
+  // decides (hearsay-tools/squawk#4744).
+  const report = reportsAbsent ? undefined : reports.has
+  const page = deriveTaskPage({ route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, question })
+  // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
+  useReportMissingNotice(reportMissing({ route, report }), location)
   const pane = usePreviewPaneState(id, page.preview)
   // Activity keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
   const activityWidth = useTabPaneWidth('activity')

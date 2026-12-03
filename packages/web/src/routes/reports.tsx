@@ -26,6 +26,7 @@ import { reportTitle } from '@/lib/report-title'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
 import { NotFoundRoute } from '@/routes/not-found'
+import { reportLinkState } from '@/routes/task-thread/report-notice'
 import './reports.css'
 
 /** A report's tab on its task page (hearsay-tools/squawk#4744). */
@@ -207,6 +208,7 @@ function ReportsShelf() {
                             data-report-id={report.id}
                             className="reports-open text-foreground no-underline"
                             to={reportTabPath(report)}
+                            state={reportLinkState(reportTitle(report))}
                             onClick={() => rememberPosition(report.id)}
                           >
                             <span data-slot="report-title" className="min-w-0 truncate">{reportTitle(report)}</span>
@@ -299,6 +301,7 @@ function ReportPreviewPane({
           <Link
             data-slot="reports-preview-open"
             to={reportTabPath(report)}
+            state={reportLinkState(reportTitle(report))}
             onClick={onOpenReader}
           >
             Open reader

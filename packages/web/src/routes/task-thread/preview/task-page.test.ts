@@ -9,6 +9,7 @@ import { PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory } from './preview-memory'
 import { restoredRequest } from './preview-state'
 import {
   deriveTaskPage,
+  reportMissing,
   readSidePane,
   readSideTab,
   rememberSidePane,
@@ -228,6 +229,17 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     expect(deriveTaskPage(input({ route: 'report', report: undefined }))).toMatchObject({ redirect: false, route: 'report', main: 'route' })
     expect(deriveTaskPage(input({ route: 'report', report: false }))).toMatchObject({ redirect: true, route: 'session', main: 'session' })
     expect(deriveTaskPage(input({ route: 'report', report: false, sidePane: true, savedSideTab: 'activity' }))).toMatchObject({ redirect: true, main: 'session', side: 'activity' })
+  })
+
+  it('Open /tasks/:id/report/:reportId; the task has no report with that id: the report is missing, so a notice follows the redirect (hearsay-tools/squawk#4800)', () => {
+    expect(reportMissing({ route: 'report', report: false })).toBe(true)
+    // While the list loads, after a failed read and with Reports absent (`report` undefined), and
+    // for a report the task has: no redirect and no notice.
+    expect(reportMissing({ route: 'report', report: undefined })).toBe(false)
+    expect(reportMissing({ route: 'report', report: true })).toBe(false)
+    // Another route's redirect is not about a report.
+    expect(reportMissing({ route: 'preview', report: false })).toBe(false)
+    expect(reportMissing({ route: 'session', report: false })).toBe(false)
   })
 
   it('Side pane on, viewport below 1280 px, a report: the report on the whole page, no switch, the saved values stay (hearsay-tools/squawk#4744)', () => {
