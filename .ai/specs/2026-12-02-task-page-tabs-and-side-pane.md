@@ -194,7 +194,10 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
   Its label is the report title.
 - The tabs come from the task's published report artifacts: the rows that the Reports page
   lists for this task (`reportSchema` in `packages/contract/src/reports.ts`: id, runId, title,
-  createdAt). Slice 6 reads them through the task's artifact list (`/runs/:id/artifacts`).
+  createdAt). The tab row and the Reports page have the same members. Slice 6 reads them from
+  the Reports page's source, not from the raw artifact list (`/runs/:id/artifacts`): that list
+  is empty when the scan of the run's files fails or hits its limits, and the Reports page
+  then keeps its cached rows.
 - The route is `/tasks/:id/report/:reportId`. `reportId` is the report's `id`. It is the
   artifact id that `?report=` and `?artifact=` carry today, so the identifier does not change;
   only its place moves from the query to the path. The Reports page links to this route.
@@ -205,7 +208,8 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
   (`cez-side-tab`).
 - `Read report` on a card goes to the report's tab. The report no longer covers another pane.
 - A route that names a report the task does not have goes to `/tasks/:id` and replaces the
-  history entry. It waits until the report list has loaded.
+  history entry. It waits until the report list has loaded. A failed read of the list does
+  not count as loaded, and the page does not move.
 
 ### Activity
 
