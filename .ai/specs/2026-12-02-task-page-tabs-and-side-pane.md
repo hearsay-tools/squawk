@@ -239,8 +239,8 @@ Frames Q1 to Q4 show this section.
   - A routed question: this task routed the question to its supervisor.
   One predicate, `questionWaits(run)` (`packages/contract/src/waiting-on.ts`), names both:
   an open human wait that carries a question whose card the transcript shows. A routed
-  question keeps that wait open until the supervisor's reply delivers it. The tab, its dot,
-  the `/tasks/:id/question` route, `Show context` on the pinned card and the answer-draft
+  question keeps that wait open until the supervisor's reply delivers it, or until the question
+  closes unanswered (hearsay-tools/squawk#4797). The tab, its dot, the `/tasks/:id/question` route, `Show context` on the pinned card and the answer-draft
   drop all read it. These waits ask no question: a monitoring-line wait, a schedule gate, a
   native ask with no parsable questions, and a `cezar_ask` wait before its turn end shows the
   card. A recovered or legacy ask shows its card in the transcript but has none on its wait:
