@@ -1134,7 +1134,7 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     expect(screen.queryByTestId('item')).toBeNull()
   })
 
-  it('a move from the PR to Changes and back keeps Session mounted', async () => {
+  it('a move from the PR to Changes and back keeps Session mounted, and each item opens in its own scroller', async () => {
     rememberSidePane(true)
     renderAt('/tasks/r1/pr/12')
     await screen.findByTestId('item')
@@ -1143,8 +1143,11 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     expect(screen.queryByTestId('item')).toBeNull()
     go('/tasks/r1/pr/12')
     expect((await screen.findByTestId('item')).textContent).toBe('pr #12 of r1')
+    // Each item gets its own scroller, so it never opens at the last item's scroll offset.
+    const prPane = sidePane()
     go('/tasks/r1/issue/7')
     expect((await screen.findByTestId('item')).textContent).toBe('issue #7 of r1')
+    expect(sidePane()).not.toBe(prPane)
     expect(sessionMounts()).toBe(1)
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
   })

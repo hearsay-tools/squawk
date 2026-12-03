@@ -588,6 +588,27 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     browser.fill(COMPOSER, '')
   })
 
+  it('opens another item at its top, not at the last item\'s scroll offset', async () => {
+    // PR 124 first, so its answer is cached and it renders at once on the way back.
+    open(ITEMS, 1440, { pane: 'on' }, 'pr/124')
+    expect(waitItem('Rate limit /api/runs', 'side')).toMatchObject({ place: 'side', scrollRoot: true })
+    browser.click(tab(ITEMS, `pr/${PR}`))
+    expect(waitItem(PR_TITLE, 'side')).toMatchObject({ place: 'side', scrollRoot: true })
+    const pane = `[data-slot="side-pane"][data-tab="pr"]`
+    const box = browser.evaluate(`(() => { const r = document.querySelector('${pane}').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })()`) as { x: number; y: number }
+    await browser.wheelAt(box.x, box.y, 300)
+    const offset = waitForSettledSample<number | null>(browser, `(() => { const p = document.querySelector('${pane}'); return p && p.scrollTop > 0 ? Math.round(p.scrollTop) : null })()`, value => value !== null)!
+    browser.click(tab(ITEMS, 'pr/124'))
+    const next = waitForSettledSample<{ scrollTop: number; room: number } | null>(browser, `(() => {
+      const p = document.querySelector('${pane}');
+      if (!p || location.pathname !== '${path(ITEMS, 'pr/124')}' || !p.querySelector('[data-route="task-github-item"] h1, [data-route="task-github-item"] h2')) return null;
+      return { scrollTop: Math.round(p.scrollTop), room: p.scrollHeight - p.clientHeight };
+    })()`, value => value !== null)!
+    // The next item is tall enough to have kept the offset: a scrollTop of 0 is its own top.
+    expect(next.room).toBeGreaterThanOrEqual(offset)
+    expect(next.scrollTop).toBe(0)
+  })
+
   it('shows an item opened from the +N menu beside Session', () => {
     open(ITEMS, 1440, { pane: 'on' })
     expectPage({ path: path(ITEMS), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: null } })
