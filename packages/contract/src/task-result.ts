@@ -6,6 +6,7 @@ import {
 } from './delegation.ts';
 import { runStatusSchema } from './run-status.ts';
 import { runnerSchema } from './runner.ts';
+import { commitShaSchema } from './task-workspace.ts';
 
 /**
  * Task results (spec 2026-12-01-task-results, E2 hearsay-tools/squawk#4627):
@@ -40,7 +41,6 @@ export const taskResultQuerySchema = z.object({
 }).strict();
 export type TaskResultQuery = z.infer<typeof taskResultQuerySchema>;
 
-const commitShaSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const errorSchema = z.string().max(2_000);
 const unavailableReasonSchema = z.enum(['no-assistant-output', 'missing', 'unreadable', 'unverified', 'unsupported']);
 const unavailableEvidenceSchema = z.object({

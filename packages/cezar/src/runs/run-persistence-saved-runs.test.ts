@@ -154,7 +154,7 @@ describe('saved runs with optional E4 workspace fields', () => {
 
     const store = RunStore.open(dataDir);
     try {
-      expect(taskWorkspaceOf(store.getRun('plain-no-wt')!)).toEqual({ kind: 'project', baselineSha: SHA, origin: 'legacy' });
+      expect(taskWorkspaceOf(store.getRun('plain-no-wt')!)).toEqual({ kind: 'project', origin: 'legacy' });
       expect(taskWorkspaceOf(store.getRun('plain-removed')!)).toEqual({ kind: 'owned', origin: 'removed' });
       expect(taskWorkspaceOf(store.getRun('plain-reclaimed')!)).toEqual({ kind: 'owned', branch: 'cez/reclaim', origin: 'legacy' });
       expect(taskWorkspaceOf(store.getRun(WORKER_OWNED_ID)!)).toEqual({

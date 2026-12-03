@@ -11,7 +11,7 @@ import {
 } from '@open-mercato/cezar-contract/task-workspace';
 import { createStoreOwnedRun, type OwnedRunCreateState } from './owned-run-create.ts';
 import { decodeRunRow } from './run-decode.ts';
-import { isProjectWorkspace, taskWorkspaceFromWorker, taskWorkspaceOf, type TaskWorkspaceInput } from './task-workspace.ts';
+import { taskWorkspaceFromWorker, taskWorkspaceOf, type TaskWorkspaceInput } from './task-workspace.ts';
 
 const WORKER_ID = '11111111-1111-4111-8111-111111111111';
 const PARENT_ID = '22222222-2222-4222-8222-222222222222';
@@ -27,7 +27,6 @@ function baseRun(overrides: Partial<TaskWorkspaceInput> = {}): TaskWorkspaceInpu
     worktree: undefined,
     worktreePath: undefined,
     branch: undefined,
-    baseBranch: undefined,
     worktreeReclaimedAt: undefined,
     ...overrides,
   };
@@ -111,7 +110,6 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
       ...ownedInput,
       origin: 'record',
     });
-    expect(isProjectWorkspace(baseRun({ workspace: ownedInput }))).toBe(false);
 
     const shared = taskWorkspaceOf(baseRun({
       workspace: { kind: 'shared', resourceId: RESOURCE_ID, path: '/host', hostRunId: PARENT_ID, baselineSha: SHA },
@@ -129,7 +127,7 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
       workspace: { kind: 'project', path: '/repo', baselineSha: SHA },
     }));
     expect(project).toEqual({ kind: 'project', path: '/repo', baselineSha: SHA, origin: 'record' });
-    expect(isProjectWorkspace(baseRun({ workspace: { kind: 'project' } }))).toBe(true);
+    expect(taskWorkspaceOf(baseRun({ workspace: { kind: 'project' } }))).toEqual({ kind: 'project', origin: 'record' });
   });
 
   it('row 1: worker delegation.workspace owned-isolated derives owned with resourceId', () => {
@@ -164,7 +162,6 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
       baselineSha: SHA,
       origin: 'delegation',
     });
-    expect(isProjectWorkspace(run)).toBe(false);
   });
 
   it('row 2: worker delegation.workspace shared derives shared with hostRunId and resourceId', () => {
@@ -199,25 +196,17 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
       baselineSha: SHA,
       origin: 'delegation',
     });
-    expect(isProjectWorkspace(run)).toBe(false);
   });
 
-  it('row 3: plain task with worktree === false derives project', () => {
-    const run = baseRun({ worktree: false, baseBranch: SHA });
-    expect(taskWorkspaceOf(run)).toEqual({ kind: 'project', baselineSha: SHA, origin: 'legacy' });
-    expect(isProjectWorkspace(run)).toBe(true);
-
-    const branchBase = baseRun({ worktree: false, baseBranch: 'main' });
-    expect(taskWorkspaceOf(branchBase)).toEqual({ kind: 'project', origin: 'legacy' });
-    expect(isProjectWorkspace(branchBase)).toBe(true);
+  it('row 3: plain task with worktree === false derives project without baselineSha', () => {
+    expect(taskWorkspaceOf(baseRun({ worktree: false }))).toEqual({ kind: 'project', origin: 'legacy' });
   });
 
-  it('row 4: plain task with worktreePath, branch, or worktreeReclaimedAt derives legacy owned without resourceId', () => {
-    expect(taskWorkspaceOf(baseRun({ worktreePath: '/repo/.ai/cezar/worktrees/r1', branch: 'cez/r1', baseBranch: SHA }))).toEqual({
+  it('row 4: plain task with worktreePath, branch, or worktreeReclaimedAt derives legacy owned without resourceId or baselineSha', () => {
+    expect(taskWorkspaceOf(baseRun({ worktreePath: '/repo/.ai/cezar/worktrees/r1', branch: 'cez/r1' }))).toEqual({
       kind: 'owned',
       path: '/repo/.ai/cezar/worktrees/r1',
       branch: 'cez/r1',
-      baselineSha: SHA,
       origin: 'legacy',
     });
     expect(taskWorkspaceOf(baseRun({ branch: 'cez/r1' }))).toEqual({
@@ -229,13 +218,11 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
       kind: 'owned',
       origin: 'legacy',
     });
-    expect(isProjectWorkspace(baseRun({ worktreeReclaimedAt: '2026-12-01T00:00:00.000Z' }))).toBe(false);
   });
 
   it('row 5: queued plain task with worktree and worktreePath absent derives pending owned', () => {
     const run = baseRun({ status: RUN_STATUS.queued });
     expect(taskWorkspaceOf(run)).toEqual({ kind: 'owned', origin: 'pending' });
-    expect(isProjectWorkspace(run)).toBe(false);
   });
 
   it.each([RUN_STATUS.running, RUN_STATUS.waiting, RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled])(
@@ -243,7 +230,6 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
     (status) => {
       const run = baseRun({ status });
       expect(taskWorkspaceOf(run)).toEqual({ kind: 'owned', origin: 'removed' });
-      expect(isProjectWorkspace(run)).toBe(false);
     },
   );
 
@@ -265,7 +251,6 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
       status: RUN_STATUS.done,
     });
     expect(taskWorkspaceOf(invalidRun)).toEqual({ kind: 'owned', origin: 'removed' });
-    expect(isProjectWorkspace(invalidRun)).toBe(false);
   });
 });
 

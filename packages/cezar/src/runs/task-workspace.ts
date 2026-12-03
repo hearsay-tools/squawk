@@ -5,12 +5,10 @@ import type {
 } from '@open-mercato/cezar-contract';
 import type { RunRecord } from './run-decode.ts';
 
-const COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-
 /** Minimal run fields required to resolve a task's workspace kind and metadata. */
 export type TaskWorkspaceInput = Pick<
   RunRecord,
-  'status' | 'workspace' | 'delegation' | 'worktree' | 'worktreePath' | 'branch' | 'baseBranch' | 'worktreeReclaimedAt'
+  'status' | 'workspace' | 'delegation' | 'worktree' | 'worktreePath' | 'branch' | 'worktreeReclaimedAt'
 >;
 
 export type ResolvedOwnedTaskWorkspace = {
@@ -46,10 +44,6 @@ export type ResolvedTaskWorkspace =
   | ResolvedSharedTaskWorkspace
   | ResolvedProjectTaskWorkspace;
 
-function commitShaOf(ref: string | undefined): string | undefined {
-  return ref && COMMIT_SHA_RE.test(ref) ? ref : undefined;
-}
-
 /** Mirror a worker's strict `delegation.workspace` into the top-level `TaskWorkspace` shape. */
 export function taskWorkspaceFromWorker(workspace: WorkerWorkspace): OwnedTaskWorkspace | SharedTaskWorkspace {
   if (workspace.kind === 'owned-isolated') {
@@ -83,26 +77,19 @@ export function taskWorkspaceOf(run: TaskWorkspaceInput): ResolvedTaskWorkspace 
   if (run.delegation?.role === 'worker') {
     return { ...taskWorkspaceFromWorker(run.delegation.workspace), origin: 'delegation' };
   }
-  const baselineSha = commitShaOf(run.baseBranch);
   if (run.worktree === false) {
-    return { kind: 'project', ...(baselineSha ? { baselineSha } : {}), origin: 'legacy' };
+    return { kind: 'project', origin: 'legacy' };
   }
   if (run.worktreePath || run.branch || run.worktreeReclaimedAt) {
     return {
       kind: 'owned',
       ...(run.worktreePath ? { path: run.worktreePath } : {}),
       ...(run.branch ? { branch: run.branch } : {}),
-      ...(baselineSha ? { baselineSha } : {}),
       origin: 'legacy',
     };
   }
   if (run.status === 'queued') {
-    return { kind: 'owned', ...(baselineSha ? { baselineSha } : {}), origin: 'pending' };
+    return { kind: 'owned', origin: 'pending' };
   }
-  return { kind: 'owned', ...(baselineSha ? { baselineSha } : {}), origin: 'removed' };
-}
-
-/** True only when the run intentionally uses `repoRoot` (`worktree === false` or `workspace.kind === 'project'`). */
-export function isProjectWorkspace(run: TaskWorkspaceInput): boolean {
-  return taskWorkspaceOf(run).kind === 'project';
+  return { kind: 'owned', origin: 'removed' };
 }

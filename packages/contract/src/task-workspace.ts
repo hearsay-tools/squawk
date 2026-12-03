@@ -12,7 +12,7 @@ import { z } from 'zod';
  * `workspaceRemoval`) with no `RUN_DATABASE_SCHEMA_VERSION` bump.
  */
 
-const commitShaSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+export const commitShaSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 export const taskWorkspaceKindSchema = z.enum(['owned', 'shared', 'project']);
 export type TaskWorkspaceKind = z.infer<typeof taskWorkspaceKindSchema>;

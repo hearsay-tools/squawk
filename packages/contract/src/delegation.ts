@@ -5,6 +5,7 @@ import { runStatusSchema } from './run-status.ts';
 import { runnerSchema } from './runner.ts';
 import { workerOutcomeSchema, workerWaitModeSchema } from './worker-outcome.ts';
 import { modelChoicesSchema } from './model-choices.ts';
+import { commitShaSchema } from './task-workspace.ts';
 
 export { agentInputSchema, inboxClaimSchema, type AgentInput, type InboxClaim } from './agent-input.ts';
 export { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from './worker-outcome.ts';
@@ -13,7 +14,6 @@ export { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from '.
 export const workerOperationSchema = z.enum(['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'wait']);
 export type WorkerOperation = z.infer<typeof workerOperationSchema>;
 
-const commitShaSchema = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const requestHashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 /** 1–32 unique ids; the worker wait entry and `cezar_wait` reuse it for worker and request ids. */
 export const workerIdsSchema = z.array(z.uuid()).min(1).max(32)
