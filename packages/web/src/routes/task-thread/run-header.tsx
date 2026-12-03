@@ -86,12 +86,12 @@ import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegatio
 export type ReportTabRef = { kind: 'report'; id: string }
 /** A report's tab in the row, with the report title as its label. */
 export type ReportItemTab = ReportTabRef & { title: string }
-/** A linked item's tab: a linked issue or PR (#692), or a report. */
+/** A linked item's tab: a linked issue or PR (hearsay-tools/cezarion#692), or a report. */
 export type ItemTab = TaskItemTab | ReportItemTab
 
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
- *  is one of the task's linked items: an issue, a PR (#692) or a report. */
+ *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692) or a report. */
 export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab | ReportTabRef
 
 /** How many item tabs fit inline before the rest go into the "+N" menu (spec #692). */
@@ -499,7 +499,7 @@ export function RunHeader({
   // One status batch for the whole header: the item tabs' glyphs read it (#692), and the Session
   // activity card's chips share the same registry entry.
   const { referenceProjectId, repoBase, requests: referenceRequests } = useRunReferenceRequests(run)
-  // The linked own-repo issues and PRs, one tab each after Files (#692), then the reports
+  // The linked own-repo issues and PRs, one tab each after Files (hearsay-tools/cezarion#692), then the reports
   // (hearsay-tools/squawk#4744). They fold into "+N" together; the fixed tabs never move.
   const itemTabs = useMemo<ItemTab[]>(() => [...taskItemTabs(run, repoBase), ...(reportTabs ?? [])], [run, repoBase, reportTabs])
   const activeItem = typeof tab === 'object' ? tab : null

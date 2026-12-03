@@ -175,8 +175,8 @@ const REPORT_ID = '11111111-1111-4111-8111-111111111111'
 const OTHER_REPORT = '22222222-2222-4222-8222-222222222222'
 /** Two reports of r1: the older first, as a page may list them. */
 const TWO_REPORTS = [
-  { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: '2026-12-01T10:00:00.000Z' },
-  { id: REPORT_ID, runId: 'r1', title: 'Release findings', createdAt: '2026-12-02T10:00:00.000Z' },
+  { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString() },
+  { id: REPORT_ID, runId: 'r1', title: 'Release findings', createdAt: new Date(Date.UTC(2026, 11, 2, 10)).toISOString() },
 ]
 const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-10-28T10:00:00.000Z', answeredAtRegistration: true }
 
