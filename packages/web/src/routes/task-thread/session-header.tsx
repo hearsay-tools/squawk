@@ -36,13 +36,12 @@ export function useSessionHeaderSlots(): { register: SessionHeaderRegister; valu
   return { register, value }
 }
 
-/** Session's half: its triggers, rendered into whichever header slot exists, and its handler for
- *  "Mark unread". */
-export function SessionHeaderPortal({ desktop, mobile, onMarkedUnread }: { desktop: ReactNode; mobile: ReactNode; onMarkedUnread: () => void }) {
-  const slots = useContext(SessionHeaderContext)
+/** Session's handler for "Mark unread", set while Session's route is mounted, from its first
+ *  render: the header offers the item as soon as the run loads, before the history does. */
+export function useSessionMarkedUnread(onMarkedUnread: () => void): void {
+  const { markedUnread } = useContext(SessionHeaderContext)
   const handler = useRef(onMarkedUnread)
   handler.current = onMarkedUnread
-  const { markedUnread } = slots
   useEffect(() => {
     const call = () => handler.current()
     markedUnread.current = call
@@ -50,6 +49,11 @@ export function SessionHeaderPortal({ desktop, mobile, onMarkedUnread }: { deskt
       if (markedUnread.current === call) markedUnread.current = null
     }
   }, [markedUnread])
+}
+
+/** Session's half: its triggers, rendered into whichever header slot exists. */
+export function SessionHeaderPortal({ desktop, mobile }: { desktop: ReactNode; mobile: ReactNode }) {
+  const slots = useContext(SessionHeaderContext)
   return (
     <>
       {slots.desktop ? createPortal(desktop, slots.desktop) : null}

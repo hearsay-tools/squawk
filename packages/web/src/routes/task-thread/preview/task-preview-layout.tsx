@@ -121,10 +121,10 @@ export function previewCapability({ run, runFailed, health, healthFailed }: {
   healthFailed: boolean
 }): boolean | undefined {
   if (run && worktreeRemoved(run)) return false
+  if (run === undefined && runFailed) return false
   if (health === undefined) return healthFailed ? false : undefined
   if (!previewAvailable(health)) return false
-  if (run === undefined) return runFailed ? false : undefined
-  return true
+  return run === undefined ? undefined : true
 }
 
 /** The two saved values, read once per mount and written through on each change. */

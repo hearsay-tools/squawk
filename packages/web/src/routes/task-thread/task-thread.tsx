@@ -46,7 +46,7 @@ import { SubagentSheet } from './subagent-sheet'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { SessionHeaderPortal } from './session-header'
+import { SessionHeaderPortal, useSessionMarkedUnread } from './session-header'
 import { RunActivityDock } from './run-activity-dock'
 import {
   DesktopActivityHeaderControl,
@@ -106,9 +106,11 @@ export function TaskThreadRoute() {
   )
 
   const suppressAutoRead = useRef<string | undefined>(undefined)
-  const suppressAutoReadFor = useCallback((runId: string) => {
-    suppressAutoRead.current = runId
-  }, [])
+  // Registered before the loading returns below: the header above the split offers Mark unread
+  // as soon as the run loads, and its click must stop this route's auto-read from then on.
+  useSessionMarkedUnread(() => {
+    suppressAutoRead.current = id
+  })
   const { mutate: markRunSeen } = useMarkRunSeen()
   useEffect(() => {
     if (!run.data) return
@@ -157,7 +159,6 @@ export function TaskThreadRoute() {
       thread={thread}
       currentThread={currentThread}
       history={history}
-      onMarkedUnread={suppressAutoReadFor}
     />
   )
 }
@@ -175,13 +176,11 @@ export function ThreadView({
   thread,
   currentThread = thread,
   history,
-  onMarkedUnread,
 }: {
   run: ApiRun
   thread: ThreadState
   currentThread?: ThreadState
   history?: RunHistoryState | undefined
-  onMarkedUnread?: ((runId: string) => void) | undefined
 }) {
   useActiveProjectId()
   const runs = useQuery({
@@ -319,7 +318,6 @@ export function ThreadView({
       <SessionHeaderPortal
         desktop={<DesktopActivityHeaderControl {...activityControlProps} />}
         mobile={<MobileActivityHeaderControl {...activityControlProps} />}
-        onMarkedUnread={() => onMarkedUnread?.(run.id)}
       />
 
       <div data-slot="thread-workspace">

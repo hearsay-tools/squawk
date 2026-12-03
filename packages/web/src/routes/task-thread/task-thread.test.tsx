@@ -1464,7 +1464,7 @@ describe('TaskThreadRoute — read receipts', () => {
   /** A fetch stub that actually MODELS the receipt: `/read` stamps it, `/unread` clears it, and
    *  `GET /runs/:id` answers the current record. A stub that always replayed the initial record
    *  would hide the exact bug this suite exists for — the effect re-firing on a cleared receipt. */
-  function stubReceiptServer(initial: ApiRun) {
+  function stubReceiptServer(initial: ApiRun, historyHeld: Promise<void> = Promise.resolve()) {
     const sent: Array<{ path: string; method: string }> = []
     let current: ApiRun = { ...initial }
     vi.stubGlobal(
@@ -1483,7 +1483,7 @@ describe('TaskThreadRoute — read receipts', () => {
           return Promise.resolve(jsonResponse(current))
         }
         const history = historyBodyFor(path, initial.id)
-        if (history !== undefined) return Promise.resolve(jsonResponse(history))
+        if (history !== undefined) return historyHeld.then(() => jsonResponse(history))
         if (path === `/api/v1/runs/${initial.id}`) return Promise.resolve(jsonResponse(current))
         if (path === '/api/v1/run-summaries') return Promise.resolve(jsonResponse([]))
         if (path === RUNNERS_PATH) return Promise.resolve(jsonResponse(RUNNERS_RESPONSE))
@@ -1536,6 +1536,29 @@ describe('TaskThreadRoute — read receipts', () => {
 
     // Let every settled mutation, cache write and re-render drain before judging.
     await waitFor(() => expect(currentRecord().seenAt).toBeUndefined())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(posted(sent, '/api/v1/runs/r1/read')).toBe(0)
+    expect(currentRecord().seenAt).toBeUndefined()
+  })
+
+  it('marking unread while the history still loads is not re-stamped either (hearsay-tools/squawk#4695)', async () => {
+    // The header sits above the split and offers Mark unread once the run loads, while Session
+    // still shows its loading state. The route registers its handler before that state.
+    let releaseHistory!: () => void
+    const historyHeld = new Promise<void>((resolve) => { releaseHistory = resolve })
+    const { sent, currentRecord } = stubReceiptServer(
+      run('done', { finishedAt: FINISHED_AT, seenAt: SEEN_AT }),
+      historyHeld,
+    )
+    visit('r1')
+
+    fireEvent.pointerDown(await screen.findByRole('button', { name: 'Run actions' }))
+    expect(screen.getAllByText('Loading task…').length).toBeGreaterThan(0)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+    await waitFor(() => expect(currentRecord().seenAt).toBeUndefined())
+    releaseHistory()
+    await waitFor(() => expect(screen.queryByText('Loading task…')).toBeNull())
+    // Real time, once: it proves no /read follows, so settled writes and renders drain first.
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(posted(sent, '/api/v1/runs/r1/read')).toBe(0)
     expect(currentRecord().seenAt).toBeUndefined()

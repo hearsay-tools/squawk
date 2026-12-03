@@ -60,7 +60,9 @@ beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-side-pane-')))
   const project = join(root, 'project')
-  const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args])
+  // No ambient GIT_* (a hook or `rebase --exec` sets GIT_DIR): setup must write only to the fixture.
+  const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
+  const git = (...args: string[]) => execFileSync('git', ['-C', project, ...args], { env: gitEnv })
   mkdirSync(project, { recursive: true })
   git('init', '-q', '-b', 'main')
   git('config', 'user.email', 'e2e@cezar.test')

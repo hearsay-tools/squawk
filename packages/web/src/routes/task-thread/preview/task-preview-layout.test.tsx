@@ -55,7 +55,7 @@ vi.mock('./preview-pane', () => ({
 }))
 
 import { ReportCardSourcesContext } from '../report-selection'
-import { SessionHeaderPortal, type SessionHeaderRegister } from '../session-header'
+import { SessionHeaderPortal, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
 
 vi.mock('../review-strip', () => ({
   ReviewStrip: ({ run }: { run: { id: string } }) => <section data-slot="review-strip">review strip for {run.id}</section>,
@@ -108,7 +108,7 @@ vi.mock('../run-header', () => ({
   },
 }))
 
-import { TaskPreviewLayout } from './task-preview-layout'
+import { previewCapability, TaskPreviewLayout } from './task-preview-layout'
 import { usePreviewPane, useSplitWorkbench } from './preview-state'
 import { PANE_WIDTH_STORAGE_KEY, PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory, rememberPreview } from './preview-memory'
 import { SIDE_PANE_STORAGE_KEY, SIDE_TAB_STORAGE_KEY, rememberSidePane, rememberSideTab } from './task-page'
@@ -151,8 +151,9 @@ const mounts = vi.fn()
 const sessionMounts = () => mounts.mock.calls.filter(([name]) => name === 'session').length
 
 function SessionTab() {
+  useSessionMarkedUnread(() => state.markedUnread.push('session'))
   return <>
-    <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} onMarkedUnread={() => state.markedUnread.push('session')} />
+    <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} />
     <Tab name="session" />
   </>
 }
@@ -708,6 +709,16 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     expect(await screen.findByText('changes pane for r1')).toBeTruthy()
     expect(path()).toBe('/tasks/r1')
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
+  })
+
+  it.each([
+    ['a run that failed to load, health still loading', { run: undefined, runFailed: true, health: undefined, healthFailed: false }, false],
+    ['a run that failed to load, health loaded', { run: undefined, runFailed: true, health: { capabilities: { preview: true } }, healthFailed: false }, false],
+    ['a run still loading, health still loading', { run: undefined, runFailed: false, health: undefined, healthFailed: false }, undefined],
+    ['a run still loading, health loaded', { run: undefined, runFailed: false, health: { capabilities: { preview: true } }, healthFailed: false }, undefined],
+    ['health that failed to load', { run: undefined, runFailed: false, health: undefined, healthFailed: true }, false],
+  ])('decides Preview for %s', (_name, input, expected) => {
+    expect(previewCapability(input as Parameters<typeof previewCapability>[0])).toBe(expected)
   })
 
   it('waits for the run before it decides, so a loading run does not leave /tasks/:id/preview', async () => {

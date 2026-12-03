@@ -66,7 +66,7 @@ function screenTree(entry: string, run: ApiRun, tab: RunTab, mobileActivity: Rea
     ? <RunHeader run={run} tab={tab} {...extra} />
     : (
         <SessionHeaderHarness run={run} tab={tab} {...extra}>
-          <SessionHeaderPortal desktop={null} mobile={mobileActivity} onMarkedUnread={() => {}} />
+          <SessionHeaderPortal desktop={null} mobile={mobileActivity} />
         </SessionHeaderHarness>
       )
   return (
