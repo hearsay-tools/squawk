@@ -10,16 +10,18 @@ const healthyJobs = () => [gate('Review preflight', 'success', 1), gate('Unit, b
 
 const updatedAt = '2026-11-11T20:50:00Z';
 
-function fake({runs = [], jobs = [], peers = [], recent = [], annotations = {}, updated = updatedAt}) {
+function fake({runs = [], jobs = [], peers = [], recent = [], annotations = {}, logs = {}, updated = updatedAt}) {
   const calls = [];
   const request = endpoint => {
     calls.push(endpoint);
-    if (endpoint === `/repos/${repo}/pulls/7`) return {head: {sha: head}, updated_at: updated};
+    if (endpoint === `/repos/${repo}/pulls/7`) return {head: {sha: head, ref: 'feature', repo: {full_name: repo}}, updated_at: updated};
     if (endpoint.startsWith(`/repos/${repo}/actions/workflows/ci.yml/runs?`)) return {workflow_runs: endpoint.includes('head_sha=') ? runs : recent};
     if (endpoint.startsWith(`/repos/${repo}/actions/runs?`)) return {workflow_runs: peers};
     if (/\/attempts\/\d+\/jobs/.test(endpoint)) return {jobs};
     const annotated = endpoint.match(/check-runs\/(\d+)\/annotations$/);
     if (annotated) return annotations[annotated[1]] ?? [];
+    const logged = endpoint.match(/actions\/jobs\/(\d+)\/logs$/);
+    if (logged) return logs[logged[1]] ?? '';
     throw new Error(`unexpected ${endpoint}`);
   };
   return {request, calls};
@@ -101,7 +103,7 @@ test('an ordinary failure keeps Re-run failed jobs, and the latest run decides',
   assert.match(recoveryNotice(diagnosis), /gh run rerun 43093501386 --failed --repo hearsay-tools\/squawk/);
 });
 
-const peerRun = (created_at, head_sha = 'other') => ({id: 99, head_sha, created_at});
+const peerRun = (created_at, head_sha = 'other', head_branch = 'elsewhere') => ({id: 99, head_sha, head_branch, head_repository: {full_name: repo}, created_at});
 const reopenOnce = /close and reopen the PR once: gh pr close 7 --repo hearsay-tools\/squawk && gh pr reopen 7 --repo hearsay-tools\/squawk/;
 const waitNotice = /Recovery: wait\. Do not close and reopen the PR: that cancels the late run/;
 
@@ -120,6 +122,12 @@ test('a head without a native run gets one close and reopen once another PR run 
   assert.deepEqual(diagnosis.delivery, {state: 'delivered', since: updatedAt, minutes: 20, peerRunId: 99, peerCreatedAt: '2026-11-11T20:55:00Z'});
   assert.match(recoveryNotice(diagnosis), /Run 99 for another PR was created at 2026-11-11T20:55:00Z, after this PR's last update at 2026-11-11T20:50:00Z: GitHub delivers events\. This PR's event was dropped\./);
   assert.match(recoveryNotice(diagnosis), reopenOnce);
+});
+
+test('a late run on an older head of the same PR does not show delivery', () => {
+  const diagnosis = diagnosed({runs: [], recent: [peerRun('2026-11-11T20:55:00Z', 'older', 'feature')]});
+  assert.equal(diagnosis.delivery.state, 'lagging');
+  assert.match(recoveryNotice(diagnosis), waitNotice);
 });
 
 test('a quiet repository gets one close and reopen after the delivery bound', () => {
@@ -146,6 +154,27 @@ test('a run that failed on a moved head or base is stale input: a new event, nev
     assert.match(notice, /or push a new head/);
     assert.doesNotMatch(notice, /gh run rerun|was dropped/);
   }
+});
+
+test('the patch guard writes its stale message to the log, not an annotation', () => {
+  const echoed = '\u001b[36;1m    echo "::error::The pull request changed after this run started. Re-run CI for the current head." >&2\u001b[0m';
+  const fixture = {runs: [run()], recent: [peerRun('2026-11-11T20:55:00Z')], jobs: [gate('Classify PR shape', 'failure', 6), gate('Review preflight', 'failure', 1), gate('Unit, build, E2E, and package', 'failure', 2)],
+    logs: {6: `2026-11-11T20:08:00.0Z ${echoed}\n2026-11-11T20:08:01.0Z PR head or base changed during the patch check; run CI for the current revision.\n`}};
+  const diagnosis = diagnosed(fixture);
+  assert.equal(diagnosis.kind, 'stale-input');
+  assert.equal(diagnosis.message, 'PR head or base changed during the patch check; run CI for the current revision.');
+  const echoOnly = diagnosed({...fixture, logs: {6: `2026-11-11T20:08:00.0Z ${echoed}\nreal failure\n`}});
+  assert.equal(echoOnly.kind, 'other');
+});
+
+test('a real failure beside a stale-input error is named and keeps a fix', () => {
+  const fixture = stale('Unhandled error: Error: PR changed; rerun CI for the current head/base');
+  const diagnosis = diagnosed({...fixture, recent: [peerRun('2026-11-11T20:55:00Z')], jobs: [...fixture.jobs, gate('Typecheck', 'failure', 8)], annotations: {...fixture.annotations, 8: [{message: 'TS2322: Type string is not assignable'}]}});
+  assert.equal(diagnosis.kind, 'stale-input');
+  assert.deepEqual(diagnosis.others, ['Typecheck']);
+  const notice = recoveryNotice(diagnosis);
+  assert.doesNotMatch(notice, /This is not a code defect/);
+  assert.match(notice, /Typecheck also failed without a stale-input error: read its log\. A code defect needs a fix pushed, which also starts a new event\./);
 });
 
 test('a stale-input run waits while GitHub delivers events late', () => {
