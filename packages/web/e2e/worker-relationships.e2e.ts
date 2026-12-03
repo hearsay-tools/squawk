@@ -20,7 +20,7 @@ import { writeMockSkills } from './runner-skills-fixture'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const parentId = randomUUID(), orphanId = randomUUID(), absentId = randomUUID()
-const waitingId = randomUUID(), askId = randomUUID(), emptyId = randomUUID()
+const waitingId = randomUUID(), waitingWorkerId = randomUUID(), askId = randomUUID(), emptyId = randomUUID()
 const loadingId = randomUUID(), errorId = randomUUID()
 const requestParentId = randomUUID(), requestWorkerId = randomUUID()
 const longWorkerId = randomUUID()
@@ -36,7 +36,8 @@ type RootDelegation = Extract<NonNullable<RunRecord['delegation']>, { role: 'roo
 type WorkerDelegation = Extract<NonNullable<RunRecord['delegation']>, { role: 'worker' }>
 const receipts = (workers: string[]) => workers.map(workerId => ({ workerId, requestId: randomUUID(), requestHash: 'a'.repeat(64) }))
 const rootMetadata = (workers: string[]): RootDelegation => ({ role: 'root', permissions: [], receipts: receipts(workers) })
-const wait = (): NonNullable<RootDelegation['wait']> => ({ id: randomUUID(), workerIds: [absentId], deadline: new Date(Date.now() + 3_600_000).toISOString(), phase: 'parked', outcomes: [] })
+const futureDeadline = new Date(Date.now() + 3_600_000).toISOString()
+const wait = (workerId = absentId): NonNullable<RootDelegation['wait']> => ({ id: randomUUID(), workerIds: [workerId], deadline: futureDeadline, phase: 'parked', outcomes: [] })
 const worker = (id: string, parentRunId: string, extra: Partial<WorkerDelegation> = {}): WorkerDelegation => ({ role: 'worker', parentRunId, permissions: [], workspace: { ownerRunId: id, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, '.ai/cezar/worktrees', id), branch: `cez/${id.slice(0, 8)}`, baselineSha: 'a'.repeat(40) }, ...extra })
 
 beforeAll(async () => {
@@ -49,7 +50,12 @@ beforeAll(async () => {
     ...ids.map((id, i) => record(id, `Owned worker ${i + 1}`, { archived: i === 31, delegation: worker(id, parentId, i === 0 ? { destroy: { requestedAt: now, phase: 'incomplete', remaining: ['branch'], error: 'Branch is checked out elsewhere' } } : {}) })),
     record(orphanId, 'Worker with unavailable parent', { delegation: worker(orphanId, absentId) }),
     record(longWorkerId, 'Worker with a long task title that must fit beside Parent and the title controls', { delegation: worker(longWorkerId, parentId), steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 }] }),
-    record(waitingId, 'Waiting root fixture', { status: RUN_STATUS.waiting, delegation: { ...rootMetadata([absentId]), wait: wait() } }),
+    record(waitingId, 'Waiting root fixture', { status: RUN_STATUS.waiting, delegation: { ...rootMetadata([waitingWorkerId]), wait: wait(waitingWorkerId) } }),
+    record(waitingWorkerId, 'Awaited live child', {
+      status: RUN_STATUS.waiting,
+      delegation: worker(waitingWorkerId, waitingId),
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: futureDeadline }],
+    }),
     // Every ask opens a human wait; attention reads it (hearsay-tools/cezarion#1236, phase 4b).
     record(askId, 'Question root fixture', { status: RUN_STATUS.waiting, delegation: { ...rootMetadata([absentId]), wait: wait() },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA["ask-line"], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: 1 }] }),

@@ -157,6 +157,30 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     expect(settledOf(p.id, deadline.id)).toMatchObject({ result: { reason: 'timeout' } });
   });
 
+  it('restart resolves a supervised wait whose worker row is absent as deleted, while an unreadable worker row stays pending', async () => {
+    const { run: p, release } = await heldParent();
+    const missing = await worker(p.id);
+    const unreadable = await worker(p.id);
+    const missingWait = manager.registerWorkerListWait(p.id, { workerIds: [missing.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const unreadableWait = manager.registerWorkerListWait(p.id, { workerIds: [unreadable.id], timeoutSeconds: 600 }, 'cezar_wait');
+    release();
+    await until(() => parkedOn(p.id, missingWait.id));
+    store.persistence.flush();
+    const before = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string }>;
+    // Drop `missing` (no retained result) and corrupt `unreadable` so `store.isUnreadable` is true.
+    const disk = before
+      .filter(record => record.id !== missing.id)
+      .map(record => record.id === unreadable.id ? { ...record, status: 'not-a-valid-status' } : record);
+    await restart(false, disk);
+    expect(store.isUnreadable(unreadable.id)).toBe(true);
+    await until(() => settledOf(p.id, missingWait.id)?.phase === 'delivered');
+    expect(settledOf(p.id, missingWait.id)).toMatchObject({
+      result: { reason: 'outcome' },
+      outcomes: [expect.objectContaining({ taskId: missing.id, reason: 'deleted' })],
+    });
+    expect(entryOf(p.id, unreadableWait.id)).toMatchObject({ phase: WAIT_PHASE.open });
+  });
+
   it('ci + worker open: top wait workers holds no slot; after the worker wait resolves and is delivered, the ci park keeps a monitoring slot', async () => {
     vi.spyOn(CiWatcherSupervisor.prototype, 'resolve').mockResolvedValue(identity);
     vi.spyOn(CiWatcherSupervisor.prototype, 'watch').mockReturnValue(new Promise(() => {}));
