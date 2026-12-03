@@ -150,7 +150,6 @@ export class RunRetentionTopic implements RunRetention {
         for (const receipt of run.delegation.receipts) {
           rmSync(join(runDataDir(this.dataDir, receipt.workerId), 'runs', `${receipt.workerId}-results`), { recursive: true, force: true });
         }
-        removeAgentTmpDir(this.dataDir, id);
         this.removeTaskExecutionSidecars(id);
         this.state.commitIndex(new Map([[id, null]]));
       } else return false;
@@ -278,13 +277,9 @@ export class RunRetentionTopic implements RunRetention {
   /** Remove core task execution sidecars (`.processes.json`, `.scope.json`, `.execution.json`). */
   private removeTaskExecutionSidecars(id: string): void {
     if (!z.uuid().safeParse(id).success) return;
-    try {
-      rmSync(this.state.processesPath(id), { force: true });
-      rmSync(this.state.scopePath(id), { force: true });
-      rmSync(this.state.executionPath(id), { force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+    rmSync(this.state.processesPath(id), { force: true });
+    rmSync(this.state.scopePath(id), { force: true });
+    rmSync(this.state.executionPath(id), { force: true });
   }
 
   /** Same location `handoffPath()` in handoff.ts produces — inlined to keep
