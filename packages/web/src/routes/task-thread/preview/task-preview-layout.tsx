@@ -2,19 +2,18 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { Outlet, useLocation, useParams } from 'react-router'
 
 import type { ApiRun, HealthResponse } from '@open-mercato/cezar-api-client'
+import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { useHealth, useRun } from '@/api/queries'
+import { useTaskReports, type TaskReports } from '@/api/reports'
 import { useSessionLayoutOwner } from '@/components/shell-contexts'
-import { previewAvailable } from '@/lib/capabilities'
+import { previewAvailable, useReportsAvailability } from '@/lib/capabilities'
 import { useNavigate } from '@/lib/project-router'
-import type { TaskItemTab } from '@/lib/tasks-table'
 
 import { worktreeRelative } from '../file-links'
 import { showsReviewGate } from '../review-gate'
-import { useReportSource } from '../report-source'
-import { ReportCardSourcesContext, useConversationReport } from '../report-selection'
-import type { RunTab } from '../run-header'
+import type { ItemTab, ReportItemTab, RunTab } from '../run-header'
 import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister } from '../session-header'
 import { ThreadLoading } from '../thread-loading'
 import { GitTabLoading } from '../../task-git/git-tab-loading'
@@ -39,7 +38,6 @@ const RunHeaderGate = lazy(() => import('../run-header').then(module => {
   LoadedRunHeader = module.RunHeader
   return { default: () => null }
 }))
-const ReportReader = lazy(() => import('../../task-git/report-reader').then(module => { return { default: module.ReportReader } }))
 /** Lazy like the thread chunk they share: the gate's mutations and notes box load with the first task view. */
 const ReviewStrip = lazy(() => import('../review-strip').then(module => ({ default: module.ReviewStrip })))
 const AcceptCelebration = lazy(() => import('../review-panel').then(module => ({ default: module.AcceptCelebration })))
@@ -59,10 +57,11 @@ type RevealRef = { current: ((path: string) => boolean) | null }
 /**
  * Every `/tasks/:id` tab shares this layout (hearsay-tools/squawk#4695). It renders the run header
  * above the split, so the tab row controls both panes. `deriveTaskPage` decides what shows: the
- * route's view on the whole page, or Session on the left and the side tab on the right. Reports
- * work at shipped defaults; only live preview reads the opt-in event stream. Below every tab but
- * the report reader, the review strip holds the review gate's actions while `showsReviewGate`
- * holds (hearsay-tools/squawk#4375); the accept celebration plays on every tab.
+ * route's view on the whole page, or Session on the left and the side tab on the right. Each
+ * report the task published is a tab (hearsay-tools/squawk#4744); only live preview reads the
+ * opt-in event stream. The review strip holds the review gate's actions while `showsReviewGate`
+ * holds (hearsay-tools/squawk#4375), on every tab but a report on the whole page and the reader of
+ * a worktree file; the accept celebration plays on every tab.
  */
 export function TaskPreviewLayout() {
   const { id } = useParams<{ id: string }>()
@@ -71,7 +70,9 @@ export function TaskPreviewLayout() {
   const location = useLocation()
   const wide = useMediaQuery(SIDE_PANE_QUERY, false)
   const prefs = useSidePanePrefs()
-  const report = useConversationReport(id)
+  const reports = useTaskReports(id ?? '')
+  const reportsAbsent = useReportsAvailability() === 'absent'
+  const reportId = reportRouteId(location.pathname)
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const question = questionCapability(run.data, run.isError)
   const page = deriveTaskPage({
@@ -80,17 +81,16 @@ export function TaskPreviewLayout() {
     savedSideTab: prefs.sideTab,
     wide,
     preview,
-    report: report.selection !== null,
+    report: reportCapability(reports, reportsAbsent, reportId),
     question,
   })
   const pane = usePreviewPaneState(id, page.preview)
   // Activity keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
   const activityWidth = useTabPaneWidth('activity')
-  const width = page.pane === 'activity' ? activityWidth : pane
+  const width = page.side === 'activity' ? activityWidth : pane
   const sessionPath = `/tasks/${id ?? ''}`
   const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
-  // The whole-page Question view pins its card under the scrolling context, as Session does.
-  const locked = page.main === 'session' || page.preview === 'main' || page.route === 'question'
+  const locked = boundedPage(page)
   useSessionLayoutOwner(locked)
   const revealRef = useRef<((path: string) => boolean) | null>(null)
   const workbench = useWorkbench(page, wide, prefs, navigation.goSession, revealRef, run.data?.worktreePath)
@@ -101,24 +101,14 @@ export function TaskPreviewLayout() {
     : <p role="status" className="p-6 text-sm text-muted-foreground">Opening the preview…</p>
   const [questionSlot, setQuestionSlot] = useState<HTMLElement | null>(null)
   const side = sidePaneContent(page, run.data, livePreview, revealRef, setQuestionSlot, location.pathname)
-  // A report covers the side tab until it closes. The side tab keeps its place in the tree under
-  // it, so a live preview keeps its stream and Changes keeps its scroll.
-  const reportShown = page.pane === 'report'
-  const paneContent = <>
-    {reportShown ? <ConversationReport id={id} report={report} hash={location.hash} /> : null}
-    <div data-slot="side-pane-frame" className="contents" hidden={reportShown}>{side}</div>
-  </>
   const main = page.main === 'session' ? <SessionView /> : page.preview === 'main' ? <div data-slot="preview-page" className="h-full min-h-0">{livePreview}</div> : <Outlet />
-  // The full-screen report reader has its own Back bar and no task tabs.
-  const readerRoute = page.route === 'report'
-  const reviewRun = run.data && showsReviewGate(run.data) && !readerRoute ? run.data : undefined
-  return <ReportCardSourcesContext.Provider value={report.registry}>
-    <QuestionPaneContext.Provider value={page.side === 'question' ? questionSlot : null}>
+  const reviewRun = run.data && showsReviewGate(run.data) && stripShows(page) ? run.data : undefined
+  return <QuestionPaneContext.Provider value={page.side === 'question' ? questionSlot : null}>
     <SplitWorkbenchContext.Provider value={workbench}>
       <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
         <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
-          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
-            <PreviewSplit kind={page.pane} pane={paneContent} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
+          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} reportTabs={reportTabs(reports.reports)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
+            <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
               {main}
             </PreviewSplit>
           </TaskHeaderFrame>
@@ -128,7 +118,20 @@ export function TaskPreviewLayout() {
     </SplitWorkbenchContext.Provider>
     {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
     </QuestionPaneContext.Provider>
-  </ReportCardSourcesContext.Provider>
+}
+
+/** The page is bounded to the main's height with its own scroller: Session, a whole-page
+ *  Preview, the whole-page Question view (it pins its card under the scrolling context, as Session
+ *  does), and a report, whose body is the one scroller. */
+function boundedPage(page: TaskPage): boolean {
+  return page.main === 'session' || page.preview === 'main' || page.route === 'question' || page.route === 'report'
+}
+
+/** The review strip shows on every tab but two: the reader of a worktree file, which has its own
+ *  Back bar and no task tabs, and a report on the whole page. Beside Session a report keeps the
+ *  strip under both panes (hearsay-tools/squawk#4744). */
+export function stripShows(page: Pick<TaskPage, 'route' | 'main'>): boolean {
+  return page.route !== 'reader' && !(page.route === 'report' && page.main === 'route')
 }
 
 /** Session, rendered by the layout at one place in the tree whether it takes the page or the left pane. */
@@ -212,7 +215,7 @@ function useTaskNavigation(page: TaskPage, prefs: SidePanePrefs, sessionPath: st
  * change, and Session comes in on the left. Switch off: Session alone at `/tasks/:id`.
  */
 function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSession: () => void, revealRef: RevealRef, worktreePath: string | undefined): SplitWorkbench {
-  const showing = page.pane === 'changes'
+  const showing = page.side === 'changes'
   const { setSidePane } = prefs
   return useMemo<SplitWorkbench>(() => ({
     available: wide,
@@ -230,6 +233,8 @@ function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSes
  *  portals the Question view into its slot. A linked PR or issue is the route's own view, through
  *  the outlet, so it reads the route's params as it does on the whole page (hearsay-tools/squawk#4727).
  *  Each item mounts its own scroller, keyed by its path, so a move to another item starts at its top.
+ *  A report is a linked item too (hearsay-tools/squawk#4744): its route view reads `:reportId`, and
+ *  its body is the pane's one scroller.
  *  Commits and Files can be the saved side tab, which `/tasks/:id` shows where the outlet renders
  *  nothing, so the pane renders their route views itself (hearsay-tools/squawk#4729). They read the
  *  route's params (`:sha`) and query (`?path=`) from the router, which hands a layout its child
@@ -240,6 +245,7 @@ function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSes
 function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef, registerQuestion: (element: HTMLElement | null) => void, pathname: string): ReactNode {
   if (page.side === 'question') return <QuestionPaneSlot register={registerQuestion} />
   if (page.side === 'pr' || page.side === 'issue') return <div key={pathname} data-slot="side-pane" data-tab={page.side} data-scroll-root className={PANE_SCROLLER}><Outlet /></div>
+  if (page.side === 'report') return <div key={pathname} data-slot="side-pane" data-tab="report" className="h-full min-h-0"><Outlet /></div>
   if (page.side === 'preview') return <div data-slot="side-pane" data-tab="preview" className="h-full">{livePreview}</div>
   if (page.side === 'activity') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}><ActivityPane /></Suspense>
   if (page.side === 'commits') return <div key="commits" data-slot="side-pane" data-tab="commits" data-scroll-root className={PANE_SCROLLER}><Suspense fallback={<GitTabLoading tab="changes" />}><CommitsView /></Suspense></div>
@@ -255,42 +261,66 @@ function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: R
 /** A side pane that scrolls on its own. */
 const PANE_SCROLLER = 'h-full overflow-y-auto overscroll-contain'
 
-/** The linked PR or issue a route names, for the tab row's underline. */
-function itemTab(pathname: string): TaskItemTab | null {
-  const [kind, number] = taskRouteSegments(pathname).map(segment => segment.toLowerCase())
-  if ((kind !== 'pr' && kind !== 'issue') || number === undefined || !/^\d+$/.test(number)) return null
-  return { kind, number: Number(number) }
+/** The report `/tasks/:id/report/:reportId` names, or undefined on another route. */
+function reportRouteId(pathname: string): string | undefined {
+  const [kind, reportId] = taskRouteSegments(pathname)
+  return kind?.toLowerCase() === 'report' ? reportId : undefined
 }
 
-/** The header's tab: the side tab beside Session, else the route's. A linked PR or issue is the
- *  item the path names. */
-function headerTab(page: TaskPage, item: TaskItemTab | null): RunTab {
+/** The task has the report its route names. Only a loaded list answers: unknown while it loads,
+ *  after a failed read, and when the Reports feature is absent, where the report's own read decides
+ *  (hearsay-tools/squawk#4744). */
+export function reportCapability(reports: TaskReports, absent: boolean, reportId: string | undefined): boolean | undefined {
+  if (reportId === undefined || absent || reports.status !== 'success') return undefined
+  return reports.reports.some(report => report.id === reportId)
+}
+
+/** One tab per report, newest first, after the linked PRs and issues. */
+function reportTabs(reports: readonly Report[]): ReportItemTab[] {
+  return [...reports]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(report => ({ kind: 'report', id: report.id, title: report.title }))
+}
+
+/** The linked item a route names, for the tab row's underline. */
+function itemTab(pathname: string): Exclude<RunTab, string> | null {
+  const [kind, key] = taskRouteSegments(pathname)
+  const lower = kind?.toLowerCase()
+  if (lower === 'report' && key !== undefined) return { kind: 'report', id: key }
+  if ((lower !== 'pr' && lower !== 'issue') || key === undefined || !/^\d+$/.test(key)) return null
+  return { kind: lower, number: Number(key) }
+}
+
+/** The header's tab: the side tab beside Session, else the route's. A linked item is the one the
+ *  path names. */
+function headerTab(page: TaskPage, item: Exclude<RunTab, string> | null): RunTab {
   const tab = page.side ?? page.route
-  if (tab === 'pr' || tab === 'issue') return item ?? 'session'
-  return tab === 'report' ? 'session' : tab
+  if (tab === 'pr' || tab === 'issue' || tab === 'report') return item ?? 'session'
+  return tab === 'reader' ? 'session' : tab
 }
 
 /** The run header above the split, once the run has loaded (the routes show their own loading and
  *  error states below it). Session portals its Activity trigger into the header's status slot. */
-function TaskHeaderFrame({ run, page, item, preview, question, onSwitch, children }: {
+function TaskHeaderFrame({ run, page, item, reportTabs, preview, question, onSwitch, children }: {
   run: ApiRun | undefined
   page: TaskPage
-  item: TaskItemTab | null
+  item: Exclude<RunTab, string> | null
+  reportTabs: ItemTab[]
   preview: boolean
   question: boolean
   onSwitch: (on: boolean) => void
   children: ReactNode
 }) {
   const slots = useSessionHeaderSlots()
-  // The full-screen report reader has its own Back bar and no header, so it waits for no header.
+  // The reader of a worktree file has its own Back bar and no header, so it waits for no header.
   // The route decides, not the run: the gate mounts with the boundary's first render, before the
   // run loads, so no tab shows before its header.
-  const header = page.route !== 'report'
+  const header = page.route !== 'reader'
   // The header and the tab below it show together: no tab shows before its header, which would
   // push the tab down when the header arrives.
   return <SessionHeaderContext.Provider value={slots.value}>
     <Suspense fallback={page.main === 'session' ? <ThreadLoading /> : null}>
-      {header && run ? <TaskHeader run={run} page={page} item={item} preview={preview} question={question} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
+      {header && run ? <TaskHeader run={run} page={page} item={item} reportTabs={reportTabs} preview={preview} question={question} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
       {children}
       {header ? <RunHeaderGate /> : null}
     </Suspense>
@@ -299,10 +329,11 @@ function TaskHeaderFrame({ run, page, item, preview, question, onSwitch, childre
 
 /** The run header, from the first render after its chunk has loaded. Its own component, so the
  *  boundary's retry reads the loaded chunk. */
-function TaskHeader({ run, page, item, preview, question, onSwitch, register, onMarkedUnread }: {
+function TaskHeader({ run, page, item, reportTabs, preview, question, onSwitch, register, onMarkedUnread }: {
   run: ApiRun
   page: TaskPage
-  item: TaskItemTab | null
+  item: Exclude<RunTab, string> | null
+  reportTabs: ItemTab[]
   preview: boolean
   question: boolean
   onSwitch: (on: boolean) => void
@@ -319,22 +350,13 @@ function TaskHeader({ run, page, item, preview, question, onSwitch, register, on
     pinned={page.main === 'session' || page.preview === 'main' || page.route === 'question'}
     // The pill opens the Activity popover where Session is mounted; while the side pane shows
     // Activity it is the static chip (hearsay-tools/squawk#4726).
-    activity={page.main === 'session' && page.pane !== 'activity' ? register : undefined}
+    activity={page.main === 'session' && page.side !== 'activity' ? register : undefined}
     onMarkedUnread={onMarkedUnread}
     sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
     previewTab={preview}
     questionTab={question}
+    reportTabs={reportTabs}
   />
-}
-
-/** The report a card opened (`?report=`), in the right-hand pane until slice 6 makes it a tab. */
-function ConversationReport({ id, report, hash }: { id: string | undefined; report: ReturnType<typeof useConversationReport>; hash: string }) {
-  const source = useReportSource(id, report.selection?.artifactId, report.sourceRunId)
-  if (!report.selection) return null
-  return <Suspense fallback={<p role="status">Loading report…</p>}>
-    <ReportReader key={`${id}:${report.selection.artifactId}`} runId={source.data ?? id ?? ''}
-      selection={{ artifactId: report.selection.artifactId }} fragment={hash} onBack={report.close} variant="pane" sourceLookup={source} />
-  </Suspense>
 }
 
 /** The live preview, one mount per task: a pane carried over from another task would reopen its target here. */

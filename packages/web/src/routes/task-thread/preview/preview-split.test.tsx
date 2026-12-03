@@ -2,9 +2,10 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { PreviewSplit, useSplitPaneKind, type SplitPaneKind } from './preview-split'
+import { PreviewSplit, useSplitPaneKind } from './preview-split'
+import type { PaneTab } from './task-page'
 
-function Split({ kind = null, pane, sessionLayout, children }: { kind?: SplitPaneKind | null; pane?: ReactNode; sessionLayout?: boolean; children?: ReactNode }) {
+function Split({ kind = null, pane, sessionLayout, children }: { kind?: PaneTab | null; pane?: ReactNode; sessionLayout?: boolean; children?: ReactNode }) {
   const [percent, setPercent] = useState(58)
   return (
     <PreviewSplit kind={kind} pane={pane} percent={percent} setPercent={setPercent} sessionLayout={sessionLayout}>
@@ -71,11 +72,10 @@ describe('PreviewSplit scrolling shell', () => {
     expect(screen.getByText('Task transcript')).toBeTruthy()
   })
 
-  it('adds no pane, divider or takeover while nothing names a pane', () => {
+  it('adds no pane or divider while nothing names a pane', () => {
     render(<Split />)
     expect(screen.getByText('Task transcript').closest('[data-slot="task-main"]')?.hasAttribute('hidden')).toBe(false)
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('closed')
-    expect(document.querySelector('[data-slot="task-split"]')?.hasAttribute('data-takeover')).toBe(false)
     expect(screen.queryByRole('separator')).toBeNull()
     expect(document.querySelector('[data-slot="preview-pane"]')).toBeNull()
   })
@@ -94,11 +94,14 @@ describe('PreviewSplit panes (hearsay-tools/squawk#4695)', () => {
     expect(screen.getByRole('separator', { name: 'Resize changes' })).toBeTruthy()
   })
 
-  it.each(['preview', 'report'] as const)('names the divider Resize preview for the %s pane', kind => {
+  it.each([
+    ['preview', 'Resize preview'],
+    ['report', 'Resize report'],
+  ] as const)('names the divider after the %s pane: %s (hearsay-tools/squawk#4744)', (kind, name) => {
     render(<Split kind={kind} pane={<p>{kind} pane</p>}><Kind /></Split>)
     expect(screen.getByText(`${kind} pane`).closest('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe(kind)
     expect(screen.getByTestId('kind').textContent).toBe(kind)
-    expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeTruthy()
+    expect(screen.getByRole('separator', { name })).toBeTruthy()
   })
 
   it('names the divider after the Activity side tab, apart from Changes and Preview (hearsay-tools/squawk#4726)', () => {

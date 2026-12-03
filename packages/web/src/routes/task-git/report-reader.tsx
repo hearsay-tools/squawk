@@ -1,16 +1,16 @@
 import { FileQuestionIcon, FileWarningIcon, FileXIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ApiError, artifactUrl } from '@/api/client'
-import { useArtifact, useFileLink } from '@/api/queries'
+import { useArtifact, useArtifactMetadata, useFileLink } from '@/api/queries'
 import { ArrowLeftIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { CenteredState } from '@/components/centered-state'
 import { HtmlReportFrame } from '@/components/html-report-frame'
 import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { isHtmlPath } from '@/lib/html-report'
-import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from '../task-thread/preview/use-media-query'
+import { PREVIEW_PHONE_QUERY, useMediaQuery } from '../task-thread/preview/use-media-query'
 import type { FileLinkResult, FilePreviewData } from '@open-mercato/cezar-api-client'
 
 import { CodeLines } from './file-preview'
@@ -60,53 +60,71 @@ function useReportSelection(): ReportSelection {
   return { path, artifactId, conflict }
 }
 
-/** `/tasks/:id/report?artifact=…|path=…` — the dedicated HTML reader (hearsay-tools/cezarion#2400).
- *  Non-HTML files go to Files with the same query. */
+/** `/tasks/:id/report?path=…` — the full-screen reader of a worktree HTML file, opened from Files
+ *  (hearsay-tools/cezarion#2400); it is not a tab. A non-HTML file goes to Files with the same
+ *  query. An old publication link (`?artifact=`) opens the report's tab. */
 export function TaskReportRoute() {
   const { id = '' } = useParams<{ id: string }>()
   const selection = useReportSelection()
   const location = useLocation()
   const leave = useLeaveReader()
+  if (selection.artifactId && !selection.conflict) return <PublicationRedirect runId={id} artifactId={selection.artifactId} />
   return <ReportReader runId={id} selection={selection} fragment={location.hash} onBack={leave} variant="route" />
 }
 
-export type ReportSelection = { path?: string | null; artifactId?: string | null; conflict?: boolean }
-export type ReportSourceLookup = { isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown }
-type ReportQueryState = ReportSourceLookup & { data: FilePreviewData | FileLinkResult | undefined }
+/** `/tasks/:id/report/:reportId` — a report's tab (hearsay-tools/squawk#4744), on the whole page or
+ *  beside Session. The tab row and the browser lead away from it, so it has no Back control. */
+export function TaskReportTabRoute() {
+  const { id = '', reportId = '' } = useParams<{ id: string; reportId: string }>()
+  const location = useLocation()
+  return <ReportReader key={`${id}:${reportId}`} runId={id} selection={{ artifactId: reportId }} fragment={location.hash} variant="tab" />
+}
 
-/** Shared reader for route links and conversation cards. Content loads only while mounted. */
-export function ReportReader({ runId, selection, fragment, onBack, variant, sourceLookup }: {
+/** An old publication link, `/tasks/:id/report?artifact=<id>`. A report is what the Reports index
+ *  lists: an artifact whose name ends in `.html` or `.htm` (`isHtmlPath`, the index's rule). A
+ *  report goes to its tab; another file goes to Files, as before. A failed read goes to the tab,
+ *  which shows the error. Each replaces the entry. */
+function PublicationRedirect({ runId, artifactId }: { runId: string; artifactId: string }) {
+  const location = useLocation()
+  const metadata = useArtifactMetadata(runId, artifactId)
+  const name = metadata.data?.artifact.name
+  if (metadata.isPending) return <p role="status" data-route="task-report" className="p-4 text-sm text-soft-foreground">Loading report…</p>
+  const tab = location.pathname.replace(/\/report\/?$/, `/report/${encodeURIComponent(artifactId)}`)
+  const files = location.pathname.replace(/\/report\/?$/, '/files')
+  return name === undefined || isHtmlPath(name)
+    ? <Navigate replace to={{ pathname: tab, hash: location.hash }} />
+    : <Navigate replace to={{ pathname: files, search: location.search, hash: location.hash }} />
+}
+
+export type ReportSelection = { path?: string | null; artifactId?: string | null; conflict?: boolean }
+type ReportQueryState = { isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown; data: FilePreviewData | FileLinkResult | undefined }
+
+/** Shared reader for the worktree-file route and a report's tab. Content loads only while mounted. */
+export function ReportReader({ runId, selection, fragment, onBack, variant }: {
   runId: string
   selection: ReportSelection
   fragment: string
-  onBack: () => void
-  variant: 'route' | 'pane'
-  sourceLookup?: ReportSourceLookup | undefined
+  /** The Back control of the full-screen reader; a tab has none. */
+  onBack?: (() => void) | undefined
+  variant: 'route' | 'tab'
 }) {
-  const { path, conflict, selected, result } = useReportData(runId, selection, sourceLookup)
-  const docked = useMediaQuery(PREVIEW_DOCK_QUERY, true)
+  const { path, conflict, selected, result } = useReportData(runId, selection)
   const phone = useMediaQuery(PREVIEW_PHONE_QUERY, false)
   const location = useLocation()
   const [source, setSource] = useState(false)
   const file = previewFile(result.data)
   if (variant === 'route' && belongsInFiles(file)) return <Navigate replace to={{ pathname: location.pathname.replace(/\/report\/?$/, '/files'), search: location.search, hash: location.hash }} />
   const name = reportName(file, path)
-  const backLabel = variant === 'pane' && !phone && !docked ? 'Conversation' : 'Back'
-  const frameOnly = variant === 'pane' && !source && readableFile(file)
+  const tab = variant === 'tab'
+  const frameOnly = tab && !source && readableFile(file)
   const filesHref = reportFilesHref(location.pathname, runId, selection)
-  const closeWithEscape = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (variant !== 'pane' || event.key !== 'Escape' || event.defaultPrevented) return
-    event.preventDefault()
-    event.stopPropagation()
-    onBack()
-  }
   return (
-    <div data-route="task-report" data-variant={variant} onKeyDown={closeWithEscape} className={variant === 'route'
-      ? 'fixed inset-0 z-50 flex flex-col bg-background [padding-block-start:env(safe-area-inset-top)] [padding-inline-end:env(safe-area-inset-right)] [padding-block-end:env(safe-area-inset-bottom)] [padding-inline-start:env(safe-area-inset-left)] md:static md:z-auto md:h-full md:p-0'
-      : 'flex h-full min-h-0 flex-col bg-background max-md:[padding-block-start:env(safe-area-inset-top)] max-md:[padding-inline-start:env(safe-area-inset-left)] max-md:[padding-inline-end:env(safe-area-inset-right)]'}>
-      <ReportBar runId={runId} file={file} name={name} source={source} onSource={() => setSource(value => !value)} onBack={onBack} backLabel={backLabel} hideDownload={variant === 'pane' && phone} focusBack={variant === 'pane'} />
+    <div data-route="task-report" data-variant={variant} className={tab
+      ? 'flex h-full min-h-0 flex-col bg-background'
+      : 'fixed inset-0 z-50 flex flex-col bg-background [padding-block-start:env(safe-area-inset-top)] [padding-inline-end:env(safe-area-inset-right)] [padding-block-end:env(safe-area-inset-bottom)] [padding-inline-start:env(safe-area-inset-left)] md:static md:z-auto md:h-full md:p-0'}>
+      <ReportBar runId={runId} file={file} name={name} source={source} onSource={() => setSource(value => !value)} onBack={onBack} hideDownload={tab && phone} />
       <div data-slot="report-body" className={frameOnly ? 'flex min-h-0 flex-1 flex-col overflow-clip' : 'flex min-h-0 flex-1 flex-col overflow-auto'}>
-        <ReportBody conflict={conflict} selected={selected} result={result} source={source} name={name} fragment={fragment} pane={variant === 'pane'} filesHref={filesHref} />
+        <ReportBody conflict={conflict} selected={selected} result={result} source={source} name={name} fragment={fragment} pane={tab} filesHref={filesHref} />
       </div>
     </div>
   )
@@ -118,12 +136,11 @@ function reportFilesHref(pathname: string, runId: string, selection: ReportSelec
   return `${prefix}/tasks/${encodeURIComponent(runId)}/files?${query}`
 }
 
-function useReportData(runId: string, selection: ReportSelection, sourceLookup?: ReportSourceLookup) {
+function useReportData(runId: string, selection: ReportSelection) {
   const { path = null, artifactId = null, conflict = false } = selection
-  const resolving = sourceLookup?.isPending || sourceLookup?.isError
-  const live = useFileLink(runId, artifactId || conflict || resolving ? null : path)
-  const published = useArtifact(runId, conflict || resolving ? null : artifactId)
-  const result: ReportQueryState = resolving && sourceLookup ? { ...sourceLookup, data: undefined } : artifactId ? published : live
+  const live = useFileLink(runId, artifactId || conflict ? null : path)
+  const published = useArtifact(runId, conflict ? null : artifactId)
+  const result: ReportQueryState = artifactId ? published : live
   return { path, conflict, selected: path !== null || artifactId !== null, result }
 }
 
@@ -140,16 +157,13 @@ function reportName(file: FilePreviewData | null, path: string | null): string {
   return file ? (file.artifact?.name ?? file.path.split(/[\\/]/).at(-1) ?? file.path) : (path ?? 'Report')
 }
 
-function ReportBar({ runId, file, name, source, onSource, onBack, backLabel, hideDownload, focusBack }: { runId: string; file: FilePreviewData | null; name: string; source: boolean; onSource: () => void; onBack: () => void; backLabel: string; hideDownload: boolean; focusBack: boolean }) {
-  const back = useRef<HTMLButtonElement>(null)
-  // Focus on entry only. Content and Source updates must leave the current focus alone.
-  useEffect(() => { if (focusBack) back.current?.focus({ preventScroll: true }) }, [focusBack])
+function ReportBar({ runId, file, name, source, onSource, onBack, hideDownload }: { runId: string; file: FilePreviewData | null; name: string; source: boolean; onSource: () => void; onBack: (() => void) | undefined; hideDownload: boolean }) {
   const artifact = file?.artifact
   return (
     <header data-slot="report-bar" className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-2 md:px-4">
-      <Button ref={back} variant="ghost" className="gap-1.5 px-2" onClick={onBack} aria-label={backLabel}>
-        <ArrowLeftIcon size={18} aria-hidden="true" /><span className="max-sm:sr-only">{backLabel}</span>
-      </Button>
+      {onBack ? <Button variant="ghost" className="gap-1.5 px-2" onClick={onBack} aria-label="Back">
+        <ArrowLeftIcon size={18} aria-hidden="true" /><span className="max-sm:sr-only">Back</span>
+      </Button> : null}
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-sm font-medium">{name}</h1>
         {file ? <p className="truncate text-xs text-soft-foreground">

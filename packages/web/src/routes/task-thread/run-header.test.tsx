@@ -1025,6 +1025,56 @@ describe('linked issue and PR tabs (#692)', () => {
     expect(tabs.queryByRole('link', { name: 'Pull request #3' })).toBeNull()
   })
 
+  describe('report tabs (hearsay-tools/squawk#4744)', () => {
+    const A = '11111111-1111-4111-8111-111111111111'
+    const B = '22222222-2222-4222-8222-222222222222'
+    const C = '33333333-3333-4333-8333-333333333333'
+    const report = (id: string, title: string) => ({ kind: 'report' as const, id, title })
+    const renderWithReports = (record: ApiRun, reportTabs: ReturnType<typeof report>[], tab: RunTab = 'session') => render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1']}>
+          <Routes><Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} reportTabs={reportTabs} />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    it('adds one tab per report after the linked PRs and issues, in the given order (newest first), labelled with the report title', () => {
+      stubFetch()
+      renderWithReports(run('done', { prNumber: 801 }), [report(A, 'Release findings'), report(B, 'Older findings')])
+      expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Report Release findings', 'Report Older findings'])
+      const newest = within(tabRow()).getByRole('link', { name: 'Report Release findings' })
+      expect(newest.getAttribute('href')).toBe(`/tasks/r1/report/${A}`)
+      expect(newest.querySelector('[data-slot="report-tab-title"]')?.getAttribute('title')).toBe('Release findings')
+      expect(newest.getAttribute('aria-current')).toBeNull()
+    })
+
+    it('folds report tabs into +N with the linked items; the fixed tabs never move', async () => {
+      stubFetch()
+      renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, 'Newest'), report(B, 'Middle'), report(C, 'Oldest')])
+      expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692', 'Report Newest'])
+      const more = within(tabRow()).getByRole('button', { name: '2 more linked items' })
+      fireEvent.pointerDown(more)
+      const menu = await screen.findByRole('menu')
+      expect(within(menu).getAllByRole('menuitem').map(item => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Report Middle', 'Report Oldest'])
+      expect(within(menu).getByRole('menuitem', { name: 'Report Oldest' }).getAttribute('href')).toBe(`/tasks/r1/report/${C}`)
+    })
+
+    it('marks the open report current and brings it inline from the +N menu', () => {
+      stubFetch()
+      renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, 'Newest'), report(B, 'Middle'), report(C, 'Oldest')], { kind: 'report', id: C })
+      const oldest = within(tabRow()).getByRole('link', { name: 'Report Oldest' })
+      expect(oldest.getAttribute('aria-current')).toBe('page')
+      expect(within(tabRow()).queryByRole('link', { name: 'Report Newest' })).toBeNull()
+      expect(within(tabRow()).getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
+    })
+
+    it('a task without reports shows no report tab', () => {
+      stubFetch()
+      renderWithReports(run('done'), [])
+      expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
+    })
+  })
+
   it('a task with no own-repo references keeps exactly the five fixed tabs', () => {
     stubFetch()
     // Without a repo base, a URL reference cannot be proven own, so it gets no tab.

@@ -14,6 +14,7 @@ vi.mock('@/api/queries', () => ({
   useHealth: () => ({ data: { capabilities: { preview: true } }, isError: false }),
 }))
 vi.mock('./use-agent-page-live', () => ({ useAgentPageLive: () => false }))
+vi.mock('@/api/reports', () => ({ useTaskReports: () => ({ reports: [], status: 'success' }) }))
 vi.mock('../task-thread', () => {
   state.sessionLoaded = true
   return { TaskThreadRoute: () => <p>session body</p> }

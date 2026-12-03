@@ -3,28 +3,23 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 
 import { clampPanePercent as clamp, MAX_PANE_PERCENT as MAX_PERCENT, MIN_PANE_PERCENT as MIN_PERCENT } from './preview-memory'
 import type { PaneTab } from './task-page'
-import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from './use-media-query'
 
 /**
  * The task view's split layout (#781): the main view on the left, the right-hand pane on the
  * right, a draggable divider between them. The pane holds the side tab beside Session
- * (hearsay-tools/squawk#4695), or the report that covers it until it closes. Below 1180 px the
- * report takes the split's area under the task header; on a phone it is full screen.
+ * (hearsay-tools/squawk#4695): a side tab, the Question view, a linked PR or issue, or a report
+ * (hearsay-tools/squawk#4744). It shows from 1280 px only.
  *
- * The main view is never unmounted, only hidden, so Session's scroll position, composer draft and
- * live stream survive a report and every change of the side tab.
+ * The main view keeps one place in the tree, so Session's scroll position, composer draft and
+ * live stream survive every change of the side tab.
  */
-
-/** What the right-hand pane shows: a side tab, the Question view, a linked PR or issue, or the
- *  report over it. */
-export type SplitPaneKind = 'report' | PaneTab
 
 const KEY_STEP = 2
 
-const SplitPaneKindContext = createContext<SplitPaneKind | null>(null)
+const SplitPaneKindContext = createContext<PaneTab | null>(null)
 
 /** What the right-hand pane shows, or `null` when it is closed. */
-export function useSplitPaneKind(): SplitPaneKind | null {
+export function useSplitPaneKind(): PaneTab | null {
   return useContext(SplitPaneKindContext)
 }
 
@@ -49,7 +44,7 @@ const dataFlag = (on: boolean | undefined): '' | undefined => (on ? '' : undefin
 /** `pane` is the right-hand pane's content, given while `kind` names it. `sessionLayout` marks a
  *  split the task layout bounds to the main's height (Session, or a whole-page Preview). */
 export function PreviewSplit({ kind, pane, percent, setPercent, children, sessionLayout }: {
-  kind: SplitPaneKind | null
+  kind: PaneTab | null
   pane?: ReactNode
   /** The pane's share of the split, in percent; each task keeps its own (hearsay-tools/cezarion#2077). */
   percent: number
@@ -57,16 +52,10 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
   children: ReactNode
   sessionLayout?: boolean | undefined
 }) {
-  const docked = useMediaQuery(PREVIEW_DOCK_QUERY, true)
-  const phone = useMediaQuery(PREVIEW_PHONE_QUERY, false)
   const wrapper = useRef<HTMLDivElement>(null)
   const scrollerHeight = useScrollerHeight(wrapper)
 
   const showPane = kind !== null
-  // Below 1180 px only the report shows here (the side pane needs 1280 px): it takes the split's
-  // area under the task header, and on a phone the whole screen.
-  const takeover = kind === 'report' && !docked
-
   const style = {
     '--preview-pane': `${percent}%`,
     ...(scrollerHeight === undefined ? {} : { '--preview-h': `${scrollerHeight}px` }),
@@ -78,19 +67,18 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
       data-slot="task-split"
       data-pane={showPane ? 'open' : 'closed'}
       data-session-layout={dataFlag(sessionLayout)}
-      data-takeover={dataFlag(takeover)}
       className="preview-split flex min-h-full w-full min-w-0"
       style={style}
     >
-      <div data-slot="task-main" hidden={takeover} className="min-w-0 flex-1">
+      <div data-slot="task-main" className="min-w-0 flex-1">
         <SplitPaneKindContext.Provider value={kind}>
           {children}
         </SplitPaneKindContext.Provider>
       </div>
       {showPane ? (
         <>
-          {docked ? <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={dividerLabel(kind)} /> : null}
-          <aside data-slot="preview-pane" data-kind={kind} data-phone={dataFlag(phone)} className="preview-pane">
+          <PaneDivider wrapper={wrapper} percent={percent} setPercent={setPercent} label={dividerLabel(kind)} />
+          <aside data-slot="preview-pane" data-kind={kind} className="preview-pane">
             {pane}
           </aside>
         </>
@@ -99,11 +87,10 @@ export function PreviewSplit({ kind, pane, percent, setPercent, children, sessio
   )
 }
 
-/** The divider's name comes from what the pane shows, so a new side tab needs no edit here. The
- *  report keeps the name it had beside Session before it became a side tab's cover; a linked PR
- *  takes its tab's word. */
-const PANE_NAMES: Partial<Record<SplitPaneKind, string>> = { report: 'preview', pr: 'pull request' }
-const dividerLabel = (kind: SplitPaneKind): string => `Resize ${PANE_NAMES[kind] ?? kind}`
+/** The divider's name comes from what the pane shows, so a new side tab needs no edit here: a
+ *  report reads `Resize report`. A linked PR takes its tab's word. */
+const PANE_NAMES: Partial<Record<PaneTab, string>> = { pr: 'pull request' }
+const dividerLabel = (kind: PaneTab): string => `Resize ${PANE_NAMES[kind] ?? kind}`
 
 /** The draggable divider between the task view and the pane; ←/→ move it by `KEY_STEP` percent. */
 function PaneDivider({ wrapper, percent, setPercent, label }: {

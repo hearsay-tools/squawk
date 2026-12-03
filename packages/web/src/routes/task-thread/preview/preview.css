@@ -1,5 +1,5 @@
-/* The task split (#781, hearsay-tools/squawk#4695): the main view, the right-hand pane (a side tab
- * or the report) and the divider between them. */
+/* The task split (#781, hearsay-tools/squawk#4695): the main view, the side pane and the divider
+ * between them. */
 
 /* A closed pane adds no boxes: the split and its main column step out of layout, so the task view
  * lays out as it does without a pane. Opening the pane brings them back without remounting the
@@ -24,8 +24,8 @@
   min-block-size: 0;
 }
 
-/* The pane docks beside the main view. Where the shell's main scrolls (a report beside a git tab)
- * it sticks to it, so it stays in view while the page scrolls. --preview-h is the main's measured height (100dvh until
+/* The pane docks beside the main view. Where the shell's main scrolls it sticks to it, so it stays
+ * in view while the page scrolls. --preview-h is the main's measured height (100dvh until
  * measured); --preview-pane is the divider's width. */
 .preview-pane {
   position: sticky;
@@ -40,37 +40,6 @@
   background: var(--background);
 }
 .preview-pane[hidden] { display: none; }
-
-/* Below 1180 px (and above a phone) a report takes the split's area UNDER the run header, as design
- * 02 draws it: the title and the tabs stay, the main view steps aside (it stays mounted, so its
- * scroll position and composer draft survive). Slice 6 of hearsay-tools/squawk#4693 removes it. */
-@media (min-width: 768px) {
-  .preview-split[data-takeover] { flex-direction: column; height: 100%; min-height: 0; }
-  .preview-split[data-takeover] .preview-pane {
-    position: static;
-    flex: 1 1 0;
-    align-self: stretch;
-    height: auto;
-    min-height: 0;
-    min-width: 0;
-    max-width: none;
-    border-inline-start: 0;
-  }
-}
-/* On a phone the report is the whole screen, over the shell's top bar and tab bar. The side pane
- * never shows there: it needs 1280 px. */
-@media (max-width: 767px) {
-  .preview-pane {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    height: 100dvh;
-    min-width: 0;
-    max-width: none;
-    padding-block-end: env(safe-area-inset-bottom);
-    border-inline-start: 0;
-  }
-}
 
 .preview-divider {
   position: relative;
