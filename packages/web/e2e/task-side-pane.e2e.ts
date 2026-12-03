@@ -732,6 +732,7 @@ describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
       return document.querySelector('${toolbar}').getBoundingClientRect().top >= pane.getBoundingClientRect().top
     })()`)
     settleVisual(browser, IN_PANE('changes'), { idle: true })
+    expect(browser.evaluate(`Math.round(document.querySelector('${toolbar} [aria-label="More git actions"]').getBoundingClientRect().top - document.querySelector('${toolbar} [data-action="commit"]').getBoundingClientRect().top)`)).toBe(0)
     shoot('session-and-changes-toolbar-1440')
     // The toolbar works as on the whole page: the wrap switch applies, Commit opens its dialog.
     const wrap = `${toolbar} [data-slot="wrap-toggle"]`
@@ -748,6 +749,8 @@ describe('Commits and Files (hearsay-tools/squawk#4729)', () => {
       return [...document.querySelectorAll('${toolbar} button, ${toolbar} a')].filter(control => control.checkVisibility() && control.getBoundingClientRect().right > right + 0.5).map(control => control.textContent.trim() || control.getAttribute('aria-label'))
     })()`, value => value !== null)
     expect(clipped).toEqual([])
+    // The overflow menu stays on the actions' line.
+    expect(browser.evaluate(`Math.round(document.querySelector('${toolbar} [aria-label="More git actions"]').getBoundingClientRect().top - document.querySelector('${toolbar} [data-action="commit"]').getBoundingClientRect().top)`)).toBe(0)
     shoot('session-and-changes-toolbar-narrow-1440')
     browser.click(`${toolbar} [data-action="commit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="commit-dialog"]') !== null`)

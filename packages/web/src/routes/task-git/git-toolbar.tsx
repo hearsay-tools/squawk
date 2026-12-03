@@ -91,40 +91,43 @@ export function GitToolbar({
         <DiffViewToggles mode={mode} wrap={wrap} onModeChange={onModeChange} onWrapChange={onWrapChange} disabled={previewActive} />
         <span aria-hidden="true" className="hidden h-5 w-px bg-border md:block" />
 
-        <span data-slot="git-toolbar-actions" className="flex items-center gap-1.5 max-md:flex-1 max-md:[&>*]:flex-1">
-          {bar.secondary.map((action) => (
-            <ActionButton key={action.id} action={action} variant="outline" onAction={onAction} />
-          ))}
-          <ActionButton action={bar.primary} variant={bar.primaryVariant} onAction={onAction} />
-        </span>
+        {/* The actions and their overflow menu wrap as one group, so the menu never takes a line alone. */}
+        <span className="flex items-center gap-2 max-md:flex-1">
+          <span data-slot="git-toolbar-actions" className="flex items-center gap-1.5 max-md:flex-1 max-md:[&>*]:flex-1">
+            {bar.secondary.map((action) => (
+              <ActionButton key={action.id} action={action} variant="outline" onAction={onAction} />
+            ))}
+            <ActionButton action={bar.primary} variant={bar.primaryVariant} onAction={onAction} />
+          </span>
 
-        {bar.menu.length > 0 ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More git actions"
-                className="max-md:border max-md:border-border max-md:bg-card"
-              >
-                <EllipsisVerticalIcon aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" data-slot="git-toolbar-menu">
-              {bar.menu.map((action) => (
-                <DropdownMenuItem
-                  key={action.id}
-                  disabled={!action.enabled}
-                  title={action.reason}
-                  onSelect={() => onAction(action.id)}
+          {bar.menu.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More git actions"
+                  className="max-md:border max-md:border-border max-md:bg-card"
                 >
-                  {ACTION_ICONS[action.id]}
-                  {action.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
+                  <EllipsisVerticalIcon aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" data-slot="git-toolbar-menu">
+                {bar.menu.map((action) => (
+                  <DropdownMenuItem
+                    key={action.id}
+                    disabled={!action.enabled}
+                    title={action.reason}
+                    onSelect={() => onAction(action.id)}
+                  >
+                    {ACTION_ICONS[action.id]}
+                    {action.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </span>
       </span>
     </div>
   )
