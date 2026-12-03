@@ -3,7 +3,7 @@ import { ChevronRightIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from '
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useNavigationType, useParams, useSearchParams } from 'react-router'
+import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '@/api/client'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
@@ -16,6 +16,7 @@ import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { worktreeRelative } from '../task-thread/file-links'
 import { TaskFileScope } from '../task-thread/task-file-scope'
 import { LinkedFilePreview } from './linked-file-preview'
+import { reportTabPath, usePublicationKind } from './publication-link'
 import { FilesTree } from './files-tree'
 import { FolderMemoryContext, useFilesViewGeneration, useFilesViewMemory } from './files-view-memory'
 import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
@@ -91,6 +92,7 @@ function FilesView({ run }: { run: ApiRun }) {
   const memory = useFilesViewMemory(run.id, !root.isPending && previewSettled)
   const fitsOwnRoot = useOwnScrollRootFit(memory.tree)
   return <ReadingPage route="task-files" density={filesDensity(root.isError)} flushPadding>
+    <ReportLinkRedirect runId={run.id} artifactId={conflict ? null : artifactId} />
     <form className="flex min-w-0 gap-2 px-4 pt-[22px] md:px-9" onSubmit={event => { event.preventDefault(); if (filePath.trim()) select('path', filePath.trim()) }}>
       <label className="relative min-w-0 flex-1">
         <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
@@ -113,6 +115,20 @@ function FilesView({ run }: { run: ApiRun }) {
     </CodeWorkbench>
     <p className="px-4 pb-6 text-xs text-muted-foreground md:px-9">Browsing files is read-only. Worktree contents may differ from your main checkout. Published files are snapshots.</p>
   </ReadingPage>
+}
+
+/**
+ * A publication link for a report goes to the report's tab and replaces the entry, from any source:
+ * a pasted `/files?artifact=` link, or a report row in the published list (hearsay-tools/squawk#4801).
+ * Another artifact stays in Files. So does one whose metadata read failed: Files shows the
+ * artifact's own read, and never sends a link back to `/report?artifact=`, so the two routes
+ * cannot loop. Files keeps rendering while the read runs, so a non-report selection never remounts it.
+ */
+function ReportLinkRedirect({ runId, artifactId }: { runId: string; artifactId: string | null }) {
+  const location = useLocation()
+  const kind = usePublicationKind(runId, artifactId || null)
+  if (kind !== 'report' || !artifactId) return null
+  return <Navigate replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
 }
 
 /** The tree sticks beside the preview and scrolls on its own, sized to the viewport under the

@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { ApiError, artifactUrl } from '@/api/client'
-import { useArtifact, useArtifactMetadata, useFileLink } from '@/api/queries'
+import { useArtifact, useFileLink } from '@/api/queries'
 import { ArrowLeftIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { CenteredState } from '@/components/centered-state'
 import { HtmlReportFrame } from '@/components/html-report-frame'
@@ -13,6 +13,7 @@ import { isHtmlPath } from '@/lib/html-report'
 import type { FileLinkResult, FilePreviewData } from '@open-mercato/cezar-api-client'
 
 import { CodeLines } from './file-preview'
+import { reportTabPath, usePublicationKind } from './publication-link'
 import { formatFileSize } from './worktree-files'
 
 type NavigationApi = { canGoBack?: boolean; back: () => unknown }
@@ -85,14 +86,12 @@ export function TaskReportTabRoute() {
  *  which shows the error. Each replaces the entry. */
 function PublicationRedirect({ runId, artifactId }: { runId: string; artifactId: string }) {
   const location = useLocation()
-  const metadata = useArtifactMetadata(runId, artifactId)
-  const name = metadata.data?.artifact.name
-  if (metadata.isPending) return <p role="status" data-route="task-report" className="p-4 text-sm text-soft-foreground">Loading report…</p>
-  const tab = location.pathname.replace(/\/report\/?$/, `/report/${encodeURIComponent(artifactId)}`)
+  const kind = usePublicationKind(runId, artifactId)
+  if (kind === 'pending') return <p role="status" data-route="task-report" className="p-4 text-sm text-soft-foreground">Loading report…</p>
   const files = location.pathname.replace(/\/report\/?$/, '/files')
-  return name === undefined || isHtmlPath(name)
-    ? <Navigate replace to={{ pathname: tab, hash: location.hash }} />
-    : <Navigate replace to={{ pathname: files, search: location.search, hash: location.hash }} />
+  return kind === 'file'
+    ? <Navigate replace to={{ pathname: files, search: location.search, hash: location.hash }} />
+    : <Navigate replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
 }
 
 export type ReportSelection = { path?: string | null; artifactId?: string | null; conflict?: boolean }
