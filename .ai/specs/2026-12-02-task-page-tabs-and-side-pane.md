@@ -155,7 +155,7 @@ beside Session when it is on; otherwise the view takes the whole page.
 | A link to a changed file, while the side pane shows Changes | Reveals the file in the pane. | No change. |
 | Any other file link | Opens Files. | Opens Files. |
 | `Show context` on the pending question (`Context` on a phone) | Opens the context in a sheet. | Slice 7: goes to `/tasks/:id/question`. |
-| A subagent row in the transcript or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. |
+| A subagent row in the Activity tab or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. The popover closes. No transcript row opens a subagent. |
 | `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: goes to `/tasks/:id/report/:reportId`, the report's tab. Before slice 6 nothing changed; see [Report until slice 6](#report-until-slice-6). |
 
 ### Preview
@@ -239,8 +239,8 @@ Frames Q1 to Q4 show this section.
   - A routed question: this task routed the question to its supervisor.
   One predicate, `questionWaits(run)` (`packages/contract/src/waiting-on.ts`), names both:
   an open human wait that carries a question whose card the transcript shows. A routed
-  question keeps that wait open until the supervisor's reply delivers it. The tab, its dot,
-  the `/tasks/:id/question` route, `Show context` on the pinned card and the answer-draft
+  question keeps that wait open until the supervisor's reply delivers it, or until the question
+  closes unanswered (hearsay-tools/squawk#4797). The tab, its dot, the `/tasks/:id/question` route, `Show context` on the pinned card and the answer-draft
   drop all read it. These waits ask no question: a monitoring-line wait, a schedule gate, a
   native ask with no parsable questions, and a `cezar_ask` wait before its turn end shows the
   card. A recovered or legacy ask shows its card in the transcript but has none on its wait:
@@ -514,8 +514,8 @@ parallel.
    or the server read model. Build the view so that only the card changes at E5. Remove
    `AskContextSheet`, also for the routed card. Keep `RoutedAsk`.
 8. **Subagents inside Activity.** Add `/tasks/:id/activity/agent/:agentId`. The subagent rows
-   in Activity, in the Activity popover and in the Session transcript go to it. Remove
-   `SubagentSheet`.
+   in the Activity tab and in the Activity popover go to it; no transcript row opens a
+   subagent. Remove `SubagentSheet`.
 9. **Supervised tasks inside Activity.** Add `/tasks/:id/activity/task/:taskId` with the
    read-only transcript of the supervised task and `Open task`. The list comes from
    `RunRelationships`, and `listsWorkers` decides if the section shows; no component reads
@@ -574,6 +574,7 @@ and the run; no component masks the result.
 | `Show context` on a routed question's pinned card in Session | any | The page goes to `/tasks/:id/question`. No sheet opens. |
 | Open `/tasks/:id/activity/agent/:agentId`, side pane on | on, any saved tab | Session and the agent view. The saved tab becomes Activity. |
 | Open `/tasks/:id` after that, side pane on | on, Activity | Session and the Activity list. The agent is not remembered. |
+| Open `/tasks/:id/activity/agent/:agentId` of a settled agent that a later turn pruned from the current state | any | The agent view, once a loaded page holds the agent. Older pages load one at a time while the history can keep them without dropping its newest page; past that, the Activity list. The URL does not change. |
 | Open `/tasks/:id/activity/agent/:agentId`; the id names no agent of the task (also while the history still loads older events) | any | The Activity list, once the history that can hold the agent has loaded. Until then, a loading row. The URL does not change. |
 | Open `/tasks/:id/activity/task/:taskId`; `RunRelationships` does not list the task as supervised by this task | any | The Activity list. |
 | Open `/tasks/:id/activity/task/:taskId`; the supervised task's history was deleted | any | The back row with `Open task` hidden, and a line that says the task's history is gone. |

@@ -2070,7 +2070,7 @@ describe('the composer action row (#281)', () => {
 })
 
 
-describe('subagent sheet on a cold load (hearsay-tools/squawk#2463)', () => {
+describe('subagent rows in the Activity popover (hearsay-tools/squawk#2463, hearsay-tools/squawk#4712)', () => {
   const child = (seq: number, item: Record<string, unknown>) =>
     line(seq, 'item.completed', { stepId: 'task', item: { parentItemId: 'agent_a', ...item } })
   const spawn = line(1, 'item.completed', {
@@ -2078,25 +2078,25 @@ describe('subagent sheet on a cold load (hearsay-tools/squawk#2463)', () => {
     item: { kind: 'tool', id: 'agent_a', name: 'Task', toolKind: 'task', title: 'Task: Audit the auth flow', status: TOOL_STATUS.running },
   })
   const firstTool = child(2, { kind: 'tool', id: 'tool_1', name: 'Bash', toolKind: 'execute', title: 'Ran first probe', status: 'completed' })
-  const message = child(3, { kind: 'message', id: 'msg_1', role: 'assistant', text: 'The middleware skips the token check.' })
   const secondTool = child(4, { kind: 'tool', id: 'tool_2', name: 'Bash', toolKind: 'execute', title: 'Ran second probe', status: 'completed' })
 
-  it('shows the agent message the history page holds between the tools the current state holds', () => {
+  // The agent's transcript on a cold load: `activity-agent-view.test.tsx`.
+  it("a subagent row links to the agent's view inside Activity, opens no sheet, and closes the popover", () => {
     renderView(
       <ThreadView
         run={run('running')}
-        thread={reduceThread([message, secondTool])}
+        thread={reduceThread([secondTool])}
         currentThread={reduceThread([spawn, firstTool, secondTool])}
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: /^Session activity/ }))
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-slot="run-activity-subagents"] > button')!)
-    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-agent-id="agent_a"]')!)
-    const text = document.querySelector('[data-slot="subagent-stream"]')?.textContent ?? ''
-    const order = ['first probe', 'The middleware skips the token check.', 'second probe'].map((part) => text.indexOf(part))
-    expect(order.every((index) => index >= 0)).toBe(true)
-    expect(order).toEqual([...order].sort((a, b) => a - b))
-    expect(text.split('The middleware skips the token check.')).toHaveLength(2)
+    const row = document.querySelector<HTMLAnchorElement>('a[data-agent-id="agent_a"]')!
+    expect(row.getAttribute('href')).toBe('/tasks/r1/activity/agent/agent_a')
+    expect(row.hasAttribute('aria-haspopup')).toBe(false)
+    fireEvent.click(row)
+    expect(document.querySelector('[data-slot="run-activity-popover"]')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('gives the dock row the activity line of a message only the history page holds', () => {

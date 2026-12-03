@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { makeHumanWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
@@ -21,7 +22,14 @@ const state = vi.hoisted(() => ({
   reveals: [] as string[],
   markedUnread: [] as string[],
   headerMounts: [] as string[],
-  openedAgents: [] as string[],
+  /** The task's history: what the Activity tab reads its subagents from (hearsay-tools/squawk#4712). */
+  historyEvents: [] as unknown[],
+  historyComplete: true,
+  /** Pages older than the loaded ones, oldest last; `loadOlder` loads the first. */
+  olderPages: [] as unknown[][],
+  loadedOlder: [] as unknown[],
+  retainedPages: 1,
+  olderLoads: 0,
   gitMounts: [] as string[],
   reportsAvailability: 'available' as 'available' | 'absent' | 'unknown',
   reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string }>, status: 'success' as 'pending' | 'success' | 'error' },
@@ -52,18 +60,53 @@ vi.mock('@/lib/capabilities', async (original) => ({
   useReportsAvailability: () => state.reportsAvailability,
 }))
 
-/** The Activity tab's data: one loaded history, and a dock with one subagent row. */
-vi.mock('@/api/run-history', () => ({
-  useRunHistory: () => ({ isPending: false, visibleEvents: [], currentEvents: [], currentComplete: true }),
-}))
-vi.mock('../run-activity-dock', () => ({
-  RunActivityDock: ({ run, presentation, onOpenWorker }: { run: { id: string }; presentation?: string; onOpenWorker?: (id: string) => void }) => (
-    <section data-slot="run-activity-dock" data-presentation={presentation}>
-      activity for {run.id}
-      <button type="button" onClick={() => onOpenWorker?.('agent-1')}>subagent row</button>
-    </section>
-  ),
-}))
+/** The Activity tab's data: the task's history, and a dock with one subagent row, a link to the
+ *  agent's view as the real row is. The agent view is its own test's (`activity-agent-view.test.tsx`);
+ *  here it shows the real back row and the agent it was given. */
+vi.mock('@/api/run-history', () => {
+  const loadOlder = async () => {
+    state.olderLoads += 1
+    state.loadedOlder = [...(state.olderPages.shift() ?? []), ...state.loadedOlder]
+    state.retainedPages += 1
+  }
+  return {
+    MAX_HISTORY_PAGES: 5,
+    useRunHistory: () => ({
+      isPending: false,
+      visibleEvents: [...state.loadedOlder, ...state.historyEvents],
+      currentEvents: state.historyEvents,
+      currentComplete: state.historyComplete,
+      hasOlder: state.olderPages.length > 0,
+      isFetchingOlder: false,
+      olderError: undefined,
+      retainedPages: state.retainedPages,
+      loadOlder,
+    }),
+  }
+})
+vi.mock('../run-activity-dock', async () => {
+  const { activityAgentPath } = await import('../activity-route')
+  return {
+    RunActivityDock: ({ run, presentation, onOpenAgent }: { run: { id: string }; presentation?: string; onOpenAgent?: () => void }) => (
+      <section data-slot="run-activity-dock" data-presentation={presentation}>
+        activity for {run.id}
+        <Link to={activityAgentPath(run.id, 'agent-1')} onClick={onOpenAgent}>subagent row</Link>
+      </section>
+    ),
+  }
+})
+vi.mock('../activity-agent-view', async (original) => {
+  const { ActivityBackRow } = await import('../activity-back-row')
+  return {
+    ...await original<typeof import('../activity-agent-view')>(),
+    ActivityAgent: ({ run, agent }: { run: { id: string }; agent: { id: string; title: string } }) => (
+      <section data-slot="activity-agent" className="flex min-h-0 flex-1 flex-col">
+        <ActivityBackRow runId={run.id} name={agent.title} state="subagent · running" />
+        <p>{`transcript of ${agent.id} in ${run.id}`}</p>
+      </section>
+    ),
+  }
+})
 
 vi.mock('./use-preview-server-states', () => ({ usePreviewServerStates: () => new Map() }))
 vi.mock('./use-agent-page-live', () => ({
@@ -86,7 +129,7 @@ vi.mock('./preview-pane', () => ({
   },
 }))
 
-import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
+import { SessionHeaderPortal, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
 import { TaskActivityView } from '../activity-tab'
 
 vi.mock('../review-strip', () => ({
@@ -212,9 +255,14 @@ function resize(px: number) {
 const mounts = vi.fn()
 const sessionMounts = () => mounts.mock.calls.filter(([name]) => name === 'session').length
 
+/** One subagent of the task, `agent-1`, as the store keeps its spawn. */
+const SPAWN_AGENT_1 = {
+  seq: 1, type: 'item.completed', stepId: 'task',
+  item: { kind: 'tool', id: 'agent-1', name: 'Task', toolKind: 'task', title: 'Task: Audit the auth flow', status: TOOL_STATUSES[0] },
+}
+
 function SessionTab() {
   useSessionMarkedUnread(() => state.markedUnread.push('session'))
-  useSessionAgentRequests(useParams().id ?? '', (agentId) => state.openedAgents.push(agentId))
   return <>
     <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} />
     <Tab name="session" />
@@ -328,7 +376,12 @@ beforeEach(() => {
   state.reveals = []
   state.markedUnread = []
   state.headerMounts = []
-  state.openedAgents = []
+  state.historyEvents = [SPAWN_AGENT_1]
+  state.historyComplete = true
+  state.olderPages = []
+  state.loadedOlder = []
+  state.retainedPages = 1
+  state.olderLoads = 0
   state.gitMounts = []
   state.reportsAvailability = 'available'
   state.reports = { reports: TWO_REPORTS, status: 'success' }
@@ -718,13 +771,6 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expect(path()).toBe('/tasks/r1')
   })
 
-  it('/tasks/:id/activity/agent/x shows the Activity tab with its list', async () => {
-    renderAt('/tasks/r1/activity/agent/x')
-    expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(header().dataset.tab).toBe('activity')
-    expect(path()).toBe('/tasks/r1/activity/agent/x')
-  })
-
   it('below 1280 px shows /tasks/:id/activity on the whole page with the saved choice on, and no switch', async () => {
     viewport(1024)
     rememberSidePane(true)
@@ -762,22 +808,128 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
   })
 
-  it('a subagent row goes to /tasks/:id and opens the subagent there, with the switch off', async () => {
-    renderAt('/tasks/r1/activity')
-    fireEvent.click(await screen.findByRole('button', { name: 'subagent row' }))
-    expect(path()).toBe('/tasks/r1')
-    await screen.findByTestId('tab')
-    expect(state.openedAgents).toEqual(['agent-1'])
+})
+
+describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () => {
+  const agentView = () => document.querySelector('[data-slot="activity-agent"]')
+  const activityPage = () => document.querySelector('[data-slot="activity-page"]')
+
+  it('switch off: a subagent row shows the agent on the whole page, bounded, under the marked Activity tab; the back row and Back return to the list', async () => {
+    const setOwner = vi.fn()
+    renderAt('/tasks/r1/activity', setOwner)
+    fireEvent.click(await screen.findByRole('link', { name: 'subagent row' }))
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
+    expect(activityPage()?.contains(agentView())).toBe(true)
+    expect(header().dataset.tab).toBe('activity')
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    // The transcript scrolls under the back row: the page is held to the viewport.
+    expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(setOwner).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    expect(path()).toBe('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(agentView()).toBeNull()
+    expect(setOwner).toHaveBeenLastCalledWith(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'back' }))
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    fireEvent.click(screen.getByRole('button', { name: 'back' }))
+    expect(path()).toBe('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
   })
 
-  it('a subagent row goes to /tasks/:id and opens the subagent there, with the switch on and Session mounted once', async () => {
+  it('Open /tasks/:id/activity/agent/:agentId, side pane on: Session and the agent view; the saved tab becomes Activity', async () => {
     rememberSidePane(true)
-    renderAt('/tasks/r1/activity')
-    fireEvent.click(await screen.findByRole('button', { name: 'subagent row' }))
-    expect(path()).toBe('/tasks/r1')
-    expect(state.openedAgents).toEqual(['agent-1'])
+    rememberSideTab('changes')
+    renderAt('/tasks/r1/activity/agent/agent-1')
+    expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
     expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.contains(agentView())).toBe(true)
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.beside).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+  })
+
+  it('Open /tasks/:id after that, side pane on: Session and the Activity list; the agent is not remembered', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/activity/agent/agent-1')
+    await screen.findByText('transcript of agent-1 in r1')
+    go('/tasks/r1')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(agentView()).toBeNull()
+    expect(path()).toBe('/tasks/r1')
+  })
+
+  it('switch on: a subagent row shows the agent beside Session, which stays mounted; the back row returns to the list', async () => {
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('link', { name: 'subagent row' }))
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
+    expect(sidePane()?.contains(agentView())).toBe(true)
+    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(path()).toBe('/tasks/r1/activity')
     expect(sessionMounts()).toBe(1)
+  })
+
+  it('Open /tasks/:id/activity/agent/:agentId; the id names no agent of the task: a loading row while the history can still hold the agent, then the Activity list; the URL does not change', async () => {
+    state.historyComplete = false
+    const view = renderAt('/tasks/r1/activity/agent/agent-9')
+    expect((await screen.findByRole('status')).textContent).toBe('Loading the agent…')
+    expect(screen.queryByText('activity for r1')).toBeNull()
+    expect(header().dataset.tab).toBe('activity')
+
+    state.historyComplete = true
+    view.rerenderAt()
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(agentView()).toBeNull()
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-9')
+    expect(screen.getByTestId('nav').textContent).toBe('POP')
+  })
+
+  it('Open /tasks/:id/activity/agent/:agentId of a settled agent that a later turn pruned from the current state: older pages load one at a time until a loaded page holds the agent', async () => {
+    state.historyEvents = []
+    state.olderPages = [[], [SPAWN_AGENT_1]]
+    const view = renderAt('/tasks/r1/activity/agent/agent-1')
+    expect((await screen.findByRole('status')).textContent).toBe('Loading the agent…')
+    await waitFor(() => expect(state.olderLoads).toBe(1))
+    view.rerenderAt()
+    await waitFor(() => expect(state.olderLoads).toBe(2))
+    view.rerenderAt()
+    expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
+    expect(state.olderLoads).toBe(2)
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+  })
+
+  it('loads no older page once the history keeps all the pages it can: the Activity list, and Session keeps the latest output', async () => {
+    state.historyEvents = []
+    state.olderPages = [[SPAWN_AGENT_1]]
+    state.retainedPages = 5
+    renderAt('/tasks/r1/activity/agent/agent-1')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(state.olderLoads).toBe(0)
+  })
+
+  it('shows an agent that the loaded history holds before the rest has loaded', async () => {
+    state.historyComplete = false
+    renderAt('/tasks/r1/activity/agent/agent-1')
+    expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
+  })
+
+  it('a sub-path that names no agent view shows the Activity list', async () => {
+    renderAt('/tasks/r1/activity/agent')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(header().dataset.tab).toBe('activity')
+    expect(path()).toBe('/tasks/r1/activity/agent')
   })
 })
 

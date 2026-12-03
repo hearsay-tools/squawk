@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TaskFileContext } from './file-links'
 import { AssistantMessage, UserBubble } from './thread-items'
-import { ReportCards, ReportOpenContext, reportReferences } from './report-cards'
+import { ReportCards, reportReferences } from './report-cards'
 
 const { metadata } = vi.hoisted(() => ({ metadata: vi.fn() }))
 vi.mock('@/api/queries', () => ({ useArtifactMetadata: metadata }))
@@ -58,25 +58,21 @@ describe('report cards', () => {
     expect(container.querySelector('[data-slot="user-bubble"] [data-slot="report-card"]')).toBeNull()
   })
 
-  it('closes the containing sheet, then goes to the report tab (hearsay-tools/squawk#4744)', () => {
+  it('goes to the report tab (hearsay-tools/squawk#4744)', () => {
     metadata.mockReturnValue({ isPending: false, data: { artifact: { name: 'findings.html', title: 'Findings' } } })
-    const close = vi.fn(() => expect(screen.getByRole('status').textContent).toBe('/p/project-1/tasks/run-1'))
     render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
-      <ReportOpenContext.Provider value={close}><ReportCards text={text} messageKey="message-1" /></ReportOpenContext.Provider><Location />
+      <ReportCards text={text} messageKey="message-1" /><Location />
     </TaskFileContext.Provider></MemoryRouter>)
     fireEvent.click(screen.getByRole('link', { name: 'Read report' }))
-    expect(close).toHaveBeenCalledOnce()
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
   })
 
-  it('closes the containing sheet from the fallback link too, when the metadata read failed', () => {
+  it('goes to the report tab from the fallback link too, when the metadata read failed', () => {
     metadata.mockReturnValue({ isError: true, error: { status: 500 } })
-    const close = vi.fn(() => expect(screen.getByRole('status').textContent).toBe('/p/project-1/tasks/run-1'))
     render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
-      <ReportOpenContext.Provider value={close}><ReportCards text={text} messageKey="message-1" /></ReportOpenContext.Provider><Location />
+      <ReportCards text={text} messageKey="message-1" /><Location />
     </TaskFileContext.Provider></MemoryRouter>)
     fireEvent.click(screen.getByRole('link', { name: 'findings.html' }))
-    expect(close).toHaveBeenCalledOnce()
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
   })
 

@@ -4,11 +4,9 @@ import { MessageSquareTextIcon, SearchXIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 
-import { Link, useActiveProjectId } from '@/lib/project-router'
+import { Link } from '@/lib/project-router'
 
-import { useQuery } from '@tanstack/react-query'
-import { ApiError, getRuns } from '@/api/client'
-import { projectAddress } from '@/api/run-address'
+import { ApiError } from '@/api/client'
 import {
   runResultVersion,
   useEditQueuedMessage,
@@ -17,15 +15,11 @@ import {
   useRemoveQueuedMessage,
   useProjectRepoBase,
   useRuns,
-  queryKeys,
-  useRunRelationships,
   useSendMessage,
 } from '@/api/queries'
 import type { RunHistoryState } from '@/api/run-history'
 import { removedRunnerMessage } from '@open-mercato/cezar-api-client/contract/runner'
 import { asksQuestion } from '@open-mercato/cezar-api-client/contract/waits'
-import { runTitle } from '@/lib/task-groups'
-import type { RunSummary } from '@open-mercato/cezar-api-client'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { ReadingPage } from '@/components/page-shell'
@@ -39,12 +33,10 @@ import { cn, isHttpUrl } from '@/lib/utils'
 
 import { WorkingIndicator } from './thread-items'
 import { useContinueAction } from './follow-up-engine'
-import { findSubagent, subagentEntries } from './subagent-dock'
-import { SubagentSheet } from './subagent-sheet'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread, useSessionRevealRequests } from './session-header'
+import { SessionHeaderPortal, useSessionMarkedUnread, useSessionRevealRequests } from './session-header'
 import { DesktopActivityHeaderControl, MobileActivityHeaderControl } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
@@ -68,7 +60,8 @@ import {
   pendingThreadAsk,
   type TranscriptMessageActions,
 } from './session-transcript'
-import { recipientBackendsFromRuns, titlesFromRuns } from './conversation-presentation'
+import type { RecipientBackendMap, TaskTitleMap } from './conversation-presentation'
+import { useThreadTaskMetadata } from './thread-task-metadata'
 import {
   threadFooter,
   type ThreadAsk,
@@ -145,12 +138,6 @@ export function TaskThreadRoute() {
   )
 }
 
-/** Query structural sharing keeps token/usage-only list updates out of the transcript. */
-const selectThreadRuns = (runs: RunSummary[]) => ({
-  titles: Object.fromEntries(runs.map(run => [run.id, runTitle(run)])),
-  backends: Object.fromEntries(runs.map(run => [run.id, run.currentStepBackend ?? run.runner])),
-})
-
 /** The loaded thread. The thread body stays presentational — tests drive it with reduced fixture
  *  states directly. */
 export function ThreadView({
@@ -164,17 +151,10 @@ export function ThreadView({
   currentThread?: ThreadState
   history?: RunHistoryState | undefined
 }) {
-  useActiveProjectId()
-  const runs = useQuery({
-    queryKey: queryKeys.runs.list(),
-    queryFn: ({ signal }) => getRuns(projectAddress(), { signal }),
-    select: selectThreadRuns,
-  })
   const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread)
   const attention = deriveAttention(run)
   const footer = threadFooter(run.status, run.error, thread)
   const sessionOpen = hasLiveSession(run)
-  const runIsTerminal = !sessionOpen && run.status !== 'queued'
   const queued = run.status === 'queued'
   const continueAction = useContinueAction(run)
   const stopAction = useStopAction(run)
@@ -182,12 +162,7 @@ export function ThreadView({
   const needsAnswer = transcriptAsk || asksQuestion(run)
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
 
-  const {
-    openAgentId, setOpenAgentId, activityOpen, setActivityOpen, closeActivityPopover,
-  } = useThreadChromeState(run.id)
-  // A subagent row in the Activity tab opens its sheet here (hearsay-tools/squawk#4726).
-  useSessionAgentRequests(run.id, setOpenAgentId)
-  const { openAgent, openAgentChildren } = useOpenSubagent(openAgentId, currentThread, thread, runIsTerminal)
+  const { activityOpen, setActivityOpen } = useThreadChromeState(run.id)
   const sendMessage = useSendMessage(run.id)
   const reply = useAskAnswer(run)
   const activeProvider = useActiveProviderAvailability(run)
@@ -210,7 +185,7 @@ export function ThreadView({
   )
   const rows = useMemo(() => buildTranscriptRows(sections, run.id), [sections, run.id])
 
-  const { taskTitles, recipientBackends } = useThreadTaskMetadata(run, runs.data)
+  const { taskTitles, recipientBackends } = useThreadTaskMetadata(run)
   const renderPermission = useCallback((permission: ThreadPermission) => <PermissionCard permission={permission} runId={run.id} sessionOpen={sessionOpen} />, [run.id, sessionOpen])
   const removedRunnerNotice = continuable && run.removedRunner !== undefined ? removedRunnerMessage(run.removedRunner) : undefined
 
@@ -263,10 +238,8 @@ export function ThreadView({
     thread,
     currentThread,
     currentComplete,
-    onOpenWorker: setOpenAgentId,
     open: activityOpen,
     onOpenChange: setActivityOpen,
-    keepOpen: openAgentId !== undefined,
   }
 
   return (
@@ -338,70 +311,19 @@ export function ThreadView({
           />
         </div>
       </div>
-
-      <SubagentSheet
-        runId={run.id}
-        renderAsk={renderAsk}
-        renderPermission={renderPermission}
-        agent={openAgent}
-        entries={openAgentChildren}
-        taskTitles={taskTitles}
-        recipientBackends={recipientBackends}
-        onBeforeOpenReport={closeActivityPopover}
-        onClose={() => setOpenAgentId(undefined)}
-      />
     </ReadingPage>
   )
 }
 
-function useOpenSubagent(
-  openAgentId: string | undefined,
-  currentThread: ThreadState,
-  thread: ThreadState,
-  runIsTerminal: boolean,
-) {
-  const openAgent = useMemo(
-    () =>
-      openAgentId === undefined ?
-        undefined
-      : findSubagent(currentThread.turns, openAgentId, runIsTerminal, thread.turns),
-    [currentThread.turns, openAgentId, runIsTerminal, thread.turns],
-  )
-  const openAgentChildren = useMemo(
-    () => (openAgentId === undefined ? [] : subagentEntries(thread.turns, currentThread.turns, openAgentId)),
-    [thread.turns, currentThread.turns, openAgentId],
-  )
-  return { openAgent, openAgentChildren }
-}
-
-function useThreadTaskMetadata(
-  run: ApiRun,
-  runsData: ReturnType<typeof selectThreadRuns> | undefined,
-) {
-  const delegated = run.delegation?.role === 'root' || run.delegation?.role === 'worker'
-  const relationships = useRunRelationships(run.id, { enabled: delegated })
-  const taskTitles = useMemo(
-    () => ({ ...titlesFromRuns(run, undefined, relationships.data?.titles), ...runsData?.titles, [run.id]: runTitle(run) }),
-    [run, runsData, relationships.data],
-  )
-  const recipientBackends = useMemo(
-    () => ({ ...runsData?.backends, ...recipientBackendsFromRuns(run, undefined) }),
-    [run, runsData],
-  )
-  return { taskTitles, recipientBackends }
-}
-
+/** The Activity popover closes when the task changes. */
 function useThreadChromeState(runId: string) {
-  const [openAgentId, setOpenAgentId] = useState<string | undefined>(undefined)
   const [activityOpen, setActivityOpen] = useState(false)
   const [selectionRunId, setSelectionRunId] = useState(runId)
   if (selectionRunId !== runId) {
     setSelectionRunId(runId)
-    setOpenAgentId(undefined)
     setActivityOpen(false)
   }
-  const closeActivityPopover = useCallback(() => setActivityOpen(false), [])
-  return { openAgentId, setOpenAgentId, activityOpen, setActivityOpen, closeActivityPopover }
+  return { activityOpen, setActivityOpen }
 }
 
 function useQueuedMessageActions(
@@ -458,8 +380,8 @@ type ThreadTranscriptProps = {
   renderAsk: (ask: ThreadAsk) => ReactNode
   renderPermission: (permission: ThreadPermission) => ReactNode
   messageActions: Readonly<Record<string, TranscriptMessageActions>> | undefined
-  taskTitles: ReturnType<typeof titlesFromRuns>
-  recipientBackends: ReturnType<typeof recipientBackendsFromRuns>
+  taskTitles: TaskTitleMap
+  recipientBackends: RecipientBackendMap
   run: ApiRun
   thread: ThreadState
   history?: RunHistoryState | undefined

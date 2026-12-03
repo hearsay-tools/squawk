@@ -12,7 +12,7 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { getRunHistory, getRunHistoryContext } from './client'
 import { openItemSnapshots, orderedUnique, useRunEvents } from './run-events'
 
-const MAX_HISTORY_PAGES = 5
+export const MAX_HISTORY_PAGES = 5
 const COMPACT_LIVE_AT_EVENTS = 200
 const MAX_LIVE_EVENTS = 5_000
 

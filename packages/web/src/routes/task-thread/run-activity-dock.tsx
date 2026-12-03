@@ -27,6 +27,7 @@ import { automationsAvailable } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/use-desktop'
 
+import { activityAgentPath } from './activity-route'
 import { AgentList } from './agents-dock'
 import { PlanList, planCounts } from './plan-dock'
 import { collectSubagents, subagentCounts } from './subagent-dock'
@@ -86,7 +87,9 @@ interface RunActivityDockProps {
    *  Absent: it does. */
   pendingAsk?: boolean | undefined
   currentComplete?: boolean | undefined
-  onOpenWorker?: ((id: string) => void) | undefined
+  /** Called when a subagent row's link to its view inside Activity is followed: the Activity
+   *  popover closes (hearsay-tools/squawk#4712). */
+  onOpenAgent?: (() => void) | undefined
   /** The transcript's reader scroll signals (`useThreadScroll().subscribeReaderScroll`). */
   readerScroll?: ((listener: ReaderScrollListener) => () => void) | undefined
   /** `card` is the standalone collapsible accordion; `panel` renders expanded sections inside
@@ -116,7 +119,7 @@ function SessionActivityCard({
   currentThread,
   currentComplete = true,
   pendingAsk = false,
-  onOpenWorker,
+  onOpenAgent,
   readerScroll,
   presentation = 'card',
   prNumbers,
@@ -152,7 +155,7 @@ function SessionActivityCard({
     <div className="flex min-w-0 flex-col border-t border-border">
       <StatusSection run={run} activity={activity} {...disclosure('status')} />
       <WorkflowSection run={run} desktop={desktop} automations={activity.automations} {...disclosure('workflow')} />
-      <SubagentsSection activity={activity} desktop={desktop} onOpenWorker={onOpenWorker} {...disclosure('subagents')} />
+      <SubagentsSection runId={run.id} activity={activity} desktop={desktop} onOpenAgent={onOpenAgent} {...disclosure('subagents')} />
       <WorkersSection run={run} {...disclosure('workers')} />
       <PlanSection activity={activity} desktop={desktop} {...disclosure('plan')} />
       <UsageSection run={run} identity={identity} activity={activity} {...disclosure('usage')} />
@@ -490,12 +493,13 @@ function WorkflowSection({ run, desktop, automations, open, onToggle }: { run: A
 }
 
 function SubagentsSection({
+  runId,
   activity,
   desktop,
-  onOpenWorker,
+  onOpenAgent,
   open,
   onToggle,
-}: { activity: SessionActivity; desktop: boolean; onOpenWorker?: ((id: string) => void) | undefined } & SectionDisclosure) {
+}: { runId: string; activity: SessionActivity; desktop: boolean; onOpenAgent?: (() => void) | undefined } & SectionDisclosure) {
   const { agents, agentCounts } = activity
   if (agents.length === 0) return null
   return (
@@ -507,7 +511,7 @@ function SubagentsSection({
       open={open}
       onToggle={onToggle}
     >
-      <AgentList agents={agents} onSelect={onOpenWorker} />
+      <AgentList agents={agents} agentHref={(agentId) => activityAgentPath(runId, agentId)} onOpen={onOpenAgent} />
     </ActivityRow>
   )
 }

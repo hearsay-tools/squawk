@@ -11,6 +11,7 @@ import { useSessionLayoutOwner } from '@/components/shell-contexts'
 import { previewAvailable, useReportsAvailability } from '@/lib/capabilities'
 import { useNavigate } from '@/lib/project-router'
 
+import { activityView } from '../activity-route'
 import { worktreeRelative } from '../file-links'
 import { showsReviewGate } from '../review-gate'
 import type { ItemTab, ReportItemTab, RunTab } from '../run-header'
@@ -93,7 +94,7 @@ export function TaskPreviewLayout() {
   const width = page.side === 'activity' ? activityWidth : pane
   const sessionPath = `/tasks/${id ?? ''}`
   const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
-  const locked = boundedPage(page)
+  const locked = boundedPage(page, location.pathname)
   useSessionLayoutOwner(locked)
   const revealRef = useRef<((path: string) => boolean) | null>(null)
   const workbench = useWorkbench(page, wide, prefs, navigation.goSession, revealRef, run.data?.worktreePath)
@@ -125,9 +126,11 @@ export function TaskPreviewLayout() {
 
 /** The page is bounded to the main's height with its own scroller: Session, a whole-page
  *  Preview, the whole-page Question view (it pins its card under the scrolling context, as Session
- *  does), and a report, whose body is the one scroller. */
-function boundedPage(page: TaskPage): boolean {
+ *  does), a report, whose body is the one scroller, and an agent inside Activity, whose transcript
+ *  scrolls under its back row (hearsay-tools/squawk#4712). */
+function boundedPage(page: TaskPage, pathname: string): boolean {
   return page.main === 'session' || page.preview === 'main' || page.route === 'question' || page.route === 'report'
+    || (page.route === 'activity' && activityView(pathname).kind === 'agent')
 }
 
 /** The review strip shows on every tab but two: the reader of a worktree file, which has its own

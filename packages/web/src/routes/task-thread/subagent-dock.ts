@@ -280,7 +280,8 @@ function childrenFrom(turns: ThreadTurn[], parentId: string, startIndex: number)
  */
 export function subagentEntries(visibleTurns: ThreadTurn[], currentTurns: ThreadTurn[], parentId: string): ThreadEntry[] {
   const spawnIndex = spawnTurnIndex(currentTurns, parentId)
-  if (spawnIndex === -1) return []
+  // The current state prunes a settled fan-out after a later turn: the loaded pages still hold it.
+  if (spawnIndex === -1) return subagentChildren(visibleTurns, parentId)
   const current = childrenFrom(currentTurns, parentId, spawnIndex)
   if (visibleTurns === currentTurns) return current.map(({ entry }) => entry)
   // The current state holds the spawn's first event. Loaded pages can skip that spawn and still

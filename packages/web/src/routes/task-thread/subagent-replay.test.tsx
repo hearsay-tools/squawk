@@ -1,17 +1,24 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { RunEvent } from '@open-mercato/cezar-api-client'
+import type { ApiRun, RunEvent } from '@open-mercato/cezar-api-client'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { createQueryClient } from '@/api/query-client'
 
 import subagentTask from '../../../../cezar/src/runners/claude/__fixtures__/subagent-task.expected.json'
 import { collectSubagents, subagentChildren } from './subagent-dock'
-import { SubagentSheet } from './subagent-sheet'
+import { ActivityAgentView } from './activity-agent-view'
 import { reduceThread } from './thread-state'
+
+vi.mock('./thread-task-metadata', () => ({ useThreadTaskMetadata: () => ({ taskTitles: {}, recipientBackends: {} }) }))
 
 /**
  * Finished-run parity (spec §"Drill-down sheet", Step 2.2, #474): a reloaded run replays its
- * persisted events through the SAME reducer a live run uses, so the dock and the sheet must
- * show the same thing they showed while it was running.
+ * persisted events through the SAME reducer a live run uses, so the dock and the agent view
+ * inside Activity (hearsay-tools/squawk#4712) must show the same thing they showed while it was
+ * running.
  *
  * Driven from the golden claude fixture rather than hand-built turns — that is the exact
  * event shape the mapper is pinned to, so this test fails if the wire contract drifts.
@@ -46,7 +53,9 @@ describe('replayed run — the dock', () => {
   })
 })
 
-describe('replayed run — the sheet', () => {
+const FINISHED = { id: 'r1', title: 'Audit', workflow: 'quick-task', task: 'Audit', status: RUN_STATUS.done, tokensUsed: 0, archived: false, steps: [] } as unknown as ApiRun
+
+describe('replayed run — the agent view', () => {
   it('shows each agent’s children in stream order, matching the fixture', () => {
     const agents = collectSubagents(REPLAYED.turns)
     for (const agent of agents) {
@@ -55,13 +64,15 @@ describe('replayed run — the sheet', () => {
       expect(children.map((child) => child.id)).toEqual(['item_1', 'toolu_sub_01'])
 
       const { unmount } = render(
-        <SubagentSheet runId="r1" agent={agent} entries={children} onClose={() => {}} />,
+        <QueryClientProvider client={createQueryClient()}><MemoryRouter>
+          <ActivityAgentView run={FINISHED} agent={agent} entries={children} />
+        </MemoryRouter></QueryClientProvider>,
       )
       const stream = document.querySelector('[data-slot="subagent-stream"]')!
       expect(stream.textContent).toContain('Scanning the auth middleware.')
       expect(stream.textContent).toContain('session') // "Search session", split verb/detail
-      // The sheet shows the settled state, not a perpetually-running one.
-      expect(document.querySelector('[data-slot="subagent-status"]')!.textContent).toBe('Completed')
+      // The view shows the settled state, not a perpetually-running one.
+      expect(document.querySelector('[data-slot="activity-agent-state"]')!.textContent).toBe('general-purpose · completed')
       unmount()
     }
   })
