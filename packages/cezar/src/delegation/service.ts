@@ -100,7 +100,7 @@ import { isAuthenticatedCaller } from './credentials.ts';
 import { parseDelegationEffort } from './effort.ts';
 import { authorizeWorkerList, authorizeSpawn, authorizeSpawnReplay, authorizeWorker, authorizeCancelWait, authorizeRetainedResult, requireWorkersAllowed, workspaceChoiceOf } from './policy.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
-import { resolveWorkerBaseline } from './workspace.ts';
+import { resolveWorkerBaseline } from '../workspaces/workspace.ts';
 import { workerWorkspacePort, workspaceKindOf, workspaceKinds, type WorkspaceKind } from './workspace-kinds.ts';
 import { registeredRunnerId } from '../core/runner-registry.ts';
 

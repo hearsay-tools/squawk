@@ -11,7 +11,7 @@ const context = { inputs: [] };
 const run = { id: workspace.ownerRunId, delegation: { role: 'worker', permissions: [], parentRunId: 'parent', workspace, context } } as unknown as RunRecord;
 const request = { repoRoot: '/repo', dataDir: '/repo/.ai/squawk', run, parentCwd: '/parent' };
 
-vi.mock('./workspace.ts', () => ({
+vi.mock('../workspaces/workspace.ts', () => ({
   planOwnedWorkspace: vi.fn(async (...args: unknown[]) => { calls.push(`plan ${JSON.stringify(args)}`); return workspace; }),
   ensureOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`ensure ${repoRoot} ${record.id}`); return workspace; }),
   verifyOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`verify ${repoRoot} ${record.id}`); return workspace; }),
@@ -22,10 +22,10 @@ vi.mock('./context.ts', () => ({
   verifyWorkerContext: vi.fn(async (options: unknown) => { calls.push(`verify-context ${JSON.stringify(options)}`); }),
   placeWorkerAttachments: vi.fn(async (options: unknown) => { calls.push(`place ${JSON.stringify(options)}`); }),
 }));
-vi.mock('./owned-workspace-release.ts', () => ({
+vi.mock('../workspaces/owned-workspace-release.ts', () => ({
   releaseThenRemoveOwnedWorkspace: vi.fn(async (...args: unknown[]) => { calls.push('remove'); return { workerId: workspace.ownerRunId, state: 'complete', remaining: [], args }; }),
 }));
-vi.mock('./worktree-teardown.ts', () => ({
+vi.mock('../workspaces/worktree-teardown.ts', () => ({
   runWorktreeTeardown: vi.fn(async (...args: unknown[]) => { calls.push(`teardown ${JSON.stringify(args)}`); return 'teardown failed'; }),
 }));
 const runGit = vi.hoisted(() => vi.fn());

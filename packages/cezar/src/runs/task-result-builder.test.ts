@@ -12,7 +12,7 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';

@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 
-import { gitCommonDir } from './workspace-git.ts';
+import { gitCommonDir } from '../workspaces/workspace-git.ts';
 
 
 import { withWorktreeMutation } from '../git-worktree-lock.ts';

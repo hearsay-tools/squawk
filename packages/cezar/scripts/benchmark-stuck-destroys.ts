@@ -53,7 +53,7 @@ const workers = Number(values.workers), minutes = Number(values.minutes);
 if (!Number.isInteger(workers) || workers < 0 || !(minutes > 0)) throw new Error('--workers must be a whole number >= 0 and --minutes > 0');
 
 const { benchmarkProject } = await import('./benchmark-project.ts');
-const { planOwnedWorkspace, ensureOwnedWorkspace } = await import('../src/delegation/workspace.ts');
+const { planOwnedWorkspace, ensureOwnedWorkspace } = await import('../src/workspaces/workspace.ts');
 const { agentTmpDir } = await import('../src/runs/agent-tmpdir.ts');
 
 /** Clock ticks of this process's reaped children (`cutime + cstime`), in ms; 0 off Linux. */

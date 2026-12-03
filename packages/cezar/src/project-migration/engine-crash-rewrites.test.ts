@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { createRunner } from '../core/runner-registry.ts';
-import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RUNS_DB_FILE } from '../runs/run-database.ts';
 import { CockpitOwnership, ProjectMigrationFencedError, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';

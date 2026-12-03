@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import type { WorktreeGit } from '../git-worktree-lock.ts';
 import { commit, fakeForge, owners, runRecord, taskBranch } from './repo-branches.testkit.ts';
 import { branchOwnerOf } from '../runs/branch-owners.ts';

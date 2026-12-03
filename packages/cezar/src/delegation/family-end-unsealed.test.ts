@@ -4,8 +4,8 @@ import { afterEach, expect, it } from 'vitest';
 import { projectPaths } from '../project-paths.ts';
 import { RunStore } from '../runs/store.ts';
 import { releaseEndedWorkerBranches } from './family-end.ts';
-import { createOwnedWorkspace } from './workspace.ts';
-import { fixture, git } from './workspace-fixture.testkit.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
+import { fixture, git } from '../workspaces/workspace-fixture.testkit.ts';
 
 // This file seals no removal slot. A worker family end removes an orphan receipt's clean worktree
 // and its branch without a run to ask the slots about, so it checks the seal first

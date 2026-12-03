@@ -213,7 +213,7 @@
       "moveProjectWhenIdle"
     ]
   },
-  "packages/cezar/src/delegation/workspace-removal.ts": {
+  "packages/cezar/src/workspaces/workspace-removal.ts": {
     "tier": "logic",
     "guards": [
       "removeBranch",

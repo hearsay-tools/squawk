@@ -10,7 +10,7 @@ import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { fixture } from './service.testkit.ts';
 import { git, parentWorktree, shared } from './service-shared-workspace.testkit.ts';
 import { workerCleanups } from './worker-cleanup.ts';
-import { ownedWorkspaceReceipts } from './workspace-record.ts';
+import { ownedWorkspaceReceipts } from '../workspaces/workspace-record.ts';
 
 sealTestRunners(claudeRunner);
 

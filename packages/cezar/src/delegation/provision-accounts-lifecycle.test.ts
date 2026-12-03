@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import { RunStore } from '../runs/store.ts';
 import { join } from 'node:path';
-import { planOwnedWorkspace } from './workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';

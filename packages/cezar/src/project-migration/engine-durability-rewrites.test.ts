@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { crashThenCheckDurability, beforeRepair, recordedMigration, TIMEOUT } from './engine.testkit.ts';
 import { removeMigrationProject, type MigrationProject } from './project-migration.testkit.ts';
 

@@ -28,7 +28,7 @@ import {
 import type { RunIndexEntry, RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { bootRuntime } from '../src/boot.ts';
-import { installWindowsIdentityStore } from '../src/delegation/windows-identity-store.ts';
+import { installWindowsIdentityStore } from '../src/workspaces/windows-identity-store.ts';
 import { Home } from '../src/home/home.ts';
 import { projectPaths } from '../src/project-paths.ts';
 import { RunStore } from '../src/runs/store.ts';

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, writeFileSync, rmSync, fsyncSync, fstatSync, rea
 import { dirname, join } from 'node:path';
 import { onTestFinished, beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { fixture } from './service.testkit.ts';
-import { ensureOwnedWorkspace } from './workspace.ts';
+import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 import { removeWorktree } from '../git-worktree.ts';
 import { RunStore } from '../runs/store.ts';
 import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';

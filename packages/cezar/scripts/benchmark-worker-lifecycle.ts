@@ -40,7 +40,7 @@ const workers = Number(values.workers);
 if (!Number.isInteger(workers) || workers < 1) throw new Error('--workers must be a whole number >= 1');
 
 const { benchmarkProject, git } = await import('./benchmark-project.ts');
-const { planOwnedWorkspace } = await import('../src/delegation/workspace.ts');
+const { planOwnedWorkspace } = await import('../src/workspaces/workspace.ts');
 
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? Number(s[Math.floor(s.length / 2)]!.toFixed(1)) : null; };
 const p90 = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? Number(s[Math.min(s.length - 1, Math.floor(s.length * 0.9))]!.toFixed(1)) : null; };

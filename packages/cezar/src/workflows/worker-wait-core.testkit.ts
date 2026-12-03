@@ -33,7 +33,7 @@ import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { CredentialRegistry, type Caller } from '../delegation/credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { collectWorkerEvidence } from '../delegation/results.ts';
-import { planOwnedWorkspace } from '../delegation/workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { workerWorkspacePort } from '../delegation/workspace-kinds.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { MAX_AUTO_CONTINUES, RunManager } from './run.ts';

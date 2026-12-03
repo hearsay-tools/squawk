@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { createRunner } from '../core/runner-registry.ts';
-import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { Home } from '../home/home.ts';
 import { holdCockpitLease } from '../home/leases.ts';
 import { testHome, useTestHome } from '../home/test-home.testkit.ts';

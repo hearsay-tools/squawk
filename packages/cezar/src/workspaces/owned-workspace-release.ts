@@ -1,11 +1,10 @@
 import type { WorkerDestroyResult, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { removeOwnedWorkspace, type RemovalOptions } from './workspace-removal.ts';
-import type { PreviewHostLike } from '../preview/registration.ts';
 
-/** A destroyed owned worker's checkout: the same rule as `releaseThenRemoveWorktree` (`git-worktree-release.ts`),
- * through the delegation cleanup's own fenced removal. */
+/** A destroyed owned workspace's checkout: the same rule as `releaseThenRemoveWorktree` (`git-worktree-release.ts`),
+ * through the verified removal. */
 export async function releaseThenRemoveOwnedWorkspace(
-  deps: { previewHost?: Pick<PreviewHostLike, 'release'> | undefined },
+  deps: { previewHost?: { release(runId: string): Promise<void> } | undefined },
   repoRoot: string,
   workspace: OwnedWorkerWorkspace,
   assertCurrent?: () => void,

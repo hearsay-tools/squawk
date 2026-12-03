@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processStartToken } from '../core/process-stat.ts';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';

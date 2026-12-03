@@ -9,7 +9,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunnerFactory } from '../src/core/agent-runner.ts';
-import { installWindowsIdentityStore } from '../src/delegation/windows-identity-store.ts';
+import { installWindowsIdentityStore } from '../src/workspaces/windows-identity-store.ts';
 import { benchmarkHome } from './benchmark-home.ts';
 
 // Workspace receipts and markers use the host's identity store (ADR 0032).

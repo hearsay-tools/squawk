@@ -247,7 +247,7 @@ describe('taskWorkspaceOf — Decision 1 saved-runs table', () => {
     });
 
     const invalidRun = baseRun({
-      delegation: { role: 'invalid', reason: 'corrupt' },
+      delegation: { role: 'invalid' },
       status: RUN_STATUS.done,
     });
     expect(taskWorkspaceOf(invalidRun)).toEqual({ kind: 'owned', origin: 'removed' });

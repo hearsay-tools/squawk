@@ -7,8 +7,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { ensureDataGitignore } from '../data-gitignore.ts';
 import { createRunner } from '../core/runner-registry.ts';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
-import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { Home } from '../home/home.ts';
 import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import { CockpitOwnership } from '../server/cockpit-ownership.ts';

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { parentReadiness } from '../delegation/readiness.ts';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { reclaimWorktree } from './retention.ts';
 import { setRunStatus } from './run-store.testkit.ts';

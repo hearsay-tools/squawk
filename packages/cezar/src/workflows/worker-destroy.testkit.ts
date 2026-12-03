@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { managerDisposed } from './fixture-manager.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
-import { planOwnedWorkspace } from '../delegation/workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { RunManager } from './run.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).

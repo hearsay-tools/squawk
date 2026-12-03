@@ -10,7 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { agentTmpDir } from '../runs/agent-tmpdir.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
-import { runWorktreeTeardown } from './worktree-teardown.ts';
+import { runWorktreeTeardown } from '../workspaces/worktree-teardown.ts';
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, fakeManager, useHolderFixture } from './service-destroy-holder.testkit.ts';
 
 sealTestRunners();

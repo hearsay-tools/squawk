@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmS
 import { tmpdir } from 'node:os';
 import nodePath, { dirname, posix, join, resolve, sep } from 'node:path';
 import { shellQuote } from '../core/shell-env.ts';
-import { ownedWorkspaceRecordFiles, readOwnedWorkspaceRecord } from '../delegation/workspace-record.ts';
+import { ownedWorkspaceRecordFiles, readOwnedWorkspaceRecord } from '../workspaces/workspace-record.ts';
 import { pathPresent, projectDestinationAvailable, projectMovedMarker, projectMoveMarked, realDirectory } from '../project-paths.ts';
 import { forgetLegacyRunIds, legacyItemOwner, legacyRunIds, LegacyRunsUnreadableError } from '../legacy-runs.ts';
 import { LEGACY_INDEX_FILE } from '../runs/legacy-index.ts';
@@ -166,7 +166,7 @@ function listFields(value: unknown, list: readonly string[], leaf: readonly stri
 
 /** Every stored path field of a run record that a migration rewrites. */
 export function runRecordPathFields(record: unknown): JsonField[] {
-  return [['worktreePath'], ['delegation', 'workspace', 'path'], ['workflowDef', 'path'],
+  return [['worktreePath'], ['workspace', 'path'], ['delegation', 'workspace', 'path'], ['workflowDef', 'path'],
     ...listFields(record, ['delegation', 'context', 'inputs'], ['path']),
     ...listFields(record, ['waits'], ['exitFile']), ...listFields(record, ['lastWaits'], ['exitFile']),
     ...listFields(record, ['waitRegistrations'], ['wait', 'exitFile'])];

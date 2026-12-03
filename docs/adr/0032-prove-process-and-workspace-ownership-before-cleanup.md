@@ -95,9 +95,9 @@ temporary file cannot authorize cleanup. This store requires a local drive with 
 ACL support; unsupported or unreadable evidence retains resources. Windows refuses to delete
 a directory another process holds open, so there the removal stays incomplete and names the path.
 
-The ownership policy (`delegation/workspace-record.ts`, used by `workspace.ts` and
+The ownership policy (`workspaces/workspace-record.ts`, used by `workspace.ts` and
 `workspace-removal.ts`) reaches these files only through the
-`IdentityFileStore` port (`delegation/identity-file-store.ts`): directory, read, write and
+`IdentityFileStore` port (`workspaces/identity-file-store.ts`): directory, read, write and
 replace. The POSIX store (`posix-workspace-identity.ts`) is the default on a non-Windows host.
 On Windows the policy has no default and throws until a store is installed. Each process entry
 that reaches the policy calls `installWindowsIdentityStore()` from `windows-identity-store.ts`.
@@ -120,6 +120,6 @@ repository's own scripts (`.ai/scripts/test-env-lease.mjs`), not to destroy: the
 no test-environment code (hearsay-tools/squawk#3515). Autosave keeps its own cwd observation
 (`autosave-holders.ts`); it never decides a worker's cleanup.
 
-Implementation: [worker-scope/](../../packages/cezar/src/worker-scope/), [session-process.ts](../../packages/cezar/src/core/session-process.ts), [worker-orphans.ts](../../packages/cezar/src/workflows/run/worker-orphans.ts), [worker-cleanup.ts](../../packages/cezar/src/delegation/worker-cleanup.ts), [workspace.ts](../../packages/cezar/src/delegation/workspace.ts), [workspace-record.ts](../../packages/cezar/src/delegation/workspace-record.ts), [workspace-removal.ts](../../packages/cezar/src/delegation/workspace-removal.ts), [worktree-teardown.ts](../../packages/cezar/src/delegation/worktree-teardown.ts).
+Implementation: [worker-scope/](../../packages/cezar/src/worker-scope/), [session-process.ts](../../packages/cezar/src/core/session-process.ts), [worker-orphans.ts](../../packages/cezar/src/workflows/run/worker-orphans.ts), [worker-cleanup.ts](../../packages/cezar/src/delegation/worker-cleanup.ts), [workspace.ts](../../packages/cezar/src/workspaces/workspace.ts), [workspace-record.ts](../../packages/cezar/src/workspaces/workspace-record.ts), [workspace-removal.ts](../../packages/cezar/src/workspaces/workspace-removal.ts), [worktree-teardown.ts](../../packages/cezar/src/workspaces/worktree-teardown.ts).
 
-Coverage: [worker-scopes.test.ts](../../packages/cezar/src/worker-scope/worker-scopes.test.ts), [cgroup.test.ts](../../packages/cezar/src/worker-scope/cgroup.test.ts), [session-process.test.ts](../../packages/cezar/src/core/session-process.test.ts), [workspace.test.ts](../../packages/cezar/src/delegation/workspace.test.ts), [workspace-destruction-identity.test.ts](../../packages/cezar/src/delegation/workspace-destruction-identity.test.ts), [workspace-destruction-refs.test.ts](../../packages/cezar/src/delegation/workspace-destruction-refs.test.ts), [workspace-generic-cleanup.test.ts](../../packages/cezar/src/delegation/workspace-generic-cleanup.test.ts), [scratch-cleanup.test.ts](../../packages/cezar/src/delegation/scratch-cleanup.test.ts) and the `worker-scope-native` CI job.
+Coverage: [worker-scopes.test.ts](../../packages/cezar/src/worker-scope/worker-scopes.test.ts), [cgroup.test.ts](../../packages/cezar/src/worker-scope/cgroup.test.ts), [session-process.test.ts](../../packages/cezar/src/core/session-process.test.ts), [workspace.test.ts](../../packages/cezar/src/workspaces/workspace.test.ts), [workspace-destruction-identity.test.ts](../../packages/cezar/src/workspaces/workspace-destruction-identity.test.ts), [workspace-destruction-refs.test.ts](../../packages/cezar/src/workspaces/workspace-destruction-refs.test.ts), [workspace-generic-cleanup.test.ts](../../packages/cezar/src/workspaces/workspace-generic-cleanup.test.ts), [scratch-cleanup.test.ts](../../packages/cezar/src/delegation/scratch-cleanup.test.ts) and the `worker-scope-native` CI job.

@@ -11,9 +11,9 @@ import { visit } from '../lint/babel-walk.ts';
 // a shebang or an `argv[1]` main guard, or a .ts or .mjs script under scripts/, the repo's scripts/ or .ai/scripts/. The closure follows
 // static and dynamic imports. Paths use forward slashes on every host.
 const pkg = join(import.meta.dirname, '../..');
-const POLICY = 'src/delegation/workspace-record.ts';
+const POLICY = 'src/workspaces/workspace-record.ts';
 // The Windows store and the native helper it wraps.
-const WINDOWS = ['src/delegation/windows-identity-store.ts', 'src/delegation/windows-workspace-identity.ts'];
+const WINDOWS = ['src/workspaces/windows-identity-store.ts', 'src/workspaces/windows-workspace-identity.ts'];
 const SCRIPT_DIRS = ['scripts', '../../scripts', '../../.ai/scripts'];
 // Shared script boot helpers install inside their function body.
 const INSTALL = /^[ \t]*installWindowsIdentityStore\(\);$/m;
