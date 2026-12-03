@@ -126,11 +126,12 @@ export function TaskPreviewLayout() {
 
 /** The page is bounded to the main's height with its own scroller: Session, a whole-page
  *  Preview, the whole-page Question view (it pins its card under the scrolling context, as Session
- *  does), a report, whose body is the one scroller, and an agent inside Activity, whose transcript
- *  scrolls under its back row (hearsay-tools/squawk#4712). */
+ *  does), a report, whose body is the one scroller, and an agent or a supervised task inside
+ *  Activity, whose transcript scrolls under its back row (hearsay-tools/squawk#4712,
+ *  hearsay-tools/squawk#4713). */
 function boundedPage(page: TaskPage, pathname: string): boolean {
   return page.main === 'session' || page.preview === 'main' || page.route === 'question' || page.route === 'report'
-    || (page.route === 'activity' && activityView(pathname).kind === 'agent')
+    || (page.route === 'activity' && activityView(pathname).kind !== 'list')
 }
 
 /** The review strip shows on every tab but two: the reader of a worktree file, which has its own

@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string }>, status: 'success' as 'pending' | 'success' | 'error' },
   reportReads: [] as string[],
   reportMounts: [] as string[],
+  /** The relationships answer the Activity tab reads its supervised tasks from (hearsay-tools/squawk#4713). */
+  relationships: { read: 'success' as 'pending' | 'success' | 'error', workers: [] as Array<{ workerId: string; parentRunId: string; supervisorRunId?: string; status: string }> },
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -43,6 +45,14 @@ vi.mock('@/api/queries', () => ({
     isError: state.runError,
   }),
   useHealth: () => ({ data: { capabilities: { preview: state.preview } }, isError: false }),
+  useRunRelationships: (_runId: string, options: { enabled?: boolean } = {}) => {
+    const answered = options.enabled !== false && state.relationships.read === 'success'
+    return {
+      data: answered ? { workers: state.relationships.workers } : undefined,
+      isSuccess: answered,
+      isError: options.enabled !== false && state.relationships.read === 'error',
+    }
+  },
 }))
 
 /** One task's reports (hearsay-tools/squawk#4743): the hook reads nothing while Reports is absent. */
@@ -85,12 +95,27 @@ vi.mock('@/api/run-history', () => {
   }
 })
 vi.mock('../run-activity-dock', async () => {
-  const { activityAgentPath } = await import('../activity-route')
+  const { activityAgentPath, activityTaskPath } = await import('../activity-route')
   return {
     RunActivityDock: ({ run, presentation, onOpenAgent }: { run: { id: string }; presentation?: string; onOpenAgent?: () => void }) => (
       <section data-slot="run-activity-dock" data-presentation={presentation}>
         activity for {run.id}
         <Link to={activityAgentPath(run.id, 'agent-1')} onClick={onOpenAgent}>subagent row</Link>
+        <Link to={activityTaskPath(run.id, 'w1')} onClick={onOpenAgent}>supervised task row</Link>
+      </section>
+    ),
+  }
+})
+/** The supervised task's view is its own test's (`activity-task-view.test.tsx`); here it shows the
+ *  real back row and the task it was given. Which task a route names stays real (`useActivityTask`). */
+vi.mock('../activity-task-view', async (original) => {
+  const { ActivityBackRow } = await import('../activity-back-row')
+  return {
+    ...await original<typeof import('../activity-task-view')>(),
+    ActivityTaskView: ({ supervisorId, task }: { supervisorId: string; task: { workerId: string } }) => (
+      <section data-slot="activity-task" className="flex min-h-0 flex-1 flex-col">
+        <ActivityBackRow runId={supervisorId} name={`Worker ${task.workerId}`} state="task · running" />
+        <p>{`transcript of task ${task.workerId} under ${supervisorId}`}</p>
       </section>
     ),
   }
@@ -387,6 +412,7 @@ beforeEach(() => {
   state.reports = { reports: TWO_REPORTS, status: 'success' }
   state.reportReads = []
   state.reportMounts = []
+  state.relationships = { read: 'success', workers: [] }
   mounts.mockClear()
   listeners.clear()
   viewport(1440)
@@ -1609,5 +1635,113 @@ describe('Commits and Files in the side pane (hearsay-tools/squawk#4729)', () =>
     expect(sessionMounts()).toBe(0)
     expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+  })
+})
+
+describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)', () => {
+  const taskView = () => document.querySelector('[data-slot="activity-task"]')
+  const activityPage = () => document.querySelector('[data-slot="activity-page"]')
+  const W1 = { workerId: 'w1', parentRunId: 'r1', status: RUN_STATUS.running }
+
+  beforeEach(() => {
+    state.runs = { r1: { id: 'r1', worktreePath: '/w', previewServers: [], delegation: { role: 'root' } } }
+    state.relationships = { read: 'success', workers: [W1] }
+  })
+
+  it('switch off: a supervised task row shows the task on the whole page, bounded, under the marked Activity tab; the back row and Back return to the list', async () => {
+    const setOwner = vi.fn()
+    renderAt('/tasks/r1/activity', setOwner)
+    fireEvent.click(await screen.findByRole('link', { name: 'supervised task row' }))
+    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
+    expect(activityPage()?.contains(taskView())).toBe(true)
+    expect(header().dataset.tab).toBe('activity')
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(setOwner).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    expect(path()).toBe('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(taskView()).toBeNull()
+    expect(setOwner).toHaveBeenLastCalledWith(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'back' }))
+    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'back' }))
+    expect(path()).toBe('/tasks/r1/activity')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+  })
+
+  it('Open /tasks/:id/activity/task/:taskId, side pane on: Session and the task view; the saved tab becomes Activity', async () => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    renderAt('/tasks/r1/activity/task/w1')
+    expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
+    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.contains(taskView())).toBe(true)
+    expect(screen.getByTestId('tab').textContent).toBe('session')
+    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.beside).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(path()).toBe('/tasks/r1/activity/task/w1')
+  })
+
+  it('Open /tasks/:id after that, side pane on: Session and the Activity list; the task is not remembered', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/activity/task/w1')
+    await screen.findByText('transcript of task w1 under r1')
+    go('/tasks/r1')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(taskView()).toBeNull()
+    expect(path()).toBe('/tasks/r1')
+  })
+
+  it('switch on: a supervised task row shows the task beside Session, which stays mounted; the back row returns to the list', async () => {
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByRole('link', { name: 'supervised task row' }))
+    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
+    expect(sidePane()?.contains(taskView())).toBe(true)
+    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(path()).toBe('/tasks/r1/activity')
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('Open /tasks/:id/activity/task/:taskId; RunRelationships does not list the task as supervised by this task: a loading row until the relationships load, then the Activity list; the URL does not change', async () => {
+    state.relationships = { read: 'pending', workers: [] }
+    const view = renderAt('/tasks/r1/activity/task/w9')
+    expect((await screen.findByRole('status')).textContent).toBe('Loading the task…')
+    expect(screen.queryByText('activity for r1')).toBeNull()
+    expect(header().dataset.tab).toBe('activity')
+
+    state.relationships = { read: 'success', workers: [W1] }
+    view.rerenderAt()
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(taskView()).toBeNull()
+    expect(path()).toBe('/tasks/r1/activity/task/w9')
+    expect(screen.getByTestId('nav').textContent).toBe('POP')
+  })
+
+  it('Open /tasks/:id/activity/task/:taskId of a sub-worker, which another worker supervises: the Activity list', async () => {
+    state.relationships = { read: 'success', workers: [W1, { workerId: 'w2', parentRunId: 'r1', supervisorRunId: 'w1', status: RUN_STATUS.running }] }
+    renderAt('/tasks/r1/activity/task/w2')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(taskView()).toBeNull()
+    expect(path()).toBe('/tasks/r1/activity/task/w2')
+  })
+
+  it('Open /tasks/:id/activity/task/:taskId of a task that lists no workers: the Activity list', async () => {
+    state.runs = { r1: { id: 'r1', worktreePath: '/w', previewServers: [] } }
+    renderAt('/tasks/r1/activity/task/w1')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(taskView()).toBeNull()
   })
 })

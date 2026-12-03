@@ -59,11 +59,13 @@ function setup(run: ApiRun, response: () => Promise<Response> = async () => json
 }
 afterEach(() => { cleanup(); onlineManager.setOnline(true); vi.unstubAllGlobals() })
 
+const inActivity = (id: string) => `/p/sample/tasks/${parentId}/activity/task/${id}`
+
 it('renders complete worker status and incomplete cleanup in accessible scoped links', async () => {
   setup(root, async () => json({ workers: [worker] }))
   const group = await screen.findByRole('group', { name: 'Task relationships' })
   await within(group).findByText('Failed')
-  expect(within(group).getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(`/p/sample/tasks/${workerId}`)
+  expect(within(group).getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(inActivity(workerId))
   expect(within(group).getByText(/Cleanup incomplete/)).toBeTruthy()
   expect(within(group).getByText(/branch/)).toBeTruthy()
   expect(group.querySelector('a a')).toBeNull()
@@ -136,11 +138,10 @@ it.each([true, false])('keeps every one of 32 worker links newest first (receipt
   }))
   const receipts = withReceipts ? workers.map(worker => ({ requestId: worker.workerId, workerId: worker.workerId, requestHash: 'b'.repeat(64) })) : []
   setup({ ...root, delegation: { role: 'root', permissions: [], receipts } }, async () => json({ workers: [...workers].reverse() }))
-  const links = await screen.findAllByRole('link', { name: /^Worker task/ })
-  expect(links).toHaveLength(32)
-  expect(links.map(link => link.getAttribute('href'))).toEqual(
-    [...workers].reverse().map(worker => `/p/sample/tasks/${worker.workerId}`),
-  )
+  // Receipts list the rows before the answer arrives; the answer sends each into Activity.
+  await waitFor(() => expect(screen.getAllByRole('link', { name: /^Worker task/ }).map(link => link.getAttribute('href'))).toEqual(
+    [...workers].reverse().map(worker => inActivity(worker.workerId)),
+  ))
 })
 
 it.each([root, child])('shows request waiting for either participant ($id)', run => {
@@ -199,9 +200,42 @@ it('collapses worker navigation on phones and preserves its scoped links when re
   expect(screen.queryByRole('link', { name: `Worker task ${workerId}` })).toBeNull()
   fireEvent.click(switcher)
   expect(switcher.getAttribute('aria-expanded')).toBe('true')
-  expect(screen.getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(`/p/sample/tasks/${workerId}`)
+  expect(screen.getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(inActivity(workerId))
   fireEvent.click(switcher)
   expect(screen.queryByRole('link', { name: `Worker task ${workerId}` })).toBeNull()
+})
+
+// hearsay-tools/squawk#4713: a supervised task opens inside Activity; a sub-worker, which another
+// worker supervises, and a receipt the answer does not list keep their link to their own page.
+it('sends a supervised task\'s row into Activity and keeps a sub-worker\'s and an unlisted receipt\'s own links', async () => {
+  const subWorkerId = '10000000-0000-4000-8000-000000000005'
+  const goneId = '10000000-0000-4000-8000-000000000006'
+  const subWorker: WorkerInspection = { ...worker, workerId: subWorkerId, supervisorRunId: workerId }
+  const receipts = [workerId, subWorkerId, goneId].map(id => ({ requestId: id, workerId: id, requestHash: 'b'.repeat(64) }))
+  const onOpenTask = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/relationships') ? json({ workers: [worker, subWorker] }) : json([])))
+  const client = createQueryClient(); client.setDefaultOptions({ queries: { retry: false } })
+  render(
+    <QueryClientProvider client={client}>
+      <ProjectScopeProvider projectId="sample">
+        <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}`]}>
+          <WorkerActivitySection run={{ ...root, delegation: { role: 'root', permissions: [], receipts } }} open onToggle={() => {}} onOpenTask={onOpenTask} />
+        </MemoryRouter>
+      </ProjectScopeProvider>
+    </QueryClientProvider>,
+  )
+  await screen.findByText(/Started by/)
+  const link = (id: string) => screen.getByRole('link', { name: `Worker task ${id}` })
+  expect(link(workerId).getAttribute('href')).toBe(inActivity(workerId))
+  expect(link(subWorkerId).getAttribute('href')).toBe(`/p/sample/tasks/${subWorkerId}`)
+  expect(link(goneId).getAttribute('href')).toBe(`/p/sample/tasks/${goneId}`)
+  // The jump glyph marks only a row that leaves the task.
+  expect(link(workerId).lastElementChild?.tagName.toLowerCase()).toBe('span')
+  expect(link(subWorkerId).lastElementChild?.tagName.toLowerCase()).toBe('svg')
+  fireEvent.click(link(subWorkerId))
+  expect(onOpenTask).not.toHaveBeenCalled()
+  fireEvent.click(link(workerId))
+  expect(onOpenTask).toHaveBeenCalledTimes(1)
 })
 
 // #816: capacity is reclaimable, so history beyond the old 32 is listed in full.

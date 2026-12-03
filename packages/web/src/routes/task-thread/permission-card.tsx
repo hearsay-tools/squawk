@@ -16,11 +16,15 @@ const subscribeOnline = (notify: () => void) => {
 const isOnline = () => navigator.onLine
 
 /** Native permission choices stay bound to the session that offered them. */
-export function PermissionCard({ permission, runId, sessionOpen = false }: {
+export function PermissionCard({ permission, runId, sessionOpen = false, readOnly = false }: {
   permission: ThreadPermission
   runId: string
   sessionOpen?: boolean
+  /** No decision controls: a supervised task's transcript inside its supervisor's Activity tab
+   *  (hearsay-tools/squawk#4713). A pending request is decided on the task's own page. */
+  readOnly?: boolean | undefined
 }) {
+  if (readOnly && permission.status === 'pending') return <PermissionChoices permission={permission} state="read-only" />
   if (permission.status !== 'pending' || !sessionOpen) {
     return <PermissionChoices permission={permission} state={permission.status === 'resolved' ? 'resolved' : 'expired'} />
   }
@@ -66,7 +70,8 @@ function PendingPermission({ permission, runId }: { permission: ThreadPermission
 
 function PermissionChoices({ permission, state, offline = false, error, onSelect }: {
   permission: ThreadPermission
-  state: 'pending' | 'sending' | 'resolved' | 'expired'
+  /** `read-only`: a pending request shown elsewhere, with its options as text. */
+  state: 'pending' | 'sending' | 'resolved' | 'expired' | 'read-only'
   offline?: boolean | undefined
   error?: string | undefined
   onSelect?: ((optionId: string) => void) | undefined
@@ -74,7 +79,8 @@ function PermissionChoices({ permission, state, offline = false, error, onSelect
   const titleId = useId()
   const selected = permission.options.find(option => option.id === permission.optionId)
   const disabled = state !== 'pending' || offline || !onSelect
-  const status = state === 'expired' ? 'Approval expired. This session can no longer accept a decision.'
+  const status = state === 'read-only' ? 'Decided on the task\'s own page.'
+    : state === 'expired' ? 'Approval expired. This session can no longer accept a decision.'
     : state === 'resolved' ? `Decision sent: ${selected?.label ?? 'Recorded'}.`
     : state === 'sending' ? 'Sending decision…'
     : offline ? 'Offline. Reconnect to send a decision.'
@@ -87,13 +93,17 @@ function PermissionChoices({ permission, state, offline = false, error, onSelect
         <h3 id={titleId} className="font-semibold whitespace-pre-wrap">{permission.title}</h3>
       </div>
       {permission.details ? <pre className="min-w-0 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{permission.details}</pre> : null}
-      <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2">
+      {state === 'read-only' ? (
+        <ul data-slot="permission-options" aria-labelledby={titleId} className="flex min-w-0 list-disc flex-col gap-0.5 pl-5 text-[13px]">
+          {permission.options.map(option => <li key={option.id} className="[overflow-wrap:anywhere]">{option.label}</li>)}
+        </ul>
+      ) : <div role="group" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-2">
         {permission.options.map(option => (
           <Button key={option.id} type="button" variant="outline" size="block" disabled={disabled} aria-pressed={permission.optionId === option.id}
             className="min-w-0 py-2 [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             onClick={() => onSelect?.(option.id)}>{option.label}</Button>
         ))}
-      </div>
+      </div>}
       <p role="status" className="text-xs text-muted-foreground">{status}{permission.reason ? ` ${permission.reason}` : ''}</p>
       {error && state === 'pending' ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
     </section>
